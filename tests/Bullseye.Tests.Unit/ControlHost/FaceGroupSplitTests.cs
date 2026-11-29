@@ -263,4 +263,150 @@ public sealed class FaceGroupSplitTests
         Assert.Equal(HttpStatusCode.OK, done.StatusCode);
         Assert.Equal([gate], await SightingsOf(max, (await done.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("groupId").GetString()!));
     }
+
+    // ---------- PR 548 review: a split holds ----------
+
+    /// <summary>
+    /// A group of one made-up person (a, b, alike) with a stranger chained into it (s, alike to b at the default threshold only), the
+    /// stranger split off; the tracks and the group of a and b.
+    /// </summary>
+    private static async Task<(string A, string B, string S, string Group)> SplitStrangerAsync(ControlHostFixture host)
+    {
+        string a = Track(host, "gate", FaceOf(1), quality: 0.9, ago: TimeSpan.FromHours(3));
+        string b = Track(host, "gate", FaceOf(1, 0.1), quality: 0.85, ago: TimeSpan.FromHours(2));
+        string s = Track(host, "gate", FaceOf(1, 1.0), quality: 0.8, ago: TimeSpan.FromHours(1));
+        string group = await GroupOf(host.Client, 3);
+        using HttpResponseMessage split = await SplitAsync(host.Client, group, s);
+        Assert.Equal(HttpStatusCode.OK, split.StatusCode);
+        string kept = (await split.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("groupId").GetString()!;
+        Assert.Equal(new[] { a, b }.Order(StringComparer.Ordinal), (await SightingsOf(host.Client, kept)).Order(StringComparer.Ordinal));
+        return (a, b, s, kept);
+    }
+
+    /// <summary>A re-index of one track's faces: its face rows and vectors written again in place of the old (only what the ingest writes).</summary>
+    private static void ReadAgain(ControlHostFixture host, string objectId)
+    {
+        Enrichment[] rows = [.. host.Services.GetRequiredService<EnrichmentStore>().ForObject(objectId, "faces")
+            .Select(row =>
+            {
+                var value = System.Text.Json.Nodes.JsonNode.Parse(row.Value)!.AsObject();
+                value.Remove("split");
+                return row with { Value = value.ToJsonString() };
+            })];
+        Embedding[] vectors = [.. host.Services.GetRequiredService<EmbeddingStore>().ForOwner("object", objectId, "face")];
+        Assert.True(host.Services.GetRequiredService<FaceSightingStore>().Write(objectId, rows, vectors, replace: true, out _));
+    }
+
+    [Fact]
+    public async Task A_split_holds_after_the_faces_are_read_again()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        (_, _, string s, _) = await SplitStrangerAsync(host);
+
+        ReadAgain(host, s);
+
+        Assert.Equal([1, 2], (await GroupsOf(host.Client)).Select(each => each.GetProperty("count").GetInt32()).Order());
+    }
+
+    [Fact]
+    public async Task A_new_sighting_of_the_one_split_off_joins_their_side_never_the_group()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        (string a, string b, string s, string kept) = await SplitStrangerAsync(host);
+
+        // The stranger again: most alike to their own split-off face, alike to the group's b at the threshold too.
+        string again = Track(host, "gate", FaceOf(1, 1.1), quality: 0.7, ago: TimeSpan.FromMinutes(10));
+
+        Assert.Equal([2, 2], (await GroupsOf(host.Client)).Select(each => each.GetProperty("count").GetInt32()).Order());
+        Assert.Equal(new[] { a, b }.Order(StringComparer.Ordinal), (await SightingsOf(host.Client, kept)).Order(StringComparer.Ordinal));
+        string theirs = (await GroupsOf(host.Client)).Select(each => each.GetProperty("id").GetString()!).Single(id => id != kept);
+        Assert.Equal(new[] { s, again }.Order(StringComparer.Ordinal), (await SightingsOf(host.Client, theirs)).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Identify_on_the_group_after_a_split_and_a_new_sighting_adds_none_of_the_strangers_faces()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        (string a, string b, string s, string kept) = await SplitStrangerAsync(host);
+        string again = Track(host, "gate", FaceOf(1, 1.1), quality: 0.7, ago: TimeSpan.FromMinutes(10));
+        ReadAgain(host, s);
+        string group = (await GroupsOf(host.Client)).Single(each => each.GetProperty("id").GetString() == kept).GetProperty("id").GetString()!;
+
+        using HttpResponseMessage named = await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", new { name = "Person A", listIds = Array.Empty<string>() });
+        Assert.Equal(HttpStatusCode.Created, named.StatusCode);
+        string person = (await named.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString()!;
+
+        string[] from = [.. host.Services.GetRequiredService<FaceSampleStore>().Samples(person).Select(sample => sample.SourceObjectId!)];
+        Assert.NotEmpty(from);
+        Assert.All(from, track => Assert.Contains(track, new[] { a, b }));
+        Assert.DoesNotContain(s, from);
+        Assert.DoesNotContain(again, from);
+    }
+
+    [Fact]
+    public async Task Splitting_off_the_best_face_answers_a_retry_with_the_same_groups()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string best = Track(host, "gate", FaceOf(1), quality: 0.95, ago: TimeSpan.FromHours(3));
+        string b = Track(host, "gate", FaceOf(1, 0.1), quality: 0.6, ago: TimeSpan.FromHours(2));
+        string c = Track(host, "gate", FaceOf(1, 0.2), quality: 0.5, ago: TimeSpan.FromHours(1));
+        string group = await GroupOf(host.Client, 3);
+
+        using HttpResponseMessage first = await SplitAsync(host.Client, group, best);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        JsonElement once = await first.Content.ReadFromJsonAsync<JsonElement>();
+        string kept = once.GetProperty("groupId").GetString()!;
+        Assert.NotEqual(group, kept);
+        Assert.Equal(new[] { b, c }.Order(StringComparer.Ordinal), (await SightingsOf(host.Client, kept)).Order(StringComparer.Ordinal));
+
+        // The retry names the group as it was asked the first time: the same answer, not another group.
+        using HttpResponseMessage again = await SplitAsync(host.Client, group, best);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        JsonElement twice = await again.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(kept, twice.GetProperty("groupId").GetString());
+        Assert.Equal(once.GetProperty("splitGroupId").GetString(), twice.GetProperty("splitGroupId").GetString());
+    }
+
+    [Fact]
+    public async Task Show_more_goes_on_after_the_group_id_changed_and_pages_by_the_tracks_start()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string best = Track(host, "gate", FaceOf(1), quality: 0.95, ago: TimeSpan.FromHours(4));
+        string b = Track(host, "gate", FaceOf(1, 0.1), quality: 0.6, ago: TimeSpan.FromHours(3));
+        string c = Track(host, "gate", FaceOf(1, 0.2), quality: 0.5, ago: TimeSpan.FromHours(2));
+        string d = Track(host, "gate", FaceOf(1, 0.15), quality: 0.5, ago: TimeSpan.FromHours(1));
+        // A better face of b made last: the page still goes by b's start.
+        AddFace(host, b, FaceOf(1, 0.12), quality: 0.7, made: TimeSpan.FromMinutes(1));
+        string group = await GroupOf(host.Client, 4);
+
+        JsonElement first = await host.Client.GetFromJsonAsync<JsonElement>($"{Groups}/{group}/sightings?limit=2");
+        Assert.Equal([d, c], Items(first).Select(item => item.GetProperty("id").GetString()));
+        string next = first.GetProperty("next").GetString()!;
+
+        // Its best face split off, the group is known by another id; Show more asks with the id it had.
+        using (HttpResponseMessage split = await SplitAsync(host.Client, group, best))
+        {
+            Assert.Equal(HttpStatusCode.OK, split.StatusCode);
+        }
+
+        using HttpResponseMessage more = await host.Client.GetAsync($"{Groups}/{group}/sightings?limit=2&cursor={Uri.EscapeDataString(next)}");
+        Assert.Equal(HttpStatusCode.OK, more.StatusCode);
+        JsonElement second = await more.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal([b], Items(second).Select(item => item.GetProperty("id").GetString()));
+        Assert.Equal(JsonValueKind.Null, second.GetProperty("next").ValueKind);
+    }
+
+    /// <summary>One more face of a track, made <paramref name="made"/> before now (a later, better crop).</summary>
+    private static void AddFace(ControlHostFixture host, string objectId, float[] vector, double quality, TimeSpan made)
+    {
+        DateTimeOffset at = host.Time.GetUtcNow() - made;
+        var enrichments = host.Services.GetRequiredService<EnrichmentStore>();
+        string id = enrichments.NewId();
+        string camera = host.Services.GetRequiredService<ObjectStore>().Find(objectId)!.CameraId;
+        string crop = new Bullseye.Control.Host.Faces.FaceCropStore(host.Services.GetRequiredService<EnrichmentCropStore>(), "faces")
+            .WriteSighting(camera, at, id, [0xFF, 0xD8, (byte)(quality * 100), 0xFF, 0xD9]);
+        string value = new System.Text.Json.Nodes.JsonObject { ["quality"] = quality, ["size_px"] = 120 }.ToJsonString();
+        Assert.True(enrichments.Add(new Enrichment(id, objectId, "faces", "face", "recorded", "scrfd", "1", value, 0.1, null, crop, at, at)));
+        Assert.True(host.Services.GetRequiredService<EmbeddingStore>().Add(new Embedding(id, "object", objectId, "faces", "face", "arcface", "1", vector, at)));
+    }
 }
