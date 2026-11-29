@@ -5,8 +5,10 @@ using Bullseye.Ai.Domain.Pipeline;
 using Bullseye.Ai.Host;
 using Bullseye.Ai.Host.Replay;
 using Bullseye.Ai.Host.Tier2;
+using Bullseye.Ai.Testing;
 using Bullseye.Contracts.Ai;
 using Bullseye.Tests.Unit.Ai;
+using Bullseye.Tests.Unit.Media;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Bullseye.Tests.Unit.AiHost;
@@ -503,6 +505,41 @@ public class RecheckRunnerTests
 
         Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded), (reply.State, reply.Reason));
         Assert.Empty(rig.Recording.Windows);
+    }
+
+    [Fact]
+    public async Task A_module_job_already_answered_whose_work_is_still_out_does_not_keep_the_second_look_waiting()
+    {
+        // 2026-11-29: a faces job that ran out of time kept its slot while its work was out, and every second look gave way to it until a restart.
+        using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 2, 7) };
+        rig.Recording.Add(0, 10);
+        using var loading = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var faces = new FakeTier2Family("faces", "face")
+        {
+            OnLoad = () =>
+            {
+                loading.Set();
+                release.Wait(TimeSpan.FromSeconds(30));
+            },
+        };
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        using var pool = new Tier2ModelPool([faces], new Tier2Limits(), time, NullLogger.Instance, residentBytes: () => 0);
+        var configuration = new AnalysisConfiguration { Cameras = { new CameraAnalysis { CameraId = "gate", Modules = { "faces" } } } };
+        var executor = new Tier2Executor(pool, rig.Recording, _ => rig.NewDecoder(), null, () => configuration, new Tier2Limits(), time, NullLogger.Instance) { Recheck = Runner(rig) };
+        var facesJob = new Tier2Job { JobId = "faces-1", Module = "faces", CameraId = "gate", Klass = "detection", FromUnixMs = ReplayRig.Ms(1), ToUnixMs = ReplayRig.Ms(3) };
+
+        Task<Tier2Reply> answered = executor.RunAsync(facesJob, default);
+        Assert.True(loading.Wait(TimeSpan.FromSeconds(10)));
+        time.Advance(new Tier2Limits().JobBound);
+        Assert.Equal(Tier2Reasons.Timeout, (await answered.WaitAsync(TimeSpan.FromSeconds(10))).Reason);
+        Assert.Equal(1, pool.RunningAll);
+
+        Tier2Reply reply = await executor.RunAsync(WithCamera(Job(0, 10)), default).WaitAsync(TimeSpan.FromSeconds(20));
+        release.Set();
+
+        Assert.Equal(Tier2States.Done, reply.State);
+        Assert.Single(reply.Found);
     }
 
     [Fact]
