@@ -91,6 +91,7 @@ function RetentionGridDemo({ start }: { start: GridState }) {
       estimates={keptEstimates(edit.grid, numbers)}
       presets
       onChange={edit.change}
+      custom={edit.custom}
       header={<RetentionTimeline numbers={numbers} />}
     />
   );

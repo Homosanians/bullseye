@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { SettingData } from '../../api/types';
-import { CELL_KEYS, cellProblem, draftsFor, type GridState } from './retentionGrid';
+import { CELL_KEYS, cellProblem, draftsFor, presetOf, type GridState } from './retentionGrid';
 
 /** What an edit of the grid means for the screen. */
 export interface RetentionGridEditReport {
@@ -24,9 +24,15 @@ export interface RetentionGridEdit {
   change: (next: GridState) => void;
   /** Drops a held grid (the screen's Discard): the cells show the drafts again. */
   discard: () => void;
+  /** The grid's `custom`: the last Custom grid of this visit, which Custom puts back; null while there is none. */
+  custom: GridState | null;
 }
 
 const hasProblem = (grid: GridState) => CELL_KEYS.some((key) => cellProblem(grid, key) !== null);
+
+/** A grid Custom can put back: one of the person's own under Automatic (presets show there only), valid. */
+const customOf = (grid: GridState): GridState | null =>
+  grid.strategy === 'space' && presetOf(grid) === 'custom' && !hasProblem(grid) ? grid : null;
 
 /** The saved grid's identity for the hold: its strategy and what it was read from. */
 const savedKey = (grid: GridState) =>
@@ -45,6 +51,10 @@ const savedKey = (grid: GridState) =>
  *   a refused grid (the Fixed-days event row turned to Up to cell by cell, high quality made longer
  *   than low quality before low quality) goes on from the held grid and ends valid.
  * - A new saved grid (after a save) or `discard` drops what is held.
+ * - Custom is a choice that puts the person's own grid back: `custom` is the
+ *   last Custom grid of this visit, the one on screen when it opened if that was Custom, then every
+ *   valid edit that leaves the grid Custom. Pressing Custom hands it to `change`, as a preset is.
+ *   A camera's panel is keyed by the camera, so another camera mounts the hook afresh.
  */
 export function useRetentionGridEdit({
   saved,
@@ -58,6 +68,7 @@ export function useRetentionGridEdit({
   const [held, setHeld] = useState<GridState | null>(null);
   const key = savedKey(saved);
   const [heldFor, setHeldFor] = useState(key);
+  const [custom, setCustom] = useState(() => customOf(drafted) ?? customOf(saved));
   if (heldFor !== key) {
     // Saved again: what was held belonged to the settings before.
     setHeldFor(key);
@@ -67,6 +78,8 @@ export function useRetentionGridEdit({
     (next: GridState) => {
       const blocked = hasProblem(next);
       setHeld(blocked ? next : null);
+      const own = customOf(next);
+      if (own !== null) setCustom(own);
       onEdit({ grid: next, drafts: blocked ? [] : draftsFor(next, saved), blocked });
     },
     [onEdit, saved],
@@ -74,5 +87,5 @@ export function useRetentionGridEdit({
   const discard = useCallback(() => {
     setHeld(null);
   }, []);
-  return { grid: held ?? drafted, blocked: held !== null, change, discard };
+  return { grid: held ?? drafted, blocked: held !== null, change, discard, custom };
 }

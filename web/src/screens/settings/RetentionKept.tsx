@@ -414,6 +414,7 @@ export function KeptFootage({
         marks={marks}
         presets={strategy === 'space'}
         onChange={edit.change}
+        custom={edit.custom}
         cellPaths={cellPaths}
         {...(layer === 'camera' ? { onReset } : {})}
       />

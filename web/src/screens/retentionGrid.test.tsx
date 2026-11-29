@@ -1,6 +1,8 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import i18next from 'i18next';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { useState } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { english } from '../i18n/generated/english';
@@ -186,7 +188,7 @@ test('picks a preset and shows Custom after an edit', async () => {
   render(<Harness start={presetGrid('standard')} onChange={onChange} />);
   const presets = screen.getByRole('radiogroup', { name: 'Preset' });
   expect(within(presets).getByRole('radio', { name: 'Standard' })).toBeChecked();
-  // Custom is what an edited grid shows, never a choice to press.
+  // With no grid of the person's own to put back, Custom cannot be pressed.
   expect(within(presets).getByRole('radio', { name: 'Custom' })).toBeDisabled();
 
   await user.click(within(presets).getByRole('radio', { name: 'Saver' }));
@@ -304,9 +306,24 @@ test('Regular and Events are quiet subheadings over their two rows; Kept sits on
   expect(within(regular).queryByRole('button', { name: /^Regular$/ })).toBeNull();
 });
 
-test('the preset control says in its tip why Custom is not a choice of its own', () => {
+test('the preset control says in its tip what Custom does and why it can be off', () => {
   render(<Harness start={CUSTOM} />);
   expect(screen.getByRole('button', { name: 'More about Preset' })).toBeInTheDocument();
+  expect(english.core.retentionGrid.presetInfo).toMatch(/until you make your own rows/);
+});
+
+test('Custom with nothing to put back looks disabled: the grid restyles no unselected disabled option', () => {
+  // An off Custom that read as pressable and did nothing. SegmentedControl's own
+  // disabled look (placeholder colour, default cursor) must reach it; it stays in place, never hidden.
+  const rules = readFileSync(join(__dirname, 'settings/RetentionGridView.module.css'), 'utf8');
+  expect(rules).not.toMatch(/input:disabled\):not\(:has\(input:checked\)\)/);
+  expect(rules).not.toMatch(/never looks disabled/);
+  render(<Harness start={presetGrid('standard')} />);
+  const custom = within(screen.getByRole('radiogroup', { name: 'Preset' })).getByRole('radio', {
+    name: 'Custom',
+  });
+  expect(custom).toBeVisible();
+  expect(custom).toBeDisabled();
 });
 
 test('is rows at every width: Regular with Kept, then the four cells, never a 2×2 grid', () => {

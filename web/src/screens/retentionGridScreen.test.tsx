@@ -696,3 +696,48 @@ test("a camera's recording mode reset to a global never is not overwritten by th
   expect(body?.values ?? {}).not.toHaveProperty('recording.mode');
   expect(body?.inherit).toContain('recording.mode');
 });
+
+/*
+ * Custom puts back the person's own grid, on a camera as on the global page:
+ * the restore is a draft like any edit, so a camera's other rows stay inherited and Discard drops it.
+ */
+const presetRadio = (container: HTMLElement, name: string) =>
+  within(within(container).getByRole('radiogroup', { name: 'Preset' })).getByRole('radio', {
+    name,
+  });
+
+test("Custom on a camera puts back the camera's edit and leaves its other rows inherited", async () => {
+  const user = sheetUser();
+  const { patches } = renderSettings();
+  const { panel, form } = await openGate(user);
+  await upToHours(user, grid(form), /^Regular, high quality/, '6');
+  expect(presetRadio(grid(form), 'Custom')).toBeChecked();
+  await user.click(presetRadio(grid(form), 'Standard'));
+  expect(cell(grid(form), /^Regular, high quality: As space allows/)).toBeInTheDocument();
+
+  await user.click(presetRadio(grid(form), 'Custom'));
+  expect(cell(grid(form), /^Regular, high quality: Up to 6 h/)).toBeInTheDocument();
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(cameraPatches(patches)).toHaveLength(1);
+  });
+  expect(cameraPatches(patches)[0]?.body).toEqual({
+    values: { 'retention.cap_regular_hq': 6 },
+    revision: expect.anything() as unknown,
+  });
+});
+
+test('Discard after Custom puts the saved grid back', async () => {
+  const user = sheetUser();
+  const { patches } = renderSettings();
+  const form = await retention();
+  await upToHours(user, grid(form), /^Regular, high quality/, '6');
+  await user.click(presetRadio(grid(form), 'Standard'));
+  await user.click(presetRadio(grid(form), 'Custom'));
+  expect(cell(grid(form), /^Regular, high quality: Up to 6 h/)).toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Discard' }));
+  expect(cell(grid(form), /^Regular, high quality: As space allows/)).toBeInTheDocument();
+  expect(presetRadio(grid(form), 'Standard')).toBeChecked();
+  expect(patches).toHaveLength(0);
+});
