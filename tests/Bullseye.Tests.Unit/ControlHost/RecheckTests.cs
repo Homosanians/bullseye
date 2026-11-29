@@ -584,6 +584,21 @@ public sealed class RecheckTests : IDisposable
     }
 
     [Fact]
+    public async Task A_job_the_hourly_cap_holds_does_not_keep_it_waiting()
+    {
+        // 2026-11-29: a catch-up backlog held by its share of the cap wants no compute, and the second look, which has its own share, waited behind it all the same.
+        QueuedSpan();
+        _jobs.RecordUsage("yard", "faces", 0, 500);
+        _jobs.Enqueue("obj", "yard", "faces", Tier2Classes.Catchup, T0, T0.AddSeconds(1));
+        Reply();
+
+        await DispatchAsync();
+
+        Assert.Contains(_runner.Ran, job => job.Klass == Tier2Classes.Recheck);
+        Assert.DoesNotContain(_runner.Ran, job => job.Klass == Tier2Classes.Catchup);
+    }
+
+    [Fact]
     public async Task With_one_job_slot_a_live_job_still_goes_out_beside_a_running_second_look()
     {
         QueuedSpan();
