@@ -382,6 +382,27 @@ public class RecheckRunnerTests
     }
 
     [Fact]
+    public async Task Time_spent_waiting_for_its_pace_is_not_counted_against_its_time_limit()
+    {
+        // 2026-11-29: paced work is slowed on purpose; a wall clock that counts its waits failed it on time and gave its span up after three tries.
+        using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 0, 30) };
+        rig.Recording.Add(0, 30);
+        var pacing = new RecheckPacing(() => (0, TimeSpan.Zero), () => 0, TimeProvider.System);
+        var runner = new RecheckRunner(
+            rig.Worker, rig.Recording, _ => rig.NewDecoder(), () => null, () => rig.AnalysisWidth, _ => null, TimeProvider.System, NullLogger.Instance, pacing: pacing);
+        Tier2Job job = Job(0, 30);
+        job.RecheckCamera = RuntimeRig.Camera("gate", rateFps: 5);
+        long started = TimeProvider.System.GetTimestamp();
+
+        // The pace starts at its floor: a frame, then the next one only seconds later. Live work stops it well after its time limit.
+        RecheckOutcome outcome = await runner.RunAsync(job, "auto", () => TimeProvider.System.GetElapsedTime(started) > TimeSpan.FromSeconds(1.5), TimeSpan.FromMilliseconds(500), default)
+            .WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded), (outcome.State, outcome.Reason));
+        Assert.True(outcome.Paced > TimeSpan.FromSeconds(1), $"paced {outcome.Paced}");
+    }
+
+    [Fact]
     public async Task On_the_main_stream_it_reads_at_the_offset_and_answers_on_the_sub_streams_timeline()
     {
         // The main stream shows everything a second later: someone there from 3 s was there from 2 s on the sub stream.
