@@ -46,6 +46,7 @@ public sealed class Tier2Executor
     private readonly Tier2Metrics? _metrics;
     private int _offsetRunning;
     private int _recheckRunning;
+    private int _answering;
 
     /// <param name="reader">The recorded reads; null when the AI host has no feed socket: every job is refused <c>unavailable</c>.</param>
     /// <param name="decoders">A decoder for <c>analysis.hw_decode</c>'s value; null without FFmpeg: every job is refused <c>unavailable</c>.</param>
@@ -156,9 +157,24 @@ public sealed class Tier2Executor
             return Refuse(job, reason);
         }
 
+        Interlocked.Increment(ref _answering);
+        try
+        {
+            return await AnswerAsync(job, lease, configuration!, masks, cancellation).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _answering);
+        }
+    }
+
+    /// <summary>The module job on its lease, to its answer; the lease is given back when its work really ends, which may be after the answer.</summary>
+    private async Task<Tier2Reply> AnswerAsync(Tier2Job job, Tier2ModelPool.Lease lease, AnalysisConfiguration configuration, IReadOnlyList<(float X, float Y)[]> masks,
+        CancellationToken cancellation)
+    {
         long started = _time.GetTimestamp();
         var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        var run = new Run(this, job, lease, configuration!.HwDecode, masks);
+        var run = new Run(this, job, lease, configuration.HwDecode, masks);
         var settled = new Settled();
         Task<Outcome> work = Task.Run(
             async () =>
@@ -464,8 +480,8 @@ public sealed class Tier2Executor
 
     /// <summary>
     /// The core's second look at skipped frames, with the camera's analysis the job brings: one at a time, beside the live cameras at the pace they leave
-    /// room for (<see cref="RecheckPacing"/>), never while a module's job or an analysis replay runs. It gives way at once when one comes, or when its pace
-    /// stays paused (<c>yielded</c>: asked again later, from where it got to).
+    /// room for (<see cref="RecheckPacing"/>), never while a module's job that is still to be answered or an analysis replay runs. It gives way at once when
+    /// one comes, or when its pace stays paused (<c>yielded</c>: asked again later, from where it got to).
     /// </summary>
     private async Task<Tier2Reply> RunRecheckAsync(Tier2Job job, CancellationToken cancellation)
     {
@@ -485,7 +501,9 @@ public sealed class Tier2Executor
         }
 
         // A detector short of time is not a reason: the pace (RecheckPacing) slows the job down for the live frames, and gives way if it stays paused.
-        bool MustYield() => _pool.RunningAll > 0 || ReplayRunning?.Invoke() == true;
+        // Only the module jobs whose caller still waits count, not every slot taken (2026-11-29): a job answered on time-out or while its models load
+        // keeps its slot until its work returns, which a stuck native call puts off until a restart, and the second look gave way to it all that while.
+        bool MustYield() => Volatile.Read(ref _answering) > 0 || ReplayRunning?.Invoke() == true;
         if (MustYield())
         {
             return Busy(Refuse(job, Tier2Reasons.Yielded));
