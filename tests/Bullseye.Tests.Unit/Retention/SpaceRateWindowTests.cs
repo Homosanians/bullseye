@@ -89,8 +89,8 @@ public class SpaceRateWindowTests
             .. all.GroupBy(s => (s.Id.CameraId, s.Id.Stream)).Select(group => new StreamFigure(group.Key.CameraId, group.Key.Stream)
             {
                 UsedBytes = group.Sum(s => s.SizeBytes),
-                Bytes24h = group.Where(s => Footage.Now - (s.Id.StartUtc + s.Duration) < window).Sum(s => s.SizeBytes),
-                Span24h = window,
+                BytesWindow = group.Where(s => Footage.Now - (s.Id.StartUtc + s.Duration) < window).Sum(s => s.SizeBytes),
+                SpanWindow = window,
                 OldestUtc = group.Min(s => s.Id.StartUtc),
                 NewestEndUtc = group.Max(s => s.Id.StartUtc + s.Duration),
             }),

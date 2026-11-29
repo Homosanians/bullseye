@@ -54,10 +54,10 @@ public static partial class RetentionPlanner
         public Int128 Expired;
         public long Oldest;
         public long NewestEnd;
-        public long Bytes24;
-        public long First24;
+        public long WindowBytes;
+        public long WindowFirst;
         public bool Any;
-        public bool Has24;
+        public bool HasWindow;
 
         public void Observe(long start, long end, long size, long now)
         {
@@ -74,11 +74,11 @@ public static partial class RetentionPlanner
             }
 
             Used += size;
-            if (end > now - TimeSpan.TicksPerDay)
+            if (end > now - SpaceBudgets.RateWindow.Ticks)
             {
-                Bytes24 += size;
-                First24 = Has24 ? Math.Min(First24, start) : start;
-                Has24 = true;
+                WindowBytes += size;
+                WindowFirst = HasWindow ? Math.Min(WindowFirst, start) : start;
+                HasWindow = true;
             }
         }
     }
@@ -119,15 +119,15 @@ public static partial class RetentionPlanner
                 figures.Add(new StreamFigure(input.CameraIds[key / 2], (StreamRole)(key % 2))
                 {
                     UsedBytes = Capped(Int128.Max(0, stats.Used - stats.Expired)),
-                    Bytes24h = stats.Bytes24,
-                    Span24h = stats.Has24 ? TimeSpan.FromTicks(Math.Clamp(input.Now - stats.First24, 0, TimeSpan.TicksPerDay)) : TimeSpan.Zero,
+                    BytesWindow = stats.WindowBytes,
+                    SpanWindow = stats.HasWindow ? TimeSpan.FromTicks(Math.Clamp(input.Now - stats.WindowFirst, 0, SpaceBudgets.RateWindow.Ticks)) : TimeSpan.Zero,
                     OldestUtc = Utc(stats.Oldest),
                     NewestEndUtc = Utc(stats.NewestEnd),
                 });
             }
         }
 
-        SpaceBudgetResult budgets = SpaceBudgets.Compute(figures, input.Policy, input.Limit);
+        SpaceBudgetResult budgets = SpaceBudgets.Compute(figures, input.Policy, input.Limit, Utc(input.Now));
         var taken = new List<(int Index, DeletionReason Reason)>();
         var takenBytes = new Dictionary<(string, StreamRole), long>();
         if (kept > input.Limit)

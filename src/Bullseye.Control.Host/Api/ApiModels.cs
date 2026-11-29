@@ -318,7 +318,8 @@ public sealed record DeletedCameraModel(string CameraId, string? Name, DateTimeO
 /// <summary>
 /// The space strategy's figures for one stream. <paramref name="EstimatedDays"/> and
 /// <paramref name="BytesPerDay"/> are null while the camera has less than an hour of data ("estimating"), and for a settled
-/// stream, which takes no part in the sharing (its camera is switched off, or wrote nothing in 24 hours).
+/// stream, which takes no part in the sharing (its camera is switched off, or wrote nothing in a day). <paramref name="BytesPerDay"/> is
+/// measured over the last week.
 /// <paramref name="Oldest"/> is the start of the oldest footage of the stream on the volume.
 /// </summary>
 public sealed record StreamEstimateModel(string CameraId, string Stream, long BudgetBytes, long UsedBytes, double? BytesPerDay, double? EstimatedDays, DateTimeOffset? Oldest, bool Settled)

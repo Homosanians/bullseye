@@ -4,8 +4,8 @@ namespace Bullseye.Media.Retention;
 
 /// <summary>
 /// Keeps the measured rates of the space strategy steady, so that budgets do not flap with every pass.
-/// A rate is the last 24 hours of a stream's writing (<see cref="StreamFigure.Bytes24h"/> over
-/// <see cref="StreamFigure.Span24h"/>); this recomputes it once per <see cref="Refresh"/> and hands the same figures
+/// A rate is the last week of a stream's writing (<see cref="StreamFigure.BytesWindow"/> over
+/// <see cref="StreamFigure.SpanWindow"/>); this recomputes it once per <see cref="Refresh"/> and hands the same figures
 /// back in between. A stream met for the first time is measured at once, so that a new camera gets a budget; it then
 /// keeps that measurement until the next refresh too. What the figures say about the footage itself (used bytes, oldest,
 /// newest) is always the fresh figure: only the rate is held. Not thread-safe; one pass at a time uses it.
@@ -36,11 +36,11 @@ public sealed class RateSmoother(TimeSpan? refresh = null)
             (string, StreamRole) key = (figure.CameraId, figure.Stream);
             if (!_held.TryGetValue(key, out (long Bytes, TimeSpan Span) rate))
             {
-                rate = (figure.Bytes24h, figure.Span24h);
+                rate = (figure.BytesWindow, figure.SpanWindow);
                 _held[key] = rate;
             }
 
-            result.Add(figure with { Bytes24h = rate.Bytes, Span24h = rate.Span });
+            result.Add(figure with { BytesWindow = rate.Bytes, SpanWindow = rate.Span });
         }
 
         return result;
