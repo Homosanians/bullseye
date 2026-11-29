@@ -72,7 +72,9 @@ included, over the last hour, rolling.
 Work that does not fit waits, marked held, with no expiry. A job is dropped and counted when its
 footage was deleted before it could run, or after it failed three times. A skipped moment whose
 second look failed three times is not lost: it is kept and counted as failed, but not queued
-again, so a moment that cannot be decoded does not use the detector for ever. When a camera
+again, so a moment that cannot be decoded does not use the detector for ever. A second look that
+runs out its time nine times while slowed for the live pictures, with nothing done in between, is
+given up the same way. When a camera
 already keeps its 1000 moments, these failed ones are let go first.
 
 ## Which recordings it may read

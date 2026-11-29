@@ -929,6 +929,24 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// <summary>What the answer does to a second look. What it found is kept once and the job goes; footage gone is dropped and counted; a refusal only waits.</summary>
     private void SettleRecheck(Tier2QueuedJob job, Wire.Tier2Reply reply, DateTimeOffset now)
     {
+        SettleRecheckJob(job, reply, now);
+        ForgetRanOutIfGone(job);
+    }
+
+    /// <summary>A second look that left the queue, however it ended, leaves no no-progress count behind.</summary>
+    private void ForgetRanOutIfGone(Tier2QueuedJob job)
+    {
+        if (job.Klass == Tier2Classes.Recheck && !_queue.Exists(job.Id))
+        {
+            lock (_gate)
+            {
+                _ranOut.Remove(job.Id);
+            }
+        }
+    }
+
+    private void SettleRecheckJob(Tier2QueuedJob job, Wire.Tier2Reply reply, DateTimeOffset now)
+    {
         if (RecheckOn?.Invoke(job.CameraId) == false)
         {
             _queue.Retry(job, countAttempt: false, now + RecheckBackOff);
@@ -987,7 +1005,8 @@ public sealed class Tier2Dispatcher : BackgroundService
                 }
 
                 // A give-way counts no attempt, but one that ran out its time under the pace with nothing done, again and again, would be asked for ever:
-                // every RanOutInARow in a row count one. Any progress starts the count again.
+                // every RanOutInARow of them count one. Only progress starts the count again; a give-way with nothing done for another reason (a paused
+                // pace, module work) neither counts nor clears it.
                 bool ranOut = reply.RanOut && !partDone;
                 bool countAttempt = false;
                 lock (_gate)
@@ -998,7 +1017,7 @@ public sealed class Tier2Dispatcher : BackgroundService
                         countAttempt = inARow >= RanOutInARow;
                         _ranOut[job.Id] = countAttempt ? 0 : inARow;
                     }
-                    else
+                    else if (partDone)
                     {
                         _ranOut.Remove(job.Id);
                     }
@@ -1021,11 +1040,6 @@ public sealed class Tier2Dispatcher : BackgroundService
 
                 lock (_gate)
                 {
-                    if (!_queue.Exists(job.Id))
-                    {
-                        _ranOut.Remove(job.Id);
-                    }
-
                     _recheckAfter = now + RecheckBackOff;
                     _recheckGaveWay = reply.PacePaused ? "its pace stayed paused: the live cameras left no room"
                         : ranOut ? "it ran out its time under its pace before it got anywhere"
@@ -1166,6 +1180,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     private void Drop(Tier2QueuedJob job, string reason)
     {
         _queue.Drop(job, reason);
+        ForgetRanOutIfGone(job);
         _droppedByModule.AddOrUpdate(job.Module, 1, (_, count) => count + 1);
         Reindex?.Settled(job, reason, null);
         if (reason == Tier2JobStore.CameraGone)
@@ -1186,6 +1201,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     {
         if (!_queue.Retry(job, countAttempt, notBefore))
         {
+            ForgetRanOutIfGone(job);
             Reindex?.Settled(job, Tier2JobStore.Failed, null);
             CatchUp?.Settled(job, CatchUpStore.Failed);
             Recheck?.Settled(job, RecheckStore.Failed);
