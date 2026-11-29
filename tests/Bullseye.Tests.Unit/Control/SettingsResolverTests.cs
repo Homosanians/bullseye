@@ -249,6 +249,20 @@ public class SettingsResolverTests
     }
 
     [Fact]
+    public void An_event_mode_no_layer_sets_is_the_share_under_both_strategies_and_a_stored_one_wins()
+    {
+        // The Standard preset (everything as space allows) is the default under Automatic and Fixed days alike.
+        EffectiveSettings automatic = SettingsResolver.Resolve(BuiltInDefaults.Settings, SettingsLayer.Empty).Settings;
+        EffectiveSettings fixedDays = SettingsResolver.Resolve(BuiltInDefaults.Settings, new SettingsLayer { RetentionStrategy = RetentionStrategy.Days }).Settings;
+        EffectiveSettings fixedOff = SettingsResolver.Resolve(
+            BuiltInDefaults.Settings, new SettingsLayer { RetentionStrategy = RetentionStrategy.Days, RetentionEventMode = RetentionEventMode.Off }).Settings;
+
+        Assert.Equal(RetentionEventMode.Share, automatic.RetentionEventMode);
+        Assert.Equal(RetentionEventMode.Share, fixedDays.RetentionEventMode);
+        Assert.Equal(RetentionEventMode.Off, fixedOff.RetentionEventMode);
+    }
+
+    [Fact]
     public void The_built_in_defaults_are_the_table_the_owner_accepted()
     {
         EffectiveSettings d = BuiltInDefaults.Settings;

@@ -9,11 +9,11 @@ using Bullseye.Tests.Unit.Retention;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The built-in defaults read as the Standard preset: everything As space allows, event footage kept past
-/// continuous footage within the event share. The policy is built as the server builds it, from the settings through the
-/// desired configuration to the media core's retention policy, once for the old Standard (event mode off, stored as such) and
-/// once for the new defaults (nothing stored). Switching must delete nothing that still fits, and never what is locked, held or
-/// the sub stream's newest hour.
+/// The built-in defaults read as the Standard preset: event footage kept past continuous footage within the event
+/// share, under Automatic and under Fixed days (there within the days, continuous footage giving way under pressure). The policy is
+/// built as the server builds it, from the settings through the desired configuration to the media core's retention policy, once for
+/// the old Standard (event mode off, stored as such) and once for the new defaults (nothing stored). Switching must delete nothing that
+/// still fits, and never what is locked, held back or the sub stream's newest hour.
 /// </summary>
 public class DefaultRetentionSwitchTests
 {
@@ -51,65 +51,176 @@ public class DefaultRetentionSwitchTests
         };
     }
 
-    /// <summary>Three days of both streams of both cameras in ten-minute segments, an event in every <paramref name="every"/>th segment.</summary>
-    private static RetentionSnapshot Recorded(IEnumerable<RecordedEvent>? extraEvents = null, IEnumerable<LockedRange>? locked = null, int every = 6)
+    /// <summary>
+    /// Two cameras that differ: the gate, three days of a busy main stream with an event in every sixth segment; the yard, two days of
+    /// a quieter one with an event in every ninth. Ten-minute segments, the newest ending now.
+    /// </summary>
+    private static RetentionSnapshot Recorded(IEnumerable<RecordedEvent>? extraEvents = null, IEnumerable<LockedRange>? locked = null)
     {
-        List<RecordedSegment> segments =
-        [
-            .. Footage.Recording("gate", StreamRole.Main, 3, Ten, 1_000),
-            .. Footage.Recording("gate", StreamRole.Sub, 3, Ten, 200),
-            .. Footage.Recording("yard", StreamRole.Main, 3, Ten, 1_000),
-            .. Footage.Recording("yard", StreamRole.Sub, 3, Ten, 200),
+        List<RecordedSegment> gate = [.. Footage.Recording("gate", StreamRole.Main, 3, Ten, 1_000), .. Footage.Recording("gate", StreamRole.Sub, 3, Ten, 200)];
+        List<RecordedSegment> yard = [.. Footage.Recording("yard", StreamRole.Main, 2, Ten, 600), .. Footage.Recording("yard", StreamRole.Sub, 2, Ten, 150)];
+        IEnumerable<RecordedEvent> events = [
+            .. gate.Where((_, i) => i % 6 == 0).Select(segment => Footage.EventInside(segment)),
+            .. yard.Where((_, i) => i % 9 == 0).Select(segment => Footage.EventInside(segment)),
         ];
-        IEnumerable<RecordedEvent> events = segments.Where((_, i) => i % every == 0).Select(segment => Footage.EventInside(segment));
-        return Footage.Snapshot(segments, [.. events, .. extraEvents ?? []], locked);
+        return Footage.Snapshot([.. gate, .. yard], [.. events, .. extraEvents ?? []], locked);
     }
 
+    private static List<RecordedSegment> Stream(RetentionSnapshot snapshot, string camera, StreamRole stream) =>
+        [.. snapshot.Segments.Where(s => s.Id.CameraId == camera && s.Id.Stream == stream).OrderBy(s => s.Id.StartUtc)];
+
+    private static HashSet<SegmentId> Gone(RetentionPlan plan) => plan.Deletions.Select(d => d.Segment).ToHashSet();
+
+    /// <summary>The bytes of the segments that share time with an event still in progress, from its pre-roll on.</summary>
+    private static long OpenEventBytes(RetentionSnapshot snapshot, RecordedEvent open, HashSet<SegmentId>? only = null) =>
+        snapshot.Segments
+            .Where(s => s.Id.CameraId == open.CameraId && s.Id.StartUtc + s.Duration > open.StartUtc - open.PreRoll && (only is null || only.Contains(s.Id)))
+            .Sum(s => s.SizeBytes);
+
+    private static RecordedEvent InProgress(string camera, TimeSpan startedAgo) =>
+        new(camera, Footage.Now - startedAgo, null, true, Footage.PreRoll, Footage.PostRoll);
+
     [Fact]
-    public void The_built_in_defaults_keep_event_footage_by_its_share_and_a_stored_off_stays_off()
+    public void Under_automatic_the_built_in_defaults_keep_event_footage_by_its_share_and_a_stored_off_stays_off()
     {
         Assert.Equal(EventFootageMode.Share, PolicyOf(SettingsLayer.Empty, long.MaxValue).Global.EventMode);
         Assert.Equal(RetentionLimits.DefaultEventSpacePercent, PolicyOf(SettingsLayer.Empty, long.MaxValue).Global.EventSpacePercent);
         Assert.Equal(EventFootageMode.Off, PolicyOf(OldStandard, long.MaxValue).Global.EventMode);
     }
 
-    [Fact]
-    public void Switching_from_the_old_standard_to_the_new_defaults_deletes_nothing_while_the_footage_fits()
+    /// <summary>Fixed 30 days on two cameras, an hour a segment, with two days past the days and an event in every tenth hour.</summary>
+    private static RetentionSnapshot FixedDaysRecorded()
     {
-        RetentionSnapshot snapshot = Recorded();
-        long fits = Footage.Stored(snapshot);
+        TimeSpan hour = TimeSpan.FromHours(1);
+        List<RecordedSegment> segments =
+        [
+            .. Footage.Recording("gate", StreamRole.Main, 32, hour, 1_000), .. Footage.Recording("gate", StreamRole.Sub, 32, hour, 200),
+            .. Footage.Recording("yard", StreamRole.Main, 32, hour, 800), .. Footage.Recording("yard", StreamRole.Sub, 32, hour, 150),
+        ];
+        return Footage.Snapshot(segments, segments.Where((_, i) => i % 10 == 0).Select(s => Footage.EventInside(s)));
+    }
 
-        RetentionPlan before = Footage.Plan(snapshot, PolicyOf(OldStandard, fits));
-        RetentionPlan after = Footage.Plan(snapshot, PolicyOf(SettingsLayer.Empty, fits));
+    private static readonly SettingsLayer FixedDays = new() { RetentionStrategy = Bullseye.Control.Domain.Settings.RetentionStrategy.Days };
 
-        Assert.Empty(before.Deletions);
-        Assert.Empty(after.Deletions);
-        Assert.DoesNotContain(after.Alerts, alert => alert.Kind == RetentionAlertKind.PolicyInvalid);
+    [Fact]
+    public void Under_fixed_days_the_built_in_defaults_keep_event_footage_by_its_share_too()
+    {
+        Assert.Equal(EventFootageMode.Share, PolicyOf(FixedDays, long.MaxValue).Global.EventMode);
+        Assert.Equal(EventFootageMode.Off, PolicyOf(FixedDays with { RetentionEventMode = RetentionEventMode.Off }, long.MaxValue).Global.EventMode);
+    }
+
+    [Fact]
+    public void Under_fixed_days_with_room_the_defaults_take_only_what_is_past_the_days()
+    {
+        RetentionSnapshot snapshot = FixedDaysRecorded();
+
+        RetentionPlan plan = Footage.Plan(snapshot, PolicyOf(FixedDays, Footage.Stored(snapshot)));
+
+        Assert.NotEmpty(plan.Deletions);
+        Assert.All(plan.Deletions, deletion => Assert.True(Footage.AgeDays(snapshot.Segments.First(s => s.Id == deletion.Segment)) >= 30));
+        Assert.All(Footage.Left(snapshot, plan), segment => Assert.True(Footage.AgeDays(segment) < 30));
+    }
+
+    [Fact]
+    public void Under_fixed_days_and_pressure_the_defaults_protect_events_within_the_days_and_continuous_footage_gives_way()
+    {
+        // Fixed 30 days, a disk that holds 25 of them.
+        RetentionSnapshot snapshot = FixedDaysRecorded();
+        long within30 = snapshot.Segments.Where(s => Footage.AgeDays(s) < 30).Sum(s => s.SizeBytes);
+        long holds25 = within30 * 25 / 30;
+        var withEvents = snapshot.Segments.Where(s => snapshot.Events.Any(e => e.CameraId == s.Id.CameraId && e.StartUtc >= s.Id.StartUtc && e.StartUtc < s.Id.StartUtc + s.Duration)).Select(s => s.Id).ToHashSet();
+
+        RetentionPlan defaults = Footage.Plan(snapshot, PolicyOf(FixedDays, holds25));
+        RetentionPlan off = Footage.Plan(snapshot, PolicyOf(FixedDays with { RetentionEventMode = RetentionEventMode.Off }, holds25));
+        List<RecordedSegment> left = Footage.Left(snapshot, defaults);
+
+        // Both keep to the limit, and nothing outlives the days.
+        Assert.True(Footage.Kept(snapshot, defaults) <= holds25);
+        Assert.True(Footage.Kept(snapshot, off) <= holds25);
+        Assert.All(left, segment => Assert.True(Footage.AgeDays(segment) < 30));
+
+        // Events outlive the continuous footage around them: the oldest kept event is older than the oldest kept continuous footage.
+        double oldestContinuous = left.Where(s => !withEvents.Contains(s.Id)).Max(Footage.AgeDays);
+        double oldestEvent = left.Where(s => withEvents.Contains(s.Id)).Max(Footage.AgeDays);
+        Assert.True(oldestEvent > oldestContinuous + 1, $"oldest event {oldestEvent:F1} d, oldest continuous {oldestContinuous:F1} d");
+
+        // Within the share: continuous footage gives way, so the defaults keep more event bytes and fewer continuous bytes than off.
+        long Bytes(List<RecordedSegment> kept, bool events) => kept.Where(s => withEvents.Contains(s.Id) == events).Sum(s => s.SizeBytes);
+        List<RecordedSegment> leftOff = Footage.Left(snapshot, off);
+        Assert.True(Bytes(left, events: true) > Bytes(leftOff, events: true));
+        Assert.True(Bytes(left, events: false) < Bytes(leftOff, events: false));
+        // What only the share keeps, the events older than all kept continuous footage, stays within the share of the space.
+        long protectedOnly = left.Where(s => withEvents.Contains(s.Id) && Footage.AgeDays(s) > oldestContinuous).Sum(s => s.SizeBytes);
+        Assert.True(protectedOnly > 0 && protectedOnly <= holds25 * RetentionLimits.DefaultEventSpacePercent / 100, $"kept by the share alone: {protectedOnly}");
     }
 
     [Theory]
     [MemberData(nameof(Layers))]
-    public void Under_pressure_locked_and_held_footage_and_the_newest_hour_of_the_sub_stream_are_never_taken(string layer)
+    public void Switching_deletes_nothing_while_the_footage_fits_at_or_below_the_limit(string layer)
+    {
+        RetentionSnapshot snapshot = Recorded();
+        long stored = Footage.Stored(snapshot);
+
+        foreach (long limit in new[] { stored, stored + 1, stored + (stored / 2) })
+        {
+            RetentionPlan plan = Footage.Plan(snapshot, PolicyOf(LayerOf(layer), limit));
+            Assert.Empty(plan.Deletions);
+            Assert.DoesNotContain(plan.Alerts, alert => alert.Kind == RetentionAlertKind.PolicyInvalid);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Layers))]
+    public void Under_pressure_locked_clips_on_either_camera_and_the_newest_hour_of_the_sub_stream_are_never_taken(string layer)
     {
         RetentionSnapshot plain = Recorded();
-        List<RecordedSegment> gateMain = [.. plain.Segments.Where(s => s.Id.CameraId == "gate" && s.Id.Stream == StreamRole.Main).OrderBy(s => s.Id.StartUtc)];
-        RecordedSegment oldestYard = plain.Segments.Where(s => s.Id.CameraId == "yard").MinBy(s => s.Id.StartUtc);
+        RecordedSegment[] gateLocked = [.. Stream(plain, "gate", StreamRole.Main).Take(12)];
+        RecordedSegment[] yardLocked = [.. Stream(plain, "yard", StreamRole.Sub).Skip(3).Take(6)];
+        RetentionSnapshot snapshot = Recorded(locked: [.. gateLocked.Concat(yardLocked).Select(Footage.LockOn)]);
 
-        // The oldest main footage of the gate is locked; a counted event row with no end holds the yard back.
-        LockedRange[] locks = [.. gateMain.Take(12).Select(Footage.LockOn)];
-        var broken = new RecordedEvent("yard", oldestYard.Id.StartUtc, oldestYard.Id.StartUtc.AddSeconds(-5), true, Footage.PreRoll, Footage.PostRoll);
-        RetentionSnapshot snapshot = Recorded([broken], locks);
+        RetentionPlan plan = Footage.Plan(snapshot, PolicyOf(LayerOf(layer), Footage.Stored(snapshot) / 2));
+
+        HashSet<SegmentId> gone = Gone(plan);
+        Assert.Contains(gone, id => id.CameraId == "yard");
+        Assert.DoesNotContain(gateLocked.Concat(yardLocked), segment => gone.Contains(segment.Id));
+        Assert.DoesNotContain(
+            snapshot.Segments.Where(s => s.Id.Stream == StreamRole.Sub && Footage.AgeDays(s) < RetentionPlanner.SubMinimum.TotalDays),
+            segment => gone.Contains(segment.Id));
+    }
+
+    [Theory]
+    [MemberData(nameof(Layers))]
+    public void A_camera_held_back_by_an_unreadable_event_row_loses_nothing(string layer)
+    {
+        RecordedSegment oldestYard = Recorded().Segments.Where(s => s.Id.CameraId == "yard").MinBy(s => s.Id.StartUtc);
+        var unreadable = new RecordedEvent("yard", oldestYard.Id.StartUtc, oldestYard.Id.StartUtc.AddSeconds(-5), true, Footage.PreRoll, Footage.PostRoll);
+        RetentionSnapshot snapshot = Recorded([unreadable]);
+
         RetentionPlan plan = Footage.Plan(snapshot, PolicyOf(LayerOf(layer), Footage.Stored(snapshot) / 2));
 
         Assert.NotEmpty(plan.Deletions);
+        Assert.DoesNotContain(Gone(plan), id => id.CameraId == "yard");
+    }
+
+    [Theory]
+    [MemberData(nameof(Layers))]
+    public void Every_deletion_names_a_closed_segment_of_the_snapshot_never_the_one_being_written(string layer)
+    {
+        // The segment being written is not in a snapshot: it starts where the newest closed one ends, now.
+        RetentionSnapshot snapshot = Recorded();
         var ids = snapshot.Segments.Select(s => s.Id).ToHashSet();
+        SegmentId[] writing = [.. CameraIds.SelectMany(camera => new[] { new SegmentId(camera, StreamRole.Main, Footage.Now), new SegmentId(camera, StreamRole.Sub, Footage.Now) })];
+
+        RetentionPlan plan = Footage.Plan(snapshot, PolicyOf(LayerOf(layer), Footage.Stored(snapshot) / 4));
+
+        Assert.NotEmpty(plan.Deletions);
         Assert.All(plan.Deletions, deletion => Assert.Contains(deletion.Segment, ids));
-        var gone = plan.Deletions.Select(d => d.Segment).ToHashSet();
-        Assert.DoesNotContain(gateMain.Take(12), segment => gone.Contains(segment.Id));
-        Assert.DoesNotContain(gone, id => id.CameraId == "yard");
-        Assert.DoesNotContain(
-            snapshot.Segments.Where(s => s.Id.CameraId == "gate" && s.Id.Stream == StreamRole.Sub && Footage.AgeDays(s) < RetentionPlanner.SubMinimum.TotalDays),
-            segment => gone.Contains(segment.Id));
+        Assert.DoesNotContain(plan.Deletions, deletion => writing.Contains(deletion.Segment));
+        foreach (string camera in CameraIds)
+        {
+            Assert.DoesNotContain(Stream(snapshot, camera, StreamRole.Main)[^1].Id, Gone(plan));
+            Assert.DoesNotContain(Stream(snapshot, camera, StreamRole.Sub)[^1].Id, Gone(plan));
+        }
     }
 
     [Theory]
@@ -129,17 +240,46 @@ public class DefaultRetentionSwitchTests
     [Fact]
     public void Under_pressure_the_new_defaults_take_continuous_footage_before_the_event_footage_within_its_share()
     {
-        // Events in one segment of 24, well within the share of what is left at half the space.
-        RetentionSnapshot snapshot = Recorded(every: 24);
+        RetentionSnapshot snapshot = Recorded();
         long limit = Footage.Stored(snapshot) / 2;
 
         RetentionPlan before = Footage.Plan(snapshot, PolicyOf(OldStandard, limit));
         RetentionPlan after = Footage.Plan(snapshot, PolicyOf(SettingsLayer.Empty, limit));
 
-        // The old Standard takes the oldest footage, events and all; the new defaults take continuous footage and keep the events.
+        // Both keep to the limit. The old Standard takes the oldest footage, events and all; the new defaults keep more event footage.
         var withEvents = snapshot.Segments.Where(s => snapshot.Events.Any(e => e.CameraId == s.Id.CameraId && e.StartUtc >= s.Id.StartUtc && e.StartUtc < s.Id.StartUtc + s.Duration)).Select(s => s.Id).ToHashSet();
+        long EventBytesKept(RetentionPlan plan) => snapshot.Segments.Where(s => withEvents.Contains(s.Id) && !Gone(plan).Contains(s.Id)).Sum(s => s.SizeBytes);
+        Assert.True(Footage.Kept(snapshot, before) <= limit);
+        Assert.True(Footage.Kept(snapshot, after) <= limit);
         Assert.Contains(before.Deletions, deletion => withEvents.Contains(deletion.Segment));
-        Assert.DoesNotContain(after.Deletions, deletion => withEvents.Contains(deletion.Segment));
-        Assert.Equal(before.Deletions.Sum(d => d.Bytes) > 0, after.Deletions.Sum(d => d.Bytes) > 0);
+        Assert.True(EventBytesKept(after) > EventBytesKept(before), $"event bytes kept: {EventBytesKept(after)} against {EventBytesKept(before)}");
+    }
+
+    [Fact]
+    public void An_event_still_in_progress_within_its_share_is_never_taken_under_the_new_defaults()
+    {
+        RecordedEvent open = InProgress("yard", TimeSpan.FromHours(3));
+        RetentionSnapshot snapshot = Recorded([open]);
+
+        RetentionPlan plan = Footage.Plan(snapshot, PolicyOf(SettingsLayer.Empty, Footage.Stored(snapshot) / 2));
+
+        Assert.Contains(Gone(plan), id => id.CameraId == "yard");
+        Assert.Equal(0, OpenEventBytes(snapshot, open, Gone(plan)));
+    }
+
+    [Fact]
+    public void At_a_tight_limit_the_new_defaults_take_no_more_of_an_event_in_progress_than_the_old_standard()
+    {
+        RecordedEvent open = InProgress("yard", TimeSpan.FromHours(9));
+        RetentionSnapshot snapshot = Recorded([open]);
+        long tight = Footage.Stored(snapshot) / 10;
+
+        long takenBefore = OpenEventBytes(snapshot, open, Gone(Footage.Plan(snapshot, PolicyOf(OldStandard, tight))));
+        long takenAfter = OpenEventBytes(snapshot, open, Gone(Footage.Plan(snapshot, PolicyOf(SettingsLayer.Empty, tight))));
+
+        // An event in progress covers the camera's newest footage, which both keep longest; past its share it goes as regular
+        // footage, oldest first, so the new defaults can only match the old Standard here, never take more.
+        Assert.True(takenBefore > 0, "the old Standard takes part of it");
+        Assert.True(takenAfter <= takenBefore, $"taken: {takenAfter} against {takenBefore}");
     }
 }
