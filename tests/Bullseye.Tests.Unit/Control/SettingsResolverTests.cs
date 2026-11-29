@@ -260,7 +260,7 @@ public class SettingsResolverTests
         Assert.Equal(30, d.RetentionTotalDays);
         Assert.False(d.RetentionTiered);
         Assert.Equal(14, d.RetentionHighQualityDays);
-        Assert.Equal(RetentionEventMode.Off, d.RetentionEventMode);
+        Assert.Equal(RetentionEventMode.Share, d.RetentionEventMode);
         Assert.Equal((30, 30, 20), (d.RetentionEventHqDays, d.RetentionEventLqDays, d.RetentionEventSpacePercent));
         Assert.Equal((RetentionEventQuality.Split, false, 30), (d.RetentionEventQuality, d.RetentionEventQualityOwn, d.RetentionEventHqShare));
         Assert.Equal(0, d.EventProtectionDays);

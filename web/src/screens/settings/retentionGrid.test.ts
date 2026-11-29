@@ -65,23 +65,47 @@ const withCell = (grid: GridState, key: CellKey, rule: CellRule): GridState => (
 });
 
 describe('presets', () => {
-  it('reads the built-in defaults (event mode off) as both event cells Same as continuous, preset Standard', () => {
+  it('reads the built-in defaults (event mode share) as every cell As space allows, preset Standard', () => {
     const grid = gridOf(reader(), 'space');
     expect(grid.regularKept).toBe(true);
     expect(grid.cells).toEqual({
       regularHigh: SPACE,
       regularLow: SPACE,
-      eventHigh: APART,
-      eventLow: APART,
+      eventHigh: SPACE,
+      eventLow: SPACE,
     });
     expect(presetOf(grid)).toBe('standard');
   });
 
-  it('writes Standard as event mode off, four unset caps and recording.mode always', () => {
+  it('writes nothing when Standard is chosen on the built-in defaults', () => {
+    expect(draftsFor(presetGrid('standard'), gridOf(reader(), 'space'))).toEqual([]);
+  });
+
+  it('reads a stored event mode off (the old Standard) as both event cells Same as continuous, Custom, and rewrites nothing', () => {
+    const stored = gridOf(reader({ 'retention.event_mode': 'off' }), 'space');
+    expect(stored.cells).toEqual({
+      regularHigh: SPACE,
+      regularLow: SPACE,
+      eventHigh: APART,
+      eventLow: APART,
+    });
+    expect(presetOf(stored)).toBe('custom');
+    expect(draftsFor(stored, stored)).toEqual([]);
+    expect(draftsFor(presetGrid('standard'), stored)).toEqual([['retention.event_mode', 'share']]);
+  });
+
+  it('tells Standard, Events only and Saver apart', () => {
+    expect(presetOf(presetGrid('standard'))).toBe('standard');
+    expect(presetOf(presetGrid('eventsOnly'))).toBe('eventsOnly');
+    expect(presetOf(presetGrid('saver'))).toBe('saver');
+    expect(presetOf({ ...presetGrid('standard'), regularKept: false })).toBe('eventsOnly');
+  });
+
+  it('writes Standard as event mode share, four unset caps and recording.mode always', () => {
     const before = gridOf(
       reader({
         'recording.mode': 'events_only',
-        'retention.event_mode': 'share',
+        'retention.event_mode': 'off',
         'retention.cap_regular_hq': 12,
         'retention.cap_regular_lq': 48,
         'retention.cap_event_hq': 168,
@@ -91,7 +115,7 @@ describe('presets', () => {
     );
     expect(Object.fromEntries(draftsFor(presetGrid('standard'), before))).toEqual({
       'recording.mode': 'always',
-      'retention.event_mode': 'off',
+      'retention.event_mode': 'share',
       'retention.cap_regular_hq': null,
       'retention.cap_regular_lq': null,
       'retention.cap_event_hq': null,

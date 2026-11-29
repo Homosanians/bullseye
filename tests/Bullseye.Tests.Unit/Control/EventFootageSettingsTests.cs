@@ -9,11 +9,11 @@ namespace Bullseye.Tests.Unit.Control;
 public class EventFootageSettingsTests
 {
     [Fact]
-    public void Event_footage_is_off_by_default_with_thirty_days_a_fifth_of_the_space_and_both_streams_as_the_camera_splits_them()
+    public void Event_footage_keeps_its_share_by_default_a_fifth_of_the_space_with_thirty_days_and_both_streams_as_the_camera_splits_them()
     {
         EffectiveSettings defaults = BuiltInDefaults.Settings;
 
-        Assert.Equal(RetentionEventMode.Off, defaults.RetentionEventMode);
+        Assert.Equal(RetentionEventMode.Share, defaults.RetentionEventMode);
         Assert.Equal((30, 30, 20), (defaults.RetentionEventHqDays, defaults.RetentionEventLqDays, defaults.RetentionEventSpacePercent));
         Assert.Equal((RetentionEventQuality.Split, false, 30), (defaults.RetentionEventQuality, defaults.RetentionEventQualityOwn, defaults.RetentionEventHqShare));
     }

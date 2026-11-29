@@ -133,7 +133,7 @@ public class DesiredConfigurationBuilderTests
         Wire.DesiredConfiguration set = Build(global, layers, cameras: ["gate", "yard"]);
 
         Wire.RetentionSettings defaults = plain.GlobalRetention;
-        Assert.Equal((Wire.EventFootageMode.Off, 30, 30, 20), (defaults.EventMode, defaults.EventHqDays, defaults.EventLqDays, defaults.EventSpacePercent));
+        Assert.Equal((Wire.EventFootageMode.Share, 30, 30, 20), (defaults.EventMode, defaults.EventHqDays, defaults.EventLqDays, defaults.EventSpacePercent));
         Assert.Equal((Wire.EventFootageQuality.Split, false, 30), (defaults.EventQuality, defaults.EventQualityOwn, defaults.EventHqPercent));
         Assert.False(defaults.HasEventDays || defaults.HasAlertHqDays || defaults.HasEventPercent);
         Assert.Equal((Wire.EventFootageMode.Days, Wire.EventFootageQuality.Low, 60), (set.Cameras[0].Retention.EventMode, set.Cameras[0].Retention.EventQuality, set.Cameras[0].Retention.EventHqDays));
