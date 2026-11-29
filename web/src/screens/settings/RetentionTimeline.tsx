@@ -1,5 +1,7 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import { ChartTooltip } from '../../components/ChartTooltip';
+import { tooltipLeft } from '../../components/chartScale';
 import { CELL_KEYS, type CellKey } from './retentionGrid';
 import {
   LINEAR_DAYS,
@@ -10,6 +12,7 @@ import {
   laneMarks,
   laneNote,
   laneSegments,
+  laneTips,
   rangePart,
   type Range,
   type Run,
@@ -28,8 +31,12 @@ import styles from './RetentionTimeline.module.css';
  * under Fixed days a dashed track from the bar's end to a dashed target, "30 days set". On the global page each lane
  * also gives its range across cameras where they differ, a line under the bar for the shortest (owner: "Range").
  * The plot is one image whose text says every date; the measuring line (polite) and the legend, of only what is
- * drawn, are outside it.
+ * drawn, are outside it. Each drawn thing but the hatching carries a tip, the shared chart tooltip: shown on hover, or on a tap until a tap elsewhere. Nothing in the image takes the
+ * keyboard: its text alternative already says every tip's figure.
  */
+
+/** The room between a lane and the tip under it, in pixels: `--space-1`. */
+const TIP_GAP_PX = 4;
 
 const LANES: readonly { quality: 'high' | 'low'; cells: readonly [CellKey, CellKey] }[] = [
   { quality: 'high', cells: ['regularHigh', 'eventHigh'] },
@@ -102,8 +109,12 @@ function Lane({
   // A cap that ends a run sits at that run's drawn end; one that ends none stands on its own.
   const endsRun = (at: number, kind: Run['kind']) =>
     placed.findIndex((run) => run.kind === kind && Math.abs(run.far - at) < 1e-9);
-  const loose = caps.filter((cap) => endsRun(cap.at, cap.kind) === -1);
   const capped = new Set(caps.map((cap) => endsRun(cap.at, cap.kind)).filter((i) => i !== -1));
+  // Where each cap is drawn: at the drawn end of the run it ends, else at its own date.
+  const capLeft = (cap: (typeof caps)[number]) => {
+    const run = placed[endsRun(cap.at, cap.kind)];
+    return run === undefined ? calendarX(cap.at, span) : run.right - run.width;
+  };
   return (
     <div
       className={styles.lane}
@@ -148,21 +159,24 @@ function Lane({
             run.shade === 'fits' && placed[index - 1]?.shade === 'now' ? '' : undefined
           }
           data-capped={capped.has(index) ? '' : undefined}
+          data-tip={`${quality}:run:${run.kind}-${run.shade}`}
           style={{ right: pct(100 - run.right), width: pct(run.width) }}
         />
       ))}
-      {loose.map((cap) => (
+      {caps.map((cap) => (
         <span
           key={`cap-${cap.kind}`}
           className={styles.cap}
           data-cap={cap.kind}
-          style={{ left: pct(calendarX(cap.at, span)) }}
+          data-tip={`${quality}:cap:${cap.kind}`}
+          style={{ left: pct(capLeft(cap)) }}
         />
       ))}
       {target !== null && (
         <span
           className={styles.target}
           data-target=""
+          data-tip={`${quality}:target`}
           style={{ left: pct(Math.max(1, calendarX(target, span))) }}
         >
           <span className={styles.targetLabel}>
@@ -175,6 +189,7 @@ function Lane({
         <span
           className={styles.guaranteed}
           data-guaranteed=""
+          data-tip={`${quality}:range`}
           // At least 12 px long (the CSS minimum), with a tick at its end.
           data-min-px="12"
           style={{ right: pct(0), width: pct(100 - calendarX(range.min, span)) }}
@@ -255,82 +270,158 @@ export function RetentionTimeline({
   const labels = [axis.today, ...axis.steps.filter((tick) => tick.quiet !== true), axis.far].filter(
     (tick): tick is Tick => tick !== null,
   );
+  // The tips of every drawn thing, worked out from the numbers shown, so a tip is never stale.
+  const tips = Object.fromEntries(
+    LANES.flatMap((lane) =>
+      Object.entries(
+        laneTips(
+          lane.cells,
+          numbers[lane.cells[0]],
+          numbers[lane.cells[1]],
+          ranges?.[lane.quality] ?? null,
+          at,
+        ),
+      ).map(([id, tip]) => [`${lane.quality}:${id}`, tip] as const),
+    ),
+  );
+  const [tipId, setTipId] = useState<string | null>(null);
+  const tip = tipId === null ? undefined : tips[tipId];
+  const chartRef = useRef<HTMLDivElement>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
+  // The drawn thing under the pointer that has a tip; null over anything else.
+  const tipUnder = (event: PointerEvent) => {
+    const target = event.target instanceof Element ? event.target.closest('[data-tip]') : null;
+    return target?.getAttribute('data-tip') ?? null;
+  };
+
+  // Under its lane, beside the drawn thing, inside the chart's box, once its own width is known.
+  useLayoutEffect(() => {
+    const element = tipRef.current;
+    const chart = chartRef.current;
+    if (!element || !chart || tipId === null) return;
+    const anchor = chart.querySelector(`[data-tip="${tipId}"]`);
+    if (!anchor) return;
+    const box = chart.getBoundingClientRect();
+    const drawnAt = anchor.getBoundingClientRect();
+    const lane = anchor.closest('[data-lane]')?.getBoundingClientRect() ?? drawnAt;
+    const middle = (drawnAt.left + drawnAt.right) / 2 - box.left;
+    element.style.left = `${String(tooltipLeft(middle, element.offsetWidth, box.width))}px`;
+    element.style.top = `${String(Math.max(lane.bottom, drawnAt.bottom) - box.top + TIP_GAP_PX)}px`;
+  }, [tipId, tip, width]);
+
+  // A tap anywhere but on the chart hides the tip (a finger has no "leave").
+  const open = tip !== undefined;
+  useEffect(() => {
+    if (!open) return;
+    function onDown(event: globalThis.PointerEvent) {
+      const chart = chartRef.current;
+      if (chart && event.target instanceof Node && chart.contains(event.target)) return;
+      setTipId(null);
+    }
+    document.addEventListener('pointerdown', onDown);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+    };
+  }, [open]);
+
   return (
     <div className={styles.root}>
       <div
-        className={styles.plot}
-        role="img"
-        aria-label={calendarText(numbers, at, ranges)}
-        data-retention-timeline=""
+        ref={chartRef}
+        className={styles.chart}
+        onPointerMove={(event) => {
+          if (event.pointerType !== 'touch') setTipId(tipUnder(event));
+        }}
+        onPointerDown={(event) => {
+          // A tap shows the tip of what it lands on and hides it on anything else.
+          setTipId(tipUnder(event));
+        }}
+        onPointerLeave={(event) => {
+          if (event.pointerType !== 'touch') setTipId(null);
+        }}
       >
-        {/* The gridlines once across both lanes (the far end's always); the pressed older days hatched. */}
-        <div className={styles.grid}>
-          {has.compressed && (
-            <span
-              className={styles.compressed}
-              data-compressed=""
-              style={{ left: '0%', width: pct(calendarX(LINEAR_DAYS, span)) }}
-            />
-          )}
-          {axis.gridlines.map((tick) => (
-            <span
-              key={tick}
-              className={styles.gridline}
-              style={{ left: pct(calendarX(tick, span)) }}
-            />
-          ))}
-        </div>
-        {LANES.map((lane, index) => {
-          const [regularKey, eventKey] = lane.cells;
-          const regular = numbers[regularKey];
-          const events = numbers[eventKey];
-          const range = ranges?.[lane.quality] ?? null;
-          const note = laneNote(regular, events, at);
-          const part = rangePart(range);
-          return (
-            <div
-              key={lane.quality}
-              className={styles.laneRow}
-              data-lane-row={lane.quality}
-              style={{ gridRow: String(index + 1) }}
-            >
-              <span className={styles.laneLabel}>
-                <span className={styles.quality}>
-                  {lane.quality === 'high'
-                    ? t('retentionTimeline.lane.high')
-                    : t('retentionTimeline.lane.low')}
-                </span>
-                {/* One short line: a date, "last 12 h", or on the global page the cameras' range, never broken. */}
-                <span className={styles.note} data-lane-note="">
-                  {part ?? note}
-                </span>
-              </span>
-              <Lane
-                quality={lane.quality}
-                regular={regular}
-                events={events}
-                span={span}
-                width={width}
-                gridlines={axis.gridlines}
-                range={range}
+        <div
+          className={styles.plot}
+          role="img"
+          aria-label={calendarText(numbers, at, ranges)}
+          data-retention-timeline=""
+        >
+          {/* The gridlines once across both lanes (the far end's always); the pressed older days hatched. */}
+          <div className={styles.grid}>
+            {has.compressed && (
+              <span
+                className={styles.compressed}
+                data-compressed=""
+                style={{ left: '0%', width: pct(calendarX(LINEAR_DAYS, span)) }}
               />
-            </div>
-          );
-        })}
-        {/* Measured here: the dates' row is drawn at every width (the shared gridlines are not, on a phone). */}
-        <div ref={ref} className={styles.ticks}>
-          {labels.map((tick) => (
-            <span
-              key={`${tick.anchor}-${String(tick.daysAgo)}`}
-              className={styles.tick}
-              data-tick=""
-              data-edge={tick.anchor}
-              style={{ left: pct(calendarX(tick.daysAgo, span)) }}
-            >
-              {tick.label}
-            </span>
-          ))}
+            )}
+            {axis.gridlines.map((tick) => (
+              <span
+                key={tick}
+                className={styles.gridline}
+                style={{ left: pct(calendarX(tick, span)) }}
+              />
+            ))}
+          </div>
+          {LANES.map((lane, index) => {
+            const [regularKey, eventKey] = lane.cells;
+            const regular = numbers[regularKey];
+            const events = numbers[eventKey];
+            const range = ranges?.[lane.quality] ?? null;
+            const note = laneNote(regular, events, at);
+            const part = rangePart(range);
+            return (
+              <div
+                key={lane.quality}
+                className={styles.laneRow}
+                data-lane-row={lane.quality}
+                style={{ gridRow: String(index + 1) }}
+              >
+                <span className={styles.laneLabel}>
+                  <span className={styles.quality}>
+                    {lane.quality === 'high'
+                      ? t('retentionTimeline.lane.high')
+                      : t('retentionTimeline.lane.low')}
+                  </span>
+                  {/* One short line: a date, "last 12 h", or on the global page the cameras' range, never broken. */}
+                  <span className={styles.note} data-lane-note="">
+                    {part ?? note}
+                  </span>
+                </span>
+                <Lane
+                  quality={lane.quality}
+                  regular={regular}
+                  events={events}
+                  span={span}
+                  width={width}
+                  gridlines={axis.gridlines}
+                  range={range}
+                />
+              </div>
+            );
+          })}
+          {/* Measured here: the dates' row is drawn at every width (the shared gridlines are not, on a phone). */}
+          <div ref={ref} className={styles.ticks}>
+            {labels.map((tick) => (
+              <span
+                key={`${tick.anchor}-${String(tick.daysAgo)}`}
+                className={styles.tick}
+                data-tick=""
+                data-edge={tick.anchor}
+                style={{ left: pct(calendarX(tick.daysAgo, span)) }}
+              >
+                {tick.label}
+              </span>
+            ))}
+          </div>
         </div>
+        {tip !== undefined && (
+          <ChartTooltip
+            ref={tipRef}
+            heading={tip.heading}
+            rows={[{ key: 'line', name: tip.line, value: '' }]}
+          />
+        )}
       </div>
       {/* Polite: the first estimate, or a preview that leaves nothing estimated, is said once. */}
       <p className={styles.measuring} aria-live="polite">

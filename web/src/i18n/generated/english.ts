@@ -799,6 +799,12 @@ export const english = {
       rangeCell: '{lane}: {says}.',
       noStream: 'No stream',
       targetSet: '{count, plural, one {# day} other {# days}} set',
+      tip: {
+        kept: '{length}, since {date}',
+        room: 'Room for {length}',
+        roomMore: 'Room for {length} more',
+        upTo: 'Up to {value}',
+      },
       none: 'None',
     },
     caseQuality: {

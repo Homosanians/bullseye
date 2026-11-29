@@ -440,6 +440,69 @@ export function laneNote(regular: KeptNumbers, events: KeptNumbers, today: numbe
   return t('retentionTimeline.lane.since', { date: dateBack(farthest, today) });
 }
 
+/** A drawn thing's tip (owner's copy budget: a short heading, one line of a figure, no sentences). */
+export interface LaneTip {
+  heading: string;
+  line: string;
+}
+
+/**
+ * The tips of a lane's drawn things, by the id each carries (`run:regular-now`, `cap:events`, `target`, `range`): a
+ * solid run "4 d, since Nov 25"; a faint run "Room for 9 d more"; a cap "Up to 12 h"; the Fixed-days target its set
+ * days; the shortest camera's line its reach. The hatched older days have none.
+ */
+export function laneTips(
+  cells: readonly [CellKey, CellKey],
+  regular: KeptNumbers,
+  events: KeptNumbers,
+  range: Range | null,
+  today: number,
+): Record<string, LaneTip> {
+  const t = getI18n().t;
+  const heading = (kind: Run['kind']) => cellName(kind === 'regular' ? cells[0] : cells[1]);
+  const tips: Record<string, LaneTip> = {};
+  const runs = laneSegments(regular, events);
+  runs.forEach((run, index) => {
+    let line: string;
+    if (run.shade === 'now') {
+      const length = formatKeptLength(run.far);
+      // Under a day back the date would be today's: the length alone.
+      line =
+        run.far < 1
+          ? length
+          : t('retentionTimeline.tip.kept', { length, date: dateBack(run.far, today) });
+    } else {
+      // How much more fits beyond what is kept now; "more" only after footage already kept.
+      const length = formatKeptLength(run.far - run.near);
+      line =
+        runs[index - 1]?.shade === 'now' || run.near > 0
+          ? t('retentionTimeline.tip.roomMore', { length })
+          : t('retentionTimeline.tip.room', { length });
+    }
+    tips[`run:${run.kind}-${run.shade}`] = { heading: heading(run.kind), line };
+  });
+  const { caps, target } = laneMarks(regular, events);
+  for (const cap of caps) {
+    tips[`cap:${cap.kind}`] = {
+      heading: heading(cap.kind),
+      line: t('retentionTimeline.tip.upTo', { value: formatKeptLength(cap.at) }),
+    };
+  }
+  if (target !== null) {
+    tips.target = {
+      heading: heading('regular'),
+      line: t('retentionTimeline.targetSet', { count: Math.round(target) }),
+    };
+  }
+  if (range !== null && rangePart(range) !== null) {
+    tips.range = {
+      heading: t('retentionTimeline.legend.range'),
+      line: formatKeptLength(range.min),
+    };
+  }
+  return tips;
+}
+
 /** A global lane's line where cameras differ: "12 h to 4 d"; null where they are shown alike. */
 export function rangePart(range: Range | null): string | null {
   if (range === null) return null;

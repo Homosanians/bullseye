@@ -882,17 +882,23 @@ test("the Fixed-days target tips its set days, the shortest camera's line its re
 });
 
 test('the hatched older days tip nothing', async () => {
-  const user = userEvent.setup();
+  // The hatching lets the pointer through to what is drawn; even an event on it finds no tip.
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
   const long: CellNumbers = { ...LANES, eventHigh: kept(2, 200) };
   const { container } = render(<RetentionTimeline numbers={long} today={TODAY} />);
-  await user.hover(drawn(container, '[data-compressed]'));
+  const hatched = drawn(container, '[data-compressed]');
+  expect(getComputedStyle(hatched).pointerEvents).toBe('none');
+  await user.hover(hatched);
   expect(container.querySelector('[role="tooltip"]')).toBeNull();
 });
 
 test('on touch a tap shows the tip and a tap elsewhere hides it', async () => {
   const user = userEvent.setup();
   const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
-  await user.pointer({ keys: '[TouchA]', target: drawn(container, '[data-lane="low"] [data-cap]') });
+  await user.pointer({
+    keys: '[TouchA]',
+    target: drawn(container, '[data-lane="low"] [data-cap]'),
+  });
   expect(screen.getByText('Up to 12 h')).toBeInTheDocument();
   await user.pointer({ keys: '[TouchA]', target: document.body });
   expect(screen.queryByText('Up to 12 h')).toBeNull();

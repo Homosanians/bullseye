@@ -18,6 +18,12 @@
   padding: var(--space-2) 0 var(--space-3);
 }
 
+/* The plot and its tip: the tip is placed inside this box, under the lane of what it is about. */
+.chart {
+  position: relative;
+  min-width: 0;
+}
+
 .plot {
   display: grid;
   grid-template-columns: var(--timeline-label) minmax(0, 1fr);
@@ -40,6 +46,7 @@
   bottom: 0;
   width: var(--border-width);
   background: var(--color-chart-grid);
+  pointer-events: none;
 }
 
 .compressed,
@@ -52,6 +59,8 @@
     transparent 0 4px,
     color-mix(in srgb, var(--color-chart-grid) 70%, transparent) 4px 5px
   );
+  /* The hatching has no tip: the pointer passes through it to what is drawn. */
+  pointer-events: none;
 }
 
 /* The lane's own gridlines and shading are the phone's: from 600 px the shared ones above serve. */
@@ -136,25 +145,27 @@
   border-bottom-left-radius: var(--radius-round);
 }
 
-/* A cap that binds: a mark across the lane, taller than it; beside the run it ends, never on it. */
-.cap,
-.run[data-capped]::before {
+/* A cap that binds: a mark across the lane, taller than it, at the drawn end of the run it ends (where the footage
+   stops), never over it. */
+.cap {
   position: absolute;
   top: calc(-1 * var(--space-1));
   bottom: calc(-1 * var(--space-1));
   width: 2px;
+  margin-left: -1px;
   background: var(--color-text-primary);
   border-radius: 1px;
 }
 
-.cap {
-  margin-left: -1px;
-}
-
-.run[data-capped]::before {
+/* The thin marks take the pointer over more than their drawn width, so their tips can be found. */
+.cap::after,
+.target::after {
   content: '';
-  /* At the run's drawn end: the cap is where the footage stops. */
-  left: -1px;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -6px;
+  width: 14px;
 }
 
 /* Fixed days: the row's days the space does not reach, a dashed track from the bar's end to a dashed target mark. */
@@ -206,6 +217,16 @@
   height: 9px;
   border-radius: 1px;
   background: var(--color-text-secondary);
+}
+
+/* Its pointer area reaches down from the line, never up over the bar. */
+.guaranteed::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: -6px;
+  left: 0;
 }
 
 .ticks {
