@@ -40,7 +40,10 @@ Work is taken by kind, in this order:
 3. **Stream offset.**
 4. **Re-analyse footage.**
 5. **Catch-up**, whenever nothing above wants the compute.
-6. **Look again at skipped moments**, only when nothing else waits or runs.
+6. **Look again at skipped moments**, only when nothing else waits or runs. Work the budget holds
+   does not count as waiting: it wants budget, not compute, and the second look is paid apart. A
+   job a module already answered does not count as running, even while its work winds down.
+   While moments wait and none is looked at, the log says why once a minute.
 
 Within one kind, the module that used least of the last hour goes first, then the oldest job.
 Background work on a camera never keeps that camera's new-footage work waiting.
