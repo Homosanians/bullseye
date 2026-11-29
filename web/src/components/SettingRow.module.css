@@ -255,7 +255,7 @@
 
 /*
  * The phone's rules (`.phone`: a row under 420 px, `NARROW_ROW_PX`, or `PhoneRows`): what is compact keeps the right end of the label's line at its own
- * width; a choice is a "label … value" row (`.sheet`), the whole row one button that opens a sheet; a slider goes
+ * width; a choice is a "label … value" row (`data-placement="sheet"`), the whole row one button that opens a sheet; a slider goes
  * under its label at the full width, its value at the right of the label's line (`.below`).
  */
 .row.phone:not(.block) {
@@ -297,22 +297,23 @@
 }
 
 /*
- * A choice row (`.sheet`) is one button: the value is the button, and its
+ * A choice row (`data-placement="sheet"`) is one button: the value is the button, and its
  * `::before` covers the whole row under the words, so a press anywhere on the row opens the choice;
  * the label's words let a press through to it, its (i) and reset stay buttons of their own. No
  * chevron: the value changes in place, nothing is gone to. The hover, the pressed state and the
- * focus ring are the row's; the ring is drawn inside it, as against a panel's clipping edge.
+ * focus ring are the row's; the ring is drawn inside it, as against a panel's clipping edge. The
+ * rules hang on the row's `data-placement`, not on short class names that the tests do not scope.
  */
-.sheet {
+.row[data-placement='sheet'] {
   position: relative;
   isolation: isolate;
 }
 
-.sheet .label {
+.row[data-placement='sheet'] > .label {
   pointer-events: none;
 }
 
-.sheet .label :is(button, a, [tabindex]) {
+.row[data-placement='sheet'] > .label :is(button, a, [tabindex]) {
   pointer-events: auto;
 }
 
@@ -329,7 +330,7 @@
   cursor: pointer;
 }
 
-.summary::before {
+[data-placement='sheet'] .summary::before {
   content: '';
   position: absolute;
   /* 8 px past the row on each side, as a found row's band, so the value never touches its edge. */
@@ -338,23 +339,23 @@
   border-radius: var(--radius-control);
 }
 
-.lit .summary::before {
+[data-placement='sheet'].lit .summary::before {
   inset-inline: 0;
 }
 
-.summary:hover::before {
+[data-placement='sheet'] .summary:hover::before {
   background: var(--color-surface-hover);
 }
 
-.summary:active::before {
+[data-placement='sheet'] .summary:active::before {
   background: var(--color-surface-chip);
 }
 
-.summary:focus-visible {
+[data-placement='sheet'] .summary:focus-visible {
   outline: 0;
 }
 
-.summary:focus-visible::before {
+[data-placement='sheet'] .summary:focus-visible::before {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
 }
