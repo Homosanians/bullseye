@@ -9,14 +9,20 @@ import {
   calendarSpan,
   calendarTicks,
   calendarX,
+  datedReach,
+  labelWidth,
+  laneNote,
+  laneRange,
   laneSegments,
-  tickDate,
+  rangeNote,
   warp,
 } from './settings/retentionCalendar';
 import { RetentionTimeline } from './settings/RetentionTimeline';
 import { formatDateWords } from '../time/boxTime';
 import {
   ageLimitEffect,
+  ageLimitLine,
+  ageLimitRoom,
   cellNumbers,
   footageAges,
   formatKept,
@@ -226,10 +232,10 @@ test('no string of the app says "≈"', () => {
 
 test('the age limit decides with the one format: a room shown as the limit is not cut by it', () => {
   // 7.4 d is shown "7 d": "Room for 7 d, capped at 7 d" would contradict itself.
-  expect(ageLimitEffect(7.4, 7)).toEqual({ days: 7.4, capped: false });
-  expect(ageLimitEffect(7.6, 7)).toEqual({ days: 7.6, capped: true });
+  expect(ageLimitEffect(7.4, 7)).toEqual({ days: 7.4, capped: false, same: true });
+  expect(ageLimitEffect(7.6, 7)).toEqual({ days: 7.6, capped: true, same: false });
   // Under 48 h the one format is hours: 1.4 d is 34 h, past a 1 d limit.
-  expect(ageLimitEffect(1.4, 1)).toEqual({ days: 1.4, capped: true });
+  expect(ageLimitEffect(1.4, 1)).toEqual({ days: 1.4, capped: true, same: false });
   expect(ageLimitEffect(12, 4000)).toBeNull();
 });
 
@@ -286,24 +292,6 @@ test('the span is the longest reach in whole days', () => {
   expect(calendarSpan(short)).toBe(1);
 });
 
-test('ticks are dates that never collide: today and the far end always', () => {
-  for (const [span, width] of [
-    [40, 300],
-    [400, 300],
-    [3650, 300],
-    [29, 1000],
-  ] as const) {
-    const ticks = calendarTicks(span, width);
-    expect(ticks[0]).toBe(0);
-    expect(ticks.at(-1)).toBe(span);
-    const places = ticks.map((tick) => (calendarX(tick, span) / 100) * width);
-    for (let i = 1; i < places.length; i++) {
-      expect((places[i - 1] ?? 0) - (places[i] ?? 0)).toBeGreaterThanOrEqual(56);
-    }
-  }
-  expect(tickDate(3, TODAY)).toBe(dayBack(3));
-});
-
 test('a lane is one run of colours: regular from today, then events further back; now solid, fits light', () => {
   expect(laneSegments(LANES.regularHigh, LANES.eventHigh)).toEqual([
     { kind: 'regular', shade: 'now', near: 0, far: 4 },
@@ -330,10 +318,10 @@ test('events not kept apart add no colour; with regular footage not kept the lan
   ]);
 });
 
-test('each lane says its quality and its reach as dates; a binding cap says up to 12 h', () => {
+test('each lane says its quality and its reach as dates; a capped lane says last 12 h', () => {
   render(<RetentionTimeline numbers={LANES} today={TODAY} />);
   const notes = [...document.querySelectorAll('[data-lane-note]')].map((note) => note.textContent);
-  expect(notes).toEqual([`from ${dayBack(4)}, fits back to ${dayBack(29)}`, 'up to 12 h']);
+  expect(notes).toEqual([`from ${dayBack(4)}, fits back to ${dayBack(29)}`, 'last 12 h']);
   expect(screen.getByText('HQ')).toBeInTheDocument();
   expect(screen.getByText('LQ')).toBeInTheDocument();
 });
@@ -353,13 +341,12 @@ test('the runs are drawn where their dates are, the cap marked', () => {
   const span = calendarSpan(LANES);
   const run = (lane: string, index: number) =>
     container.querySelectorAll<HTMLElement>(`[data-lane="${lane}"] [data-run]`)[index];
-  // Left edge at the far date, right edge at the near one.
-  expect(run('high', 1)?.style.left).toBe(percent(calendarX(13, span)));
+  // Right edge at the near date (anchored there), as wide as back to the far one.
+  expect(run('high', 1)?.style.right).toBe(percent(100 - calendarX(4, span)));
   expect(run('high', 1)?.style.width).toBe(percent(calendarX(4, span) - calendarX(13, span)));
   expect(run('high', 2)).toHaveAttribute('data-run', 'events-fits');
-  expect(container.querySelector<HTMLElement>('[data-lane="low"] [data-cap]')?.style.left).toBe(
-    percent(calendarX(0.5, span)),
-  );
+  // The capped run carries its cap mark beside it.
+  expect(container.querySelector('[data-lane="low"] [data-run][data-capped]')).not.toBeNull();
   // Events not kept apart: no event colour in the LQ lane.
   expect(container.querySelector('[data-lane="low"] [data-run^="events"]')).toBeNull();
 });
@@ -379,9 +366,235 @@ test('Fixed days: the unmet target is a dashed mark at its date', () => {
   expect(formatKept(short)).toBe('5 of 20 d, space runs out first');
 });
 
-test('the legend: Regular, Events, Now, Fits, Cap', () => {
-  const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
+test('the legend shows only what the timeline draws: paired swatches, the shades, the cap', () => {
+  const { container, unmount } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
+  const keys = () =>
+    [...container.querySelectorAll('[data-legend] [data-key]')].map((key) => key.textContent);
+  expect(keys()).toEqual(['Regular', 'Events', 'darker kept now, paler fits', 'Cap']);
+  // Each kind's swatch pairs its solid and its pale shade.
   expect(
-    [...container.querySelectorAll('[data-legend] [data-key]')].map((key) => key.textContent),
-  ).toEqual(['Regular', 'Events', 'Now', 'Fits', 'Cap']);
+    container.querySelectorAll('[data-legend] [data-key="regular"] [data-shade]'),
+  ).toHaveLength(2);
+  unmount();
+  const plain: CellNumbers = {
+    regularHigh: kept(4, 13),
+    regularLow: kept(5, 20),
+    eventHigh: { ...kept(4, 13), state: 'sameAsRegular' },
+    eventLow: { ...kept(5, 20), state: 'sameAsRegular' },
+  };
+  const again = render(<RetentionTimeline numbers={plain} today={TODAY} />);
+  expect(
+    [...again.container.querySelectorAll('[data-legend] [data-key]')].map((key) => key.textContent),
+  ).toEqual(['Regular', 'darker kept now, paler fits']);
+});
+
+/* ---------- Final reviews of PR 533 ---------- */
+
+const UTC = 'UTC';
+const labelOf = (at: number, year = false) =>
+  formatDateWords(at, year ? { timeZone: UTC } : { timeZone: UTC, year: false });
+
+test('ticks are calendar steps: days, weeks on one weekday, the 1st of the month, years', () => {
+  const at = Date.parse('2026-11-29T12:00:00Z');
+  const days = calendarTicks(10, null, at, UTC).filter((tick) => tick.anchor === 'middle');
+  // Each midnight of the days between.
+  expect(days.map((tick) => tick.label)).toEqual(
+    [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) =>
+      labelOf(Date.parse('2026-11-29T00:00:00Z') - n * 86_400_000),
+    ),
+  );
+  const weeks = calendarTicks(40, null, at, UTC).filter((tick) => tick.anchor === 'middle');
+  expect(
+    new Set(weeks.map((tick) => new Date(at - tick.daysAgo * 86_400_000).getUTCDay())),
+  ).toEqual(new Set([1]));
+  const months = calendarTicks(200, null, at, UTC).filter((tick) => tick.anchor === 'middle');
+  expect(months.every((tick) => new Date(at - tick.daysAgo * 86_400_000).getUTCDate() === 1)).toBe(
+    true,
+  );
+  const years = calendarTicks(1200, null, at, UTC).filter((tick) => tick.anchor === 'middle');
+  expect(years.map((tick) => tick.label)).toEqual(['2026', '2025', '2024']);
+});
+
+test("today's end is right-anchored with today's date, the far end left-anchored", () => {
+  const at = Date.parse('2026-11-29T12:00:00Z');
+  const ticks = calendarTicks(40, 400, at, UTC);
+  expect(ticks[0]).toEqual({ daysAgo: 0, label: labelOf(at), anchor: 'end' });
+  expect(ticks.at(-1)).toMatchObject({ daysAgo: 40, anchor: 'start' });
+});
+
+test("a January today with a span into last year: last year's dates carry their year", () => {
+  const at = Date.parse('2027-01-10T12:00:00Z');
+  const ticks = calendarTicks(40, null, at, UTC);
+  for (const tick of ticks) {
+    const year = new Date(at - tick.daysAgo * 86_400_000).getUTCFullYear();
+    if (year === 2026) expect(tick.label).toMatch(/2026/);
+    else expect(tick.label).not.toMatch(/202\d/);
+  }
+  expect(ticks.at(-1)?.label).toMatch(/2026/);
+});
+
+test('labels never collide: thinned by their anchored extents, too-close ticks dropped', () => {
+  const at = Date.parse('2027-01-10T12:00:00Z');
+  for (const [span, width] of [
+    [10, 300],
+    [40, 300],
+    [200, 300],
+    [1200, 300],
+    [40, 1000],
+    [400, 640],
+  ] as const) {
+    const ticks = calendarTicks(span, width, at, UTC);
+    const extents = ticks
+      .map((tick) => {
+        const x = (calendarX(tick.daysAgo, span) / 100) * width;
+        const w = labelWidth(tick.label);
+        return tick.anchor === 'end'
+          ? [x - w, x]
+          : tick.anchor === 'start'
+            ? [x, x + w]
+            : [x - w / 2, x + w / 2];
+      })
+      .toSorted((a, b) => (a[0] ?? 0) - (b[0] ?? 0));
+    for (let i = 1; i < extents.length; i++) {
+      expect((extents[i]?.[0] ?? 0) - (extents[i - 1]?.[1] ?? 0)).toBeGreaterThanOrEqual(8);
+    }
+    expect(ticks[0]?.anchor).toBe('end');
+    expect(ticks.at(-1)?.anchor).toBe('start');
+  }
+});
+
+test('days are counted on the calendar in the zone, across a clock change', () => {
+  // Berlin moved its clocks forward on 29 Mar 2026: that day had 23 hours. 00:30 on 30 Mar there.
+  const at = Date.parse('2026-03-29T22:30:00Z');
+  const ticks = calendarTicks(5, null, at, 'Europe/Berlin');
+  const labels = ticks.map((tick) => tick.label);
+  const berlin = (iso: string) =>
+    formatDateWords(Date.parse(iso), { timeZone: 'Europe/Berlin', year: false });
+  expect(labels[0]).toBe(berlin('2026-03-30T10:00:00Z'));
+  expect(labels).toContain(berlin('2026-03-29T10:00:00Z'));
+  expect(labels).toContain(berlin('2026-03-28T10:00:00Z'));
+  expect(new Set(labels.slice(0, -1)).size).toBe(labels.length - 1);
+  // The 29th began 23.5 hours before 00:30 on the 30th.
+  const the29th = ticks.find((tick) => tick.label === berlin('2026-03-29T10:00:00Z'));
+  expect(the29th?.daysAgo).toBeCloseTo(23.5 / 24, 6);
+});
+
+test('a capped regular lane says so: "last 12 h", and how far its events reach', () => {
+  expect(laneNote(kept(8 * H, 40, 0.5), kept(3, 9), TODAY)).toBe(
+    `last 12 h, events back to ${dayBack(9)}`,
+  );
+  expect(
+    laneNote(kept(8 * H, 40, 0.5), { ...kept(8 * H, 40, 0.5), state: 'sameAsRegular' }, TODAY),
+  ).toBe('last 12 h');
+  // The cell itself says its cap.
+  expect(datedReach(kept(8 * H, 40, 0.5), TODAY)).toBe('up to 12 h');
+});
+
+test('one sentence pattern, no "full": back to a date, the reason under Fixed days', () => {
+  expect(datedReach(kept(13, 13), TODAY)).toBe(`back to ${dayBack(13)}`);
+  const short: KeptNumbers = { now: 5, fits: 5, cap: null, spaceShort: true, target: 30 };
+  expect(datedReach(short, TODAY)).toBe(`back to ${dayBack(5)}, space runs out first`);
+  expect(datedReach({ ...short, now: 4 }, TODAY)).toBe(
+    `from ${dayBack(4)}, fits back to ${dayBack(5)}, space runs out first`,
+  );
+});
+
+test('the rows and the lanes round alike: "12 of 29 d" reads from the date 12 days back', () => {
+  expect(formatKept(kept(12.4, 29))).toBe('12 of 29 d');
+  expect(datedReach(kept(12.4, 29), TODAY)).toBe(
+    `from ${dayBack(12)}, fits back to ${dayBack(29)}`,
+  );
+});
+
+test('the age-limit line: the same as the limit, capped, less, in days and in hours', () => {
+  expect(ageLimitLine(7.4, 7)).toBe('Room for 7 d, the same as the limit');
+  expect(ageLimitLine(12, 7)).toBe('Room for 12 d, capped at 7 d');
+  expect(ageLimitLine(5, 7)).toBe('Room for 5 d, less than the limit');
+  expect(ageLimitLine(1.4, 1)).toBe('Room for 34 h, capped at 1 d');
+  expect(ageLimitLine(1, 1)).toBe('Room for 24 h, the same as the limit');
+  expect(ageLimitLine(0.9, 1)).toBe('Room for 22 h, less than the limit');
+  expect(ageLimitLine(null, 7)).toBeNull();
+});
+
+test('the age-limit room: low quality, else high quality (no sub stream), else events (Events only)', () => {
+  const none: KeptNumbers = { now: null, fits: null, cap: null };
+  const notKept: KeptNumbers = { ...none, state: 'notKept' };
+  expect(
+    ageLimitRoom({
+      regularHigh: kept(1, 4),
+      regularLow: kept(1, 13),
+      eventHigh: none,
+      eventLow: none,
+    }),
+  ).toBe(13);
+  expect(
+    ageLimitRoom({ regularHigh: kept(1, 4), regularLow: none, eventHigh: none, eventLow: none }),
+  ).toBe(4);
+  expect(
+    ageLimitRoom({
+      regularHigh: notKept,
+      regularLow: notKept,
+      eventHigh: kept(1, 9),
+      eventLow: kept(1, 29),
+    }),
+  ).toBe(29);
+});
+
+test('events and regular footage both at the age limit: the event row says up to 7 d too', () => {
+  const room: EventCost = {
+    mode: 'share',
+    main: { regular: 7, regularOff: 7, events: 20 },
+    sub: { regular: 7, regularOff: 7, events: 20 },
+  };
+  const grid: GridState = { ...SPACE, cells: { ...SPACE.cells, eventHigh: { kind: 'space' } } };
+  const numbers = cellNumbers(grid, room, AGES, 7);
+  expect(numbers.regularHigh.cap).toBe(7);
+  expect(numbers.eventHigh.cap).toBe(7);
+  expect(formatKept({ ...numbers.eventHigh, now: 7 })).toBe('up to 7 d');
+});
+
+test('the global page: a lane reaches a range across cameras, the shortest drawn as guaranteed', () => {
+  const cameras: CellNumbers[] = [
+    {
+      ...LANES,
+      regularHigh: kept(0.2, 0.5, 0.5),
+      eventHigh: { ...kept(0.2, 0.5), state: 'sameAsRegular' },
+    },
+    { ...LANES, regularHigh: kept(2, 4), eventHigh: { ...kept(2, 4), state: 'sameAsRegular' } },
+  ];
+  const range = laneRange(cameras, 'high');
+  expect(range).toEqual({ min: 0.5, max: 4 });
+  expect(rangeNote(range)).toBe('12 h to 4 d by camera');
+  const { container } = render(
+    <RetentionTimeline numbers={LANES} today={TODAY} ranges={{ high: range, low: null }} />,
+  );
+  const span = calendarSpan(LANES);
+  expect(container.querySelector('[data-lane-row="high"] [data-lane-note]')?.textContent).toBe(
+    '12 h to 4 d by camera',
+  );
+  const guaranteed = container.querySelector<HTMLElement>('[data-lane="high"] [data-guaranteed]');
+  expect(guaranteed?.style.right).toBe(percent(0));
+  expect(guaranteed?.style.width).toBe(percent(100 - calendarX(0.5, span)));
+});
+
+test('past 60 days the compressed part of the axis is marked; within 60 days it is not', () => {
+  const long: CellNumbers = { ...LANES, eventHigh: kept(2, 200) };
+  const { container, unmount } = render(<RetentionTimeline numbers={long} today={TODAY} />);
+  expect(container.querySelector<HTMLElement>('[data-compressed]')?.style.width).toBe(
+    percent(calendarX(60, 200)),
+  );
+  unmount();
+  const short = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
+  expect(short.container.querySelector('[data-compressed]')).toBeNull();
+});
+
+test('Fixed days: the target mark is labelled with its days', () => {
+  const short: KeptNumbers = { now: 5, fits: 20, cap: null, spaceShort: true, target: 30 };
+  const { container } = render(
+    <RetentionTimeline
+      numbers={{ ...LANES, regularHigh: short, eventHigh: { ...short, state: 'sameAsRegular' } }}
+      today={TODAY}
+    />,
+  );
+  expect(container.querySelector('[data-lane="high"] [data-target]')?.textContent).toBe('30 d');
 });

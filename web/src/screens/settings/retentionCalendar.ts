@@ -56,33 +56,31 @@ export function calendarSpan(numbers: CellNumbers): number {
   return Math.max(1, Math.ceil(Math.max(0, ...days) - 1e-9));
 }
 
-/** The days a tick may stand at, back from today. */
-const TICK_DAYS = [
-  0, 1, 2, 3, 5, 7, 10, 14, 21, 30, 45, 60, 90, 120, 180, 270, 365, 545, 730, 1095, 1460, 1825,
-  2555, 3650,
-];
-/** The least room between two date labels' centres, in pixels ("22 Nov" beside "15 Nov"). */
-const TICK_ROOM_PX = 56;
-
-/**
- * The ticks an axis `width` pixels wide has room for: today and the far end always; between them each tick at least
- * `TICK_ROOM_PX` from the one kept before it and from the end. With no width known (a test's DOM), every tick.
- */
-export function calendarTicks(span: number, width: number | null): number[] {
-  const ticks = [...TICK_DAYS.filter((day) => day < span), span];
-  if (width === null || width <= 0) return ticks;
-  const at = (day: number) => (calendarX(day, span) / 100) * width;
-  const kept: number[] = [];
-  for (const tick of ticks) {
-    const last = kept.at(-1);
-    if (tick === span) {
-      while (kept.length > 1 && at(kept.at(-1) ?? 0) - at(span) < TICK_ROOM_PX) kept.pop();
-      kept.push(tick);
-    } else if (last === undefined || at(last) - at(tick) >= TICK_ROOM_PX) {
-      kept.push(tick);
-    }
-  }
-  return kept;
+/** Red stub (final reviews): a tick on the calendar axis. */
+export interface Tick {
+  daysAgo: number;
+  label: string;
+  anchor: 'start' | 'middle' | 'end';
+}
+export function calendarTicks(
+  _span: number,
+  _width: number | null,
+  _today: number,
+  _zone?: string,
+): Tick[] {
+  return [];
+}
+export function labelWidth(label: string): number {
+  return label.length;
+}
+export function laneRange(
+  _cameras: readonly CellNumbers[],
+  _quality: 'high' | 'low',
+): { min: number; max: number } | null {
+  return null;
+}
+export function rangeNote(_range: { min: number; max: number } | null): string {
+  return '';
 }
 
 /** A day back from today as a date, in the box's order: "22 Nov"; with its year when that is not this year's. */

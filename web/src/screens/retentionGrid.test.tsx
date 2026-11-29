@@ -90,14 +90,10 @@ test("shows each cell's rule and estimate", () => {
     'Events, low quality: Not kept apart, Same as regular',
   );
   // Each row names its cell (look C: rows, no column heads).
-  for (const name of [
-    'Regular, high quality',
-    'Regular, low quality',
-    'Events, high quality',
-    'Events, low quality',
-  ]) {
-    expect(screen.getByText(name)).toBeVisible();
-  }
+  // Under the Regular and Events subheadings each row is named by its quality alone; its button's name stays whole.
+  expect(screen.getAllByText('High quality')).toHaveLength(2);
+  expect(screen.getAllByText('Low quality')).toHaveLength(2);
+  expect(screen.queryByText('Regular, high quality')).toBeNull();
 });
 
 test("opens a popover with the cell's rules and saves an Up to of 12 h", async () => {

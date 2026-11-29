@@ -8,7 +8,7 @@ import { isHealth } from '../api/shapes';
 import { ALERT_KINDS, type Health, type StorageHealth, type StreamEstimate } from '../api/types';
 import { HealthIndicator } from './HealthIndicator';
 import { healthLabel } from './healthLabels';
-import { reallocate } from './settings/retentionNumbers';
+import { cameraCost, reallocate } from './settings/retentionNumbers';
 import type { PreviewOptions } from './settings/retentionPreview';
 
 /** The health of a box on the automatic retention: an info alert, no days asked for. */
@@ -211,6 +211,21 @@ test('cameras still being measured, or not recording, are left out; no rate at a
     ...TIME,
   });
   expect(mixed.high).toBeGreaterThan(0);
+  // Pinned against the code the screens use: a camera still being measured has no projection, so its rows say
+  // "Not estimated yet" and its lane draws nothing that fits.
+  const read = () => null;
+  expect(
+    cameraCost(measuring, [...measuring, stream('yard', 'main', 100, 10)], read, 'space', 1000),
+  ).toBeNull();
+  expect(
+    cameraCost(
+      [stream('yard', 'main', 100, 10)],
+      [...measuring, stream('yard', 'main', 100, 10)],
+      read,
+      'space',
+      1000,
+    )?.main?.regular,
+  ).toBeGreaterThan(0);
 });
 
 test('the health answer is checked for the strategy and the figures of each stream', () => {

@@ -213,3 +213,28 @@ test('the page reads storage bar, Kept footage, Space split, then Storage per ca
   expect(before(image, split)).toBe(true);
   expect(before(split, perCamera)).toBe(true);
 });
+
+test('the presets stand above the timeline, the rows under it', async () => {
+  renderSettings(demo());
+  const form = await retention();
+  const image = await estimated(form);
+  const presets = within(form).getByRole('radiogroup', { name: 'Preset' });
+  const firstRow = within(form).getByRole('button', { name: /^Regular, high quality/ });
+  const before = (a: Node, b: Node) =>
+    (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  expect(before(presets, image)).toBe(true);
+  expect(before(image, firstRow)).toBe(true);
+});
+
+test("the global page's lanes say their reach as a range across cameras", async () => {
+  renderSettings(demo());
+  const form = await retention();
+  await estimated(form);
+  // Gate's regular high quality is capped at 12 h; the other cameras keep days.
+  await waitFor(() => {
+    expect(form.querySelector('[data-lane-row="high"] [data-lane-note]')?.textContent).toMatch(
+      /^12 h to \d+ d by camera$/,
+    );
+  });
+  expect(form.querySelector('[data-lane="high"] [data-guaranteed]')).not.toBeNull();
+});

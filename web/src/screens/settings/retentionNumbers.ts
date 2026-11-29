@@ -395,3 +395,12 @@ export function ageLimitEffect(
   const { value, unit } = shown(room);
   return { days: room, capped: unit === 'hours' ? value > cap * 24 : value > cap };
 }
+
+/** Red stub (final reviews): the camera's age-limit line. */
+export function ageLimitLine(_room: number | null, _cap: number | null): string | null {
+  return null;
+}
+/** Red stub (final reviews): the room the age-limit line compares. */
+export function ageLimitRoom(_numbers: CellNumbers): number | null {
+  return null;
+}

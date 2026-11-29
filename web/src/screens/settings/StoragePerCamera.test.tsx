@@ -6,6 +6,7 @@ import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import type { DeletedCameraFootage, Me, StorageHealth, StreamEstimate } from '../../api/types';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
+import { formatClock, formatDateWords } from '../../time/boxTime';
 import { goToPerCamera, StoragePerCamera } from './StoragePerCamera';
 
 const GB = 1e9;
@@ -113,7 +114,9 @@ test('each camera has its sizes with how long they last, and its oldest footage;
   const gate = cells(/^Gate/);
   expect(gate[1]).toBe('30.0 GB, 5 of 100 d');
   expect(gate[2]).toBe('10.0 GB, 5 of 100 d');
-  expect(gate[3]).toMatch(/2026/);
+  // One date style on the page: the timeline's words, then the time.
+  const oldest = new Date(NOW - 5 * DAY_MS).toISOString();
+  expect(gate[3]).toBe(`${formatDateWords(oldest)}, ${formatClock(oldest)}`);
   expect(cells(/^Yard/).slice(1, 3)).toEqual(['20.0 GB, not recording', '–']);
 });
 

@@ -9,7 +9,6 @@ import {
   laneMarks,
   laneNote,
   laneSegments,
-  tickDate,
 } from './retentionCalendar';
 import type { CellNumbers, KeptNumbers } from './retentionNumbers';
 import styles from './RetentionTimeline.module.css';
@@ -108,13 +107,20 @@ function useWidth() {
   return { ref, width };
 }
 
-export function RetentionTimeline({ numbers, today }: { numbers: CellNumbers; today?: number }) {
+export function RetentionTimeline({
+  numbers,
+  today,
+}: {
+  numbers: CellNumbers;
+  today?: number;
+  ranges?: { high: { min: number; max: number } | null; low: { min: number; max: number } | null };
+}) {
   const { t } = useTranslation('core');
   const [drawn] = useState(() => Date.now());
   const at = today ?? drawn;
   const { ref, width } = useWidth();
   const span = calendarSpan(numbers);
-  const ticks = calendarTicks(span, width);
+  const ticks = calendarTicks(span, width, at);
   const estimating = CELL_KEYS.every(
     (key) =>
       numbers[key].state === 'notKept' ||
@@ -133,9 +139,9 @@ export function RetentionTimeline({ numbers, today }: { numbers: CellNumbers; to
         <div ref={ref} className={styles.grid}>
           {ticks.map((tick) => (
             <span
-              key={tick}
+              key={tick.daysAgo}
               className={styles.gridline}
-              style={{ left: pct(calendarX(tick, span)) }}
+              style={{ left: pct(calendarX(tick.daysAgo, span)) }}
             />
           ))}
         </div>
@@ -164,15 +170,15 @@ export function RetentionTimeline({ numbers, today }: { numbers: CellNumbers; to
           );
         })}
         <div className={styles.ticks}>
-          {ticks.map((tick, index) => (
+          {ticks.map((tick) => (
             <span
-              key={tick}
+              key={tick.daysAgo}
               className={styles.tick}
               data-tick=""
-              data-edge={index === 0 ? 'end' : index === ticks.length - 1 ? 'start' : undefined}
-              style={{ left: pct(calendarX(tick, span)) }}
+              data-edge={tick.anchor}
+              style={{ left: pct(calendarX(tick.daysAgo, span)) }}
             >
-              {tickDate(tick, at)}
+              {tick.label}
             </span>
           ))}
         </div>
