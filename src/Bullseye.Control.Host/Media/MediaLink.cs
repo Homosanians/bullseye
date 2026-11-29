@@ -410,6 +410,9 @@ public sealed class MediaLink : BackgroundService
         _started = status.StartedUnixMs;
         bool asked = Interlocked.Exchange(ref _dirty, 0) == 1;
         long readAt = _time.GetTimestamp();
+
+        // Published at once, not only when the pass ends: a long push or footage call must not age what health judges on.
+        Publish(Snapshot with { Status = status, StatusReadAt = readAt });
         try
         {
             Wire.StatusReply pushed = await PushWhenDueAsync(status, connected, asked, cancellation).ConfigureAwait(false);

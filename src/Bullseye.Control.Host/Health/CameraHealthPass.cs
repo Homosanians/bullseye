@@ -28,7 +28,7 @@ namespace Bullseye.Control.Host.Health;
 /// Cameras that go offline together are one group (<see cref="CameraGroups"/>): their own problems are held while a group can still form and
 /// while it is open, and one still down as it ends is told then.
 /// An offline event opened before these rules is adopted without a word and never told again.</item>
-/// <item><b>Fresh reads only:</b> a camera is judged only on a status read within <see cref="StaleAfter"/>. An older one means this server (or its
+/// <item><b>Fresh reads only:</b> a camera is judged only on a status read within <see cref="StreamFactsTracker.StaleAfter"/>. An older one means this server (or its
 /// link to the media core) stalled while the recorder went on: nothing opens, clears, groups or is told, one log line says so, and judging
 /// resumes with the next fresh read. The stall never counts as silence (<see cref="StreamFactsTracker"/>), and it is never a camera's problem
 /// nor the network's.</item>
@@ -48,9 +48,6 @@ public sealed class CameraHealthPass
     /// <summary>The longest gap between two passes counted as lost footage; a longer one (a pass that failed, a stall) counts as this.</summary>
     private static readonly TimeSpan LongestPass = MediaLink.Interval * 3;
 
-    /// <summary>A status read longer ago than this is too old to judge on: one poll, plus the longest a call to the media core may take.</summary>
-    public static readonly TimeSpan StaleAfter = StreamFactsTracker.LateReadAfter;
-
     private readonly StreamFactsTracker _facts;
     private readonly OpenEvents _events;
     private readonly TimeProvider _time;
@@ -67,6 +64,12 @@ public sealed class CameraHealthPass
 
     /// <summary>True while the newest status is too old to judge on: said once as it starts and once as it ends.</summary>
     private bool _stale;
+
+    /// <summary>True while passes run late: said once as it starts and once as it ends.</summary>
+    private bool _late;
+
+    /// <summary>The open problems whose lost footage the last judged pass counted: they go on counting while the status is too old to judge.</summary>
+    private readonly Dictionary<string, (string Key, BoxEvent Event)> _counting = new(StringComparer.Ordinal);
 
     /// <summary>When this process, or the media core's present lifetime, started: a problem older than this is held while its camera has had no frame since.</summary>
     private long _lifetimeStart;
@@ -110,10 +113,20 @@ public sealed class CameraHealthPass
             TimeSpan gap = _lastRun is { } last ? _time.GetElapsedTime(last, stamp) : TimeSpan.Zero;
             TimeSpan sinceLast = Min(gap, LongestPass);
             _lastRun = stamp;
-            if (gap > StaleAfter)
+            bool late = gap > StreamFactsTracker.StaleAfter;
+            if (late != _late)
             {
-                // This pass itself is late: the server stalled. Judged on the newest read only, so the stall is no camera's silence.
-                ControlLog.HealthPassLate(_logger, (int)gap.TotalSeconds);
+                // A late pass is judged on the newest read only, so the delay is no camera's silence.
+                if (late)
+                {
+                    ControlLog.HealthPassLate(_logger, (int)gap.TotalSeconds);
+                }
+                else
+                {
+                    ControlLog.HealthPassOnTime(_logger);
+                }
+
+                _late = late;
             }
 
             long? lifetime = _facts.StartedUnixMs;
@@ -127,7 +140,7 @@ public sealed class CameraHealthPass
             }
 
             TimeSpan age = _facts.LastReadAt is { } readAt ? _time.GetElapsedTime(readAt, stamp) : TimeSpan.Zero;
-            if (age > StaleAfter)
+            if (age > StreamFactsTracker.StaleAfter)
             {
                 // The recorder went on; this server did not read it. Unknown is not down: nothing of any camera changes until a fresh read.
                 if (!_stale)
@@ -136,8 +149,16 @@ public sealed class CameraHealthPass
                     _stale = true;
                 }
 
+                // What was losing footage at the last judged pass still is, as far as anyone knows.
+                foreach ((string key, BoxEvent e) in _counting.Values.ToList())
+                {
+                    CountLost(key, e, stamp, sinceLast);
+                }
+
                 return;
             }
+
+            _counting.Clear();
 
             if (_stale)
             {
@@ -455,6 +476,8 @@ public sealed class CameraHealthPass
             return;
         }
 
+        _counting[e.Id] = (key, e);
+
         // A camera down for hours is not a write every 5 seconds.
         (long pending, long writtenAt) = _lost.TryGetValue(e.Id, out var lost) ? lost : (0, stamp);
         _lost[e.Id] = (pending + (long)Math.Round(sinceLast.TotalSeconds), writtenAt);
@@ -625,6 +648,7 @@ public sealed class CameraHealthPass
 
     private void Forget(string eventId)
     {
+        _counting.Remove(eventId);
         _openedAt.Remove(eventId);
         _clearedAt.Remove(eventId);
         _lost.Remove(eventId);

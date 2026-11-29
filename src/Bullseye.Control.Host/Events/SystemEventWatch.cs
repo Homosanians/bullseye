@@ -16,7 +16,8 @@ namespace Bullseye.Control.Host.Events;
 /// <item><b>The recorder.</b> Once the media core has not answered for <see cref="RecorderGrace"/>, one
 /// <c>recorder_unreachable</c> event is open. While the media core does not answer at all, no camera is judged: what
 /// it last said is old, and every camera would look the same. When it answers again, every camera gets a fresh
-/// delay (<see cref="CameraHealthPass.Restart"/>), so an outage of the recorder is one event and never one per camera.</item>
+/// delay (<see cref="CameraHealthPass.Restart"/>), so an outage of the recorder is one event and never one per camera. A media link that
+/// still counts as answering but has read no fresh status for <see cref="RecorderGrace"/> is treated the same way.</item>
 /// <item><b>Cameras</b> are judged by <see cref="CameraHealthPass"/>: each stream's frames and session ends, the down rule
 /// (<c>health.stream_down_after</c>, global with a per-camera override, read at every pass), and at most one open problem a
 /// camera (<c>camera_offline</c> when every stream is down), merged within <c>health.merge_within</c>. A camera that is deleted
@@ -107,7 +108,14 @@ public sealed class SystemEventWatch : BackgroundService
             MediaLinkSnapshot snapshot = _link.Snapshot;
             if (!snapshot.Reachable)
             {
-                Unreachable(now, snapshot);
+                Unreachable(now, snapshot.UnreachableSince);
+                return;
+            }
+
+            // Answering once, but no fresh status since for longer than the grace: as good as silent. One recorder event, never one a camera.
+            if (snapshot.StatusReadAt > 0 && _time.GetElapsedTime(snapshot.StatusReadAt) is var age && age > RecorderGrace)
+            {
+                Unreachable(now, now - age);
                 return;
             }
 
@@ -154,12 +162,12 @@ public sealed class SystemEventWatch : BackgroundService
         }
     }
 
-    private void Unreachable(DateTimeOffset now, MediaLinkSnapshot snapshot)
+    private void Unreachable(DateTimeOffset now, DateTimeOffset? silentSince)
     {
         _wasUnreachable = true;
 
         // A media core that never answered since this process started is silent from the first look.
-        DateTimeOffset since = snapshot.UnreachableSince ?? (_unreachableFrom ??= now);
+        DateTimeOffset since = silentSince ?? (_unreachableFrom ??= now);
         if (now - since >= RecorderGrace)
         {
             bool planned = !_answered && _time.GetElapsedTime(_started) < PlannedStartLimit;

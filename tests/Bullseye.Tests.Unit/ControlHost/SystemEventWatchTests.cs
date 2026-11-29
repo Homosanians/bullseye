@@ -537,9 +537,10 @@ public sealed class SystemEventWatchTests
 
         await rig.ForAsync(TimeSpan.FromSeconds(20));
 
-        string text = rig.Logs.Logs.Text;
-        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(text, "The health pass ran late"));
-        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(text, "The health pass runs on time again"));
+        // One log line each (a line holds its message twice: as said and as its format).
+        string[] lines = rig.Logs.Logs.Text.Split('\n');
+        Assert.Single(lines, line => line.Contains("The health pass ran late", StringComparison.Ordinal));
+        Assert.Single(lines, line => line.Contains("The health pass runs on time again", StringComparison.Ordinal));
     }
 
     [Fact]

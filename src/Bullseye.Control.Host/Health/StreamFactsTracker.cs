@@ -18,7 +18,7 @@ public sealed record StreamFacts(TimeSpan SinceLastFrame, int SessionEndsInWindo
 /// stream is never a frame of its own: what the counters held then rose before this tracker saw them. Safe from any thread.
 /// <para>
 /// Silence is what the reads show, never the time this server took: <see cref="StreamFacts.SinceLastFrame"/> is measured as of the last read,
-/// so a status looked at again changes nothing, and when two reads lie further apart than <see cref="LateReadAfter"/> (this server
+/// so a status looked at again changes nothing, and when two reads lie further apart than <see cref="StaleAfter"/> (this server
 /// or its link to the media core stalled) every stream's last frame moves on by the time past one poll, so the stall is not counted as silence.
 /// A stream that stays silent on the polls after it still goes down, that much later.
 /// </para>
@@ -36,10 +36,11 @@ public sealed class StreamFactsTracker(TimeProvider time)
     private long? _readAt;
 
     /// <summary>
-    /// Two reads further apart than this are a stall of this server, not of the cameras: one poll, plus the longest a call to the media core
-    /// may take (<see cref="GrpcMediaCore.CallTimeout"/>).
+    /// The one threshold for a status read that is too old: one poll, plus the longest a call to the media core may take
+    /// (<see cref="GrpcMediaCore.CallTimeout"/>). Two reads further apart than this are a stall, and the health pass judges no camera on a
+    /// read older than this.
     /// </summary>
-    public static readonly TimeSpan LateReadAfter = MediaLink.Interval + GrpcMediaCore.CallTimeout;
+    public static readonly TimeSpan StaleAfter = MediaLink.Interval + GrpcMediaCore.CallTimeout;
 
     /// <summary>When the last status was read, on the monotonic clock; null before the first, and after <see cref="Restart"/>.</summary>
     public long? LastReadAt
@@ -83,7 +84,7 @@ public sealed class StreamFactsTracker(TimeProvider time)
                 }
 
                 TimeSpan gap = _time.GetElapsedTime(last, now);
-                if (gap > LateReadAfter)
+                if (gap > StaleAfter)
                 {
                     // A stall: only one poll of it is the streams' own time.
                     long excess = (long)((gap - MediaLink.Interval).TotalSeconds * _time.TimestampFrequency);

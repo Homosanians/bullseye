@@ -238,22 +238,28 @@ with the restart tells nothing, and a camera that never comes back is never told
 ## When the server itself stalls
 
 Bullseye learns that a stream has video by asking the recorder every 5 seconds how many frames each
-stream has received. A stream is down only when those counts stop rising, as the recorder reports
-them. If the server is too busy to ask for a while (another heavy program on the same machine, a
-slow disk), nothing new is known, and not knowing is not the same as no video. The recorder keeps
+stream has received. A stream is down only when those counts stop rising in the recorder's reports.
+If the server is too busy to ask for a while (another heavy program on the same machine, a slow
+disk), nothing new is known, and not knowing is not the same as no video. The recorder keeps
 recording all along.
 
-- While the newest report from the recorder is more than **15 seconds** old (one round of asking
-  plus the longest one question may take), no camera is judged. Nothing opens, clears, joins a group
-  or is told. Bullseye writes one line to its log saying the server stalled, and judges again from
-  the next fresh report.
-- When two reports are further apart than that, only one round of asking counts towards a stream's
-  silence. A camera whose video really stopped across the stall still goes down, that much later.
-- A stall is never a camera's problem and never "the network". It sends no camera offline notice,
-  no "cameras are back" notice and no Cameras down together notice. It is only in the log.
-
-A recorder that does not answer at all is different: after a minute that is its own problem, **The
-recorder process does not answer**, and the cameras get a fresh delay when it answers again.
+- A report counts as fresh for **15 seconds**: the 5 seconds between questions, plus the 10 seconds
+  one question may take before Bullseye gives up on it. While the newest report is older than that,
+  no camera is judged: nothing opens, clears, joins a group or is told. A problem that was already
+  open keeps counting the footage it loses. The log says "no fresh status from the recorder" once
+  when this starts, and once more when a fresh report is read and cameras are judged again.
+- When two reports are further apart than 15 seconds, only 5 seconds of the gap count towards a
+  stream's silence. A camera whose video really stopped during the stall still goes down, just that
+  much later.
+- If health checks themselves run more than 15 seconds apart, the log says so once ("The health pass
+  ran late"), and once more when they are back on time. Cameras are still judged, but only on the
+  newest report.
+- A stall is never a camera's problem and never "the network". It sends no Camera offline notice,
+  no notice that cameras are back and no Cameras down together notice. It shows only in the log.
+- A stall that lasts longer than a minute is treated like a recorder that does not answer: one
+  **The recorder process does not answer** problem for the server, never one for each camera. When
+  fresh reports come back, that problem ends, and each camera gets a fresh delay before it can count
+  as offline.
 
 ## Who is told
 
