@@ -211,6 +211,7 @@ test("Who is this? in the event's details offers the person the face names first
   const dialog = await screen.findByRole('dialog', { name: 'Who is this?' });
   const looks = await within(dialog).findByRole('group', { name: 'Looks like' });
   await user.click(within(looks).getByRole('option', { name: 'Person A' }));
+  await user.click(await within(dialog).findByRole('button', { name: 'Add' }));
   await waitFor(() => {
     expect(screen.queryByRole('dialog', { name: 'Who is this?' })).toBeNull();
   });

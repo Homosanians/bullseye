@@ -67,7 +67,15 @@ async function whoIs(user: User, where: HTMLElement) {
   return screen.findByRole('dialog', { name: 'Who is this?' });
 }
 
+/** Picks someone enrolled: their row, then Add in the short confirm that names them. */
 async function pick(user: User, dialog: HTMLElement, name: string) {
+  await user.click(await within(dialog).findByRole('option', { name }));
+  expect(await within(dialog).findByText(`Add to ${name}?`)).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+}
+
+/** Picks the new person row: no confirm. */
+async function pickNew(user: User, dialog: HTMLElement, name: string) {
   await user.click(await within(dialog).findByRole('option', { name }));
 }
 
@@ -190,6 +198,7 @@ test('a group that looks like someone offers them first and adds to them as the 
   const dialog = await whoIs(user, await firstGroup());
   const looks = await within(dialog).findByRole('group', { name: 'Looks like' });
   await user.click(within(looks).getByRole('option', { name: 'Person A' }));
+  await user.click(await within(dialog).findByRole('button', { name: 'Add' }));
 
   await waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -264,16 +273,64 @@ test('typing filters the people, and the new person comes last', async () => {
   const dialog = await whoIs(user, await screen.findByTestId('sighting-face-3'));
   await user.type(within(dialog).getByRole('combobox', { name: 'Name' }), 'b');
   expect(within(dialog).getAllByRole('option').map(nameOf)).toEqual(['Person B', 'New person: b']);
-  // The first row is the one Enter picks.
-  expect(within(dialog).getByRole('option', { name: 'Person B' })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  );
-  await user.keyboard('{ArrowDown}');
+  // Words that are no one's whole name highlight the new person, the row Enter picks.
   expect(within(dialog).getByRole('option', { name: 'New person: b' })).toHaveAttribute(
     'aria-selected',
     'true',
   );
+  await user.keyboard('{ArrowUp}');
+  expect(within(dialog).getByRole('option', { name: 'Person B' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+});
+
+test("a name that only starts someone else's makes a new person on Enter, never adds to them", async () => {
+  // PR 546 review: "Ann" typed while "Anna" exists must not add the face to Anna.
+  const api = await box();
+  const adding = vi.spyOn(api, 'addFaceSample');
+  const naming = vi.spyOn(api, 'addFaceToList');
+  const user = renderFaces(api, 'sightings');
+  const dialog = await whoIs(user, await screen.findByTestId('sighting-face-3'));
+  await user.type(within(dialog).getByRole('combobox', { name: 'Name' }), 'Person');
+  expect(within(dialog).getByRole('option', { name: 'New person: Person' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await user.keyboard('{Enter}');
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(adding).not.toHaveBeenCalled();
+  expect(naming.mock.calls[0]?.[1]).toMatchObject({ name: 'Person' });
+});
+
+test('a whole name, in any case, highlights that person, and Enter asks before adding', async () => {
+  const api = await box();
+  const adding = vi.spyOn(api, 'addFaceSample');
+  const user = renderFaces(api, 'sightings');
+  const dialog = await whoIs(user, await screen.findByTestId('sighting-face-3'));
+  await user.type(within(dialog).getByRole('combobox', { name: 'Name' }), 'person b');
+  expect(within(dialog).getByRole('option', { name: 'Person B' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await user.keyboard('{Enter}');
+
+  // One short confirm in place: nothing is sent until Add.
+  expect(await within(dialog).findByText('Add to Person B?')).toBeInTheDocument();
+  expect(adding).not.toHaveBeenCalled();
+  await user.click(within(dialog).getByRole('button', { name: 'Back' }));
+  expect(within(dialog).getByRole('combobox', { name: 'Name' })).toHaveValue('person b');
+  expect(adding).not.toHaveBeenCalled();
+
+  await user.keyboard('{Enter}');
+  await user.click(await within(dialog).findByRole('button', { name: 'Add' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(adding).toHaveBeenCalledWith('person-b', { sightingId: 'face-3' });
 });
 
 test('a sighting is made a new person from the picker', async () => {
@@ -284,7 +341,7 @@ test('a sighting is made a new person from the picker', async () => {
 
   const dialog = await whoIs(user, row);
   await user.type(within(dialog).getByRole('combobox', { name: 'Name' }), 'Person C');
-  await pick(user, dialog, 'New person: Person C');
+  await pickNew(user, dialog, 'New person: Person C');
 
   await waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull();
