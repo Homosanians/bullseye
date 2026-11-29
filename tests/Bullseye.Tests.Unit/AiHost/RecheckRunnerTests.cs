@@ -5,8 +5,10 @@ using Bullseye.Ai.Domain.Pipeline;
 using Bullseye.Ai.Host;
 using Bullseye.Ai.Host.Replay;
 using Bullseye.Ai.Host.Tier2;
+using Bullseye.Ai.Testing;
 using Bullseye.Contracts.Ai;
 using Bullseye.Tests.Unit.Ai;
+using Bullseye.Tests.Unit.Media;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Bullseye.Tests.Unit.AiHost;
@@ -39,7 +41,7 @@ public class RecheckRunnerTests
     private static Task<RecheckOutcome> Run(ReplayRig rig, Tier2Job job, CameraAnalysis? camera = null, Func<bool>? mustYield = null, TimeSpan? bound = null, byte[]? jpeg = null)
     {
         job.RecheckCamera = camera ?? RuntimeRig.Camera("gate", rateFps: 5);
-        return Runner(rig, jpeg).RunAsync(job, "auto", mustYield ?? (() => false), bound ?? TimeSpan.FromSeconds(30), default);
+        return Runner(rig, jpeg).RunAsync(job, "auto", mustYield ?? (() => false), bound ?? TimeSpan.FromSeconds(30), bound ?? TimeSpan.FromSeconds(30), default);
     }
 
     [Fact]
@@ -380,6 +382,26 @@ public class RecheckRunnerTests
     }
 
     [Fact]
+    public async Task Slowed_by_its_pace_it_stops_at_its_time_limit_and_gives_way_without_failing()
+    {
+        // 2026-11-29: paced work is slowed on purpose; a look that only waited for its pace and got nowhere failed on time, and after three tries its moment
+        // was given up. It still stops at its limit, inside the control host's call and its read grant, but gives way to go on later.
+        using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 0, 30) };
+        rig.Recording.Add(0, 30);
+        var pacing = new RecheckPacing(() => (0, TimeSpan.Zero), () => 0, TimeProvider.System);
+        var runner = new RecheckRunner(
+            rig.Worker, rig.Recording, _ => rig.NewDecoder(), () => null, () => rig.AnalysisWidth, _ => null, TimeProvider.System, NullLogger.Instance, pacing: pacing);
+        Tier2Job job = Job(0, 30);
+        job.RecheckCamera = RuntimeRig.Camera("gate", rateFps: 5);
+
+        // The pace starts at its floor: a frame, then the next one only seconds later.
+        RecheckOutcome outcome = await runner.RunAsync(job, "auto", () => false, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(30), default).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded, 0L, true), (outcome.State, outcome.Reason, outcome.ResumeFromUnixMs, outcome.RanOut));
+        Assert.True(outcome.Paced > TimeSpan.FromMilliseconds(200), $"paced {outcome.Paced}");
+    }
+
+    [Fact]
     public async Task On_the_main_stream_it_reads_at_the_offset_and_answers_on_the_sub_streams_timeline()
     {
         // The main stream shows everything a second later: someone there from 3 s was there from 2 s on the sub stream.
@@ -503,6 +525,41 @@ public class RecheckRunnerTests
 
         Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded), (reply.State, reply.Reason));
         Assert.Empty(rig.Recording.Windows);
+    }
+
+    [Fact]
+    public async Task A_module_job_already_answered_whose_work_is_still_out_does_not_keep_the_second_look_waiting()
+    {
+        // 2026-11-29: a faces job that ran out of time kept its slot while its work was out, and every second look gave way to it until a restart.
+        using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 2, 7) };
+        rig.Recording.Add(0, 10);
+        using var loading = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var faces = new FakeTier2Family("faces", "face")
+        {
+            OnLoad = () =>
+            {
+                loading.Set();
+                release.Wait(TimeSpan.FromSeconds(30));
+            },
+        };
+        var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
+        using var pool = new Tier2ModelPool([faces], new Tier2Limits(), time, NullLogger.Instance, residentBytes: () => 0);
+        var configuration = new AnalysisConfiguration { Cameras = { new CameraAnalysis { CameraId = "gate", Modules = { "faces" } } } };
+        var executor = new Tier2Executor(pool, rig.Recording, _ => rig.NewDecoder(), null, () => configuration, new Tier2Limits(), time, NullLogger.Instance) { Recheck = Runner(rig) };
+        var facesJob = new Tier2Job { JobId = "faces-1", Module = "faces", CameraId = "gate", Klass = "detection", FromUnixMs = ReplayRig.Ms(1), ToUnixMs = ReplayRig.Ms(3) };
+
+        Task<Tier2Reply> answered = executor.RunAsync(facesJob, default);
+        Assert.True(loading.Wait(TimeSpan.FromSeconds(10)));
+        time.Advance(new Tier2Limits().JobBound);
+        Assert.Equal(Tier2Reasons.Timeout, (await answered.WaitAsync(TimeSpan.FromSeconds(10))).Reason);
+        Assert.Equal(1, pool.RunningAll);
+
+        Tier2Reply reply = await executor.RunAsync(WithCamera(Job(0, 10)), default).WaitAsync(TimeSpan.FromSeconds(20));
+        release.Set();
+
+        Assert.Equal(Tier2States.Done, reply.State);
+        Assert.Single(reply.Found);
     }
 
     [Fact]

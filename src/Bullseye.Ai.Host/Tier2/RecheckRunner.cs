@@ -16,6 +16,9 @@ public sealed record RecheckOutcome(string State, string Reason, IReadOnlyList<T
 
     public bool PacePaused { get; init; }
 
+    /// <summary>It gave way with nothing done because its time ran out while its pace held it back, not because it hung.</summary>
+    public bool RanOut { get; init; }
+
     /// <summary>The detector model its frames ran on, from its first frame; null when none ran.</summary>
     public DetectorIdentity? RanOn { get; init; }
 }
@@ -119,8 +122,10 @@ public sealed class RecheckRunner
     }
 
     /// <summary>Runs the job to its answer. Every way it can end is the answer; only the caller's own cancellation is thrown.</summary>
-    /// <param name="bound">The longest it may take.</param>
-    public async Task<RecheckOutcome> RunAsync(Tier2Job job, string hwDecode, Func<bool> mustYield, TimeSpan bound, CancellationToken cancellation)
+    /// <param name="bound">The longest it may take: it stops then, inside the control host's call and its read grant.</param>
+    /// <param name="hangAfter">How much of that, not counting the time its frames waited for their pace, a job that got nowhere must have spent to fail on time
+    /// rather than give way.</param>
+    public async Task<RecheckOutcome> RunAsync(Tier2Job job, string hwDecode, Func<bool> mustYield, TimeSpan bound, TimeSpan hangAfter, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(job);
         ArgumentNullException.ThrowIfNull(mustYield);
@@ -174,7 +179,7 @@ public sealed class RecheckRunner
         };
         ReplayEnd? end = null;
         _worker.RecheckStarted();
-        bool stopped = false, timedOut = false, starved = false;
+        bool stopped = false, timedOut = false, hung = false, starved = false;
         try
         {
             Task run = replay.RunAsync(
@@ -195,7 +200,12 @@ public sealed class RecheckRunner
                 catch (TimeoutException)
                 {
                     pace?.Tick();
-                    timedOut = _time.GetElapsedTime(started) >= bound;
+                    TimeSpan elapsed = _time.GetElapsedTime(started);
+                    timedOut = elapsed >= bound;
+
+                    // Only a job that hangs (a read or a decoder that never comes back) fails on time: the time its frames waited for their pace, which slows
+                    // it on purpose, does not count (2026-11-29: paced jobs that got nowhere failed on time, and after three tries their moments were given up).
+                    hung = timedOut && elapsed - (pace?.Paced ?? TimeSpan.Zero) >= hangAfter;
                     starved = !timedOut && pace?.Starved == true;
                     stopped = timedOut || sink.Enough || mustYield() || starved;
                     if (stopped)
@@ -222,10 +232,10 @@ public sealed class RecheckRunner
             return new RecheckOutcome(Tier2States.Refused, Tier2Reasons.Yielded, [], replay.Inferring, replay.Inferences) { Paced = paced, RanOn = replay.RanOn };
         }
 
-        return Outcome(job, replay, sink, end, stopped, timedOut, offset) with { Paced = paced, PacePaused = starved, RanOn = replay.RanOn };
+        return Outcome(job, replay, sink, end, stopped, timedOut, hung, offset) with { Paced = paced, PacePaused = starved, RanOn = replay.RanOn };
     }
 
-    private static RecheckOutcome Outcome(Tier2Job job, ReplayJob replay, FoundTracks sink, ReplayEnd? end, bool stopped, bool timedOut, long offset)
+    private static RecheckOutcome Outcome(Tier2Job job, ReplayJob replay, FoundTracks sink, ReplayEnd? end, bool stopped, bool timedOut, bool hung, long offset)
     {
         TimeSpan inDetector = replay.Inferring;
         if (stopped)
@@ -234,9 +244,9 @@ public sealed class RecheckRunner
             if (resume <= job.FromUnixMs)
             {
                 // It got nowhere: nothing to keep, and the same window next time.
-                return timedOut
+                return hung
                     ? new RecheckOutcome(Tier2States.Failed, Tier2Reasons.Timeout, [], inDetector, replay.Inferences)
-                    : new RecheckOutcome(Tier2States.Refused, Tier2Reasons.Yielded, [], inDetector, replay.Inferences);
+                    : new RecheckOutcome(Tier2States.Refused, Tier2Reasons.Yielded, [], inDetector, replay.Inferences) { RanOut = timedOut };
             }
 
             replay.EndTracks();

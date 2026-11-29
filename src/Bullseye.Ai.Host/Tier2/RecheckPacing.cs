@@ -114,6 +114,7 @@ public sealed class RecheckPacing
         private TimeSpan _lastWaited;
         private long _lastSkips;
         private long _pacedTicks;
+        private long _askedAt = NotAsking;
         private long _granted;
         private long _grantedBefore;
         private bool _disposed;
@@ -139,8 +140,21 @@ public sealed class RecheckPacing
             }
         }
 
-        /// <summary>The time the job's frames waited for their turn: not the job's cost, and not charged to the hour's budget.</summary>
-        public TimeSpan Paced => TimeSpan.FromTicks(Interlocked.Read(ref _pacedTicks));
+        private const long NotAsking = long.MinValue;
+
+        /// <summary>
+        /// The time the job's frames waited for their turn, the wait going on now included: not the job's cost, not charged to the hour's budget, and not
+        /// counted against the job's time limit.
+        /// </summary>
+        public TimeSpan Paced
+        {
+            get
+            {
+                long ticks = Interlocked.Read(ref _pacedTicks);
+                long asked = Interlocked.Read(ref _askedAt);
+                return TimeSpan.FromTicks(asked == NotAsking ? ticks : ticks + _owner._time.GetElapsedTime(asked).Ticks);
+            }
+        }
 
         /// <summary>The pace has not been above its floor for <see cref="RecheckPace.StarvedAfter"/>: the job gives way.</summary>
         public bool Starved
@@ -194,12 +208,14 @@ public sealed class RecheckPacing
         public async Task TurnAsync(CancellationToken cancellation)
         {
             long asked = _owner._time.GetTimestamp();
+            Interlocked.Exchange(ref _askedAt, asked);
             try
             {
                 await WaitTurnAsync(cancellation).ConfigureAwait(false);
             }
             finally
             {
+                Interlocked.Exchange(ref _askedAt, NotAsking);
                 Interlocked.Add(ref _pacedTicks, _owner._time.GetElapsedTime(asked).Ticks);
             }
         }

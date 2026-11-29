@@ -51,6 +51,7 @@ public sealed class RecheckTests : IDisposable
     private readonly ReadGrants _grants;
     private readonly Tier2Dispatcher _dispatcher;
     private readonly List<EventChange> _published = [];
+    private readonly List<string> _said = [];
     private readonly IDisposable _listening;
     private IReadOnlyList<string> _on = [Camera];
 
@@ -68,7 +69,7 @@ public sealed class RecheckTests : IDisposable
         string keys = Path.Combine(_logs.Directory.Path, "keys");
         Directory.CreateDirectory(keys);
         _grants = new ReadGrants(keys, _logs.Time, new NoAudit(), _meter);
-        _dispatcher = new Tier2Dispatcher(_jobs, _runner, _grants, _settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance, _media)
+        _dispatcher = new Tier2Dispatcher(_jobs, _runner, _grants, _settings, _logs.Time, new Said(_said), _media)
         {
             Recheck = _results,
             RecheckCamera = camera => new CameraAnalysis { CameraId = camera, Detector = true, RateFps = 2 },
@@ -584,6 +585,21 @@ public sealed class RecheckTests : IDisposable
     }
 
     [Fact]
+    public async Task A_job_the_hourly_cap_holds_does_not_keep_it_waiting()
+    {
+        // 2026-11-29: a catch-up backlog held by its share of the cap wants no compute, and the second look, which has its own share, waited behind it all the same.
+        QueuedSpan();
+        _jobs.RecordUsage("yard", "faces", 0, 500);
+        _jobs.Enqueue("obj", "yard", "faces", Tier2Classes.Catchup, T0, T0.AddSeconds(1));
+        Reply();
+
+        await DispatchAsync();
+
+        Assert.Contains(_runner.Ran, job => job.Klass == Tier2Classes.Recheck);
+        Assert.DoesNotContain(_runner.Ran, job => job.Klass == Tier2Classes.Catchup);
+    }
+
+    [Fact]
     public async Task With_one_job_slot_a_live_job_still_goes_out_beside_a_running_second_look()
     {
         QueuedSpan();
@@ -616,6 +632,38 @@ public sealed class RecheckTests : IDisposable
         Assert.Single(_runner.Started);
         _runner.Release();
         await _dispatcher.IdleAsync();
+    }
+
+    [Fact]
+    public async Task While_it_waits_and_none_runs_it_says_why_once_a_minute()
+    {
+        // 2026-11-29: the second look sat idle for 40 minutes and nothing said so.
+        _jobs.Enqueue("obj", "yard", "smart_search", Tier2Classes.Detection, T0, T0.AddSeconds(1));
+        _runner.Hold = true;
+        await _dispatcher.PassAsync(default);
+        RuntimeRigUntil(() => _runner.Started.Count == 1);
+        QueuedSpan();
+
+        await _dispatcher.PassAsync(default);
+        await _dispatcher.PassAsync(default);
+        Assert.Contains("waiting behind running detection work", Assert.Single(RecheckWaits()), StringComparison.Ordinal);
+
+        _logs.Time.Advance(Tier2Dispatcher.RecheckWaitSaidEvery);
+        await _dispatcher.PassAsync(default);
+        Assert.Equal(2, RecheckWaits().Count);
+        _runner.Release();
+        await _dispatcher.IdleAsync();
+    }
+
+    [Fact]
+    public async Task After_its_pace_stayed_paused_it_says_it_backs_off()
+    {
+        QueuedSpan(10, 30);
+        _runner.Answer = job => new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "yielded", PacePaused = true };
+        await DispatchAsync();
+        await DispatchAsync();
+
+        Assert.Contains("its pace stayed paused", Assert.Single(RecheckWaits()), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -686,6 +734,79 @@ public sealed class RecheckTests : IDisposable
         Tier2Job next = (await DispatchAsync())[^1];
         Assert.Equal(2, _runner.Ran.Count);
         Assert.Equal(T0.AddSeconds(20).ToUnixTimeMilliseconds(), next.FromUnixMs);
+    }
+
+    [Fact]
+    public async Task A_second_look_whose_time_keeps_running_out_under_its_pace_with_nothing_done_is_given_up_in_the_end()
+    {
+        // 2026-11-29: a give-way counts no attempt, so a job the pace never lets get anywhere would be asked again every minute for ever.
+        Tier2Candidate queued = QueuedSpan(10, 30);
+        _runner.Answer = job => new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "yielded", RanOut = true, WallSeconds = 90, PacedSeconds = 85 };
+
+        int tries = Tier2Dispatcher.RanOutInARow * Tier2JobStore.MaxAttempts;
+        for (int i = 0; i < tries; i++)
+        {
+            await DispatchAsync();
+
+            // A pass during its back-off says why it waits.
+            await DispatchAsync();
+            _logs.Time.Advance(Tier2Dispatcher.RecheckBackOff);
+        }
+
+        Assert.Equal(tries, _runner.Ran.Count);
+        Assert.False(_jobs.Exists(queued.Id));
+        Assert.Equal(1, _store.Status().Failed);
+        Assert.Contains(RecheckWaits(), line => line.Contains("ran out its time under its pace", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Give_ways_with_nothing_done_between_running_out_do_not_start_the_count_again()
+    {
+        // 2026-11-29: only progress starts the count again; a paused pace or module work between two runs out leaves it as it was.
+        Tier2Candidate queued = QueuedSpan(10, 30);
+        int run = 0;
+        _runner.Answer = job =>
+        {
+            // ran out, ran out, pace paused, and again.
+            bool paused = ++run % 3 == 0;
+            return new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "yielded", RanOut = !paused, PacePaused = paused };
+        };
+
+        int tries = (Tier2Dispatcher.RanOutInARow * Tier2JobStore.MaxAttempts * 3 / 2) + 1;
+        for (int i = 0; i < tries && _jobs.Exists(queued.Id); i++)
+        {
+            await DispatchAsync();
+            _logs.Time.Advance(Tier2Dispatcher.RecheckBackOff);
+        }
+
+        Assert.False(_jobs.Exists(queued.Id));
+        Assert.Equal(1, _store.Status().Failed);
+    }
+
+    [Fact]
+    public async Task A_second_look_that_gets_somewhere_between_running_out_is_never_given_up()
+    {
+        QueuedSpan(10, 40);
+        int run = 0;
+        _runner.Answer = job =>
+        {
+            // Every third run gets a second further; the others run out with nothing done.
+            bool moves = ++run % 3 == 0;
+            return new Tier2Reply
+            {
+                JobId = job.JobId, State = "refused", Reason = "yielded", StreamRead = "sub", RanOut = !moves,
+                ResumeFromUnixMs = moves ? job.FromUnixMs + 1000 : 0,
+            };
+        };
+
+        for (int i = 0; i < Tier2Dispatcher.RanOutInARow * Tier2JobStore.MaxAttempts * 2; i++)
+        {
+            await DispatchAsync();
+            _logs.Time.Advance(Tier2Dispatcher.RecheckBackOff);
+        }
+
+        Assert.Equal(0, _store.Status().Failed);
+        Assert.Equal(1, _jobs.CountOf(Core, Tier2Classes.Recheck));
     }
 
     [Fact]
@@ -1389,6 +1510,30 @@ public sealed class RecheckTests : IDisposable
     {
         public void Write(AuditEntry entry)
         {
+        }
+    }
+
+    private List<string> RecheckWaits()
+    {
+        lock (_said)
+        {
+            return [.. _said.Where(line => line.StartsWith("The second look at skipped moments waits", StringComparison.Ordinal))];
+        }
+    }
+
+    private sealed class Said(List<string> lines) : Microsoft.Extensions.Logging.ILogger<Tier2Dispatcher>
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (lines)
+            {
+                lines.Add(formatter(state, exception));
+            }
         }
     }
 
