@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
-import type { DeletedCamera, Health, SettingData, StreamEstimate } from '../../api/types';
+import type { DeletedCamera, Health, SettingData, Settings, StreamEstimate } from '../../api/types';
 import { NumberField } from '../../components/NumberField';
 import { SettingRow } from '../../components/SettingRow';
 import { SplitControl } from '../../components/SplitControl';
@@ -258,6 +258,25 @@ const NO_OVERRIDES: CameraOverrides = {
 };
 
 /**
+ * One camera's settings, asked once for everything on the page that wants them at the same time (the range and
+ * Storage per camera): a request made in the last two seconds, for the same save, is shared.
+ */
+const asked = new WeakMap<object, Map<string, { at: number; answer: Promise<Settings> }>>();
+function cameraSettingsOnce(api: ReturnType<typeof useApi>, id: string, refresh: number) {
+  let byCamera = asked.get(api);
+  if (byCamera === undefined) {
+    byCamera = new Map();
+    asked.set(api, byCamera);
+  }
+  const key = `${id}\n${String(refresh)}`;
+  const was = byCamera.get(key);
+  if (was !== undefined && Date.now() - was.at < 2000) return was.answer;
+  const answer = api.getCameraSettings(id);
+  byCamera.set(key, { at: Date.now(), answer });
+  return answer;
+}
+
+/**
  * The shares and splits cameras set for themselves, by camera id: the slider and the split are the box's, and a camera
  * that has its own is not moved by them. Asked of each camera once the estimates are there; with them each camera's
  * settings as they apply, for its numbers.
@@ -275,7 +294,7 @@ export function useCameraOverrides(
     let alive = true;
     void Promise.all(
       key.split('\n').map((id) =>
-        api.getCameraSettings(id).then(
+        cameraSettingsOnce(api, id, refresh).then(
           (settings) => {
             const ownOf = (path: string) => {
               const own = settings.values.find((value) => value.path === path);
@@ -370,22 +389,26 @@ export function AutomaticRetentionRows({
     (path) => scope.draft[path] !== undefined,
   );
   const shareValue = current(scope, SHARE_PATH);
-  const options = {
-    share: typeof shareValue === 'number' ? shareValue : DEFAULT_SHARE,
-    sharing: layer === 'global' ? sharing : ('equal_time' as const),
-    split: splitOf(scope),
-    ...(layer === 'global'
-      ? {
-          shareOf: (id: string) => shares.get(id),
-          splitOf: (id: string) => splits.get(id),
-          // A deleted camera's footage takes no share of the space (PR 533 review).
-          leaveOut: new Set(deleted.map((camera) => camera.cameraId)),
-        }
-      : {}),
-  };
-  const adjust = drafted
-    ? (given: readonly StreamEstimate[]) => reallocate(given, options)
-    : undefined;
+  const share = typeof shareValue === 'number' ? shareValue : DEFAULT_SHARE;
+  const split = splitOf(scope);
+  // Stable while nothing it reads changes, so the timeline's range is worked out again only when it must.
+  const adjust = useMemo(() => {
+    if (!drafted) return undefined;
+    const options = {
+      share,
+      sharing: layer === 'global' ? sharing : ('equal_time' as const),
+      split,
+      ...(layer === 'global'
+        ? {
+            shareOf: (id: string) => shares.get(id),
+            splitOf: (id: string) => splits.get(id),
+            // A deleted camera's footage takes no share of the space (PR 533 review).
+            leaveOut: new Set(deleted.map((camera) => camera.cameraId)),
+          }
+        : {}),
+    };
+    return (given: readonly StreamEstimate[]) => reallocate(given, options);
+  }, [drafted, share, sharing, split, layer, shares, splits, deleted]);
   return (
     <>
       <KeptFootage

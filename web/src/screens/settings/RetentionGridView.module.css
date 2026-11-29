@@ -132,13 +132,11 @@
   overflow-wrap: anywhere;
 }
 
-/* The row's reach, "12 of 29 d": a figure to read, in the text colour, not small grey print. */
+/* The row's number, "12 of 13 d", muted after the value: on its line where there is room, under it on a phone. */
 .detail {
-  color: var(--color-text-primary);
-  font-size: var(--font-size-md);
-  line-height: var(--line-height-md);
+  color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
 .error,
@@ -183,7 +181,11 @@
 }
 
 .rowButton .value {
-  align-items: flex-end;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: baseline;
+  column-gap: var(--space-2);
   text-align: right;
 }
 

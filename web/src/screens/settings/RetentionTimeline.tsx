@@ -285,7 +285,7 @@ export function RetentionTimeline({
           const regular = numbers[regularKey];
           const events = numbers[eventKey];
           const range = ranges?.[lane.quality] ?? null;
-          const note = laneNote(regular, events, at, lane.quality);
+          const note = laneNote(regular, events, at);
           const part = rangePart(range);
           return (
             <div
@@ -300,17 +300,9 @@ export function RetentionTimeline({
                     ? t('retentionTimeline.lane.high')
                     : t('retentionTimeline.lane.low')}
                 </span>
+                {/* One short line: a date, "last 12 h", or on the global page the cameras' range, never broken. */}
                 <span className={styles.note} data-lane-note="">
-                  {note}
-                  {part !== null && (
-                    <>
-                      {'; '}
-                      {/* On one line: "by camera 12 h to 4 d" never breaks. */}
-                      <span className={styles.rangePart} data-range-part="">
-                        {part}
-                      </span>
-                    </>
-                  )}
+                  {part ?? note}
                 </span>
               </span>
               <Lane

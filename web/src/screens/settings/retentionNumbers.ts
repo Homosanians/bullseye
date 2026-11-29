@@ -167,7 +167,10 @@ export function footageAges(
     regular: { high: ageOf('main', 'oldest'), low: ageOf('sub', 'oldest') },
     events: { high: ageOf('main', 'eventOldest'), low: ageOf('sub', 'eventOldest') },
     eventsOldest: { high: eventsOldest('main'), low: eventsOldest('sub') },
-    present: { high: mine('main').length > 0, low: mine('sub').length > 0 },
+    // Which streams exist, once the streams are read: before that (none at all), nothing is missing.
+    ...(streams.length === 0
+      ? {}
+      : { present: { high: mine('main').length > 0, low: mine('sub').length > 0 } }),
   };
 }
 
@@ -294,15 +297,15 @@ export function cellNumbers(
   );
   // A stream the camera does not record is neither drawn nor counted: no rule makes footage of it.
   const none: KeptNumbers = { now: null, fits: null, cap: null, state: 'noStream' };
-  const highKept = ages.present?.high === false;
-  const lowKept = ages.present?.low === false;
+  const highMissing = ages.present?.high === false;
+  const lowMissing = ages.present?.low === false;
   return {
-    regularHigh: highKept ? none : high,
-    regularLow: lowKept ? none : low,
-    eventHigh: highKept
+    regularHigh: highMissing ? none : high,
+    regularLow: lowMissing ? none : low,
+    eventHigh: highMissing
       ? none
       : event(eventHigh, high, cost?.main?.events ?? null, ages.events.high, 'high'),
-    eventLow: lowKept
+    eventLow: lowMissing
       ? none
       : event(eventLow, low, cost?.sub?.events ?? null, ages.events.low, 'low'),
   };

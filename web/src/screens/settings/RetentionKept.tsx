@@ -391,7 +391,7 @@ export function KeptFootage({
     });
     return { high: laneRange(cameras, 'high'), low: laneRange(cameras, 'low') };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the scope is read through the draft's key
-  }, [cameraOwn, health, strategy, drawn, adjust, draftKey]);
+  }, [cameraOwn, health, strategy, drawn, adjust, draftKey, scope.settings]);
 
   // The heading's mark: any cell set on this camera; the resets are the cells'.
   const marked = layer === 'camera' && CELL_KEYS.some((key) => marks[key].overridden);

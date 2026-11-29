@@ -2,7 +2,6 @@ import { getI18n } from 'react-i18next';
 import { boxFormat, formatDateWords } from '../../time/boxTime';
 import { CELL_KEYS, cellName, type CellKey } from './retentionGrid';
 import {
-  formatKept,
   formatKeptLength,
   limitOf,
   roundedDays,
@@ -156,10 +155,16 @@ function midnight(day: Day, zone: string | undefined): number {
 /** A day as the timeline writes it, in the server's date order: "Nov 22"; with its year when that is not today's. */
 function labelOf(day: Day, today: Day, zone: string | undefined): string {
   const noon = midnight(day, zone) + 12 * 3_600_000;
-  return formatDateWords(noon, {
+  // One style: the day never zero-padded, the year added in the server's date order.
+  const words = formatDateWords(noon, {
     ...(zone === undefined ? {} : { timeZone: zone }),
-    ...(day.y === today.y ? { year: false } : {}),
+    year: false,
   });
+  if (day.y === today.y) return words;
+  const order = boxFormat()?.dateFormat;
+  if (order === 'dmy') return `${words} ${String(day.y)}`;
+  if (order === 'ymd') return `${String(day.y)} ${words}`;
+  return `${words}, ${String(day.y)}`;
 }
 
 /**
@@ -290,26 +295,37 @@ export function calendarTicks(
     steps = tried.find((ticks) => fits(ticks, width)) ?? tried.at(-1) ?? [];
   }
 
-  // Today: always labelled; a step it touches keeps its gridline. When a step that carried the year gives way, today
+  // Today: always labelled. Then each step, near to far, keeps its label only where it touches no label kept before
+  // it (today's first); a step that gives way keeps its gridline. When the step that carried the year gives way, today
   // carries it (it is then the first label of the new year).
   let todayTick: Tick = { daysAgo: 0, label: labelOf(now, now, zone), anchor: 'end' };
-  const quieten = (tick: Tick): Tick =>
-    width !== null &&
-    width > 0 &&
-    tick.quiet !== true &&
-    touches(extentOf(tick, width), extentOf(todayTick, width))
-      ? { ...tick, quiet: true }
-      : tick;
-  steps = steps.map(quieten);
+  const thin = (ticks: Tick[]): Tick[] => {
+    if (width === null || width <= 0) return ticks;
+    const kept: [number, number][] = [extentOf(todayTick, width)];
+    return ticks.map((tick) => {
+      if (tick.quiet === true) return tick;
+      const own = extentOf(tick, width);
+      if (kept.some((other) => touches(own, other))) return { ...tick, quiet: true };
+      kept.push(own);
+      return tick;
+    });
+  };
+  const unthinned = steps;
+  steps = thin(steps);
   const yearGone = steps.some((tick) => tick.quiet === true && /\d{4}/.test(tick.label));
   const drawnYear = steps.some((tick) => tick.quiet !== true && /\d{4}/.test(tick.label));
-  if (yearGone && !drawnYear) {
+  if (yearGone && !drawnYear && unthinned.some((tick) => /\d{4}/.test(tick.label))) {
     todayTick = { ...todayTick, label: labelOf(now, { ...now, y: now.y + 1 }, zone) };
-    steps = steps.map(quieten);
+    steps = thin(unthinned);
   }
+  // The far end never repeats today's date: under a day back it carries its year.
+  const farWords = labelOf(farDay, farDay, zone);
   let farTick: Tick | null = {
     daysAgo: span,
-    label: labelOf(farDay, farDay, zone),
+    label:
+      farWords === todayTick.label
+        ? labelOf(farDay, { ...farDay, y: farDay.y + 1 }, zone)
+        : farWords,
     anchor: 'start',
   };
   if (steps.some((tick) => tick.label === farTick?.label)) farTick = null;
@@ -394,43 +410,24 @@ export function datedReach(numbers: KeptNumbers, today: number): string {
 }
 
 /**
- * A lane's muted second line, one sentence pattern for every lane: a part for each kind that names it, in the rows'
- * own numbers ("Regular 12 of 13 d, events 12 of 29 d"), then how far back the farther reaches as a date when that is
- * days and not a cap ("back to Oct 31"). A lane without its stream says so.
+ * A lane's one short muted line (owner, copy budget: the rows carry the numbers): the oldest footage you can go back to
+ * now, "since Nov 25"; a capped lane "last 12 h"; "No stream" for a stream the camera lacks.
  */
-export function laneNote(
-  regular: KeptNumbers,
-  events: KeptNumbers,
-  today: number,
-  quality: 'high' | 'low' = 'high',
-): string {
+export function laneNote(regular: KeptNumbers, events: KeptNumbers, today: number): string {
   const t = getI18n().t;
-  if (regular.state === 'noStream') {
-    return quality === 'high'
-      ? t('retentionTimeline.lane.noHigh')
-      : t('retentionTimeline.lane.noLow');
+  if (regular.state === 'noStream') return t('retentionTimeline.lane.noStream');
+  if (shownRegular(regular) && regular.cap !== null) {
+    return t('retentionTimeline.lane.last', { cap: formatKeptLength(regular.cap) });
   }
-  const parts: string[] = [
-    shownRegular(regular)
-      ? t('retentionTimeline.lane.regular', { kept: formatKept(regular) })
-      : t('retentionTimeline.lane.regularNotKept'),
-  ];
-  if (shownEvents(events))
-    parts.push(t('retentionTimeline.lane.events', { kept: formatKept(events) }));
-  // The farther kind: a date for it, unless a cap holds it there (the part says "up to") or it is under 2 days.
-  const kinds = [
-    ...(shownRegular(regular) ? [regular] : []),
-    ...(shownEvents(events) ? [events] : []),
-  ].filter((each) => limitOf(each) !== null);
-  const farthest = kinds.toSorted((a, b) => (limitOf(b) ?? 0) - (limitOf(a) ?? 0))[0];
-  const far = farthest === undefined ? null : limitOf(farthest);
-  if (farthest !== undefined && far !== null && farthest.cap === null && far * 24 >= 47.5) {
-    parts.push(t('retentionTimeline.lane.backTo', { date: dateBack(far, today) }));
-  }
-  return parts.join(', ');
+  const nows = [
+    shownRegular(regular) ? regular.now : null,
+    shownEvents(events) ? events.now : null,
+  ].filter((days): days is number => days !== null);
+  if (nows.length === 0) return t('retentionTimeline.lane.unknown');
+  return t('retentionTimeline.lane.since', { date: dateBack(Math.max(...nows), today) });
 }
 
-/** The range part of a global lane: "by camera 12 h to 4 d"; null where the cameras are shown alike. */
+/** A global lane's line where cameras differ: "12 h to 4 d"; null where they are shown alike. */
 export function rangePart(range: Range | null): string | null {
   if (range === null) return null;
   const min = formatKeptLength(range.min);

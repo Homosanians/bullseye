@@ -6,7 +6,7 @@
  * `--color-kept-events`), never the quality blues of the storage bar and the slider; light and dark both hold.
  */
 .root {
-  --timeline-label: 14rem;
+  --timeline-label: 8rem;
   /* What fits: the hue at 30 % over the card, clearly paler than kept now. */
   --timeline-fits: 30%;
   --timeline-bar: 0.75rem;
@@ -88,9 +88,7 @@
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
-  overflow-wrap: anywhere;
-  /* No word stranded on a line of its own ("first"). */
-  text-wrap: pretty;
+  white-space: nowrap;
 }
 
 .lane {
@@ -208,10 +206,6 @@
   height: 9px;
   border-radius: 1px;
   background: var(--color-text-secondary);
-}
-
-.rangePart {
-  white-space: nowrap;
 }
 
 .ticks {

@@ -1,6 +1,6 @@
 import { HardDrive, SearchX } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useTranslation } from 'react-i18next';
+import { getI18n, useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import { SETTING_DEFAULTS } from '../../api/settingDefaults';
@@ -88,7 +88,7 @@ function qualityText(
 function eventText(stream: StreamEstimate | undefined, numbers: KeptNumbers | null): ReactNode {
   const kept = stream?.eventUsedBytes;
   // No event footage kept apart: none, as the table says nothing (not the dash of an unknown age).
-  if (typeof kept !== 'number') return 'None';
+  if (typeof kept !== 'number') return getI18n().t('retentionTimeline.none');
   return (
     <CellStack value={formatBytes(kept)} detail={numbers === null ? null : formatKept(numbers)} />
   );
@@ -203,9 +203,11 @@ export function StoragePerCamera({
     if (!overrides.answered) return result;
     for (const row of all) {
       if (row.deleted) continue;
+      // A camera whose settings could not be read has no figures, as the global range leaves it out.
       const own = overrides.values.get(row.id);
+      if (own === undefined) continue;
       const read = (path: string): SettingData | null =>
-        own?.has(path) === true ? (own.get(path) ?? null) : (SETTING_DEFAULTS[path] ?? null);
+        own.has(path) ? (own.get(path) ?? null) : (SETTING_DEFAULTS[path] ?? null);
       const numbers = cameraNumbers({
         id: row.id,
         read,
