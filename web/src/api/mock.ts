@@ -678,6 +678,12 @@ export interface MockOptions {
    * resolutions, to try a narrow list and a sort by resolution. The seed's ten stay as they are.
    */
   varied?: boolean;
+  /**
+   * Retention as a box that has run a while (`?retention=demo`): events kept in a share of the space, and Gate's
+   * regular high quality capped at 12 h, so the Retention page shows footage at its limit, events not yet full and
+   * one capped cell.
+   */
+  retentionDemo?: boolean;
 }
 
 /** The cameras `varied` adds after the seed's ten. */
@@ -797,6 +803,13 @@ export function createMockControlPlane(
       return auto === 'off' || auto === 'install' ? auto : 'notify';
     },
   });
+  // ?retention=demo (saved once the event log it reads exists).
+  if (options.retentionDemo) {
+    settingsStore.updateGlobal({
+      values: { 'retention.event_mode': 'share', 'retention.event_quality': 'split' },
+    });
+    settingsStore.updateCamera('gate', { values: { 'retention.cap_regular_hq': 12 } });
+  }
 
   /** The Phase 1c routes: event search and footage days. Their visibility is the 1b mock's own. */
   /** The box's zone, as its settings say. */
@@ -1171,6 +1184,15 @@ export function createMockControlPlane(
    * split between its streams by its high quality share (of the history, or of the space), and the days
    * that holds at the stream's bitrate.
    */
+  /** A stream's regular cap in days (`retention.cap_regular_hq`, `cap_regular_lq`), or no cap. */
+  const regularCap = (cameraId: string, role: string): number => {
+    const cap = settingsStore.cameraValue(
+      cameraId,
+      role === 'main' ? 'retention.cap_regular_hq' : 'retention.cap_regular_lq',
+    );
+    return typeof cap === 'number' ? cap / 24 : Number.POSITIVE_INFINITY;
+  };
+
   const streamEstimates = (): StreamEstimate[] => {
     const perDay = (kbps: number | null) => ((kbps ?? 0) * 1000 * 86_400) / 8;
     const rated = devices
@@ -1213,7 +1235,8 @@ export function createMockControlPlane(
           const given = budgets.get(camera.id);
           const own = (stream.role === 'main' ? given?.main : given?.sub) ?? 0;
           const days = own / rate;
-          const used = Math.round(own * 0.92);
+          // A regular cap keeps no more than its age of footage (Gate's 12 h of high quality is not 259 GB).
+          const used = Math.round(Math.min(own * 0.92, rate * regularCap(camera.id, stream.role)));
           const kept = eventFootageKept(camera.id, stream.role, used, rate / 10);
           return {
             cameraId: camera.id,
@@ -1222,7 +1245,10 @@ export function createMockControlPlane(
             usedBytes: used,
             bytesPerDay: Math.round(rate),
             estimatedDays: Math.round(days * 100) / 100,
-            oldest: new Date(now - Math.min(days, 12) * 86_400_000).toISOString(),
+            // Twelve days of footage at most, and no older than a regular cap lets it be.
+            oldest: new Date(
+              now - Math.min(days, 12, regularCap(camera.id, stream.role)) * 86_400_000,
+            ).toISOString(),
             settled: false,
             // A tenth of what each stream records is event footage.
             eventBytesPerDay: Math.round(rate / 10),
@@ -1230,7 +1256,8 @@ export function createMockControlPlane(
             eventOldest:
               kept === null || kept === 0
                 ? null
-                : new Date(now - (kept / (rate / 10)) * 86_400_000).toISOString(),
+                : // The demo box has run twelve days: its events are younger than its oldest regular footage.
+                  new Date(now - Math.min(kept / (rate / 10), 11.5) * 86_400_000).toISOString(),
           };
         }),
     );

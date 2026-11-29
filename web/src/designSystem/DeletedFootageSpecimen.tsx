@@ -44,7 +44,7 @@ const figures: TableColumn<Row>[] = [
     header: 'Low quality',
     width: 140,
     render: (row) => (
-      <CellStack value={row.low} detail={row.deleted ? 'goes first for space' : '≈ 12 days'} />
+      <CellStack value={row.low} detail={row.deleted ? 'goes first for space' : '9 of 12 d'} />
     ),
   },
   { key: 'oldest', header: 'Oldest footage', width: 150, render: (row) => row.oldest },

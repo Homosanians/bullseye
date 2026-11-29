@@ -161,7 +161,9 @@ import { ChoiceRowNoChevronSpecimen, SettingRowKindsSpecimen } from './SettingRo
 import {
   RetentionGridProblemSpecimen,
   RetentionGridSpecimen,
+  RetentionKnobsSpecimen,
   RetentionScreenSpecimen,
+  RetentionTimelineSpecimen,
 } from './RetentionGridSpecimen';
 import { AiLoadSpecimen } from './AiLoadSpecimen';
 import { HealthProblemsSpecimen } from './HealthProblemsSpecimen';
@@ -1806,7 +1808,7 @@ const SIZE_COLUMNS: readonly TableColumn<Camera>[] = [
     width: 140,
     render: (row: Camera) =>
       row.status === 'Online' ? (
-        <CellStack value="43.6 GB" detail="≈ 3.1 days" />
+        <CellStack value="43.6 GB" detail="3 of 9 d" />
       ) : (
         <CellStack value="52.6 MB" detail="goes first for space" />
       ),
@@ -1815,7 +1817,7 @@ const SIZE_COLUMNS: readonly TableColumn<Camera>[] = [
     key: 'low',
     header: 'Low quality',
     width: 140,
-    render: () => <CellStack value="8.20 GB" detail="≈ 12 days" />,
+    render: () => <CellStack value="8.20 GB" detail="9 of 12 d" />,
   },
 ];
 
@@ -2726,9 +2728,23 @@ function RetentionGridPattern() {
       <Block
         id="retention-grid"
         title="Retention grid"
-        rule="The four keep rules of footage and nothing else (retention grid, 2026-11-28; components.md, Added for the retention grid): regular and event footage, each in high and low quality, as one 2×2 grid (RetentionGrid) on the Retention page and a camera's Retention panel. Presets above it under Automatic only (Standard, Events only, Saver; Custom shown when the grid matches none, never pressed). Each cell is a button: its rule (As space allows, Up to 12 h, Not kept apart) and, muted under it, how long it really keeps. A cell opens its rule in a Popover by it on a desktop window and in a BottomSheet with Done below 1024 px: a SegmentedControl of its rules (Not kept apart on event cells only; no As space allows on a regular cell under Fixed days), Up to with a DurationField in hours or days, the problem under it. The Regular head carries Kept: off, its cells read Not kept (events only). Under 420 px of its own width, two stacked groups, Regular and Events, of value rows. It keeps no state and saves nothing itself: a screen drives it through useRetentionGridEdit, and the Save bar saves the drafts it reports. Don't: the age limit and the event mode left as rows beside it."
+        rule="The four keep rules of footage and nothing else (retention grid, 2026-11-28; look C, 2026-11-29; components.md, Added for the retention grid): regular and event footage, each in high and low quality, as plain rows with hairlines between them and no boxes (RetentionGrid), under the RetentionTimeline, on the Retention page and a camera's Retention panel. Presets above the rows under Automatic only (Standard, Events only, Saver; Custom shown when the grid matches none, never pressed). Quiet subheadings, Regular (with Kept at its right end: off, the regular rows read Not kept (events only)) and Events, over their two rows each; they open nothing. Each cell is a row button: its name left (Regular, high quality), its rule right (As space allows, Up to 12 h, Not kept apart) and, under it, in the text colour at the body size, its reach, now of fits (27 of 144 d; one number at the limit; up to N when a cap binds; Same as regular when not kept apart; never ≈); no chevron: the whole row is the button, the rule in the accent colour, and it opens in place. A row opens its rule in a Popover by it on a desktop window and in a BottomSheet with Done below 1024 px: a SegmentedControl of its rules (Not kept apart on event cells only; no As space allows on a regular cell under Fixed days), Up to with a DurationField in hours or days, the problem under it. It keeps no state and saves nothing itself: a screen drives it through useRetentionGridEdit, and the Save bar saves the drafts it reports. Don't: the outlined 2×2 boxes, each estimate repeated with other numbers."
       >
         <RetentionGridSpecimen />
+      </Block>
+      <Block
+        id="retention-timeline"
+        title="Retention timeline"
+        rule="How long each kind of footage is kept, read only, between the presets and the retention grid's rows (RetentionTimeline; look C, his first option). Back by dates: today at the right end, the far end the farthest reach; linear to 60 days, then the older days pressed together and hatched. Ticks are calendar steps in the server's zone and date order, every step of the size chosen kept (month or coarser where days are pressed), the year once where it changes; today's and the far end's labels give way to a step. One lane per quality, named as the rows, its one short line a date (since Nov 25), last 12 h for a capped lane, or on the global page the cameras' range (12 h to 4 d); the numbers stay in the rows. A lane is one run of colours: regular footage (a muted teal), then the events kept apart beyond it; solid is kept now, faint what more fits; regular footage at least 14 px wide, nothing over it; Fixed days: a dashed track to a dashed mark, 30 days set. A line for the shortest camera on the global page. A legend of at most three short keys, the marks short (Cap, Set, Older, Shortest camera), together and only when drawn. Don't: ages turned into dates, darker and paler keys, or a sentence of numbers in the lane."
+      >
+        <RetentionTimelineSpecimen />
+      </Block>
+      <Block
+        id="retention-grid-knobs"
+        title="Retention grid: no knobs beside it"
+        rule="The timeline and the four rows alone say what is kept. The age limit is the global page's (and a camera's only while it has its own); the event mode, its days and quality are what the event rows write. Don't: the age limit and the event mode left as rows beside the grid: two more knobs that say what the rows say and can contradict them."
+      >
+        <RetentionKnobsSpecimen />
       </Block>
       <Block
         id="retention-grid-problem"
@@ -2740,7 +2756,7 @@ function RetentionGridPattern() {
       <Block
         id="retention-screens"
         title="Retention grid on its screens"
-        rule="On the global Retention page and a camera's Retention panel (retention grid, Task 6) the grid stands in place of the day rows, the event footage mode, its days and quality, and a camera's age limit, under a Kept footage heading whose (i) says the four kinds and the longer-of rule; the settings search files all of them under that one heading, and a refusal or a link to one of its settings (a refusal of retention.cap_event_hq) focuses the cell that writes it. Under it, Space split, collapsed, its summary the split at a glance (HQ/LQ by time 30 %, events 25 %): Cameras get (global), the quality split, the slider, then the event share while events are kept As space allows. The global age limit stays under it, under Automatic only. A camera says the strategy as text (Automatic, set on the Retention page) and shows the age limit row, with its reset, only while it has its own. The scope's drafts are the grid's one record, read at every render, so a remount loses nothing: every report clears the grid's paths and writes exactly what it reports, recording.mode with them; while a cell has a problem the held grid is a draft too: Save stays off, its description says why (never a line beside it), and Discard drops it. A camera's own cell has its reset in its top right corner, an edit of the cell to its inherited rule read as the global grid has it; a reset never changes the other cell, except when keeping it would make the row refused: then the whole row resets. Don't: the strategy as a toggle on a camera, or the split's rows open beside the grid."
+        rule="On the global Retention page and a camera's Retention panel (retention grid, Task 6) the grid stands in place of the day rows, the event footage mode, its days and quality, and a camera's age limit, under a Kept footage heading whose (i) says the four kinds and the longer-of rule; the settings search files all of them under that one heading, and a refusal or a link to one of its settings (a refusal of retention.cap_event_hq) focuses the cell that writes it. Above the rows the timeline; under them, Space split, collapsed, its summary the split at a glance (HQ/LQ by time 30 %, events 25 %): Cameras get (global), the quality split, the slider, then the event share while events are kept As space allows. Moving the slider previews the timeline and the rows from the draft; no estimate cards of their own. The global age limit stays under it, under Automatic only. A camera says the strategy as text (Automatic, set on the Retention page) and shows the age limit row, with its reset, only while it has its own. The scope's drafts are the grid's one record, read at every render, so a remount loses nothing: every report clears the grid's paths and writes exactly what it reports, recording.mode with them; while a cell has a problem the held grid is a draft too: Save stays off, its description says why (never a line beside it), and Discard drops it. A camera's own cell has its reset after its row, an edit of the cell to its inherited rule read as the global grid has it; a reset never changes the other cell, except when keeping it would make the row refused: then the whole row resets. Don't: the strategy as a toggle on a camera, or the split's rows open beside the grid."
       >
         <RetentionScreenSpecimen />
       </Block>
@@ -2860,7 +2876,7 @@ function SettingsPattern() {
           )}
         </SettingRow>
         <SettingSubheading info="Rows most people never change.">Advanced</SettingSubheading>
-        <SettingRow label="Days kept" note="High quality ≈ 4.3 days">
+        <SettingRow label="Days kept" note="High quality 4 of 30 d">
           <NumberField label="Days kept" hideLabel value={days} onChange={setDays} unit="days" />
         </SettingRow>
       </SettingGroup>

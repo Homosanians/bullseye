@@ -75,6 +75,8 @@
   --color-series-3: #1c94c9;
   --color-series-4: #6f9a1a;
   --color-series-5: #b38a0c;
+  --color-kept-regular: #2a877c;          /* retention timeline: regular footage (a muted teal, apart from the quality blues and the events purple) */
+  --color-kept-events: var(--color-series-2); /* retention timeline: event footage */
   --color-chart-grid: #e2e6ec;
   --color-chart-axis-text: #646b77;
 
@@ -97,7 +99,7 @@
   --color-quality-high: #006fff;          /* high quality (main stream) */
   --color-quality-high-event: #0049a8;    /* the same hue, darker: high quality event footage */
   --color-quality-low: #46c7ff;           /* low quality (sub stream) */
-  --color-quality-low-event: #1d93c4;     /* the same hue, darker: low quality event footage */
+  --color-quality-low-event: #2c79b8;     /* the same family, darker and bluer: low quality event footage, kept apart from the timeline's regular teal */
   --usage-event-tint: 45%;                /* how much of its segment's colour the light stripe of event footage keeps, over the free colour */
   --color-text-on-quality-low: #212327;   /* text on the low quality colour (white would not pass) */
   --color-camera-1: #006fff;              /* one colour per camera in the usage bar; they cycle */
@@ -354,6 +356,7 @@
     --color-series-3: #46c7ff;
     --color-series-4: #aed124;
     --color-series-5: #c5ab16;
+    --color-kept-regular: #55c2b4;
     --color-chart-grid: #2a2c30;
     --color-chart-axis-text: #8e9196;
     --color-scrim: rgba(0, 0, 0, 0.72);
@@ -424,6 +427,7 @@
   --color-series-3: #46c7ff;
   --color-series-4: #aed124;
   --color-series-5: #c5ab16;
+  --color-kept-regular: #55c2b4;
   --color-chart-grid: #2a2c30;
   --color-chart-axis-text: #8e9196;
   --color-scrim: rgba(0, 0, 0, 0.72);

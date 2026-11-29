@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { SettingData } from '../api/types';
 import { stubViewportWidth } from '../test/viewport';
-import { cellEstimates, gridOf, type GridStrategy } from './settings/retentionGrid';
+import { gridOf, type GridStrategy } from './settings/retentionGrid';
+import { cellNumbers, keptEstimates } from './settings/retentionNumbers';
 import { RetentionGrid } from './settings/RetentionGridView';
 import { useRetentionGridEdit, type RetentionGridEditReport } from './settings/retentionGridEdit';
 
@@ -50,7 +51,19 @@ function Screen({
     <>
       <RetentionGrid
         grid={edit.grid}
-        estimates={cellEstimates(edit.grid, { high: 4, low: 14 }, { high: 7, low: 7 }, null)}
+        estimates={keptEstimates(
+          edit.grid,
+          cellNumbers(
+            edit.grid,
+            {
+              mode: 'share',
+              main: { regular: 4, regularOff: 4, events: 7 },
+              sub: { regular: 14, regularOff: 14, events: 14 },
+            },
+            { regular: { high: 1, low: 2 }, events: { high: 3, low: 3 } },
+            null,
+          ),
+        )}
         presets={strategy === 'space'}
         onChange={edit.change}
       />

@@ -8,7 +8,8 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { stubViewportWidth } from '../test/viewport';
 import { PanelRow } from '../filters/SettingRows';
 import { RetentionGrid } from '../screens/settings/RetentionGridView';
-import { cellEstimates, type GridState } from '../screens/settings/retentionGrid';
+import { type GridState } from '../screens/settings/retentionGrid';
+import { cellNumbers, keptEstimates } from '../screens/settings/retentionNumbers';
 import { SegmentedControl } from './SegmentedControl';
 import { CompactRows, SettingRow } from './SettingRow';
 import { SettingsMenu } from './SettingsLayout';
@@ -170,11 +171,23 @@ test("the retention grid's stacked rows, which open their rule in place, draw no
     <RetentionGrid
       presets={false}
       grid={grid}
-      estimates={cellEstimates(grid, { high: 4, low: 14 }, { high: 7, low: null }, null)}
+      estimates={keptEstimates(
+        grid,
+        cellNumbers(
+          grid,
+          {
+            mode: 'share',
+            main: { regular: 4, regularOff: 4, events: 7 },
+            sub: { regular: 14, regularOff: 14, events: 14 },
+          },
+          { regular: { high: 0.25, low: 2 }, events: { high: 3, low: 3 } },
+          null,
+        ),
+      )}
       onChange={() => undefined}
     />,
   );
-  expect(document.querySelector('[data-retention-grid]')).toHaveAttribute('data-layout', 'stack');
+  expect(document.querySelector('[data-retention-grid]')).toHaveAttribute('data-layout', 'rows');
   expect(document.querySelector(`[data-retention-grid] ${CHEVRON}`)).toBeNull();
 });
 

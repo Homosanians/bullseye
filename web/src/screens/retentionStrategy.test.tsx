@@ -89,29 +89,31 @@ test('the default is the automatic retention, with the slider at thirty percent 
   expect(within(form).getByText('Cameras with their own retention override these.')).toBeVisible();
 });
 
-test('the slider reads out its value with the days it gives high quality, and the estimate follows it', async () => {
+test('the slider reads out its value, and the timeline previews what it keeps', async () => {
   renderSettings();
   const form = await retention();
   const share = slider(form);
-  const before = share.getAttribute('aria-valuetext') ?? '';
-  expect(before).toMatch(/^30% high quality, about [\d.]+ days?; low quality about [\d.]+ days?$/);
-  const preview = () =>
-    within(form)
-      .getAllByText(/^About /)
-      .map((card) => card.textContent);
-  const number = (text: string | null | undefined, pattern: RegExp) =>
-    Number(pattern.exec(text ?? '')?.[1]);
-  const high30 = number(preview()[0], /About ([\d.]+)/);
-  const low30 = number(preview()[1], /About ([\d.]+)/);
-  expect(number(before, /about ([\d.]+)/)).toBeCloseTo(high30, 5);
+  expect(share.getAttribute('aria-valuetext')).toBe('30% high quality');
+  // Look C (Task 7): the timeline above is the one estimate, previewed from the draft.
+  const limit = (cell: string) =>
+    Number(
+      form
+        .querySelector(`[data-lane="${cell === 'regularHigh' ? 'high' : 'low'}"]`)
+        ?.getAttribute('data-regular-limit'),
+    );
+  await waitFor(() => {
+    expect(limit('regularHigh')).toBeGreaterThan(0);
+  });
+  const high30 = limit('regularHigh');
+  const low30 = limit('regularLow');
 
   nudge(share, 'ArrowRight', 6);
 
   expect(value(share)).toBe('60');
-  expect(share.getAttribute('aria-valuetext')).toMatch(/^60% high quality, about /);
+  expect(share.getAttribute('aria-valuetext')).toBe('60% high quality');
   // By time, a larger share keeps high quality for a bigger part of a shorter history.
-  expect(number(preview()[0], /About ([\d.]+)/)).toBeGreaterThan(high30);
-  expect(number(preview()[1], /About ([\d.]+)/)).toBeLessThan(low30);
+  expect(limit('regularHigh')).toBeGreaterThan(high30);
+  expect(limit('regularLow')).toBeLessThan(low30);
 });
 
 test('the table gives each camera its high and low quality history and its oldest footage', async () => {
@@ -122,6 +124,10 @@ test('the table gives each camera its high and low quality history and its oldes
 
   // Names, not ids; the rows arrive with the health, so wait for them.
   expect(await within(table).findByRole('cell', { name: /^Gate/ })).toBeInTheDocument();
+  // The figures follow once each camera's settings are read.
+  await waitFor(() => {
+    expect(within(table).getAllByRole('cell', { name: /\d of \d/ }).length).toBeGreaterThan(0);
+  });
   const rows = within(table).getAllByRole('row').slice(1);
   expect(rows.length).toBeGreaterThan(1);
   // No Actions column: an admin deletes a deleted camera's footage from its name's cell.
@@ -129,7 +135,7 @@ test('the table gives each camera its high and low quality history and its oldes
     within(table)
       .getAllByRole('columnheader')
       .map((header) => header.textContent),
-  ).toEqual(['Camera', 'High quality', 'Low quality', 'Oldest footage']);
+  ).toEqual(['Camera', 'HQ', 'LQ', 'Oldest footage']);
   for (const row of rows) {
     const cells = within(row)
       .getAllByRole('cell')
@@ -137,7 +143,7 @@ test('the table gives each camera its high and low quality history and its oldes
     // The size, and how long it lasts or the state the history table said.
     for (const cell of [cells[1], cells[2]]) {
       expect(cell).toMatch(
-        /^(\d[\d.]* [KMGT]?B, (≈ [\d.]+ days?|≈ \d+ hours?|not estimated yet|not recording|goes first for space)|–)$/,
+        /^(\d[\d.]* [KMGT]?B, (\d+ of \d+ [hd]|\d+ [hd] of (up to )?\d+ [hd]|(up to )?\d+ [hd]|not recording|goes first for space)|–)$/,
       );
     }
   }
@@ -265,7 +271,8 @@ test('a camera overrides the share and the age limit, and the days it does not u
   expect(within(form).queryByRole('spinbutton', { name: 'Total days' })).toBeNull();
   const share = slider(form);
   expect(value(share)).toBe('30');
-  expect(await within(form).findByText(/^High quality ≈ .*, low quality ≈ /)).toBeVisible();
+  // The camera's own timeline is its estimate (look C, Task 7).
+  expect(within(form).getByRole('img', { name: /^Kept footage over time/ })).toBeVisible();
   expect(share).toHaveAccessibleDescription(expect.stringContaining('Follows the global setting'));
 
   nudge(share, 'ArrowRight', 8);

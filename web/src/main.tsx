@@ -118,6 +118,10 @@ async function start() {
       ...(new URLSearchParams(window.location.search).get('varied') === '1'
         ? { varied: true }
         : {}),
+      // ?retention=demo: events kept in a share and Gate's regular high quality capped at 12 h.
+      ...(new URLSearchParams(window.location.search).get('retention') === 'demo'
+        ? { retentionDemo: true }
+        : {}),
       // ?detection=off starts with detection off on every camera: its screens are not drawn.
       ...(new URLSearchParams(window.location.search).get('detection') === 'off'
         ? { detection: false }

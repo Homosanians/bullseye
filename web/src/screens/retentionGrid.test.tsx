@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { english } from '../i18n/generated/english';
 import { stubViewportWidth } from '../test/viewport';
-import { cellEstimates, presetGrid, type CellKey, type GridState } from './settings/retentionGrid';
+import { presetGrid, type CellKey, type GridState } from './settings/retentionGrid';
+import { cellNumbers, keptEstimates } from './settings/retentionNumbers';
 import { RetentionGrid, type RetentionGridProps } from './settings/RetentionGridView';
 
 /*
@@ -30,8 +31,21 @@ const CUSTOM: GridState = {
   },
 };
 
+/** The rows' numbers from the one source: 4 d of HQ and 14 d of LQ fit; 6 h, 2 d and events 3 d old. */
 function estimatesOf(grid: GridState) {
-  return cellEstimates(grid, { high: 4, low: 14 }, { high: 7, low: null }, null);
+  return keptEstimates(
+    grid,
+    cellNumbers(
+      grid,
+      {
+        mode: 'share',
+        main: { regular: 4, regularOff: 4, events: 7 },
+        sub: { regular: 14, regularOff: 14, events: 14 },
+      },
+      { regular: { high: 0.25, low: 2 }, events: { high: 3, low: 3 } },
+      null,
+    ),
+  );
 }
 
 /** The grid as a screen holds it: its state follows `onChange`, which the test also watches. */
@@ -64,21 +78,22 @@ const lastGrid = (spy: ReturnType<typeof vi.fn>) => spy.mock.lastCall?.[0] as Gr
 test("shows each cell's rule and estimate", () => {
   render(<Harness start={CUSTOM} />);
   expect(cell(/^Regular, high quality/)).toHaveAccessibleName(
-    'Regular, high quality: Up to 12 h, Room for about 4 days',
+    'Regular, high quality: Up to 12 h, 6 h of up to 12 h',
   );
   expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 12 h');
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('Room for about 4 days');
+  expect(cell(/^Regular, high quality/)).toHaveTextContent('6 h of up to 12 h');
   expect(cell(/^Regular, low quality/)).toHaveAccessibleName(
-    'Regular, low quality: As space allows, ≈ 14 days',
+    'Regular, low quality: As space allows, 2 of 14 d',
   );
   expect(cell(/^Events, high quality/)).toHaveTextContent('Up to 7 days');
   expect(cell(/^Events, low quality/)).toHaveAccessibleName(
     'Events, low quality: Not kept apart, Same as regular',
   );
-  // The heads name the columns and rows.
-  for (const head of ['High quality', 'Low quality', 'Regular', 'Events']) {
-    expect(screen.getAllByText(head).length).toBeGreaterThan(0);
-  }
+  // Each row names its cell (look C: rows, no column heads).
+  // Under the Regular and Events subheadings each row is named by its quality alone; its button's name stays whole.
+  expect(screen.getAllByText('High quality')).toHaveLength(2);
+  expect(screen.getAllByText('Low quality')).toHaveLength(2);
+  expect(screen.queryByText('Regular, high quality')).toBeNull();
 });
 
 test("opens a popover with the cell's rules and saves an Up to of 12 h", async () => {
@@ -274,38 +289,41 @@ test('names the cell in its error', async () => {
   );
 });
 
-test('stacks into Regular and Events groups in a narrow container', () => {
-  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
-    this: HTMLElement,
-  ) {
-    return this.hasAttribute('data-retention-grid') ? 360 : 0;
-  });
+test('Regular and Events are quiet subheadings over their two rows; Kept sits on the Regular one', () => {
   render(<Harness start={CUSTOM} />);
   const regular = screen.getByRole('group', { name: 'Regular' });
   const events = screen.getByRole('group', { name: 'Events' });
-  expect(within(regular).getByRole('button', { name: /^Regular, high quality/ })).toHaveTextContent(
-    'High quality',
-  );
-  expect(
-    within(regular).getByRole('button', { name: /^Regular, low quality/ }),
-  ).toBeInTheDocument();
+  expect(within(regular).getAllByRole('button', { name: /quality:/ })).toHaveLength(2);
   expect(
     within(regular).getByRole('switch', { name: 'Kept, regular footage' }),
   ).toBeInTheDocument();
-  expect(within(events).getAllByRole('button')).toHaveLength(2);
-  expect(document.querySelector('[data-retention-grid]')).toHaveAttribute('data-layout', 'stack');
+  expect(
+    within(events).getAllByRole('button', { name: /^Events, (high|low) quality:/ }),
+  ).toHaveLength(2);
+  // The subheading is not a data row: it opens nothing.
+  expect(within(regular).queryByRole('button', { name: /^Regular$/ })).toBeNull();
 });
 
-test('keeps the 2×2 grid in a wide container', () => {
+test('the preset control says in its tip why Custom is not a choice of its own', () => {
+  render(<Harness start={CUSTOM} />);
+  expect(screen.getByRole('button', { name: 'More about Preset' })).toBeInTheDocument();
+});
+
+test('is rows at every width: Regular with Kept, then the four cells, never a 2×2 grid', () => {
+  // Look C (Task 7): the outlined 2×2 grid is gone; a wide container draws the same rows.
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
     this: HTMLElement,
   ) {
     return this.hasAttribute('data-retention-grid') ? 560 : 0;
   });
   render(<Harness start={CUSTOM} />);
-  expect(document.querySelector('[data-retention-grid]')).toHaveAttribute('data-layout', 'grid');
-  expect(screen.queryByRole('group', { name: 'Events' })).not.toBeInTheDocument();
-  expect(screen.getByRole('group', { name: 'Kept footage' })).toBeInTheDocument();
+  const kept = screen.getByRole('group', { name: 'Kept footage' });
+  expect(kept).toHaveAttribute('data-layout', 'rows');
+  expect(within(kept).getByRole('switch', { name: 'Kept, regular footage' })).toBeInTheDocument();
+  expect(within(kept).getAllByRole('button', { name: /quality:/ })).toHaveLength(4);
+  expect(within(kept).getByRole('button', { name: /^Regular, high quality/ })).toHaveTextContent(
+    'High quality',
+  );
 });
 
 test('has no "·" and no "the box" in its text', async () => {

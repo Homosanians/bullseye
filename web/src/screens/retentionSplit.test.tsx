@@ -37,7 +37,7 @@ function renderSettings(fetchOf: (inner: Fetch) => Fetch = (inner) => inner) {
   );
 }
 
-test('in the first hour the cards say not estimated yet and what is being measured', async () => {
+test('in the first hour the timeline says not estimated yet and what is being measured', async () => {
   renderSettings((inner) => async (input, init) => {
     const answer = await inner(input, init);
     if ((init?.method ?? 'GET') !== 'GET' || !input.endsWith('health')) return answer;
@@ -55,23 +55,27 @@ test('in the first hour the cards say not estimated yet and what is being measur
   });
   const form = await retention();
 
-  expect((await within(form).findAllByText('Not estimated yet')).length).toBeGreaterThanOrEqual(2);
-  expect(within(form).getAllByText('Measuring what the cameras record (about 1 h)')).toHaveLength(
-    2,
-  );
+  // Look C (Task 7): the timeline is the one estimate, and it says it is measuring.
+  expect(
+    await within(form).findByText(
+      'Not estimated yet: measuring what the cameras record takes about an hour.',
+    ),
+  ).toBeVisible();
   expect(within(form).getByRole('slider', { name: 'History or quality' })).toHaveAttribute(
     'aria-valuetext',
     '30% high quality',
   );
 });
 
-test('the card shows the storage bar, the split, the estimates and the age limit, and no days', async () => {
+test('the card shows the storage bar, the split, the timeline and the age limit, and no days', async () => {
   renderSettings();
   const form = await retention();
 
   expect(await within(form).findByRole('button', { name: /^Recordings volume:/ })).toBeVisible();
   expect(within(form).getByRole('slider', { name: 'History or quality' })).toBeVisible();
-  expect(await within(form).findAllByText(/^About /)).toHaveLength(2);
+  // The timeline is the estimate (look C, Task 7): no split cards beside the slider.
+  expect(within(form).getByRole('img', { name: /^Kept footage over time/ })).toBeVisible();
+  expect(within(form).queryByText(/^About /)).toBeNull();
   expect(
     within(form).getByRole('switch', { name: 'Never keep footage longer than' }),
   ).toBeVisible();

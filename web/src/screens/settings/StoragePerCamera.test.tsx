@@ -6,6 +6,7 @@ import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import type { DeletedCameraFootage, Me, StorageHealth, StreamEstimate } from '../../api/types';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
+import { formatClock, formatDateWords } from '../../time/boxTime';
 import { goToPerCamera, StoragePerCamera } from './StoragePerCamera';
 
 const GB = 1e9;
@@ -108,13 +109,46 @@ test('each camera has its sizes with how long they last, and its oldest footage;
     within(table())
       .getAllByRole('columnheader')
       .map((header) => header.textContent),
-  ).toEqual(['Camera', 'High quality', 'Low quality', 'Oldest footage']);
+  ).toEqual(['Camera', 'HQ', 'LQ', 'Oldest footage']);
   await within(table()).findByRole('cell', { name: /^Gate/ });
   const gate = cells(/^Gate/);
-  expect(gate[1]).toBe('30.0 GB, ≈ 10 days');
-  expect(gate[2]).toBe('10.0 GB, not estimated yet');
-  expect(gate[3]).toMatch(/2026/);
+  expect(gate[1]).toBe('30.0 GB, 5 of 100 d');
+  expect(gate[2]).toBe('10.0 GB, 5 of 100 d');
+  // One date style on the page: the timeline's words, then the time.
+  const oldest = new Date(NOW - 5 * DAY_MS).toISOString();
+  expect(gate[3]).toBe(`${formatDateWords(oldest)}, ${formatClock(oldest)}`);
   expect(cells(/^Yard/).slice(1, 3)).toEqual(['20.0 GB, not recording', '–']);
+});
+
+test('HQ, LQ, Events HQ and Events LQ say "now of fits" as the Retention rows do, one number at the limit, never "≈"', async () => {
+  // Look C (retention grid plan, Task 7): the age of the oldest footage of the stream and kind, then what fits.
+  const user = userEvent.setup();
+  renderSection({
+    ...STORAGE,
+    streams: [
+      stream('gate', 'main', 30, {
+        eventUsedBytes: 8.2 * GB,
+        eventOldest: new Date(NOW - 3.4 * DAY_MS).toISOString(),
+      }),
+      // At its limit: as old as its space holds.
+      stream('gate', 'sub', 10, { oldest: new Date(NOW - 100 * DAY_MS).toISOString() }),
+    ],
+    deletedCameras: [],
+  });
+  await user.click(toggle());
+  await within(table()).findByRole('cell', { name: /^Gate/ });
+
+  expect(
+    within(table())
+      .getAllByRole('columnheader')
+      .map((header) => header.textContent.replace(/The event footage.*$/, '')),
+  ).toEqual(['Camera', 'HQ', 'LQ', 'Events HQ', 'Events LQ', 'Oldest footage']);
+  // 100 GB at 1 GB a day holds 100 days; the oldest high quality footage is 5 days old.
+  expect(lines(/^Gate/, 1)).toEqual(['30.0 GB', '5 of 100 d']);
+  expect(lines(/^Gate/, 2)).toEqual(['10.0 GB', '100 d']);
+  expect(lines(/^Gate/, 3)).toEqual(['8.20 GB', '3 of 100 d']);
+  expect(cells(/^Gate/)[4]).toBe('None');
+  expect(table().textContent).not.toMatch(/≈/);
 });
 
 /** A cell's visible lines: the size first, then its second fact. */
@@ -132,8 +166,8 @@ test('a size cell is two lines: the size, then how long it lasts or its state', 
   await user.click(toggle());
   await within(table()).findByRole('cell', { name: /^Gate/ });
 
-  expect(lines(/^Gate/, 1)).toEqual(['30.0 GB', '≈ 10 days']);
-  expect(lines(/^Gate/, 2)).toEqual(['10.0 GB', 'not estimated yet']);
+  expect(lines(/^Gate/, 1)).toEqual(['30.0 GB', '5 of 100 d']);
+  expect(lines(/^Gate/, 2)).toEqual(['10.0 GB', '5 of 100 d']);
   expect(lines(/^Yard/, 1)).toEqual(['20.0 GB', 'not recording']);
   expect(lines(/^Bakery/, 1)).toEqual(['7.00 GB', 'goes first for space']);
 });
@@ -160,14 +194,14 @@ test('every column sorts, the sizes by size', async () => {
   await within(table()).findByRole('cell', { name: /^Gate/ });
   expect(names().slice(0, 2)).toEqual(['Gate', 'Yard']);
 
-  await user.click(within(table()).getByRole('button', { name: /^High quality/ }));
+  await user.click(within(table()).getByRole('button', { name: /^HQ/ }));
   expect(names().slice(0, 2)).toEqual(['Yard', 'Gate']);
-  expect(within(table()).getByRole('columnheader', { name: /^High quality/ })).toHaveAttribute(
+  expect(within(table()).getByRole('columnheader', { name: /^HQ/ })).toHaveAttribute(
     'aria-sort',
     'ascending',
   );
 
-  await user.click(within(table()).getByRole('button', { name: /^High quality/ }));
+  await user.click(within(table()).getByRole('button', { name: /^HQ/ }));
   expect(names().slice(0, 2)).toEqual(['Gate', 'Yard']);
 });
 
@@ -190,10 +224,10 @@ test('the event columns show only when some camera keeps event footage', async (
     within(table())
       .getAllByRole('columnheader')
       .map((header) => header.textContent.replace(/The event footage.*$/, '')),
-  ).toEqual(['Camera', 'High quality', 'Low quality', 'Events HQ', 'Events LQ', 'Oldest footage']);
+  ).toEqual(['Camera', 'HQ', 'LQ', 'Events HQ', 'Events LQ', 'Oldest footage']);
   await within(table()).findByRole('cell', { name: /^Gate/ });
-  expect(cells(/^Gate/).slice(3, 5)).toEqual(['8.20 GB, ≈ 3.4 days', '–']);
-  expect(lines(/^Gate/, 3)).toEqual(['8.20 GB', '≈ 3.4 days']);
+  expect(cells(/^Gate/).slice(3, 5)).toEqual(['8.20 GB, 3 of 100 d', 'None']);
+  expect(lines(/^Gate/, 3)).toEqual(['8.20 GB', '3 of 100 d']);
 });
 
 test('under fixed days the sizes go with how far back the footage reaches', async () => {
@@ -210,7 +244,10 @@ test('under fixed days the sizes go with how far back the footage reaches', asyn
   await user.click(toggle());
   await within(table()).findByRole('cell', { name: /^Gate/ });
 
-  expect(cells(/^Gate/).slice(1, 3)).toEqual(['30.0 GB, ≈ 5 days', '10.0 GB']);
+  expect(cells(/^Gate/).slice(1, 3)).toEqual([
+    '30.0 GB, 5 d of up to 30 d',
+    '10.0 GB, – of up to 30 d',
+  ]);
 });
 
 test('past ten cameras a filter by name narrows the rows', async () => {
@@ -315,7 +352,7 @@ test("a deleted camera's whole name and its Delete footage share the first cell,
     within(table())
       .getAllByRole('columnheader')
       .map((header) => header.textContent),
-  ).toEqual(['Camera', 'High quality', 'Low quality', 'Oldest footage']);
+  ).toEqual(['Camera', 'HQ', 'LQ', 'Oldest footage']);
   const bakery = within(table()).getByRole('cell', { name: /^Bakery/ });
   const row = bakery.closest('tr') as HTMLElement;
   // The name's cell is the row's first, the one that never scrolls out of view.
@@ -445,3 +482,64 @@ function footage0(): DeletedCameraFootage {
     leftBytes: 0,
   };
 }
+
+test("a camera's figures are read again after a save", async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  const client = createApiClient({ fetch: box.fetch });
+  const storage: StorageHealth = {
+    ...STORAGE,
+    streams: [stream('gate', 'main', 30), stream('gate', 'sub', 10)],
+    deletedCameras: [],
+  };
+  const { rerender } = render(
+    <ApiContext value={client}>
+      <StoragePerCamera storage={storage} now={NOW} refresh={0} />
+    </ApiContext>,
+  );
+  await user.click(toggle());
+  await waitFor(() => {
+    expect(lines(/^Gate/, 1)).toEqual(['30.0 GB', '5 of 100 d']);
+  });
+  await client.updateCameraSettings('gate', { values: { 'retention.cap_regular_hq': 12 } });
+  rerender(
+    <ApiContext value={client}>
+      <StoragePerCamera storage={storage} now={NOW} refresh={1} />
+    </ApiContext>,
+  );
+  await waitFor(() => {
+    expect(lines(/^Gate/, 1)).toEqual(['30.0 GB', 'up to 12 h']);
+  });
+});
+
+test('an event column says None where no event footage is kept apart, not the dash of an unknown age', async () => {
+  const user = userEvent.setup();
+  renderSection({
+    ...STORAGE,
+    streams: [
+      stream('gate', 'main', 30, {
+        eventUsedBytes: 8.2 * GB,
+        eventOldest: new Date(NOW - 3.4 * DAY_MS).toISOString(),
+      }),
+      stream('gate', 'sub', 10),
+    ],
+    deletedCameras: [],
+  });
+  await user.click(toggle());
+  await within(table()).findByRole('cell', { name: /^Gate/ });
+  expect(cells(/^Gate/)[4]).toBe('None');
+});
+
+test('a camera whose settings cannot be read shows its sizes without figures, as the range leaves it out', async () => {
+  const user = userEvent.setup();
+  renderSection({
+    ...STORAGE,
+    streams: [stream('no-such-camera', 'main', 30)],
+    deletedCameras: [],
+  });
+  await user.click(toggle());
+  const row = (await within(table()).findByRole('cell', { name: /no-such-camera/ })).closest('tr');
+  if (row === null) throw new Error('no row');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(lines(/no-such-camera/, 1)).toEqual(['30.0 GB']);
+});

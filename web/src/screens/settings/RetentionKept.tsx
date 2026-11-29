@@ -1,14 +1,13 @@
 import { TriangleAlert } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Health, SettingData } from '../../api/types';
+import type { Health, SettingData, StreamEstimate } from '../../api/types';
 import { SettingNote, SettingSubheading } from '../../components/SettingRow';
 import { current, type Layer } from './fields';
 import {
   CAP_PATHS,
   CELL_KEYS,
   GRID_PATHS,
-  cellEstimates,
   cellName,
   cellProblem,
   draftsFor,
@@ -21,7 +20,12 @@ import {
 } from './retentionGrid';
 import { useRetentionGridEdit, type RetentionGridEditReport } from './retentionGridEdit';
 import { RetentionGrid } from './RetentionGridView';
+import { cameraNumbers, cellNumbers, footageAges, keptEstimates } from './retentionNumbers';
+import { laneRange } from './retentionCalendar';
+import { SETTING_DEFAULTS } from '../../api/settingDefaults';
+import { RetentionTimeline } from './RetentionTimeline';
 import { useEventFootageCost } from './RetentionEvents';
+import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
 /*
@@ -115,6 +119,8 @@ export function KeptFootage({
   strategy,
   health,
   cameraId,
+  adjust,
+  cameraOwn,
 }: {
   scope: SettingsScope;
   layer: Layer;
@@ -122,8 +128,16 @@ export function KeptFootage({
   /** The global page's health, for the estimates; read here otherwise. */
   health?: Health | null;
   cameraId?: string;
+  /** Under Automatic, the streams' budgets as the drafted split divides them: the timeline previews it. */
+  adjust?: (streams: readonly StreamEstimate[]) => readonly StreamEstimate[];
+  /**
+   * The global page: each camera's own values (set on it), for the lanes' range across cameras; where a camera
+   * inherits, the global layer on screen says, its draft included.
+   */
+  cameraOwn?: ReadonlyMap<string, ReadonlyMap<string, SettingData | null>>;
 }) {
   const { t } = useTranslation('core');
+  const [drawn] = useState(() => Date.now());
   const saved = gridOf((path) => scope.stored(path)?.value ?? null, strategy);
   const drafted = gridOf((path) => current(scope, path), strategy);
   const inherited = gridOf((path) => scope.inherited(path) ?? null, strategy);
@@ -339,29 +353,62 @@ export function KeptFootage({
     CELL_KEYS.map((key) => [key, pathsOf(key, strategy, tiered)]),
   ) as Record<CellKey, string[]>;
 
-  const { cost, short } = useEventFootageCost({
+  const { cost, short, streams, deleted } = useEventFootageCost({
     scope,
     layer,
     strategy,
     health,
     cameraId,
+    ...(adjust ? { adjust } : {}),
   });
   const maxDays = current(scope, 'retention.max_days');
-  const estimates = cellEstimates(
+  // Look C (Task 7): one source for the timeline and the rows, "now of fits".
+  const numbers = cellNumbers(
     shown,
-    { high: cost?.main?.regular ?? null, low: cost?.sub?.regular ?? null },
-    { high: cost?.main?.events ?? null, low: cost?.sub?.events ?? null },
+    cost,
+    footageAges(streams, drawn, deleted),
     strategy === 'space' && typeof maxDays === 'number' ? maxDays : null,
   );
+  const estimates = keptEstimates(shown, numbers);
+  // The global page: each lane's reach across cameras, from each camera's own
+  // settings and streams, as its panel and the per-camera table work them out.
+  // The draft as a key: the range follows every edit of the global layer (Saver, Events only, the split).
+  const draftKey = JSON.stringify(scope.draft);
+  const ranges = useMemo(() => {
+    const storage = health?.storage;
+    if (cameraOwn === undefined || !storage || storage.strategy !== strategy) return undefined;
+    const all = adjust ? adjust(storage.streams) : storage.streams;
+    const gone = new Set(storage.deletedCameras.map((camera) => camera.cameraId));
+    const cameras = [...cameraOwn].flatMap(([id, own]) => {
+      if (gone.has(id)) return [];
+      // A camera's own value, else what the global layer on screen says (its draft included), else the default.
+      const read = (path: string): SettingData | null =>
+        own.has(path)
+          ? (own.get(path) ?? null)
+          : (current(scope, path) ?? SETTING_DEFAULTS[path] ?? null);
+      const numbers = cameraNumbers({ id, read, storage, streams: all, today: drawn });
+      return numbers === null ? [] : [numbers];
+    });
+    return { high: laneRange(cameras, 'high'), low: laneRange(cameras, 'low') };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the scope is read through the draft's key
+  }, [cameraOwn, health, strategy, drawn, adjust, draftKey, scope.settings]);
 
   // The heading's mark: any cell set on this camera; the resets are the cells'.
   const marked = layer === 'camera' && CELL_KEYS.some((key) => marks[key].overridden);
   return (
-    <>
+    // Its own section (PR 533 review): a hairline above, so it never reads as Storage per camera's content.
+    <div className={styles.keptSection}>
       <SettingSubheading path={KEPT_FOOTAGE_PATH} info={t('retentionGrid.info')} marked={marked}>
         {t('retentionGrid.label')}
       </SettingSubheading>
       <RetentionGrid
+        header={
+          <RetentionTimeline
+            numbers={numbers}
+            today={drawn}
+            {...(ranges !== undefined ? { ranges } : {})}
+          />
+        }
         grid={shown}
         estimates={estimates}
         marks={marks}
@@ -371,6 +418,6 @@ export function KeptFootage({
         {...(layer === 'camera' ? { onReset } : {})}
       />
       {short !== null && <SettingNote icon={TriangleAlert}>{short}</SettingNote>}
-    </>
+    </div>
   );
 }

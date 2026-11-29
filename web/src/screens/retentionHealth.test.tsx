@@ -8,7 +8,8 @@ import { isHealth } from '../api/shapes';
 import { ALERT_KINDS, type Health, type StorageHealth, type StreamEstimate } from '../api/types';
 import { HealthIndicator } from './HealthIndicator';
 import { healthLabel } from './healthLabels';
-import { formatHistory, previewHistory } from './settings/retentionPreview';
+import { cameraCost, reallocate } from './settings/retentionNumbers';
+import type { PreviewOptions } from './settings/retentionPreview';
 
 /** The health of a box on the automatic retention: an info alert, no days asked for. */
 
@@ -113,6 +114,31 @@ const stream = (
   settled: false,
 });
 
+/**
+ * The days the space holds over all cameras, as the timeline works them out (`reallocate`, one helper with the
+ * recorder's division): the main streams' budgets over their rates, and the same for sub streams. A camera still
+ * being measured shares the space but has no days of its own; no rate at all is nothing to say.
+ */
+function previewHistory(
+  streams: readonly StreamEstimate[],
+  options: PreviewOptions,
+): { high: number | null; low: number | null } {
+  const moved = reallocate(streams, options).filter((each) => !each.settled);
+  const rated = new Set(
+    [...new Set(moved.map((each) => each.cameraId))].filter((id) =>
+      moved
+        .filter((each) => each.cameraId === id)
+        .every((each) => each.bytesPerDay !== null && each.bytesPerDay > 0),
+    ),
+  );
+  const days = (role: 'main' | 'sub') => {
+    const mine = moved.filter((each) => each.stream === role && rated.has(each.cameraId));
+    const rate = mine.reduce((sum, each) => sum + (each.bytesPerDay ?? 0), 0);
+    return rate > 0 ? mine.reduce((sum, each) => sum + each.budgetBytes, 0) / rate : null;
+  };
+  return { high: days('main'), low: days('sub') };
+}
+
 const SPACE = { sharing: 'equal_space', split: 'space' } as const;
 const TIME = { sharing: 'equal_time', split: 'time' } as const;
 
@@ -185,17 +211,21 @@ test('cameras still being measured, or not recording, are left out; no rate at a
     ...TIME,
   });
   expect(mixed.high).toBeGreaterThan(0);
-});
-
-test.each([
-  [0.01, '1 hour'],
-  [0.5, '12 hours'],
-  [1, '1 day'],
-  [4.24, '4.2 days'],
-  [9.96, '10 days'],
-  [37.6, '38 days'],
-])('%s days are read as %s', (days, text) => {
-  expect(formatHistory(days)).toBe(text);
+  // Pinned against the code the screens use: a camera still being measured has no projection, so its rows say
+  // "Not estimated yet" and its lane draws nothing that fits.
+  const read = () => null;
+  expect(
+    cameraCost(measuring, [...measuring, stream('yard', 'main', 100, 10)], read, 'space', 1000),
+  ).toBeNull();
+  expect(
+    cameraCost(
+      [stream('yard', 'main', 100, 10)],
+      [...measuring, stream('yard', 'main', 100, 10)],
+      read,
+      'space',
+      1000,
+    )?.main?.regular,
+  ).toBeGreaterThan(0);
 });
 
 test('the health answer is checked for the strategy and the figures of each stream', () => {

@@ -1,28 +1,15 @@
-import {
-  useCallback,
-  useContext,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type RefObject,
-} from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DESKTOP_QUERY } from '../../breakpoints';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { DurationField, LONG_DURATION_UNITS } from '../../components/DurationField';
+import { InfoTip } from '../../components/InfoTip';
 import { Popover } from '../../components/Popover';
 import { SegmentedControl, type SegmentedOption } from '../../components/SegmentedControl';
-import {
-  NARROW_ROW_PX,
-  PhoneRows,
-  SettingMark,
-  SettingResetButton,
-} from '../../components/SettingRow';
+import { SettingMark, SettingResetButton } from '../../components/SettingRow';
 import { Switch } from '../../components/Switch';
-import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
+import { useMediaQuery } from '../../components/useMediaQuery';
 import { useDismiss } from '../useDismiss';
 import {
   maxHours,
@@ -42,10 +29,11 @@ import {
 import styles from './RetentionGridView.module.css';
 
 /*
- * The retention grid (retention grid plan, Task 5; design-system/components.md, "Added for the
- * retention grid"): the four keep rules of footage, regular and event footage in high and low
- * quality, as one picture. It draws a `GridState` and hands back the next one; it keeps no state
- * and saves nothing itself.
+ * The retention grid (retention grid plan, Tasks 5 and 7; design-system/components.md, "Added for
+ * the retention grid"): the four keep rules of footage, regular and event footage in high and low
+ * quality, as four rows under the presets, hairlines between them and no boxes (look C, owner,
+ * 2026-11-29: the outlined 2×2 grid read as cheap). `RetentionTimeline` draws the picture above
+ * it. It draws a `GridState` and hands back the next one; it keeps no state and saves nothing.
  */
 
 /**
@@ -72,6 +60,8 @@ export interface RetentionGridProps {
    * alert's `retention.cap_event_hq`) finds and focuses its cell.
    */
   cellPaths?: Partial<Record<CellKey, readonly string[]>>;
+  /** What stands between the presets and the rows: the screen's `RetentionTimeline` (final reviews of PR 533). */
+  header?: ReactNode;
 }
 
 type RuleKind = CellRule['kind'];
@@ -81,30 +71,6 @@ const isEvent = (key: CellKey) => key === 'eventHigh' || key === 'eventLow';
 /** What Up to starts at when a cell turns to it: a day for regular footage, a week for events. */
 const startHours = (key: CellKey) => (isEvent(key) ? 168 : 24);
 
-/**
- * The grid's own width, kept up to date; null until it is known (a test's DOM), when the window
- * decides instead. The same rule as a setting row's (`NARROW_ROW_PX`).
- */
-function useOwnWidth(box: RefObject<HTMLElement | null>): number | null {
-  const [width, setWidth] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const element = box.current;
-    if (!element) return;
-    const read = () => {
-      const next = element.clientWidth;
-      setWidth(next > 0 ? next : null);
-    };
-    read();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(read);
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-    };
-  }, [box]);
-  return width;
-}
-
 export function RetentionGrid({
   grid,
   estimates,
@@ -113,15 +79,12 @@ export function RetentionGrid({
   onChange,
   onReset,
   cellPaths,
+  header,
 }: RetentionGridProps) {
   const { t } = useTranslation('core');
   const base = useId();
   const root = useRef<HTMLDivElement>(null);
-  const width = useOwnWidth(root);
-  const forced = useContext(PhoneRows);
-  const phoneWindow = useMediaQuery(PHONE_QUERY);
   const desktop = useMediaQuery(DESKTOP_QUERY);
-  const narrow = forced ?? (width === null ? phoneWindow : width < NARROW_ROW_PX);
   // On a desktop window a cell opens a popover by it; below 1024 px a sheet with Done (as a row's choice).
   const inPopover = desktop;
 
@@ -156,8 +119,11 @@ export function RetentionGrid({
   const presetId = `${base}-preset`;
   const presetRow = presets && (
     <div className={styles.presets}>
-      <span id={presetId} className={styles.presetLabel} aria-hidden="true">
-        {t('retentionGrid.presetLabel')}
+      <span className={styles.presetHead}>
+        <span id={presetId} className={styles.presetLabel} aria-hidden="true">
+          {t('retentionGrid.presetLabel')}
+        </span>
+        <InfoTip about={t('retentionGrid.presetLabel')}>{t('retentionGrid.presetInfo')}</InfoTip>
       </span>
       <SegmentedControl<PresetName>
         label={t('retentionGrid.presetLabel')}
@@ -193,7 +159,7 @@ export function RetentionGrid({
     </span>
   );
 
-  const cellView = (key: CellKey, label: string | null) => {
+  const cellView = (key: CellKey) => {
     const estimate = estimates[key];
     const error = errorOf(key);
     const errorId = `${base}-${key}-error`;
@@ -220,7 +186,7 @@ export function RetentionGrid({
         <div className={styles.cellLine} data-reset={overridden && onReset ? '' : undefined}>
           <button
             type="button"
-            className={label === null ? styles.cellButton : styles.rowButton}
+            className={styles.rowButton}
             aria-label={says}
             aria-haspopup="dialog"
             aria-expanded={expanded}
@@ -233,7 +199,10 @@ export function RetentionGrid({
               setOpen((was) => (was === key && inPopover ? null : key));
             }}
           >
-            {label !== null && <span className={styles.rowLabel}>{label}</span>}
+            {/* Under its Regular or Events subheading a row is named by its quality; its button's name stays whole. */}
+            <span className={styles.rowLabel}>
+              {qualityName(key.endsWith('High') ? 'high' : 'low')}
+            </span>
             <span className={styles.value}>
               <span className={styles.rule}>
                 {overridden && <SettingMark />}
@@ -242,8 +211,7 @@ export function RetentionGrid({
               {estimate.detail !== null && <span className={styles.detail}>{estimate.detail}</span>}
             </span>
           </button>
-          {/* In the grid it sits in the cell's top right corner, over the room the cell keeps for it, so a reset never
-              narrows one cell of a row; in the stack, after the row, centred on it. */}
+          {/* After the row, centred on it. */}
           {overridden && onReset && (
             <SettingResetButton
               reset={{
@@ -284,48 +252,29 @@ export function RetentionGrid({
       role="group"
       aria-label={t('retentionGrid.label')}
       data-retention-grid=""
-      data-layout={narrow ? 'stack' : 'grid'}
+      data-layout="rows"
     >
       {presetRow}
-      {narrow ? (
-        <div className={styles.stack}>
-          {(['regular', 'events'] as const).map((row) => {
-            const headId = `${base}-${row}-head`;
-            const keys: readonly CellKey[] =
-              row === 'regular' ? ['regularHigh', 'regularLow'] : ['eventHigh', 'eventLow'];
-            return (
-              <div key={row} role="group" aria-labelledby={headId} className={styles.group}>
-                <div className={styles.groupHead}>
-                  <span id={headId} className={styles.groupTitle}>
-                    {rowName(row)}
-                  </span>
-                  {row === 'regular' && kept}
-                </div>
-                {keys.map((key) =>
-                  cellView(key, qualityName(key.endsWith('High') ? 'high' : 'low')),
-                )}
+      {header}
+      <div className={styles.rows}>
+        {(['regular', 'events'] as const).map((row) => {
+          const headId = `${base}-${row}-head`;
+          const keys: readonly CellKey[] =
+            row === 'regular' ? ['regularHigh', 'regularLow'] : ['eventHigh', 'eventLow'];
+          return (
+            // A quiet subheading over its two rows: Regular carries Kept; neither is a row of its own.
+            <div key={row} role="group" aria-labelledby={headId} className={styles.group}>
+              <div className={styles.groupHead}>
+                <span id={headId} className={styles.groupTitle}>
+                  {rowName(row)}
+                </span>
+                {row === 'regular' && kept}
               </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div className={styles.grid}>
-          <span aria-hidden="true" />
-          <span className={styles.columnHead}>{qualityName('high')}</span>
-          <span className={styles.columnHead}>{qualityName('low')}</span>
-          <div className={styles.rowHead}>
-            <span className={styles.rowTitle}>{rowName('regular')}</span>
-            {kept}
-          </div>
-          {cellView('regularHigh', null)}
-          {cellView('regularLow', null)}
-          <div className={styles.rowHead}>
-            <span className={styles.rowTitle}>{rowName('events')}</span>
-          </div>
-          {cellView('eventHigh', null)}
-          {cellView('eventLow', null)}
-        </div>
-      )}
+              <div className={styles.list}>{keys.map((key) => cellView(key))}</div>
+            </div>
+          );
+        })}
+      </div>
       {open !== null && inPopover && (
         <Popover
           anchor={anchor}

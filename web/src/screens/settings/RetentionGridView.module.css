@@ -1,6 +1,8 @@
 /*
- * The retention grid: the presets, then the 2×2 grid (a head column, then High quality and Low
- * quality), or under 420 px of its own width two stacked groups of value rows.
+ * The retention grid (look C, 2026-11-29): the presets, the screen's timeline (`header`), then plain
+ * rows with hairlines between them and no boxes, under two quiet subheadings, Regular (with Kept) and
+ * Events: each row its quality left, its rule (accent) and its reach right; no chevron, as the rule
+ * opens in place (PR 535).
  */
 .root {
   display: flex;
@@ -22,39 +24,62 @@
 }
 
 /* Custom is never a choice to press: unselected it reads as disabled (components.md, the retention grid's presets). */
+/*
+ * Custom is never a choice to press (the Preset tip says why), but it never looks disabled either: unselected it reads
+ * as any unselected option, selected as any selected one.
+ */
 .presets label:has(input:disabled):not(:has(input:checked)) {
-  opacity: 0.55;
-}
-
-/* ---------- The 2×2 grid ---------- */
-
-.grid {
-  display: grid;
-  /* A cell is at most one and a half setting controls wide: a short rule never stretches across a wide page. */
-  grid-template-columns:
-    max-content minmax(0, calc(var(--size-setting-control) * 1.5))
-    minmax(0, calc(var(--size-setting-control) * 1.5));
-  column-gap: var(--space-3);
-  row-gap: var(--space-2);
-  align-items: start;
-}
-
-.columnHead {
   color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
+  cursor: default;
 }
 
-/* A row's head on the line of its cells' rule: Regular and Kept with its switch side by side. */
-.rowHead {
+/* Selected, Custom reads as any selected option: never greyed as a disabled one. */
+.presets label:has(input:disabled:checked),
+.presets label:has(input:disabled:checked) * {
+  opacity: 1;
+  color: var(--color-text-primary);
+  cursor: default;
+}
+
+/* ---------- The rows ---------- */
+
+/* Full width: the timeline, the rows and the Space split's controls end at one right edge. */
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+}
+
+/* A quiet subheading: small, secondary, no hairline of its own; Regular's carries Kept at its right end. */
+.groupHead {
   display: flex;
   align-items: center;
   gap: var(--space-3);
   min-height: var(--size-control);
+  padding-left: var(--space-2);
 }
 
-.rowTitle {
+.groupTitle {
   color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-sm);
+}
+
+/* The data rows under it, a hairline between them and above the first. */
+.list > * {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.presetHead {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
 }
 
 .cell {
@@ -64,86 +89,34 @@
   min-width: 0;
 }
 
+.cell .error {
+  padding: 0 0 var(--space-1) var(--space-2);
+}
+
 .cellLine {
-  position: relative;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-1);
   min-width: 0;
 }
 
-/* Both cells of a row are as tall as the taller: a reset or a second line in one never leaves the other short. */
-.grid > .cell,
-.grid > .cell > .cellLine,
-.grid .cellButton {
-  flex: 1;
+.rowButton:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
 }
 
-.grid > .cell {
-  align-self: stretch;
-}
-
-.grid .cellLine {
-  align-items: stretch;
-}
-
-/* A camera's own cell: the reset in the cell's top right corner, the rule kept clear of it. */
-.grid .cellLine[data-reset] .cellButton {
-  padding-right: calc(var(--space-2) + var(--size-icon) + var(--space-1));
-}
-
-.grid .cellLine[data-reset] > :last-child {
-  position: absolute;
-  /* The reset's own negative block margin pulls it up by --space-1: it lands on the rule's line. */
-  top: calc(var(--space-1-5) + var(--space-1));
-  right: var(--space-2);
-}
-
-/* In the stack the reset follows the row, centred on it. */
-.group .cellLine {
-  align-items: center;
-}
-
-/* A cell in the grid: its rule, and the estimate as a muted second line. */
-.cellButton {
-  flex: 1;
-  min-width: 0;
-  min-height: var(--size-control);
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: var(--space-1-5) var(--space-3);
-  border: var(--border-width) solid var(--color-border-control);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-control);
-  color: var(--color-text-primary);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.cellButton:hover:not(:disabled) {
-  background: var(--color-surface-hover);
-}
-
-/* A stacked row on the card: the raised hover, visible on it (PR 535 review). */
+/* A row on the card: the raised hover, visible on it (PR 535 review). */
 .rowButton:hover:not(:disabled) {
   background: var(--color-surface-raised-hover);
 }
 
-.cellButton:active:not(:disabled),
 .rowButton:active:not(:disabled) {
   background: var(--color-surface-chip);
 }
 
-.cellButton:disabled,
 .rowButton:disabled {
   cursor: default;
   color: var(--color-text-secondary);
-}
-
-.cellButton[data-invalid] {
-  box-shadow: inset 0 0 0 var(--border-width) var(--color-status-danger);
 }
 
 .value {
@@ -159,11 +132,11 @@
   overflow-wrap: anywhere;
 }
 
+/* The row's number, "12 of 13 d", muted after the value: on its line where there is room, under it on a phone. */
 .detail {
   color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
-  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .error,
@@ -174,43 +147,12 @@
   line-height: var(--line-height-sm);
 }
 
-/* ---------- Two stacked groups (under 420 px of the grid's width) ---------- */
-
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-group);
-}
-
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.groupHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: var(--size-control);
-}
-
-/* Kept and its switch: beside Regular in the grid, at the head's right end in the stack. */
 .kept {
   display: inline-flex;
   margin-left: auto;
 }
 
-.rowHead .kept {
-  margin-left: 0;
-}
-
-.groupTitle {
-  font-weight: var(--font-weight-bold);
-}
-
-/* A row of a group: the quality left, the rule and its estimate right; no chevron, as its rule opens in place. */
+/* A cell's row: its name left, the rule and its numbers right; no chevron, as its rule opens in place. */
 .rowButton {
   flex: 1;
   min-width: 0;
@@ -239,7 +181,11 @@
 }
 
 .rowButton .value {
-  align-items: flex-end;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: baseline;
+  column-gap: var(--space-2);
   text-align: right;
 }
 

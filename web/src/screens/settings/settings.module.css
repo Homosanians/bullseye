@@ -373,8 +373,8 @@
 }
 
 /*
- * The split between high and low quality: the caption, the bar, and the estimates under it (or
- * the estimate line, in a camera's compact form). One group: its parts are --space-row apart.
+ * The split between high and low quality: the caption and the bar; what it keeps is the retention
+ * timeline's above it (look C). One group: its parts are --space-row apart.
  */
 .splitBlock,
 .splitCompact {
@@ -385,54 +385,16 @@
   min-width: 0;
 }
 
-.estimates {
-  width: 100%;
-  min-width: 0;
-}
-
 .cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3);
 }
 
-.estimate {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-height: 72px;
-  min-width: 0;
-  padding: var(--space-2) var(--space-3);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-card);
-  background: var(--color-surface-page);
-}
-
-.estimateName {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-}
-
-.estimateValue {
-  color: var(--color-text-primary);
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-lg);
-}
-
-.estimateHint {
-  color: var(--color-text-tertiary-small);
-  font-size: var(--font-size-sm);
-}
-
 @media (max-width: 599px) {
-  /* Narrow: the two cards still sit side by side, a little tighter. */
+  /* Narrow: two cards still sit side by side, a little tighter. */
   .cards {
     gap: var(--space-2);
-  }
-
-  .estimate {
-    padding: var(--space-2);
   }
 }
 
@@ -458,6 +420,12 @@
  */
 .perCamera {
   min-width: 0;
+}
+
+/* A row's figures stand at its top, beside the camera's name: a deleted camera's tags and Delete footage under its
+   name never push them down the row. */
+.perCamera td {
+  vertical-align: top;
 }
 
 .perCameraBody {
@@ -872,4 +840,19 @@
 .modeTokenCall {
   overflow-wrap: anywhere;
   font-size: var(--font-size-sm);
+}
+
+/*
+ * "Kept footage" (retention look C, PR 533 review): a section of its own under the storage bar and Storage per
+ * camera, a hairline above its heading; its parts flow as a group's rows do.
+ */
+.keptSection {
+  min-width: 0;
+  margin-top: var(--space-4);
+  padding-top: var(--space-2);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.keptSection > :first-child {
+  margin-top: var(--space-2);
 }

@@ -1024,10 +1024,6 @@ export function RetentionCard({ scope, health = null }: SectionProps & { health?
           <CasesSpace storage={health.storage} />
         </div>
       )}
-      {/* Each camera's figures, under either strategy: the whole list the bar's popover leaves out. */}
-      {health?.storage && health.storage.streams.length > 0 && (
-        <StoragePerCamera storage={health.storage} />
-      )}
       {strategy === 'space' ? (
         <>
           <AutomaticRetentionRows scope={scope} layer="global" health={health} />
@@ -1040,6 +1036,11 @@ export function RetentionCard({ scope, health = null }: SectionProps & { health?
         </>
       ) : (
         <FixedDaysRows scope={scope} layer="global" health={health} />
+      )}
+      {/* Each camera's figures, under either strategy, after Kept footage and its Space split (the page reads the
+          bar, what is kept, how the room is divided, then each camera): the whole list the bar's popover leaves out. */}
+      {health?.storage && health.storage.streams.length > 0 && (
+        <StoragePerCamera storage={health.storage} refresh={scope.savedCount} />
       )}
     </SettingGroup>
   );

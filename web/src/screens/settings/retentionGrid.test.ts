@@ -5,7 +5,6 @@ import type { SettingData } from '../../api/types';
 import {
   CAP_PATHS,
   GRID_PATHS,
-  cellEstimates,
   cellName,
   cellProblem,
   draftsFor,
@@ -22,8 +21,33 @@ import {
   type CellRule,
   type GridState,
 } from './retentionGrid';
+import { cellNumbers, keptEstimates, type FootageAges } from './retentionNumbers';
 
 type Values = Record<string, SettingData | null>;
+
+/**
+ * What each row says from the one source (look C, PR 533 review: the grid's own `cellEstimates` is gone): the room
+ * of each quality, how far its events reach, the age limit; footage 6 h old in high quality, 2 days in low, events 3.
+ */
+function estimates(
+  grid: GridState,
+  room: { high: number | null; low: number | null },
+  events: { high: number | null; low: number | null },
+  maxDays: number | null,
+  ages: FootageAges = { regular: { high: 0.25, low: 2 }, events: { high: 3, low: 3 } },
+) {
+  const stream = (regular: number | null, reach: number | null) =>
+    regular === null ? null : { regular, regularOff: regular, events: reach ?? regular };
+  const cost =
+    room.high === null && room.low === null
+      ? null
+      : {
+          mode: 'share' as const,
+          main: stream(room.high, events.high),
+          sub: stream(room.low, events.low),
+        };
+  return keptEstimates(grid, cellNumbers(grid, cost, ages, maxDays));
+}
 
 /** A reader over the built-in defaults with some paths changed, as the settings answer gives them. */
 const reader =
@@ -361,34 +385,35 @@ describe('what a cell shows', () => {
     expect(formatCap(50)).toBe('50 h');
   });
 
-  it('shows a capped cell as Up to with its room', () => {
+  it('shows a capped cell as Up to with now of fits', () => {
     const grid = withCell(gridOf(reader(), 'space'), 'regularHigh', upTo(12));
-    const shown = cellEstimates(grid, { high: 4, low: 14 }, { high: null, low: null }, null);
-    expect(shown.regularHigh).toEqual({ rule: 'Up to 12 h', detail: 'Room for about 4 days' });
-    expect(shown.regularLow).toEqual({ rule: 'As space allows', detail: '≈ 14 days' });
+    const shown = estimates(grid, { high: 4, low: 14 }, { high: null, low: null }, null);
+    expect(shown.regularHigh).toEqual({ rule: 'Up to 12 h', detail: '6 h of up to 12 h' });
+    expect(shown.regularLow).toEqual({ rule: 'As space allows', detail: '2 of 14 d' });
     expect(shown.eventHigh).toEqual({ rule: 'Not kept apart', detail: 'Same as regular' });
   });
 
   it('shows an event cell at least as long as its regular cell', () => {
     const grid = withCell(gridOf(reader(), 'space'), 'eventLow', upTo(168));
-    const shown = cellEstimates(grid, { high: 4, low: 14 }, { high: null, low: 7 }, null);
-    expect(shown.eventLow).toEqual({ rule: 'Up to 7 days', detail: '≈ 14 days' });
+    const shown = estimates(grid, { high: 4, low: 14 }, { high: null, low: 7 }, null);
+    expect(shown.eventLow).toEqual({ rule: 'Up to 7 days', detail: '3 of 14 d' });
     // Longer than the regular footage, the event cell shows its own reach.
     const longer = withCell(grid, 'eventHigh', SPACE);
-    expect(
-      cellEstimates(longer, { high: 4, low: 14 }, { high: 9, low: 7 }, null).eventHigh,
-    ).toEqual({ rule: 'As space allows', detail: '≈ 9 days' });
+    expect(estimates(longer, { high: 4, low: 14 }, { high: 9, low: 7 }, null).eventHigh).toEqual({
+      rule: 'As space allows',
+      detail: '3 of 9 d',
+    });
   });
 
   it('shows the regular row as Not kept in Events only', () => {
-    const shown = cellEstimates(
+    const shown = estimates(
       presetGrid('eventsOnly'),
       { high: 4, low: 14 },
       { high: 9, low: 20 },
       null,
     );
     expect(shown.regularHigh).toEqual({ rule: 'Not kept (events only)', detail: null });
-    expect(shown.eventLow).toEqual({ rule: 'As space allows', detail: '≈ 20 days' });
+    expect(shown.eventLow).toEqual({ rule: 'As space allows', detail: '3 of 20 d' });
   });
 
   it('bounds every estimate by max_days', () => {
@@ -397,20 +422,22 @@ describe('what a cell shows', () => {
       'eventLow',
       SPACE,
     );
-    const shown = cellEstimates(grid, { high: 4, low: 14 }, { high: null, low: 20 }, 3);
-    expect(shown.regularHigh.detail).toBe('Room for about 3 days');
-    expect(shown.regularLow.detail).toBe('≈ 3 days');
-    expect(shown.eventLow.detail).toBe('≈ 3 days');
+    const shown = estimates(grid, { high: 4, low: 14 }, { high: null, low: 20 }, 3);
+    expect(shown.regularHigh.detail).toBe('6 h of up to 12 h');
+    expect(shown.regularLow.detail).toBe('2 d of up to 3 d');
+    // Events and regular footage both held by the age limit: the event row says the cap too.
+    expect(shown.eventLow.detail).toBe('up to 3 d');
   });
 
   it('says nothing while there is no estimate', () => {
-    const shown = cellEstimates(
+    const shown = estimates(
       gridOf(reader(), 'space'),
       { high: null, low: null },
       { high: null, low: null },
       null,
+      { regular: { high: null, low: null }, events: { high: null, low: null } },
     );
-    expect(shown.regularHigh).toEqual({ rule: 'As space allows', detail: null });
+    expect(shown.regularHigh).toEqual({ rule: 'As space allows', detail: 'Not estimated yet' });
   });
 });
 
@@ -551,8 +578,8 @@ describe('PR 524 review', () => {
 
   it('shows a Share event cell under Fixed days as long as its regular days', () => {
     const grid = gridOf(reader({ 'retention.event_mode': 'share' }), 'days');
-    const shown = cellEstimates(grid, { high: 40, low: 40 }, { high: 90, low: 90 }, null);
-    expect(shown.eventHigh).toEqual({ rule: 'As space allows', detail: '≈ 30 days' });
+    const shown = estimates(grid, { high: 40, low: 40 }, { high: 90, low: 90 }, null);
+    expect(shown.eventHigh).toEqual({ rule: 'As space allows', detail: '3 of 30 d' });
   });
 });
 
@@ -564,20 +591,20 @@ describe('PR 527 controller notes', () => {
       'days',
     );
     expect(grid.cells.regularHigh).toEqual(upTo(12));
-    const shown = cellEstimates(grid, { high: null, low: null }, { high: null, low: null }, null);
-    expect(shown.eventHigh).toEqual({ rule: 'As space allows', detail: '≈ 30 days' });
+    const shown = estimates(grid, { high: null, low: null }, { high: null, low: null }, null);
+    expect(shown.eventHigh).toEqual({ rule: 'As space allows', detail: '3 of 30 d' });
   });
 });
 
 describe('PR 530 re-review', () => {
   it('under Fixed days a regular cell shows its room only when space runs out first', () => {
     const grid = gridOf(reader(), 'days');
-    const short = cellEstimates(grid, { high: 5.1, low: 5.1 }, { high: null, low: null }, null);
+    const short = estimates(grid, { high: 5.1, low: 5.1 }, { high: null, low: null }, null);
     expect(short.regularLow).toEqual({
       rule: 'Up to 30 days',
-      detail: 'Room for about 5.1 days, so space runs out first',
+      detail: '2 of 5 d, space runs out first',
     });
-    const roomy = cellEstimates(grid, { high: 40, low: 40 }, { high: null, low: null }, null);
-    expect(roomy.regularLow).toEqual({ rule: 'Up to 30 days', detail: null });
+    const roomy = estimates(grid, { high: 40, low: 40 }, { high: null, low: null }, null);
+    expect(roomy.regularLow).toEqual({ rule: 'Up to 30 days', detail: '2 d of up to 30 d' });
   });
 });

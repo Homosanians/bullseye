@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useApi } from '../../api/context';
-import type { Health, SettingData } from '../../api/types';
+import type { Health, StreamEstimate } from '../../api/types';
 import { Checkbox } from '../../components/Checkbox';
 import { SettingRow } from '../../components/SettingRow';
 import { caption, current, NumberSetting, type Layer } from './fields';
 import { eventCost, type EventChoice, type EventCost } from './eventCost';
+import { numberOr } from './retentionGrid';
 import { EVENT_HQ_SHARE_INFO, EVENT_SPACE_INFO, EVENT_SPLIT_INFO } from './retentionText';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -36,7 +37,7 @@ const SHARING_WORDS: Record<string, string> = {
 };
 
 /** The box's health, read once, for a camera's panel or the fixed days: the global automatic page passes its own. */
-function useHealth(given: Health | null | undefined): Health | null {
+export function useHealth(given: Health | null | undefined): Health | null {
   const api = useApi();
   const [health, setHealth] = useState<Health | null>(null);
   useEffect(() => {
@@ -79,9 +80,6 @@ function useSharing(scope: SettingsScope): string {
   const shown = own ? current(scope, 'retention.camera_sharing') : global;
   return typeof shown === 'string' ? shown : 'equal_time';
 }
-
-const numberOr = (value: SettingData | null, fallback: number) =>
-  typeof value === 'number' ? value : fallback;
 
 /** The values on screen, saved or not. */
 export function choiceOf(scope: SettingsScope): EventChoice {
@@ -184,6 +182,10 @@ function SameAsCamera({
 export interface EventFootageCost {
   cost: EventCost | null;
   short: string | null;
+  /** The streams of this layer as health reports them (a camera's own, or all of them); empty while unread. */
+  streams: readonly StreamEstimate[];
+  /** The deleted cameras, whose footage is no camera's history. */
+  deleted: ReadonlySet<string>;
 }
 
 /**
@@ -196,13 +198,19 @@ export function useEventFootageCost({
   strategy,
   health,
   cameraId,
+  adjust,
+  unbounded = false,
 }: {
   scope: SettingsScope;
   layer: Layer;
   strategy: 'space' | 'days';
+  /** The room before the age limit (what the age limit's own line compares it with). */
+  unbounded?: boolean;
   /** The global page's health; otherwise read here. */
   health?: Health | null;
   cameraId?: string;
+  /** The streams' budgets as a drafted split divides them (Space split's preview); the reported ones otherwise. */
+  adjust?: (streams: readonly StreamEstimate[]) => readonly StreamEstimate[];
 }): EventFootageCost {
   const read = useHealth(health);
   const own = layer === 'camera' ? cameraId : undefined;
@@ -223,7 +231,7 @@ export function useEventFootageCost({
   const maxDays = current(scope, 'retention.max_days');
   const cost =
     storage && storage.strategy === strategy
-      ? eventCost(streams, choice, {
+      ? eventCost(adjust ? adjust(streams) : streams, choice, {
           strategy,
           mainDays:
             current(scope, 'retention.tiered') === true
@@ -231,10 +239,11 @@ export function useEventFootageCost({
               : total,
           subDays: total,
           limitBytes,
-          maxDays: typeof maxDays === 'number' ? maxDays : null,
+          maxDays: !unbounded && typeof maxDays === 'number' ? maxDays : null,
         })
       : null;
-  return { cost, short: eventShortfall(read, own) };
+  const deleted = new Set((storage?.deletedCameras ?? []).map((camera) => camera.cameraId));
+  return { cost, short: eventShortfall(read, own), streams, deleted };
 }
 
 /**

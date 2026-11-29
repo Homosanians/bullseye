@@ -12,23 +12,44 @@ import {
 } from '../components/SettingRow';
 import { SplitControl } from '../components/SplitControl';
 import { Switch } from '../components/Switch';
+import type { EventCost } from '../screens/settings/eventCost';
 import { RetentionCellEditor, RetentionGrid } from '../screens/settings/RetentionGridView';
-import { cellEstimates, presetGrid, type GridState } from '../screens/settings/retentionGrid';
+import { presetGrid, type GridState } from '../screens/settings/retentionGrid';
 import { useRetentionGridEdit } from '../screens/settings/retentionGridEdit';
+import {
+  cellNumbers,
+  keptEstimates,
+  type CellNumbers,
+  type FootageAges,
+} from '../screens/settings/retentionNumbers';
+import { RetentionTimeline } from '../screens/settings/RetentionTimeline';
 import { DoDont } from './DoDont';
 import styles from './designSystem.module.css';
 
 /*
- * The retention grid (retention grid plan, Task 5): the four keep rules of footage as the camera's
- * 560 px panel draws them, the same grid as two stacked groups on a phone, a cell's editor as its
- * popover shows it, and the Don't: the age limit and the event mode stacked as rows beside it.
+ * The retention grid (retention grid plan, Tasks 5 and 7): the timeline over the four rows as the
+ * camera's 560 px panel and a phone draw them, a cell's editor as its popover shows it, and the
+ * Don'ts: the outlined 2×2 boxes the owner turned down (look C, 2026-11-29), and the age limit and
+ * the event mode stacked as rows beside the grid.
  */
 
 const SAVER = presetGrid('saver');
 
-/** The figures a camera's streams would give: room for 4 days of HQ and 14 of LQ, events reaching 7 days. */
-const estimatesOf = (grid: GridState) =>
-  cellEstimates(grid, { high: 4, low: 14 }, { high: 7, low: null }, null);
+/** What a camera's streams would give: 4 days of HQ and 38 of LQ fit, events in their share reach 9 and 60 days. */
+const COST: EventCost = {
+  mode: 'share',
+  main: { regular: 4, regularOff: 5, events: 9 },
+  sub: { regular: 38, regularOff: 40, events: 60 },
+};
+/** A box some weeks old: low quality at its limit, events not yet full. */
+const AGES: FootageAges = {
+  regular: { high: 0.5, low: 38 },
+  events: { high: 3, low: 21 },
+};
+
+/** The numbers the timeline and the rows say for a grid, from the one source (`cellNumbers`). */
+const numbersOf = (grid: GridState): CellNumbers => cellNumbers(grid, COST, AGES, null);
+const estimatesOf = (grid: GridState) => keptEstimates(grid, numbersOf(grid));
 
 /** A grid driven as a screen drives it (`useRetentionGridEdit`): a refused edit is held, never drafted. */
 function Demo({ start, presets = true }: { start: GridState; presets?: boolean }) {
@@ -46,7 +67,40 @@ function Demo({ start, presets = true }: { start: GridState; presets?: boolean }
       estimates={estimatesOf(edit.grid)}
       presets={presets}
       onChange={edit.change}
+      header={<RetentionTimeline numbers={numbersOf(edit.grid)} />}
     />
+  );
+}
+
+/**
+ * The Don't: the four rules as outlined 2×2 boxes, each
+ * repeating an estimate the cards beside it say with other numbers. Static: the grid has no such
+ * layout any more.
+ */
+function OutlinedBoxes() {
+  const boxes = [
+    ['Regular, high quality', 'Up to 12 h', 'Room for about 4 days'],
+    ['Regular, low quality', 'As space allows', '≈ 38 days'],
+    ['Events, high quality', 'As space allows', '≈ 27 days'],
+    ['Events, low quality', 'As space allows', '≈ 27 days'],
+  ];
+  return (
+    <div className={styles.retentionBoxes} role="group" aria-label="Outlined boxes">
+      <span />
+      <span className={styles.retentionBoxHead}>High quality</span>
+      <span className={styles.retentionBoxHead}>Low quality</span>
+      {boxes.map(([name, rule, estimate], index) => (
+        <div key={name} className={styles.retentionBoxCell}>
+          {index % 2 === 0 && (
+            <span className={styles.retentionBoxHead}>{index === 0 ? 'Regular' : 'Events'}</span>
+          )}
+          <div className={styles.retentionBox}>
+            <strong>{rule}</strong>
+            <span>{estimate}</span>
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -61,25 +115,48 @@ export function RetentionGridSpecimen() {
         example: (
           <div className={styles.rowKinds}>
             <div className={styles.rowKindsPanel}>
-              <PhoneRows value={false}>
-                <SettingGroup title="Retention">
-                  <Demo start={SAVER} />
-                </SettingGroup>
-              </PhoneRows>
+              <SettingGroup title="Retention">
+                <Demo start={SAVER} />
+              </SettingGroup>
             </div>
             <div className={styles.rowKindsPhone}>
-              <PhoneRows value>
-                <SettingGroup title="Retention">
-                  <Demo start={SAVER} />
-                </SettingGroup>
-              </PhoneRows>
+              <SettingGroup title="Retention">
+                <Demo start={SAVER} />
+              </SettingGroup>
             </div>
             <div className={styles.retentionGridEditor} role="group" aria-label="A cell's editor">
               <RetentionCellEditor grid={SAVER} cellKey="eventHigh" error={null} onRule={noop} />
             </div>
           </div>
         ),
-        why: 'one picture for the four keep rules: presets above (Automatic only), each cell its rule and, muted under it, how long it really keeps; a cell opens its rule in a popover by it on a desktop window and in a sheet below 1024 px; under 420 px of its own width, two groups, Regular and Events, of value rows.',
+        why: 'the presets (Automatic only), then the timeline (solid kept now, faint what more fits, a cap marked), then plain rows with hairlines under Regular and Events, each row its quality, its rule in the accent colour and under it its reach in the text colour, now of fits (27 of 144 d); the whole row opens its rule in a popover on a desktop window and in a sheet below 1024 px, no chevron. The same rows on a phone.',
+      }}
+      bad={{
+        example: (
+          <div className={styles.rowKindsPanel}>
+            <OutlinedBoxes />
+          </div>
+        ),
+        why: 'outlined 2×2 boxes, each cell a bordered card: it reads as a generic template, and the estimate in each box ("≈ 27 days" for both qualities of events) disagrees with the split cards beside it. One picture, the timeline, and plain rows say it once.',
+      }}
+    />
+  );
+}
+
+/** The Don't kept from the grid's first look: the age limit and the event mode as rows beside it. */
+export function RetentionKnobsSpecimen() {
+  return (
+    <DoDont
+      stacked
+      good={{
+        example: (
+          <div className={styles.rowKindsPanel}>
+            <SettingGroup title="Retention">
+              <Demo start={SAVER} />
+            </SettingGroup>
+          </div>
+        ),
+        why: "the timeline and the four rows alone: the age limit is the global page's, and the event mode is what the event rows write.",
       }}
       bad={{
         example: (
@@ -144,9 +221,7 @@ export function RetentionGridProblemSpecimen() {
   };
   return (
     <div className={styles.rowKindsPanel}>
-      <PhoneRows value={false}>
-        <Demo start={zero} />
-      </PhoneRows>
+      <Demo start={zero} />
     </div>
   );
 }
@@ -222,6 +297,55 @@ export function RetentionScreenSpecimen() {
           </div>
         ),
         why: 'the strategy as a toggle on a camera, which follows the global one anyway, and the split slider open beside the grid: three knobs before the one picture that says what is kept.',
+      }}
+    />
+  );
+}
+
+/**
+ * The retention timeline (retention grid plan, Task 7): the camera's panel width and a phone's, and three states: a
+ * cap that binds (regular HQ up to 12 h), footage at its limit (low quality, one solid bar), and events only (no
+ * regular bars). Its text alternative says every value.
+ */
+export function RetentionTimelineSpecimen() {
+  const eventsOnly: GridState = { ...presetGrid('eventsOnly'), strategy: 'space' };
+  return (
+    <DoDont
+      stacked
+      good={{
+        example: (
+          <div className={styles.rowKinds}>
+            <div className={styles.rowKindsPanel}>
+              <RetentionTimeline numbers={numbersOf(SAVER)} />
+            </div>
+            <div className={styles.rowKindsPhone}>
+              <RetentionTimeline numbers={numbersOf(SAVER)} />
+            </div>
+            <div className={styles.rowKindsPanel}>
+              <RetentionTimeline numbers={numbersOf(eventsOnly)} />
+            </div>
+            <div className={styles.rowKindsPhone}>
+              <RetentionTimeline
+                numbers={cellNumbers(
+                  presetGrid('standard'),
+                  null,
+                  { regular: { high: null, low: null }, events: { high: null, low: null } },
+                  null,
+                )}
+              />
+            </div>
+          </div>
+        ),
+        why: "read only, back by dates: today at the right end, the farthest reach at the left, every calendar step kept; a lane per quality, named as the rows, its line the rows' numbers by kind; one run of colours, regular from today then the events kept apart beyond it; solid is kept now, faint what more fits, a mark a cap; one image whose text says the dates; the legend, of only what is drawn, and the measuring line (polite) under it.",
+      }}
+      bad={{
+        example: (
+          <div className={styles.rowKindsPanel}>
+            <p className={styles.caption}>High quality ≈ 4 days, low quality ≈ 38 days</p>
+            <RetentionTimeline numbers={numbersOf(SAVER)} />
+          </div>
+        ),
+        why: 'a second estimate beside the timeline, worked out without the event share and said with "≈": two numbers for one thing that disagree. The timeline and the rows say "now of fits" once.',
       }}
     />
   );
