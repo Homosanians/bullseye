@@ -51,6 +51,7 @@ public sealed class RecheckTests : IDisposable
     private readonly ReadGrants _grants;
     private readonly Tier2Dispatcher _dispatcher;
     private readonly List<EventChange> _published = [];
+    private readonly List<string> _said = [];
     private readonly IDisposable _listening;
     private IReadOnlyList<string> _on = [Camera];
 
@@ -68,7 +69,7 @@ public sealed class RecheckTests : IDisposable
         string keys = Path.Combine(_logs.Directory.Path, "keys");
         Directory.CreateDirectory(keys);
         _grants = new ReadGrants(keys, _logs.Time, new NoAudit(), _meter);
-        _dispatcher = new Tier2Dispatcher(_jobs, _runner, _grants, _settings, _logs.Time, NullLogger<Tier2Dispatcher>.Instance, _media)
+        _dispatcher = new Tier2Dispatcher(_jobs, _runner, _grants, _settings, _logs.Time, new Said(_said), _media)
         {
             Recheck = _results,
             RecheckCamera = camera => new CameraAnalysis { CameraId = camera, Detector = true, RateFps = 2 },
@@ -631,6 +632,38 @@ public sealed class RecheckTests : IDisposable
         Assert.Single(_runner.Started);
         _runner.Release();
         await _dispatcher.IdleAsync();
+    }
+
+    [Fact]
+    public async Task While_it_waits_and_none_runs_it_says_why_once_a_minute()
+    {
+        // 2026-11-29: the second look sat idle for 40 minutes and nothing said so.
+        _jobs.Enqueue("obj", "yard", "smart_search", Tier2Classes.Detection, T0, T0.AddSeconds(1));
+        _runner.Hold = true;
+        await _dispatcher.PassAsync(default);
+        RuntimeRigUntil(() => _runner.Started.Count == 1);
+        QueuedSpan();
+
+        await _dispatcher.PassAsync(default);
+        await _dispatcher.PassAsync(default);
+        Assert.Contains("waiting behind running detection work", Assert.Single(RecheckWaits()), StringComparison.Ordinal);
+
+        _logs.Time.Advance(Tier2Dispatcher.RecheckWaitSaidEvery);
+        await _dispatcher.PassAsync(default);
+        Assert.Equal(2, RecheckWaits().Count);
+        _runner.Release();
+        await _dispatcher.IdleAsync();
+    }
+
+    [Fact]
+    public async Task After_its_pace_stayed_paused_it_says_it_backs_off()
+    {
+        QueuedSpan(10, 30);
+        _runner.Answer = job => new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "yielded", PacePaused = true };
+        await DispatchAsync();
+        await DispatchAsync();
+
+        Assert.Contains("its pace stayed paused", Assert.Single(RecheckWaits()), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1404,6 +1437,30 @@ public sealed class RecheckTests : IDisposable
     {
         public void Write(AuditEntry entry)
         {
+        }
+    }
+
+    private List<string> RecheckWaits()
+    {
+        lock (_said)
+        {
+            return [.. _said.Where(line => line.StartsWith("The second look at skipped moments waits", StringComparison.Ordinal))];
+        }
+    }
+
+    private sealed class Said(List<string> lines) : Microsoft.Extensions.Logging.ILogger<Tier2Dispatcher>
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            lock (lines)
+            {
+                lines.Add(formatter(state, exception));
+            }
         }
     }
 

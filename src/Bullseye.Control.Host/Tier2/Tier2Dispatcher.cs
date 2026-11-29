@@ -134,6 +134,9 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// <summary>How long a second look waits after it gave way (to a module's job, an analysis replay, or a pace that stayed paused).</summary>
     public static readonly TimeSpan RecheckBackOff = TimeSpan.FromMinutes(1);
 
+    /// <summary>How often it says why the second look waits while none runs.</summary>
+    public static readonly TimeSpan RecheckWaitSaidEvery = TimeSpan.FromMinutes(1);
+
     private long _recheckDetectorMicros;
 
     /// <summary>
