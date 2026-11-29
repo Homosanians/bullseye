@@ -56,7 +56,7 @@ test.describe('on a phone', () => {
     await fontsReady(page);
     await noSidewaysScroll(page);
     // A control is 44 px on touch; a tick's row is a list row, 36 px, the whole row the target
-    // (layout.md). On a phone the clock's choice is a "label … value ›" row whose
+    // (layout.md). On a phone the clock's choice is a "label … value" row whose
     // sheet holds the radios (settings.md, setting rows by kind).
     expect(
       (await settledBox(form.getByRole('button', { name: /^Time zone/ }))).height,

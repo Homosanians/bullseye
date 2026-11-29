@@ -62,7 +62,7 @@ function viewport(width: 375 | 1440) {
 
 /**
  * Where a choice row's control is: in the row on a wide window; on a phone in the row's sheet,
- * opened from its "label … value ›" button (`SettingRow` `kind="choice"`).
+ * opened from its "label … value" row (`SettingRow` `kind="choice"`).
  */
 async function choiceControl(
   user: ReturnType<typeof userEvent.setup>,
@@ -89,7 +89,7 @@ function shownChoice(group: HTMLElement, label: string): string {
   const row = Array.from(group.querySelectorAll<HTMLElement>('[data-setting-row]')).find(
     (one) => one.querySelector('[id$="-label"]')?.textContent === label,
   );
-  const summary = row?.querySelector('[data-setting-summary]');
+  const summary = row?.querySelector('[data-setting-summary] [id$="-summary"]');
   if (summary) return summary.textContent;
   return within(row ?? group).getByRole('combobox', { name: label }).textContent;
 }

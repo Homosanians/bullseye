@@ -255,7 +255,7 @@
 
 /*
  * The phone's rules (`.phone`: a row under 420 px, `NARROW_ROW_PX`, or `PhoneRows`): what is compact keeps the right end of the label's line at its own
- * width; a choice is a "label … value ›" row (`.sheet`) whose value opens a sheet; a slider goes
+ * width; a choice is a "label … value" row (`.sheet`), the whole row one button that opens a sheet; a slider goes
  * under its label at the full width, its value at the right of the label's line (`.below`).
  */
 .row.phone:not(.block) {
@@ -296,29 +296,67 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The value of a sheet row: its words then a chevron, the whole a touch target at the right end. */
+/*
+ * A choice row (`.sheet`) is one button: the value is the button, and its
+ * `::before` covers the whole row under the words, so a press anywhere on the row opens the choice;
+ * the label's words let a press through to it, its (i) and reset stay buttons of their own. No
+ * chevron: the value changes in place, nothing is gone to. The hover, the pressed state and the
+ * focus ring are the row's; the ring is drawn inside it, as against a panel's clipping edge.
+ */
+.sheet {
+  position: relative;
+  isolation: isolate;
+}
+
+.sheet .label {
+  pointer-events: none;
+}
+
+.sheet .label :is(button, a, [tabindex]) {
+  pointer-events: auto;
+}
+
 .summary {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
   max-width: 100%;
   min-height: var(--size-control);
   padding: 0 0 0 var(--space-2);
   border: 0;
-  border-radius: var(--radius-control);
   background: none;
   color: var(--color-text-primary);
   font: inherit;
   cursor: pointer;
 }
 
-.summary svg {
-  flex: none;
-  color: var(--color-text-tertiary);
+.summary::before {
+  content: '';
+  position: absolute;
+  /* 8 px past the row on each side, as a found row's band, so the value never touches its edge. */
+  inset: 0 calc(-1 * var(--space-2));
+  z-index: -1;
+  border-radius: var(--radius-control);
 }
 
-.summary:hover {
+.lit .summary::before {
+  inset-inline: 0;
+}
+
+.summary:hover::before {
   background: var(--color-surface-hover);
+}
+
+.summary:active::before {
+  background: var(--color-surface-chip);
+}
+
+.summary:focus-visible {
+  outline: 0;
+}
+
+.summary:focus-visible::before {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
 }
 
 .summary[data-invalid] {

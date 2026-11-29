@@ -33,6 +33,7 @@ export const english = {
     },
     settingRow: {
       done: 'Done',
+      change: 'Change',
       off: 'Off',
       days: '{count, plural, one {# day} other {# days}}',
       fps: '{rate} fps',

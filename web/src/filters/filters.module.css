@@ -457,6 +457,10 @@ button.filtersSettingRow:hover {
   background: var(--color-surface-hover);
 }
 
+button.filtersSettingRow:active {
+  background: var(--color-surface-chip);
+}
+
 button.filtersSettingRow:focus-visible,
 .filtersSettingValueButton:focus-visible {
   outline: 2px solid var(--color-focus-ring);
@@ -476,12 +480,6 @@ button.filtersSettingRow:focus-visible,
   margin: 0 0 var(--space-1);
   color: var(--color-text-tertiary);
   font-size: var(--font-size-sm);
-}
-
-.filtersChevron {
-  display: inline-flex;
-  flex: none;
-  color: var(--color-text-tertiary);
 }
 
 .filtersSwitchEnd {

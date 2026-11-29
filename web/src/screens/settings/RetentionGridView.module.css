@@ -127,6 +127,11 @@
   background: var(--color-surface-hover);
 }
 
+.cellButton:active:not(:disabled),
+.rowButton:active:not(:disabled) {
+  background: var(--color-surface-chip);
+}
+
 .cellButton:disabled,
 .rowButton:disabled {
   cursor: default;
@@ -201,7 +206,7 @@
   font-weight: var(--font-weight-bold);
 }
 
-/* A row of a group: the quality left, the rule and its estimate right, then a chevron. */
+/* A row of a group: the quality left, the rule and its estimate right; no chevron, as its rule opens in place. */
 .rowButton {
   flex: 1;
   min-width: 0;
@@ -232,11 +237,6 @@
 .rowButton .value {
   align-items: flex-end;
   text-align: right;
-}
-
-.rowButton svg {
-  flex: none;
-  color: var(--color-text-tertiary);
 }
 
 /* ---------- The cell's editor: a popover on a desktop window, a sheet below ---------- */

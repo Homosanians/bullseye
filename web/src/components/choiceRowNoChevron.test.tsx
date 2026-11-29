@@ -71,7 +71,9 @@ test('a choice row draws no chevron, and its name says it opens a choice', () =>
 
 test('the whole row is the button: a press on the label opens the choice, the (i) and reset do not', async () => {
   stubViewportWidth(390);
-  const user = userEvent.setup();
+  // The label's words let the pointer through to the row's button (`pointer-events: none`, which
+  // jsdom cannot hit-test past); they are its `<label for>` too, which is what is pressed here.
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
   const onReset = vi.fn();
   render(<ChoiceRow onReset={onReset} />);
 
@@ -113,6 +115,7 @@ test("the retention grid's stacked rows, which open their rule in place, draw no
   };
   render(
     <RetentionGrid
+      presets={false}
       grid={grid}
       estimates={cellEstimates(grid, { high: 4, low: 14 }, { high: 7, low: null }, null)}
       onChange={() => undefined}
@@ -134,7 +137,9 @@ test('a settings menu entry, which goes to its page, keeps its chevron', () => {
     <SettingsMenu
       label="Settings"
       activeId={null}
-      groups={[[{ id: 'recording', label: 'Recording', icon: Video, href: '#/settings/recording' }]]}
+      groups={[
+        [{ id: 'recording', label: 'Recording', icon: Video, href: '#/settings/recording' }],
+      ]}
     />,
   );
   const entry = screen.getByRole('link', { name: 'Recording' });
