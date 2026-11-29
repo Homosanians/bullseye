@@ -789,3 +789,32 @@ test("a lane's date stops where its row's number does: footage older than what f
     ),
   ).toBe(`since ${dayBack(5)}`);
 });
+
+test('a capped lane says "last" only while no event kind reaches past the cap', () => {
+  // Saver after a few days: regular up to 12 h, events 5 d of up to 7 d.
+  expect(laneNote(kept(0.4, 40, 0.5), kept(5, 20, 7), TODAY)).toBe(`since ${dayBack(5)}`);
+  expect(laneNote(kept(8 * H, 40, 0.5), kept(0.5, 9), TODAY)).toBe('last 12 h');
+});
+
+test('a lane under a day back says "last N h" from now, never since today', () => {
+  const none = { ...kept(null, null), state: 'sameAsRegular' as const };
+  // Capped at 12 h, its footage only 2 h old.
+  expect(laneNote(kept(2 * H, 40, 0.5), none, TODAY)).toBe('last 2 h');
+  expect(laneNote(kept(5 * H, 40), none, TODAY)).toBe('last 5 h');
+});
+
+test('the legend: the room-left key has its faint swatch, the shortest camera is named', () => {
+  const { container } = render(
+    <RetentionTimeline
+      numbers={LANES}
+      today={TODAY}
+      ranges={{ high: { min: 0.5, max: 29 }, low: null }}
+    />,
+  );
+  expect(
+    container.querySelector('[data-legend] [data-key="shades"] [data-shade="fits"]'),
+  ).not.toBeNull();
+  expect(container.querySelector('[data-legend] [data-key="range"]')?.textContent).toBe(
+    'Shortest camera',
+  );
+});
