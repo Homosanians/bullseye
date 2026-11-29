@@ -399,7 +399,7 @@ describe('what a cell shows', () => {
     expect(qualityName('high')).toBe('High quality');
     expect(presetName('standard')).toBe('Standard');
     expect(presetName('custom')).toBe('Custom');
-    expect(strategyText('days')).toBe('Fixed days, set on the Retention page');
+    expect(strategyText('days')).toBe('By time, set on the Retention page');
   });
 
   it('formats hours under 48 and whole days from 48', () => {

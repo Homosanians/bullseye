@@ -109,7 +109,7 @@ test('the Cameras row is not there under Fixed days', async () => {
 
   await user.click(
     within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByRole('radio', {
-      name: 'Fixed days',
+      name: 'By time',
     }),
   );
   expect(within(form).queryByRole('radiogroup', { name: 'Cameras' })).toBeNull();
@@ -137,8 +137,8 @@ test('on a wide window the slider is part of the HQ split row, in its right cont
   const slider = within(form).getByRole('slider', { name: 'HQ share' });
   expect(control?.contains(slider)).toBe(true);
   expect(control?.contains(split)).toBe(true);
-  expect(within(row ?? form).getByText('HQ keeps 30% of days')).toBeVisible();
-  expect(within(split).getByRole('radio', { name: 'By days' })).toBeChecked();
+  expect(within(row ?? form).getByText('HQ keeps 30% of time')).toBeVisible();
+  expect(within(split).getByRole('radio', { name: 'By time' })).toBeChecked();
   // No heading of its own any more.
   expect(within(form).queryByText('History or quality')).toBeNull();
 });
@@ -168,14 +168,14 @@ test("Space split says the split in its summary and explains each camera's space
   renderSettings(box);
   const form = await closedRetention();
 
-  expect(await within(form).findByText('HQ by days 30%, events 20%')).toBeVisible();
+  expect(await within(form).findByText('HQ by time 30%, events 20%')).toBeVisible();
   const tip = within(form).getByRole('button', { name: 'More about Space split' });
   const text = document.getElementById(tip.getAttribute('aria-describedby') ?? '')?.textContent;
   expect(text).toContain(
     "Each camera's space: Events share for events older than continuous footage; the rest is continuous footage.",
   );
   expect(text).toContain(
-    'HQ split: how much of continuous footage stays in high quality, by days or by space.',
+    'HQ split: how much of continuous footage stays in high quality, by space or by time.',
   );
   openSpaceSplit(form);
   expect(within(form).getByRole('spinbutton', { name: 'Events share' })).toBeVisible();
@@ -241,7 +241,7 @@ test('the box offers how cameras share the disk and how quality is split, by def
   expect(within(sharing).getByRole('radio', { name: 'Same days' })).toBeChecked();
   expect(within(sharing).getByRole('radio', { name: 'Same space' })).not.toBeChecked();
   const split = within(form).getByRole('radiogroup', { name: 'HQ split' });
-  expect(within(split).getByRole('radio', { name: 'By days' })).toBeChecked();
+  expect(within(split).getByRole('radio', { name: 'By time' })).toBeChecked();
   expect(within(split).getByRole('radio', { name: 'By space' })).not.toBeChecked();
 });
 
@@ -250,11 +250,11 @@ test('under the slider a muted line says the HQ part: of days By days, of space 
   renderSettings();
   const form = await retention();
 
-  expect(within(form).getByText('HQ keeps 30% of days')).toBeVisible();
+  expect(within(form).getByText('HQ keeps 30% of time')).toBeVisible();
   fireEvent.keyDown(within(form).getByRole('slider', { name: 'HQ share' }), {
     key: 'ArrowRight',
   });
-  expect(within(form).getByText('HQ keeps 35% of days')).toBeVisible();
+  expect(within(form).getByText('HQ keeps 35% of time')).toBeVisible();
 
   await user.click(within(form).getByRole('radio', { name: 'By space' }));
 
@@ -322,7 +322,7 @@ test('the camera panel can override the split, and the sharing is not offered th
   expect(within(form).queryByRole('radiogroup', { name: 'Cameras' })).toBeNull();
   expect(within(form).queryByRole('radio', { name: 'Same days' })).toBeNull();
   const split = within(form).getByRole('radiogroup', { name: 'HQ split' });
-  expect(within(split).getByRole('radio', { name: 'By days' })).toBeChecked();
+  expect(within(split).getByRole('radio', { name: 'By time' })).toBeChecked();
 
   await user.click(within(split).getByRole('radio', { name: 'By space' }));
   await user.click(within(panel).getByRole('button', { name: 'Save' }));

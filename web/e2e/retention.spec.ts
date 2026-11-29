@@ -258,7 +258,7 @@ test('choosing Fixed days takes the split away and shows the days in the grid, a
 
   await form
     .getByRole('radiogroup', { name: 'Keep footage' })
-    .getByText('Fixed days', { exact: true })
+    .getByText('By time', { exact: true })
     .click();
 
   await expect(form.getByRole('slider')).toHaveCount(0);
