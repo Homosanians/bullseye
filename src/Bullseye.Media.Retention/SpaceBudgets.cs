@@ -292,15 +292,13 @@ public static class SpaceBudgets
 
         public bool HasRate { get; private set; }
 
-        public double BytesPerDay { get; private set; }
-
         public bool HasMain => _main is not null;
 
         public bool HasSub => _sub is not null;
 
-        public double MainPerDay => _main is { } main && HasRate ? main.BytesWindow / Span.TotalDays : 0;
+        public double MainPerDay => _main is { } main && HasRate ? PerDay(main) : 0;
 
-        public double SubPerDay => _sub is { } sub && HasRate ? sub.BytesWindow / Span.TotalDays : 0;
+        public double SubPerDay => _sub is { } sub && HasRate ? PerDay(sub) : 0;
 
         private TimeSpan Span { get; set; }
 
@@ -309,12 +307,10 @@ public static class SpaceBudgets
         public void Prepare()
         {
             decimal settled = 0;
-            long written = 0;
             foreach (StreamFigure stream in streams)
             {
                 if (IsActive(stream))
                 {
-                    written += stream.BytesWindow;
                     Span = stream.SpanWindow > Span ? stream.SpanWindow : Span;
                     IsWriting = true;
                     if (stream.Stream == StreamRole.Main)
@@ -333,12 +329,16 @@ public static class SpaceBudgets
             }
 
             SettledBytes = settled;
-            if (IsWriting && Span >= MinimumData)
-            {
-                HasRate = true;
-                BytesPerDay = written / Span.TotalDays;
-            }
+            HasRate = IsWriting && Span >= MinimumData;
         }
+
+        /// <summary>
+        /// A stream's bytes per day over its own span: a main stream that keeps three days beside a sub stream of ten has three days of
+        /// bytes in the week, over three days, not the sub stream's seven. One with less than an hour of its own (just added) takes the
+        /// camera's span.
+        /// </summary>
+        private double PerDay(StreamFigure stream) =>
+            stream.BytesWindow / (stream.SpanWindow >= MinimumData ? stream.SpanWindow : Span).TotalDays;
 
         public void Budgets(decimal mainBudget, decimal subBudget, List<StreamBudget> into)
         {
@@ -373,7 +373,7 @@ public static class SpaceBudgets
 
                 decimal share = stream.Stream == StreamRole.Main ? mainBudget : subBudget;
                 long budget = (long)Math.Min(long.MaxValue, Math.Floor(share));
-                double? perDay = HasRate ? stream.BytesWindow / Span.TotalDays : null;
+                double? perDay = HasRate ? PerDay(stream) : null;
                 double? days = perDay is > 0 ? budget / perDay : null;
                 into.Add(new StreamBudget(Id, stream.Stream)
                 {
