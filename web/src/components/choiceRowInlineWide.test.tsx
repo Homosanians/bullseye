@@ -51,8 +51,14 @@ function estimatesOf(grid: GridState) {
   );
 }
 
-function Grid({ onChange }: { onChange?: (next: GridState) => void }) {
-  const [grid, setGrid] = useState(GRID);
+function Grid({
+  onChange,
+  start = GRID,
+}: {
+  onChange?: (next: GridState) => void;
+  start?: GridState;
+}) {
+  const [grid, setGrid] = useState(start);
   return (
     <RetentionGrid
       presets
@@ -108,6 +114,78 @@ test("on a wide window every row holds the numbers' column, so the controls end 
   expect(
     readFileSync(join(__dirname, '../screens/settings/RetentionGridView.module.css'), 'utf8'),
   ).toMatch(/\.inlineControl \.detail\s*\{[^}]*min-width:\s*var\(--retention-detail-width/);
+});
+
+test("on a wide window a row's rules are described by its number, as the pressed row's name says it", () => {
+  stubViewportWidth(1440);
+  render(<Grid />);
+  expect(
+    screen.getByRole('radiogroup', { name: 'Regular, low quality' }),
+  ).toHaveAccessibleDescription('2 of 14 d');
+  expect(
+    screen.getByRole('radiogroup', { name: 'Events, low quality' }),
+  ).toHaveAccessibleDescription('Same as regular');
+});
+
+test('on a wide window under Fixed days a regular row is its amount alone, no rules to pick', () => {
+  stubViewportWidth(1440);
+  render(
+    <Grid
+      start={{
+        strategy: 'days',
+        regularKept: true,
+        cells: {
+          regularHigh: { kind: 'upTo', hours: 240 },
+          regularLow: { kind: 'upTo', hours: 720 },
+          eventHigh: { kind: 'space' },
+          eventLow: { kind: 'space' },
+        },
+      }}
+    />,
+  );
+  expect(screen.queryByRole('radiogroup', { name: 'Regular, high quality' })).toBeNull();
+  expect(
+    screen.getByRole('spinbutton', { name: 'Regular, high quality, up to' }),
+  ).toBeInTheDocument();
+  expect(screen.getByRole('radiogroup', { name: 'Events, high quality' })).toBeInTheDocument();
+  expect(openers()).toHaveLength(0);
+});
+
+test('on a wide window with Kept off the regular rows say so as text, with nothing to pick', async () => {
+  stubViewportWidth(1440);
+  const user = userEvent.setup();
+  render(<Grid />);
+  await user.click(screen.getByRole('switch', { name: 'Kept, regular footage' }));
+  expect(screen.getAllByText('Not kept (events only)')).toHaveLength(2);
+  expect(screen.queryByRole('radiogroup', { name: 'Regular, high quality' })).toBeNull();
+  expect(screen.queryByRole('radiogroup', { name: 'Regular, low quality' })).toBeNull();
+  expect(screen.getByRole('radiogroup', { name: 'Events, low quality' })).toBeInTheDocument();
+});
+
+test("the numbers' column is sized by every number as drawn, not by the longest in letters", () => {
+  stubViewportWidth(1440);
+  render(<Grid />);
+  // The probe holds each number, laid one over another, so its slot is as wide as the widest drawn.
+  const slot = document.querySelector('[data-fit-probe] [data-probe-detail]') as HTMLElement;
+  const drawn = [...slot.children].map((one) => one.textContent);
+  expect(drawn).toEqual(
+    expect.arrayContaining(['6 h of up to 12 h', '2 of 14 d', 'Same as regular']),
+  );
+});
+
+test('a popover open when the row turns inline closes, and the focus goes to the row', async () => {
+  stubViewportWidth(1440);
+  stubNoRoomInline();
+  const user = userEvent.setup();
+  const { rerender } = render(<Grid />);
+  await user.click(screen.getByRole('button', { name: /^Events, low quality/ }));
+  expect(screen.getByRole('dialog', { name: 'Events, low quality' })).toBeInTheDocument();
+  // The window widens: the rows fit again.
+  vi.restoreAllMocks();
+  rerender(<Grid />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  const rules = screen.getByRole('radiogroup', { name: 'Events, low quality' });
+  expect(within(rules).getByRole('radio', { name: 'Not kept apart' })).toHaveFocus();
 });
 
 test('on a wide window a row whose choice does not fit opens it in a popover, as before', async () => {
