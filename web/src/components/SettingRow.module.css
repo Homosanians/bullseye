@@ -309,11 +309,16 @@
   isolation: isolate;
 }
 
-.row[data-placement='sheet'] > .label {
+.row[data-placement='sheet'] > .label,
+.row[data-placement='sheet'] .line,
+.row[data-placement='sheet'] .note,
+.row[data-placement='sheet'] .error {
   pointer-events: none;
 }
 
-.row[data-placement='sheet'] > .label :is(button, a, [tabindex]) {
+.row[data-placement='sheet'] > .label :is(button, a, [tabindex]),
+.row[data-placement='sheet'] .note :is(button, a, [tabindex]),
+.row[data-placement='sheet'] .summary {
   pointer-events: auto;
 }
 
@@ -344,7 +349,7 @@
 }
 
 [data-placement='sheet'] .summary:hover::before {
-  background: var(--color-surface-hover);
+  background: var(--color-surface-raised-hover);
 }
 
 [data-placement='sheet'] .summary:active::before {
@@ -364,8 +369,13 @@
   color: var(--color-text-danger);
 }
 
-/* A long value wraps to a second line rather than end in an ellipsis (PR 478 re-review). */
+/*
+ * A long value wraps to a second line rather than end in an ellipsis (PR 478 re-review). In the
+ * accent colour at the regular weight, so it reads as something to change, not a readout (PR 535
+ * review); the label stays secondary.
+ */
 .summaryValue {
+  color: var(--color-text-accent);
   min-width: 0;
   overflow-wrap: anywhere;
   text-align: right;

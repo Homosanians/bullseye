@@ -12,6 +12,7 @@
   --color-surface-control: #eff1f5;       /* filled inputs, search fields, select, note box */
   --color-surface-chip: #e9ecf1;          /* chip with remove */
   --color-surface-hover: #f7f8fa;         /* table row under the pointer, ghost button fill */
+  --color-surface-raised-hover: #f1f3f6;  /* a row on a raised card under the pointer (setting choice row, panel row); about 1.1:1 on white */
   --color-surface-header: #e8ebf0;        /* toast title bar */
   --color-surface-selected: #e7effd;      /* selected table row = accent at 10 % on white */
   --color-surface-inverse: #2b2c2d;       /* map label, thumbnail overlay base */
@@ -305,6 +306,7 @@
     --color-surface-control: #212327;
     --color-surface-chip: #2a2c30;
     --color-surface-hover: #1a1c1f;
+    --color-surface-raised-hover: #232528;
     --color-surface-header: #222428;
     --color-surface-selected: #13253d;
     --color-surface-inverse: #2b2c2d;
@@ -374,6 +376,7 @@
   --color-surface-control: #212327;
   --color-surface-chip: #2a2c30;
   --color-surface-hover: #1a1c1f;
+  --color-surface-raised-hover: #232528;
   --color-surface-header: #222428;
   --color-surface-selected: #13253d;
   --color-surface-inverse: #2b2c2d;

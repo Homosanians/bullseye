@@ -6,6 +6,7 @@ import { SegmentedControl } from '../components/SegmentedControl';
 import { CompactRows, PhoneRows, SettingGroup, SettingRow } from '../components/SettingRow';
 import { Slider } from '../components/Slider';
 import { Switch } from '../components/Switch';
+import { PanelRow } from '../filters/SettingRows';
 import { DoDont } from './DoDont';
 import styles from './designSystem.module.css';
 
@@ -153,6 +154,15 @@ export function SettingRowKindsSpecimen() {
   );
 }
 
+/** A choice row as any other, drawn in a forced state (hover, pressed) by its wrapper. */
+function ChoiceStateRow({ label, value }: { label: string; value: string }) {
+  return (
+    <SettingRow label={label} labelFor="group" kind="choice" summary={value}>
+      <span />
+    </SettingRow>
+  );
+}
+
 /** The old row's look, drawn by hand for the Don't: "label … value ›" for a value changed in place. */
 function ChevronRowDont({ label, value }: { label: string; value: string }) {
   return (
@@ -180,11 +190,20 @@ export function ChoiceRowNoChevronSpecimen() {
             <CompactRows value>
               <PhoneRows value>
                 <Recording />
+                <p className={styles.caption}>Under the pointer, then pressed:</p>
+                <div className={styles.choiceRowHover}>
+                  <ChoiceStateRow label="Pre-roll" value="5 sec" />
+                </div>
+                <div className={styles.choiceRowPressed}>
+                  <ChoiceStateRow label="Post-roll" value="10 sec" />
+                </div>
               </PhoneRows>
             </CompactRows>
+            <p className={styles.caption}>A row that opens under itself:</p>
+            <PanelRow label="Urgency" value="Normal" expanded={false} onOpen={noop} />
           </div>
         ),
-        why: 'Recording, and On events alone at the right end of its row: a press anywhere on the row opens the choice; the row lights under the pointer, darkens while pressed and takes the focus ring. Its name says Change.',
+        why: 'the value in the accent colour, alone at the right end: a press anywhere on the row opens the choice; the row lights under the pointer, darkens while pressed and takes the focus ring, and its name says Change. A row that opens under itself ends in the down caret.',
       }}
       bad={{
         example: (

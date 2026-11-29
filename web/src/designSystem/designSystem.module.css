@@ -475,6 +475,15 @@
   max-width: 390px;
 }
 
+/* The Do of a choice row: one row drawn as under the pointer, one as pressed (the states are hard to catch). */
+.choiceRowHover [data-setting-summary]::before {
+  background: var(--color-surface-raised-hover);
+}
+
+.choiceRowPressed [data-setting-summary]::before {
+  background: var(--color-surface-chip);
+}
+
 /* The Don't of a choice row: the old "label … value ›" look, drawn by hand with a setting row's tokens. */
 .chevronRowDont {
   display: flex;

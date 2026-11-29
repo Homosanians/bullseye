@@ -1,4 +1,6 @@
+import { ChevronDown } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { Icon } from '../components/Icon';
 import { cx } from '../components/cx';
 import type { SaveFailure } from '../components/saveFailure';
 import { Switch } from '../components/Switch';
@@ -7,8 +9,8 @@ import list from './SwitchRow.module.css';
 
 /**
  * A row of the editor's When or Then (the approved mockup): the label at the
- * left, the value at the right. No chevron: the row opens its editor in place,
- * under it, and goes nowhere.
+ * left, the value at the right, then the disclosure's down caret, turned while open: the row opens
+ * its editor in place, under it, and goes nowhere, so never a "›".
  */
 export function PanelRow({
   label,
@@ -32,6 +34,11 @@ export function PanelRow({
     >
       <span className={styles.filtersSettingLabel}>{label}</span>
       <span className={styles.filtersSettingValue}>{value}</span>
+      <Icon
+        icon={ChevronDown}
+        size="sm"
+        className={cx(styles.filtersCaret, expanded === true && styles.filtersCaretOpen)}
+      />
     </button>
   );
 }

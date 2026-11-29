@@ -6,18 +6,18 @@ Which token for which job. Values are in `tokens.css`; the guard test refuses li
 
 Pick by role, never by look. Every role has a light and a dark value.
 
-| Role | Tokens | Use |
-|---|---|---|
-| Surfaces, back to front | `surface-page` < `surface-raised` (cards, panels, popovers) < `surface-menu` | One step per layer; never stack two of the same |
-| Bars and fills | `surface-bar` (top bar, tracks, secondary button), `surface-control` (inputs), `surface-chip`, `surface-hover`, `surface-selected` | |
-| Callouts | `surface-warning`, `surface-danger` | With an icon and words |
-| Lines | `border` (cards, rows, dividers), `border-control` (the only edge of a checkbox or input) | Hairlines are `--border-width` |
-| Text | `text-primary` (titles, values), `text-secondary` (body, cells), `text-tertiary-small` (small grey text), `text-placeholder`, `text-accent` (links, selected item) | `text-tertiary` is for icons only, never small text |
-| Status | `status-*` for dots, icons and fills; `text-success/warning/danger` for words | Never colour alone |
-| Accent | `accent` (checked controls, active icon, focus), `accent-fill` (primary button), `accent-subtle` (selection tint), `accent-line` | One primary button per view |
-| Danger action | `danger-fill` | The confirm of a destructive dialog only |
-| Over a picture | `thumb-overlay` behind `text-on-overlay`; `overlay-hover` for a control under the pointer; `scrim` behind dialogs | Same in both themes |
-| Data | `series-1..5`, `camera-1..8` (cycle), `quality-*`, `usage-*`, `chart-*` | A series keeps its colour everywhere it appears |
+| Role                    | Tokens                                                                                                                                                                                                                                                                             | Use                                                 |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Surfaces, back to front | `surface-page` < `surface-raised` (cards, panels, popovers) < `surface-menu`                                                                                                                                                                                                       | One step per layer; never stack two of the same     |
+| Bars and fills          | `surface-bar` (top bar, tracks, secondary button), `surface-control` (inputs), `surface-chip`, `surface-hover`, `surface-raised-hover` (a row on a raised card under the pointer: a setting's choice row, a panel row; `surface-hover` is too faint on a card), `surface-selected` |                                                     |
+| Callouts                | `surface-warning`, `surface-danger`                                                                                                                                                                                                                                                | With an icon and words                              |
+| Lines                   | `border` (cards, rows, dividers), `border-control` (the only edge of a checkbox or input)                                                                                                                                                                                          | Hairlines are `--border-width`                      |
+| Text                    | `text-primary` (titles, values), `text-secondary` (body, cells), `text-tertiary-small` (small grey text), `text-placeholder`, `text-accent` (links, selected item)                                                                                                                 | `text-tertiary` is for icons only, never small text |
+| Status                  | `status-*` for dots, icons and fills; `text-success/warning/danger` for words                                                                                                                                                                                                      | Never colour alone                                  |
+| Accent                  | `accent` (checked controls, active icon, focus), `accent-fill` (primary button), `accent-subtle` (selection tint), `accent-line`                                                                                                                                                   | One primary button per view                         |
+| Danger action           | `danger-fill`                                                                                                                                                                                                                                                                      | The confirm of a destructive dialog only            |
+| Over a picture          | `thumb-overlay` behind `text-on-overlay`; `overlay-hover` for a control under the pointer; `scrim` behind dialogs                                                                                                                                                                  | Same in both themes                                 |
+| Data                    | `series-1..5`, `camera-1..8` (cycle), `quality-*`, `usage-*`, `chart-*`                                                                                                                                                                                                            | A series keeps its colour everywhere it appears     |
 
 Contrast is tested (`tokens.test.ts`). A new text colour passes 4.5:1 on page, bar, control and selected; a new edge or dot 3:1 on the page.
 
@@ -25,15 +25,15 @@ Contrast is tested (`tokens.test.ts`). A new text colour passes 4.5:1 on page, b
 
 Lato, two weights, tracking `--font-tracking`. Figures that change in place use `font-variant-numeric: tabular-nums`.
 
-| Role | Size / line | Weight | Colour |
-|---|---|---|---|
-| Body, table cell, button, input | `md` / `md` | regular | secondary (primary for values and inputs) |
-| Card, section, modal, toast title; table header | `md` / `md` | bold | primary (header: secondary) |
-| Settings section, side panel title | `lg` / `lg` | bold | primary |
-| Label, helper, axis, breadcrumb, badge | `sm` / `sm` | regular (badge, filter group title: bold) | `text-tertiary-small` |
-| Readout: a dashboard figure, a clock | `readout` / `readout` | bold | primary |
-| Phone bottom-nav name | `nav` / `nav` | bold | as the nav item |
-| Fingerprints, hashes | `--font-family-mono`, `sm` | regular | secondary |
+| Role                                            | Size / line                | Weight                                    | Colour                                    |
+| ----------------------------------------------- | -------------------------- | ----------------------------------------- | ----------------------------------------- |
+| Body, table cell, button, input                 | `md` / `md`                | regular                                   | secondary (primary for values and inputs) |
+| Card, section, modal, toast title; table header | `md` / `md`                | bold                                      | primary (header: secondary)               |
+| Settings section, side panel title              | `lg` / `lg`                | bold                                      | primary                                   |
+| Label, helper, axis, breadcrumb, badge          | `sm` / `sm`                | regular (badge, filter group title: bold) | `text-tertiary-small`                     |
+| Readout: a dashboard figure, a clock            | `readout` / `readout`      | bold                                      | primary                                   |
+| Phone bottom-nav name                           | `nav` / `nav`              | bold                                      | as the nav item                           |
+| Fingerprints, hashes                            | `--font-family-mono`, `sm` | regular                                   | secondary                                 |
 
 One line, cut with an ellipsis (`Truncate`), for names in rows, tiles and chips. Body text never runs wider than about 70 characters.
 
@@ -65,13 +65,13 @@ One ladder: `--z-sticky` < `--z-docked` < `--z-popup` < `--z-menu` < `--z-panel`
 
 ## Motion
 
-| Token | For |
-|---|---|
-| `--motion-fast` | A state change in place: switch knob, chevron, hover fill |
-| `--motion-base` | Appearing or going in place: a fade, a popover |
-| `--motion-slow` | Travelling: a panel or sheet sliding in |
-| `--motion-spin`, `--motion-skeleton`, `--motion-attention` | Spinner turn, skeleton sweep, a new row's fading highlight |
-| `--motion-switch-fade`, `--motion-arrive(-glow)`, `--motion-hover-grow`, `--motion-sheet`, `--motion-playhead-away` | The owner's named motions (live-timeline, feedback) |
+| Token                                                                                                               | For                                                        |
+| ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `--motion-fast`                                                                                                     | A state change in place: switch knob, chevron, hover fill  |
+| `--motion-base`                                                                                                     | Appearing or going in place: a fade, a popover             |
+| `--motion-slow`                                                                                                     | Travelling: a panel or sheet sliding in                    |
+| `--motion-spin`, `--motion-skeleton`, `--motion-attention`                                                          | Spinner turn, skeleton sweep, a new row's fading highlight |
+| `--motion-switch-fade`, `--motion-arrive(-glow)`, `--motion-hover-grow`, `--motion-sheet`, `--motion-playhead-away` | The owner's named motions (live-timeline, feedback)        |
 
 Easing `--ease-standard` by default, `--ease-out` for arrivals. Under `prefers-reduced-motion`: no travel and no sweep; fades may stay; a spinner turns four times slower.
 
