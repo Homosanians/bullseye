@@ -39,6 +39,11 @@
   min-width: 0;
 }
 
+/* The one-fact form: a single line under the heading, in the text colour, as a value is; it may wrap. */
+.line {
+  color: var(--color-text-primary);
+}
+
 .value {
   color: var(--color-text-primary);
   white-space: nowrap;

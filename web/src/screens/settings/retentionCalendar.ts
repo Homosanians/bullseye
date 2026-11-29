@@ -440,6 +440,80 @@ export function laneNote(regular: KeptNumbers, events: KeptNumbers, today: numbe
   return t('retentionTimeline.lane.since', { date: dateBack(farthest, today) });
 }
 
+/** A drawn thing's tip (owner's copy budget: a short heading, one line of a figure, no sentences). */
+export interface LaneTip {
+  heading: string;
+  line: string;
+}
+
+/** A drawn thing that has a tip: a run, a cap (by its kind) or the shortest camera's line. */
+export type TipPart = Pick<Run, 'kind' | 'shade'> | { cap: Run['kind'] } | 'range';
+
+/** The one id of a drawn thing's tip: the lane draws it (`data-tip`) and `laneTips` keys its words by it. */
+export function laneTipId(quality: 'high' | 'low', part: TipPart): string {
+  if (part === 'range') return `${quality}:range`;
+  if ('cap' in part) return `${quality}:cap:${part.cap}`;
+  return `${quality}:run:${part.kind}-${part.shade}`;
+}
+
+/**
+ * The tips of a lane's drawn things, by `laneTipId`: a solid regular run "4 d, since Nov 25"; a solid events run its
+ * own span, "7 d, Nov 9 to Nov 16"; a faint run "Room for 9 d more"; a cap "Up to 12 h"; the shortest camera's line
+ * its reach. The hatched older days and the Fixed-days target (its label says it) have none.
+ */
+export function laneTips(
+  quality: 'high' | 'low',
+  cells: readonly [CellKey, CellKey],
+  regular: KeptNumbers,
+  events: KeptNumbers,
+  range: Range | null,
+  today: number,
+): Record<string, LaneTip> {
+  const t = getI18n().t;
+  const heading = (kind: Run['kind']) => cellName(kind === 'regular' ? cells[0] : cells[1]);
+  const tips: Record<string, LaneTip> = {};
+  const runs = laneSegments(regular, events);
+  runs.forEach((run, index) => {
+    let line: string;
+    if (run.shade === 'now' && run.near > 0) {
+      // Events beyond the regular footage: their own span, both ends dated.
+      line = t('retentionTimeline.tip.span', {
+        length: formatKeptLength(run.far - run.near),
+        from: dateBack(run.far, today),
+        to: dateBack(run.near, today),
+      });
+    } else if (run.shade === 'now') {
+      const length = formatKeptLength(run.far);
+      // Under a day back the date would be today's: the length alone.
+      line =
+        run.far < 1
+          ? length
+          : t('retentionTimeline.tip.kept', { length, date: dateBack(run.far, today) });
+    } else {
+      // How much more fits beyond what is kept now; "more" only after footage already kept.
+      const length = formatKeptLength(run.far - run.near);
+      line =
+        runs[index - 1]?.shade === 'now' || run.near > 0
+          ? t('retentionTimeline.tip.roomMore', { length })
+          : t('retentionTimeline.tip.room', { length });
+    }
+    tips[laneTipId(quality, run)] = { heading: heading(run.kind), line };
+  });
+  for (const cap of laneMarks(regular, events).caps) {
+    tips[laneTipId(quality, { cap: cap.kind })] = {
+      heading: heading(cap.kind),
+      line: t('retentionTimeline.tip.upTo', { value: formatKeptLength(cap.at) }),
+    };
+  }
+  if (range !== null && rangePart(range) !== null) {
+    tips[laneTipId(quality, 'range')] = {
+      heading: t('retentionTimeline.legend.range'),
+      line: formatKeptLength(range.min),
+    };
+  }
+  return tips;
+}
+
 /** A global lane's line where cameras differ: "12 h to 4 d"; null where they are shown alike. */
 export function rangePart(range: Range | null): string | null {
   if (range === null) return null;

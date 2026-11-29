@@ -1,4 +1,6 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import type { StorageHealth, StreamEstimate } from '../api/types';
 import { english } from '../i18n/generated/english';
@@ -15,12 +17,14 @@ import {
   laneNote,
   laneRange,
   laneSegments,
+  laneTips,
   rangePart,
   warp,
   type Axis,
   type Tick,
 } from './settings/retentionCalendar';
-import { placeRuns } from './settings/RetentionTimeline';
+import { placeRuns, tipPlace } from './settings/RetentionTimeline';
+import { ChartTooltip } from '../components/ChartTooltip';
 import { RetentionTimeline } from './settings/RetentionTimeline';
 import { formatDateWords } from '../time/boxTime';
 import {
@@ -817,4 +821,175 @@ test('the legend: the room-left key has its faint swatch, the shortest camera is
   expect(container.querySelector('[data-legend] [data-key="range"]')?.textContent).toBe(
     'Shortest camera',
   );
+});
+
+/* ---------- Tips on hover ---------- */
+
+const drawn = (container: HTMLElement, selector: string) => {
+  const element = container.querySelector<HTMLElement>(selector);
+  if (element === null) throw new Error(`nothing drawn at ${selector}`);
+  return element;
+};
+
+test('hovering a solid run tips its kind, quality, what is kept now and since when; leaving hides it', async () => {
+  const user = userEvent.setup();
+  const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
+  const run = drawn(container, '[data-lane="high"] [data-run="regular-now"]');
+  await user.hover(run);
+  expect(screen.getByText('Regular, high quality')).toBeInTheDocument();
+  expect(screen.getByText(`4 d, since ${dayBack(4)}`)).toBeInTheDocument();
+  await user.unhover(run);
+  expect(screen.queryByText(`4 d, since ${dayBack(4)}`)).toBeNull();
+  expect(screen.queryByText('Regular, high quality')).toBeNull();
+});
+
+test('a faint run tips how much more fits', async () => {
+  const user = userEvent.setup();
+  const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
+  await user.hover(drawn(container, '[data-lane="high"] [data-run="regular-fits"]'));
+  expect(screen.getByText('Room for 9 d more')).toBeInTheDocument();
+  await user.hover(drawn(container, '[data-lane="high"] [data-run="events-fits"]'));
+  expect(screen.getByText('Events, high quality')).toBeInTheDocument();
+  expect(screen.getByText('Room for 16 d more')).toBeInTheDocument();
+  expect(screen.queryByText('Room for 9 d more')).toBeNull();
+});
+
+test('a cap tips "Up to" its length', async () => {
+  const user = userEvent.setup();
+  const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
+  await user.hover(drawn(container, '[data-lane="low"] [data-cap="regular"]'));
+  expect(screen.getByText('Regular, low quality')).toBeInTheDocument();
+  expect(screen.getByText('Up to 12 h')).toBeInTheDocument();
+});
+
+test("the Fixed-days target has no tip (its label says it), the shortest camera's line tips its reach", async () => {
+  const user = userEvent.setup();
+  const short: KeptNumbers = { now: 5, fits: 20, cap: null, spaceShort: true, target: 30 };
+  const numbers: CellNumbers = {
+    ...LANES,
+    regularHigh: short,
+    eventHigh: { ...short, state: 'sameAsRegular' },
+  };
+  const { container } = render(
+    <RetentionTimeline
+      numbers={numbers}
+      today={TODAY}
+      ranges={{ high: { min: 0.5, max: 29 }, low: null }}
+    />,
+  );
+  await user.hover(drawn(container, '[data-lane="high"] [data-target]'));
+  expect(container.querySelector('[role="tooltip"]')).toBeNull();
+  expect(screen.getAllByText('30 days set').length).toBe(1);
+  await user.hover(drawn(container, '[data-lane="high"] [data-guaranteed]'));
+  expect(screen.getAllByText('Shortest camera').length).toBe(2);
+  expect(screen.getByText('12 h')).toBeInTheDocument();
+});
+
+test('the hatched older days tip nothing', async () => {
+  // The hatching lets the pointer through to what is drawn; even an event on it finds no tip.
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  const long: CellNumbers = { ...LANES, eventHigh: kept(2, 200) };
+  const { container } = render(<RetentionTimeline numbers={long} today={TODAY} />);
+  const hatched = drawn(container, '[data-compressed]');
+  expect(getComputedStyle(hatched).pointerEvents).toBe('none');
+  await user.hover(hatched);
+  expect(container.querySelector('[role="tooltip"]')).toBeNull();
+});
+
+test('on touch a tap shows the tip and a tap elsewhere hides it', async () => {
+  const user = userEvent.setup();
+  const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
+  await user.pointer({
+    keys: '[TouchA]',
+    target: drawn(container, '[data-lane="low"] [data-cap]'),
+  });
+  expect(screen.getByText('Up to 12 h')).toBeInTheDocument();
+  await user.pointer({ keys: '[TouchA]', target: document.body });
+  expect(screen.queryByText('Up to 12 h')).toBeNull();
+});
+
+/* ---------- PR 539 review ---------- */
+
+test('an events run kept now tips its own span, both dates; the regular run stays "since"', async () => {
+  const user = userEvent.setup();
+  const numbers: CellNumbers = { ...LANES, regularHigh: kept(4, 13), eventHigh: kept(20, 29) };
+  const { container } = render(<RetentionTimeline numbers={numbers} today={TODAY} />);
+  await user.hover(drawn(container, '[data-lane="high"] [data-run="events-now"]'));
+  expect(screen.getByText('Events, high quality')).toBeInTheDocument();
+  expect(screen.getByText(`7 d, ${dayBack(20)} to ${dayBack(13)}`)).toBeInTheDocument();
+  await user.hover(drawn(container, '[data-lane="high"] [data-run="regular-now"]'));
+  expect(screen.getByText(`4 d, since ${dayBack(4)}`)).toBeInTheDocument();
+});
+
+test('the tip ids drawn are the ids the tips are worked out under: one source', () => {
+  const ranges = { high: { min: 0.5, max: 29 }, low: null };
+  const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} ranges={ranges} />);
+  const drawnIds = [...container.querySelectorAll('[data-tip]')].map((e) =>
+    e.getAttribute('data-tip'),
+  );
+  const worked = [
+    ...Object.keys(
+      laneTips(
+        'high',
+        ['regularHigh', 'eventHigh'],
+        LANES.regularHigh,
+        LANES.eventHigh,
+        ranges.high,
+        TODAY,
+      ),
+    ),
+    ...Object.keys(
+      laneTips(
+        'low',
+        ['regularLow', 'eventLow'],
+        LANES.regularLow,
+        LANES.eventLow,
+        ranges.low,
+        TODAY,
+      ),
+    ),
+  ];
+  expect([...drawnIds].sort()).toEqual([...worked].sort());
+});
+
+test("a cap's pointer area reaches outward from its run: a 14 px run keeps all but 1 px for its own tip", () => {
+  const css = readFileSync('src/screens/settings/RetentionTimeline.module.css', 'utf8');
+  const rule = (selector: string) =>
+    new RegExp(`(^|\\n)${selector.replace(/[.:]/g, (c) => `\\${c}`)} \\{([^}]*)\\}`).exec(
+      css,
+    )?.[2] ?? '';
+  const cap = rule('.cap');
+  const area = rule('.cap::after');
+  // The mark is 2 px wide, centred on the run's end: 1 px of it lies over the run.
+  expect(cap).toMatch(/width: 2px/);
+  expect(cap).toMatch(/margin-left: -1px/);
+  // Its pointer area ends at the mark's own right edge and reaches only away from the run.
+  expect(area).toMatch(/right: 0/);
+  expect(area).toMatch(/left: -\d+px/);
+  expect(area).not.toMatch(/width/);
+});
+
+test('ChartTooltip has a one-fact form: a heading and one line, no empty value', () => {
+  const { container } = render(
+    <ChartTooltip heading="Regular, high quality" line="4 d, since Nov 25" />,
+  );
+  expect(screen.getByText('4 d, since Nov 25')).toBeInTheDocument();
+  expect(container.querySelectorAll('[role="tooltip"] > *').length).toBe(2);
+});
+
+test("the tip follows the pointer's x, under its lane, and above it where under would cover the dates", () => {
+  const lane = { left: 100, right: 500, top: 60, bottom: 72 };
+  const tip = { width: 120, height: 44 };
+  // Beside the pointer, not the run's middle.
+  expect(tipPlace({ x: 200, lane, ticksTop: 200, tip, boxWidth: 600 })).toEqual({
+    left: 208,
+    top: 76,
+  });
+  // Clamped to the lane.
+  expect(tipPlace({ x: 20, lane, ticksTop: 200, tip, boxWidth: 600 }).left).toBe(108);
+  // Under the low lane it would cover the dates: above the lane instead.
+  expect(tipPlace({ x: 200, lane, ticksTop: 100, tip, boxWidth: 600 })).toEqual({
+    left: 208,
+    top: 12,
+  });
 });
