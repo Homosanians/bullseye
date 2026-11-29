@@ -760,6 +760,30 @@ public sealed class RecheckTests : IDisposable
     }
 
     [Fact]
+    public async Task Give_ways_with_nothing_done_between_running_out_do_not_start_the_count_again()
+    {
+        // 2026-11-29: only progress starts the count again; a paused pace or module work between two runs out leaves it as it was.
+        Tier2Candidate queued = QueuedSpan(10, 30);
+        int run = 0;
+        _runner.Answer = job =>
+        {
+            // ran out, ran out, pace paused, and again.
+            bool paused = ++run % 3 == 0;
+            return new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "yielded", RanOut = !paused, PacePaused = paused };
+        };
+
+        int tries = (Tier2Dispatcher.RanOutInARow * Tier2JobStore.MaxAttempts * 3 / 2) + 1;
+        for (int i = 0; i < tries && _jobs.Exists(queued.Id); i++)
+        {
+            await DispatchAsync();
+            _logs.Time.Advance(Tier2Dispatcher.RecheckBackOff);
+        }
+
+        Assert.False(_jobs.Exists(queued.Id));
+        Assert.Equal(1, _store.Status().Failed);
+    }
+
+    [Fact]
     public async Task A_second_look_that_gets_somewhere_between_running_out_is_never_given_up()
     {
         QueuedSpan(10, 40);
