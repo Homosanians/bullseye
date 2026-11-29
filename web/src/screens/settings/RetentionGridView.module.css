@@ -23,17 +23,10 @@
   color: var(--color-text-secondary);
 }
 
-/* Custom is never a choice to press: unselected it reads as disabled (components.md, the retention grid's presets). */
 /*
- * Custom is never a choice to press (the Preset tip says why), but it never looks disabled either: unselected it reads
- * as any unselected option, selected as any selected one.
+ * Custom with nothing to put back keeps SegmentedControl's disabled look, in place (an off Custom
+ * must not read as pressable). Selected, it reads as any selected option: never greyed as a disabled one.
  */
-.presets label:has(input:disabled):not(:has(input:checked)) {
-  color: var(--color-text-secondary);
-  cursor: default;
-}
-
-/* Selected, Custom reads as any selected option: never greyed as a disabled one. */
 .presets label:has(input:disabled:checked),
 .presets label:has(input:disabled:checked) * {
   opacity: 1;

@@ -241,12 +241,7 @@ export function KeptFootage({
     }
   };
 
-  const edit = useRetentionGridEdit({
-    saved,
-    drafted,
-    onEdit,
-    ...(cameraId !== undefined ? { owner: cameraId } : {}),
-  });
+  const edit = useRetentionGridEdit({ saved, drafted, onEdit });
 
   // Discard (or a reload) dropped the hold: the edit hook drops what it held too.
   const holding = scope.draft[GRID_HOLD_PATH] !== undefined;

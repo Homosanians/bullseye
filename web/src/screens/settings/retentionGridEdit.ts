@@ -54,29 +54,21 @@ const savedKey = (grid: GridState) =>
  * - Custom is a choice that puts the person's own grid back: `custom` is the
  *   last Custom grid of this visit, the one on screen when it opened if that was Custom, then every
  *   valid edit that leaves the grid Custom. Pressing Custom hands it to `change`, as a preset is.
- *   A new `owner` (another camera on the same page) starts a new visit.
+ *   A camera's panel is keyed by the camera, so another camera mounts the hook afresh.
  */
 export function useRetentionGridEdit({
   saved,
   drafted,
   onEdit,
-  owner,
 }: {
   saved: GridState;
   drafted: GridState;
   onEdit: (report: RetentionGridEditReport) => void;
-  /** Whose grid this is: the camera on a camera's page; none on the global page. */
-  owner?: string;
 }): RetentionGridEdit {
   const [held, setHeld] = useState<GridState | null>(null);
   const key = savedKey(saved);
   const [heldFor, setHeldFor] = useState(key);
   const [custom, setCustom] = useState(() => customOf(drafted) ?? customOf(saved));
-  const [customFor, setCustomFor] = useState(owner);
-  if (customFor !== owner) {
-    setCustomFor(owner);
-    setCustom(customOf(drafted) ?? customOf(saved));
-  }
   if (heldFor !== key) {
     // Saved again: what was held belonged to the settings before.
     setHeldFor(key);

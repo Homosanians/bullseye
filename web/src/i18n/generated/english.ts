@@ -729,7 +729,7 @@ export const english = {
       label: 'Kept footage',
       presetLabel: 'Preset',
       presetInfo:
-        'Fills the four rows at once. Custom is shown when the rows match no preset, and puts back the rows you made after you try a preset.',
+        'Fills the four rows at once. Custom is shown when the rows match no preset, and puts back the rows you made after you try a preset. It is off until you make your own rows.',
       kept: 'Kept',
       keptName: 'Kept, regular footage',
       ruleLabel: 'Rule',
