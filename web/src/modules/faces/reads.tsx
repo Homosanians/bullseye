@@ -175,6 +175,9 @@ function FaceOfObject({ objectId, label, source, kind, place }: ReadProps) {
               ...(resolve === undefined ? {} : { resolve }),
             })
           }
+          create={(name) =>
+            api.addFaceToList(sighting.id, { name, listIds: [], resolve: 'newPerson' })
+          }
           onDone={() => {
             setAddingTo(false);
             reload();

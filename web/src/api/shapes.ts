@@ -236,6 +236,7 @@ import {
   type PrivacyPresetValue,
   type PrivacyPresets,
   type FaceIdentitiesResponse,
+  type FaceGroupEnrolled,
   type FaceIdentity,
   type FaceIdentityRef,
   type FaceIdentitySummary,
@@ -2940,6 +2941,15 @@ export function isFaceIdentity(value: unknown): value is FaceIdentity {
   );
 }
 
+export function isFaceGroupEnrolled(value: unknown): value is FaceGroupEnrolled {
+  return (
+    isFaceIdentity(value) &&
+    isRecord(value) &&
+    Number.isInteger(value.enrolled) &&
+    Number.isInteger(value.leftOut)
+  );
+}
+
 function isUnknownFaceGroup(value: unknown): value is UnknownFaceGroup {
   return (
     isRecord(value) &&
@@ -2948,7 +2958,12 @@ function isUnknownFaceGroup(value: unknown): value is UnknownFaceGroup {
     isIso(value.firstAt) &&
     isIso(value.lastAt) &&
     isTexts(value.cameras) &&
-    isString(value.cropUrl)
+    isString(value.cropUrl) &&
+    (value.linkedPerson === undefined ||
+      value.linkedPerson === null ||
+      (isRecord(value.linkedPerson) &&
+        isString(value.linkedPerson.id) &&
+        isString(value.linkedPerson.name)))
   );
 }
 

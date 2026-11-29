@@ -1709,6 +1709,7 @@ export const english = {
       nameAction: 'Name',
       nameLists: 'Put on lists',
       looksLike: 'This looks like {name}',
+      groupLooksLike: 'Looks like {name}',
       addTo: 'Add to {name}',
       makeNew: 'Make a new person',
       anyPerson: 'A face that named any of them',

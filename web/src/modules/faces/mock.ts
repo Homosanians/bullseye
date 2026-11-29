@@ -31,6 +31,7 @@ import {
   type EventDetails,
   type FaceCalibration,
   type FaceConfidenceWord,
+  type FaceGroupEnrolled,
   type FaceIdentity,
   type FaceIdentityRef,
   type FaceIdentitySummary,
@@ -245,7 +246,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
     { quality: number; saved: { identityId: string; created: boolean } | null }
   >();
   /** What each naming request did: the same request again answers the same. */
-  const named = new Map<string, { identityId: string; created: boolean }>();
+  const named = new Map<string, { identityId: string; created: boolean; enrolled?: number }>();
   /** Each reviewed sighting's verdict, at the score it was named with. */
   const verdicts = new Map<string, { verdict: FaceVerdict; score: number }>();
 
@@ -307,6 +308,12 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
     samples: identity.samples.map((sample) => sampleUrl(identity.id, sample)),
     createdAt: identity.createdAt,
   });
+  /** A group named or added to someone: the person, how many faces were enrolled, none left out. */
+  const enrolledAs = (identity: StoredIdentity, enrolled = 0): FaceGroupEnrolled => ({
+    ...asIdentity(identity),
+    enrolled,
+    leftOut: 0,
+  });
   const asSummary = (identity: StoredIdentity): FaceIdentitySummary => {
     const best = bestSample(identity);
     return {
@@ -335,7 +342,9 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
   });
   const asGroup = (group: StoredGroup): UnknownFaceGroup => {
     const times = group.sightings.map((one) => one.at).toSorted();
+    const linked = group.linkedTo === undefined ? undefined : identities.get(group.linkedTo);
     return {
+      linkedPerson: linked === undefined ? null : { id: linked.id, name: linked.name },
       id: group.id,
       count: group.sightings.length,
       firstAt: times[0] ?? iso(0),
@@ -752,7 +761,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       ]);
       const before = named.get(key);
       const made = before === undefined ? undefined : identities.get(before.identityId);
-      if (made && before) return ok(before.created ? 201 : 200, asIdentity(made));
+      if (made && before) return ok(before.created ? 201 : 200, enrolledAs(made, before.enrolled));
       const group = groups.get(id);
       if (!group) return notFound('The group was not found');
       const errors = nameErrors(request.name);
@@ -761,6 +770,12 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       }
       if (request.resolve !== undefined && !FACE_GROUP_RESOLVES.includes(request.resolve)) {
         errors.push({ path: 'resolve', message: 'Give addToExisting, newPerson or nothing.' });
+      }
+      if (request.resolve === 'addToExisting' && !request.identityId) {
+        errors.push({
+          path: 'identityId',
+          message: 'Say whom to add to: the person this looks like.',
+        });
       }
       if (errors.length > 0) return invalid(errors);
       // A group that looks like someone enrolled is asked about first, never named silently as them.
@@ -801,8 +816,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
         if (list && !list.members.includes(identity.id)) list.members.push(identity.id);
       }
       groups.delete(id);
-      named.set(key, { identityId: identity.id, created: !adding });
-      return ok(adding ? 200 : 201, asIdentity(identity));
+      named.set(key, { identityId: identity.id, created: !adding, enrolled: faces.length });
+      return ok(adding ? 200 : 201, enrolledAs(identity, faces.length));
     },
 
     'POST faces/unknown-groups/{id}/samples': (request, id) => {
@@ -816,7 +831,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
         request.identityId,
         request.resolve ?? null,
       ]);
-      if (named.get(key)) return ok(200, asIdentity(identity));
+      const held = named.get(key);
+      if (held) return ok(200, enrolledAs(identity, held.enrolled));
       const group = groups.get(id);
       if (!group) return notFound('The group was not found');
       const linked = group.linkedTo === undefined ? undefined : identities.get(group.linkedTo);
@@ -827,8 +843,10 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           linkedPerson: { id: linked.id, name: linked.name },
         });
       }
-      // The group's best 5 faces become the person's samples, once (as naming it would).
-      for (const one of group.sightings.toSorted((a, b) => b.quality - a.quality).slice(0, 5)) {
+      // The group's best 5 faces become the person's samples, once (as naming it would). The demo's
+      // faces always agree, so none is left out.
+      const best = group.sightings.toSorted((a, b) => b.quality - a.quality).slice(0, 5);
+      for (const one of best) {
         identity.samples.push({
           id: newId('sample'),
           source: 'sighting',
@@ -840,8 +858,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
         });
       }
       groups.delete(id);
-      named.set(key, { identityId: identity.id, created: false });
-      return ok(200, asIdentity(identity));
+      named.set(key, { identityId: identity.id, created: false, enrolled: best.length });
+      return ok(200, enrolledAs(identity, best.length));
     },
 
     // 1h Q6: a photo's pixels in, the face found out, held for its save. The demo finds one face in any photo.
@@ -919,6 +937,12 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       }
       if (request.resolve !== undefined && !FACE_GROUP_RESOLVES.includes(request.resolve)) {
         errors.push({ path: 'resolve', message: 'Give addToExisting, newPerson or nothing.' });
+      }
+      if (request.resolve === 'addToExisting' && !request.identityId) {
+        errors.push({
+          path: 'identityId',
+          message: 'Say whom to add to: the person this looks like.',
+        });
       }
       if (errors.length > 0) return invalid(errors);
       // A face that names someone, or is already one of their samples, is asked about first; a

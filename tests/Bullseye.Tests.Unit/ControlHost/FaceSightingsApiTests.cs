@@ -448,7 +448,7 @@ public sealed class FaceSightingsApiTests
     }
 
     [Fact]
-    public async Task A_group_linked_to_a_person_before_a_restart_asks_and_then_adds_to_them_or_makes_a_new_one()
+    public async Task A_group_linked_to_a_person_before_a_restart_asks_and_then_makes_a_new_one_never_adding_a_far_end_unlike_them()
     {
         // Owner, via the PR 469 reviews: a group whose faces link to a person's named tracks is read from the data, so a restart (nothing
         // remembered) still knows the link; naming it asks first (409), then adds to that person or makes a new one, as the manager says.
@@ -482,11 +482,12 @@ public sealed class FaceSightingsApiTests
             Assert.Equal(HttpStatusCode.Conflict, asked.StatusCode);
         }
 
-        JsonElement added = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{one.Id}/name",
-            new { name = "Person D", listIds = Array.Empty<string>(), resolve = "addToExisting" }), HttpStatusCode.OK);
-        Assert.Equal(first, added.GetProperty("id").GetString());
-        Assert.Equal("Person C", added.GetProperty("name").GetString());
-        Assert.Contains(host.Services.GetRequiredService<FaceSampleStore>().Samples(first), sample => sample.SourceObjectId == farOne);
+        // PR 532 review: the far end is linked through the chain but is nothing like Person C's samples (it is only alike to a face that
+        // named them): adding it to them is refused on "id", never made their sample.
+        JsonElement refused = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{one.Id}/name",
+            new { name = "Person D", listIds = Array.Empty<string>(), resolve = "addToExisting", identityId = first }), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("id", Assert.Single(refused.GetProperty("errors").EnumerateArray()).GetProperty("path").GetString());
+        Assert.DoesNotContain(host.Services.GetRequiredService<FaceSampleStore>().Samples(first), sample => sample.SourceObjectId == farOne);
 
         JsonElement made = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{two.Id}/name",
             new { name = "Person D", listIds = Array.Empty<string>(), resolve = "newPerson" }), HttpStatusCode.Created);
@@ -514,7 +515,7 @@ public sealed class FaceSightingsApiTests
         string left = Assert.Single(Items(await max.GetFromJsonAsync<JsonElement>(Groups))).GetProperty("id").GetString()!;
 
         using HttpResponseMessage asked = await max.PostAsJsonAsync($"{Groups}/{left}/name",
-            new { name = "Person D", listIds = Array.Empty<string>(), resolve = "addToExisting" });
+            new { name = "Person D", listIds = Array.Empty<string>(), resolve = "addToExisting", identityId = first });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, asked.StatusCode);
         Assert.DoesNotContain(first, await asked.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 

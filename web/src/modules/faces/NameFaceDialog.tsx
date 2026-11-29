@@ -17,6 +17,8 @@ export interface FaceNaming {
   name: string;
   listIds: string[];
   resolve?: FaceGroupResolve;
+  /** With `addToExisting`: the person the manager confirmed, so a link that moved asks again. */
+  identityId?: string;
 }
 
 /**
@@ -77,7 +79,12 @@ export function NameFaceDialog({
     answers.succeed(how);
     setResolving(how);
     try {
-      await submit({ name: linked.asked, listIds: chosen(), resolve: how });
+      await submit({
+        name: linked.asked,
+        listIds: chosen(),
+        resolve: how,
+        ...(how === 'addToExisting' ? { identityId: linked.id } : {}),
+      });
       onDone();
     } catch (refused) {
       setResolving(null);

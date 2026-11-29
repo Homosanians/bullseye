@@ -65,6 +65,22 @@ public sealed class FaceGallery(string module, FacePeople people, FaceSampleStor
         return (picked, picked is null ? null : vectors[picked.Id], least, true);
     }
 
+    /// <summary>
+    /// The face of the sighting that would be enrolled, as the group agreement compares it (<see cref="FaceAgreement"/>), with its camera's
+    /// match threshold (the matcher's own rule); null when none may be.
+    /// </summary>
+    public AgreeingCandidate? Enrolable(string sightingId)
+    {
+        (Enrichment? face, Embedding? vector, _, _) = Pick(sightingId);
+        if (face is null || vector is null)
+        {
+            return null;
+        }
+
+        double? threshold = objects.Find(sightingId) is { } track ? settings.Resolve(track.CameraId).Settings.FaceMatchThreshold : null;
+        return new AgreeingCandidate(sightingId, vector.Vector, vector.Model, vector.ModelVersion, Quality(face), threshold);
+    }
+
     /// <summary>Adds the sighting's best usable face to the person.</summary>
     public EnrolResult AddFromSighting(string identityId, string sightingId, string addedBy)
     {
