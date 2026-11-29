@@ -14,8 +14,8 @@ namespace Bullseye.Control.Host.Events;
 /// An event that counts on its camera stays while its footage can be protected (F8 item 7: one a keep-footage rule's
 /// filter passed, or one that counted in the retired <c>events.counted</c> before the camera alarms conversion): for
 /// <see cref="EventFootage.Protection"/> since its end, with that camera's settings at the time of the purge (off, no
-/// longer than the log keeps it; days, its event days; a share under automatic retention, as long as the age limit or for good,
-/// within the row cap), plus its post-roll and <see cref="EventFootage.WindowSlack"/>. It is the row that protects the footage
+/// longer than the log keeps it; days, its event days; a share under automatic retention, as long as the age limit, or without one
+/// no longer than the log keeps it), plus its post-roll and <see cref="EventFootage.WindowSlack"/>. It is the row that protects the footage
 /// (<see cref="EventFootage"/>), so it must outlive <c>logs.event_days</c> when the protection is longer.
 /// </para>
 /// </summary>

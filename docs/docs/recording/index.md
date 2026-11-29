@@ -139,12 +139,12 @@ Pressing a row opens its rule: in a popover by the row on a desktop window, in a
 
 **Presets** above the grid fill the four cells under automatic retention:
 
-- **Standard:** all four rows as space allows: continuous footage until the disk is full, and event footage kept after the continuous footage around it is gone, within the event share (20% of each camera's space by default). A new install starts here: these are the built-in defaults. A server that saved event footage as Same as continuous before keeps it, and reads as Custom.
+- **Standard:** all four rows as space allows: continuous footage until the disk is full, and event footage kept after the continuous footage around it is gone, within the event share (20% of each camera's space by default). These are the built-in defaults, so a new install starts here, and so does any install that never saved how event footage is kept: such an install switches to it on update, and its continuous footage keeps up to about a fifth fewer days. Only an install that saved event footage as Same as continuous (on the Retention page, or a camera's) keeps that, and reads as Custom.
 - **Events only:** continuous footage not kept, both qualities of event footage as space allows.
 - **Saver:** continuous high quality up to 12 hours, continuous low quality as space allows, event high quality up to 7 days, event low quality Same as continuous.
 - **Custom** is shown for any other grid. Pressing it puts back your own grid after you try a preset: the grid as saved when you opened the page, if it was Custom, or your last edit that made it Custom. It cannot be pressed until there is such a grid. Like a preset, it only fills the rows; Save keeps them, Discard drops them.
 
-**Under Fixed days** the grid shows the days that exist, with no presets, and every continuous cell has an age:
+**Under Fixed days** the grid shows the days that exist, with no presets, and every continuous cell has an age. The built-in default is the event share here too: events are protected within the days, up to the share, and under space pressure continuous footage gives way to them; nothing is kept past the days.
 
 - Continuous high quality is the main stream's days and Continuous low quality the total days. High quality shorter than low quality keeps high quality for fewer days; equal keeps both the same; high quality longer than low quality is refused at its cell.
 - The event cells are both **Up to** (each quality its own event days) or both **As space allows** (the event share, which keeps event footage as long as its quality's days, before any continuous age in hours); mixing them is refused at the cell. A continuous age in hours shortens continuous footage only.
