@@ -182,10 +182,10 @@ test('a viewer reads unknown faces only from cameras whose recordings they may w
     userName: () => 'Ann',
   });
   const query = new URLSearchParams();
-  expect(handlers['GET faces/unknown-groups'](undefined, '', query)).toMatchObject({
-    kind: 'ok',
-    body: { items: [] },
-  });
+  const groups = handlers['GET faces/unknown-groups'](undefined, '', query);
+  if (groups.kind !== 'ok') throw new Error('unknown groups refused');
+  expect(groups.body.items.length).toBeGreaterThan(0);
+  expect(groups.body.items.flatMap((group) => group.cameras)).not.toContain('gate');
   expect(handlers['GET faces/sightings'](undefined, '', query)).toMatchObject({
     kind: 'ok',
     body: { items: [] },

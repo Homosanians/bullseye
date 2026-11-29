@@ -171,7 +171,10 @@ test('a group of unknown faces is added to the person picked', async () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
   expect(adding).toHaveBeenCalledWith('group-1', { identityId: 'person-b' });
-  expect(await screen.findByText('No unknown faces')).toBeInTheDocument();
+  // Named once, the group goes; the other groups stay.
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: /^6 sightings/ })).toBeNull();
+  });
 });
 
 test('a group that looks like someone offers them first and adds to them as the person picked', async () => {

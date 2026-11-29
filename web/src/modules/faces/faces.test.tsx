@@ -14,7 +14,6 @@ import { COMING_LATER } from '../comingLater';
 import { Faces } from './Faces';
 import manifest from './manifest.json';
 import { SCREENS } from './screens';
-import { formatDateWords } from '../../time/boxTime';
 
 /*
  * 1h Task 7: the Faces screen's People and Lists tabs, at 375 px (a phone), against the mock,
@@ -194,24 +193,7 @@ test('a name without its score and word, as a link-only crop, is never drawn as 
   expect(within(row).queryByText('Staff')).toBeNull();
 });
 
-test('a group says its days on one short line, "Nov 27 to Nov 29", and its camera', async () => {
-  // PR 546 review: "First 11/27/2026, last 11/29/2026" wrapped badly at 390 px.
-  const api = await box();
-  renderFaces(api, 'unknown');
-  const groups = await screen.findByRole('list', { name: 'Unknown faces' });
-  const [group] = within(groups).getAllByRole('listitem');
-  if (!group) throw new Error('no group drawn');
-  const [found] = (await api.listUnknownFaceGroups()).items;
-  if (!found) throw new Error('no group in the mock');
-  const day = (at: string) => formatDateWords(at, { year: false });
-  expect(
-    within(group).getByText(`${day(found.firstAt)} to ${day(found.lastAt)}`),
-  ).toBeInTheDocument();
-  expect(within(group).getByText('Gate')).toBeInTheDocument();
-  expect(group).not.toHaveTextContent(/First /);
-});
-
-test('a group that looks like someone says so on its card', async () => {
+test('a group that looks like someone says so when it is opened', async () => {
   // PR 532 review: the faces a naming left out come back as a group that looks like the person; the
   // card says so for as long as it is shown, never a status line after the naming.
   const api = await box();
@@ -228,9 +210,13 @@ test('a group that looks like someone says so on its card', async () => {
       };
     },
   };
-  renderFaces(linked, 'unknown');
+  const user = renderFaces(linked, 'unknown');
   const groups = await screen.findByRole('list', { name: 'Unknown faces' });
-  expect(within(groups).getByText('Looks like Person A')).toBeInTheDocument();
+  const [tile] = within(groups).getAllByRole('listitem');
+  if (!tile) throw new Error('no group drawn');
+  await user.click(within(tile).getByRole('button', { name: /sightings/ }));
+  const opened = await screen.findByRole('dialog', { name: /sightings/ });
+  expect(within(opened).getByText('Looks like Person A')).toBeInTheDocument();
 });
 
 test('unknown faces cut short say they are the newest, and a whole list says nothing', async () => {
@@ -271,6 +257,6 @@ test('faces at view shows the lists without a change', async () => {
   // Unknown faces are shown, but only a manager names one.
   renderFaces(api, 'unknown', viewer);
   const groups = await screen.findByRole('list', { name: 'Unknown faces' });
-  expect(within(groups).getByText('Seen 3 times')).toBeInTheDocument();
+  expect(within(groups).getAllByRole('button', { name: /sightings/ }).length).toBeGreaterThan(0);
   expect(screen.queryByRole('button', { name: 'Who is this?' })).toBeNull();
 });

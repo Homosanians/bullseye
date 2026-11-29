@@ -9,6 +9,9 @@ public sealed record UnknownFace(string Id, string ObjectId, string CameraId, Da
 {
     /// <summary>The person this face's track names or was enrolled from; null while it names nobody.</summary>
     public string? NamedAs { get; init; }
+
+    /// <summary>The split its track was moved into (Split off); null while it was never split off a group.</summary>
+    public string? Split { get; init; }
 }
 
 /// <summary>
