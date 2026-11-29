@@ -163,8 +163,11 @@
   margin-bottom: calc(-1 * var(--space-2));
 }
 
+/* The face: about 200 px, so the card is the person's facts, not mostly a picture (PR 546 review). */
 .hero {
   position: relative;
+  width: 200px;
+  max-width: 100%;
   overflow: hidden;
   border-radius: var(--radius-card);
 }

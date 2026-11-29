@@ -196,17 +196,18 @@ arrow to the list), and where they were seen beside that:
   [Enrolling from a photo](#enrolling-from-a-photo)).
 - **The name.** With Manage it is a field: change it in place. **…** next to it holds
   **Merge into…**.
-- **Last 24 hours**: how often the person was seen each hour of the last day, from their
-  sightings on cameras you may watch.
+- **Last 24 hours**: how often the person was seen each hour of the last day, a bar an hour, from
+  their sightings on cameras you may watch.
 - **Samples**, each its own face. With Manage, **Remove** shows on a sample under the pointer and
   takes it at once. On a touch screen, **Select** puts a box on each sample: tick some and press
-  **Remove** with their count. With one sample cut from a sighting ticked, **Who is this?** adds that
+  **Remove** with their count, which asks first. If some cannot be removed, they stay ticked and
+  **Remove** says how many and why. With one sample cut from a sighting ticked, **Who is this?** adds that
   face to someone else (it stays this person's sample too; see
   [Saying who a face is](#saying-who-a-face-is)).
 - **In lists:** the face lists the person is on. **Change** (Manage) shows the lists to tick.
 - **Delete, Cancel and Save** (Manage). A new name and the ticked lists wait for **Save**, which is
-  disabled until something changed and turns busy while Bullseye saves; on a phone the card then
-  closes back to the list. **Cancel** puts back what you changed. **Delete** says what goes before
+  disabled until something changed and turns busy while Bullseye saves; the card then closes (on a
+  phone, back to the list). **Cancel** puts back what you changed. **Delete** says what goes before
   it does anything (see [What deleting a person removes and keeps](#what-deleting-a-person-removes-and-keeps)).
 - **Seen N times**, beside the card: the person's sightings on cameras you may watch, newest
   first, as a grid of faces with the camera and time; **All cameras** narrows it to one camera.
@@ -222,12 +223,16 @@ an event's details (from Events, Search or the feed), and a person's sample. It 
   or the person a group looks like. A suggestion is no name, and is never offered here.
 - **People** follows: everyone else you are shown, with their face.
 - **Typing** narrows the people by name, and the last row is **New person:** with what you typed.
-  The arrow keys move the highlighted row, and Enter picks it.
+  What you typed highlights a person only when it is their whole name (in any case); otherwise it
+  highlights **New person**, so typing "Ann" never picks "Anna". The arrow keys move the
+  highlighted row, and Enter picks it.
 
-Picking a person adds the face, or the group's faces, to them at once. Picking **New person** makes
-that person from the face or the group, even when it looks like someone (**Looks like** was offered
-first). The picker does not ask for lists: put the person on lists from their card's
-**In lists**, **Change**. On a person's sample, **Who is this?** offers only the other people, and
+Picking a person asks once, in the picker: "Add to Person A?", with **Back** and **Add**. **Add**
+adds the face, or the group's faces, to them. Picking **New person** makes that person from the
+face or the group at once; if the faces look like someone already enrolled, it asks first:
+**Add to Person A** (the faces become theirs) or **Make a new person**. The picker does not ask for
+lists: a new person's lists are set on their card, **In lists**, **Change**, where every person's
+lists are kept, so a list is chosen in one place whether the person was just made or not. On a person's sample, **Who is this?** offers only the other people, and
 no new person.
 
 - **Which face.** From a sighting, its best face that is fit to be a sample (at least 80 pixels
