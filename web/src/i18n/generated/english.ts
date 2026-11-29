@@ -1777,7 +1777,7 @@ export const english = {
       unknownKept:
         'Faces Bullseye saw but could not name, grouped by likeness. A group is not a person: naming it enrols its best faces as a new person, once, and the group goes. Groups age out with the faces of unknown people.',
       seen: '{count, plural, one {Seen once} other {Seen # times}}',
-      seenSpan: 'First {first}, last {last}',
+      seenSpan: '{first} to {last}',
       looksLike: 'This looks like {name}',
       groupLooksLike: 'Looks like {name}',
       addTo: 'Add to {name}',

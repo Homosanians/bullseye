@@ -10,7 +10,7 @@ import { KIND_ICONS } from '../../events/EventGlyph';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { describeError } from '../../screens/errors';
 import { useCameraNames } from '../../screens/settings/useCameraNames';
-import { formatDate } from '../../time/boxTime';
+import { formatDateTime, formatDateWords } from '../../time/boxTime';
 import { useFacesAccess } from './access';
 import { FacePicture } from './parts';
 import { WhoIsThisButton } from './WhoIsThis';
@@ -34,15 +34,15 @@ function GroupTile({
   onNamed: () => void;
 }) {
   const { t } = useTranslation('core');
-  const first = formatDate(group.firstAt);
-  const last = formatDate(group.lastAt);
+  const first = formatDateWords(group.firstAt, { year: false });
+  const last = formatDateWords(group.lastAt, { year: false });
   return (
     <li className={styles.group}>
       <FacePicture
         className={styles.groupFace}
         url={group.cropUrl}
         who={t('faces.faceOn', { camera: cameraNames })}
-        when={last}
+        when={formatDateTime(group.lastAt)}
       />
       <span className={styles.what}>
         <span className={styles.who}>{t('faces.seen', { count: group.count })}</span>

@@ -457,7 +457,7 @@ function UnknownGroupSpecimen({ broken }: { broken: boolean }) {
         <FaceSquare size={72} />
         <span className={styles.what}>
           <span className={styles.who}>{broken ? 'Unknown 1' : 'Seen 3 times'}</span>
-          <span className={styles.meta}>First 11/24/2026, last 11/26/2026</span>
+          <span className={styles.meta}>Nov 24 to Nov 26</span>
           <span className={styles.meta}>Gate</span>
           {!broken && <span className={styles.meta}>Looks like Person A</span>}
         </span>
