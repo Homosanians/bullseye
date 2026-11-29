@@ -1826,6 +1826,11 @@ export const english = {
       goBack: 'Back',
       makeNew: 'Make a new person',
       now: 'Now',
+      removeSeveralTitle: 'Remove {count, plural, one {# sample} other {# samples}} of {name}',
+      removeSeveralBody:
+        '{count, plural, one {It goes} other {They go}} from the samples of {name}. The sightings they were cut from stay. This cannot be undone.',
+      notRemoved:
+        '{count, plural, one {# sample was not removed} other {# samples were not removed}}: {reason}',
     },
     player: {
       failed: 'Playback failed.',

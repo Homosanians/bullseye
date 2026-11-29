@@ -518,20 +518,48 @@ function PersonCard({
     }
   }
 
-  async function remove(sampleIds: readonly string[]) {
-    const key = sampleIds.length === 1 ? (sampleIds[0] ?? '') : 'several';
-    setRemoving(key);
-    failures.succeed(key);
+  /** One sample's Remove, at once: busy on itself, a refusal marked on it. */
+  async function remove(sampleId: string) {
+    setRemoving(sampleId);
+    failures.succeed(sampleId);
     try {
-      for (const id of sampleIds) await api.removeFaceSample(person.id, id);
-      setPicked(new Set());
-      setSelecting(false);
+      await api.removeFaceSample(person.id, sampleId);
     } catch (refused) {
-      failures.fail(key, t('faces.removeSample'), reasonOf(refused));
+      failures.fail(sampleId, t('faces.removeSample'), reasonOf(refused));
     } finally {
       setRemoving(null);
       onChanged();
     }
+  }
+
+  /**
+   * The samples picked, once confirmed, one by one: those refused stay picked, and Remove says how
+   * many were not removed and why (PR 546 review).
+   */
+  async function removePicked() {
+    const ids = [...picked];
+    setRemoving('several');
+    failures.succeed('several');
+    const failed: string[] = [];
+    let reason = '';
+    for (const id of ids) {
+      try {
+        await api.removeFaceSample(person.id, id);
+      } catch (refused) {
+        failed.push(id);
+        reason = reasonOf(refused);
+      }
+    }
+    setRemoving(null);
+    setPicked(new Set(failed));
+    if (failed.length === 0) setSelecting(false);
+    else
+      failures.fail(
+        'several',
+        t('faces.removeCount', { count: failed.length }),
+        t('faces.notRemoved', { count: failed.length, reason }),
+      );
+    onChanged();
   }
 
   const listNames = person.lists.map((list) => list.name);
@@ -692,7 +720,7 @@ function PersonCard({
                             busy={removing === sample.id}
                             saveFailure={failures.of(sample.id)}
                             aria-label={t('faces.removeSampleNamed', { name: person.name })}
-                            onClick={() => void remove([sample.id])}
+                            onClick={() => void remove(sample.id)}
                           >
                             {t('faces.removeSample')}
                           </Button>
@@ -726,15 +754,17 @@ function PersonCard({
               >
                 {t('faces.cancel')}
               </Button>
-              <Button
-                variant="linkDanger"
-                disabled={picked.size === 0}
-                busy={removing === 'several'}
+              <ConfirmAction
+                label={t('faces.removeCount', { count: picked.size })}
+                title={t('faces.removeSeveralTitle', { count: picked.size, name: person.name })}
+                confirmLabel={t('faces.removeSample')}
+                destructive
+                disabled={picked.size === 0 || removing === 'several'}
                 saveFailure={failures.of('several')}
-                onClick={() => void remove([...picked])}
+                onConfirm={removePicked}
               >
-                {t('faces.removeCount', { count: picked.size })}
-              </Button>
+                {t('faces.removeSeveralBody', { count: picked.size, name: person.name })}
+              </ConfirmAction>
             </div>
           )}
         </div>
