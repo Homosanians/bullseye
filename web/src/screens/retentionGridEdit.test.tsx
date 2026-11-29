@@ -98,7 +98,7 @@ test('clearing a field after an edit leaves no stale draft and blocks Save', asy
     />,
   );
   expect(save()).toBeDisabled();
-  const dialog = await openCell(user, 'Regular, high quality');
+  const dialog = await openCell(user, 'Continuous, high quality');
   const field = within(dialog).getByRole('spinbutton', { name: 'Up to' });
   await user.clear(field);
   await user.type(field, '24');
@@ -113,9 +113,9 @@ test('clearing a field after an edit leaves no stale draft and blocks Save', asy
   expect(last(onEdit)).toMatchObject({ blocked: true, drafts: [] });
   expect(save()).toBeDisabled();
   await user.keyboard('{Escape}');
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 0 h');
-  expect(cell(/^Regular, high quality/)).toHaveAccessibleDescription(
-    'Regular, high quality: Up to 0 h is not a cap; choose As space allows',
+  expect(cell(/^Continuous, high quality/)).toHaveTextContent('Up to 0 h');
+  expect(cell(/^Continuous, high quality/)).toHaveAccessibleDescription(
+    'Continuous, high quality: Up to 0 h is not a cap; choose As space allows',
   );
 });
 
@@ -170,16 +170,16 @@ test('lengthening high quality past low quality, then low quality, ends valid', 
       onEdit={onEdit}
     />,
   );
-  let dialog = await openCell(user, 'Regular, high quality');
+  let dialog = await openCell(user, 'Continuous, high quality');
   let field = within(dialog).getByRole('spinbutton', { name: 'Up to' });
   await user.clear(field);
   await user.type(field, '12');
   await user.keyboard('{Escape}');
   expect(last(onEdit).blocked).toBe(true);
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 12 days');
+  expect(cell(/^Continuous, high quality/)).toHaveTextContent('Up to 12 days');
   expect(save()).toBeDisabled();
 
-  dialog = await openCell(user, 'Regular, low quality');
+  dialog = await openCell(user, 'Continuous, low quality');
   field = within(dialog).getByRole('spinbutton', { name: 'Up to' });
   await user.clear(field);
   await user.type(field, '14');
@@ -192,8 +192,8 @@ test('lengthening high quality past low quality, then low quality, ends valid', 
       ['retention.high_quality_days', 12],
     ]),
   );
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 12 days');
-  expect(cell(/^Regular, low quality/)).toHaveTextContent('Up to 14 days');
+  expect(cell(/^Continuous, high quality/)).toHaveTextContent('Up to 12 days');
+  expect(cell(/^Continuous, low quality/)).toHaveTextContent('Up to 14 days');
   expect(save()).toBeEnabled();
 });
 
@@ -217,16 +217,16 @@ test('a Custom grid, then Saver, then Custom puts the custom cells back', async 
     />,
   );
   expect(preset('Custom')).toBeChecked();
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 6 h');
+  expect(cell(/^Continuous, high quality/)).toHaveTextContent('Up to 6 h');
 
   await user.click(preset('Saver'));
   expect(preset('Saver')).toBeChecked();
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 12 h');
+  expect(cell(/^Continuous, high quality/)).toHaveTextContent('Up to 12 h');
   expect(preset('Custom')).toBeEnabled();
 
   await user.click(preset('Custom'));
   expect(preset('Custom')).toBeChecked();
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 6 h');
+  expect(cell(/^Continuous, high quality/)).toHaveTextContent('Up to 6 h');
   expect(cell(/^Events, high quality/)).toHaveTextContent('As space allows');
   // Back to the saved grid: nothing is left to save.
   expect(last(onEdit)).toMatchObject({ blocked: false, drafts: [] });
@@ -242,20 +242,20 @@ test('opened on Standard, Custom is off; after an edit and Standard, Custom puts
   // Nothing of the person's own to put back yet.
   expect(preset('Custom')).toBeDisabled();
 
-  const dialog = await openCell(user, 'Regular, high quality');
+  const dialog = await openCell(user, 'Continuous, high quality');
   await user.click(within(dialog).getByRole('radio', { name: 'Up to' }));
   const field = within(dialog).getByRole('spinbutton', { name: 'Up to' });
   await user.clear(field);
   await user.type(field, '30');
   await user.keyboard('{Escape}');
   expect(preset('Custom')).toBeChecked();
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 30 days');
+  expect(cell(/^Continuous, high quality/)).toHaveTextContent('Up to 30 days');
 
   await user.click(preset('Standard'));
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('As space allows');
+  expect(cell(/^Continuous, high quality/)).toHaveTextContent('As space allows');
   await user.click(preset('Custom'));
   expect(preset('Custom')).toBeChecked();
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 30 days');
+  expect(cell(/^Continuous, high quality/)).toHaveTextContent('Up to 30 days');
 });
 
 test('on a wide window, clearing a row amount in place says the problem under the row and blocks Save', async () => {
@@ -270,14 +270,14 @@ test('on a wide window, clearing a row amount in place says the problem under th
       onEdit={onEdit}
     />,
   );
-  const field = screen.getByRole('spinbutton', { name: 'Regular, high quality, up to' });
+  const field = screen.getByRole('spinbutton', { name: 'Continuous, high quality, up to' });
   await user.clear(field);
   await user.type(field, '24');
   expect(save()).toBeEnabled();
   await user.clear(field);
   expect(last(onEdit)).toMatchObject({ blocked: true, drafts: [] });
   expect(save()).toBeDisabled();
-  const problem = 'Regular, high quality: Up to 0 h is not a cap; choose As space allows';
+  const problem = 'Continuous, high quality: Up to 0 h is not a cap; choose As space allows';
   expect(screen.getByText(problem)).toBeVisible();
   expect(field).toHaveAccessibleDescription(problem);
   expect(screen.queryByRole('dialog')).toBeNull();

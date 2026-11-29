@@ -94,7 +94,7 @@ test('on a camera with its own age limit, the line under it says how many days i
   const fitsOf = () => {
     const name =
       within(form)
-        .getByRole('button', { name: /^Regular, low quality/ })
+        .getByRole('button', { name: /^Continuous, low quality/ })
         .getAttribute('aria-label') ?? '';
     const numbers = /, ([^,]+)$/.exec(name)?.[1] ?? '';
     return numbers.includes(' of ') ? (numbers.split(' of ').at(-1) ?? '') : numbers;

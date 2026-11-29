@@ -79,23 +79,23 @@ const lastGrid = (spy: ReturnType<typeof vi.fn>) => spy.mock.lastCall?.[0] as Gr
 
 test("shows each cell's rule and estimate", () => {
   render(<Harness start={CUSTOM} />);
-  expect(cell(/^Regular, high quality/)).toHaveAccessibleName(
-    'Regular, high quality: Up to 12 h, 6 h of up to 12 h',
+  expect(cell(/^Continuous, high quality/)).toHaveAccessibleName(
+    'Continuous, high quality: Up to 12 h, 6 h of up to 12 h',
   );
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 12 h');
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('6 h of up to 12 h');
-  expect(cell(/^Regular, low quality/)).toHaveAccessibleName(
-    'Regular, low quality: As space allows, 2 of 14 d',
+  expect(cell(/^Continuous, high quality/)).toHaveTextContent('Up to 12 h');
+  expect(cell(/^Continuous, high quality/)).toHaveTextContent('6 h of up to 12 h');
+  expect(cell(/^Continuous, low quality/)).toHaveAccessibleName(
+    'Continuous, low quality: As space allows, 2 of 14 d',
   );
   expect(cell(/^Events, high quality/)).toHaveTextContent('Up to 7 days');
   expect(cell(/^Events, low quality/)).toHaveAccessibleName(
-    'Events, low quality: Same as regular',
+    'Events, low quality: Same as continuous',
   );
   // Each row names its cell (look C: rows, no column heads).
   // Under the Regular and Events subheadings each row is named by its quality alone; its button's name stays whole.
   expect(screen.getAllByText('High quality')).toHaveLength(2);
   expect(screen.getAllByText('Low quality')).toHaveLength(2);
-  expect(screen.queryByText('Regular, high quality')).toBeNull();
+  expect(screen.queryByText('Continuous, high quality')).toBeNull();
 });
 
 test("opens a popover with the cell's rules and saves an Up to of 12 h", async () => {
@@ -104,11 +104,11 @@ test("opens a popover with the cell's rules and saves an Up to of 12 h", async (
   const user = userEvent.setup();
   const onChange = vi.fn();
   render(<Harness start={CUSTOM} onChange={onChange} />);
-  const button = cell(/^Regular, low quality/);
+  const button = cell(/^Continuous, low quality/);
   expect(button).toHaveAttribute('aria-haspopup', 'dialog');
   await user.click(button);
   expect(button).toHaveAttribute('aria-expanded', 'true');
-  const dialog = screen.getByRole('dialog', { name: 'Regular, low quality' });
+  const dialog = screen.getByRole('dialog', { name: 'Continuous, low quality' });
   // A popover by the cell on a desktop window, never a phone's sheet.
   expect(dialog).toHaveAttribute('data-popover');
   const rules = within(dialog).getByRole('radiogroup', { name: 'Rule' });
@@ -128,16 +128,16 @@ test("opens a popover with the cell's rules and saves an Up to of 12 h", async (
 
   await user.keyboard('{Escape}');
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(cell(/^Regular, low quality/)).toHaveFocus();
-  expect(cell(/^Regular, low quality/)).toHaveTextContent('Up to 12 h');
+  expect(cell(/^Continuous, low quality/)).toHaveFocus();
+  expect(cell(/^Continuous, low quality/)).toHaveTextContent('Up to 12 h');
 });
 
 test('below 1024 px of window the cell opens a sheet with Done', async () => {
   stubViewportWidth(768);
   const user = userEvent.setup();
   render(<Harness start={CUSTOM} />);
-  await user.click(cell(/^Regular, high quality/));
-  const sheet = screen.getByRole('dialog', { name: 'Regular, high quality' });
+  await user.click(cell(/^Continuous, high quality/));
+  const sheet = screen.getByRole('dialog', { name: 'Continuous, high quality' });
   expect(sheet).not.toHaveAttribute('data-popover');
   await user.click(within(sheet).getByRole('button', { name: 'Done' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -147,7 +147,7 @@ test('the Regular and Events subheadings each carry an (i) tip saying what every
   stubViewportWidth(1440);
   const user = userEvent.setup();
   render(<Harness start={CUSTOM} />);
-  await user.click(screen.getByRole('button', { name: 'More about Regular' }));
+  await user.click(screen.getByRole('button', { name: 'More about Continuous' }));
   let tip = await screen.findByRole('tooltip');
   expect(tip).toHaveTextContent('As space allows: kept until the disk is full.');
   expect(tip).toHaveTextContent('Up to: deleted after this long, even with room left.');
@@ -155,25 +155,27 @@ test('the Regular and Events subheadings each carry an (i) tip saying what every
 
   await user.click(screen.getByRole('button', { name: 'More about Events' }));
   tip = await screen.findByRole('tooltip');
-  expect(tip).toHaveTextContent('Same as regular: deleted with regular footage.');
-  expect(tip).toHaveTextContent('As space allows: kept after regular footage is deleted.');
-  expect(tip).toHaveTextContent('Up to: kept after regular footage, at most this long.');
+  expect(tip).toHaveTextContent('Same as continuous: deleted with continuous footage.');
+  expect(tip).toHaveTextContent('As space allows: kept after continuous footage is deleted.');
+  expect(tip).toHaveTextContent('Up to: kept after continuous footage, at most this long.');
 });
 
-test('offers Same as regular on event cells only', async () => {
+test('offers Same as continuous on event cells only', async () => {
   stubViewportWidth(1440);
   stubNoRoomInline();
   const user = userEvent.setup();
   render(<Harness start={CUSTOM} />);
-  await user.click(cell(/^Regular, high quality/));
-  let dialog = screen.getByRole('dialog', { name: 'Regular, high quality' });
-  expect(within(dialog).queryByRole('radio', { name: 'Same as regular' })).not.toBeInTheDocument();
+  await user.click(cell(/^Continuous, high quality/));
+  let dialog = screen.getByRole('dialog', { name: 'Continuous, high quality' });
+  expect(
+    within(dialog).queryByRole('radio', { name: 'Same as continuous' }),
+  ).not.toBeInTheDocument();
   expect(within(dialog).getByRole('radio', { name: 'Up to' })).toBeChecked();
   await user.keyboard('{Escape}');
 
   await user.click(cell(/^Events, low quality/));
   dialog = screen.getByRole('dialog', { name: 'Events, low quality' });
-  expect(within(dialog).getByRole('radio', { name: 'Same as regular' })).toBeChecked();
+  expect(within(dialog).getByRole('radio', { name: 'Same as continuous' })).toBeChecked();
   expect(within(dialog).getByRole('radio', { name: 'As space allows' })).toBeInTheDocument();
 });
 
@@ -192,8 +194,8 @@ test('under Fixed days a regular cell offers no As space allows', async () => {
     },
   };
   render(<Harness start={days} presets={false} />);
-  await user.click(cell(/^Regular, low quality/));
-  const dialog = screen.getByRole('dialog', { name: 'Regular, low quality' });
+  await user.click(cell(/^Continuous, low quality/));
+  const dialog = screen.getByRole('dialog', { name: 'Continuous, low quality' });
   expect(within(dialog).queryByRole('radio', { name: 'As space allows' })).not.toBeInTheDocument();
   await user.keyboard('{Escape}');
   // With both event cells kept with the regular footage, they stay pressable: the only way back.
@@ -215,23 +217,23 @@ test('picks a preset and shows Custom after an edit', async () => {
   await user.click(within(presets).getByRole('radio', { name: 'Saver' }));
   expect(lastGrid(onChange).cells).toEqual(presetGrid('saver').cells);
   expect(within(presets).getByRole('radio', { name: 'Saver' })).toBeChecked();
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 12 h');
+  expect(cell(/^Continuous, high quality/)).toHaveTextContent('Up to 12 h');
 
-  await user.click(cell(/^Regular, high quality/));
-  const dialog = screen.getByRole('dialog', { name: 'Regular, high quality' });
+  await user.click(cell(/^Continuous, high quality/));
+  const dialog = screen.getByRole('dialog', { name: 'Continuous, high quality' });
   await user.click(within(dialog).getByRole('radio', { name: 'As space allows' }));
   await user.keyboard('{Escape}');
   expect(within(presets).getByRole('radio', { name: 'Custom' })).toBeChecked();
 
   await user.click(within(presets).getByRole('radio', { name: 'Events only' }));
   expect(lastGrid(onChange).regularKept).toBe(false);
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('Not kept (events only)');
+  expect(cell(/^Continuous, high quality/)).toHaveTextContent('Not kept (events only)');
 });
 
 test('hides the presets when presets is false', () => {
   render(<Harness start={CUSTOM} presets={false} />);
   expect(screen.queryByRole('radiogroup', { name: 'Preset' })).not.toBeInTheDocument();
-  expect(cell(/^Regular, high quality/)).toBeInTheDocument();
+  expect(cell(/^Continuous, high quality/)).toBeInTheDocument();
 });
 
 test('the Kept switch turns regular footage off and on', async () => {
@@ -239,7 +241,7 @@ test('the Kept switch turns regular footage off and on', async () => {
   const onChange = vi.fn();
   render(<Harness start={CUSTOM} onChange={onChange} />);
   // Its name starts with the word on screen (WCAG 2.5.3), then says what is kept.
-  const kept = screen.getByRole('switch', { name: 'Kept, regular footage' });
+  const kept = screen.getByRole('switch', { name: 'Kept, continuous footage' });
   expect(kept).toBeChecked();
   await user.click(kept);
   expect(lastGrid(onChange).regularKept).toBe(false);
@@ -257,11 +259,11 @@ test('with Kept off, a regular cell that has a problem still says it as text', (
   };
   render(<Harness start={off} />);
   expect(
-    screen.getByText('Regular, high quality: Up to 0 h is not a cap; choose As space allows'),
+    screen.getByText('Continuous, high quality: Up to 0 h is not a cap; choose As space allows'),
   ).toBeVisible();
   // The cell is not pressed while regular footage is not kept, but it is still described by its problem.
-  expect(cell(/^Regular, high quality/)).toHaveAccessibleDescription(
-    'Regular, high quality: Up to 0 h is not a cap; choose As space allows',
+  expect(cell(/^Continuous, high quality/)).toHaveAccessibleDescription(
+    'Continuous, high quality: Up to 0 h is not a cap; choose As space allows',
   );
 });
 
@@ -270,8 +272,8 @@ test('the problem in the editor describes its field', async () => {
   stubNoRoomInline();
   const user = userEvent.setup();
   render(<Harness start={CUSTOM} />);
-  await user.click(cell(/^Regular, high quality/));
-  const dialog = screen.getByRole('dialog', { name: 'Regular, high quality' });
+  await user.click(cell(/^Continuous, high quality/));
+  const dialog = screen.getByRole('dialog', { name: 'Continuous, high quality' });
   const field = within(dialog).getByRole('spinbutton', { name: 'Up to' });
   await user.clear(field);
   await user.type(field, '0');
@@ -299,34 +301,34 @@ test('names the cell in its error', async () => {
     'Events, low quality: Bullseye refused this value',
   );
   expect(cell(/^Events, low quality/)).toHaveAttribute('data-invalid');
-  expect(cell(/^Regular, high quality/)).not.toHaveAttribute('data-invalid');
+  expect(cell(/^Continuous, high quality/)).not.toHaveAttribute('data-invalid');
 
   // The grid's own validation names the cell too, under the cell and in its popover.
-  await user.click(cell(/^Regular, high quality/));
-  const dialog = screen.getByRole('dialog', { name: 'Regular, high quality' });
+  await user.click(cell(/^Continuous, high quality/));
+  const dialog = screen.getByRole('dialog', { name: 'Continuous, high quality' });
   const field = within(dialog).getByRole('spinbutton', { name: 'Up to' });
   await user.clear(field);
   await user.type(field, '0');
   expect(within(dialog).getByText('Up to 0 h is not a cap; choose As space allows')).toBeVisible();
   await user.keyboard('{Escape}');
-  expect(cell(/^Regular, high quality/)).toHaveAccessibleDescription(
-    'Regular, high quality: Up to 0 h is not a cap; choose As space allows',
+  expect(cell(/^Continuous, high quality/)).toHaveAccessibleDescription(
+    'Continuous, high quality: Up to 0 h is not a cap; choose As space allows',
   );
 });
 
 test('Regular and Events are quiet subheadings over their two rows; Kept sits on the Regular one', () => {
   render(<Harness start={CUSTOM} />);
-  const regular = screen.getByRole('group', { name: 'Regular' });
+  const regular = screen.getByRole('group', { name: 'Continuous' });
   const events = screen.getByRole('group', { name: 'Events' });
   expect(within(regular).getAllByRole('button', { name: /quality:/ })).toHaveLength(2);
   expect(
-    within(regular).getByRole('switch', { name: 'Kept, regular footage' }),
+    within(regular).getByRole('switch', { name: 'Kept, continuous footage' }),
   ).toBeInTheDocument();
   expect(
     within(events).getAllByRole('button', { name: /^Events, (high|low) quality:/ }),
   ).toHaveLength(2);
   // The subheading is not a data row: it opens nothing.
-  expect(within(regular).queryByRole('button', { name: /^Regular$/ })).toBeNull();
+  expect(within(regular).queryByRole('button', { name: /^Continuous$/ })).toBeNull();
 });
 
 test('the preset control says in its tip what Custom does and why it can be off', () => {
@@ -359,9 +361,11 @@ test('is rows at every width: Regular with Kept, then the four cells, never a 2Ã
   render(<Harness start={CUSTOM} />);
   const kept = screen.getByRole('group', { name: 'Kept footage' });
   expect(kept).toHaveAttribute('data-layout', 'rows');
-  expect(within(kept).getByRole('switch', { name: 'Kept, regular footage' })).toBeInTheDocument();
+  expect(
+    within(kept).getByRole('switch', { name: 'Kept, continuous footage' }),
+  ).toBeInTheDocument();
   expect(within(kept).getAllByRole('button', { name: /quality:/ })).toHaveLength(4);
-  expect(within(kept).getByRole('button', { name: /^Regular, high quality/ })).toHaveTextContent(
+  expect(within(kept).getByRole('button', { name: /^Continuous, high quality/ })).toHaveTextContent(
     'High quality',
   );
 });

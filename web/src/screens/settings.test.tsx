@@ -475,7 +475,7 @@ test('a total age the space cannot hold is warned about once saved', async () =>
   const form = await retention();
   // Under Fixed days the low quality cell holds the total days (retention grid plan, Task 6).
   await user.click(
-    within(form).getByRole('button', { name: /^Regular, low quality: Up to 30 days/ }),
+    within(form).getByRole('button', { name: /^Continuous, low quality: Up to 30 days/ }),
   );
   const field = within(screen.getByRole('dialog')).getByRole('spinbutton', { name: 'Up to' });
   await user.clear(field);
@@ -942,7 +942,7 @@ test('the space limit takes a fraction and the days have no invented ceiling', a
   go('#/settings/storage/retention');
   const form = await retention();
   await user.click(
-    within(form).getByRole('button', { name: /^Regular, low quality: Up to 30 days/ }),
+    within(form).getByRole('button', { name: /^Continuous, low quality: Up to 30 days/ }),
   );
   const field = within(screen.getByRole('dialog')).getByRole('spinbutton', { name: 'Up to' });
   await user.clear(field);
@@ -1109,7 +1109,7 @@ test('under Fixed days high quality kept longer than low quality is refused at i
   const form = await retention();
 
   await user.click(
-    within(form).getByRole('button', { name: /^Regular, high quality: Up to 30 days/ }),
+    within(form).getByRole('button', { name: /^Continuous, high quality: Up to 30 days/ }),
   );
   const field = within(screen.getByRole('dialog')).getByRole('spinbutton', { name: 'Up to' });
   await user.clear(field);
@@ -1118,7 +1118,7 @@ test('under Fixed days high quality kept longer than low quality is refused at i
 
   expect(
     within(form).getByText(
-      'Regular, high quality: Under Fixed days, high quality cannot be kept longer than low quality',
+      'Continuous, high quality: Under Fixed days, high quality cannot be kept longer than low quality',
     ),
   ).toBeVisible();
   expect(saveButton()).toBeDisabled();

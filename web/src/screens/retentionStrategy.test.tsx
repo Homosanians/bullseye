@@ -66,8 +66,7 @@ function nudge(handle: HTMLElement, key: string, times: number) {
   for (let i = 0; i < times; i++) fireEvent.keyDown(handle, { key });
 }
 const value = (handle: HTMLElement) => handle.getAttribute('aria-valuenow');
-const slider = (form: HTMLElement) =>
-  within(form).getByRole('slider', { name: 'History or quality' });
+const slider = (form: HTMLElement) => within(form).getByRole('slider', { name: 'HQ share' });
 
 test('the default is the automatic retention, with the slider at thirty percent and the grid in place of the days', async () => {
   renderSettings();
@@ -84,7 +83,7 @@ test('the default is the automatic retention, with the slider at thirty percent 
   // The days are not shown: the grid's cells say what is kept (retention grid plan, Task 6).
   expect(within(form).queryByRole('spinbutton', { name: 'Total days' })).toBeNull();
   expect(
-    within(form).getByRole('button', { name: /^Regular, low quality: As space allows/ }),
+    within(form).getByRole('button', { name: /^Continuous, low quality: As space allows/ }),
   ).toBeVisible();
   expect(within(form).getByText('Cameras with their own retention override these.')).toBeVisible();
 });
@@ -177,7 +176,7 @@ test('choosing Fixed days shows the days as they were in the grid, and saves the
   expect(within(form).queryByRole('slider')).toBeNull();
   const grid = within(form).getByRole('group', { name: 'Kept footage' });
   expect(
-    within(grid).getByRole('button', { name: /^Regular, low quality: Up to 30 days/ }),
+    within(grid).getByRole('button', { name: /^Continuous, low quality: Up to 30 days/ }),
   ).toBeEnabled();
   // Presets fill Automatic cells only (Q7).
   expect(within(grid).queryByRole('radiogroup', { name: 'Preset' })).toBeNull();
@@ -200,9 +199,7 @@ test('the share is saved with the other settings, and Reset returns it to the de
     'PATCH api/v1/settings {"values":{"retention.high_quality_share":45},"revision":1}',
   );
   await user.click(
-    await waitFor(() =>
-      getResetButton(form, 'History or quality', /^Reset History or quality to default: /),
-    ),
+    await waitFor(() => getResetButton(form, 'HQ split', /^Reset HQ share to default: /)),
   );
   expect(value(slider(form))).toBe('30');
   await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -282,9 +279,7 @@ test('a camera overrides the share and the age limit, and the days it does not u
     'PATCH api/v1/devices/gate/settings {"values":{"retention.high_quality_share":70},"revision":1}',
   );
   expect(await within(form).findByText(/Set for this camera/)).toBeInTheDocument();
-  await user.click(
-    getResetButton(form, 'History or quality', /^Use the global value for History or quality: /),
-  );
+  await user.click(getResetButton(form, 'HQ split', /^Use the global value for HQ share: /));
   expect(value(slider(form))).toBe('30');
 });
 
@@ -295,7 +290,7 @@ test('a camera follows the box when it is on the fixed days: it shows the days, 
   const { form } = await openGate(user);
 
   expect(
-    within(form).getByRole('button', { name: /^Regular, low quality: Up to 30 days/ }),
+    within(form).getByRole('button', { name: /^Continuous, low quality: Up to 30 days/ }),
   ).toBeEnabled();
   expect(within(form).getByText('Fixed days, set on the Retention page')).toBeInTheDocument();
   expect(within(form).queryByRole('slider')).toBeNull();

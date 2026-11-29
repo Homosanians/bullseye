@@ -65,7 +65,7 @@ const withCell = (grid: GridState, key: CellKey, rule: CellRule): GridState => (
 });
 
 describe('presets', () => {
-  it('reads the built-in defaults (event mode off) as both event cells Same as regular, preset Standard', () => {
+  it('reads the built-in defaults (event mode off) as both event cells Same as continuous, preset Standard', () => {
     const grid = gridOf(reader(), 'space');
     expect(grid.regularKept).toBe(true);
     expect(grid.cells).toEqual({
@@ -159,7 +159,7 @@ describe('presets', () => {
 });
 
 describe('the mapping under Automatic', () => {
-  it('maps both event cells Same as regular to event mode off, and one to the quality of the other', () => {
+  it('maps both event cells Same as continuous to event mode off, and one to the quality of the other', () => {
     const before = gridOf(reader({ 'retention.event_mode': 'share' }), 'space');
     expect(before.cells.eventHigh).toEqual(SPACE);
     expect(before.cells.eventLow).toEqual(SPACE);
@@ -238,7 +238,7 @@ describe('the mapping under Fixed days', () => {
     });
     // Untiered, the main stream keeps the total days.
     expect(gridOf(reader(), 'days').cells.regularHigh).toEqual(upTo(30 * 24));
-    // Share is As space allows; off is Same as regular.
+    // Share is As space allows; off is Same as continuous.
     const share = gridOf(reader({ 'retention.event_mode': 'share' }), 'days');
     expect(share.cells.eventHigh).toEqual(SPACE);
     expect(gridOf(reader(), 'days').cells.eventLow).toEqual(APART);
@@ -336,7 +336,7 @@ describe('validation', () => {
     );
     expect(cellProblem(grid, 'eventLow')).toBe(i18next.t('retentionGrid.problem.eventMix'));
     expect(cellProblem(grid, 'eventHigh')).toBe(i18next.t('retentionGrid.problem.eventMix'));
-    // Same as regular mixes with either.
+    // Same as continuous mixes with either.
     expect(cellProblem(withCell(grid, 'eventLow', APART), 'eventHigh')).toBeNull();
     // Automatic allows the mix.
     const automatic = withCell(
@@ -370,7 +370,7 @@ describe('validation', () => {
 describe('what a cell shows', () => {
   it('names the cells, the rows, the presets and the strategy', () => {
     expect(cellName('eventLow')).toBe('Events, low quality');
-    expect(rowName('regular')).toBe('Regular');
+    expect(rowName('regular')).toBe('Continuous');
     expect(qualityName('high')).toBe('High quality');
     expect(presetName('standard')).toBe('Standard');
     expect(presetName('custom')).toBe('Custom');
@@ -390,7 +390,7 @@ describe('what a cell shows', () => {
     const shown = estimates(grid, { high: 4, low: 14 }, { high: null, low: null }, null);
     expect(shown.regularHigh).toEqual({ rule: 'Up to 12 h', detail: '6 h of up to 12 h' });
     expect(shown.regularLow).toEqual({ rule: 'As space allows', detail: '2 of 14 d' });
-    expect(shown.eventHigh).toEqual({ rule: 'Same as regular', detail: null });
+    expect(shown.eventHigh).toEqual({ rule: 'Same as continuous', detail: null });
   });
 
   it('shows an event cell at least as long as its regular cell', () => {

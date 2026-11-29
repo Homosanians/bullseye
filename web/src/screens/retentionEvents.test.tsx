@@ -74,7 +74,7 @@ async function setEventRule(
   user: ReturnType<typeof userEvent.setup>,
   form: HTMLElement,
   quality: 'high' | 'low',
-  rule: 'As space allows' | 'Up to' | 'Same as regular',
+  rule: 'As space allows' | 'Up to' | 'Same as continuous',
 ) {
   await user.click(eventCell(form, quality));
   const dialog = screen.getByRole('dialog');
@@ -94,16 +94,12 @@ function patched(calls: string[], target: string): Record<string, unknown> | und
     .values;
 }
 
-test('event footage is off by default: both event cells read Same as regular, ageing as regular footage', async () => {
+test('event footage is off by default: both event cells read Same as continuous, ageing as regular footage', async () => {
   renderSettings();
   const form = await retention();
 
-  expect(eventCell(form, 'high')).toHaveAccessibleName(
-    'Events, high quality: Same as regular',
-  );
-  expect(eventCell(form, 'low')).toHaveAccessibleName(
-    'Events, low quality: Same as regular',
-  );
+  expect(eventCell(form, 'high')).toHaveAccessibleName('Events, high quality: Same as continuous');
+  expect(eventCell(form, 'low')).toHaveAccessibleName('Events, low quality: Same as continuous');
   // The mode, its days and its quality are the grid's now.
   expect(within(form).queryByRole('radiogroup', { name: 'Event footage mode' })).toBeNull();
   expect(within(form).queryByRole('radiogroup', { name: 'Event quality' })).toBeNull();
@@ -117,7 +113,7 @@ test('under fixed days an event cell Up to writes the days mode, its quality and
   );
   const form = await retention();
 
-  // An event cell turns to Up to a week; the low quality stays Same as regular.
+  // An event cell turns to Up to a week; the low quality stays Same as continuous.
   await setEventRule(user, form, 'high', 'Up to');
   expect(eventCell(form, 'high')).toHaveTextContent('Up to 7 days');
 
@@ -139,11 +135,11 @@ test('As space allows on both event cells is the share: its percent and its spli
   await setEventRule(user, form, 'low', 'As space allows');
   openSpaceSplit(form);
 
-  expect(within(form).getByRole('spinbutton', { name: 'Share of the space' })).toHaveValue(20);
+  expect(within(form).getByRole('spinbutton', { name: 'Events share' })).toHaveValue(20);
   const same = within(form).getByRole('checkbox', { name: 'Same as the camera' });
   expect(same).toBeChecked();
   expect(
-    within(form).getByText('As the camera: same days, by time, 30% high quality'),
+    within(form).getByText('As the camera: same days, by days, 30% high quality'),
   ).toBeVisible();
 
   await user.click(same);
@@ -169,7 +165,7 @@ test('a share out of range is refused at the field', async () => {
   });
   renderSettings(box);
   const form = await retention();
-  const share = within(form).getByRole('spinbutton', { name: 'Share of the space' });
+  const share = within(form).getByRole('spinbutton', { name: 'Events share' });
 
   await user.clear(share);
   await user.type(share, '95');
@@ -199,12 +195,12 @@ test('a camera keeps its own event footage from its panel', async () => {
   });
 });
 
-test('under fixed days the event cells are there too, Same as regular while the mode is off', async () => {
+test('under fixed days the event cells are there too, Same as continuous while the mode is off', async () => {
   renderSettings(createMockControlPlane(Date.now(), { retentionStrategy: 'days' }));
   const form = await retention();
 
-  expect(eventCell(form, 'high')).toHaveTextContent('Same as regular');
-  expect(eventCell(form, 'low')).toHaveTextContent('Same as regular');
+  expect(eventCell(form, 'high')).toHaveTextContent('Same as continuous');
+  expect(eventCell(form, 'low')).toHaveTextContent('Same as continuous');
   expect(within(form).queryByRole('radiogroup', { name: 'Event footage mode' })).toBeNull();
 });
 

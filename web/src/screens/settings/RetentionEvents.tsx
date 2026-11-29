@@ -108,7 +108,7 @@ export function eventShortfall(health: Health | null, cameraId?: string): string
     : `Event footage target not met on ${alerts.length} cameras.`;
 }
 
-/** "Same as the camera: same days, by time, 30% high quality" — the camera's own split, which a ticked box follows. */
+/** "Same as the camera: same days, by days, 30% high quality" — the camera's own split, which a ticked box follows. */
 export function cameraSplitText(
   scope: SettingsScope,
   strategy: 'space' | 'days',
@@ -120,7 +120,7 @@ export function cameraSplitText(
     const high = tiered ? numberOr(current(scope, 'retention.high_quality_days'), 14) : total;
     return `As the camera keeps its footage: high quality ${high} days, low quality ${total} days`;
   }
-  const split = current(scope, 'retention.quality_split') === 'space' ? 'by space' : 'by time';
+  const split = current(scope, 'retention.quality_split') === 'space' ? 'by space' : 'by days';
   const share = numberOr(current(scope, 'retention.high_quality_share'), 30);
   return `As the camera: ${SHARING_WORDS[sharing] ?? SHARING_WORDS.equal_time}, ${split}, ${share}% high quality`;
 }
@@ -247,7 +247,7 @@ export function useEventFootageCost({
 }
 
 /**
- * The event share's rows, under Space split: the share of the space and its quality split, while the grid
+ * The event share's rows, under Space split: the Events share and its quality split, while the grid
  * keeps event footage As space allows (the share mode). The grid writes the mode, the event days and the quality.
  */
 export function EventShareRows({
@@ -269,7 +269,7 @@ export function EventShareRows({
         scope={scope}
         layer={layer}
         path={EVENT_SPACE_PATH}
-        label="Share of the space"
+        label="Events share"
         info={EVENT_SPACE_INFO}
         unit="%"
         min={1}

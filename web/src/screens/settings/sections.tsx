@@ -28,7 +28,7 @@ import {
   EventTypeSettings,
   MOTION_EVENT_SENSITIVITY_LABEL,
 } from './EventKindSettings';
-import { AutomaticRetentionRows, SpaceSplit } from './RetentionAutomatic';
+import { AutomaticRetentionRows, CameraSharingRow, SpaceSplit } from './RetentionAutomatic';
 import { EVENT_FOOTAGE_PATHS } from './RetentionEvents';
 import { KeptFootage } from './RetentionKept';
 import { CAP_PATHS, CELL_KEYS, strategyText } from './retentionGrid';
@@ -1001,6 +1001,8 @@ export function RetentionCard({ scope, health = null }: SectionProps & { health?
           return false;
         }}
       />
+      {/* The whole before the part: how the cameras share the disk, right under the mode, before any camera's rows. */}
+      {strategy === 'space' && <CameraSharingRow scope={scope} />}
       {asking !== null && (
         <ConfirmDialog
           title="Delete older footage?"
@@ -1749,9 +1751,9 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'streams.sub.silence_timeout': { label: 'Sub stream silence', ...RECORDING_WHERE },
   'cameras.timestamps': { label: 'Camera clock', ...RECORDING_WHERE },
   'retention.strategy': { label: 'Keep footage', ...RETENTION_WHERE },
-  'retention.high_quality_share': { label: 'History or quality', ...RETENTION_WHERE },
+  'retention.high_quality_share': { label: 'HQ split', ...RETENTION_WHERE },
   'retention.camera_sharing': { label: 'Cameras', ...RETENTION_WHERE },
-  'retention.quality_split': { label: 'The quality split', ...RETENTION_WHERE },
+  'retention.quality_split': { label: 'HQ split', ...RETENTION_WHERE },
   'retention.max_days': { label: 'Age limit', ...RETENTION_WHERE },
   // The grid's settings: one place, Kept footage, whose cell each refusal or link then focuses.
   ...Object.fromEntries(
@@ -1766,7 +1768,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
       ...CELL_KEYS.map((key) => CAP_PATHS[key]),
     ].map((path) => [path, { label: english.core.retentionGrid.label, ...RETENTION_WHERE }]),
   ),
-  'retention.event_space_percent': { label: 'Share of the space', ...RETENTION_WHERE },
+  'retention.event_space_percent': { label: 'Events share', ...RETENTION_WHERE },
   'retention.event_quality_own': { label: 'Quality split', ...RETENTION_WHERE },
   'retention.event_hq_share': { label: 'High-quality part', ...RETENTION_WHERE },
   'storage.space_limit_percent': { label: 'Space limit', ...STORAGE_WHERE },

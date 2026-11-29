@@ -83,9 +83,9 @@ test('on a wide window each row draws its rules in the row, never a popover to o
   expect(openers()).toHaveLength(0);
   const events = screen.getByRole('radiogroup', { name: 'Events, low quality' });
   expect(within(events).getAllByRole('radio')).toHaveLength(3);
-  expect(within(events).getByRole('radio', { name: 'Same as regular' })).toBeChecked();
+  expect(within(events).getByRole('radio', { name: 'Same as continuous' })).toBeChecked();
 
-  const low = screen.getByRole('radiogroup', { name: 'Regular, low quality' });
+  const low = screen.getByRole('radiogroup', { name: 'Continuous, low quality' });
   expect(within(low).getByRole('radio', { name: 'As space allows' })).toBeChecked();
   // Its number stays beside the choice.
   const row = low.closest('[data-cell]') as HTMLElement;
@@ -94,7 +94,7 @@ test('on a wide window each row draws its rules in the row, never a popover to o
   expect(onChange.mock.lastCall?.[0].cells.regularLow).toEqual({ kind: 'upTo', hours: 24 });
   // Up to shows its amount in place, named by its row.
   expect(
-    within(row).getByRole('spinbutton', { name: 'Regular, low quality, up to' }),
+    within(row).getByRole('spinbutton', { name: 'Continuous, low quality, up to' }),
   ).toBeInTheDocument();
   expect(screen.queryByRole('dialog')).toBeNull();
 });
@@ -105,7 +105,7 @@ test("on a wide window every row holds the numbers' column, so the controls end 
   render(<Grid />);
   // An Up to row at its own cap shows no number, but keeps the column empty.
   await user.click(
-    within(screen.getByRole('radiogroup', { name: 'Regular, low quality' })).getByRole('radio', {
+    within(screen.getByRole('radiogroup', { name: 'Continuous, low quality' })).getByRole('radio', {
       name: 'Up to',
     }),
   );
@@ -120,7 +120,7 @@ test("on a wide window a row's rules are described by its number, as the pressed
   stubViewportWidth(1440);
   render(<Grid />);
   expect(
-    screen.getByRole('radiogroup', { name: 'Regular, low quality' }),
+    screen.getByRole('radiogroup', { name: 'Continuous, low quality' }),
   ).toHaveAccessibleDescription('2 of 14 d');
   expect(
     screen.getByRole('radiogroup', { name: 'Events, low quality' }),
@@ -143,9 +143,9 @@ test('on a wide window under Fixed days a regular row is its amount alone, no ru
       }}
     />,
   );
-  expect(screen.queryByRole('radiogroup', { name: 'Regular, high quality' })).toBeNull();
+  expect(screen.queryByRole('radiogroup', { name: 'Continuous, high quality' })).toBeNull();
   expect(
-    screen.getByRole('spinbutton', { name: 'Regular, high quality, up to' }),
+    screen.getByRole('spinbutton', { name: 'Continuous, high quality, up to' }),
   ).toBeInTheDocument();
   expect(screen.getByRole('radiogroup', { name: 'Events, high quality' })).toBeInTheDocument();
   expect(openers()).toHaveLength(0);
@@ -155,10 +155,10 @@ test('on a wide window with Kept off the regular rows say so as text, with nothi
   stubViewportWidth(1440);
   const user = userEvent.setup();
   render(<Grid />);
-  await user.click(screen.getByRole('switch', { name: 'Kept, regular footage' }));
+  await user.click(screen.getByRole('switch', { name: 'Kept, continuous footage' }));
   expect(screen.getAllByText('Not kept (events only)')).toHaveLength(2);
-  expect(screen.queryByRole('radiogroup', { name: 'Regular, high quality' })).toBeNull();
-  expect(screen.queryByRole('radiogroup', { name: 'Regular, low quality' })).toBeNull();
+  expect(screen.queryByRole('radiogroup', { name: 'Continuous, high quality' })).toBeNull();
+  expect(screen.queryByRole('radiogroup', { name: 'Continuous, low quality' })).toBeNull();
   expect(screen.getByRole('radiogroup', { name: 'Events, low quality' })).toBeInTheDocument();
 });
 
@@ -168,9 +168,7 @@ test("the numbers' column is sized by every number as drawn, not by the longest 
   // The probe holds each number, laid one over another, so its slot is as wide as the widest drawn.
   const slot = document.querySelector('[data-fit-probe] [data-probe-detail]') as HTMLElement;
   const drawn = [...slot.children].map((one) => one.textContent);
-  expect(drawn).toEqual(
-    expect.arrayContaining(['6 h of up to 12 h', '2 of 14 d']),
-  );
+  expect(drawn).toEqual(expect.arrayContaining(['6 h of up to 12 h', '2 of 14 d']));
 });
 
 test('a popover open when the row turns inline closes, and the focus goes to the row', async () => {
@@ -185,7 +183,7 @@ test('a popover open when the row turns inline closes, and the focus goes to the
   rerender(<Grid />);
   expect(screen.queryByRole('dialog')).toBeNull();
   const rules = screen.getByRole('radiogroup', { name: 'Events, low quality' });
-  expect(within(rules).getByRole('radio', { name: 'Same as regular' })).toHaveFocus();
+  expect(within(rules).getByRole('radio', { name: 'Same as continuous' })).toHaveFocus();
 });
 
 test('on a wide window a row whose choice does not fit opens it in a popover, as before', async () => {
@@ -218,7 +216,7 @@ test.each([390, 768])(
 test("a row's inset is the same on the right as on the left, pressed or inline", () => {
   stubViewportWidth(390);
   const { unmount } = render(<Grid />);
-  const button = screen.getByRole('button', { name: /^Regular, low quality/ });
+  const button = screen.getByRole('button', { name: /^Continuous, low quality/ });
   const pressed = getComputedStyle(button);
   expect(pressed.paddingLeft).not.toBe('0px');
   expect(pressed.paddingRight).toBe(pressed.paddingLeft);
@@ -227,7 +225,7 @@ test("a row's inset is the same on the right as on the left, pressed or inline",
   stubViewportWidth(1440);
   render(<Grid />);
   const line = screen
-    .getByRole('radiogroup', { name: 'Regular, low quality' })
+    .getByRole('radiogroup', { name: 'Continuous, low quality' })
     .closest('[data-cell-line]') as HTMLElement;
   const inline = getComputedStyle(line);
   expect(inline.paddingLeft).not.toBe('0px');

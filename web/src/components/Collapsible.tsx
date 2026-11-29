@@ -3,12 +3,18 @@ import { useId, useState, type ReactNode } from 'react';
 import { useBusyAfterDelay } from './busyDelay';
 import { cx } from './cx';
 import { Icon } from './Icon';
+import { InfoTip } from './InfoTip';
 import styles from './Collapsible.module.css';
 
 export interface CollapsibleProps {
   title: string;
   /** Text under the title, shown whether open or not (a collapsible card's summary). */
   description?: ReactNode;
+  /**
+   * An (i) right after the title, outside the toggle: what the section holds, a short line for each part. The toggle
+   * still takes a press anywhere on the heading row; the chevron stays at the row's end.
+   */
+  info?: ReactNode;
   defaultOpen?: boolean;
   /**
    * Opens it, and keeps it open while true: it holds a refused setting that must be seen, or a
@@ -44,6 +50,7 @@ export interface CollapsibleProps {
 export function Collapsible({
   title,
   description,
+  info,
   defaultOpen = false,
   forceOpen = false,
   open: held,
@@ -60,6 +67,13 @@ export function Collapsible({
   if (forceOpen && !opened) setOpen(true);
   const open = (held ?? opened) || forceOpen;
   const contentId = useId();
+  const end = late.busy ? (
+    <span className={styles.spinnerSlot} data-spinner="" aria-hidden="true">
+      <span className={styles.spinner} />
+    </span>
+  ) : (
+    <Icon icon={ChevronDown} size="sm" className={cx(styles.chevron, open && styles.open)} />
+  );
 
   return (
     <div
@@ -71,7 +85,7 @@ export function Collapsible({
         className,
       )}
     >
-      <h3 className={styles.heading}>
+      <h3 className={cx(styles.heading, info !== undefined && styles.withInfo)}>
         <button
           type="button"
           aria-expanded={open}
@@ -85,18 +99,17 @@ export function Collapsible({
           }}
         >
           <span className={styles.title}>{title}</span>
-          {late.busy ? (
-            <span className={styles.spinnerSlot} data-spinner="" aria-hidden="true">
-              <span className={styles.spinner} />
-            </span>
-          ) : (
-            <Icon
-              icon={ChevronDown}
-              size="sm"
-              className={cx(styles.chevron, open && styles.open)}
-            />
-          )}
+          {info === undefined && end}
         </button>
+        {info !== undefined && (
+          <>
+            <InfoTip about={title} placement="bottom" align="start" className={styles.info}>
+              {info}
+            </InfoTip>
+            {/* The row's end, as without the tip: the toggle's press area covers it. */}
+            <span className={styles.end}>{end}</span>
+          </>
+        )}
       </h3>
       {description && <div className={styles.description}>{description}</div>}
       <div id={contentId} className={styles.content} hidden={!open}>

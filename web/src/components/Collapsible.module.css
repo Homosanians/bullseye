@@ -27,6 +27,41 @@
   flex: 1;
 }
 
+/*
+ * With an (i): the title, its tip right after it, the chevron at the row's end. The toggle holds the
+ * title only, but its press area (::after) covers the whole heading row; the tip sits above it.
+ */
+.withInfo {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--size-setting-row);
+}
+
+.withInfo .toggle {
+  width: auto;
+  flex: none;
+}
+
+.withInfo .toggle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.withInfo .info {
+  position: relative;
+  z-index: 1;
+}
+
+.end {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  pointer-events: none;
+}
+
 .chevron {
   color: var(--color-text-tertiary);
   transition: transform var(--motion-fast) var(--ease-standard);
