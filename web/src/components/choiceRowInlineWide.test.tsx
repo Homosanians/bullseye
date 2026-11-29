@@ -13,7 +13,7 @@ import { CompactRows, SettingRow } from './SettingRow';
 
 /*
  * "A choice of 1 of 3 would fit without opening on PC; on the phone the popover
- * is justified." On a wide window a choice of three or fewer that fits its row is drawn in the row,
+ * is justified." On a wide window a choice that fits its row (the owner's case: three rules) is drawn in the row,
  * no popover; on a phone or a narrow window, or where it does not fit, the row opens it as before.
  * And the row's inset is the same on the right as on the left ("There is padding on the left but
  * none on the right").

@@ -225,7 +225,7 @@ const RULES = [
 ] as const;
 
 /**
- * A choice of three or fewer that fits its row is drawn in the row on a wide window (owner,
+ * A choice that fits its row (the owner's case: three rules) is drawn in the row on a wide window (owner,
  * 2026-11-29: "a choice of 1 of 3 would fit without opening on PC; on the phone the popover is
  * justified"): the Do is a wide row with its segments in place and its number beside them; the
  * Don't, the same row as a value that opens a popover holding the very same three segments.
