@@ -737,6 +737,52 @@ public sealed class RecheckTests : IDisposable
     }
 
     [Fact]
+    public async Task A_second_look_whose_time_keeps_running_out_under_its_pace_with_nothing_done_is_given_up_in_the_end()
+    {
+        // 2026-11-29: a give-way counts no attempt, so a job the pace never lets get anywhere would be asked again every minute for ever.
+        Tier2Candidate queued = QueuedSpan(10, 30);
+        _runner.Answer = job => new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "yielded", RanOut = true, WallSeconds = 90, PacedSeconds = 85 };
+
+        int tries = Tier2Dispatcher.RanOutInARow * Tier2JobStore.MaxAttempts;
+        for (int i = 0; i < tries; i++)
+        {
+            await DispatchAsync();
+            _logs.Time.Advance(Tier2Dispatcher.RecheckBackOff);
+        }
+
+        Assert.Equal(tries, _runner.Ran.Count);
+        Assert.False(_jobs.Exists(queued.Id));
+        Assert.Equal(1, _store.Status().Failed);
+        Assert.Contains(RecheckWaits(), line => line.Contains("ran out its time under its pace", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_second_look_that_gets_somewhere_between_running_out_is_never_given_up()
+    {
+        QueuedSpan(10, 40);
+        int run = 0;
+        _runner.Answer = job =>
+        {
+            // Every third run gets a second further; the others run out with nothing done.
+            bool moves = ++run % 3 == 0;
+            return new Tier2Reply
+            {
+                JobId = job.JobId, State = "refused", Reason = "yielded", StreamRead = "sub", RanOut = !moves,
+                ResumeFromUnixMs = moves ? job.FromUnixMs + 1000 : 0,
+            };
+        };
+
+        for (int i = 0; i < Tier2Dispatcher.RanOutInARow * Tier2JobStore.MaxAttempts * 2; i++)
+        {
+            await DispatchAsync();
+            _logs.Time.Advance(Tier2Dispatcher.RecheckBackOff);
+        }
+
+        Assert.Equal(0, _store.Status().Failed);
+        Assert.Equal(1, _jobs.CountOf(Core, Tier2Classes.Recheck));
+    }
+
+    [Fact]
     public async Task An_ai_host_that_cannot_run_it_is_asked_again_a_while_later_and_not_for_ever()
     {
         QueuedSpan();

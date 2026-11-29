@@ -375,6 +375,9 @@ message Tier2Reply {
   // The ids of the job's ignored_regions that dropped a finding in this job, each once: those places are still in use. Sent on every
   // answer whose frames ran, done or not. Empty from an AI host before them.
   repeated string ignored_hits = 19;
+  // A recheck job that answered yielded with nothing done because its time ran out while its pace held it back (not hung): the control host counts
+  // such answers in a row, so a job the pace never lets get anywhere is given up in the end.
+  bool ran_out = 20;
 }
 message ModuleFigure { string id = 1; double value = 2; }
 // The sub-to-main offset measured over one window: main = sub + offset_ms, searched within 3 s either way (the main stream is read
