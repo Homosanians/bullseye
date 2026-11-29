@@ -416,7 +416,7 @@ function PersonSightings({
  * last 24 hours; their samples, each its own face (never averaged), Remove on hover or, on touch,
  * Select and Remove several, and Who is this? for a face cut from a sighting; the lists they are in
  * with Change. The footer: Delete on the left, Cancel and Save on the right; Save is disabled until
- * there is an edit and busy while Bullseye answers, and `onSaved` follows its success.
+ * there is an edit and busy while Bullseye answers, and the card closes on its success (`onSaved`).
  */
 function PersonCard({
   person,
@@ -847,7 +847,8 @@ export function FacePeople() {
   const [lists, setLists] = useState<FaceList[] | null>(null);
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   const [query, setQuery] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
+  // The person open: undefined until one is picked (wider than a phone the first then is), null once closed.
+  const [open, setOpen] = useState<string | null | undefined>(undefined);
   const [making, setMaking] = useState(false);
   const [photo, setPhoto] = useState<FacePhotoCheck | null>(null);
   const [round, setRound] = useState(0);
@@ -889,9 +890,10 @@ export function FacePeople() {
     const needle = query.trim().toLocaleLowerCase();
     return (people ?? []).filter((one) => one.name.toLocaleLowerCase().includes(needle));
   }, [people, query]);
-  // Wider than a phone, a person is always open: the one picked, else the first.
+  // Wider than a phone, the first person is open until one is picked or a card is closed.
   const current =
-    people?.find((one) => one.id === open) ?? (phone ? undefined : (shown[0] ?? people?.[0]));
+    people?.find((one) => one.id === open) ??
+    (phone || open !== undefined ? undefined : (shown[0] ?? people?.[0]));
   const showList = !phone || current === undefined;
 
   return (
@@ -964,8 +966,8 @@ export function FacePeople() {
                 }}
                 onChanged={changed}
                 onSaved={() => {
-                  // Saved: on a phone the card closes back to the list.
-                  if (phone) setOpen(null);
+                  // Saved: the card closes (owner's rule, components.md); on a phone, back to the list.
+                  setOpen(null);
                   changed();
                 }}
                 onGone={() => {

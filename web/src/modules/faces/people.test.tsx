@@ -414,3 +414,22 @@ test('faces at view shows the people without a change', async () => {
   await user.click(screen.getByRole('button', { name: 'People' }));
   expect(screen.queryByRole('button', { name: /New person/ })).toBeNull();
 });
+
+test('on a wide screen the first person is open, and the card closes once Save succeeds', async () => {
+  stubViewportWidth(1440);
+  const api = await box();
+  const user = renderFaces(api);
+  // Wider than a phone the list and the first person's card stand side by side.
+  const card = await screen.findByRole('region', { name: 'Person A' });
+  expect(screen.getByRole('list', { name: 'People' })).toBeInTheDocument();
+
+  await user.type(within(card).getByRole('textbox', { name: 'Name' }), ' 2');
+  await user.click(within(card).getByRole('button', { name: 'Save' }));
+
+  // Closed on success (owner's rule): no card, the list with the new name.
+  await waitFor(() => {
+    expect(screen.queryByRole('region', { name: /^Person A/ })).toBeNull();
+  });
+  const list = screen.getByRole('list', { name: 'People' });
+  expect(await within(list).findByRole('button', { name: /^Person A 2/ })).toBeInTheDocument();
+});
