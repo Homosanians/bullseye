@@ -68,8 +68,9 @@ public static class EventFootage
     /// <summary>
     /// How long after its end a counted event's footage can still be protected by the camera's event mode, so how long
     /// the event log must keep its row: off, not at all (zero); in days mode the event days of the streams it keeps; a share under the
-    /// days strategy no longer than the total days, and under the space strategy as long as the age limit, or with no bound (null)
-    /// without one. A camera in Events only keeps the row as long as its footage can be there (<see cref="Horizon"/>), whatever the mode,
+    /// days strategy no longer than the total days, and under the space strategy as long as the age limit, or without one not past the
+    /// event log days (zero): the share is the built-in default, and its rows follow <c>logs.event_days</c> as they
+    /// did while the default was off. A camera in Events only keeps the row as long as its footage can be there (<see cref="Horizon"/>), whatever the mode,
     /// and so does a camera in days mode under the space strategy with a regular cap (<c>retention.cap_regular_hq</c>,
     /// <c>cap_regular_lq</c>): there the media core's event cell is the age limit or no age, so without its row the footage would be
     /// regular footage, which the cap deletes sooner.
@@ -92,8 +93,8 @@ public static class EventFootage
                 && (settings.RetentionCapRegularHq is not null || settings.RetentionCapRegularLq is not null) => Horizon(settings),
             RetentionEventMode.Days => TimeSpan.FromDays(settings.EventProtectionDays ?? 0),
 
-            // A share keeps nothing past the days, and under the space strategy only the age limit, when there is one, bounds it.
-            RetentionEventMode.Share => settings.RetentionStrategy == RetentionStrategy.Days ? TimeSpan.FromDays(settings.RetentionTotalDays) : Horizon(settings),
+            // A share keeps nothing past the days; under the space strategy the age limit bounds it, and without one the event log days.
+            RetentionEventMode.Share => settings.RetentionStrategy == RetentionStrategy.Days ? TimeSpan.FromDays(settings.RetentionTotalDays) : Horizon(settings) ?? TimeSpan.Zero,
             _ => TimeSpan.Zero,
         };
     }

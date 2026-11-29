@@ -948,7 +948,7 @@ test('the space limit takes a fraction and the days have no invented ceiling', a
   await user.clear(field);
   await user.type(field, '5000');
   await user.keyboard('{Escape}');
-  expect(within(form).queryByText(/at most/)).toBeNull();
+  expect(within(form).queryByText(/days at most/)).toBeNull();
   expect(saveButton()).toBeEnabled();
 });
 

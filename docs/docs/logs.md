@@ -95,6 +95,8 @@ time, so new rows are still written while a large purge runs.
 
 One exception: an event that keeps footage (an [Alert](./camera-events.md#detect-and-alert)) stays
 in the log as long as its footage is kept for it, even past **Keep events for** and the row limit.
+Under Automatic retention with event footage As space allows and no age limit (the defaults), no age bounds that footage, so
+its events follow **Keep events for**: past it, their footage is kept as continuous footage.
 
 **If `logs.sqlite` is lost**, Bullseye makes a new, empty one and goes on; one it cannot open is
 moved aside as `logs.sqlite.unusable-<milliseconds>`. Either way the event history and the audit

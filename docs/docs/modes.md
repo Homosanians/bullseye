@@ -143,11 +143,12 @@ The button opens a dialog that lists what it makes:
   places are stored as the filter editor stores them, so the filter opens on Events with your
   cameras and zones ticked.
 - **Any person**, a public filter: mode Away, a person on any camera, with a `keep_footage` rule.
-  The rule marks the footage of events that start in Away with a person as event footage. **While
-  event footage is Off, which is the default, nothing is kept longer.** Turn it on under
-  **Settings › Storage & Retention**, Retention tab (see
+  The rule marks the footage of events that start in Away with a person as event footage. By
+  default event footage is kept as space allows within each camera's event share, so it outlives
+  the continuous footage around it. **While event footage is Same as continuous, nothing is kept
+  longer.** Change it under **Settings › Storage & Retention**, Retention tab (see
   [How old footage is removed](./recording/index.md#how-old-footage-is-removed)): how long event
-  footage stays is then set by each camera's event days (or its share of the space). The dialog
+  footage stays is set by each camera's event days or its share of the space. The dialog
   says which holds now, with the days when they are fixed. This is how Away keeps more: retention
   itself never depends on the mode.
 - **Automatic autotrack**: off in Home and on in Away, only where you have not chosen yet. A choice

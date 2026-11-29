@@ -348,7 +348,7 @@ async function historyTable(form: HTMLElement) {
 }
 
 test('with the event mode off everywhere the history table has no event columns', async () => {
-  renderSettings();
+  renderSettings(createMockControlPlane(Date.now(), { eventMode: 'off' }));
 
   const { headers } = await historyTable(await retention());
 

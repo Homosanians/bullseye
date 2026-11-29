@@ -43,7 +43,7 @@ const MADE = [
   filter('f-person', 'Any person', anyPersonConditions()),
 ];
 
-/** The global layer's event footage settings: Off by default, as on a new server. */
+/** The global layer's event footage settings: kept by its share by default, as on a new server. */
 const footage = (mode: string, hq = 30, lq = 30) => ({
   revision: 1,
   values: [
@@ -56,7 +56,7 @@ const footage = (mode: string, hq = 30, lq = 30) => ({
 function show({
   filters = [] as SavedFilter[],
   setUp = vi.fn(() => Promise.resolve({ filterIds: ['f-night', 'f-person'], already: false })),
-  settings = footage('off'),
+  settings = footage('share'),
 } = {}) {
   let listed = filters;
   const api = {
@@ -180,16 +180,18 @@ test('cameras that could not be read say so with Try again, and only cameras are
   expect(within(dialog).queryByRole('checkbox', { name: 'Recorder' })).toBeNull();
 });
 
-test('with event footage Off, the default, it says nothing is kept longer and links to Retention', async () => {
+test('with event footage Same as continuous, it says nothing is kept longer and links to Retention', async () => {
   const user = userEvent.setup();
-  show();
+  show({ settings: footage('off') });
 
   await user.click(await screen.findByRole('button', { name: 'Set up as suggested' }));
   const dialog = screen.getByRole('dialog', { name: 'Set up as suggested' });
   expect(
-    await within(dialog).findByText(/Event footage is Off, the default, so nothing is kept longer/),
+    await within(dialog).findByText(
+      /Event footage is Same as continuous, so nothing is kept longer/,
+    ),
   ).toBeInTheDocument();
-  expect(within(dialog).getByText(/each camera's event days/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/each camera's settings say how long/)).toBeInTheDocument();
   expect(within(dialog).getByRole('link', { name: 'Storage & Retention' })).toHaveAttribute(
     'href',
     expect.stringContaining('storage/retention') as string,

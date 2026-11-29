@@ -117,8 +117,8 @@ function footageOf(settings: Settings): Footage {
 }
 
 /**
- * What `keep_footage` does for Any person, in facts (spec: event footage is Off by default, and
- * then it keeps nothing longer): Off says so, Fixed days says the days, and every line links to
+ * What `keep_footage` does for Any person, in facts (event footage is kept by its share by default;
+ * off keeps nothing longer): Off says so, Fixed days says the days, and every line links to
  * Storage & Retention, where each camera's event days are set.
  */
 function FootageLine({ onLeave }: { onLeave: () => void }) {

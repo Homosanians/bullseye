@@ -1041,9 +1041,10 @@ public static class BuiltInDefaults
         RetentionStrategy = RetentionStrategy.Space,
         RetentionHighQualityShare = 30,
 
-        // Event footage ages like any other footage until a mode is chosen. The days start at the total days' default,
-        // the share at a fifth of the space, both streams, split as the camera's own footage is.
-        RetentionEventMode = RetentionEventMode.Off,
+        // A project decision, and the Standard preset: event footage is kept by its share, a fifth of the space, both
+        // streams, split as the camera's own footage is, so it outlives continuous footage within it. The days start at the total
+        // days' default. Only the built-in value changed: a stored off stays off.
+        RetentionEventMode = RetentionEventMode.Share,
         RetentionEventHqDays = RetentionLimits.DefaultEventDays,
         RetentionEventLqDays = RetentionLimits.DefaultEventDays,
         RetentionEventSpacePercent = RetentionLimits.DefaultEventSpacePercent,

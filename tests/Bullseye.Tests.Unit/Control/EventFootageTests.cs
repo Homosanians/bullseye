@@ -365,11 +365,12 @@ public sealed class EventFootageTests
         Assert.Equal(TimeSpan.FromDays(90), EventFootage.Protection(settings with { RetentionEventMode = RetentionEventMode.Days }));
         Assert.Equal(TimeSpan.FromDays(20), EventFootage.Protection(settings with { RetentionEventMode = RetentionEventMode.Days, RetentionEventQuality = RetentionEventQuality.High }));
 
-        // A share keeps no age of its own: the days under fixed days, the age limit (or for good without one) under automatic retention.
+        // A share keeps no age of its own: the days under fixed days, the age limit under automatic retention, and without one no
+        // longer than the event log days (the built-in defaults: rows follow logs.event_days as before).
         EffectiveSettings share = settings with { RetentionEventMode = RetentionEventMode.Share };
         Assert.Equal(TimeSpan.FromDays(30), EventFootage.Protection(share with { RetentionStrategy = RetentionStrategy.Days }));
         Assert.Equal(TimeSpan.FromDays(400), EventFootage.Protection(share with { RetentionStrategy = RetentionStrategy.Space }));
-        Assert.Null(EventFootage.Protection(share with { RetentionStrategy = RetentionStrategy.Space, RetentionMaxDays = null }));
+        Assert.Equal(TimeSpan.Zero, EventFootage.Protection(share with { RetentionStrategy = RetentionStrategy.Space, RetentionMaxDays = null }));
     }
 
     [Fact]
