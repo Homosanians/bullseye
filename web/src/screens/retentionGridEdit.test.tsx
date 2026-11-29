@@ -243,11 +243,11 @@ test('opened on Standard, Custom is off; after an edit and Standard, Custom puts
   await user.type(field, '30');
   await user.keyboard('{Escape}');
   expect(preset('Custom')).toBeChecked();
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 30 h');
+  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 30 days');
 
   await user.click(preset('Standard'));
   expect(cell(/^Regular, high quality/)).toHaveTextContent('As space allows');
   await user.click(preset('Custom'));
   expect(preset('Custom')).toBeChecked();
-  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 30 h');
+  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 30 days');
 });
