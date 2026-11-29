@@ -375,11 +375,13 @@
 /*
  * The HQ split row's control: By days | By space, then the slider with its reset when the camera
  * owns the share; what it keeps is the timeline's above (look C). One group: its parts are --space-row apart, as wide as
- * the row's control column, never the full row on a wide window.
+ * the row's control column, never the full row on a wide window. The choice hugs its options, as every segmented
+ * control does; only the slider's line takes the column's width.
  */
 .hqSplit {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-row);
   width: 100%;
   min-width: 0;
@@ -387,6 +389,7 @@
 
 .hqShare {
   display: flex;
+  align-self: stretch;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;

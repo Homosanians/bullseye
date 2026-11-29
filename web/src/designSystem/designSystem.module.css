@@ -479,9 +479,14 @@
 .hqSplitDemo {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-row);
   width: 100%;
   min-width: 0;
+}
+
+.hqSplitDemo > :last-child {
+  align-self: stretch;
 }
 
 /* The Do of a choice row: one row drawn as under the pointer, one as pressed (the states are hard to catch). */
