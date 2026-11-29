@@ -56,14 +56,11 @@ public sealed class SystemEventWatchTests
         await rig.PassAsync();
 
         rig.Receiving();
-        rig.Advance(TimeSpan.FromSeconds(25));
-        await rig.PassAsync();
+        await rig.ForAsync(TimeSpan.FromSeconds(25));
         rig.Receiving("gate");
-        rig.Advance(TimeSpan.FromSeconds(5));
-        await rig.PassAsync();
+        await rig.ForAsync(MediaLink.Interval);
         rig.Receiving();
-        rig.Advance(TimeSpan.FromSeconds(25));
-        await rig.PassAsync();
+        await rig.ForAsync(TimeSpan.FromSeconds(25));
 
         Assert.Empty(rig.Open());
         Assert.Empty(rig.Logs.Events.List(new EventQuery(null, null, null, null, null, null, 100)));
@@ -448,7 +445,101 @@ public sealed class SystemEventWatchTests
 
         Assert.Empty(Ever(rig, SystemEventKinds.CameraOffline));
         Assert.Empty(Ever(rig, SystemEventKinds.CamerasDownTogether));
-        Assert.Contains("judged no camera", rig.Logs.Logs.Text, StringComparison.Ordinal);
+        Assert.Contains("no fresh status from the recorder", rig.Logs.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_status_that_stays_stale_past_the_recorder_grace_raises_one_recorder_event_and_no_camera_offline()
+    {
+        // Seven cameras really stop, and the media link never publishes a new status: health may not stay silent for good.
+        using Rig rig = await SevenSettledAsync();
+        rig.Receiving();
+        for (TimeSpan spent = TimeSpan.Zero; spent < TimeSpan.FromMinutes(10); spent += MediaLink.Interval)
+        {
+            rig.Advance(MediaLink.Interval);
+            rig.Watch.Pass();
+        }
+
+        BoxEvent recorder = Assert.Single(rig.Open());
+        Assert.Equal(SystemEventKinds.RecorderUnreachable, recorder.Kind);
+        Assert.Empty(Ever(rig, SystemEventKinds.CameraOffline));
+
+        // The link publishes again: the recorder event ends, and the cameras get a fresh delay before they count as offline.
+        await rig.ForAsync(TimeSpan.FromSeconds(25));
+        Assert.Empty(Ever(rig, SystemEventKinds.CameraOffline));
+        Assert.Empty(rig.Open());
+        await rig.ForAsync(TimeSpan.FromMinutes(2));
+        Assert.Equal(7, rig.Open().Count(e => e.Kind == SystemEventKinds.CameraOffline));
+    }
+
+    [Fact]
+    public async Task A_camera_that_really_dies_during_a_stall_still_goes_offline_after_it()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.ForAsync(TimeSpan.FromSeconds(20));
+
+        // It dies as the link stalls for 40 s; nothing is judged meanwhile.
+        rig.Receiving();
+        for (int pass = 0; pass < 8; pass++)
+        {
+            rig.Advance(MediaLink.Interval);
+            rig.Watch.Pass();
+        }
+
+        Assert.Empty(rig.Open());
+        await rig.ForAsync(TimeSpan.FromMinutes(1));
+        Assert.Equal(SystemEventKinds.CameraOffline, Assert.Single(rig.Open()).Kind);
+    }
+
+    [Fact]
+    public async Task Lost_footage_of_an_open_problem_keeps_counting_while_the_status_is_stale()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.ForAsync(TimeSpan.FromSeconds(20));
+        rig.Receiving();
+        await rig.ForAsync(Delay);
+        DateTimeOffset opened = rig.Now;
+        Assert.Single(rig.Open());
+
+        await rig.ForAsync(TimeSpan.FromMinutes(1));
+        for (int pass = 0; pass < 8; pass++)
+        {
+            rig.Advance(MediaLink.Interval);
+            rig.Watch.Pass();
+        }
+
+        await rig.ForAsync(TimeSpan.FromMinutes(1));
+        DateTimeOffset lastDark = rig.Now;
+
+        // Back: clearing writes what it lost, the stale 40 s included.
+        rig.Receiving("gate");
+        await rig.ForAsync(MediaLink.Interval);
+        long lost = long.Parse(Assert.Single(rig.Open()).Data[HealthData.LostSeconds], System.Globalization.CultureInfo.InvariantCulture);
+        Assert.True(lost >= (lastDark - opened).TotalSeconds - 10, $"lost {lost} s of {(lastDark - opened).TotalSeconds} s dark");
+    }
+
+    [Fact]
+    public async Task A_late_health_pass_is_logged_once_as_it_starts_and_once_as_it_clears()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.ForAsync(TimeSpan.FromSeconds(20));
+        for (int pass = 0; pass < 3; pass++)
+        {
+            rig.Advance(TimeSpan.FromSeconds(20));
+            await rig.PassAsync();
+        }
+
+        await rig.ForAsync(TimeSpan.FromSeconds(20));
+
+        string text = rig.Logs.Logs.Text;
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(text, "The health pass ran late"));
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(text, "The health pass runs on time again"));
     }
 
     [Fact]
