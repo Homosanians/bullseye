@@ -382,9 +382,10 @@ public class RecheckRunnerTests
     }
 
     [Fact]
-    public async Task Time_spent_waiting_for_its_pace_is_not_counted_against_its_time_limit()
+    public async Task Slowed_by_its_pace_it_stops_at_its_time_limit_and_gives_way_without_failing()
     {
-        // 2026-11-29: paced work is slowed on purpose; a wall clock that counts its waits failed it on time and gave its span up after three tries.
+        // 2026-11-29: paced work is slowed on purpose; a look that only waited for its pace and got nowhere failed on time, and after three tries its moment
+        // was given up. It still stops at its limit, inside the control host's call and its read grant, but gives way to go on later.
         using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 0, 30) };
         rig.Recording.Add(0, 30);
         var pacing = new RecheckPacing(() => (0, TimeSpan.Zero), () => 0, TimeProvider.System);
@@ -392,14 +393,12 @@ public class RecheckRunnerTests
             rig.Worker, rig.Recording, _ => rig.NewDecoder(), () => null, () => rig.AnalysisWidth, _ => null, TimeProvider.System, NullLogger.Instance, pacing: pacing);
         Tier2Job job = Job(0, 30);
         job.RecheckCamera = RuntimeRig.Camera("gate", rateFps: 5);
-        long started = TimeProvider.System.GetTimestamp();
 
-        // The pace starts at its floor: a frame, then the next one only seconds later. Live work stops it well after its time limit.
-        RecheckOutcome outcome = await runner.RunAsync(job, "auto", () => TimeProvider.System.GetElapsedTime(started) > TimeSpan.FromSeconds(1.5), TimeSpan.FromMilliseconds(500), default)
-            .WaitAsync(TimeSpan.FromSeconds(20));
+        // The pace starts at its floor: a frame, then the next one only seconds later.
+        RecheckOutcome outcome = await runner.RunAsync(job, "auto", () => false, TimeSpan.FromMilliseconds(500), default).WaitAsync(TimeSpan.FromSeconds(5));
 
-        Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded), (outcome.State, outcome.Reason));
-        Assert.True(outcome.Paced > TimeSpan.FromSeconds(1), $"paced {outcome.Paced}");
+        Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded, 0L), (outcome.State, outcome.Reason, outcome.ResumeFromUnixMs));
+        Assert.True(outcome.Paced > TimeSpan.FromMilliseconds(200), $"paced {outcome.Paced}");
     }
 
     [Fact]
