@@ -1825,6 +1825,7 @@ export const english = {
       addToAsk: 'Add to {name}?',
       goBack: 'Back',
       makeNew: 'Make a new person',
+      now: 'Now',
     },
     player: {
       failed: 'Playback failed.',

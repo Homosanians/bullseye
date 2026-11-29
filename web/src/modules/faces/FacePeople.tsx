@@ -17,6 +17,7 @@ import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
 import { CheckboxTree } from '../../components/CheckboxTree';
 import { ConfirmAction } from '../../components/ConfirmDialog';
+import { CountBars } from '../../components/CountBars';
 import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
 import { LoadFailure } from '../../components/LoadFailure';
@@ -26,7 +27,6 @@ import { useSaveFailures } from '../../components/saveFailure';
 import { SearchField } from '../../components/SearchField';
 import { Select } from '../../components/Select';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
-import { Sparkline } from '../../components/Sparkline';
 import { TextInput } from '../../components/TextInput';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { KIND_ICONS } from '../../events/EventGlyph';
@@ -181,13 +181,19 @@ function lastSeenWords(at: string): string {
   return when.toDateString() === new Date().toDateString() ? formatClock(when) : formatDate(when);
 }
 
+/** A person's last day: the count of each hour, oldest first, and when the first hour starts. */
+interface LastDay {
+  counts: number[];
+  start: number;
+}
+
 /**
- * The person's last 24 hours (owner's mockup): the faces that named them, an hour a point, from
- * their sightings; null while read. A read that fails draws nothing, the card says the rest.
+ * The person's last 24 hours (owner's mockup): the faces that named them, counted an hour a bar,
+ * from their sightings; null while read. A read that fails draws nothing, the card says the rest.
  */
-function useLastDay(identityId: string, round: number): number[] | null {
+function useLastDay(identityId: string, round: number): LastDay | null {
   const api = useApi();
-  const [hours, setHours] = useState<number[] | null>(null);
+  const [hours, setHours] = useState<LastDay | null>(null);
   useEffect(() => {
     let alive = true;
     const end = Date.now();
@@ -204,7 +210,7 @@ function useLastDay(identityId: string, round: number): number[] | null {
           const hour = Math.floor((Date.parse(one.at) - start) / HOUR_MS);
           if (hour >= 0 && hour < DAY_HOURS) counts[hour] = (counts[hour] ?? 0) + 1;
         }
-        setHours(counts);
+        setHours({ counts, start });
       },
       () => {
         if (alive) setHours(null);
@@ -413,7 +419,7 @@ function PersonSightings({
 /**
  * One person, one column: their best face large with a manager's
  * Upload photo; the name, renamed in place; "…" with Merge into…; when they were added; their
- * last 24 hours; their samples, each its own face (never averaged), Remove on hover or, on touch,
+ * last 24 hours as an hourly bar each; their samples, each its own face (never averaged), Remove on hover or, on touch,
  * Select and Remove several, and Who is this? for a face cut from a sighting; the lists they are in
  * with Change. The footer: Delete on the left, Cancel and Save on the right; Save is disabled until
  * there is an edit and busy while Bullseye answers, and the card closes on its success (`onSaved`).
@@ -531,7 +537,7 @@ function PersonCard({
   const listNames = person.lists.map((list) => list.name);
   const pickedOne =
     picked.size === 1 ? detail?.samples.find((sample) => picked.has(sample.id)) : undefined;
-  const total = lastDay?.reduce((sum, count) => sum + count, 0) ?? 0;
+  const total = lastDay?.counts.reduce((sum, count) => sum + count, 0) ?? 0;
 
   return (
     <section className={styles.card} aria-label={person.name}>
@@ -607,12 +613,15 @@ function PersonCard({
             {lastDay !== null && <span className={styles.muted}>{total}</span>}
           </div>
           {lastDay === null ? (
-            <Skeleton height={24} />
+            <Skeleton height={40} />
           ) : (
-            <Sparkline
+            <CountBars
               label={t('faces.last24')}
               summary={t('faces.last24Summary', { count: total })}
-              values={lastDay}
+              values={lastDay.counts}
+              axis={[0, 6, 12, 18]
+                .map((hour) => formatClock(lastDay.start + hour * HOUR_MS))
+                .concat(t('faces.now'))}
             />
           )}
         </div>

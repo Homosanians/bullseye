@@ -10,6 +10,7 @@ import { CheckboxTree } from '../../components/CheckboxTree';
 import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
 import { TextInput } from '../../components/TextInput';
 import { DoDont } from '../../designSystem/DoDont';
+import { CountBars } from '../../components/CountBars';
 import { MenuButton } from '../../components/MenuButton';
 import { SearchField } from '../../components/SearchField';
 import styles from './faces.module.css';
@@ -287,6 +288,18 @@ function PersonSpecimen({ broken }: { broken: boolean }) {
             align="end"
             options={[{ value: 'merge', label: 'Merge into…' }]}
             onChoose={() => undefined}
+          />
+        </div>
+        <div className={people.block}>
+          <div className={people.blockHead}>
+            <h3 className={people.title}>Last 24 hours</h3>
+            <span className={people.muted}>4</span>
+          </div>
+          <CountBars
+            label="Last 24 hours"
+            summary="Seen 4 times in the last 24 hours"
+            values={[0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 1]}
+            axis={['15:00', '21:00', '03:00', '09:00', 'Now']}
           />
         </div>
         <div className={people.block}>
@@ -858,7 +871,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-person',
     title: 'Face recognition: a person and their samples',
-    rule: "The People tab is a dense list (each person's face, name, how often and when last they were seen on the cameras the user may watch, GET faces/seen; Search people and New person over it), one person's card beside it, and where they were seen beside that (Seen N times, a camera filter, a grid of their faces that play their moments); on a phone the list and the card are two views, the card with a back arrow. The card is one column: the best face large with Upload photo; the name, renamed in place in a TextInput; a \"…\" MenuButton with Merge into…; when they were added; Last 24 hours as a Sparkline; the samples side by side, each its own square face, never one averaged picture, Remove over a sample under the pointer and, on touch, Select then Remove 2; In lists: and the names, with Change opening the lists as a CheckboxTree in place. The footer: Delete (red text, a ConfirmAction that names what goes) on the left, Cancel and Save on the right; Save is always drawn, disabled until there is an edit, busy on itself, and on a phone the card closes on success. Only a face of at least 80 px that passes quality ever becomes a sample.",
+    rule: "The People tab is a dense list (each person's face, name, how often and when last they were seen on the cameras the user may watch, GET faces/seen; Search people and New person over it), one person's card beside it, and where they were seen beside that (Seen N times, a camera filter, a grid of their faces that play their moments); on a phone the list and the card are two views, the card with a back arrow. The card is one column: the best face large with Upload photo; the name, renamed in place in a TextInput; a \"…\" MenuButton with Merge into…; when they were added; Last 24 hours as CountBars, an hourly bar each; the samples side by side, each its own square face, never one averaged picture, Remove over a sample under the pointer and, on touch, Select then Remove 2; In lists: and the names, with Change opening the lists as a CheckboxTree in place. The footer: Delete (red text, a ConfirmAction that names what goes) on the left, Cancel and Save on the right; Save is always drawn, disabled until there is an edit, busy on itself, and on a phone the card closes on success. Only a face of at least 80 px that passes quality ever becomes a sample.",
     draw: () => (
       <DoDont
         good={{
