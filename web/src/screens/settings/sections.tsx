@@ -1750,7 +1750,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'cameras.timestamps': { label: 'Camera clock', ...RECORDING_WHERE },
   'retention.strategy': { label: 'Keep footage', ...RETENTION_WHERE },
   'retention.high_quality_share': { label: 'History or quality', ...RETENTION_WHERE },
-  'retention.camera_sharing': { label: 'Cameras get', ...RETENTION_WHERE },
+  'retention.camera_sharing': { label: 'Cameras', ...RETENTION_WHERE },
   'retention.quality_split': { label: 'The quality split', ...RETENTION_WHERE },
   'retention.max_days': { label: 'Age limit', ...RETENTION_WHERE },
   // The grid's settings: one place, Kept footage, whose cell each refusal or link then focuses.

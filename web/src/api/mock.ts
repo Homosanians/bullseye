@@ -1180,7 +1180,7 @@ export function createMockControlPlane(
 
   /**
    * The automatic retention's figures for each stream, as the recorder works them
-   * out: the limit shared between the cameras (the same history, or the same space), each camera's part
+   * out: the limit shared between the cameras (same days, or same space), each camera's part
    * split between its streams by its high quality share (of the history, or of the space), and the days
    * that holds at the stream's bitrate.
    */

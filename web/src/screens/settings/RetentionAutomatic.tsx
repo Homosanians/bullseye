@@ -8,7 +8,7 @@ import { SplitControl } from '../../components/SplitControl';
 import { Switch } from '../../components/Switch';
 import type { CameraSharing, QualitySplit } from '../../api/retentionShare';
 import { caption, ChoiceSetting, current, parseNumber, type Layer } from './fields';
-import { BALANCE_INFO, SHARING_INFO, SPLIT_INFO } from './retentionText';
+import { BALANCE_INFO, SHARING_LINES, SPLIT_INFO } from './retentionText';
 import { DEFAULT_SHARE } from './retentionPreview';
 import { Collapsible } from '../../components/Collapsible';
 import { RowHighlightContext } from '../../components/SettingRow';
@@ -38,8 +38,8 @@ const SPLIT_PATH = 'retention.quality_split';
 const SHARING_PATH = 'retention.camera_sharing';
 
 const SHARING_CHOICES = [
-  { value: 'equal_time', label: 'The same history' },
-  { value: 'equal_space', label: 'The same space' },
+  { value: 'equal_time', label: 'Same days' },
+  { value: 'equal_space', label: 'Same space' },
 ];
 const SPLIT_CHOICES = [
   { value: 'time', label: 'By time' },
@@ -432,17 +432,24 @@ export function AutomaticRetentionRows({
         {...(adjust ? { adjust } : {})}
         {...(layer === 'global' ? { cameraOwn: own } : {})}
       />
+      {/* How the cameras share the disk: global only, in sight under the grid rather than inside Space split. */}
+      {layer === 'global' && (
+        <ChoiceSetting
+          scope={scope}
+          layer={layer}
+          path={SHARING_PATH}
+          label="Cameras"
+          info={
+            <>
+              {SHARING_LINES.map((line) => (
+                <p key={line}>{line}</p>
+              ))}
+            </>
+          }
+          choices={SHARING_CHOICES}
+        />
+      )}
       <SpaceSplit scope={scope} layer={layer} strategy="space">
-        {layer === 'global' && (
-          <ChoiceSetting
-            scope={scope}
-            layer={layer}
-            path={SHARING_PATH}
-            label="Cameras get"
-            info={SHARING_INFO}
-            choices={SHARING_CHOICES}
-          />
-        )}
         <ChoiceSetting
           scope={scope}
           layer={layer}
@@ -469,7 +476,6 @@ export function AutomaticRetentionRows({
 
 /** The paths under Space split: a search or a refusal of one of them opens it. */
 const SPACE_SPLIT_PATHS = [
-  SHARING_PATH,
   SPLIT_PATH,
   SHARE_PATH,
   EVENT_SPACE_PATH,
@@ -479,7 +485,7 @@ const SPACE_SPLIT_PATHS = [
 
 /**
  * "Space split" (retention grid plan, Task 6): how the room is divided, under the grid, collapsed with its summary
- * ("HQ/LQ by time 30 %, events 25 %"). Under Automatic the split between the qualities and the cameras, then the event
+ * ("HQ/LQ by time 30 %, events 25 %"). Under Automatic the split between the qualities, then the event
  * share; under Fixed days the event share alone, while the grid keeps event footage As space allows.
  */
 export function SpaceSplit({

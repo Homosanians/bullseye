@@ -685,10 +685,10 @@ export const CATALOG: readonly CatalogEntry[] = [
   {
     key: 'retention.camera_sharing',
     card: 'retention.kept',
-    label: 'Cameras get',
+    label: 'Cameras',
     help: SHARING_INFO,
-    options: ['The same history', 'The same space'],
-    keywords: ['busy cameras'],
+    options: ['Same days', 'Same space'],
+    keywords: ['busy cameras', 'share the disk', 'same history'],
   },
   {
     key: 'retention.quality_split',

@@ -32,8 +32,8 @@ export const EVENT_FOOTAGE_PATHS = [
 export const EVENT_TARGET_ALERT = 'retention-event-target-not-met';
 
 const SHARING_WORDS: Record<string, string> = {
-  equal_time: 'the same history',
-  equal_space: 'the same space',
+  equal_time: 'same days',
+  equal_space: 'same space',
 };
 
 /** The box's health, read once, for a camera's panel or the fixed days: the global automatic page passes its own. */
@@ -56,7 +56,7 @@ export function useHealth(given: Health | null | undefined): Health | null {
   return given !== undefined ? given : health;
 }
 
-/** The box's "Cameras get", which is global only: a camera's own scope does not list it. */
+/** The "Cameras" row's choice, which is global only: a camera's own scope does not list it. */
 function useSharing(scope: SettingsScope): string {
   const api = useApi();
   const own = Boolean(scope.stored('retention.camera_sharing'));
@@ -108,7 +108,7 @@ export function eventShortfall(health: Health | null, cameraId?: string): string
     : `Event footage target not met on ${alerts.length} cameras.`;
 }
 
-/** "Same as the camera: the same history, by time, 30% high quality" — the camera's own split, which a ticked box follows. */
+/** "Same as the camera: same days, by time, 30% high quality" — the camera's own split, which a ticked box follows. */
 export function cameraSplitText(
   scope: SettingsScope,
   strategy: 'space' | 'days',

@@ -8,15 +8,16 @@ import { english } from '../../i18n/generated/english';
 export const STRATEGY_INFO =
   'Automatic keeps as much as the space limit holds, shared between the cameras by how much each records, and you choose between longer history and higher quality. Fixed days keeps footage for the number of days you set, and the oldest goes first if the space fills before that.';
 
-const SAME_HISTORY =
-  'The same history: every camera keeps footage for the same number of days. Busy cameras get more of the disk.';
-const SAME_SPACE =
-  'The same space: every camera gets an equal share of the disk. Busy cameras keep fewer days.';
+/** The Cameras row's tip, one line per choice (the row draws each as its own paragraph). */
+export const SHARING_LINES = [
+  'Same days: every camera keeps the same number of days; busy cameras get more space.',
+  'Same space: every camera gets the same space; busy cameras keep fewer days.',
+] as const;
 const BY_TIME =
   'By time: high quality is kept for this part of the history; older footage is low quality only.';
 const BY_SPACE = "By space: high quality gets this part of each camera's space.";
 
-export const SHARING_INFO = `${SAME_HISTORY} ${SAME_SPACE}`;
+export const SHARING_INFO = SHARING_LINES.join(' ');
 
 export const SPLIT_INFO = `${BY_TIME} ${BY_SPACE}`;
 
@@ -35,7 +36,7 @@ export const EVENT_SPACE_INFO =
   "The most of the recordings' space that event footage may take, 1 to 90 percent. Nothing stays longer than the rest would.";
 
 export const EVENT_SPLIT_INFO =
-  "How the share is split between high and low quality. Same as the camera: as the camera's own footage is split, by Cameras get and the quality split. Otherwise by the high-quality part you set.";
+  "How the share is split between high and low quality. Same as the camera: as the camera's own footage is split, by Cameras and the quality split. Otherwise by the high-quality part you set.";
 
 export const EVENT_HQ_SHARE_INFO = "The high quality's part of the share, 10 to 90 percent.";
 
