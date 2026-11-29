@@ -1207,12 +1207,17 @@ public sealed partial class RetentionExecutor : IDisposable
             UsedBytes = usage.Bytes,
             BytesWindow = usage.WindowBytes,
             SpanWindow = usage.WindowFirst is { } first ? TimeSpan.FromTicks(Math.Clamp((now - first).Ticks, 0, SpaceBudgets.RateWindow.Ticks)) : TimeSpan.Zero,
+            CoveredWindow = TimeSpan.FromTicks(Math.Clamp(usage.WindowCovered.Ticks, 0, SpaceBudgets.RateWindow.Ticks)),
             OldestUtc = usage.Oldest,
             NewestEndUtc = usage.NewestEnd,
         };
 
         private List<StreamFigure> Measure() =>
-            [.. owner._smoother.Apply(now, [.. owner._index.StreamUsage(now - SpaceBudgets.RateWindow).Select(Figure)])];
+            [
+                .. owner._smoother.Apply(
+                    now,
+                    [.. owner._index.StreamUsage(now - SpaceBudgets.RateWindow, (camera, stream) => !owner._smoother.Holds(now, camera, stream)).Select(Figure)]),
+            ];
 
         /// <summary>A deleted segment's bytes off its stream's figure, so the next round and the end of the pass need not read the index again.</summary>
         private void Forget(Deletion deletion)
@@ -1731,7 +1736,9 @@ public sealed partial class RetentionExecutor : IDisposable
                             BudgetBytes = 0,
                             UsedBytes = Math.Max(0, figure.UsedBytes),
                             Settled = !SpaceBudgets.Writes(figure, now),
-                            BytesPerDay = SpaceBudgets.Writes(figure, now) && figure.SpanWindow >= SpaceBudgets.MinimumData ? figure.BytesWindow / figure.SpanWindow.TotalDays : null,
+                            BytesPerDay = SpaceBudgets.Writes(figure, now) && SpaceBudgets.RateSpan(figure, RetentionOf(figure.CameraId)) is { } span && span >= SpaceBudgets.MinimumData
+                                ? figure.BytesWindow / span.TotalDays
+                                : null,
                             OldestUtc = figure.OldestUtc,
                             NewestEndUtc = figure.NewestEndUtc,
                         }),

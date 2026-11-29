@@ -16,16 +16,17 @@ public sealed record StreamFigure(string CameraId, StreamRole Stream)
     public long BytesWindow { get; init; }
 
     /// <summary>
-    /// How long the stream has been written within that window: the time from its first segment of the window to now,
-    /// at most the window. Zero when nothing was written. A stream with less than a week of footage has the span it has.
-    /// <para>
-    /// This is a span, not the time the camera was recording: a camera that was off for part of the week and came back an hour
-    /// ago has older footage in the window too, so its span is the whole of it and its rate (bytes over span) is low. The rate rises
-    /// as the week rolls on, and the held rates are measured again every hour, so the camera's share is a little small until then.
-    /// A camera with no footage in the window has no span and is "estimating".
-    /// </para>
+    /// The calendar time the window spans for the stream: from its first segment of the window to now, at most the window. Zero when
+    /// nothing was written. The rate of a camera in Events only is over this (<see cref="SpaceBudgets.RateSpan"/>).
     /// </summary>
     public TimeSpan SpanWindow { get; init; }
+
+    /// <summary>
+    /// The time the stream's segments of the window cover, the gaps between them left out: the time it recorded. The rate of a camera
+    /// that records always is over this (<see cref="SpaceBudgets.RateSpan"/>). Zero when nothing was written; a camera with less than
+    /// an hour of it is "estimating".
+    /// </summary>
+    public TimeSpan CoveredWindow { get; init; }
 
     /// <summary>The start of the oldest footage of the stream.</summary>
     public DateTimeOffset? OldestUtc { get; init; }
@@ -131,6 +132,27 @@ public static class SpaceBudgets
     /// <summary>A camera with less than this of data has no measured rate yet.</summary>
     public static readonly TimeSpan MinimumData = TimeSpan.FromHours(1);
 
+    /// <summary>
+    /// The time a stream's bytes of the window are spread over to give its rate (PR 542 review, owner's decision of 2026-11-29 to
+    /// measure over a week). A camera that records always writes at its rate whenever it records, so its rate is over the time its
+    /// footage covers: a camera that was down part of the week, or keeps an old locked clip or old event footage (share mode keeps
+    /// events longer than regular footage), counts that footage's bytes and its time alike, and is neither measured small nor
+    /// trimmed for it. Measured over the calendar it would read four sevenths of its rate after three days down, and the old clip would
+    /// stretch its span to the week, its share shrinking with each pass. A camera in Events only keeps its event clips with gaps
+    /// between them on purpose: what it keeps a day is its bytes over the calendar days, and over the time its clips cover it would be
+    /// handed many times its need.
+    /// </summary>
+    public static TimeSpan RateSpan(StreamFigure figure, CameraRetention camera)
+    {
+        ArgumentNullException.ThrowIfNull(figure);
+        ArgumentNullException.ThrowIfNull(camera);
+        return camera.EventsOnlyHold is null ? figure.CoveredWindow : figure.SpanWindow;
+    }
+
+    /// <summary>The retention a camera follows: its own, or the global one.</summary>
+    private static CameraRetention SettingsOf(RetentionPolicy policy, string camera) =>
+        policy.Cameras.TryGetValue(camera, out CameraRetention? own) && own is not null ? own : policy.Global;
+
     /// <param name="figures">One entry per stream that has footage; a repeated stream is a mistake of the caller and the last wins.</param>
     /// <param name="policy">The shares, and the cameras that record.</param>
     /// <param name="limitBytes">The effective limit in bytes.</param>
@@ -152,7 +174,7 @@ public static class SpaceBudgets
         {
             bool recording = policy.RecordingCameras is null || policy.RecordingCameras.Contains(group.Key);
             bool removed = policy.ConfiguredCameras is not null && !policy.ConfiguredCameras.Contains(group.Key);
-            cameras.Add(new Camera(group.Key, [.. group], recording && !removed, removed, now));
+            cameras.Add(new Camera(group.Key, [.. group], recording && !removed, removed, now, SettingsOf(policy, group.Key)));
         }
 
         // What the settled streams hold is theirs; the pool is the rest.
@@ -218,7 +240,7 @@ public static class SpaceBudgets
         var wants = new List<(Camera Camera, decimal Main, decimal Sub)>(writing.Count);
         foreach (Camera camera in writing)
         {
-            CameraRetention settings = policy.Cameras.TryGetValue(camera.Id, out CameraRetention? own) && own is not null ? own : policy.Global;
+            CameraRetention settings = SettingsOf(policy, camera.Id);
             double main = camera.HasMain ? (camera.HasRate ? camera.MainPerDay : meanMain) : 0;
             double sub = camera.HasSub ? (camera.HasRate ? camera.SubPerDay : meanSub) : 0;
             double share = ShareOf(settings);
@@ -281,7 +303,7 @@ public static class SpaceBudgets
         return result;
     }
 
-    private sealed class Camera(string id, StreamFigure[] streams, bool recording, bool removed, DateTimeOffset now)
+    private sealed class Camera(string id, StreamFigure[] streams, bool recording, bool removed, DateTimeOffset now, CameraRetention settings)
     {
         private StreamFigure? _main;
         private StreamFigure? _sub;
@@ -311,7 +333,7 @@ public static class SpaceBudgets
             {
                 if (IsActive(stream))
                 {
-                    Span = stream.SpanWindow > Span ? stream.SpanWindow : Span;
+                    Span = RateSpan(stream, settings) > Span ? RateSpan(stream, settings) : Span;
                     IsWriting = true;
                     if (stream.Stream == StreamRole.Main)
                     {
@@ -333,12 +355,12 @@ public static class SpaceBudgets
         }
 
         /// <summary>
-        /// A stream's bytes per day over its own span: a main stream that keeps three days beside a sub stream of ten has three days of
-        /// bytes in the week, over three days, not the sub stream's seven. One with less than an hour of its own (just added) takes the
-        /// camera's span.
+        /// A stream's bytes per day over its own <see cref="RateSpan"/>: a main stream that keeps three days beside a sub stream of ten
+        /// has three days of bytes in the week, over three days, not the sub stream's seven. One with less than an hour of its own (just
+        /// added) takes the camera's.
         /// </summary>
         private double PerDay(StreamFigure stream) =>
-            stream.BytesWindow / (stream.SpanWindow >= MinimumData ? stream.SpanWindow : Span).TotalDays;
+            stream.BytesWindow / (RateSpan(stream, settings) >= MinimumData ? RateSpan(stream, settings) : Span).TotalDays;
 
         public void Budgets(decimal mainBudget, decimal subBudget, List<StreamBudget> into)
         {

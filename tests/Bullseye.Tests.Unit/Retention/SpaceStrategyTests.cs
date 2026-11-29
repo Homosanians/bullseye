@@ -474,6 +474,7 @@ public class SpaceStrategyTests
                 UsedBytes = group.Sum(s => s.SizeBytes),
                 BytesWindow = group.Where(s => Footage.Now - (s.Id.StartUtc + s.Duration) < SpaceBudgets.RateWindow).Sum(s => s.SizeBytes),
                 SpanWindow = Footage.Now - group.Where(s => Footage.Now - (s.Id.StartUtc + s.Duration) < SpaceBudgets.RateWindow).Min(s => s.Id.StartUtc),
+                CoveredWindow = group.Where(s => Footage.Now - (s.Id.StartUtc + s.Duration) < SpaceBudgets.RateWindow).Aggregate(TimeSpan.Zero, (sum, s) => sum + s.Duration),
                 OldestUtc = group.Min(s => s.Id.StartUtc),
                 NewestEndUtc = group.Max(s => s.Id.StartUtc + s.Duration),
             }),

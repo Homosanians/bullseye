@@ -483,7 +483,7 @@ internal static class SegmentIndexSql
 
     /// <summary>The bytes and the first start of the rows of one stream that start at $since or later: a read of those rows only.</summary>
     public const string StreamSince = """
-        SELECT COALESCE(SUM(size_bytes), 0), MIN(start_ms) FROM segments
+        SELECT COALESCE(SUM(size_bytes), 0), MIN(start_ms), COALESCE(SUM(duration_ticks), 0) FROM segments
         WHERE camera = $camera AND stream = $stream AND start_ms >= $since;
         """;
 

@@ -56,6 +56,7 @@ public static partial class RetentionPlanner
         public long NewestEnd;
         public long WindowBytes;
         public long WindowFirst;
+        public long WindowCovered;
         public bool Any;
         public bool HasWindow;
 
@@ -77,6 +78,7 @@ public static partial class RetentionPlanner
             if (end > now - SpaceBudgets.RateWindow.Ticks)
             {
                 WindowBytes += size;
+                WindowCovered += Math.Max(0, end - start);
                 WindowFirst = HasWindow ? Math.Min(WindowFirst, start) : start;
                 HasWindow = true;
             }
@@ -121,6 +123,7 @@ public static partial class RetentionPlanner
                     UsedBytes = Capped(Int128.Max(0, stats.Used - stats.Expired)),
                     BytesWindow = stats.WindowBytes,
                     SpanWindow = stats.HasWindow ? TimeSpan.FromTicks(Math.Clamp(input.Now - stats.WindowFirst, 0, SpaceBudgets.RateWindow.Ticks)) : TimeSpan.Zero,
+                    CoveredWindow = TimeSpan.FromTicks(Math.Clamp(stats.WindowCovered, 0, SpaceBudgets.RateWindow.Ticks)),
                     OldestUtc = Utc(stats.Oldest),
                     NewestEndUtc = Utc(stats.NewestEnd),
                 });
