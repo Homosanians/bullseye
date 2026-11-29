@@ -52,6 +52,23 @@ public class SpaceRateWindowTests
     }
 
     [Fact]
+    public void A_main_stream_that_keeps_less_than_the_week_is_measured_over_its_own_span_not_its_sub_streams()
+    {
+        // The gate keeps three days of main and ten of sub. The main stream's three days of bytes are over its own three days: over the
+        // sub stream's week its rate would be under half of what it writes, and its days, the high quality row's, more than twice too many.
+        RecordedSegment[] gate = [.. Footage.Recording("gate", StreamRole.Main, 3, Ten, 1000), .. Footage.Recording("gate", StreamRole.Sub, 10, Ten, 100)];
+        RetentionSnapshot snapshot = Footage.Snapshot(gate);
+
+        RetentionPlan plan = Footage.Plan(snapshot, Space(Total(gate) * 2));
+
+        StreamBudget main = plan.Summary.Streams.Single(b => b.CameraId == "gate" && b.Stream == StreamRole.Main);
+        StreamBudget sub = plan.Summary.Streams.Single(b => b.CameraId == "gate" && b.Stream == StreamRole.Sub);
+        Assert.Equal(144_000, main.BytesPerDay!.Value, 144_000 * 0.01);
+        Assert.Equal(14_400, sub.BytesPerDay!.Value, 14_400 * 0.01);
+        Assert.Equal(main.BudgetBytes / 144_000.0, main.EstimatedDays!.Value, 0.05);
+    }
+
+    [Fact]
     public void A_camera_set_to_record_that_wrote_nothing_in_a_day_keeps_its_footage_though_its_week_has_some()
     {
         // The yard stopped two days ago but is still set to record. It is settled, as it was when the rate was measured over a day: it keeps
