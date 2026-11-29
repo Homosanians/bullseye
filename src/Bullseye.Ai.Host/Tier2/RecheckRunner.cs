@@ -119,7 +119,7 @@ public sealed class RecheckRunner
     }
 
     /// <summary>Runs the job to its answer. Every way it can end is the answer; only the caller's own cancellation is thrown.</summary>
-    /// <param name="bound">The longest it may take.</param>
+    /// <param name="bound">The longest it may take, not counting the time its frames wait for their pace.</param>
     public async Task<RecheckOutcome> RunAsync(Tier2Job job, string hwDecode, Func<bool> mustYield, TimeSpan bound, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(job);
@@ -195,7 +195,10 @@ public sealed class RecheckRunner
                 catch (TimeoutException)
                 {
                     pace?.Tick();
-                    timedOut = _time.GetElapsedTime(started) >= bound;
+
+                    // The limit is for a job that hangs (a read or a decoder that never comes back), so the time its frames wait for their pace, which slows
+                    // it on purpose, is not counted (2026-11-29: paced jobs failed on time, and after three tries their spans were given up).
+                    timedOut = _time.GetElapsedTime(started) - (pace?.Paced ?? TimeSpan.Zero) >= bound;
                     starved = !timedOut && pace?.Starved == true;
                     stopped = timedOut || sink.Enough || mustYield() || starved;
                     if (stopped)
