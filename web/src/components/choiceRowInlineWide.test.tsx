@@ -93,6 +93,23 @@ test('on a wide window each row draws its rules in the row, never a popover to o
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+test("on a wide window every row holds the numbers' column, so the controls end at one edge", async () => {
+  stubViewportWidth(1440);
+  const user = userEvent.setup();
+  render(<Grid />);
+  // An Up to row at its own cap shows no number, but keeps the column empty.
+  await user.click(
+    within(screen.getByRole('radiogroup', { name: 'Regular, low quality' })).getByRole('radio', {
+      name: 'Up to',
+    }),
+  );
+  const columns = [...document.querySelectorAll('[data-cell] [data-detail]')];
+  expect(columns).toHaveLength(4);
+  expect(
+    readFileSync(join(__dirname, '../screens/settings/RetentionGridView.module.css'), 'utf8'),
+  ).toMatch(/\.inlineControl \.detail\s*\{[^}]*min-width:\s*var\(--retention-detail-width/);
+});
+
 test('on a wide window a row whose choice does not fit opens it in a popover, as before', async () => {
   stubViewportWidth(1440);
   stubNoRoomInline();
