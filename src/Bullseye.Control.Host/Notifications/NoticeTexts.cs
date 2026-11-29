@@ -336,7 +336,7 @@ public static class NoticeTexts
     }
 
     /// <summary>
-    /// The notice of a filter that holds a face condition (as another recorder words it). To a recipient who may see the face
+    /// The notice of a filter that holds a face condition. To a recipient who may see the face
     /// (<paramref name="mayReadFace"/>: the faces access and the camera's recordings), a face that named someone is "Person A, Door" with the
     /// time, the method, its whole percent and its word, and its crop; a face that named no one "Unknown face, Door". To anyone else, and for
     /// any event that is no face, the filter's name and the camera, never a name nor a face's picture.

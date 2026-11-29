@@ -338,7 +338,7 @@ function rowsAt(input: GridScreensInput, columns: number, width: number) {
 export const CELL_SHAPE_TOLERANCE = 0.1;
 
 /**
- * The Live grid at `columns`, as another recorder draws it (after cells stretched
+ * The Live grid at `columns` (after cells stretched
  * to the room gave 1 column of thin strips and 4 columns of tall cells): the columns share the
  * room's width, each tile as wide as its column, from the top left. Where the rows, as high as
  * shares of the room's height, give cells within `CELL_SHAPE_TOLERANCE` of the cameras' shape,

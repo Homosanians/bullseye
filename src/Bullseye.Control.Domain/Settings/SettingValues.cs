@@ -370,7 +370,7 @@ public enum HardwareDecodeMode
 }
 
 /// <summary>
-/// How a click on the picture (click to move) and a tap of a pad button move a PTZ camera (PTZ round 2, as another recorder has them). The joystick and a held
+/// How a click on the picture (click to move) and a tap of a pad button move a PTZ camera (PTZ round 2). The joystick and a held
 /// button are always a continuous move in the generic velocity space; these are for moves by an amount, which autotracking will use too. The generic mode
 /// (a short velocity move) was removed by the owner on 2026-10-29; a stored <c>generic</c> is read as no value, so the camera is on auto.
 /// </summary>

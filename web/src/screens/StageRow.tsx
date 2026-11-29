@@ -24,8 +24,8 @@ import { StageMenuSlotContext } from './timeline/stageMenuSlot';
  * nothing overlaps. The bar itself does not scroll: a
  * menu that opens from a control of the row is placed against it, not cut off.
  *
- * `corner` is Full screen («In the video corner», as YouTube and Apple do
- * it): an icon over the picture's bottom right corner, never in the row, where the row's edge cut
+ * `corner` is Full screen («In the video corner»): an
+ * icon over the picture's bottom right corner, never in the row, where the row's edge cut
  * it in half. It is part of the bar, so it fades with it in full screen and stays there to leave.
  */
 export function StageRow({
@@ -166,7 +166,7 @@ function pixels(element: HTMLElement, property: string, fallback: number): numbe
 /**
  * The gap that makes the first control the row cannot show peek out by 60 %, cut by the screen's
  * edge (a row that ends on a whole control does not look as if
- * it scrolls; Apple's rows show part of the next item). The short fade lies on that part only,
+ * it scrolls; showing part of the next item says it does). The short fade lies on that part only,
  * never on a control shown whole. The controls before it are packed with one fixed gap, at least
  * `--space-1`, as many as fit. Null where everything fits, or nothing is measured (no layout): the
  * row keeps its plain gap.

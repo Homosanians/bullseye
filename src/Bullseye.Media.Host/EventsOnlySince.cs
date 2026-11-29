@@ -3,7 +3,7 @@ using Bullseye.Media.Retention;
 namespace Bullseye.Media.Host;
 
 /// <summary>
-/// When each camera became Events only (as another recorder does): the hold window cuts only footage recorded from then on, and
+/// When each camera became Events only: the hold window cuts only footage recorded from then on, and
 /// what was recorded before keeps its retention. The media core records the time itself, when a configuration that turns a camera's hold
 /// on takes effect, whether the camera's own mode or the global one it follows did; the control plane resolves the layers and sends the
 /// hold alone. The time is kept with the configuration that runs, so it is saved with it and survives a restart.

@@ -24,7 +24,7 @@ const LOW = (16 / 9) * (1 - CELL_SHAPE_TOLERANCE);
 const HIGH = (16 / 9) * (1 + CELL_SHAPE_TOLERANCE);
 
 /*
- * 16:9 tiles that fill the grid's width, as another recorder draws them (after cells
+ * 16:9 tiles that fill the grid's width (after cells
  * stretched to the room gave 1 column of thin strips and 4 columns of tall cells): equal columns
  * of the room's width, from the top left. Where rows sharing the room's height give cells within
  * 10% of 16:9, they fill it exactly; otherwise the tiles are exactly 16:9, rows as tall as the

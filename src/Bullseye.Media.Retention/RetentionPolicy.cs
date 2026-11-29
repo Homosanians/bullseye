@@ -107,7 +107,7 @@ public sealed record CameraRetention
     public TimeSpan? EventsOnlyHold { get; init; }
 
     /// <summary>
-    /// When the camera became Events only (as another recorder does): the hold cuts only footage that starts at or after it, and
+    /// When the camera became Events only: the hold cuts only footage that starts at or after it, and
     /// footage recorded before keeps its retention. The media core records it when a configuration that turns the hold on takes effect
     /// (<c>EventsOnlySince.Stamp</c>) and keeps it while the hold stays on. Null with a hold cuts nothing.
     /// </summary>
