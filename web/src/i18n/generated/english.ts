@@ -735,6 +735,7 @@ export const english = {
       ruleLabel: 'Rule',
       upToChoice: 'Up to',
       upToField: 'Up to',
+      upToFieldOf: '{cell}, up to',
       says: '{cell}: {rule}',
       saysWithDetail: '{cell}: {rule}, {detail}',
       problemOf: '{cell}: {problem}',

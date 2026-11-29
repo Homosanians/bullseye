@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { SettingData } from '../api/types';
-import { stubViewportWidth } from '../test/viewport';
+import { stubNoRoomInline, stubViewportWidth } from '../test/viewport';
 import { gridOf, type GridStrategy } from './settings/retentionGrid';
 import { cellNumbers, keptEstimates } from './settings/retentionNumbers';
 import { RetentionGrid } from './settings/RetentionGridView';
@@ -17,6 +17,7 @@ import { useRetentionGridEdit, type RetentionGridEditReport } from './settings/r
  */
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -86,6 +87,7 @@ async function openCell(user: ReturnType<typeof userEvent.setup>, name: string) 
 
 test('clearing a field after an edit leaves no stale draft and blocks Save', async () => {
   stubViewportWidth(1440);
+  stubNoRoomInline();
   const user = userEvent.setup();
   const onEdit = vi.fn();
   render(
@@ -119,6 +121,7 @@ test('clearing a field after an edit leaves no stale draft and blocks Save', asy
 
 test('under Fixed days the event row turns to Up to one cell at a time and unblocks once both are set', async () => {
   stubViewportWidth(1440);
+  stubNoRoomInline();
   const user = userEvent.setup();
   const onEdit = vi.fn();
   render(
@@ -157,6 +160,7 @@ test('under Fixed days the event row turns to Up to one cell at a time and unblo
 
 test('lengthening high quality past low quality, then low quality, ends valid', async () => {
   stubViewportWidth(1440);
+  stubNoRoomInline();
   const user = userEvent.setup();
   const onEdit = vi.fn();
   render(
@@ -202,6 +206,7 @@ const preset = (name: string) =>
 
 test('a Custom grid, then Saver, then Custom puts the custom cells back', async () => {
   stubViewportWidth(1440);
+  stubNoRoomInline();
   const user = userEvent.setup();
   const onEdit = vi.fn();
   render(
@@ -230,6 +235,7 @@ test('a Custom grid, then Saver, then Custom puts the custom cells back', async 
 
 test('opened on Standard, Custom is off; after an edit and Standard, Custom puts the edit back', async () => {
   stubViewportWidth(1440);
+  stubNoRoomInline();
   const user = userEvent.setup();
   render(<Screen values={{}} strategy="space" onEdit={vi.fn()} />);
   expect(preset('Standard')).toBeChecked();
@@ -250,4 +256,29 @@ test('opened on Standard, Custom is off; after an edit and Standard, Custom puts
   await user.click(preset('Custom'));
   expect(preset('Custom')).toBeChecked();
   expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 30 days');
+});
+
+test('on a wide window, clearing a row amount in place says the problem under the row and blocks Save', async () => {
+  // The inline path: the rules and the amount are in the row, no popover.
+  stubViewportWidth(1440);
+  const user = userEvent.setup();
+  const onEdit = vi.fn();
+  render(
+    <Screen
+      values={{ 'retention.cap_regular_hq': 12, 'retention.event_mode': 'share' }}
+      strategy="space"
+      onEdit={onEdit}
+    />,
+  );
+  const field = screen.getByRole('spinbutton', { name: 'Regular, high quality, up to' });
+  await user.clear(field);
+  await user.type(field, '24');
+  expect(save()).toBeEnabled();
+  await user.clear(field);
+  expect(last(onEdit)).toMatchObject({ blocked: true, drafts: [] });
+  expect(save()).toBeDisabled();
+  const problem = 'Regular, high quality: Up to 0 h is not a cap; choose As space allows';
+  expect(screen.getByText(problem)).toBeVisible();
+  expect(field).toHaveAccessibleDescription(problem);
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

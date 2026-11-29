@@ -508,6 +508,56 @@
   color: var(--color-text-tertiary);
 }
 
+/* A choice that fits drawn in its row on a wide window, and its Don't. */
+.choiceInlineRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  max-width: 720px;
+  min-height: var(--size-setting-row);
+  padding: var(--space-1) var(--space-2);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.choiceInlineControl {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.choiceInlineDetail {
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.choiceInlineValue {
+  color: var(--color-text-accent);
+}
+
+.choiceInlineDont {
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+
+.choiceInlineDont .choiceInlineRow {
+  align-self: stretch;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised-hover);
+}
+
+.choiceInlinePopover {
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+}
+
 /* The Feed list as it stands in a side panel: the panel width at most, its rows as drawn there. */
 .feedDemo {
   display: flex;

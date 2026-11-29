@@ -6,7 +6,7 @@ import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../api/mock';
 import { openSpaceSplit } from '../test/spaceSplit';
-import { stubViewportWidth } from '../test/viewport';
+import { stubNoRoomInline, stubViewportWidth } from '../test/viewport';
 import { Settings } from './Settings';
 
 /*
@@ -112,8 +112,17 @@ test('the global Retention page draws the timeline over four rows, one per kind 
   expect(within(form).queryByText(/^About /)).toBeNull();
 });
 
-test('a row opens the cell editor: a popover from 1024 px', async () => {
+test('from 1024 px a row draws its rules in place where they fit', async () => {
   stubViewportWidth(1440);
+  renderSettings(demo());
+  const form = await retention();
+  expect(within(form).getByRole('radiogroup', { name: 'Events, low quality' })).toBeInTheDocument();
+  expect(within(form).queryByRole('button', { name: /^Events, low quality/ })).toBeNull();
+});
+
+test('a row opens the cell editor: a popover from 1024 px where its rules do not fit', async () => {
+  stubViewportWidth(1440);
+  stubNoRoomInline();
   const user = userEvent.setup();
   renderSettings(demo());
   const form = await retention();

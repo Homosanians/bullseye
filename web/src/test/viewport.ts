@@ -21,3 +21,21 @@ export function stubViewportWidth(width: number): void {
     removeEventListener: () => undefined,
   }));
 }
+
+/**
+ * Makes every inline choice measured with `useFits` too wide for its room: the probe
+ * (`data-fit-probe`) is wider than the room it is measured against (`data-fit-room`), so a wide
+ * window's row opens its choice as a narrow one does. Undone by `vi.restoreAllMocks()`.
+ */
+export function stubNoRoomInline(): void {
+  vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.hasAttribute('data-fit-probe') ? 900 : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.hasAttribute('data-fit-room') ? 600 : 0;
+  });
+}
