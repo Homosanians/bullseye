@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
@@ -139,6 +141,23 @@ test('on a wide window the slider is part of the HQ split row, in its right cont
   expect(within(split).getByRole('radio', { name: 'By days' })).toBeChecked();
   // No heading of its own any more.
   expect(within(form).queryByText('History or quality')).toBeNull();
+});
+
+test('in the HQ split row the segmented control hugs its options while the slider takes the column', async () => {
+  stubViewportWidth(1440);
+  renderSettings();
+  const form = await retention();
+  const split = await within(form).findByRole('radiogroup', { name: 'HQ split' });
+  // The control column's group (jsdom lays nothing out: its rules are read from the stylesheet).
+  expect(split.parentElement?.classList.contains('hqSplit')).toBe(true);
+  const css = readFileSync(join(__dirname, 'settings/settings.module.css'), 'utf8');
+  const rule = (name: string) => new RegExp(`\\.${name}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+  // Not stretched across the column: the column's children start at its left and keep their own width.
+  expect(rule('hqSplit')).toMatch(/align-items:\s*flex-start;/);
+  // The slider's line is the one that takes the column's full width.
+  const share = form.querySelector('[data-setting-path="retention.high_quality_share"]');
+  expect(share?.classList.contains('hqShare')).toBe(true);
+  expect(rule('hqShare')).toMatch(/align-self:\s*stretch;/);
 });
 
 test("Space split says the split in its summary and explains each camera's space in its tip", async () => {
