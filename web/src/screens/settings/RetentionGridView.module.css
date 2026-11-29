@@ -23,8 +23,13 @@
 }
 
 /* Custom is never a choice to press: unselected it reads as disabled (components.md, the retention grid's presets). */
+/*
+ * Custom is never a choice to press (the Preset tip says why), but it never looks disabled either: unselected it reads
+ * as any unselected option, selected as any selected one.
+ */
 .presets label:has(input:disabled):not(:has(input:checked)) {
-  opacity: 0.55;
+  color: var(--color-text-secondary);
+  cursor: default;
 }
 
 /* Selected, Custom reads as any selected option: never greyed as a disabled one. */
@@ -41,19 +46,39 @@
 .rows {
   display: flex;
   flex-direction: column;
+  gap: var(--space-3);
 }
 
-/* A hairline between rows, none above the first: the rows are a list, never boxes. */
-.rows > * + * {
-  border-top: var(--border-width) solid var(--color-border);
+.group {
+  display: flex;
+  flex-direction: column;
 }
 
-.keptRow {
+/* A quiet subheading: small, secondary, no hairline of its own; Regular's carries Kept at its right end. */
+.groupHead {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  min-height: var(--size-setting-row);
+  min-height: var(--size-control);
   padding-left: var(--space-2);
+}
+
+.groupTitle {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-sm);
+}
+
+/* The data rows under it, a hairline between them and above the first. */
+.list > * {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.presetHead {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
 }
 
 .cell {
@@ -72,6 +97,11 @@
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
+}
+
+.rowButton:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
 }
 
 .rowButton:hover:not(:disabled) {

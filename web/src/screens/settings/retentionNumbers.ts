@@ -3,7 +3,6 @@ import type { SettingData, StreamEstimate } from '../../api/types';
 import { eventCost, type EventChoice, type EventCost, type RetentionContext } from './eventCost';
 import {
   CELL_KEYS,
-  cellName,
   formatCap,
   type CellEstimate,
   type CellKey,
@@ -74,12 +73,6 @@ const short = (days: number) => {
   const { value, unit } = shown(days);
   return lengthOf(value, unit);
 };
-const spoken = (days: number) => {
-  const { value, unit } = shown(days);
-  return unit === 'hours'
-    ? getI18n().t('retentionTimeline.spoken.hours', { count: value })
-    : getI18n().t('retentionTimeline.spoken.days', { count: value });
-};
 /** A length in the one format: "6 h", "13 d". */
 export const formatKeptLength = short;
 /** Whole days as the one format writes them: "7 d". */
@@ -131,103 +124,6 @@ export function formatKept(numbers: KeptNumbers): string {
     }
   }
   return why(t('retentionTimeline.of', { now: short(now), limit: limitText }));
-}
-
-/** The same in words, for the timeline's text alternative: "27 days kept of 144 days that fit". */
-export function spokenKept(numbers: KeptNumbers): string {
-  if (numbers.state === 'notKept') return getI18n().t('retentionTimeline.spoken.notKept');
-  const { now, cap, fits } = numbers;
-  const limit = limitOf(numbers);
-  let says: string;
-  if (limit === null) {
-    says =
-      now === null
-        ? getI18n().t('retentionTimeline.spoken.notEstimated')
-        : getI18n().t('retentionTimeline.spoken.nowOnly', { now: spoken(now) });
-  } else if (now === null) {
-    says =
-      cap !== null
-        ? getI18n().t('retentionTimeline.spoken.capOnly', { cap: spoken(cap) })
-        : getI18n().t('retentionTimeline.spoken.fitsOnly', { fits: spoken(limit) });
-  } else if (reached(numbers)) {
-    says =
-      cap !== null
-        ? getI18n().t('retentionTimeline.spoken.atCap', { cap: spoken(cap) })
-        : getI18n().t('retentionTimeline.spoken.full', { limit: spoken(limit) });
-  } else {
-    says =
-      cap !== null
-        ? getI18n().t('retentionTimeline.spoken.upTo', { now: spoken(now), cap: spoken(cap) })
-        : getI18n().t('retentionTimeline.spoken.of', {
-            now: spoken(now),
-            fits: spoken(fits ?? limit),
-          });
-  }
-  return numbers.state === 'sameAsRegular'
-    ? getI18n().t('retentionTimeline.spoken.sameAsRegular', { rest: says })
-    : says;
-}
-
-/** The axis's ticks in days: 0, 12 h, 2 d, 7 d, 30 d, 150 d, and past 150 d as far as the longest value. */
-const BASE_TICKS = [0, 0.5, 2, 7, 30, 150];
-const LONG_TICKS = [365, 730, 1825, 3650];
-
-/** Where the axis ends: 150 days, or the first long tick that holds the longest value. */
-export function timelineEnd(numbers: CellNumbers): number {
-  const longest = Math.max(
-    0,
-    ...CELL_KEYS.flatMap((key) => {
-      const each = numbers[key];
-      if (each.state === 'notKept') return [];
-      return [each.now, each.fits, each.cap].filter((days): days is number => days !== null);
-    }),
-  );
-  if (longest <= 150) return 150;
-  return LONG_TICKS.find((tick) => tick >= longest) ?? LONG_TICKS[LONG_TICKS.length - 1] ?? 3650;
-}
-
-/** The ticks up to `end`. */
-export function timelineTicks(end: number): number[] {
-  return [...BASE_TICKS, ...LONG_TICKS].filter((tick) => tick <= end);
-}
-
-/** The least room between two tick labels' centres, in pixels: "150 d" and "1 y" side by side. */
-const TICK_ROOM_PX = 40;
-
-/**
- * The ticks an axis `width` pixels wide has room for: 0 and the end always, and between them each tick at least
- * `TICK_ROOM_PX` from the one kept before it and from the end. With no width known (a test's DOM), every tick.
- */
-export function visibleTicks(end: number, width: number | null): number[] {
-  const ticks = timelineTicks(end);
-  if (width === null || width <= 0) return ticks;
-  const at = (tick: number) => (timelineX(tick, end) / 100) * width;
-  const kept: number[] = [];
-  for (const tick of ticks) {
-    const last = kept.at(-1);
-    if (tick === end) {
-      while (kept.length > 1 && at(end) - at(kept.at(-1) ?? 0) < TICK_ROOM_PX) kept.pop();
-      kept.push(tick);
-    } else if (last === undefined || at(tick) - at(last) >= TICK_ROOM_PX) {
-      kept.push(tick);
-    }
-  }
-  return kept;
-}
-
-/** A length's place on the log axis, 0 to 100 (percent): log(1 + hours) over log(1 + the axis's hours). */
-export function timelineX(days: number, end: number): number {
-  const clamped = Math.min(Math.max(0, days), end);
-  return (Math.log1p(clamped * 24) / Math.log1p(end * 24)) * 100;
-}
-
-/** A tick's label: "0", "12 h", "2 d", and from a year on in years, "1 y", "5 y". */
-export function tickLabel(days: number): string {
-  if (days === 0) return '0';
-  if (days >= 365) {
-    return getI18n().t('retentionTimeline.length.years', { count: Math.round(days / 365) });
-  }
-  return short(days);
 }
 
 /**
@@ -325,8 +221,14 @@ export function cellNumbers(
         ? null
         : age;
     // Fixed days: the row is an age, and the space that holds less than it is the limit; it says why.
-    const spaceShort = grid.strategy === 'days' && cap !== null && !binds;
-    return { now, fits, cap: binds ? cap : null, ...(spaceShort ? { spaceShort } : {}) };
+    return {
+      now,
+      fits,
+      cap: binds ? cap : null,
+      ...(grid.strategy === 'days' && cap !== null && !binds
+        ? { spaceShort: true, target: cap }
+        : {}),
+    };
   };
 
   /** Fixed days: the stream's own days, before its regular cap. */
@@ -426,14 +328,6 @@ export function keptEstimates(
     return [key, { rule, detail }];
   });
   return Object.fromEntries(entries) as Record<CellKey, CellEstimate>;
-}
-
-/** The timeline's text alternative: every cell's value in words. */
-export function timelineText(numbers: CellNumbers): string {
-  const cells = CELL_KEYS.map((key) =>
-    getI18n().t('retentionTimeline.cell', { cell: cellName(key), says: spokenKept(numbers[key]) }),
-  ).join(' ');
-  return getI18n().t('retentionTimeline.label', { cells });
 }
 
 /** The event footage values as the settings say them. */

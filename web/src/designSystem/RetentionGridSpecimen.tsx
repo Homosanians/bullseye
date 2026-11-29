@@ -346,7 +346,7 @@ export function RetentionTimelineSpecimen() {
             </div>
           </div>
         ),
-        why: 'read only: a log axis from 0 to 150 days (further, in years, when something keeps longer), a lane per quality, regular footage and events in two hues of their own; solid is kept now, light is what more fits, a dark mark is a cap that binds; one image whose text says each value as the rows do; the legend and the measuring line (polite, while nothing is estimated yet) under it.',
+        why: 'read only, back by dates: today at the right end, the farthest reach at the left, date ticks that never collide; a lane per quality labelled with its reach in dates; one run of colours, regular from today then the events kept apart beyond it; solid is kept now, light what more fits, a mark a cap that binds; one image whose text says the dates; the legend and the measuring line (polite, while nothing is estimated yet) under it.',
       }}
       bad={{
         example: (

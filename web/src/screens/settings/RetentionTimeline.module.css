@@ -1,47 +1,41 @@
 /*
- * The retention timeline: a lane per quality (HQ, LQ), in each a regular bar and an event bar over a log axis, one set
- * of gridlines across both lanes; the axis's ticks under them; then, outside the image, the measuring line and a
- * one-line legend. Its two hues are its own tokens (`--color-kept-regular`, `--color-kept-events`), never the quality
- * blues of the storage bar and the slider, so each hue means one thing on the page; light and dark both hold.
+ * The retention timeline back by dates: a lane per quality (its label and reach left, one run of colours right) over
+ * a calendar whose right end is today; one set of gridlines across both lanes; the dates under them; then, outside
+ * the image, the measuring line and a one-line legend. Its hues are its own tokens (`--color-kept-regular`, a muted
+ * teal; `--color-kept-events`), never the quality blues of the storage bar and the slider; light and dark both hold.
  */
 .root {
-  --timeline-label: 2.5rem;
+  --timeline-label: 7.5rem;
   /* What more fits: the hue at 42 %, edged in it, so a sliver still shows on a dark card. */
   --timeline-more: 42%;
+  --timeline-bar: 0.75rem;
 
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   min-width: 0;
-  /* The legend is the timeline's last line: room before the presets under it. */
   padding-bottom: var(--space-3);
 }
 
 .plot {
   display: grid;
   grid-template-columns: var(--timeline-label) minmax(0, 1fr);
-  row-gap: var(--space-1);
+  grid-template-rows: auto auto auto;
+  column-gap: var(--space-3);
+  row-gap: var(--space-3);
 }
 
-.labels {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-around;
-  padding: var(--space-1-5) 0;
+@media (min-width: 768px) {
+  .root {
+    --timeline-label: 11rem;
+  }
 }
 
-.laneLabel {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
-}
-
-.track {
+/* The gridlines, once across both lanes. */
+.grid {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-1-5) 0;
+  grid-column: 2;
+  grid-row: 1 / 3;
 }
 
 .gridline {
@@ -52,61 +46,78 @@
   background: var(--color-chart-grid);
 }
 
-.lane {
+/* A lane: its label and reach on the left, centred on its run. */
+.laneRow {
+  position: relative;
+  z-index: 1;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: inherit;
+  column-gap: inherit;
+  align-items: center;
+}
+
+.laneLabel {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  min-width: 0;
 }
 
-.bar {
+.quality {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-sm);
+}
+
+.note {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  overflow-wrap: anywhere;
+}
+
+.lane {
   position: relative;
-  height: 0.5rem;
+  height: var(--timeline-bar);
 }
 
-.now,
-.more {
+.run {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 0;
   box-sizing: border-box;
 }
 
-/* Each visible run is round at its two outer ends, square where its solid and light parts meet. */
-.now {
-  border-radius: var(--radius-round) 0 0 var(--radius-round);
-}
-
-.now[data-end] {
-  border-radius: var(--radius-round);
-}
-
-.more {
-  border-radius: 0 var(--radius-round) var(--radius-round) 0;
-}
-
-.more[data-start] {
-  border-radius: var(--radius-round);
-}
-
-.bar[data-kind='regular'] {
+.run[data-run^='regular'] {
   --hue: var(--color-kept-regular);
 }
 
-.bar[data-kind='events'] {
+.run[data-run^='events'] {
   --hue: var(--color-kept-events);
 }
 
-.now {
+.run[data-run$='now'] {
   background: var(--hue);
 }
 
-.more {
+.run[data-run$='fits'] {
   background: color-mix(in srgb, var(--hue) var(--timeline-more), transparent);
   box-shadow: inset 0 0 0 var(--border-width) color-mix(in srgb, var(--hue) 70%, transparent);
 }
 
-/* A cap that binds: a mark across the bar, taller than it. */
+/* Round at the run's two outer ends: today's (right) and the farthest (left). */
+.run[data-near] {
+  border-top-right-radius: var(--radius-round);
+  border-bottom-right-radius: var(--radius-round);
+}
+
+.run[data-far] {
+  border-top-left-radius: var(--radius-round);
+  border-bottom-left-radius: var(--radius-round);
+}
+
+/* A cap that binds: a mark across the lane, taller than it. */
 .cap {
   position: absolute;
   top: calc(-1 * var(--space-1));
@@ -117,8 +128,20 @@
   border-radius: 1px;
 }
 
+/* A Fixed-days target the space does not reach: a dashed mark at the row's days. */
+.target {
+  position: absolute;
+  top: calc(-1 * var(--space-1));
+  bottom: calc(-1 * var(--space-1));
+  width: 0;
+  margin-left: -1px;
+  border-left: 2px dashed var(--color-text-secondary);
+}
+
 .ticks {
   position: relative;
+  grid-column: 2;
+  grid-row: 3;
   height: var(--line-height-sm);
 }
 
@@ -132,12 +155,13 @@
   white-space: nowrap;
 }
 
-.tick[data-edge='start'] {
-  transform: none;
-}
-
+/* Today at the right end, the farthest day at the left: the labels stay inside the axis. */
 .tick[data-edge='end'] {
   transform: translateX(-100%);
+}
+
+.tick[data-edge='start'] {
+  transform: none;
 }
 
 .measuring {
@@ -151,7 +175,7 @@
   display: none;
 }
 
-/* One line at 390 px: four short keys. */
+/* One line at 390 px: five short keys. */
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -171,37 +195,26 @@
 
 .swatch {
   display: inline-block;
+  box-sizing: border-box;
   width: 0.75rem;
   height: 0.5rem;
   border-radius: var(--radius-round);
 }
 
-.swatch[data-kind='regular'] {
+.swatch[data-swatch='regular'] {
   background: var(--color-kept-regular);
 }
 
-.swatch[data-kind='events'] {
+.swatch[data-swatch='events'] {
   background: var(--color-kept-events);
 }
 
-/* Solid kept now, light more fits: one key, its two halves in a neutral hue (the hue says the kind). */
-.split {
-  display: inline-flex;
-  width: 1rem;
-  height: 0.5rem;
-}
-
-.split > span {
-  flex: 1;
-}
-
-.split > [data-shade='now'] {
-  border-radius: var(--radius-round) 0 0 var(--radius-round);
+/* Now and Fits in a neutral hue: the hue says the kind, the shade says now or what more fits. */
+.swatch[data-swatch='now'] {
   background: var(--color-text-secondary);
 }
 
-.split > [data-shade='more'] {
-  border-radius: 0 var(--radius-round) var(--radius-round) 0;
+.swatch[data-swatch='fits'] {
   background: color-mix(in srgb, var(--color-text-secondary) var(--timeline-more), transparent);
   box-shadow: inset 0 0 0 var(--border-width)
     color-mix(in srgb, var(--color-text-secondary) 70%, transparent);

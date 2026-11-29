@@ -6,6 +6,7 @@ import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { DurationField, LONG_DURATION_UNITS } from '../../components/DurationField';
 import { Icon } from '../../components/Icon';
+import { InfoTip } from '../../components/InfoTip';
 import { Popover } from '../../components/Popover';
 import { SegmentedControl, type SegmentedOption } from '../../components/SegmentedControl';
 import { SettingMark, SettingResetButton } from '../../components/SettingRow';
@@ -116,8 +117,11 @@ export function RetentionGrid({
   const presetId = `${base}-preset`;
   const presetRow = presets && (
     <div className={styles.presets}>
-      <span id={presetId} className={styles.presetLabel} aria-hidden="true">
-        {t('retentionGrid.presetLabel')}
+      <span className={styles.presetHead}>
+        <span id={presetId} className={styles.presetLabel} aria-hidden="true">
+          {t('retentionGrid.presetLabel')}
+        </span>
+        <InfoTip about={t('retentionGrid.presetLabel')}>{t('retentionGrid.presetInfo')}</InfoTip>
       </span>
       <SegmentedControl<PresetName>
         label={t('retentionGrid.presetLabel')}
@@ -248,13 +252,23 @@ export function RetentionGrid({
     >
       {presetRow}
       <div className={styles.rows}>
-        <div className={styles.keptRow}>
-          <span className={styles.rowLabel}>{rowName('regular')}</span>
-          {kept}
-        </div>
-        {(['regularHigh', 'regularLow', 'eventHigh', 'eventLow'] as const).map((key) =>
-          cellView(key),
-        )}
+        {(['regular', 'events'] as const).map((row) => {
+          const headId = `${base}-${row}-head`;
+          const keys: readonly CellKey[] =
+            row === 'regular' ? ['regularHigh', 'regularLow'] : ['eventHigh', 'eventLow'];
+          return (
+            // A quiet subheading over its two rows: Regular carries Kept; neither is a row of its own.
+            <div key={row} role="group" aria-labelledby={headId} className={styles.group}>
+              <div className={styles.groupHead}>
+                <span id={headId} className={styles.groupTitle}>
+                  {rowName(row)}
+                </span>
+                {row === 'regular' && kept}
+              </div>
+              <div className={styles.list}>{keys.map((key) => cellView(key))}</div>
+            </div>
+          );
+        })}
       </div>
       {open !== null && inPopover && (
         <Popover

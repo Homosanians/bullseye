@@ -673,6 +673,7 @@
     },
     "label": "Kept footage",
     "presetLabel": "Preset",
+    "presetInfo": "Fills the four rows at once. Custom is shown when the rows match no preset: it is not a choice of its own, so change a row to make one.",
     "kept": "Kept",
     "keptName": "Kept, regular footage",
     "ruleLabel": "Rule",
@@ -701,14 +702,14 @@
     "legend": {
       "regular": "Regular",
       "events": "Events",
-      "split": "Now / fits",
+      "now": "Now",
+      "fits": "Fits",
       "cap": "Cap"
     },
     "measuring": "Not estimated yet: measuring what the cameras record takes about an hour.",
     "length": {
       "hours": "{count} h",
-      "days": "{count} d",
-      "years": "{count} y"
+      "days": "{count} d"
     },
     "of": "{now} of {limit}",
     "unknown": "–",
@@ -716,21 +717,18 @@
     "upTo": "up to {value}",
     "notKept": "Not kept",
     "notEstimated": "Not estimated yet",
-    "spoken": {
-      "hours": "{count, plural, one {# hour} other {# hours}}",
-      "days": "{count, plural, one {# day} other {# days}}",
-      "of": "{now} kept of {fits} that fit",
-      "full": "{limit} kept, all that fits",
-      "upTo": "{now} kept, up to {cap}",
-      "atCap": "{cap} kept, its cap",
-      "fitsOnly": "{fits} fit",
-      "capOnly": "up to {cap}",
-      "nowOnly": "{now} kept",
+    "dated": {
       "notKept": "not kept",
+      "sameAsRegular": "same as regular",
       "notEstimated": "not estimated yet",
-      "sameAsRegular": "same as regular, {rest}"
+      "from": "from {now}",
+      "upTo": "up to {cap}",
+      "fitsBack": "fits back to {limit}",
+      "full": "back to {limit}, full",
+      "span": "from {now}, fits back to {limit}"
     }
   },
+
   "caseQuality": {
     "clipOnlyStandard": "Only standard quality is kept for this clip.",
     "clipOnlyHigh": "Only high quality is kept for this clip.",
