@@ -5,7 +5,7 @@ import { beforeEach, expect, test } from 'vitest';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../api/mock';
-import { ageLimitEffect } from './settings/retentionPreview';
+import { ageLimitEffect } from './settings/retentionNumbers';
 import { AGE_LIMIT_CAMERA_INFO, AGE_LIMIT_INFO } from './settings/retentionText';
 import { openSpaceSplit } from '../test/spaceSplit';
 import { Settings } from './Settings';
@@ -61,22 +61,19 @@ test('the tip says the limit takes every quality and event footage, frees space 
   expect(AGE_LIMIT_CAMERA_INFO).toMatch(/less important camera/);
 });
 
-test('the effect is the longest history against the limit, and nothing without an estimate or a limit', () => {
-  expect(ageLimitEffect({ high: 4, low: 12 }, 7)).toEqual({ days: 12, capped: true });
-  expect(ageLimitEffect({ high: 4, low: 12 }, 30)).toEqual({ days: 12, capped: false });
-  // A camera with high quality only: its one stream is its history.
-  expect(ageLimitEffect({ high: 9, low: null }, 7)).toEqual({ days: 9, capped: true });
-  expect(ageLimitEffect({ high: null, low: null }, 7)).toBeNull();
+test('the effect is the room against the limit, and nothing without a room or a limit', () => {
+  expect(ageLimitEffect(12, 7)).toEqual({ days: 12, capped: true });
+  expect(ageLimitEffect(12, 30)).toEqual({ days: 12, capped: false });
   expect(ageLimitEffect(null, 7)).toBeNull();
-  expect(ageLimitEffect({ high: 4, low: 12 }, null)).toBeNull();
+  expect(ageLimitEffect(12, null)).toBeNull();
 });
 
-test('the shown days decide whether the limit cuts: never "about 7 days, capped at 7 days"', () => {
-  // formatHistory shows 7.04 as "7 days" and 10.4 as "10 days": the same as the limit, so not cut.
-  expect(ageLimitEffect({ high: 2, low: 7.04 }, 7)).toEqual({ days: 7.04, capped: false });
-  expect(ageLimitEffect({ high: 3, low: 10.4 }, 10)).toEqual({ days: 10.4, capped: false });
-  expect(ageLimitEffect({ high: 2, low: 7.06 }, 7)).toEqual({ days: 7.06, capped: true });
-  expect(ageLimitEffect({ high: 3, low: 10.6 }, 10)).toEqual({ days: 10.6, capped: true });
+test('the one format decides whether the limit cuts: never "Room for 7 d, capped at 7 d"', () => {
+  // "7 d" and "10 d" as the one format rounds them: the same as the limit, so not cut.
+  expect(ageLimitEffect(7.4, 7)).toEqual({ days: 7.4, capped: false });
+  expect(ageLimitEffect(10.4, 10)).toEqual({ days: 10.4, capped: false });
+  expect(ageLimitEffect(7.6, 7)).toEqual({ days: 7.6, capped: true });
+  expect(ageLimitEffect(10.6, 10)).toEqual({ days: 10.6, capped: true });
 });
 
 test('the camera tip speaks of room for footage, not of what the camera keeps now', () => {

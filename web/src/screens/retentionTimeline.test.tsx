@@ -4,9 +4,10 @@ import type { StreamEstimate } from '../api/types';
 import { english } from '../i18n/generated/english';
 import type { EventCost } from './settings/eventCost';
 import type { GridState } from './settings/retentionGrid';
-import { previewHistory } from './settings/retentionPreview';
+import { sharedBudgets } from './settings/retentionPreview';
 import { RetentionTimeline } from './settings/RetentionTimeline';
 import {
+  ageLimitEffect,
   cellNumbers,
   footageAges,
   formatKept,
@@ -200,7 +201,7 @@ const COST: EventCost = {
 };
 
 test('an event cap that does not bind leaves events as long as their regular footage (the longer-of rule)', () => {
-  // Regular HQ about 30 d, Events HQ Up to 7 d, its share about 20 d: events live 30 d, as cellEstimates says.
+  // Regular HQ about 30 d, Events HQ Up to 7 d, its share about 20 d: events live 30 d, the longer-of rule.
   const numbers = cellNumbers(SPACE, COST, AGES, null);
   expect(numbers.eventHigh.cap).toBeNull();
   expect(numbers.eventHigh.fits).toBe(30);
@@ -245,10 +246,8 @@ test('the footage of a deleted camera takes no share when the split is moved', (
   expect(moved.filter((each) => each.cameraId === 'gone').map((each) => each.budgetBytes)).toEqual([
     300, 100,
   ]);
-  // One helper: the preview's days are the reallocated budgets over the rates.
-  const preview = previewHistory(streams, options);
-  expect(preview.high).toBeCloseTo((gate[0]?.budgetBytes ?? 0) / 10, 5);
-  expect(preview.low).toBeCloseTo((gate[1]?.budgetBytes ?? 0) / 2, 5);
+  // One helper (`sharedBudgets`): the budgets are those the deleted camera has no part in.
+  expect(sharedBudgets(streams, options).budgets.has('gone')).toBe(false);
 });
 
 test('regular "now" is never the event age: unknown while events are the oldest footage, unless at the limit', () => {
@@ -335,4 +334,25 @@ test('the legend and the measuring line are outside the image; the measuring lin
 
 test('no string of the app says "≈"', () => {
   expect(JSON.stringify(english.core)).not.toMatch(/≈/);
+});
+
+/* ---------- Gate 4 reviews of PR 533 ---------- */
+
+test('the age limit decides with the one format: a room shown as the limit is not cut by it', () => {
+  // 7.4 d is shown "7 d": "Room for 7 d, capped at 7 d" would contradict itself.
+  expect(ageLimitEffect(7.4, 7)).toEqual({ days: 7.4, capped: false });
+  expect(ageLimitEffect(7.6, 7)).toEqual({ days: 7.6, capped: true });
+  // Under 48 h the one format is hours: 1.4 d is 34 h, past a 1 d limit.
+  expect(ageLimitEffect(1.4, 1)).toEqual({ days: 1.4, capped: true });
+  expect(ageLimitEffect(12, 4000)).toBeNull();
+});
+
+test('a capped regular cell keeps its room as what fits, and the age limit bounds that room', () => {
+  const capped: GridState = {
+    ...SPACE,
+    cells: { ...SPACE.cells, regularHigh: { kind: 'upTo', hours: 12 } },
+  };
+  const room: EventCost = { ...COST, main: { regular: 4, regularOff: 4, events: 4 } };
+  expect(cellNumbers(capped, room, AGES, null).regularHigh).toMatchObject({ fits: 4, cap: 0.5 });
+  expect(cellNumbers(capped, room, AGES, 3).regularHigh).toMatchObject({ fits: 3, cap: 0.5 });
 });

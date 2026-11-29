@@ -460,3 +460,11 @@ export function cameraCost(
   const mine = usedAll <= 0 ? limitBytes : (limitBytes * usedMine) / usedAll;
   return eventCost(streams, choiceFromRead(read), contextFromRead(read, strategy, mine));
 }
+
+/** Red stub (Gate 4 review): the age limit against the room, in the one format. */
+export function ageLimitEffect(
+  _room: number | null,
+  _cap: number | null,
+): { days: number; capped: boolean } | null {
+  return null;
+}
