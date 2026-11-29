@@ -143,6 +143,23 @@ test('below 1024 px of window the cell opens a sheet with Done', async () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
+test('the Regular and Events subheadings each carry an (i) tip saying what every rule does', async () => {
+  stubViewportWidth(1440);
+  const user = userEvent.setup();
+  render(<Harness start={CUSTOM} />);
+  await user.click(screen.getByRole('button', { name: 'More about Regular' }));
+  let tip = await screen.findByRole('tooltip');
+  expect(tip).toHaveTextContent('As space allows: kept until the disk is full.');
+  expect(tip).toHaveTextContent('Up to: deleted after this long, even with room left.');
+  await user.keyboard('{Escape}');
+
+  await user.click(screen.getByRole('button', { name: 'More about Events' }));
+  tip = await screen.findByRole('tooltip');
+  expect(tip).toHaveTextContent('Same as regular: deleted with regular footage.');
+  expect(tip).toHaveTextContent('As space allows: kept after regular footage is deleted.');
+  expect(tip).toHaveTextContent('Up to: kept after regular footage, at most this long.');
+});
+
 test('offers Same as regular on event cells only', async () => {
   stubViewportWidth(1440);
   stubNoRoomInline();

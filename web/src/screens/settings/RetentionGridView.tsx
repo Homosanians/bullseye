@@ -432,6 +432,20 @@ export function RetentionGrid({
                 <span id={headId} className={styles.groupTitle}>
                   {rowName(row)}
                 </span>
+                <InfoTip about={rowName(row)} placement="bottom" align="start">
+                  {row === 'regular' ? (
+                    <>
+                      <p>{t('retentionGrid.ruleTips.regular.space')}</p>
+                      <p>{t('retentionGrid.ruleTips.regular.upTo')}</p>
+                    </>
+                  ) : (
+                    <>
+                      <p>{t('retentionGrid.ruleTips.events.apart')}</p>
+                      <p>{t('retentionGrid.ruleTips.events.space')}</p>
+                      <p>{t('retentionGrid.ruleTips.events.upTo')}</p>
+                    </>
+                  )}
+                </InfoTip>
                 {row === 'regular' && kept}
               </div>
               <div className={styles.list}>{keys.map((key) => cellView(key))}</div>

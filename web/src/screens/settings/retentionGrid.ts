@@ -10,11 +10,11 @@ import type { SettingData } from '../../api/types';
  *
  * Automatic (by space):
  * - A regular cell is As space allows when its cap is unset, else Up to its cap.
- * - Event cells: `event_mode` off reads both as Not kept apart. Otherwise a stream the `event_quality` covers is Up to its
- *   cap when one is set, else As space allows; a stream it does not cover is Not kept apart. A stored `days` mode reads as
+ * - Event cells: `event_mode` off reads both as Same as regular. Otherwise a stream the `event_quality` covers is Up to its
+ *   cap when one is set, else As space allows; a stream it does not cover is Same as regular. A stored `days` mode reads as
  *   As space allows and is written back as `share` once an event cell is edited (a pre-release note: Automatic keeps event
  *   footage by its share only).
- * - Writes: `event_mode` off when both event cells are Not kept apart, else share; `event_quality` split, hq or lq; each
+ * - Writes: `event_mode` off when both event cells are Same as regular, else share; `event_quality` split, hq or lq; each
  *   cap its hours or unset.
  *
  * Fixed days:
@@ -37,7 +37,7 @@ import type { SettingData } from '../../api/types';
  */
 
 export type CellKey = 'regularHigh' | 'regularLow' | 'eventHigh' | 'eventLow';
-/** `apart` is for event cells only: "Not kept apart", the footage ages as regular footage does. */
+/** `apart` is for event cells only: "Same as regular", the footage ages as regular footage does. */
 export type CellRule = { kind: 'space' } | { kind: 'upTo'; hours: number } | { kind: 'apart' };
 export type GridStrategy = 'space' | 'days';
 export interface GridState {
