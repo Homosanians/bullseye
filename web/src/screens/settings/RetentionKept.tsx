@@ -25,6 +25,7 @@ import { laneRange } from './retentionCalendar';
 import { SETTING_DEFAULTS } from '../../api/settingDefaults';
 import { RetentionTimeline } from './RetentionTimeline';
 import { useEventFootageCost } from './RetentionEvents';
+import { eventLogCapDays } from './EventLogCap';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
@@ -113,6 +114,7 @@ function heldOf(wire: SettingData | null | undefined): GridState | null {
  * The grid of one layer. `strategy` is the one on screen: the global page's choice saved or not, a camera's the global
  * layer's (Q8). Both the saved grid and the drafted grid are read under it, so an edit after an unsaved switch writes.
  */
+
 export function KeptFootage({
   scope,
   layer,
@@ -416,6 +418,7 @@ export function KeptFootage({
         onChange={edit.change}
         custom={edit.custom}
         cellPaths={cellPaths}
+        eventLogDays={eventLogCapDays(scope, strategy)}
         {...(layer === 'camera' ? { onReset } : {})}
       />
       {short !== null && <SettingNote icon={TriangleAlert}>{short}</SettingNote>}

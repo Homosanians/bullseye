@@ -701,6 +701,9 @@ export const english = {
         apart: 'Same as continuous',
       },
       notKept: 'Not kept (events only)',
+      eventLogCap:
+        'At most as long as {link} ({days, plural, one {# day} other {# days}}), under System.',
+      eventLogCapLink: 'Keep events for',
       ruleTips: {
         regular: {
           space: 'As space allows: kept until the disk is full.',

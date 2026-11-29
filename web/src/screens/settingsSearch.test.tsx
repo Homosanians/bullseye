@@ -744,7 +744,15 @@ describe('the index covers every row', () => {
     ).toBe(true);
     if (same(label, entry.label)) {
       // The (i) the row shows is the entry's help, or else the server's description of it.
-      const tip = labelColumn?.querySelector('[role="tooltip"]')?.textContent ?? null;
+      // A live line of the (i) (`data-live`, such as the event log's days) says a value as set now: it is not indexed.
+      const tipElement = labelColumn?.querySelector('[role="tooltip"]') ?? null;
+      const tip =
+        tipElement === null
+          ? null
+          : Array.from(tipElement.childNodes)
+              .filter((node) => !(node instanceof HTMLElement && node.hasAttribute('data-live')))
+              .map((node) => node.textContent)
+              .join(' ');
       const expected = entry.help ?? description(key);
       if (tip !== null) {
         expect(expected, `the (i) of "${label}" has no help text in the index`).toBeDefined();

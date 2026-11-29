@@ -157,6 +157,46 @@ test('As space allows on both event cells is the share: its percent and its spli
   });
 });
 
+/** The tip an (i) button describes itself by. */
+function tipOf(button: HTMLElement): HTMLElement {
+  const tip = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+  if (!tip) throw new Error('no tip');
+  return tip;
+}
+
+test('the Events share and the Events (i) say events stay at most as long as the event log, its live days linked to System', async () => {
+  const box = createMockControlPlane();
+  await createApiClient({ fetch: box.fetch }).updateSettings({ values: { 'logs.event_days': 45 } });
+  renderSettings(box);
+  const form = openSpaceSplit(await retention());
+  const line = 'At most as long as Keep events for (45 days), under System.';
+
+  for (const name of ['More about Events share', 'More about Events']) {
+    const tip = tipOf(within(form).getByRole('button', { name }));
+    const said = within(tip).getByText(
+      (_, element) => element?.tagName === 'P' && element.textContent === line,
+    );
+    expect(
+      within(said).getByRole('link', { name: 'Keep events for', hidden: true }),
+    ).toHaveAttribute('href', expect.stringMatching(/settings\/system$/) as string);
+  }
+});
+
+test('with an age limit the age limit bounds event footage, so there is no event log line', async () => {
+  const box = createMockControlPlane();
+  await createApiClient({ fetch: box.fetch }).updateSettings({
+    values: { 'retention.max_days': 60 },
+  });
+  renderSettings(box);
+  const form = openSpaceSplit(await retention());
+
+  for (const name of ['More about Events share', 'More about Events']) {
+    const tip = tipOf(within(form).getByRole('button', { name }));
+    expect(tip).toHaveTextContent(/space/);
+    expect(within(tip).queryByText(/^At most as long as/)).toBeNull();
+  }
+});
+
 test('a share out of range is refused at the field', async () => {
   const user = userEvent.setup();
   const box = createMockControlPlane();
