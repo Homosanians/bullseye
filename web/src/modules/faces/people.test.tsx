@@ -379,6 +379,10 @@ test('a sample is removed from the card, and on touch a select mode removes seve
   await user.click(within(card).getByRole('button', { name: 'Select' }));
   for (const box of within(samples).getAllByRole('checkbox')) await user.click(box);
   await user.click(within(card).getByRole('button', { name: 'Remove 2' }));
+  // Several go only once confirmed (PR 546 review).
+  const dialog = await screen.findByRole('dialog', { name: 'Remove 2 samples of Person A' });
+  expect(removing).not.toHaveBeenCalled();
+  await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
 
   await waitFor(() => {
     expect(removing).toHaveBeenCalledTimes(2);
@@ -386,6 +390,41 @@ test('a sample is removed from the card, and on touch a select mode removes seve
   await waitFor(async () => {
     expect((await api.getFaceIdentity('person-a')).samples).toHaveLength(0);
   });
+});
+
+test('removing several that fails partway says how many were not removed, and keeps them picked', async () => {
+  const api = await box();
+  await api.addFaceSample('person-a', { sightingId: 'face-3' });
+  const first = (await api.getFaceIdentity('person-a')).samples[0]?.id;
+  const refusing: ApiClient = {
+    ...api,
+    removeFaceSample: (identityId, sampleId) =>
+      sampleId === first
+        ? api.removeFaceSample(identityId, sampleId)
+        : Promise.reject(
+            new ApiError({
+              type: 'urn:bullseye:problem:forbidden',
+              title: 'You may not remove it',
+              status: 403,
+            }),
+          ),
+  };
+  const user = renderFaces(refusing);
+  const card = await open(user, 'Person A');
+  const samples = await within(card).findByRole('list', { name: 'Samples of Person A' });
+  await user.click(within(card).getByRole('button', { name: 'Select' }));
+  for (const box of within(samples).getAllByRole('checkbox')) await user.click(box);
+  await user.click(within(card).getByRole('button', { name: 'Remove 2' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Remove 2 samples of Person A' });
+  await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+
+  // The one that went is gone; the one refused stays picked, and the button says so.
+  const left = await within(card).findByRole('button', { name: 'Remove 1' });
+  await waitFor(() => {
+    expect(left).toHaveAccessibleDescription(/1 sample was not removed: You may not remove it/);
+  });
+  expect((await api.getFaceIdentity('person-a')).samples).toHaveLength(1);
+  expect(within(card).getAllByRole('checkbox', { checked: true })).toHaveLength(1);
 });
 
 test('a sample from a sighting opens Who is this? for another person', async () => {
