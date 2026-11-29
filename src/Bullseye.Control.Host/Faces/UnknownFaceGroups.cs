@@ -40,7 +40,7 @@ public sealed record UnknownGroups(IReadOnlyList<UnknownGroup> Groups, bool Trun
 /// and stay unknown (never decided again with the group), how many had a usable face at all, and how many usable faces were left aside
 /// because they are already that person's samples.
 /// </summary>
-public sealed record GroupEnrolment(IReadOnlyList<string> Tracks, IReadOnlyList<string> LeftOutTracks, int Usable, int Theirs = 0)
+public sealed record GroupEnrolment(IReadOnlyList<string> Tracks, IReadOnlyList<string> LeftOutTracks, int Usable, int Theirs = 0, bool Incomparable = false)
 {
     /// <summary>How many usable faces were left out.</summary>
     public int LeftOut => LeftOutTracks.Count;
@@ -177,7 +177,8 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
     /// <summary>
     /// The tracks of <paramref name="group"/> to enrol into one person: of its tracks the manager may read and that have
     /// a face fit to enrol, those that agree with each other (<see cref="FaceAgreement"/>) at the global match threshold plus
-    /// <c>faces.high_margin</c>, and, adding to someone, each with <paramref name="person"/>'s samples at that bar too, at most
+    /// <c>faces.high_margin</c>, and, adding to someone, each at least its camera's match threshold to one of <paramref name="person"/>'s
+    /// samples, the most alike the anchor, at most
     /// <see cref="SamplesFromGroup"/>. <see cref="GroupEnrolment.Usable"/> is how many tracks had a face fit to enrol at all.
     /// </summary>
     public GroupEnrolment Enrolment(UnknownGroup group, FaceGallery gallery, Func<string, bool> mayRead, IReadOnlyList<FaceSample>? person = null,
@@ -193,8 +194,8 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
         AgreeingCandidate[] usable = [.. all.Where(face => skip?.Contains(face.Track) != true)];
         Domain.Settings.EffectiveSettings global = settings.ResolveGlobal().Settings;
         GalleryFace[] theirs = [.. (person ?? []).Select(sample => new GalleryFace(sample.IdentityId, sample.Model, sample.ModelVersion, sample.Vector))];
-        Agreement agreed = FaceAgreement.Agree(usable, global.FaceMatchThreshold + global.FaceHighMargin, SamplesFromGroup, theirs);
-        return new GroupEnrolment(agreed.Tracks, agreed.LeftOut, usable.Length, all.Length - usable.Length);
+        Agreement agreed = FaceAgreement.Agree(usable, global.FaceMatchThreshold + global.FaceHighMargin, SamplesFromGroup, theirs, global.FaceMatchThreshold);
+        return new GroupEnrolment(agreed.Tracks, agreed.LeftOut, usable.Length, all.Length - usable.Length, agreed.Incomparable);
     }
 
     private static JsonObject ValueOf(string? json)

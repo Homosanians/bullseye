@@ -353,6 +353,12 @@ public static partial class FacesApi
             errors.Add(new FieldError("resolve", $"Give {NameFaceGroupRequest.AddToExisting}, {NameFaceGroupRequest.NewPerson} or nothing."));
         }
 
+        // Add to the person it looks like names the person confirmed, so a link that moved meanwhile asks again (PR 532 review).
+        if (request.Resolve == NameFaceGroupRequest.AddToExisting && string.IsNullOrEmpty(request.IdentityId))
+        {
+            errors.Add(NoConfirmedPerson());
+        }
+
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -396,7 +402,7 @@ public static partial class FacesApi
             // Asked first; asked again when the person the manager confirmed is no longer the one the group looks like (PR 532 review:
             // a chained group's link can move while the dialog is open, and the faces never go to someone the manager did not confirm).
             if (linked is not null && (request.Resolve is null
-                || (request.Resolve == NameFaceGroupRequest.AddToExisting && request.IdentityId is { } confirmed && confirmed != linked.Id)))
+                || (request.Resolve == NameFaceGroupRequest.AddToExisting && request.IdentityId != linked.Id)))
             {
                 return Problems.Of(StatusCodes.Status409Conflict, Problems.FaceGroupLinked, "This group looks like someone already enrolled",
                     $"Add its faces to {linked.Name} or make a new person.",
@@ -414,7 +420,7 @@ public static partial class FacesApi
             GroupEnrolment plan = adding ? groups.Enrolment(chosen, gallery, track => readers.MayReadSighting(who, track), samples.Samples(linked!.Id)) : plain;
             if (plan.Tracks.Count == 0)
             {
-                return Problems.Invalid(NotAlike());
+                return Problems.Invalid(plan.Incomparable ? Incomparable() : NotAlike());
             }
 
             Identity identity = adding ? linked! : identities.Create(module.Id, Person, name, user);
@@ -509,6 +515,11 @@ public static partial class FacesApi
             errors.Add(new FieldError("resolve", $"Give {NameFaceGroupRequest.AddToExisting}, {NameFaceGroupRequest.NewPerson} or nothing."));
         }
 
+        if (adding && string.IsNullOrEmpty(request.IdentityId))
+        {
+            errors.Add(NoConfirmedPerson());
+        }
+
         if (errors.Count > 0)
         {
             return Problems.Invalid([.. errors]);
@@ -518,7 +529,7 @@ public static partial class FacesApi
         string user = User(context);
         // The same request again by the same manager (a double submit); another manager's is their own, with its own answer and audit.
         string requestKey = string.Join('\u001f', "sighting", context.SignedInUser()?.Id ?? string.Empty, id, name, string.Join(',', listIds),
-            request.Resolve ?? string.Empty);
+            request.Resolve ?? string.Empty, request.IdentityId ?? string.Empty);
 
         return await naming.AloneAsync(() =>
         {
@@ -532,7 +543,7 @@ public static partial class FacesApi
 
             Identity? linked = LinkedPerson(context, module, identities, samples, events, id);
             // Asked again when the person the manager confirmed is no longer the one the face looks like (PR 532 review).
-            if (linked is not null && (request.Resolve is null || (adding && request.IdentityId is { } confirmed && confirmed != linked.Id)))
+            if (linked is not null && (request.Resolve is null || (adding && request.IdentityId != linked.Id)))
             {
                 return Problems.Of(StatusCodes.Status409Conflict, Problems.FaceGroupLinked, "This face looks like someone already enrolled",
                     $"Add it to {linked.Name} or make a new person.",
@@ -715,7 +726,12 @@ public static partial class FacesApi
             : null;
 
     private static FieldError NoGroupFace(string verb) => new("id", string.Create(CultureInfo.InvariantCulture,
-        $"No face of this group is at least {Domain.Faces.FaceEnrolment.LeastSizePx} pixels high and sharp and frontal enough to {verb}."));
+        $"No face of this group is large enough (at least {Domain.Faces.FaceEnrolment.LeastSizePx} pixels high, or its camera's minimum face size if that is larger) and sharp and frontal enough to {verb}."));
+
+    private static FieldError Incomparable() => new("id",
+        "This person's samples are all of another face model, so this group's faces cannot be compared with them. Add a sample of this person first.");
+
+    private static FieldError NoConfirmedPerson() => new("identityId", "Say whom to add to: the person this looks like.");
 
     private static FieldError NotAlike() => new("id",
         "No face of this group looks enough like this person to add. Its faces stay unknown; name them as a new person if they are someone else.");

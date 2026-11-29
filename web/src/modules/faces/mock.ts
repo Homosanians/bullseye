@@ -771,6 +771,12 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       if (request.resolve !== undefined && !FACE_GROUP_RESOLVES.includes(request.resolve)) {
         errors.push({ path: 'resolve', message: 'Give addToExisting, newPerson or nothing.' });
       }
+      if (request.resolve === 'addToExisting' && !request.identityId) {
+        errors.push({
+          path: 'identityId',
+          message: 'Say whom to add to: the person this looks like.',
+        });
+      }
       if (errors.length > 0) return invalid(errors);
       // A group that looks like someone enrolled is asked about first, never named silently as them.
       const linked = group.linkedTo === undefined ? undefined : identities.get(group.linkedTo);
@@ -931,6 +937,12 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       }
       if (request.resolve !== undefined && !FACE_GROUP_RESOLVES.includes(request.resolve)) {
         errors.push({ path: 'resolve', message: 'Give addToExisting, newPerson or nothing.' });
+      }
+      if (request.resolve === 'addToExisting' && !request.identityId) {
+        errors.push({
+          path: 'identityId',
+          message: 'Say whom to add to: the person this looks like.',
+        });
       }
       if (errors.length > 0) return invalid(errors);
       // A face that names someone, or is already one of their samples, is asked about first; a

@@ -132,7 +132,7 @@ public static partial class FacesApi
 
             if (plan.Tracks.Count == 0)
             {
-                return Problems.Invalid(NotAlike());
+                return Problems.Invalid(plan.Incomparable ? Incomparable() : NotAlike());
             }
 
             string[] tracks = [.. chosen.Faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal)];
