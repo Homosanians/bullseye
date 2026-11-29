@@ -66,6 +66,7 @@ function Screen({
         )}
         presets={strategy === 'space'}
         onChange={edit.change}
+        custom={edit.custom}
       />
       <button type="button" disabled={edit.blocked || drafts.size === 0}>
         Save
@@ -190,4 +191,63 @@ test('lengthening high quality past low quality, then low quality, ends valid', 
   expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 12 days');
   expect(cell(/^Regular, low quality/)).toHaveTextContent('Up to 14 days');
   expect(save()).toBeEnabled();
+});
+
+/*
+ * Custom is a choice that puts the person's own grid back: the last Custom grid of this visit,
+ * the saved one when it was Custom, else the last edit that left the grid Custom.
+ */
+const preset = (name: string) =>
+  within(screen.getByRole('radiogroup', { name: 'Preset' })).getByRole('radio', { name });
+
+test('a Custom grid, then Saver, then Custom puts the custom cells back', async () => {
+  stubViewportWidth(1440);
+  const user = userEvent.setup();
+  const onEdit = vi.fn();
+  render(
+    <Screen
+      values={{ 'retention.cap_regular_hq': 6, 'retention.event_mode': 'share' }}
+      strategy="space"
+      onEdit={onEdit}
+    />,
+  );
+  expect(preset('Custom')).toBeChecked();
+  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 6 h');
+
+  await user.click(preset('Saver'));
+  expect(preset('Saver')).toBeChecked();
+  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 12 h');
+  expect(preset('Custom')).toBeEnabled();
+
+  await user.click(preset('Custom'));
+  expect(preset('Custom')).toBeChecked();
+  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 6 h');
+  expect(cell(/^Events, high quality/)).toHaveTextContent('As space allows');
+  // Back to the saved grid: nothing is left to save.
+  expect(last(onEdit)).toMatchObject({ blocked: false, drafts: [] });
+  expect(save()).toBeDisabled();
+});
+
+test('opened on Standard, Custom is off; after an edit and Standard, Custom puts the edit back', async () => {
+  stubViewportWidth(1440);
+  const user = userEvent.setup();
+  render(<Screen values={{}} strategy="space" onEdit={vi.fn()} />);
+  expect(preset('Standard')).toBeChecked();
+  // Nothing of the person's own to put back yet.
+  expect(preset('Custom')).toBeDisabled();
+
+  const dialog = await openCell(user, 'Regular, high quality');
+  await user.click(within(dialog).getByRole('radio', { name: 'Up to' }));
+  const field = within(dialog).getByRole('spinbutton', { name: 'Up to' });
+  await user.clear(field);
+  await user.type(field, '30');
+  await user.keyboard('{Escape}');
+  expect(preset('Custom')).toBeChecked();
+  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 30 h');
+
+  await user.click(preset('Standard'));
+  expect(cell(/^Regular, high quality/)).toHaveTextContent('As space allows');
+  await user.click(preset('Custom'));
+  expect(preset('Custom')).toBeChecked();
+  expect(cell(/^Regular, high quality/)).toHaveTextContent('Up to 30 h');
 });
