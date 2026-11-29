@@ -239,8 +239,7 @@ test("a group with no face fit to enrol says so in the picker, in Bullseye's wor
 });
 
 test('a group of unknown faces is made a new person by the name typed, and Enter picks it', async () => {
-  // The last row makes a new person from the words typed, as a new person even
-  // when the group looks like someone (Looks like was offered first).
+  // The last row makes a new person from the words typed.
   const api = await box();
   const naming = vi.spyOn(api, 'nameFaceGroup');
   const adding = vi.spyOn(api, 'addFaceGroupToPerson');
@@ -259,11 +258,8 @@ test('a group of unknown faces is made a new person by the name typed, and Enter
     expect(screen.queryByRole('dialog')).toBeNull();
   });
   expect(adding).not.toHaveBeenCalled();
-  expect(naming).toHaveBeenCalledWith('group-1', {
-    name: 'Person C',
-    listIds: [],
-    resolve: 'newPerson',
-  });
+  // Asked as a plain naming first: a group that looks like someone is asked about (409).
+  expect(naming).toHaveBeenCalledWith('group-1', { name: 'Person C', listIds: [] });
   expect((await api.listFaceIdentities()).map((one) => one.name)).toContain('Person C');
 });
 
@@ -346,11 +342,7 @@ test('a sighting is made a new person from the picker', async () => {
   await waitFor(() => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
-  expect(naming).toHaveBeenCalledWith('face-3', {
-    name: 'Person C',
-    listIds: [],
-    resolve: 'newPerson',
-  });
+  expect(naming).toHaveBeenCalledWith('face-3', { name: 'Person C', listIds: [] });
 });
 
 test('a picker that cannot read the people says so, with Try again', async () => {
@@ -372,4 +364,144 @@ test('a group offers one Who is this?, never the two old dialogs', async () => {
   expect(within(group).getByRole('button', { name: 'Who is this?' })).toBeInTheDocument();
   expect(within(group).queryByRole('button', { name: 'Name this person' })).toBeNull();
   expect(within(group).queryByRole('button', { name: 'Add to person' })).toBeNull();
+});
+
+/** A naming that Bullseye answers 409 for, linked to Person A, until it is told what to do. */
+function linkedNaming(
+  api: ApiClient,
+  asked: (string | undefined)[],
+  confirmed: (string | undefined)[],
+) {
+  return {
+    ...api,
+    nameFaceGroup: async (groupId, request) => {
+      asked.push(request.resolve);
+      if (request.resolve !== undefined) confirmed.push(request.identityId);
+      if (request.resolve === undefined) {
+        throw new ApiError({
+          type: PROBLEM_FACE_GROUP_LINKED,
+          title: 'This group looks like someone already enrolled',
+          status: 409,
+          linkedPerson: { id: 'person-a', name: 'Person A' },
+        });
+      }
+      if (request.resolve === 'addToExisting') {
+        return { ...(await api.getFaceIdentity('person-a')), enrolled: 3, leftOut: 0 };
+      }
+      return api.nameFaceGroup(groupId, request);
+    },
+  } satisfies ApiClient;
+}
+
+test('naming a group that looks like someone asks to add to them or make a new person', async () => {
+  // PR 469, kept through the picker (PR 546 review): never named silently either way.
+  const api = await box();
+  const asked: (string | undefined)[] = [];
+  const confirmed: (string | undefined)[] = [];
+  const user = renderFaces(linkedNaming(api, asked, confirmed), 'unknown');
+  const dialog = await whoIs(user, await firstGroup());
+  await user.type(within(dialog).getByRole('combobox', { name: 'Name' }), 'Person C');
+  await user.keyboard('{Enter}');
+
+  expect(await within(dialog).findByText('This looks like Person A')).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Make a new person' })).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Add to Person A' }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(asked).toEqual([undefined, 'addToExisting']);
+  // PR 532 review: the person confirmed goes with the answer, so a link that moved asks again.
+  expect(confirmed).toEqual(['person-a']);
+});
+
+test('naming a group that looks like someone makes a new person when asked to', async () => {
+  const api = await box();
+  const asked: (string | undefined)[] = [];
+  const user = renderFaces(linkedNaming(api, asked, []), 'unknown');
+  const dialog = await whoIs(user, await firstGroup());
+  await user.type(within(dialog).getByRole('combobox', { name: 'Name' }), 'Person C');
+  await user.keyboard('{Enter}');
+  await user.click(await within(dialog).findByRole('button', { name: 'Make a new person' }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(asked).toEqual([undefined, 'newPerson']);
+  expect((await api.listFaceIdentities()).map((one) => one.name)).toContain('Person C');
+});
+
+test('a face that names someone asks before it is made a new person', async () => {
+  const api = await box();
+  const asked: { resolve: string | undefined; identityId: string | undefined }[] = [];
+  const linking: ApiClient = {
+    ...api,
+    addFaceToList: async (sightingId, request) => {
+      asked.push({ resolve: request.resolve, identityId: request.identityId });
+      if (request.resolve === undefined) {
+        throw new ApiError({
+          type: PROBLEM_FACE_GROUP_LINKED,
+          title: 'This face looks like someone already enrolled',
+          status: 409,
+          linkedPerson: { id: 'person-a', name: 'Person A' },
+        });
+      }
+      return api.addFaceToList(sightingId, request);
+    },
+  };
+  const user = renderFaces(linking, 'sightings');
+  const dialog = await whoIs(user, await screen.findByTestId('sighting-face-1'));
+  await user.type(within(dialog).getByRole('combobox', { name: 'Name' }), 'Person C');
+  await user.keyboard('{Enter}');
+  await user.click(await within(dialog).findByRole('button', { name: 'Add to Person A' }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(asked).toEqual([
+    { resolve: undefined, identityId: undefined },
+    { resolve: 'addToExisting', identityId: 'person-a' },
+  ]);
+});
+
+test('adding a group to the person it looks like says why Bullseye refused, in its words', async () => {
+  // Add to Person A failed with only "The request cannot be used as it is".
+  const api = await box();
+  const refusing: ApiClient = {
+    ...api,
+    nameFaceGroup: async (_groupId, request) => {
+      await Promise.resolve();
+      if (request.resolve === undefined) {
+        throw new ApiError({
+          type: PROBLEM_FACE_GROUP_LINKED,
+          title: 'This group looks like someone already enrolled',
+          status: 409,
+          linkedPerson: { id: 'person-a', name: 'Person A' },
+        });
+      }
+      throw new ApiError({
+        type: PROBLEM_VALIDATION,
+        title: 'The request cannot be used as it is',
+        status: 422,
+        errors: [
+          {
+            path: 'id',
+            message:
+              'No face of this group is at least 80 pixels high and sharp and frontal enough to enrol.',
+          },
+        ],
+      });
+    },
+  };
+  const user = renderFaces(refusing, 'unknown');
+  const dialog = await whoIs(user, await firstGroup());
+  await user.type(within(dialog).getByRole('combobox', { name: 'Name' }), 'Person C');
+  await user.keyboard('{Enter}');
+  await user.click(await within(dialog).findByRole('button', { name: 'Add to Person A' }));
+
+  await waitFor(() => {
+    expect(
+      within(dialog).getByRole('button', { name: 'Add to Person A' }),
+    ).toHaveAccessibleDescription(/No face of this group is at least 80 pixels/);
+  });
 });
