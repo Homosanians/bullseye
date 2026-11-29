@@ -143,7 +143,7 @@ test('As space allows on both event cells is the share: its percent and its spli
   const same = within(form).getByRole('checkbox', { name: 'Same as the camera' });
   expect(same).toBeChecked();
   expect(
-    within(form).getByText('As the camera: the same history, by time, 30% high quality'),
+    within(form).getByText('As the camera: same days, by time, 30% high quality'),
   ).toBeVisible();
 
   await user.click(same);

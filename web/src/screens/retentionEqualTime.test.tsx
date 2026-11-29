@@ -1,12 +1,15 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { useSyncExternalStore } from 'react';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane, type MockControlPlane } from '../api/mock';
 import { applyThemeChoice } from '../theme';
 import { openSpaceSplit } from '../test/spaceSplit';
+import { stubViewportWidth } from '../test/viewport';
 import { Settings } from './Settings';
 
 /*
@@ -32,6 +35,7 @@ beforeEach(() => {
 
 afterEach(() => {
   applyThemeChoice('system');
+  vi.unstubAllGlobals();
 });
 
 function renderSettings(box: MockControlPlane = createMockControlPlane()) {
@@ -60,6 +64,70 @@ async function perCamera(form: HTMLElement): Promise<HTMLElement> {
   return within(form).findByRole('table', { name: 'Storage per camera' });
 }
 
+/** The Retention form as it opens: Space split stays closed. */
+const closedRetention = () => screen.findByRole('form', { name: 'Retention' });
+
+test('how cameras share the disk is a row of its own, in sight with Space split closed', async () => {
+  renderSettings();
+  const form = await closedRetention();
+
+  const toggle = within(form).getByRole('button', { name: 'Space split' });
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const sharing = await within(form).findByRole('radiogroup', { name: 'Cameras' });
+  expect(sharing).toBeVisible();
+  expect(within(sharing).getByRole('radio', { name: 'Same days' })).toBeChecked();
+  expect(within(sharing).getByRole('radio', { name: 'Same space' })).not.toBeChecked();
+  // Under the Kept footage grid, above Space split.
+  expect(sharing.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('on a wide window the Cameras row is one of the grid list: its control on the right edge, a hairline above, the same inset', async () => {
+  stubViewportWidth(1440);
+  renderSettings();
+  const form = await closedRetention();
+  await within(form).findByRole('radiogroup', { name: 'Cameras' });
+
+  const row = form.querySelector<HTMLElement>('[data-setting-row="retention.camera_sharing"]');
+  // A compact row: the label on the left, the control in one right column on the row's right edge.
+  expect(row?.classList.contains('compact')).toBe(true);
+  // Its item draws the grid rows' hairline above and their 8 px inset on both sides (jsdom reads no var() border).
+  expect(row?.parentElement?.classList.contains('keptListRow')).toBe(true);
+  const rule = /\.keptListRow\s*\{([^}]*)\}/.exec(
+    readFileSync(join(__dirname, 'settings/settings.module.css'), 'utf8'),
+  )?.[1];
+  expect(rule).toMatch(/padding-inline:\s*var\(--space-2\);/);
+  expect(rule).toMatch(/border-top:\s*var\(--border-width\) solid var\(--color-border\);/);
+});
+
+test('the Cameras row explains both choices in its tip, one line each', async () => {
+  renderSettings();
+  const form = await closedRetention();
+  await within(form).findByRole('radiogroup', { name: 'Cameras' });
+
+  const tip = within(form).getByRole('button', { name: 'More about Cameras' });
+  const text = document.getElementById(tip.getAttribute('aria-describedby') ?? '')?.textContent;
+  expect(text).toContain(
+    'Same days: every camera keeps the same number of days; busy cameras get more space.',
+  );
+  expect(text).toContain(
+    'Same space: every camera gets the same space; busy cameras keep fewer days.',
+  );
+});
+
+test('choosing Same space saves retention.camera_sharing for every camera', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  const form = await closedRetention();
+  const sharing = await within(form).findByRole('radiogroup', { name: 'Cameras' });
+
+  await user.click(within(sharing).getByRole('radio', { name: 'Same space' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(calls).toContain(
+    'PATCH api/v1/settings {"values":{"retention.camera_sharing":"equal_space"},"revision":1}',
+  );
+});
+
 async function openGate(user: ReturnType<typeof userEvent.setup>) {
   window.location.hash = '#/settings/cameras';
   const table = await screen.findByRole('table', { name: 'Cameras' });
@@ -86,9 +154,9 @@ test('the box offers how cameras share the disk and how quality is split, by def
   renderSettings();
   const form = await retention();
 
-  const sharing = within(form).getByRole('radiogroup', { name: 'Cameras get' });
-  expect(within(sharing).getByRole('radio', { name: 'The same history' })).toBeChecked();
-  expect(within(sharing).getByRole('radio', { name: 'The same space' })).not.toBeChecked();
+  const sharing = within(form).getByRole('radiogroup', { name: 'Cameras' });
+  expect(within(sharing).getByRole('radio', { name: 'Same days' })).toBeChecked();
+  expect(within(sharing).getByRole('radio', { name: 'Same space' })).not.toBeChecked();
   const split = within(form).getByRole('radiogroup', { name: 'The quality split' });
   expect(within(split).getByRole('radio', { name: 'By time' })).toBeChecked();
   expect(within(split).getByRole('radio', { name: 'By space' })).not.toBeChecked();
@@ -168,7 +236,8 @@ test('the camera panel can override the split, and the sharing is not offered th
   const { calls } = renderSettings();
   const { panel, form } = await openGate(user);
 
-  expect(within(form).queryByRole('radiogroup', { name: 'Cameras get' })).toBeNull();
+  expect(within(form).queryByRole('radiogroup', { name: 'Cameras' })).toBeNull();
+  expect(within(form).queryByRole('radio', { name: 'Same days' })).toBeNull();
   const split = within(form).getByRole('radiogroup', { name: 'The quality split' });
   expect(within(split).getByRole('radio', { name: 'By time' })).toBeChecked();
 
