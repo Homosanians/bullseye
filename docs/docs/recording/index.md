@@ -141,7 +141,7 @@ Pressing a row opens its rule: in a popover by the row on a desktop window, in a
 - **Standard:** both qualities of regular footage as space allows, event footage not kept apart. A new install starts here.
 - **Events only:** regular footage not kept, both qualities of event footage as space allows.
 - **Saver:** regular high quality up to 12 hours, regular low quality as space allows, event high quality up to 7 days, event low quality not kept apart.
-- **Custom** is shown for any other grid; it is not a choice to press.
+- **Custom** is shown for any other grid. Pressing it puts back your own grid after you try a preset: the grid as saved when you opened the page, if it was Custom, or your last edit that made it Custom. It cannot be pressed until there is such a grid. Like a preset, it only fills the rows; Save keeps them, Discard drops them.
 
 **Under Fixed days** the grid shows the days that exist, with no presets, and every regular cell has an age:
 

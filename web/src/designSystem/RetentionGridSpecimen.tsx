@@ -67,6 +67,7 @@ function Demo({ start, presets = true }: { start: GridState; presets?: boolean }
       estimates={estimatesOf(edit.grid)}
       presets={presets}
       onChange={edit.change}
+      custom={edit.custom}
       header={<RetentionTimeline numbers={numbersOf(edit.grid)} />}
     />
   );

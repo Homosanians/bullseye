@@ -62,6 +62,8 @@ export interface RetentionGridProps {
   cellPaths?: Partial<Record<CellKey, readonly string[]>>;
   /** What stands between the presets and the rows: the screen's `RetentionTimeline` (final reviews of PR 533). */
   header?: ReactNode;
+  /** The grid Custom puts back: `useRetentionGridEdit`'s `custom`. None: Custom cannot be pressed. */
+  custom?: GridState | null;
 }
 
 type RuleKind = CellRule['kind'];
@@ -80,6 +82,7 @@ export function RetentionGrid({
   onReset,
   cellPaths,
   header,
+  custom = null,
 }: RetentionGridProps) {
   const { t } = useTranslation('core');
   const base = useId();
@@ -130,12 +133,13 @@ export function RetentionGrid({
         options={PRESET_NAMES.map((name) => ({
           value: name,
           label: presetName(name),
-          // Custom is what an edited grid shows, never a choice to press.
-          disabled: name === 'custom',
+          // Custom puts the person's own grid back; off while there is none.
+          disabled: name === 'custom' && custom === null,
         }))}
         value={presetOf(grid)}
         onChange={(name) => {
           if (name !== 'custom') onChange(presetGrid(name));
+          else if (custom !== null) onChange(custom);
         }}
       />
     </div>

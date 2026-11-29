@@ -241,7 +241,12 @@ export function KeptFootage({
     }
   };
 
-  const edit = useRetentionGridEdit({ saved, drafted, onEdit });
+  const edit = useRetentionGridEdit({
+    saved,
+    drafted,
+    onEdit,
+    ...(cameraId !== undefined ? { owner: cameraId } : {}),
+  });
 
   // Discard (or a reload) dropped the hold: the edit hook drops what it held too.
   const holding = scope.draft[GRID_HOLD_PATH] !== undefined;
@@ -414,6 +419,7 @@ export function KeptFootage({
         marks={marks}
         presets={strategy === 'space'}
         onChange={edit.change}
+        custom={edit.custom}
         cellPaths={cellPaths}
         {...(layer === 'camera' ? { onReset } : {})}
       />

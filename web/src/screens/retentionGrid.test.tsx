@@ -186,7 +186,7 @@ test('picks a preset and shows Custom after an edit', async () => {
   render(<Harness start={presetGrid('standard')} onChange={onChange} />);
   const presets = screen.getByRole('radiogroup', { name: 'Preset' });
   expect(within(presets).getByRole('radio', { name: 'Standard' })).toBeChecked();
-  // Custom is what an edited grid shows, never a choice to press.
+  // With no grid of the person's own to put back, Custom cannot be pressed.
   expect(within(presets).getByRole('radio', { name: 'Custom' })).toBeDisabled();
 
   await user.click(within(presets).getByRole('radio', { name: 'Saver' }));
@@ -304,7 +304,7 @@ test('Regular and Events are quiet subheadings over their two rows; Kept sits on
   expect(within(regular).queryByRole('button', { name: /^Regular$/ })).toBeNull();
 });
 
-test('the preset control says in its tip why Custom is not a choice of its own', () => {
+test('the preset control says in its tip what Custom does', () => {
   render(<Harness start={CUSTOM} />);
   expect(screen.getByRole('button', { name: 'More about Preset' })).toBeInTheDocument();
 });
