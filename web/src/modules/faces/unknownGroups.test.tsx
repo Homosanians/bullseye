@@ -206,6 +206,49 @@ test('on a phone the group opens in a bottom sheet', async () => {
   expect(within(sheet).getByRole('button', { name: /^Split off/ })).toBeInTheDocument();
 });
 
+test('Select all leaves the group its best face, so Split off never takes the whole group', async () => {
+  // PR 548 review: Select all ticked every row and Bullseye refused the split.
+  const api = await box();
+  const user = renderUnknown(api);
+  const panel = await open(user, 6);
+  await within(panel).findAllByRole('checkbox');
+  await user.click(within(panel).getByRole('button', { name: 'Select all' }));
+  const boxes = within(panel).getAllByRole('checkbox') as HTMLInputElement[];
+  expect(boxes.filter((one) => one.checked)).toHaveLength(5);
+  expect(within(panel).getByRole('button', { name: 'Split off 5' })).toBeEnabled();
+});
+
+test('with every face ticked Split off waits and says to leave one', async () => {
+  const api = await box();
+  const user = renderUnknown(api);
+  const panel = await open(user, 6);
+  for (const one of await within(panel).findAllByRole('checkbox')) await user.click(one);
+  expect(within(panel).getByRole('button', { name: 'Split off 6' })).toBeDisabled();
+  expect(within(panel).getByText('Leave one in the group')).toBeInTheDocument();
+});
+
+test('the footer says how many are ticked on the left of Split off', async () => {
+  const api = await box();
+  const user = renderUnknown(api);
+  const panel = await open(user, 6);
+  const boxes = await within(panel).findAllByRole('checkbox');
+  await user.click(boxes[0] as HTMLElement);
+  await user.click(boxes[1] as HTMLElement);
+  const split = within(panel).getByRole('button', { name: 'Split off 2' });
+  const count = within(panel).getByText('2 selected');
+  expect(split.closest('div')).toContainElement(count);
+});
+
+test('the opened group draws its face once, and the about tip sits in the toolbar', async () => {
+  const api = await box();
+  const user = renderUnknown(api);
+  const panel = await open(user, 6);
+  const boxes = await within(panel).findAllByRole('checkbox');
+  expect(panel.querySelectorAll('[data-still]')).toHaveLength(boxes.length);
+  const toolbar = screen.getByRole('radiogroup', { name: 'Order' }).parentElement as HTMLElement;
+  expect(within(toolbar).getByRole('button', { name: /^More about/ })).toBeInTheDocument();
+});
+
 test('a viewer opens a group but neither names nor splits it', async () => {
   const api = await box();
   const user = renderUnknown(api, { me: viewer });
