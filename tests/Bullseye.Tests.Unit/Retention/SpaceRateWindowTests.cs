@@ -115,6 +115,68 @@ public class SpaceRateWindowTests
         Assert.Equal(week, Budget(plan, "porch", StreamRole.Main).BytesPerDay!.Value, week * 0.02);
     }
 
+    /// <summary>An Events only porch (an hour it holds for, a ten-minute clip every six hours, each in an event) beside a gate that always records.</summary>
+    private static (RetentionSnapshot Snapshot, RecordedSegment[] Porch) PorchAndGate()
+    {
+        RecordedSegment[] porch =
+        [
+            .. Footage.Recording("porch", StreamRole.Main, 1.0 / 24, Ten, 1000),
+            .. Enumerable.Range(1, 39).Select(i => OldMain("porch", i * 0.25)),
+        ];
+        RecordedSegment[] clips = [.. porch.Where(s => Footage.AgeDays(s) > 0.1)];
+        return (Footage.Snapshot([.. porch, .. Footage.Recording("gate", StreamRole.Main, 10, Ten, 1000)], events: clips.Select(clip => Footage.EventInside(clip))), porch);
+    }
+
+    private static RetentionPolicy WithPorch(RetentionPolicy policy, CameraRetention porch) =>
+        policy with { Cameras = new Dictionary<string, CameraRetention>(StringComparer.Ordinal) { ["porch"] = porch } };
+
+    [Fact]
+    public void An_events_only_camera_before_its_events_are_known_after_a_start_is_still_measured_per_calendar_day()
+    {
+        // Until the kept events reach the media core after a start, the executor turns every camera's hold off, so that it cuts no event
+        // footage; the camera's switch time to Events only stays. The porch is still in Events only: measured over the hours its clips
+        // cover it would want many times its share, and with the disk at its limit the gate's footage would go for it.
+        (RetentionSnapshot snapshot, RecordedSegment[] porch) = PorchAndGate();
+        CameraRetention eventsOnly = Footage.Camera with { HighQualityShare = 30, QualitySplit = QualitySplit.Space, EventsOnlyHold = TimeSpan.FromHours(1), EventsOnlySince = DateTimeOffset.MinValue };
+        RetentionPolicy atLimit = Space(Total(snapshot.Segments) * 9 / 10);
+
+        RetentionPlan known = Footage.Plan(snapshot, WithPorch(atLimit, eventsOnly));
+        RetentionPlan starting = Footage.Plan(snapshot, WithPorch(atLimit, eventsOnly with { EventsOnlyHold = null }));
+
+        RecordedSegment[] window = [.. porch.Where(s => Footage.AgeDays(s) < 7)];
+        double perDay = window.Sum(s => s.SizeBytes) / (Footage.Now - window.Min(s => s.Id.StartUtc)).TotalDays;
+        Assert.Equal(perDay, Budget(starting, "porch", StreamRole.Main).BytesPerDay!.Value, perDay * 0.02);
+        Assert.Equal(Budget(known, "gate", StreamRole.Main).BudgetBytes, Budget(starting, "gate", StreamRole.Main).BudgetBytes);
+        Assert.Equal(
+            known.Deletions.Where(d => d.Segment.CameraId == "gate").Select(d => d.Segment),
+            starting.Deletions.Where(d => d.Segment.CameraId == "gate").Select(d => d.Segment));
+    }
+
+    [Fact]
+    public void A_camera_switched_to_events_only_mid_week_is_measured_from_the_switch()
+    {
+        // The porch recorded always until two days ago, then switched to Events only. What it keeps a day now is its clips since the switch
+        // over the days since: the five days of continuous footage before it would hand it a continuous share for the rest of the week.
+        DateTimeOffset since = Footage.Now - TimeSpan.FromDays(2);
+        RecordedSegment[] porch =
+        [
+            .. Footage.Recording("porch", StreamRole.Main, 10, Ten, 1000).Where(s => s.Id.StartUtc < since),
+            .. Footage.Recording("porch", StreamRole.Main, 1.0 / 24, Ten, 1000),
+            .. Enumerable.Range(1, 7).Select(i => OldMain("porch", i * 0.25)),
+        ];
+        RecordedSegment[] clips = [.. porch.Where(s => s.Id.StartUtc >= since && Footage.AgeDays(s) > 0.1)];
+        RetentionSnapshot snapshot = Footage.Snapshot([.. porch, .. Footage.Recording("gate", StreamRole.Main, 10, Ten, 1000)], events: clips.Select(clip => Footage.EventInside(clip)));
+        RetentionPolicy policy = WithPorch(
+            Space(Total(snapshot.Segments) * 2),
+            Footage.Camera with { HighQualityShare = 30, QualitySplit = QualitySplit.Space, EventsOnlyHold = TimeSpan.FromHours(1), EventsOnlySince = since });
+
+        RetentionPlan plan = Footage.Plan(snapshot, policy);
+
+        RecordedSegment[] after = [.. porch.Where(s => s.Id.StartUtc + s.Duration > since)];
+        double perDay = after.Sum(s => s.SizeBytes) / (Footage.Now - after.Min(s => s.Id.StartUtc)).TotalDays;
+        Assert.Equal(perDay, Budget(plan, "porch", StreamRole.Main).BytesPerDay!.Value, perDay * 0.02);
+    }
+
     [Fact]
     public void Two_cameras_whose_last_day_differs_from_their_week_keep_the_same_days()
     {
