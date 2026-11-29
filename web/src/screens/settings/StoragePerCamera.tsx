@@ -24,12 +24,7 @@ import { describeError } from '../errors';
 import { formatOldest } from '../format';
 import { setPerCameraOpen, takeGoTo, usePerCameraOpen, openPerCameraAndGo } from './perCameraOpen';
 import { type CellKey } from './retentionGrid';
-import {
-  cameraNumbers,
-  formatKept,
-  type CellNumbers,
-  type KeptNumbers,
-} from './retentionNumbers';
+import { cameraNumbers, formatKept, type CellNumbers, type KeptNumbers } from './retentionNumbers';
 import { useCameraOverrides } from './RetentionAutomatic';
 import { cameraFootage, type CameraFootageRow } from './storageSegments';
 import { useCameraNames } from './useCameraNames';
