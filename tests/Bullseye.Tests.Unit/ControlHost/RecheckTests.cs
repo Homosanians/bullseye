@@ -747,6 +747,9 @@ public sealed class RecheckTests : IDisposable
         for (int i = 0; i < tries; i++)
         {
             await DispatchAsync();
+
+            // A pass during its back-off says why it waits.
+            await DispatchAsync();
             _logs.Time.Advance(Tier2Dispatcher.RecheckBackOff);
         }
 

@@ -135,7 +135,12 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// <summary>How long a second look waits after it gave way (to a module's job, an analysis replay, or a pace that stayed paused).</summary>
     public static readonly TimeSpan RecheckBackOff = TimeSpan.FromMinutes(1);
 
-    /// <summary>How many give-ways in a row a second look may answer having run out its time under its pace with nothing done before one counts an attempt.</summary>
+    /// <summary>
+    /// How many give-ways in a row a second look may answer having run out its time under its pace with nothing done before one counts an attempt
+    /// (2026-11-29). One or two are a burst of live load; three, each 90 s plus the back-off, are minutes in which the pace never let it get anywhere.
+    /// With <see cref="Tier2JobStore.MaxAttempts"/> it is given up, and its span parked as failed, after nine such runs. Kept in memory: a restart
+    /// starts the count again.
+    /// </summary>
     public const int RanOutInARow = 3;
 
     /// <summary>How often it says why the second look waits while none runs.</summary>
@@ -180,6 +185,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     private string _recheckGaveWay = string.Empty;
     private DateTimeOffset _recheckWaitSaid = DateTimeOffset.MinValue;
     private bool _aiHostAway;
+    private readonly Dictionary<string, int> _ranOut = new(StringComparer.Ordinal);
     private bool _seeded;
 
     public Tier2Dispatcher(
@@ -980,17 +986,49 @@ public sealed class Tier2Dispatcher : BackgroundService
                     _queue.MoveStart(job.Id, DateTimeOffset.FromUnixTimeMilliseconds(reply.ResumeFromUnixMs), reply.Model, reply.ModelVersion);
                 }
 
+                // A give-way counts no attempt, but one that ran out its time under the pace with nothing done, again and again, would be asked for ever:
+                // every RanOutInARow in a row count one. Any progress starts the count again.
+                bool ranOut = reply.RanOut && !partDone;
+                bool countAttempt = false;
+                lock (_gate)
+                {
+                    if (ranOut)
+                    {
+                        int inARow = _ranOut.GetValueOrDefault(job.Id) + 1;
+                        countAttempt = inARow >= RanOutInARow;
+                        _ranOut[job.Id] = countAttempt ? 0 : inARow;
+                    }
+                    else
+                    {
+                        _ranOut.Remove(job.Id);
+                    }
+                }
+
                 if (movedOn && !reply.PacePaused)
                 {
                     _queue.Retry(job, countAttempt: false, now);
                     break;
                 }
 
-                _queue.Retry(job, countAttempt: false, now + RecheckBackOff);
+                if (countAttempt)
+                {
+                    Retry(job, countAttempt: true, now + RecheckBackOff);
+                }
+                else
+                {
+                    _queue.Retry(job, countAttempt: false, now + RecheckBackOff);
+                }
+
                 lock (_gate)
                 {
+                    if (!_queue.Exists(job.Id))
+                    {
+                        _ranOut.Remove(job.Id);
+                    }
+
                     _recheckAfter = now + RecheckBackOff;
                     _recheckGaveWay = reply.PacePaused ? "its pace stayed paused: the live cameras left no room"
+                        : ranOut ? "it ran out its time under its pace before it got anywhere"
                         : partDone ? "it gave way part done" : "the AI host had it give way before it got anywhere (module work or an analysis replay)";
                 }
 

@@ -397,7 +397,7 @@ public class RecheckRunnerTests
         // The pace starts at its floor: a frame, then the next one only seconds later.
         RecheckOutcome outcome = await runner.RunAsync(job, "auto", () => false, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(30), default).WaitAsync(TimeSpan.FromSeconds(5));
 
-        Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded, 0L), (outcome.State, outcome.Reason, outcome.ResumeFromUnixMs));
+        Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded, 0L, true), (outcome.State, outcome.Reason, outcome.ResumeFromUnixMs, outcome.RanOut));
         Assert.True(outcome.Paced > TimeSpan.FromMilliseconds(200), $"paced {outcome.Paced}");
     }
 
