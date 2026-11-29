@@ -497,13 +497,13 @@ public sealed class FaceSearchTests
         Assert.Equal("Person A", asked.GetProperty("linkedPerson").GetProperty("name").GetString());
         Assert.Single(host.Services.GetRequiredService<FaceSampleStore>().Samples(person));
 
-        JsonElement added = await Json(await AddToList(host.Client, named, new { listIds = new[] { staff }, resolve = "addToExisting" }), HttpStatusCode.OK);
+        JsonElement added = await Json(await AddToList(host.Client, named, new { listIds = new[] { staff }, resolve = "addToExisting", identityId = person }), HttpStatusCode.OK);
         Assert.Equal(person, added.GetProperty("id").GetString());
         Assert.Equal(["Staff"], added.GetProperty("lists").EnumerateArray().Select(list => list.GetProperty("name").GetString()));
         Assert.Equal(2, host.Services.GetRequiredService<FaceSampleStore>().Samples(person).Count);
 
         // Asked again, the face is already theirs: the same person, no third sample.
-        await Json(await AddToList(host.Client, named, new { listIds = new[] { staff }, resolve = "addToExisting" }), HttpStatusCode.OK);
+        await Json(await AddToList(host.Client, named, new { listIds = new[] { staff }, resolve = "addToExisting", identityId = person }), HttpStatusCode.OK);
         Assert.Equal(2, host.Services.GetRequiredService<FaceSampleStore>().Samples(person).Count);
 
         string other = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, 0.2));
@@ -558,7 +558,7 @@ public sealed class FaceSearchTests
         Assert.Equal(person, asked.GetProperty("linkedPerson").GetProperty("id").GetString());
         Assert.Single(host.Services.GetRequiredService<IdentityStore>().List("faces", "person"));
 
-        JsonElement added = await Json(await AddToList(max, named, new { listIds = new[] { staff }, resolve = "addToExisting" }), HttpStatusCode.OK);
+        JsonElement added = await Json(await AddToList(max, named, new { listIds = new[] { staff }, resolve = "addToExisting", identityId = person }), HttpStatusCode.OK);
         Assert.Equal(person, added.GetProperty("id").GetString());
     }
 
@@ -576,12 +576,12 @@ public sealed class FaceSearchTests
             "arcface", "1", FaceSightingsApiTests.FaceOf(1), "admin"));
         HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = FaceAccessTests.Manages }, 117);
 
-        using HttpResponseMessage linked = await AddToList(max, face, new { listIds = new[] { staff }, resolve = "addToExisting" });
+        using HttpResponseMessage linked = await AddToList(max, face, new { listIds = new[] { staff }, resolve = "addToExisting", identityId = person.Id });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, linked.StatusCode);
         Assert.DoesNotContain("Person A", await linked.Content.ReadAsStringAsync(), StringComparison.Ordinal);
         string other = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(4));
         FaceSightingsApiTests.FaceEvent(host, other, Unknown());
-        using HttpResponseMessage unlinked = await AddToList(max, other, new { listIds = new[] { staff }, resolve = "addToExisting" });
+        using HttpResponseMessage unlinked = await AddToList(max, other, new { listIds = new[] { staff }, resolve = "addToExisting", identityId = person.Id });
         Assert.Equal((await unlinked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").ToString(),
             (await linked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").ToString());
 

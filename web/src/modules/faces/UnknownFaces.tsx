@@ -81,6 +81,11 @@ function GroupTile({
           {first === last ? last : t('faces.seenSpan', { first, last })}
         </span>
         <span className={styles.meta}>{cameraNames}</span>
+        {group.linkedPerson && (
+          <span className={styles.meta}>
+            {t('faces.groupLooksLike', { name: group.linkedPerson.name })}
+          </span>
+        )}
       </span>
       {canName && (
         <span className={styles.rowActions}>
@@ -198,6 +203,9 @@ export function UnknownFaces() {
               identityId,
               ...(resolve === undefined ? {} : { resolve }),
             })
+          }
+          create={(name) =>
+            api.nameFaceGroup(adding.id, { name, listIds: [], resolve: 'newPerson' })
           }
           onDone={() => {
             setAdding(null);

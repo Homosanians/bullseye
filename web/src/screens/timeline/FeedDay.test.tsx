@@ -13,7 +13,7 @@ import { TimeScroller } from '../TimeScroller';
 /*
  * The Feed tab follows the day played: paused or playing on another day, the
  * list opens on that day at once, in one ask, and a move to another day asks for that day at once.
- * It never reads every newer page first, and it never heads the list with Today. As another recorder's:
+ * It never reads every newer page first, and it never heads the list with Today:
  * the newer days are read as the user scrolls up, the rows in view staying put, and a live
  * arrival waits above until the user scrolls up or goes back to live.
  */

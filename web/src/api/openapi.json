@@ -25621,6 +25621,12 @@
                       "null",
                       "string"
                     ]
+                  },
+                  "identityId": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
                   }
                 }
               }
@@ -25889,6 +25895,12 @@
                       "null",
                       "string"
                     ]
+                  },
+                  "identityId": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
                   }
                 }
               }
@@ -25917,12 +25929,22 @@
               }
             }
           },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceGroupEnrolledModel"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Created",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FaceIdentityModel"
+                  "$ref": "#/components/schemas/FaceGroupEnrolledModel"
                 }
               }
             }
@@ -26266,7 +26288,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FaceIdentityModel"
+                  "$ref": "#/components/schemas/FaceGroupEnrolledModel"
                 }
               }
             }
@@ -30096,6 +30118,58 @@
               "string"
             ],
             "format": "double"
+          }
+        }
+      },
+      "FaceGroupEnrolledModel": {
+        "required": [
+          "id",
+          "name",
+          "lists",
+          "samples",
+          "createdAt",
+          "enrolled",
+          "leftOut"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleNamedRef"
+            }
+          },
+          "samples": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FaceSampleModel"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "enrolled": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "leftOut": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -38040,6 +38114,16 @@
           },
           "cropUrl": {
             "type": "string"
+          },
+          "linkedPerson": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleNamedRef"
+              }
+            ]
           }
         }
       },

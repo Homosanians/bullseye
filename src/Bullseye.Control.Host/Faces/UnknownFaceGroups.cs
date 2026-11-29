@@ -8,8 +8,13 @@ using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Faces;
 
-/// <summary>A group of unknown faces as the screen shows it (1h D9): how many tracks, first and last seen, the cameras and its best face.</summary>
-public sealed record UnknownFaceGroupModel(string Id, int Count, DateTimeOffset FirstAt, DateTimeOffset LastAt, IReadOnlyList<string> Cameras, string CropUrl);
+/// <summary>
+/// A group of unknown faces as the screen shows it (1h D9): how many tracks, first and last seen, the cameras and its best face, and
+/// <paramref name="LinkedPerson"/>, the person it looks like when the manager is shown them (PR 532 review: the faces a naming left out
+/// say so on their card, never in a status line); null for none.
+/// </summary>
+public sealed record UnknownFaceGroupModel(string Id, int Count, DateTimeOffset FirstAt, DateTimeOffset LastAt, IReadOnlyList<string> Cameras, string CropUrl,
+    Modules.ModuleNamedRef? LinkedPerson = null);
 
 /// <summary>
 /// The groups, the most recently seen first. <paramref name="Truncated"/> is true when the bounds cut them short (the newest faces only
@@ -31,11 +36,37 @@ public sealed record UnknownFaceGroupLimits(int Scan, int MostFaces)
 public sealed record UnknownGroups(IReadOnlyList<UnknownGroup> Groups, bool Truncated);
 
 /// <summary>
+/// What a group would give one person: the tracks to enrol (they agree with each other), the tracks with a usable face that did not agree
+/// and stay unknown (never decided again with the group), how many had a usable face at all, and how many usable faces were left aside
+/// because they are already that person's samples.
+/// </summary>
+public sealed record GroupEnrolment(IReadOnlyList<string> Tracks, IReadOnlyList<string> LeftOutTracks, int Usable, int Theirs = 0, bool Incomparable = false)
+{
+    /// <summary>How many usable faces were left out.</summary>
+    public int LeftOut => LeftOutTracks.Count;
+}
+
+/// <summary>
+/// The person a group of unknown faces was named as or added to, with <paramref name="Enrolled"/>, how many of its faces became their
+/// samples, and <paramref name="LeftOut"/>, how many usable faces did not agree with those and stay unknown.
+/// </summary>
+public sealed record FaceGroupEnrolledModel(string Id, string Name, IReadOnlyList<Modules.ModuleNamedRef> Lists, IReadOnlyList<FaceSampleModel> Samples,
+    DateTimeOffset CreatedAt, int Enrolled, int LeftOut)
+{
+    /// <summary>The person as every faces answer shows them, with the group's counts.</summary>
+    public static FaceGroupEnrolledModel Of(FaceIdentityModel person, int enrolled, int leftOut)
+    {
+        ArgumentNullException.ThrowIfNull(person);
+        return new(person.Id, person.Name, person.Lists, person.Samples, person.CreatedAt, enrolled, leftOut);
+    }
+}
+
+/// <summary>
 /// Names a group once: its best faces become a new person's samples, on these lists. <paramref name="Resolve"/> answers a group linked to a
 /// person already enrolled (409 <c>face-group-linked</c>): <see cref="AddToExisting"/> adds its faces to that person, <see cref="NewPerson"/>
 /// makes a new one anyway; left out, a link is asked about first.
 /// </summary>
-public sealed record NameFaceGroupRequest(string? Name, IReadOnlyList<string>? ListIds, string? Resolve = null)
+public sealed record NameFaceGroupRequest(string? Name, IReadOnlyList<string>? ListIds, string? Resolve = null, string? IdentityId = null)
 {
     /// <summary>Add the group's faces to the person it is linked to.</summary>
     public const string AddToExisting = "addToExisting";
@@ -127,12 +158,12 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
     }
 
     /// <summary>A group as the screen shows it.</summary>
-    public UnknownFaceGroupModel Model(UnknownGroup group)
+    public UnknownFaceGroupModel Model(UnknownGroup group, Modules.ModuleNamedRef? linked = null)
     {
         ArgumentNullException.ThrowIfNull(group);
         return new UnknownFaceGroupModel(group.Id, group.Tracks, group.Faces.Min(face => face.At), group.Faces.Max(face => face.At),
             [.. group.Faces.Select(face => face.CameraId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
-            $"{module.ApiPrefix.TrimStart('/')}/unknown-groups/{Uri.EscapeDataString(group.Id)}/crop");
+            $"{module.ApiPrefix.TrimStart('/')}/unknown-groups/{Uri.EscapeDataString(group.Id)}/crop", linked);
     }
 
     /// <summary>The tracks whose faces would be enrolled, best face first: each track once.</summary>
@@ -141,6 +172,30 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
         ArgumentNullException.ThrowIfNull(group);
         return [.. group.Faces.OrderByDescending(face => face.Quality).ThenBy(face => face.Id, StringComparer.Ordinal)
             .Select(face => face.ObjectId).Distinct(StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// The tracks of <paramref name="group"/> to enrol into one person: of its tracks the manager may read and that have
+    /// a face fit to enrol, those that agree with each other (<see cref="FaceAgreement"/>) at the global match threshold plus
+    /// <c>faces.high_margin</c>, and, adding to someone, each at least its camera's match threshold to one of <paramref name="person"/>'s
+    /// samples, the most alike the anchor, at most
+    /// <see cref="SamplesFromGroup"/>. <see cref="GroupEnrolment.Usable"/> is how many tracks had a face fit to enrol at all.
+    /// </summary>
+    public GroupEnrolment Enrolment(UnknownGroup group, FaceGallery gallery, Func<string, bool> mayRead, IReadOnlyList<FaceSample>? person = null,
+        IReadOnlySet<string>? skip = null)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        ArgumentNullException.ThrowIfNull(gallery);
+        ArgumentNullException.ThrowIfNull(mayRead);
+        AgreeingCandidate[] all = [.. TracksByBestFace(group)
+            .Where(mayRead)
+            .Select(gallery.Enrolable)
+            .OfType<AgreeingCandidate>()];
+        AgreeingCandidate[] usable = [.. all.Where(face => skip?.Contains(face.Track) != true)];
+        Domain.Settings.EffectiveSettings global = settings.ResolveGlobal().Settings;
+        GalleryFace[] theirs = [.. (person ?? []).Select(sample => new GalleryFace(sample.IdentityId, sample.Model, sample.ModelVersion, sample.Vector))];
+        Agreement agreed = FaceAgreement.Agree(usable, global.FaceMatchThreshold + global.FaceHighMargin, SamplesFromGroup, theirs, global.FaceMatchThreshold);
+        return new GroupEnrolment(agreed.Tracks, agreed.LeftOut, usable.Length, all.Length - usable.Length, agreed.Incomparable);
     }
 
     private static JsonObject ValueOf(string? json)
@@ -174,7 +229,7 @@ public sealed class FaceGroupNaming : IDisposable
 
     private const int MostRemembered = 256;
     private readonly SemaphoreSlim _one = new(1, 1);
-    private readonly Dictionary<string, (string IdentityId, bool Created, DateTimeOffset At)> _named = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string IdentityId, bool Created, DateTimeOffset At, int Enrolled, int LeftOut)> _named = new(StringComparer.Ordinal);
 
     public void Dispose() => _one.Dispose();
 
@@ -193,14 +248,14 @@ public sealed class FaceGroupNaming : IDisposable
         }
     }
 
-    /// <summary>The person the same request just named (and whether it made them), while remembered.</summary>
-    public (string IdentityId, bool Created)? NamedAs(string requestKey, DateTimeOffset now) =>
-        _named.TryGetValue(requestKey, out (string IdentityId, bool Created, DateTimeOffset At) held) && now - held.At < Remembered
-            ? (held.IdentityId, held.Created)
+    /// <summary>The person the same request just named (whether it made them, and a group's counts), while remembered.</summary>
+    public (string IdentityId, bool Created, int Enrolled, int LeftOut)? NamedAs(string requestKey, DateTimeOffset now) =>
+        _named.TryGetValue(requestKey, out (string IdentityId, bool Created, DateTimeOffset At, int Enrolled, int LeftOut) held) && now - held.At < Remembered
+            ? (held.IdentityId, held.Created, held.Enrolled, held.LeftOut)
             : null;
 
     /// <summary>Remembers what a request naming a group did.</summary>
-    public void Remember(string requestKey, string identityId, bool created, DateTimeOffset now)
+    public void Remember(string requestKey, string identityId, bool created, DateTimeOffset now, int enrolled = 0, int leftOut = 0)
     {
         foreach (string old in _named.Where(each => now - each.Value.At >= Remembered).Select(each => each.Key).ToList())
         {
@@ -212,17 +267,20 @@ public sealed class FaceGroupNaming : IDisposable
             _named.Remove(_named.MinBy(each => each.Value.At).Key);
         }
 
-        _named[requestKey] = (identityId, created, now);
+        _named[requestKey] = (identityId, created, now, enrolled, leftOut);
     }
 
     /// <summary>
     /// The audit words of a group added to the person it was linked to. The person is <see cref="Audit.AuditTargets.Placeholder"/>, named
     /// when the row is read (the row's target refers to them).
     /// </summary>
-    public static string AddedWords(string user, string module, int samples) =>
-        string.Create(CultureInfo.InvariantCulture, $"{user} added a group of unknown faces to {Audit.AuditTargets.Placeholder} of {module}, {samples} of its faces.");
+    public static string AddedWords(string user, string module, int samples, int leftOut = 0) =>
+        string.Create(CultureInfo.InvariantCulture, $"{user} added a group of unknown faces to {Audit.AuditTargets.Placeholder} of {module}, {samples} of its faces{LeftOutWords(leftOut)}.");
 
     /// <summary>The audit words of a naming; the person as in <see cref="AddedWords"/>.</summary>
-    public static string AuditWords(string user, string module, int samples) =>
-        string.Create(CultureInfo.InvariantCulture, $"{user} named a group of unknown faces {Audit.AuditTargets.Placeholder} of {module}, from {samples} of its faces.");
+    public static string AuditWords(string user, string module, int samples, int leftOut = 0) =>
+        string.Create(CultureInfo.InvariantCulture, $"{user} named a group of unknown faces {Audit.AuditTargets.Placeholder} of {module}, from {samples} of its faces{LeftOutWords(leftOut)}.");
+
+    private static string LeftOutWords(int leftOut) => leftOut == 0 ? string.Empty
+        : string.Create(CultureInfo.InvariantCulture, $"; {leftOut} that did not look alike were left unknown");
 }

@@ -3887,7 +3887,7 @@ function TopBarOrderPattern() {
     <Block
       id="top-bar-order"
       title="The top bar's right end"
-      rule="On a tablet or a desktop the top bar's right end reads, left to right: the mode (Home mode), the health (the camera warning), the theme, what the screen puts in its end slot (Live's View options, then Full screen), and the account last, at the far right end, as macOS puts it (components.md, TopBar). TopBar's account prop holds the user menu after the end slot, so a screen's controls never land after it. On a phone the theme and the account are in More, so the bar ends with the screen's controls. Don't: the avatar in the middle, before View options and Full screen."
+      rule="On a tablet or a desktop the top bar's right end reads, left to right: the mode (Home mode), the health (the camera warning), the theme, what the screen puts in its end slot (Live's View options, then Full screen), and the account last, at the far right end (components.md, TopBar). TopBar's account prop holds the user menu after the end slot, so a screen's controls never land after it. On a phone the theme and the account are in More, so the bar ends with the screen's controls. Don't: the avatar in the middle, before View options and Full screen."
     >
       <TopBarOrderSpecimen />
     </Block>
@@ -4166,7 +4166,7 @@ function CameraSwipePattern() {
     <Block
       id="camera-swipe"
       title="Swipe between cameras"
-      rule="On a phone held upright one camera's picture swipes to the next camera, live and in Playback (option A). A drag left goes to the next camera in the grid's order, right to the previous; it stops at the first and the last with a rubber-band, never wrapping, as Photos does. Only a drag past a quarter of the width and within 30 degrees of horizontal switches; a steeper one is the page scrolling. The picture follows the finger and slides out over --motion-switch-fade, cut under reduced motion. Zoomed in, in full screen, with one camera, or while a panel or calibration is open, a drag is not a swipe. Playback keeps its moment, live stays live. Dots at the picture's foot show where the camera is for 1.5 s after a switch or a drag; past nine cameras only a screen reader hears the position."
+      rule="On a phone held upright one camera's picture swipes to the next camera, live and in Playback (option A). A drag left goes to the next camera in the grid's order, right to the previous; it stops at the first and the last with a rubber-band, never wrapping. Only a drag past a quarter of the width and within 30 degrees of horizontal switches; a steeper one is the page scrolling. The picture follows the finger and slides out over --motion-switch-fade, cut under reduced motion. Zoomed in, in full screen, with one camera, or while a panel or calibration is open, a drag is not a swipe. Playback keeps its moment, live stays live. Dots at the picture's foot show where the camera is for 1.5 s after a switch or a drag; past nine cameras only a screen reader hears the position."
     >
       <CameraSwipeSpecimen />
     </Block>
@@ -4192,7 +4192,7 @@ function LiveGridFillPattern() {
     <Block
       id="live-grid-tiles"
       title="Live grid tiles"
-      rule="The Live grid's tiles always keep 16:9, as another recorder draws them: the columns share its width, each tile as wide as its column, each row as tall as its tiles, from the top left, nothing between the rows but the gap. Where rows sharing the room's height keep the cells within 10% of 16:9 (1.6 to 1.96), they fill it exactly; otherwise rows taller than the room scroll, and shorter leave the rest of the room under them. One row never scrolls: the room's height caps its tiles, the spare room on the right. Fit, Fill and Stretch matter for a stream that is not 16:9. On Auto, the count with the biggest cells that shows every camera without scrolling, else the biggest height-capped tiles, so Auto never scrolls while some count shows every camera; View options' Auto (N) is always that count."
+      rule="The Live grid's tiles always keep 16:9: the columns share its width, each tile as wide as its column, each row as tall as its tiles, from the top left, nothing between the rows but the gap. Where rows sharing the room's height keep the cells within 10% of 16:9 (1.6 to 1.96), they fill it exactly; otherwise rows taller than the room scroll, and shorter leave the rest of the room under them. One row never scrolls: the room's height caps its tiles, the spare room on the right. Fit, Fill and Stretch matter for a stream that is not 16:9. On Auto, the count with the biggest cells that shows every camera without scrolling, else the biggest height-capped tiles, so Auto never scrolls while some count shows every camera; View options' Auto (N) is always that count."
     >
       <LiveGridFillSpecimen />
     </Block>

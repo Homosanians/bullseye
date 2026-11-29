@@ -44,7 +44,7 @@ public static partial class FacesApi
                 AddGroupToPersonAsync(context, module, identities, lists, samples, gallery,
                     new UnknownFaceGroups(module, sightings, settings, time, context.RequestServices.GetService<UnknownFaceGroupLimits>(), samples), people, naming, time, id))
             .WithName($"Add{name}UnknownGroupToPerson").ManagesFaces(module).TakesJson<AddFaceGroupToPersonRequest>()
-            .Produces<FaceIdentityModel>().ProducesProblem(StatusCodes.Status404NotFound).Writes();
+            .Produces<FaceGroupEnrolledModel>().ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
         // Not JSON: the form's pixels (FacePhotos), so the route states no JSON body.
         group.MapPost("photos/check", (HttpContext context, SettingsStore settings, FacePhotoHolds holds) => CheckPhotoAsync(context, module, settings, holds))
@@ -60,8 +60,9 @@ public static partial class FacesApi
     }
 
     /// <summary>
-    /// Add to person on a group of unknown faces: its best faces (at most <see cref="UnknownFaceGroups.SamplesFromGroup"/>, each the best
-    /// usable face of its track, on a camera the manager may read) added to the person chosen, as naming a group adds them, its tracks then
+    /// Add to person on a group of unknown faces: its faces that agree with the person chosen and with each other
+    /// (<see cref="UnknownFaceGroups.Enrolment"/>, at most <see cref="UnknownFaceGroups.SamplesFromGroup"/>, each the best usable face of its
+    /// track, on a camera the manager may read) added to the person chosen, as naming a group adds them, the rest counted, its tracks then
     /// decided again so the group goes. Audited once; the same request again by the same manager answers with the same person. A group
     /// linked to someone else whom the manager is shown asks first (409, as naming does); <see cref="AddFaceSampleRequest.AddAnyway"/>
     /// adds it to the person chosen all the same. A group or a person the manager is not shown is answered as not there.
@@ -103,13 +104,22 @@ public static partial class FacesApi
             if (naming.NamedAs(requestKey, now) is { } held && identities.Get(held.IdentityId) is { } before)
             {
                 return Visible(context, module, samples, before.Id)
-                    ? Results.Ok(IdentityModel(module, lists, samples, before, Shows(context, module)))
+                    ? Results.Ok(FaceGroupEnrolledModel.Of(IdentityModel(module, lists, samples, before, Shows(context, module)), held.Enrolled, held.LeftOut))
                     : Problems.Missing("The group");
             }
 
             if (groups.Groups(who, readers).Groups.FirstOrDefault(each => each.Id == id) is not { } chosen)
             {
                 return Problems.Missing("The group");
+            }
+
+            // Only faces that agree with each other are added, anchored on the person chosen; a group with none fit to add is refused at
+            // once, before anyone is asked about a link.
+            HashSet<string> theirs = [.. samples.Samples(identityId).Select(sample => sample.SourceObjectId).OfType<string>()];
+            GroupEnrolment plan = groups.Enrolment(chosen, gallery, track => readers.MayReadSighting(who, track), samples.Samples(identityId), theirs);
+            if (plan.Usable == 0)
+            {
+                return Problems.Invalid(plan.Theirs > 0 ? AlreadyTheirs() : NoGroupFace("add"));
             }
 
             if (chosen.NamedAs is { } link && link != identityId && identities.Get(link) is { } linked && Visible(context, module, samples, linked.Id)
@@ -120,32 +130,23 @@ public static partial class FacesApi
                     extensions: new Dictionary<string, object?> { ["linkedPerson"] = new ModuleNamedRef(linked.Id, linked.Name ?? string.Empty) });
             }
 
-            string[] tracks = [.. chosen.Faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal)];
-            HashSet<string> theirs = [.. samples.Samples(identityId).Select(sample => sample.SourceObjectId).OfType<string>()];
-            int added = 0;
-            foreach (string track in UnknownFaceGroups.TracksByBestFace(chosen))
+            if (plan.Tracks.Count == 0)
             {
-                if (added == UnknownFaceGroups.SamplesFromGroup)
-                {
-                    break;
-                }
-
-                if (!theirs.Contains(track) && readers.MayReadSighting(who, track) && gallery.AddFromSighting(identityId, track, user).Outcome == EnrolOutcome.Added)
-                {
-                    added++;
-                }
+                return Problems.Invalid(plan.Incomparable ? Incomparable() : NotAlike());
             }
 
+            string[] tracks = [.. chosen.Faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal)];
+            int added = plan.Tracks.Count(track => gallery.AddFromSighting(identityId, track, user).Outcome == EnrolOutcome.Added);
             if (added == 0)
             {
-                return Problems.Invalid(new FieldError("id", string.Create(CultureInfo.InvariantCulture,
-                    $"No face of this group is at least {FaceEnrolment.LeastSizePx} pixels high and sharp and frontal enough to add.")));
+                return Problems.Invalid(NoGroupFace("add"));
             }
 
-            RecordPerson(context, AuditActions.IdentityChanged, identityId, FaceGroupNaming.AddedWords(Typed(user), Typed(module.Name), added));
-            Redecide(context, module, tracks);
-            naming.Remember(requestKey, identityId, created: false, now);
-            return Results.Ok(IdentityModel(module, lists, samples, identities.Get(identityId)!, Shows(context, module)));
+            RecordPerson(context, AuditActions.IdentityChanged, identityId, FaceGroupNaming.AddedWords(Typed(user), Typed(module.Name), added, plan.LeftOut));
+            // The faces left out stay unknown: never decided again here, so the person chosen never names them.
+            Redecide(context, module, tracks.Except(plan.LeftOutTracks, StringComparer.Ordinal));
+            naming.Remember(requestKey, identityId, created: false, now, added, plan.LeftOut);
+            return Results.Ok(FaceGroupEnrolledModel.Of(IdentityModel(module, lists, samples, identities.Get(identityId)!, Shows(context, module)), added, plan.LeftOut));
         }, context.RequestAborted).ConfigureAwait(false);
     }
 

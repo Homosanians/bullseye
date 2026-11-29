@@ -8,6 +8,7 @@ import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
 import { CheckboxTree } from '../../components/CheckboxTree';
 import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
+import { TextInput } from '../../components/TextInput';
 import { DoDont } from '../../designSystem/DoDont';
 import styles from './faces.module.css';
 
@@ -391,6 +392,7 @@ function UnknownGroupSpecimen({ broken }: { broken: boolean }) {
           <span className={styles.who}>{broken ? 'Unknown 1' : 'Seen 3 times'}</span>
           <span className={styles.meta}>First 11/24/2026, last 11/26/2026</span>
           <span className={styles.meta}>Gate</span>
+          {!broken && <span className={styles.meta}>Looks like Person A</span>}
         </span>
         <Button
           variant="link"
@@ -400,7 +402,7 @@ function UnknownGroupSpecimen({ broken }: { broken: boolean }) {
         >
           Name this person
         </Button>
-        {broken && named && <p className={styles.meta}>Named. Saved.</p>}
+        {broken && named && <p className={styles.meta}>Named. Saved. 4 faces were left out.</p>}
       </li>
     </ul>
   );
@@ -455,6 +457,42 @@ function AddToPersonSpecimen({ broken }: { broken: boolean }) {
             </p>
           </>
         )}
+      </div>
+    </Card>
+  );
+}
+
+/**
+ * New person in Add to person: the first choice of the same Select, a hairline
+ * before the people, a Name field under it once picked (Do); or a list of people only, the manager
+ * sent to the People tab to make the person first and the faces lost on the way (Don't).
+ */
+function AddToNewPersonSpecimen({ broken }: { broken: boolean }) {
+  const [picked, setPicked] = useState(broken ? 'person-a' : 'new');
+  return (
+    <Card title="Add to person">
+      <div className={styles.form}>
+        <Select
+          label="Person"
+          options={[
+            ...(broken ? [] : [{ value: 'new', label: 'New person', group: 'new' }]),
+            { value: 'person-a', label: 'Person A', group: 'people' },
+            { value: 'person-b', label: 'Person B', group: 'people' },
+          ]}
+          value={picked}
+          onChange={(event) => {
+            setPicked(event.target.value);
+          }}
+        />
+        {broken ? (
+          <p className={styles.meta}>Not listed? Make the person on the People tab first.</p>
+        ) : (
+          picked === 'new' && <TextInput label="Name" defaultValue="Person C" maxLength={64} />
+        )}
+        <p style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', margin: 0 }}>
+          <Button>Cancel</Button>
+          <Button variant="primary">Add</Button>
+        </p>
       </div>
     </Card>
   );
@@ -664,6 +702,23 @@ export const SPECIMENS: readonly Specimen[] = [
     ),
   },
   {
+    id: 'face-add-to-new-person',
+    title: 'Face recognition: Add to person, New person',
+    rule: "Add to person on a sighting, a face in the event's details or a group of unknown faces also makes a new person. AddToPersonDialog's create: New person is the first option of the same Select, a group of its own with a hairline before the people (a built-in choice before the owner's own), picked at once when no one is enrolled; picked, a Name field shows under the Select and Add makes that person from the face or group through the naming endpoints (Add to list, Name this person) as a new person even when the faces look like someone. An empty name says \"Give it a name.\" under the field; a refusal is on Add. No ellipsis on New person (writing.md: one is only for something still happening), and no second dialog.",
+    draw: () => (
+      <DoDont
+        good={{
+          example: <AddToNewPersonSpecimen broken={false} />,
+          why: 'the faces become a new person in the same dialog, named where they were picked.',
+        }}
+        bad={{
+          example: <AddToNewPersonSpecimen broken />,
+          why: 'only people already enrolled: the manager leaves for the People tab and the faces are lost on the way.',
+        }}
+      />
+    ),
+  },
+  {
     id: 'face-photo',
     title: 'Face recognition: enrolling from a photo',
     rule: "1h Q6: Upload a photo (a link button on a person's card) opens FacePhotoDialog, and New person holds the same FacePhotoPicker under its name. Choose a photo is a Button over a hidden file input, busy while the browser decodes the photo and Bullseye reads its pixels; the face found is then shown as the square crop that would be kept (96 px), beside Choose another photo and a muted hint that only the face is kept, with no metadata. Save (Create in New person) is disabled until a face is shown, busy on itself, and closes the dialog on success. A refused photo (no face, two faces, a face too small or blurred) says why under Choose a photo in the danger text, as a refused field, and nothing is held. The photo itself is never drawn and its file name never shown: only the pixels go to Bullseye.",
@@ -700,7 +755,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-unknown-group',
     title: 'Face recognition: a group of unknown faces',
-    rule: "1h Task 12: unknown faces grouped by likeness are tiles in a grid (one column on a phone), not Cards: a list that grows. A tile shows the group's best face, how many times it was seen, from when to when, and the cameras; it is never a person and has no name. A manager's Name this person (a link button) opens the name dialog with the face lists as a CheckboxTree under the name; Name is busy on itself, the dialog closes on success, and the group goes: it is named once. A viewer sees the tiles with no button.",
+    rule: "1h Task 12: unknown faces grouped by likeness are tiles in a grid (one column on a phone), not Cards: a list that grows. A tile shows the group's best face, how many times it was seen, from when to when, and the cameras, and a muted 'Looks like Person A' when it looks like someone the user is shown (the faces a naming left out say so on their own card, PR 532 review); it is never a person and has no name. A manager's Name this person (a link button) opens the name dialog with the face lists as a CheckboxTree under the name; Name is busy on itself, the dialog closes on success, and the group goes: it is named once. A viewer sees the tiles with no button.",
     draw: () => (
       <DoDont
         good={{
@@ -709,7 +764,7 @@ export const SPECIMENS: readonly Specimen[] = [
         }}
         bad={{
           example: <UnknownGroupSpecimen broken />,
-          why: 'a made-up name for a group ("Unknown 1") draws it as a person, and a status line after naming with the group left in place (save state lives on the button).',
+          why: 'a made-up name for a group ("Unknown 1") draws it as a person, and a status line after naming, the faces left out counted there, with the group left in place (save state lives on the button).',
         }}
       />
     ),

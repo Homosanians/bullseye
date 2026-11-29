@@ -191,7 +191,7 @@ export function useFeed(
   }, [reader, show, asked, key, when, upTo]);
 
   /**
-   * The rows above a list read up to a day's end, as the user scrolls up (as another recorder's): the next
+   * The rows above a list read up to a day's end, as the user scrolls up: the next
    * span after the newest read, newest first, halved until it holds a page and doubled while it
    * holds none, so no row between is left out. They go in above, each once.
    */
@@ -323,7 +323,7 @@ export function useFeed(
   const heard = (event: { cameraId: string | null }) => {
     if (inScope !== null && (event.cameraId === null || !inScope.has(event.cameraId))) return;
     // Read up to a day's end: the new row waits above, read when the user scrolls up, so the
-    // rows in view never move (as another recorder's).
+    // rows in view never move.
     if (upTo !== null) {
       setTop((last) => (last.key === key && last.done ? { ...last, done: false } : last));
       return;

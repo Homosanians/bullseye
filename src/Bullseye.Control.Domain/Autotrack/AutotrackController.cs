@@ -624,7 +624,7 @@ public sealed record AutotrackStop : AutotrackCommand
 /// <see cref="AutotrackFigures.MostViewsAway"/> pictures from where it began unless the box is seen out that way.</item>
 /// <item><b>Continuous:</b> the image speed asked is the gain times the predicted offset plus the target's own (compensated) velocity, the derivative term:
 /// the camera keeps pace with the target and closes the gap. It is clamped to the camera's range and snapped to its nearest speed step, and sent as one
-/// timed move sized to its turn and the target's pace (another recorder's predicted displacement, <see cref="Plan"/>; <see cref="AutotrackFigures.ContinuousTimeout"/>
+/// timed move sized to its turn and the target's pace (predicted displacement, <see cref="Plan"/>; <see cref="AutotrackFigures.ContinuousTimeout"/>
 /// at most). Settle before the next move (2026-11-23, Dune: velocity commands 0.65 to 1.2 s apart reversed each other on boxes 1.8 s old shifted by the
 /// turn planned, not the turn made): nothing more is sent until the move is over and the camera still, no box from a frame taken before then is aimed on
 /// (so no box is shifted for a turn), and the target's pace, the lead, is read only from frames taken since, once they span most of
@@ -1188,7 +1188,7 @@ public sealed class AutotrackController
             return Size(target, aim, now);
         }
 
-        // The turn each axis needs (another recorder's predicted displacement): the aim, led to when the move starts, plus its walk during the move itself (Plan),
+        // The turn each axis needs (predicted displacement): the aim, led to when the move starts, plus its walk during the move itself (Plan),
         // plus half its walk until the next move can take effect: the settle, the still frames the next decision waits for, and the frame's age and the
         // command delay again. The target then ends the move as far behind the middle as it walks ahead of it before the next one lands.
         TimeSpan age = now - target.At;
@@ -1234,7 +1234,7 @@ public sealed class AutotrackController
         velocity == 0 ? 0 : Math.Sign(velocity) == Math.Sign(aimed) ? aimed : Math.Sign(velocity) == Math.Sign(seen) ? seen : 0;
 
     /// <summary>
-    /// One continuous move for both axes (review of PR 413, another recorder's predicted displacement): each axis is given <c>(Need, Pace)</c>, the turn it needs and
+    /// One continuous move for both axes (review of PR 413, predicted displacement): each axis is given <c>(Need, Pace)</c>, the turn it needs and
     /// the target's own pace on it (still frames only), and its move must cover the need plus the target's walk during the move, so at speed s the move lasts
     /// L = |need| / (s - pace) (the pace taken the way of the need). The axis's speed is its asked one, or the next faster one while that would take longer
     /// than <see cref="AutotrackFigures.SteadyWindow"/> (or never catches up), so a move stays short where the camera can; no move lasts longer than
