@@ -241,9 +241,11 @@ export function RetentionGrid({
                       setRule(key, rule);
                     }}
                   />
-                  {estimate.detail !== null && (
-                    <span className={styles.detail}>{estimate.detail}</span>
-                  )}
+                  {/* Always drawn, empty when there is no number: the column is held, so every
+                      row's controls end at one x, an Up to row's amount too. */}
+                  <span className={styles.detail} data-detail="">
+                    {estimate.detail}
+                  </span>
                 </div>
               )}
             </div>
