@@ -436,8 +436,11 @@ function extent(tick: Tick, span: number, width: number): [number, number] {
   if (tick.anchor === 'start') return [x, x + w];
   return [x - w / 2, x + w / 2];
 }
+/** The labels drawn: today's, the steps' that are not quiet, the far end's. */
 const labels = (axis: Axis) =>
-  [axis.today, ...axis.steps, axis.far].filter((tick): tick is Tick => tick !== null);
+  [axis.today, ...axis.steps.filter((tick) => tick.quiet !== true), axis.far].filter(
+    (tick): tick is Tick => tick !== null,
+  );
 function noCollisions(axis: Axis, span: number, width: number) {
   const spans = labels(axis)
     .map((tick) => extent(tick, span, width))
@@ -462,41 +465,58 @@ test('every calendar step of the chosen size is kept: no Monday lost to the end 
   noCollisions(fortnight, 14.2, 650);
 });
 
-test("today's label gives way to a step it would touch; the far end keeps its gridline, its label gives way too", () => {
-  // A Tuesday: Monday's step is a day back, too close on a 230 px axis for today's label beside it.
+test("today is always labelled: a step it would touch keeps its gridline, its label gives way; so does the far end's", () => {
+  // A Tuesday: Monday's step is a day back, too close on a 230 px axis for both labels.
   const tuesday = Date.parse('2026-12-01T12:00:00Z');
   const axis = calendarTicks(29, 230, tuesday, UTC);
-  expect(axis.steps.map((tick) => tick.label)).toContain(day('2026-11-30T12:00:00Z'));
-  expect(axis.today).toBeNull();
+  expect(axis.today?.label).toBe(day('2026-12-01T12:00:00Z'));
+  const monday = axis.steps.find((tick) => tick.label === day('2026-11-30T12:00:00Z'));
+  expect(monday?.quiet).toBe(true);
+  expect(axis.gridlines).toContain(monday?.daysAgo);
   noCollisions(axis, 29, 230);
   expect(axis.gridlines).toContain(29);
   expect(axis.gridlines).toContain(0);
 });
 
-test('in the compressed part only month starts or coarser, never denser than the linear part', () => {
+test('past 60 days one step size across the axis, month starts or coarser; the far end gives way to a step', () => {
   // long-span: 290 days on a 230 px axis.
   const axis = calendarTicks(290, 230, at, UTC);
   noCollisions(axis, 290, 230);
-  const old = axis.steps.filter((tick) => tick.daysAgo > 60);
-  expect(old.length).toBeGreaterThan(0);
-  for (const tick of old) {
-    expect(new Date(at - tick.daysAgo * 86_400_000).getUTCDate()).toBe(1);
-  }
-  const place = (tick: Tick) => (calendarX(tick.daysAgo, 290) / 100) * 230;
-  const gaps = (ticks: Tick[]) =>
-    ticks.slice(1).map((tick, i) => place(ticks[i] as Tick) - place(tick));
-  const linear = axis.steps.filter((tick) => tick.daysAgo <= 60);
-  if (linear.length > 1 && old.length > 1) {
-    expect(Math.min(...gaps(old))).toBeGreaterThanOrEqual(Math.min(...gaps(linear)) - 1);
-  }
+  const dates = axis.steps.map((tick) => new Date(at - tick.daysAgo * 86_400_000));
+  expect(dates.length).toBeGreaterThan(0);
+  for (const date of dates) expect(date.getUTCDate()).toBe(1);
+  // One size: the months between neighbouring steps are all the same.
+  const months = dates.map((date) => date.getUTCFullYear() * 12 + date.getUTCMonth());
+  const strides = new Set(months.slice(1).map((month, i) => (months[i] ?? 0) - month));
+  expect(strides.size).toBeLessThanOrEqual(1);
 });
 
-test('the year is said once, where it changes', () => {
+test('the year is said once, on the first tick of the new year', () => {
   // january-390: 29 days back from 12 Jan 2027 on a 230 px axis.
   const january = Date.parse('2027-01-12T12:00:00Z');
   const axis = calendarTicks(29, 230, january, UTC);
   noCollisions(axis, 29, 230);
-  expect(labels(axis).filter((tick) => /2026/.test(tick.label))).toHaveLength(1);
+  const withYear = labels(axis).filter((tick) => /20\d\d/.test(tick.label));
+  expect(withYear).toHaveLength(1);
+  expect(withYear[0]?.label).toMatch(/2027/);
+  expect(new Date(january - (withYear[0]?.daysAgo ?? 0) * 86_400_000).getUTCFullYear()).toBe(2027);
+});
+
+test("the shortest camera's line is at least 12 px with an end tick; the range keeps to one line", () => {
+  const { container } = render(
+    <RetentionTimeline
+      numbers={LANES}
+      today={TODAY}
+      ranges={{ high: { min: 0.5, max: 29 }, low: null }}
+    />,
+  );
+  expect(container.querySelector('[data-lane="high"] [data-guaranteed]')).toHaveAttribute(
+    'data-min-px',
+    '12',
+  );
+  expect(container.querySelector('[data-lane-row="high"] [data-range-part]')?.textContent).toBe(
+    'by camera 12 h to 29 d',
+  );
 });
 
 test('days are counted on the calendar in the zone, across a clock change', () => {
@@ -557,7 +577,7 @@ test("the global page leads with the lane's numbers, then its range by camera, o
   expect(container.querySelector('[data-lane="high"] [data-guaranteed]')).not.toBeNull();
   expect(container.querySelector('[data-lane="low"] [data-guaranteed]')).toBeNull();
   expect(container.querySelector('[data-legend] [data-key="range"]')?.textContent).toBe(
-    'Bar: all cameras, line: the shortest camera',
+    'bar: these settings, line: the shortest camera',
   );
 });
 

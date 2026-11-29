@@ -182,6 +182,8 @@ export interface Tick {
   daysAgo: number;
   label: string;
   anchor: 'start' | 'middle' | 'end';
+  /** A step whose label gives way to today's: its gridline stays, its label is not drawn. */
+  quiet?: boolean;
 }
 
 /**
