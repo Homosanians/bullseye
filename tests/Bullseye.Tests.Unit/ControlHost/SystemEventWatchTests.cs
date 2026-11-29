@@ -473,6 +473,41 @@ public sealed class SystemEventWatchTests
     }
 
     [Fact]
+    public async Task A_watch_that_wakes_from_a_freeze_gives_the_link_a_tick_before_it_calls_the_recorder_silent()
+    {
+        // The whole process froze for 70 s: the watch's pass runs before the media link's read returns. Its own freeze is not the recorder's.
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.ForAsync(TimeSpan.FromMinutes(1));
+
+        rig.Advance(TimeSpan.FromSeconds(70));
+        rig.Watch.Pass();
+        Assert.Empty(rig.Open());
+
+        await rig.ForAsync(TimeSpan.FromMinutes(1));
+        Assert.Empty(rig.Open());
+        Assert.Empty(Ever(rig, SystemEventKinds.RecorderUnreachable));
+    }
+
+    [Fact]
+    public async Task A_status_stale_past_the_grace_says_so_in_its_own_words()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.ForAsync(TimeSpan.FromMinutes(1));
+        for (TimeSpan spent = TimeSpan.Zero; spent < TimeSpan.FromMinutes(3); spent += MediaLink.Interval)
+        {
+            rig.Advance(MediaLink.Interval);
+            rig.Watch.Pass();
+        }
+
+        BoxEvent recorder = Assert.Single(rig.Open());
+        Assert.Equal((SystemEventKinds.RecorderUnreachable, "The recorder has given no fresh status for over a minute."), (recorder.Kind, recorder.Message));
+    }
+
+    [Fact]
     public async Task A_camera_that_really_dies_during_a_stall_still_goes_offline_after_it()
     {
         using var rig = new Rig();
