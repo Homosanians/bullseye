@@ -1,14 +1,25 @@
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { DESKTOP_QUERY } from '../../breakpoints';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { DurationField, LONG_DURATION_UNITS } from '../../components/DurationField';
+import { cx } from '../../components/cx';
 import { InfoTip } from '../../components/InfoTip';
 import { Popover } from '../../components/Popover';
 import { SegmentedControl, type SegmentedOption } from '../../components/SegmentedControl';
 import { SettingMark, SettingResetButton } from '../../components/SettingRow';
 import { Switch } from '../../components/Switch';
+import { useFits } from '../../components/useFits';
 import { useMediaQuery } from '../../components/useMediaQuery';
 import { useDismiss } from '../useDismiss';
 import {
@@ -87,9 +98,27 @@ export function RetentionGrid({
   const { t } = useTranslation('core');
   const base = useId();
   const root = useRef<HTMLDivElement>(null);
+  const probe = useRef<HTMLDivElement>(null);
   const desktop = useMediaQuery(DESKTOP_QUERY);
-  // On a desktop window a cell opens a popover by it; below 1024 px a sheet with Done (as a row's choice).
-  const inPopover = desktop;
+  // On a desktop window a row draws its rules in place when the widest of them fits (owner,
+  // 2026-11-29: "a choice of 1 of 3 would fit without opening on PC"), else it opens a popover by
+  // it; below 1024 px a sheet with Done (as a row's choice). Decided for the whole grid, by measure.
+  const inline = useFits(root, probe, desktop);
+  // The longest of the rows' numbers, for the probe.
+  const widestDetail = Object.values(estimates).reduce<string>(
+    (widest, one) => ((one.detail ?? '').length > widest.length ? (one.detail ?? '') : widest),
+    '',
+  );
+  // The rows' numbers end in one column, so their choices line up at one right edge: as wide as
+  // the widest number, read off the probe.
+  const [detailWidth, setDetailWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const width = probe.current
+      ?.querySelector('[data-probe-detail]')
+      ?.getBoundingClientRect().width;
+    setDetailWidth(inline && width !== undefined && width > 0 ? Math.ceil(width) : null);
+  }, [inline, widestDetail]);
+  const inPopover = desktop && !inline;
 
   const [open, setOpen] = useState<CellKey | null>(null);
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
@@ -180,6 +209,64 @@ export function RetentionGrid({
     // Regular footage not kept: the cells say so, and the Kept switch is the way back.
     const off = !grid.regularKept && !isEvent(key);
     const expanded = open === key;
+    if (inline) {
+      return (
+        <div
+          key={key}
+          className={styles.cell}
+          data-cell={key}
+          data-setting-paths={cellPaths?.[key]?.join(' ')}
+        >
+          <div className={styles.cellLine} data-reset={overridden && onReset ? '' : undefined}>
+            <div
+              className={styles.inlineRow}
+              data-cell-line=""
+              data-invalid={error !== null ? '' : undefined}
+            >
+              <span className={styles.rowLabel}>
+                {overridden && <SettingMark />}
+                {qualityName(key.endsWith('High') ? 'high' : 'low')}
+              </span>
+              {off ? (
+                <span className={styles.offRule}>{estimate.rule}</span>
+              ) : (
+                <div className={styles.inlineControl}>
+                  <RetentionCellEditor
+                    grid={grid}
+                    cellKey={key}
+                    error={error}
+                    name={name}
+                    describedBy={error !== null ? errorId : undefined}
+                    onRule={(rule) => {
+                      setRule(key, rule);
+                    }}
+                  />
+                  {estimate.detail !== null && (
+                    <span className={styles.detail}>{estimate.detail}</span>
+                  )}
+                </div>
+              )}
+            </div>
+            {overridden && onReset && (
+              <SettingResetButton
+                reset={{
+                  text: t('retentionGrid.reset'),
+                  name: t('retentionGrid.resetName', { cell: name }),
+                  onReset: () => {
+                    onReset(key);
+                  },
+                }}
+              />
+            )}
+          </div>
+          {error !== null && (
+            <p id={errorId} className={styles.error}>
+              {t('retentionGrid.problemOf', { cell: name, problem: error })}
+            </p>
+          )}
+        </div>
+      );
+    }
     return (
       <div
         key={key}
@@ -249,6 +336,38 @@ export function RetentionGrid({
     />
   );
 
+  // The widest a row can be, drawn hidden: an event row's three rules, Up to's amount and the
+  // longest number, beside the longer quality name. `useFits` measures it against the grid.
+  const probeGrid: GridState = {
+    ...grid,
+    cells: { ...grid.cells, eventHigh: { kind: 'upTo', hours: 168 } },
+  };
+  const fitProbe = desktop && (
+    <div className={styles.probeClip} aria-hidden="true">
+      <div ref={probe} className={cx(styles.inlineRow, styles.probe)} data-fit-probe="">
+        <span className={styles.rowLabel}>
+          <SettingMark />
+          {qualityName('high')}
+        </span>
+        <div className={styles.inlineControl}>
+          <RetentionCellEditor
+            grid={probeGrid}
+            cellKey="eventHigh"
+            error={null}
+            name={cellName('eventHigh')}
+            onRule={() => undefined}
+          />
+          {widestDetail !== '' && (
+            <span className={styles.detail} data-probe-detail="">
+              {widestDetail}
+            </span>
+          )}
+        </div>
+        {onReset && <span className={styles.probeReset} />}
+      </div>
+    </div>
+  );
+
   return (
     <div
       ref={root}
@@ -256,8 +375,16 @@ export function RetentionGrid({
       role="group"
       aria-label={t('retentionGrid.label')}
       data-retention-grid=""
+      data-fit-room=""
       data-layout="rows"
+      data-inline={inline ? '' : undefined}
+      style={
+        detailWidth === null
+          ? undefined
+          : ({ '--retention-detail-width': `${String(detailWidth)}px` } as CSSProperties)
+      }
     >
+      {fitProbe}
       {presetRow}
       {header}
       <div className={styles.rows}>
@@ -329,11 +456,20 @@ export function RetentionCellEditor({
   grid,
   cellKey,
   error,
+  name,
+  describedBy,
   onRule,
 }: {
   grid: GridState;
   cellKey: CellKey;
   error: string | null;
+  /**
+   * Drawn in its row (a wide window's grid): the cell's name, which names its rules and its amount
+   * (four rows on a page, never four groups called Rule), and its problem goes under the row
+   * (`describedBy`). Left out in a popover or a sheet, which the cell names.
+   */
+  name?: string;
+  describedBy?: string;
   onRule: (rule: CellRule) => void;
 }) {
   const { t } = useTranslation('core');
@@ -353,11 +489,12 @@ export function RetentionCellEditor({
     label: words[kind],
   }));
   const problemId = useId();
+  const inRow = name !== undefined;
   return (
     <>
       {kinds.length > 1 && (
         <SegmentedControl<RuleKind>
-          label={t('retentionGrid.ruleLabel')}
+          label={inRow ? name : t('retentionGrid.ruleLabel')}
           options={options}
           value={rule.kind}
           onChange={(kind) => {
@@ -369,21 +506,23 @@ export function RetentionCellEditor({
       {rule.kind === 'upTo' && (
         <div className={styles.length}>
           <DurationField
-            label={t('retentionGrid.upToField')}
+            label={
+              inRow ? t('retentionGrid.upToFieldOf', { cell: name }) : t('retentionGrid.upToField')
+            }
             hideLabel
             seconds={rule.hours * 3600}
             min={3600}
             max={maxHours(grid, cellKey) * 3600}
             units={LONG_DURATION_UNITS}
             invalid={error !== null}
-            describedBy={error !== null ? problemId : undefined}
+            describedBy={inRow ? describedBy : error !== null ? problemId : undefined}
             onChange={(seconds) => {
               onRule({ kind: 'upTo', hours: seconds === null ? 0 : seconds / 3600 });
             }}
           />
         </div>
       )}
-      {error !== null && (
+      {error !== null && !inRow && (
         <p id={problemId} className={styles.problem}>
           {error}
         </p>

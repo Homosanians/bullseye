@@ -106,16 +106,19 @@ test('on a wide window a row whose choice does not fit opens it in a popover, as
   );
 });
 
-test.each([390, 768])('at %i px a row opens its choice in a bottom sheet, as before', async (width) => {
-  stubViewportWidth(width);
-  const user = userEvent.setup();
-  render(<Grid />);
-  expect(openers()).toHaveLength(4);
-  await user.click(screen.getByRole('button', { name: /^Events, low quality/ }));
-  const sheet = screen.getByRole('dialog', { name: 'Events, low quality' });
-  expect(sheet).not.toHaveAttribute('data-popover');
-  expect(within(sheet).getAllByRole('radio')).toHaveLength(3);
-});
+test.each([390, 768])(
+  'at %i px a row opens its choice in a bottom sheet, as before',
+  async (width) => {
+    stubViewportWidth(width);
+    const user = userEvent.setup();
+    render(<Grid />);
+    expect(openers()).toHaveLength(4);
+    await user.click(screen.getByRole('button', { name: /^Events, low quality/ }));
+    const sheet = screen.getByRole('dialog', { name: 'Events, low quality' });
+    expect(sheet).not.toHaveAttribute('data-popover');
+    expect(within(sheet).getAllByRole('radio')).toHaveLength(3);
+  },
+);
 
 test("a row's inset is the same on the right as on the left, pressed or inline", () => {
   stubViewportWidth(390);

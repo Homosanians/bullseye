@@ -5,6 +5,7 @@
  * opens in place (PR 535).
  */
 .root {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--space-row);
@@ -54,7 +55,8 @@
   align-items: center;
   gap: var(--space-3);
   min-height: var(--size-control);
-  padding-left: var(--space-2);
+  /* The rows' inset on both sides, so Kept ends where the rows' values do. */
+  padding-inline: var(--space-2);
 }
 
 .groupTitle {
@@ -153,7 +155,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-1) 0 var(--space-1) var(--space-2);
+  /* The same inset right as left: the value never sits on the hover's edge. */
+  padding: var(--space-1) var(--space-2);
   border: 0;
   border-radius: var(--radius-control);
   background: none;
@@ -223,4 +226,79 @@
   display: flex;
   justify-content: flex-end;
   margin-top: var(--space-4);
+}
+
+/*
+ * A wide window's row whose rules fit: its quality left, then at its right end the rules as a SegmentedControl, Up to's
+ * amount in place and the row's number beside them. Not a button: no hover band. The same inset as
+ * a pressed row, on both sides.
+ */
+.inlineRow {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--size-setting-row);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+}
+
+.inlineRow .rowLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+}
+
+.inlineControl .detail {
+  min-width: var(--retention-detail-width, auto);
+  text-align: right;
+}
+
+.inlineRow[data-invalid] .detail {
+  color: var(--color-text-danger);
+}
+
+.inlineControl {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.offRule {
+  color: var(--color-text-secondary);
+  text-align: right;
+}
+
+/* The widest row, measured by `useFits` and never seen: clipped to nothing, so it never widens the page. */
+.probeClip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  white-space: nowrap;
+}
+
+.probe .rowLabel {
+  flex: none;
+}
+
+/* The probe's number is measured at its own width, never the column's it sets. */
+.probe .detail {
+  min-width: 0;
+}
+
+.probeReset {
+  flex: none;
+  width: calc(var(--size-icon) + var(--space-1));
 }

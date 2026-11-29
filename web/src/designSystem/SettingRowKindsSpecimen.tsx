@@ -217,3 +217,63 @@ export function ChoiceRowNoChevronSpecimen() {
     />
   );
 }
+
+const RULES = [
+  { value: 'space', label: 'As space allows' },
+  { value: 'upTo', label: 'Up to' },
+  { value: 'apart', label: 'Not kept apart' },
+] as const;
+
+/**
+ * A choice of three or fewer that fits its row is drawn in the row on a wide window (owner,
+ * 2026-11-29: "a choice of 1 of 3 would fit without opening on PC; on the phone the popover is
+ * justified"): the Do is a wide row with its segments in place and its number beside them; the
+ * Don't, the same row as a value that opens a popover holding the very same three segments.
+ */
+export function ChoiceInlineWideSpecimen() {
+  const [rule, setRule] = useState<string>('space');
+  return (
+    <DoDont
+      stacked
+      good={{
+        example: (
+          <div className={styles.choiceInlineRow}>
+            <span className={styles.chevronRowDontLabel}>Low quality</span>
+            <span className={styles.choiceInlineControl}>
+              <SegmentedControl
+                label="Events, low quality"
+                options={RULES}
+                value={rule}
+                onChange={setRule}
+              />
+              <span className={styles.choiceInlineDetail}>12 of 14 d</span>
+            </span>
+          </div>
+        ),
+        why: 'on a wide window the three rules fit the row, so they are the row: one press changes the rule, the number stays beside it, and the inset is the same on the right as on the left. Where they do not fit (measured, never by screen), and on a phone or below 1024 px, the row opens them as before.',
+      }}
+      bad={{
+        example: (
+          <div className={styles.choiceInlineDont}>
+            <div className={styles.choiceInlineRow}>
+              <span className={styles.chevronRowDontLabel}>Low quality</span>
+              <span className={styles.choiceInlineControl}>
+                <span className={styles.choiceInlineValue}>As space allows</span>
+                <span className={styles.choiceInlineDetail}>12 of 14 d</span>
+              </span>
+            </div>
+            <div className={styles.choiceInlinePopover}>
+              <SegmentedControl
+                label="Events, low quality, in a popover"
+                options={RULES}
+                value="space"
+                onChange={noop}
+              />
+            </div>
+          </div>
+        ),
+        why: 'a popover opened for a choice of three that would have fitted in the row: two presses where one does, and the choice hidden until opened.',
+      }}
+    />
+  );
+}
