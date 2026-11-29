@@ -274,8 +274,9 @@
   color: var(--color-text-primary);
 }
 
+/* The row opens in place under it: the disclosure's down caret, turned. */
 .chevronOpen {
-  transform: rotate(90deg);
+  transform: rotate(180deg);
 }
 
 @media (prefers-reduced-motion: reduce) {

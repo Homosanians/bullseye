@@ -122,9 +122,18 @@
   cursor: pointer;
 }
 
-.cellButton:hover:not(:disabled),
-.rowButton:hover:not(:disabled) {
+.cellButton:hover:not(:disabled) {
   background: var(--color-surface-hover);
+}
+
+/* A stacked row on the card: the raised hover, visible on it (PR 535 review). */
+.rowButton:hover:not(:disabled) {
+  background: var(--color-surface-raised-hover);
+}
+
+.cellButton:active:not(:disabled),
+.rowButton:active:not(:disabled) {
+  background: var(--color-surface-chip);
 }
 
 .cellButton:disabled,
@@ -201,7 +210,7 @@
   font-weight: var(--font-weight-bold);
 }
 
-/* A row of a group: the quality left, the rule and its estimate right, then a chevron. */
+/* A row of a group: the quality left, the rule and its estimate right; no chevron, as its rule opens in place. */
 .rowButton {
   flex: 1;
   min-width: 0;
@@ -234,9 +243,13 @@
   text-align: right;
 }
 
-.rowButton svg {
-  flex: none;
-  color: var(--color-text-tertiary);
+/* The rule is the row's value: in the accent colour, something to change (PR 535 review). */
+.rowButton .rule {
+  color: var(--color-text-accent);
+}
+
+.rowButton:disabled .rule {
+  color: inherit;
 }
 
 /* ---------- The cell's editor: a popover on a desktop window, a sheet below ---------- */

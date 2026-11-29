@@ -381,7 +381,7 @@ test('a settings section opens as its own screen with a back arrow', async ({ pa
   await expect(page.getByRole('heading', { name: 'Recording' })).toBeVisible();
   await expectNoSidewaysScroll(page, 'a settings section');
   // Label left, control right: Pre-roll's value sits beside its label. A duration
-  // on a phone is a "label … value ›" row: the value opens a sheet with the field.
+  // on a phone is a "label … value" row: the value opens a sheet with the field.
   const preRoll = page.locator('[data-setting-path="events.pre_roll"]');
   const label = await boxOf(preRoll.getByText('Pre-roll', { exact: true }));
   const value = await boxOf(preRoll.locator('[data-setting-summary]'));

@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ChevronRight } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react';
 import {
   memo,
   type CSSProperties,
@@ -251,7 +251,7 @@ function BodyRowView<Row>({
                     onToggle?.(rowId);
                   }}
                 >
-                  <Icon icon={ChevronRight} size="sm" />
+                  <Icon icon={ChevronDown} size="sm" />
                 </button>
                 <div className={styles.expandContent}>{cellContent(column)}</div>
               </div>

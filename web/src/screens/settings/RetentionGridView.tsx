@@ -1,4 +1,3 @@
-import { ChevronRight } from 'lucide-react';
 import {
   useCallback,
   useContext,
@@ -14,7 +13,6 @@ import { DESKTOP_QUERY } from '../../breakpoints';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { DurationField, LONG_DURATION_UNITS } from '../../components/DurationField';
-import { Icon } from '../../components/Icon';
 import { Popover } from '../../components/Popover';
 import { SegmentedControl, type SegmentedOption } from '../../components/SegmentedControl';
 import {
@@ -243,7 +241,6 @@ export function RetentionGrid({
               </span>
               {estimate.detail !== null && <span className={styles.detail}>{estimate.detail}</span>}
             </span>
-            {label !== null && !off && <Icon icon={ChevronRight} size="sm" />}
           </button>
           {/* In the grid it sits in the cell's top right corner, over the room the cell keeps for it, so a reset never
               narrows one cell of a row; in the stack, after the row, centred on it. */}

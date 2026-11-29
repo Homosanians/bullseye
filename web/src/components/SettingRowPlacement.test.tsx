@@ -98,8 +98,8 @@ test('on a phone a switch stays right, a choice becomes a summary row, a slider 
   expect(row('Sensitivity')).toHaveAttribute('data-placement', 'below');
   expect(row('Zones')).toHaveAttribute('data-placement', 'block');
 
-  // "Recording … Always ›": the value is a button named by the label and the value.
-  const summary = screen.getByRole('button', { name: 'Recording Always' });
+  // "Recording … Always": the row is a button named by the label, the value and Change.
+  const summary = screen.getByRole('button', { name: 'Recording Always Change' });
   expect(summary).toHaveAttribute('aria-haspopup', 'dialog');
   expect(summary).toHaveAttribute('aria-expanded', 'false');
   expect(screen.queryByRole('radiogroup', { name: 'Recording' })).toBeNull();
@@ -135,7 +135,7 @@ test('the summary opens a sheet with the full control; a pick is kept as the row
   const onMode = vi.fn();
   render(<Rows onMode={onMode} />);
 
-  await user.click(screen.getByRole('button', { name: 'Recording Always' }));
+  await user.click(screen.getByRole('button', { name: 'Recording Always Change' }));
   const sheet = screen.getByRole('dialog', { name: 'Recording' });
   await user.click(within(sheet).getByRole('radio', { name: 'Off' }));
   expect(onMode).toHaveBeenCalledWith('off');
@@ -143,7 +143,7 @@ test('the summary opens a sheet with the full control; a pick is kept as the row
   await user.click(within(sheet).getByRole('button', { name: 'Done' }));
   expect(screen.queryByRole('dialog')).toBeNull();
   // The row shows what was picked, and the focus is back on it.
-  const summary = screen.getByRole('button', { name: 'Recording Off' });
+  const summary = screen.getByRole('button', { name: 'Recording Off Change' });
   expect(summary).toHaveFocus();
 });
 
@@ -152,7 +152,7 @@ test('the sheet is reached and left by keyboard: Enter opens it, the focus moves
   const user = userEvent.setup();
   render(<Rows />);
 
-  const summary = screen.getByRole('button', { name: 'Recording Always' });
+  const summary = screen.getByRole('button', { name: 'Recording Always Change' });
   summary.focus();
   await user.keyboard('{Enter}');
   const sheet = screen.getByRole('dialog', { name: 'Recording' });
@@ -183,7 +183,7 @@ test('a refused choice on a phone marks its summary, its error read out with it'
       </SettingRow>
     </CompactRows>,
   );
-  const summary = screen.getByRole('button', { name: 'Recording Always' });
+  const summary = screen.getByRole('button', { name: 'Recording Always Change' });
   expect(summary).toHaveAttribute('data-invalid');
   expect(summary).toHaveAccessibleDescription('Not allowed here.');
 });
@@ -204,7 +204,7 @@ test('a link or a reset that asks for a sheet row focuses its summary, the contr
     </CompactRows>,
   );
   focusRow(row('Recording') as HTMLElement);
-  expect(screen.getByRole('button', { name: 'Recording Always' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Recording Always Change' })).toHaveFocus();
 });
 
 test('a control that saves at once closes its sheet on success, and only in a sheet is it asked to', async () => {
@@ -228,7 +228,7 @@ test('a control that saves at once closes its sheet on success, and only in a sh
       </SettingRow>
     </CompactRows>,
   );
-  await user.click(screen.getByRole('button', { name: 'Follow Off' }));
+  await user.click(screen.getByRole('button', { name: 'Follow Off Change' }));
   await user.click(within(screen.getByRole('dialog', { name: 'Follow' })).getByText('Pick'));
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(closers).toEqual(['function']);
@@ -266,7 +266,7 @@ test('between 600 and 1023 px a choice that fits stays in the right column, one 
   );
   expect(row('Fits')).toHaveAttribute('data-placement', 'right');
   expect(row('Too wide')).toHaveAttribute('data-placement', 'sheet');
-  expect(screen.getByRole('button', { name: 'Too wide Long' })).toHaveAttribute(
+  expect(screen.getByRole('button', { name: 'Too wide Long Change' })).toHaveAttribute(
     'aria-haspopup',
     'dialog',
   );
@@ -288,7 +288,7 @@ test('a refused save of a sheet row marks its value, with the reason in its desc
       </SettingRow>
     </CompactRows>,
   );
-  const summary = screen.getByRole('button', { name: 'Pause until Not paused' });
+  const summary = screen.getByRole('button', { name: 'Pause until Not paused Change' });
   expect(summary).toHaveAttribute('data-invalid');
   expect(summary).toHaveAccessibleDescription(/Bullseye could not be reached\./);
 });
@@ -318,7 +318,7 @@ test('a narrow row on a desktop window opens its choice in a popover by the row,
   const user = userEvent.setup();
   const onMode = vi.fn();
   render(<Rows onMode={onMode} />);
-  const summary = screen.getByRole('button', { name: 'Recording Always' });
+  const summary = screen.getByRole('button', { name: 'Recording Always Change' });
   await user.click(summary);
   const popup = screen.getByRole('dialog', { name: 'Recording' });
   expect(popup.closest('[data-popover]')).not.toBeNull();
@@ -329,7 +329,7 @@ test('a narrow row on a desktop window opens its choice in a popover by the row,
   // Escape closes it and gives the focus back to the row's value.
   await user.keyboard('{Escape}');
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(screen.getByRole('button', { name: 'Recording Off' })).toHaveFocus();
+  expect(screen.getByRole('button', { name: 'Recording Off Change' })).toHaveFocus();
   vi.restoreAllMocks();
 });
 
@@ -338,7 +338,7 @@ test('a narrow row below 1024 px still opens its choice in the bottom sheet', as
   stubWidths(380);
   const user = userEvent.setup();
   render(<Rows />);
-  await user.click(screen.getByRole('button', { name: 'Recording Always' }));
+  await user.click(screen.getByRole('button', { name: 'Recording Always Change' }));
   expect(screen.getByTestId('sheet-scrim')).toBeInTheDocument();
   expect(screen.getByRole('dialog', { name: 'Recording' }).closest('[data-popover]')).toBeNull();
   vi.restoreAllMocks();
@@ -359,7 +359,7 @@ test('a save that succeeds at once in the desktop popover closes it and gives th
       </SettingRow>
     </CompactRows>,
   );
-  const summary = screen.getByRole('button', { name: 'Follow Off' });
+  const summary = screen.getByRole('button', { name: 'Follow Off Change' });
   await user.click(summary);
   const popup = screen.getByRole('dialog', { name: 'Follow' });
   expect(popup.closest('[data-popover]')).not.toBeNull();

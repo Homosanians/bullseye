@@ -1,4 +1,4 @@
-import { ChevronRight, RotateCcw, type LucideIcon } from 'lucide-react';
+import { RotateCcw, type LucideIcon } from 'lucide-react';
 import {
   createContext,
   useCallback,
@@ -117,8 +117,9 @@ export function SettingMark({ shown = true }: { shown?: boolean }) {
  * - `compact` (default): a switch, a short number field, two short segments (`shortSegments`), a
  *   button. In the right column at every width.
  * - `choice`: segments that are not `shortSegments`, a select, a list of radios, a number with its
- *   unit, a switch with a number. In the right column; on a phone a "label … value ›" row whose
- *   value opens a `BottomSheet` with the control.
+ *   unit, a switch with a number. In the right column; on a phone a "label … value" row, the
+ *   whole row one button that opens a `BottomSheet` with the control. No chevron: the value
+ *   changes in place, nothing is gone to.
  * - `slider`: in the right column; on a phone under its label at the full width, its value at the
  *   right of the label's line.
  * - `block`: a table, a list, a tree, a schedule: not a row but a block of its own, its label a
@@ -366,7 +367,7 @@ export function SettingRow({
   const stack = useContext(CompactRows);
   const highlight = useContext(RowHighlightContext);
   const phoneWindow = useMediaQuery(PHONE_QUERY);
-  // A "value ›" row opens a bottom sheet below 1024 px, and a popover by the row on a desktop
+  // A "label … value" row opens a bottom sheet below 1024 px, and a popover by the row on a desktop
   // window (a narrow row in a 400 px panel: never a phone's sheet on a desktop, PR 478 review).
   const desktopWindow = useMediaQuery(DESKTOP_QUERY);
   const forced = useContext(PhoneRows);
@@ -429,6 +430,8 @@ export function SettingRow({
   // In a sheet row the control is not in the row, so nothing there for a `<label for>` to name.
   const labelIsFor = labelFor === 'field' && !sheet;
   const summaryId = `${base}-summary`;
+  const summaryButtonId = `${base}-summary-button`;
+  const changeId = `${base}-change`;
   const failureId = `${base}-failure`;
   const failed = sheet && Boolean(saveFailure);
   // The reason is said through the row's own description, not a second `aria-description`.
@@ -456,8 +459,9 @@ export function SettingRow({
     >
       <div className={styles.label}>
         {marked && <SettingMark />}
-        {labelIsFor ? (
-          <label id={ids.labelId} htmlFor={ids.controlId}>
+        {labelIsFor || sheet ? (
+          // A choice row's label is its button's too: a press on the words opens the choice.
+          <label id={ids.labelId} htmlFor={sheet ? summaryButtonId : ids.controlId}>
             {labelText}
           </label>
         ) : (
@@ -486,10 +490,11 @@ export function SettingRow({
           {sheet ? (
             <button
               ref={setSummaryButton}
+              id={summaryButtonId}
               type="button"
               {...failureMark}
               className={cx(styles.summary, failed && SAVE_FAILED_CLASS)}
-              aria-labelledby={`${ids.labelId} ${summaryId}`}
+              aria-labelledby={`${ids.labelId} ${summaryId} ${changeId}`}
               aria-describedby={
                 [ids.describedBy, failed ? failureId : null].filter(Boolean).join(' ') || undefined
               }
@@ -505,7 +510,9 @@ export function SettingRow({
               <span id={summaryId} className={styles.summaryValue}>
                 {summary}
               </span>
-              <Icon icon={ChevronRight} size="sm" />
+              <span id={changeId} className="sr-only">
+                {t('settingRow.change')}
+              </span>
               {failed && (
                 <span id={failureId} className="sr-only">
                   {saveFailure?.reason}

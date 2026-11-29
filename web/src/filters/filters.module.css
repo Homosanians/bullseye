@@ -454,13 +454,39 @@
 }
 
 button.filtersSettingRow:hover {
-  background: var(--color-surface-hover);
+  background: var(--color-surface-raised-hover);
+}
+
+button.filtersSettingRow:active {
+  background: var(--color-surface-chip);
 }
 
 button.filtersSettingRow:focus-visible,
 .filtersSettingValueButton:focus-visible {
   outline: 2px solid var(--color-focus-ring);
   outline-offset: -2px;
+}
+
+/* A panel row's value: in the accent colour, something to change (PR 535 review). */
+button.filtersSettingRow .filtersSettingValue {
+  color: var(--color-text-accent);
+}
+
+/* A panel row opens its editor under it: the disclosure's down caret, turned while open. */
+.filtersCaret {
+  flex: none;
+  color: var(--color-text-tertiary);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+
+.filtersCaretOpen {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .filtersCaret {
+    transition: none;
+  }
 }
 
 .filtersSettingRow[data-static] {
@@ -476,12 +502,6 @@ button.filtersSettingRow:focus-visible,
   margin: 0 0 var(--space-1);
   color: var(--color-text-tertiary);
   font-size: var(--font-size-sm);
-}
-
-.filtersChevron {
-  display: inline-flex;
-  flex: none;
-  color: var(--color-text-tertiary);
 }
 
 .filtersSwitchEnd {
