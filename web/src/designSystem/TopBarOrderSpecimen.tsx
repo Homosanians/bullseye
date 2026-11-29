@@ -47,7 +47,7 @@ export function TopBarOrderSpecimen() {
             <LiveEnd />
           </TopBar>
         ),
-        why: "the account last, at the bar's far right end, after the screen's View options and Full screen, as macOS puts it.",
+        why: "the account last, at the bar's far right end, after the screen's View options and Full screen.",
       }}
       bad={{
         example: (

@@ -25,7 +25,7 @@ export const MIN_GAP_MS = 120;
  * The shortest move a press makes. A press let go of sooner still moves the camera this long from its first move, then stops it; one held
  * longer moves until it is let go. The box keeps the same minimum (`PtzOptions.MinMove`). It was 400 ms (PTZ round 2: short presses did not
  * register, because a slow camera's Stop overtook its move; a tap's Stop now waits for its move's answer instead). The owner (2026-10-28):
- * a short press is a small step, as in another recorder.
+ * a short press is a small step.
  */
 export const MIN_MOVE_MS = 100;
 

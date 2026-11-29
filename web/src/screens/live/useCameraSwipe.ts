@@ -14,7 +14,7 @@ const SETTLE_MS = 150;
 /**
  * Where a drag of the picture ends: 1 for the next camera (a drag to the left),
  * -1 for the previous one, 0 to stay. Short of a quarter of the width, steeper than 30 degrees (a
- * vertical scroll), or past the first or the last camera (no wrap, as Photos does), it stays.
+ * vertical scroll), or past the first or the last camera (no wrap), it stays.
  */
 export function swipeTarget(
   dx: number,

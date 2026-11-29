@@ -614,7 +614,7 @@ function PlayerBody({
     setReplayFrom(null);
     view.seek(ms);
   };
-  // The clip's end, as another recorder's event player: the recording goes on past it, the clip does not.
+  // The clip's end: the recording goes on past it, the clip does not.
   // Playing, the picture pauses there (a tick past it at most; the readout never shows more than
   // the length); Play there plays the clip again from where it began. A window still growing
   // (an event going on, or inside its post-roll) has no end yet.

@@ -75,7 +75,7 @@ test('top bar: is the page banner with the site and the signed-in user', () => {
   expect(within(bar).getByRole('button', { name: 'Theme' })).toBeInTheDocument();
 });
 
-test('top bar: the account is its far right end, after the screen’s end slot (as another recorder and macOS)', () => {
+test('top bar: the account is its far right end, after the screen’s end slot', () => {
   function Screen() {
     return (
       <TopBarSlot at="end">

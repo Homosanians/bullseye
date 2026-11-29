@@ -851,7 +851,7 @@ test("another camera's event drops the held frame, as Playback's hold does: neve
 /*
  * The clip's end (2026-11-27, the Events page: "0:23 / 0:12" while an event played). The player
  * plays the camera's recording, which goes on past the clip: the position is the clip's, never
- * past its length, and playback stops at the clip's end, as another recorder's event player does.
+ * past its length, and playback stops at the clip's end.
  */
 interface TimeOptions {
   onTime: (timeMs: number) => void;

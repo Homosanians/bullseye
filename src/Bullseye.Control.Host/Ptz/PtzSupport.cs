@@ -99,7 +99,7 @@ public sealed class PtzOptions
     /// <summary>
     /// The shortest move a person's tap makes: a press let go of sooner still moves the camera this long from the first send, then stops it. A press held longer
     /// moves until it is let go. The page keeps the same minimum (<c>MIN_MOVE_MS</c>). It was 400 ms (PTZ round 2, when a slow camera's stop overtook its move;
-    /// the page's stop now waits for the move's answer). The owner (2026-10-28): a short press is a small step, as in another recorder, so 100 ms. A timed nudge keeps
+    /// the page's stop now waits for the move's answer). The owner (2026-10-28): a short press is a small step, so 100 ms. A timed nudge keeps
     /// its own length (<see cref="PtzNudge.TimedMilliseconds"/>).
     /// </summary>
     public TimeSpan MinMove { get; init; } = TimeSpan.FromMilliseconds(100);

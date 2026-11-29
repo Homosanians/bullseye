@@ -55,7 +55,7 @@ public sealed record UpdateClipRequest(string? Note, DateTimeOffset? Start, Date
 /// one ZIP archive. Every route needs <see cref="AccessAction.ManageCases"/> (Playback and a view scope that holds a camera); the
 /// camera of a clip is checked in the handler, since it is in the body and not in the route.
 /// <para>
-/// Permissions layer 1 (after other case-management products: a case is an owned document): on top of that,
+/// Permissions layer 1 (a case is an owned document): on top of that,
 /// the user's level of the cases feature (<see cref="FeatureRules.Cases"/>). View is the user's own cases: make them, change them, add
 /// and remove clips and notes, share them and delete them. Manage is every case: see, change and delete anyone's. An admin manages.
 /// </para>

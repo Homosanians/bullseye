@@ -544,7 +544,7 @@
 }
 
 /*
- * 16:9 tiles that fill the grid's width, as another recorder draws them (after
+ * 16:9 tiles that fill the grid's width (after
  * cells stretched to the room gave 1 column of thin strips and 4 columns of tall cells): the grid
  * is the room Live measured (`--live-room`), its columns equal shares of its width, each tile as
  * wide as its column, each row `--live-row-height` (`gridScreens`): the tiles' 16:9 height, or a
@@ -3866,8 +3866,8 @@ a.cardStorage:hover {
 }
 
 /*
- * Full screen on one camera's phone bar («In the video corner», as YouTube
- * and Apple do it): an icon over the picture's bottom right corner, right above the row, on the
+ * Full screen on one camera's phone bar («In the video corner»):
+ * an icon over the picture's bottom right corner, right above the row, on the
  * picture's dark chip with its blur, a 44 px target. Part of the bar: it fades with it in full
  * screen and is there again with a touch, to leave.
  */
