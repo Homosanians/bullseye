@@ -309,6 +309,31 @@ public sealed class FaceGroupSplitTests
     }
 
     [Fact]
+    public async Task A_splits_rows_go_with_their_tracks_whatever_deletes_them()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        (string a, _, string s, _) = await SplitStrangerAsync(host);
+        using SqliteConnection connection = host.Services.GetRequiredService<LogDatabase>().Connect();
+        long Rows()
+        {
+            using SqliteCommand count = connection.CreateCommand();
+            count.CommandText = "SELECT count(*) FROM faces_group_splits;";
+            return Convert.ToInt64(count.ExecuteScalar(), CultureInfo.InvariantCulture);
+        }
+
+        Assert.Equal(3, Rows());
+        using (SqliteCommand delete = connection.CreateCommand())
+        {
+            delete.CommandText = "DELETE FROM objects WHERE id IN ($a, $s);";
+            delete.Parameters.AddWithValue("$a", a);
+            delete.Parameters.AddWithValue("$s", s);
+            delete.ExecuteNonQuery();
+        }
+
+        Assert.Equal(1, Rows());
+    }
+
+    [Fact]
     public async Task A_new_sighting_of_the_one_split_off_joins_their_side_never_the_group()
     {
         await using ControlHostFixture host = await StartAsync();

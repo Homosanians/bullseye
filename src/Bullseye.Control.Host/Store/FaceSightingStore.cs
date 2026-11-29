@@ -168,36 +168,62 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         });
     }
 
-    /// <summary>
-    /// Split off: marks every face of <paramref name="module"/> on the tracks <paramref name="objectIds"/> as split into
-    /// <paramref name="split"/> (<c>split</c> in the row's value), so the unknown face groups never join them with faces of another split.
-    /// Only those rows' values change, in one transaction: no face, vector, track or crop is deleted, and a face already in that split is
-    /// left as it is (the same split again changes nothing). Returns how many rows changed.
-    /// </summary>
-    public int SplitOff(string module, IReadOnlyCollection<string> objectIds, string split)
-    {
-        ArgumentNullException.ThrowIfNull(module);
-        ArgumentNullException.ThrowIfNull(objectIds);
-        ArgumentException.ThrowIfNullOrEmpty(split);
-        if (objectIds.Count == 0)
-        {
-            return 0;
-        }
+    /// <summary>One side of a split: a track, and whether it was moved apart (else it stayed in the group it was split from).</summary>
+    public sealed record SplitRow(string SplitId, string ObjectId, bool Apart);
 
+    /// <summary>
+    /// Split off (PR 548 review): records split <paramref name="splitId"/>, the tracks <paramref name="apart"/> moved out
+    /// of a group and the tracks <paramref name="kept"/> left in it, in <c>faces_group_splits</c>, so the unknown face groups never join the
+    /// two sides. Only that table is written, in one transaction: no face, vector, track or crop is touched, and a row already there is left
+    /// as it is (the same split again changes nothing). Returns how many rows were added.
+    /// </summary>
+    public int SplitOff(string splitId, IReadOnlyCollection<string> kept, IReadOnlyCollection<string> apart, DateTimeOffset at)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(splitId);
+        ArgumentNullException.ThrowIfNull(kept);
+        ArgumentNullException.ThrowIfNull(apart);
         return database.Write((connection, transaction) =>
         {
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                UPDATE enrichments SET value = json_set(value, '$.split', $split)
-                WHERE module = $module AND kind = 'face' AND object_id IN (SELECT value FROM json_each($objects))
-                AND json_valid(value) AND json_extract(value, '$.split') IS NOT $split;
+                INSERT OR IGNORE INTO faces_group_splits (split_id, object_id, apart, created_ms)
+                SELECT $split, value, 0, $at FROM json_each($kept)
+                UNION ALL SELECT $split, value, 1, $at FROM json_each($apart);
                 """;
-            command.Parameters.AddWithValue("$module", module);
-            command.Parameters.AddWithValue("$split", split);
-            command.Parameters.AddWithValue("$objects", System.Text.Json.JsonSerializer.Serialize(objectIds));
+            command.Parameters.AddWithValue("$split", splitId);
+            command.Parameters.AddWithValue("$kept", System.Text.Json.JsonSerializer.Serialize(kept));
+            command.Parameters.AddWithValue("$apart", System.Text.Json.JsonSerializer.Serialize(apart));
+            command.Parameters.AddWithValue("$at", at.ToUnixTimeMilliseconds());
             return command.ExecuteNonQuery();
         });
+    }
+
+    /// <summary>
+    /// The splits that name any of <paramref name="objectIds"/>, every side of each (<see cref="SplitOff"/>), or of split
+    /// <paramref name="splitId"/> alone when it is given.
+    /// </summary>
+    public IReadOnlyList<SplitRow> Splits(IReadOnlyCollection<string> objectIds, string? splitId = null)
+    {
+        ArgumentNullException.ThrowIfNull(objectIds);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT split_id, object_id, apart FROM faces_group_splits
+            WHERE split_id IN (SELECT s.split_id FROM faces_group_splits s WHERE s.object_id IN (SELECT value FROM json_each($objects)))
+            AND ($split IS NULL OR split_id = $split)
+            ORDER BY split_id, object_id;
+            """;
+        command.Parameters.AddWithValue("$objects", System.Text.Json.JsonSerializer.Serialize(objectIds));
+        command.Parameters.AddWithValue("$split", (object?)splitId ?? DBNull.Value);
+        var rows = new List<SplitRow>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new SplitRow(reader.GetString(0), reader.GetString(1), reader.GetInt64(2) == 1));
+        }
+
+        return rows;
     }
 
     /// <summary>

@@ -576,6 +576,24 @@ public sealed class LogDatabase : IDisposable
         """
         ALTER TABLE skipped_spans ADD COLUMN parked INTEGER NOT NULL DEFAULT 0 CHECK (parked IN (0, 1));
         """,
+
+        // Split off (PR 548 review): the faces module's own table (named after its id, so its data delete takes every
+        // row). One split is the tracks moved apart (apart = 1) and the tracks of the group they left (apart = 0): the unknown face groups
+        // never join the two sides. Kept apart from the face rows, so a re-index, which writes those again, never loses a split; a row goes
+        // with its object, whatever deletes it.
+        """
+        CREATE TABLE faces_group_splits (
+            split_id TEXT NOT NULL,
+            object_id TEXT NOT NULL,
+            apart INTEGER NOT NULL CHECK (apart IN (0, 1)),
+            created_ms INTEGER NOT NULL,
+            PRIMARY KEY (split_id, object_id)) WITHOUT ROWID;
+        CREATE INDEX faces_group_splits_by_object ON faces_group_splits (object_id);
+        CREATE TRIGGER faces_group_splits_with_objects AFTER DELETE ON objects
+        BEGIN
+            DELETE FROM faces_group_splits WHERE object_id = old.id;
+        END;
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

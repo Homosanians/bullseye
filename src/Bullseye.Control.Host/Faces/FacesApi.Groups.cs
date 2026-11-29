@@ -37,7 +37,13 @@ public static partial class FacesApi
                 }
 
                 UnknownFaceGroups groups = GroupsOf(context, module, sightings, settings, time, samples);
-                if (groups.Groups(context.Principal(), Readers(context, module)).Groups.FirstOrDefault(each => each.Id == id) is not { } found)
+                IReadOnlyList<UnknownGroup> shown = groups.Groups(context.Principal(), Readers(context, module)).Groups;
+                // Show more goes on with the group of the cursor's track, so a page goes on when the group's id changed meanwhile.
+                UnknownGroup? found = UnknownFaceGroups.TrackOf(cursor) is { } track
+                    ? shown.FirstOrDefault(each => each.Faces.Any(face => face.ObjectId == track))
+                    : null;
+                found ??= shown.FirstOrDefault(each => each.Id == id);
+                if (found is null)
                 {
                     return Problems.Missing("The group");
                 }
@@ -51,7 +57,7 @@ public static partial class FacesApi
 
         group.MapPost("unknown-groups/{id}/split", (string id, HttpContext context, FaceSightingStore sightings, SettingsStore settings, TimeProvider time,
                 FaceSampleStore samples, FaceGroupNaming naming) =>
-                SplitGroupAsync(context, module, sightings, GroupsOf(context, module, sightings, settings, time, samples), naming, id))
+                SplitGroupAsync(context, module, sightings, GroupsOf(context, module, sightings, settings, time, samples), naming, time, id))
             .WithName($"Split{name}UnknownGroup").ManagesFaces(module).TakesJson<SplitFaceGroupRequest>()
             .Produces<FaceGroupSplitModel>().ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status422UnprocessableEntity).Writes();
     }
@@ -61,18 +67,20 @@ public static partial class FacesApi
         new(module, sightings, settings, time, context.RequestServices.GetService<UnknownFaceGroupLimits>(), samples);
 
     /// <summary>
-    /// Split off: the sightings given (tracks of the group) go into a group of their own, the rest stay. Only their face rows' split changes
-    /// (<see cref="FaceSightingStore.SplitOff"/>): nothing is deleted, and nothing but those tracks is touched.
+    /// Split off: the sightings given (tracks of the group) go into a group of their own, the rest stay. The split is recorded as a
+    /// cannot-link between the two sides (<see cref="FaceSightingStore.SplitOff"/>), apart from the face rows, so a re-index never loses it:
+    /// nothing is deleted, and no face row is touched.
     /// <list type="bullet">
     /// <item>A sighting the manager may not read faces of is answered as no such sighting, before anything changes; one of theirs that is not
     /// in the group is refused, and so is the whole group (nothing would be left).</item>
-    /// <item>The same request again changes nothing and answers the same (<see cref="UnknownFaceGroups.SplitOf"/> gives the same tracks the
-    /// same split): sightings already split off together count as done.</item>
+    /// <item>The same request again changes nothing and answers the same, from the split as it was recorded
+    /// (<see cref="UnknownFaceGroups.SplitOf"/> gives the same tracks the same split), even when the first moved the group's best face and so
+    /// its id: the answer names the group of the sightings left, then the group of the sightings split off.</item>
     /// <item>Run one at a time with the namings of groups, so a group is never named and split at once.</item>
     /// </list>
     /// </summary>
     private static async Task<IResult> SplitGroupAsync(HttpContext context, ModuleManifest module, FaceSightingStore sightings, UnknownFaceGroups groups,
-        FaceGroupNaming naming, string id)
+        FaceGroupNaming naming, TimeProvider time, string id)
     {
         JsonBody.Read<SplitFaceGroupRequest> body = await JsonBody.ReadAsync<SplitFaceGroupRequest>(context, MaxBodyBytes).ConfigureAwait(false);
         if (body.Problem is not null)
@@ -80,7 +88,8 @@ public static partial class FacesApi
             return body.Problem;
         }
 
-        string[] asked = [.. (body.Value!.SightingIds ?? []).Where(each => !string.IsNullOrEmpty(each)).Distinct(StringComparer.Ordinal)];
+        string[] asked = [.. (body.Value!.SightingIds ?? []).Where(each => !string.IsNullOrEmpty(each)).Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)];
         if (asked.Length is 0 or > MostSplit)
         {
             return Problems.Invalid(new FieldError("sightingIds",
@@ -98,34 +107,45 @@ public static partial class FacesApi
         return await naming.AloneAsync(() =>
         {
             IReadOnlyList<UnknownGroup> shown = groups.Groups(who, readers).Groups;
-            UnknownGroup? chosen = shown.FirstOrDefault(each => each.Id == id);
-            HashSet<string> done = [.. shown.SelectMany(each => each.Faces).Where(face => face.Split == split).Select(face => face.ObjectId)];
-            if (chosen is null && !asked.All(done.Contains))
+            FaceSightingStore.SplitRow[] recorded = [.. sightings.Splits(asked, split)];
+            if (recorded.Length > 0)
+            {
+                // Done already: answered from the split as it was recorded.
+                return Results.Ok(Answer(shown, [.. recorded.Where(row => !row.Apart).Select(row => row.ObjectId)], asked));
+            }
+
+            if (shown.FirstOrDefault(each => each.Id == id) is not { } chosen)
             {
                 return Problems.Missing("The group");
             }
 
-            HashSet<string> tracks = [.. chosen?.Faces.Select(face => face.ObjectId) ?? []];
-            string[] moving = [.. asked.Where(track => !done.Contains(track))];
-            if (moving.Any(track => !tracks.Contains(track)))
+            HashSet<string> tracks = [.. chosen.Faces.Select(face => face.ObjectId)];
+            if (asked.Any(track => !tracks.Contains(track)))
             {
                 return Problems.Invalid(new FieldError("sightingIds", "Only sightings of this group can be split off."));
             }
 
-            if (moving.Length > 0 && tracks.All(asked.Contains))
+            string[] kept = [.. tracks.Except(asked, StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+            if (kept.Length == 0)
             {
                 return Problems.Invalid(new FieldError("sightingIds", "Leave at least one sighting in the group."));
             }
 
-            sightings.SplitOff(module.Id, moving, split);
-            IReadOnlyList<UnknownGroup> after = moving.Length == 0 ? shown : groups.Groups(who, readers).Groups;
-            string? left = tracks.FirstOrDefault(track => !asked.Contains(track, StringComparer.Ordinal));
-            return Results.Ok(new FaceGroupSplitModel(
-                left is null ? chosen?.Id : GroupHolding(after, left),
-                GroupHolding(after, asked[0])));
+            sightings.SplitOff(split, kept, asked, time.GetUtcNow());
+            return Results.Ok(Answer(groups.Groups(who, readers).Groups, kept, asked));
         }, context.RequestAborted).ConfigureAwait(false);
     }
 
-    private static string? GroupHolding(IReadOnlyList<UnknownGroup> groups, string track) =>
-        groups.FirstOrDefault(each => each.Faces.Any(face => face.ObjectId == track))?.Id;
+    /// <summary>
+    /// What a split answers: the group holding the most of the sightings left (a tie to the lower id), and the one holding the most of the
+    /// sightings split off; null for a side none of whose sightings is shown.
+    /// </summary>
+    private static FaceGroupSplitModel Answer(IReadOnlyList<UnknownGroup> groups, IReadOnlyList<string> kept, IReadOnlyList<string> apart) =>
+        new(Holding(groups, kept), Holding(groups, apart));
+
+    private static string? Holding(IReadOnlyList<UnknownGroup> groups, IReadOnlyList<string> tracks) =>
+        groups.Select(each => (each.Id, Count: each.Faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal).Count(tracks.Contains)))
+            .Where(each => each.Count > 0)
+            .OrderByDescending(each => each.Count).ThenBy(each => each.Id, StringComparer.Ordinal)
+            .Select(each => each.Id).FirstOrDefault();
 }
