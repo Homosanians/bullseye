@@ -96,7 +96,11 @@ test('the slider reads out its value, and the timeline previews what it keeps', 
   expect(share.getAttribute('aria-valuetext')).toBe('30% high quality');
   // Look C (Task 7): the timeline above is the one estimate, previewed from the draft.
   const limit = (cell: string) =>
-    Number(form.querySelector(`[data-bar-of="${cell}"]`)?.getAttribute('data-limit'));
+    Number(
+      form
+        .querySelector(`[data-lane="${cell === 'regularHigh' ? 'high' : 'low'}"]`)
+        ?.getAttribute('data-regular-limit'),
+    );
   await waitFor(() => {
     expect(limit('regularHigh')).toBeGreaterThan(0);
   });

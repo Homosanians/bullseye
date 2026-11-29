@@ -97,7 +97,7 @@ function useWidth() {
   return { ref, width };
 }
 
-export function RetentionTimeline({ numbers }: { numbers: CellNumbers }) {
+export function RetentionTimeline({ numbers }: { numbers: CellNumbers; today?: number }) {
   const { t } = useTranslation('core');
   const { ref, width } = useWidth();
   const end = timelineEnd(numbers);

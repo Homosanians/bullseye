@@ -138,7 +138,7 @@ test('moving the Space split slider previews the timeline from the draft', async
   const before = image.getAttribute('aria-label');
   const fits = () =>
     Number(
-      form.querySelector<HTMLElement>('[data-bar-of="regularLow"]')?.getAttribute('data-limit'),
+      form.querySelector<HTMLElement>('[data-lane="low"]')?.getAttribute('data-regular-limit'),
     );
   const low = fits();
   const handle = within(form).getByRole('slider', { name: 'History or quality' });
@@ -168,10 +168,10 @@ test("the camera panel's timeline uses the camera's own numbers", async () => {
   renderSettings(demo());
   const global = await estimated(await retention());
   // Gate alone caps its regular high quality at 12 h.
-  expect(global.getAttribute('aria-label')).not.toMatch(/Regular, high quality: [^.]*12 hours/);
+  expect(global.getAttribute('aria-label')).not.toMatch(/Regular, high quality: up to 12 h/);
   const panel = await openGate(user);
   const own = await estimated(panel);
-  expect(own.getAttribute('aria-label')).toMatch(/Regular, high quality: [^.]*12 hours/);
+  expect(own.getAttribute('aria-label')).toMatch(/Regular, high quality: up to 12 h/);
 });
 
 test("the camera panel's rows and the per-camera table say the same numbers", async () => {
@@ -200,4 +200,16 @@ test("the camera panel's rows and the per-camera table say the same numbers", as
   expect(numberOf(row(panel, /^Events, high quality/).getAttribute('aria-label'))).toBe(
     numberOf(cells[3] ?? null),
   );
+});
+
+test('the page reads storage bar, Kept footage, Space split, then Storage per camera', async () => {
+  renderSettings(demo());
+  const form = await retention();
+  const image = await estimated(form);
+  const split = within(form).getByRole('button', { name: 'Space split' });
+  const perCamera = await within(form).findByRole('button', { name: 'Storage per camera' });
+  const before = (a: Node, b: Node) =>
+    (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+  expect(before(image, split)).toBe(true);
+  expect(before(split, perCamera)).toBe(true);
 });

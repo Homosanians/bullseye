@@ -293,6 +293,26 @@ test('names the cell in its error', async () => {
   );
 });
 
+test('Regular and Events are quiet subheadings over their two rows; Kept sits on the Regular one', () => {
+  render(<Harness start={CUSTOM} />);
+  const regular = screen.getByRole('group', { name: 'Regular' });
+  const events = screen.getByRole('group', { name: 'Events' });
+  expect(within(regular).getAllByRole('button', { name: /quality:/ })).toHaveLength(2);
+  expect(
+    within(regular).getByRole('switch', { name: 'Kept, regular footage' }),
+  ).toBeInTheDocument();
+  expect(
+    within(events).getAllByRole('button', { name: /^Events, (high|low) quality:/ }),
+  ).toHaveLength(2);
+  // The subheading is not a data row: it opens nothing.
+  expect(within(regular).queryByRole('button', { name: /^Regular$/ })).toBeNull();
+});
+
+test('the preset control says in its tip why Custom is not a choice of its own', () => {
+  render(<Harness start={CUSTOM} />);
+  expect(screen.getByRole('button', { name: 'More about Preset' })).toBeInTheDocument();
+});
+
 test('is rows at every width: Regular with Kept, then the four cells, never a 2×2 grid', () => {
   // Look C (Task 7): the outlined 2×2 grid is gone; a wide container draws the same rows.
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (

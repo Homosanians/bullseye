@@ -42,6 +42,8 @@ export interface KeptNumbers {
   state?: 'notKept' | 'sameAsRegular';
   /** Fixed days: the space holds less than the row's days, so it, not the days, is the limit. */
   spaceShort?: boolean;
+  /** Fixed days with the space short: the row's days, the target the space does not meet. */
+  target?: number;
 }
 export type CellNumbers = Record<CellKey, KeptNumbers>;
 
