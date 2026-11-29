@@ -183,8 +183,12 @@ public sealed class StreamFactsTrackerTests
     public void RestartStartsEveryStreamAsJustSeen()
     {
         _tracker.Observe(Status(frames: 100));
-        _time.Advance(TimeSpan.FromMinutes(3));
-        _tracker.Observe(Status(frames: 100));
+        for (int pass = 0; pass < 36; pass++)
+        {
+            _time.Advance(Pass);
+            _tracker.Observe(Status(frames: 100));
+        }
+
         Assert.Equal(TimeSpan.FromMinutes(3), Facts().SinceLastFrame);
 
         _tracker.Restart();

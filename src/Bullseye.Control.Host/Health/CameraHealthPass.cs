@@ -28,6 +28,10 @@ namespace Bullseye.Control.Host.Health;
 /// Cameras that go offline together are one group (<see cref="CameraGroups"/>): their own problems are held while a group can still form and
 /// while it is open, and one still down as it ends is told then.
 /// An offline event opened before these rules is adopted without a word and never told again.</item>
+/// <item><b>Fresh reads only:</b> a camera is judged only on a status read within <see cref="StaleAfter"/>. An older one means this server (or its
+/// link to the media core) stalled while the recorder went on: nothing opens, clears, groups or is told, one log line says so, and judging
+/// resumes with the next fresh read. The stall never counts as silence (<see cref="StreamFactsTracker"/>), and it is never a camera's problem
+/// nor the network's.</item>
 /// </list>
 /// What is held in memory (when a problem opened, when it cleared on the monotonic clock, a pending escalation) starts again after a restart
 /// of this process: a wait restarts, and a clear is read back from <see cref="HealthData.ClearedAt"/>.
@@ -44,6 +48,9 @@ public sealed class CameraHealthPass
     /// <summary>The longest gap between two passes counted as lost footage; a longer one (a pass that failed, a stall) counts as this.</summary>
     private static readonly TimeSpan LongestPass = MediaLink.Interval * 3;
 
+    /// <summary>A status read longer ago than this is too old to judge on: one poll, plus the longest a call to the media core may take.</summary>
+    public static readonly TimeSpan StaleAfter = StreamFactsTracker.LateReadAfter;
+
     private readonly StreamFactsTracker _facts;
     private readonly OpenEvents _events;
     private readonly TimeProvider _time;
@@ -57,6 +64,9 @@ public sealed class CameraHealthPass
     private readonly Dictionary<string, (long Pending, long WrittenAt)> _lost = new(StringComparer.Ordinal);
     private readonly List<(string Kind, string Camera, string Key)> _toTell = [];
     private long? _lastRun;
+
+    /// <summary>True while the newest status is too old to judge on: said once as it starts and once as it ends.</summary>
+    private bool _stale;
 
     /// <summary>When this process, or the media core's present lifetime, started: a problem older than this is held while its camera has had no frame since.</summary>
     private long _lifetimeStart;
@@ -83,7 +93,12 @@ public sealed class CameraHealthPass
     internal CameraGroups Groups { get; }
 
     /// <summary>One pass over every camera, with the status the media core gave.</summary>
-    public void Run(DateTimeOffset now, Wire.StatusReply status, IReadOnlyList<CameraRecord> cameras, StoredSettings stored)
+    /// <param name="now">The wall time of the pass.</param>
+    /// <param name="status">The newest status the media link has.</param>
+    /// <param name="cameras">The cameras.</param>
+    /// <param name="stored">The settings.</param>
+    /// <param name="statusReadAt">When the media link read <paramref name="status"/>, on the monotonic clock; null for now.</param>
+    public void Run(DateTimeOffset now, Wire.StatusReply status, IReadOnlyList<CameraRecord> cameras, StoredSettings stored, long? statusReadAt = null)
     {
         ArgumentNullException.ThrowIfNull(status);
         ArgumentNullException.ThrowIfNull(cameras);
@@ -92,16 +107,42 @@ public sealed class CameraHealthPass
         {
             long stamp = _time.GetTimestamp();
             _stamp = stamp;
-            TimeSpan sinceLast = _lastRun is { } last ? Min(_time.GetElapsedTime(last, stamp), LongestPass) : TimeSpan.Zero;
+            TimeSpan gap = _lastRun is { } last ? _time.GetElapsedTime(last, stamp) : TimeSpan.Zero;
+            TimeSpan sinceLast = Min(gap, LongestPass);
             _lastRun = stamp;
+            if (gap > StaleAfter)
+            {
+                // This pass itself is late: the server stalled. Judged on the newest read only, so the stall is no camera's silence.
+                ControlLog.HealthPassLate(_logger, (int)gap.TotalSeconds);
+            }
+
             long? lifetime = _facts.StartedUnixMs;
-            _facts.Observe(status);
+            _facts.Observe(status, statusReadAt);
             if (lifetime is not null && lifetime != _facts.StartedUnixMs)
             {
                 // A new lifetime of the media core while the link stayed: as much a restart as one after an outage.
                 Groups.Restart();
                 _openedAt.Clear();
                 _lifetimeStart = stamp;
+            }
+
+            TimeSpan age = _facts.LastReadAt is { } readAt ? _time.GetElapsedTime(readAt, stamp) : TimeSpan.Zero;
+            if (age > StaleAfter)
+            {
+                // The recorder went on; this server did not read it. Unknown is not down: nothing of any camera changes until a fresh read.
+                if (!_stale)
+                {
+                    ControlLog.HealthStatusStale(_logger, (int)age.TotalSeconds);
+                    _stale = true;
+                }
+
+                return;
+            }
+
+            if (_stale)
+            {
+                ControlLog.HealthStatusFresh(_logger);
+                _stale = false;
             }
 
             int expected = 0;

@@ -235,6 +235,26 @@ problem is not judged until its video comes back, or until it has been dark for 
 the group window together (90 seconds): its problems stay as they were, so a dark spell that ends
 with the restart tells nothing, and a camera that never comes back is never told as back.
 
+## When the server itself stalls
+
+Bullseye learns that a stream has video by asking the recorder every 5 seconds how many frames each
+stream has received. A stream is down only when those counts stop rising, as the recorder reports
+them. If the server is too busy to ask for a while (another heavy program on the same machine, a
+slow disk), nothing new is known, and not knowing is not the same as no video. The recorder keeps
+recording all along.
+
+- While the newest report from the recorder is more than **15 seconds** old (one round of asking
+  plus the longest one question may take), no camera is judged. Nothing opens, clears, joins a group
+  or is told. Bullseye writes one line to its log saying the server stalled, and judges again from
+  the next fresh report.
+- When two reports are further apart than that, only one round of asking counts towards a stream's
+  silence. A camera whose video really stopped across the stall still goes down, that much later.
+- A stall is never a camera's problem and never "the network". It sends no camera offline notice,
+  no "cameras are back" notice and no Cameras down together notice. It is only in the log.
+
+A recorder that does not answer at all is different: after a minute that is its own problem, **The
+recorder process does not answer**, and the cameras get a fresh delay when it answers again.
+
 ## Who is told
 
 A problem is told **once**, when it has lasted a full minute more (the group window) and no group

@@ -578,6 +578,15 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} health problem ({Kind}) ended: {Why}")]
     public static partial void HealthProblemEnded(ILogger logger, string camera, string kind, string why);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Server-side hiccup: the newest recorder status was read {Seconds} s ago, so this server stalled, not the cameras; the health pass judged no camera until a fresh status is read")]
+    public static partial void HealthStatusStale(ILogger logger, int seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "A fresh recorder status was read again: cameras are judged again")]
+    public static partial void HealthStatusFresh(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Server-side hiccup: the health pass ran {Seconds} s after the one before; cameras are judged on the newest status read only, and the stall does not count as silence")]
+    public static partial void HealthPassLate(ILogger logger, int seconds);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "The recorder process has not answered for {Seconds} s: one event was started for it, and no camera is judged until it answers")]
     public static partial void RecorderUnreachableEvent(ILogger logger, int seconds);
 

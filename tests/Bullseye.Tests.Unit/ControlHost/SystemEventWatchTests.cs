@@ -77,11 +77,11 @@ public sealed class SystemEventWatchTests
         rig.Receiving("gate");
         await rig.PassAsync();
         rig.Receiving();
-        rig.Advance(Delay);
-        await rig.PassAsync();
+        await rig.ForAsync(Delay);
         Assert.Single(rig.Open());
 
-        rig.Advance(TimeSpan.FromSeconds(20));
+        await rig.ForAsync(TimeSpan.FromSeconds(15));
+        rig.Advance(MediaLink.Interval);
         rig.Receiving("gate");
         await rig.PassAsync();
         DateTimeOffset back = rig.Now;
@@ -106,15 +106,13 @@ public sealed class SystemEventWatchTests
         await rig.PassAsync();
 
         rig.Receiving();
-        rig.Advance(TimeSpan.FromSeconds(20));
-        await rig.PassAsync();
+        await rig.ForAsync(TimeSpan.FromSeconds(20));
 
         BoxEvent offline = Assert.Single(rig.Open());
         Assert.Equal("gate", offline.CameraId);
 
         // The global delay applies to the yard, whose own is not set.
-        rig.Advance(TimeSpan.FromSeconds(40));
-        await rig.PassAsync();
+        await rig.ForAsync(TimeSpan.FromSeconds(40));
         Assert.Equal(["gate", "yard"], rig.Open().Select(e => e.CameraId).Order(StringComparer.Ordinal));
     }
 
@@ -267,12 +265,10 @@ public sealed class SystemEventWatchTests
         rig.Receiving();
         await rig.PassAsync();
         Assert.Empty(rig.Open());
-        rig.Advance(TimeSpan.FromSeconds(25));
-        await rig.PassAsync();
+        await rig.ForAsync(TimeSpan.FromSeconds(25));
         Assert.Empty(rig.Open());
 
-        rig.Advance(TimeSpan.FromSeconds(10));
-        await rig.PassAsync();
+        await rig.ForAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(["gate", "yard"], rig.Open().Select(e => e.CameraId).Order(StringComparer.Ordinal));
     }
 
@@ -345,8 +341,7 @@ public sealed class SystemEventWatchTests
         rig.Receiving("gate");
         await rig.PassAsync();
         rig.Receiving();
-        rig.Advance(Delay);
-        await rig.PassAsync();
+        await rig.ForAsync(Delay);
         Assert.Single(rig.Open());
 
         // A new process: the open events are read back from the log, and the cameras are all "seen now".
@@ -372,8 +367,7 @@ public sealed class SystemEventWatchTests
         rig.Receiving("gate");
         await rig.PassAsync();
         rig.Receiving();
-        rig.Advance(Delay);
-        await rig.PassAsync();
+        await rig.ForAsync(Delay);
         Assert.Single(rig.Open());
 
         rig.Cameras.Delete("gate");
@@ -390,8 +384,7 @@ public sealed class SystemEventWatchTests
         rig.Receiving("gate");
         await rig.PassAsync();
         rig.Receiving();
-        rig.Advance(Delay);
-        await rig.PassAsync();
+        await rig.ForAsync(Delay);
 
         Assert.True(rig.Cameras.Rename("gate", "Front gate"));
         await rig.PassAsync();
@@ -407,8 +400,7 @@ public sealed class SystemEventWatchTests
         rig.Receiving("gate");
         await rig.PassAsync();
         rig.Receiving();
-        rig.Advance(Delay);
-        await rig.PassAsync();
+        await rig.ForAsync(Delay);
         rig.Media.Down = true;
         rig.Advance(TimeSpan.FromMinutes(2));
         await rig.PassAsync();

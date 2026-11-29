@@ -210,7 +210,7 @@ public sealed class SystemEventWatch : BackgroundService
         Wire.StatusReply? status = snapshot.Status;
         if (status is not null)
         {
-            _health.Run(now, status, cameras, stored);
+            _health.Run(now, status, cameras, stored, snapshot.StatusReadAt > 0 ? snapshot.StatusReadAt : null);
         }
 
         // Also a problem a restart left open for a camera that was deleted meanwhile.
