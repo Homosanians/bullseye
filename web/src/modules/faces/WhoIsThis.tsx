@@ -90,8 +90,9 @@ function answers(api: ReturnType<typeof useApi>, target: FaceTarget) {
  * unknown faces, wherever one is shown (Unknown faces, Recent sightings, an event's details, a
  * person's sample). A search field (a combobox) over the people: Looks like first, the person
  * Bullseye links the face to, then everyone with their face, and last "New person: <typed>". The
- * arrows move the highlighted row and Enter picks it; a click picks any. A person picked adds the
- * faces to them at once, busy on the row; when Bullseye says the face names someone else (409,
+ * words highlight a person only on their whole name, else the new person (PR 546 review); the
+ * arrows move the highlight and Enter picks it; a click picks any. A person picked asks once in
+ * place, "Add to Person A?" with Back and Add, which adds the faces, busy on itself; when Bullseye says the face names someone else (409,
  * `linkedPerson`) it asks first: Add to them, or Add to the person picked anyway. A refusal is said
  * in Bullseye's words in the picker, which stays open; it closes on success.
  */
@@ -110,7 +111,12 @@ export function WhoIsThis({
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   const [round, setRound] = useState(0);
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState(0);
+  // The row the arrows moved to; null: the one the words pick (the first, a whole name, else
+  // the new person).
+  const [active, setActive] = useState<number | null>(null);
+  // Someone enrolled, picked: one short confirm before the faces are theirs (PR 546 review).
+  const [confirming, setConfirming] = useState<FaceIdentitySummary | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [linked, setLinked] = useState<{ asked: FaceIdentityRef; linked: FaceIdentityRef } | null>(
@@ -170,7 +176,21 @@ export function WhoIsThis({
       if (offersNew) rows.push({ kind: 'new', name: typed });
     }
   }
-  const highlighted = Math.min(active, Math.max(rows.length - 1, 0));
+  // Words typed highlight a person only when they are that person's whole name (any case); else
+  // the new person, so "Ann" never adds a face to "Anna" (PR 546 review).
+  const exact = rows.findIndex(
+    (row) =>
+      row.kind === 'person' && row.person.name.toLocaleLowerCase() === typed.toLocaleLowerCase(),
+  );
+  const fresh = rows.findIndex((row) => row.kind === 'new');
+  const picked = typed === '' ? 0 : exact >= 0 ? exact : fresh >= 0 ? fresh : 0;
+  const highlighted = Math.min(active ?? picked, Math.max(rows.length - 1, 0));
+
+  // The confirm takes the focus on Add; Back gives it to the field again.
+  useEffect(() => {
+    if (confirming === null) field.current?.focus();
+    else addButton.current?.focus();
+  }, [confirming]);
 
   /** A person picked: the faces added to them; a face linked to someone else asks first. */
   async function add(
@@ -188,6 +208,7 @@ export function WhoIsThis({
       onDone();
     } catch (refused) {
       setBusy(null);
+      setConfirming(null);
       const other =
         refused instanceof ApiError && refused.problem.type === PROBLEM_FACE_GROUP_LINKED
           ? refused.problem.linkedPerson
@@ -222,7 +243,7 @@ export function WhoIsThis({
   function choose(row: Row | undefined) {
     if (row === undefined) return;
     if (row.kind === 'new') void create(row.name);
-    else void add(row.person.id, row.person.name, row.person);
+    else setConfirming(row.person);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -259,6 +280,31 @@ export function WhoIsThis({
             onClick={() => void add('linked', addToLinked, linked.linked)}
           >
             {addToLinked}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (confirming !== null) {
+    return (
+      <div className={styles.picker}>
+        <p className={styles.ask}>{t('faces.addToAsk', { name: confirming.name })}</p>
+        <div className={styles.answers}>
+          <Button
+            onClick={() => {
+              setConfirming(null);
+            }}
+          >
+            {t('faces.goBack')}
+          </Button>
+          <Button
+            ref={addButton}
+            variant="primary"
+            busy={busy === 'confirm'}
+            onClick={() => void add('confirm', t('faces.add'), confirming)}
+          >
+            {t('faces.add')}
           </Button>
         </div>
       </div>
@@ -394,7 +440,7 @@ export function WhoIsThis({
         aria-activedescendant={current === undefined ? undefined : optionId(current)}
         onChange={(event) => {
           setQuery(event.target.value);
-          setActive(0);
+          setActive(null);
           setRefusal(null);
         }}
         onKeyDown={onKeyDown}

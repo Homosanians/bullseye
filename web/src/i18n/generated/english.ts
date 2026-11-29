@@ -1822,6 +1822,8 @@ export const english = {
       back: 'People',
       sightingsOf: 'Sightings of {name}',
       notAdded: 'Not added',
+      addToAsk: 'Add to {name}?',
+      goBack: 'Back',
     },
     player: {
       failed: 'Playback failed.',
