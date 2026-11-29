@@ -4,6 +4,7 @@ import { eventCost, type EventChoice, type EventCost, type RetentionContext } fr
 import {
   CELL_KEYS,
   formatCap,
+  gridOf,
   numberOr,
   type CellEstimate,
   type CellKey,
@@ -39,7 +40,7 @@ export interface KeptNumbers {
   /** Days of a cap that binds (shorter than what fits); null when none does. */
   cap: number | null;
   /** Regular footage not kept (events only), or event footage kept as regular footage is (Not kept apart). */
-  state?: 'notKept' | 'sameAsRegular';
+  state?: 'notKept' | 'sameAsRegular' | 'noStream';
   /** Fixed days: the space holds less than the row's days, so it, not the days, is the limit. */
   spaceShort?: boolean;
   /** Fixed days with the space short: the row's days, the target the space does not meet. */
@@ -103,6 +104,7 @@ function reached(numbers: KeptNumbers): boolean {
  */
 export function formatKept(numbers: KeptNumbers): string {
   if (numbers.state === 'notKept') return getI18n().t('retentionTimeline.notKept');
+  if (numbers.state === 'noStream') return getI18n().t('retentionTimeline.noStream');
   const { now, cap } = numbers;
   const limit = limitOf(numbers);
   const t = getI18n().t;
@@ -165,6 +167,7 @@ export function footageAges(
     regular: { high: ageOf('main', 'oldest'), low: ageOf('sub', 'oldest') },
     events: { high: ageOf('main', 'eventOldest'), low: ageOf('sub', 'eventOldest') },
     eventsOldest: { high: eventsOldest('main'), low: eventsOldest('sub') },
+    present: { high: mine('main').length > 0, low: mine('sub').length > 0 },
   };
 }
 
@@ -289,11 +292,19 @@ export function cellNumbers(
     ages.regular.low,
     ages.eventsOldest?.low === true,
   );
+  // A stream the camera does not record is neither drawn nor counted: no rule makes footage of it.
+  const none: KeptNumbers = { now: null, fits: null, cap: null, state: 'noStream' };
+  const highKept = ages.present?.high === false;
+  const lowKept = ages.present?.low === false;
   return {
-    regularHigh: high,
-    regularLow: low,
-    eventHigh: event(eventHigh, high, cost?.main?.events ?? null, ages.events.high, 'high'),
-    eventLow: event(eventLow, low, cost?.sub?.events ?? null, ages.events.low, 'low'),
+    regularHigh: highKept ? none : high,
+    regularLow: lowKept ? none : low,
+    eventHigh: highKept
+      ? none
+      : event(eventHigh, high, cost?.main?.events ?? null, ages.events.high, 'high'),
+    eventLow: lowKept
+      ? none
+      : event(eventLow, low, cost?.sub?.events ?? null, ages.events.low, 'low'),
   };
 }
 
@@ -431,13 +442,33 @@ export function ageLimitRoom(numbers: CellNumbers): number | null {
   );
 }
 
-/** Red stub (round 3): one camera's numbers from its settings and streams. */
-export function cameraNumbers(_camera: {
+/**
+ * One camera's numbers (the one helper of the per-camera table and the global page's range): its own streams that
+ * record (a stream that stopped, or one it lacks, is neither drawn nor counted) under its own settings as `read` gives
+ * them, the same rules as its Retention panel. `streams` are every camera's, budgets as the caller has them (a drafted
+ * split reallocated). Null for a camera that records nothing.
+ */
+export function cameraNumbers({
+  id,
+  read,
+  storage,
+  streams,
+  today,
+}: {
   id: string;
   read: (path: string) => SettingData | null;
   storage: StorageHealth;
   streams: readonly StreamEstimate[];
   today: number;
 }): CellNumbers | null {
-  return null;
+  const own = streams.filter((stream) => stream.cameraId === id && !stream.settled);
+  if (own.length === 0) return null;
+  const strategy = storage.strategy;
+  const maxDays = read('retention.max_days');
+  return cellNumbers(
+    gridOf(read, strategy),
+    cameraCost(own, streams, read, strategy, storage.limitBytes),
+    footageAges(own, today),
+    strategy === 'space' && typeof maxDays === 'number' ? maxDays : null,
+  );
 }

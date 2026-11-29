@@ -1040,7 +1040,7 @@ export function RetentionCard({ scope, health = null }: SectionProps & { health?
       {/* Each camera's figures, under either strategy, after Kept footage and its Space split (the page reads the
           bar, what is kept, how the room is divided, then each camera): the whole list the bar's popover leaves out. */}
       {health?.storage && health.storage.streams.length > 0 && (
-        <StoragePerCamera storage={health.storage} />
+        <StoragePerCamera storage={health.storage} refresh={scope.savedCount} />
       )}
     </SettingGroup>
   );

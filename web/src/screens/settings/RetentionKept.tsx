@@ -1,5 +1,5 @@
 import { TriangleAlert } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Health, SettingData, StreamEstimate } from '../../api/types';
 import { SettingNote, SettingSubheading } from '../../components/SettingRow';
@@ -20,8 +20,8 @@ import {
 } from './retentionGrid';
 import { useRetentionGridEdit, type RetentionGridEditReport } from './retentionGridEdit';
 import { RetentionGrid } from './RetentionGridView';
-import { cameraCost, cellNumbers, footageAges, keptEstimates } from './retentionNumbers';
-import { laneRange, type Range } from './retentionCalendar';
+import { cameraNumbers, cellNumbers, footageAges, keptEstimates } from './retentionNumbers';
+import { laneRange } from './retentionCalendar';
 import { SETTING_DEFAULTS } from '../../api/settingDefaults';
 import { RetentionTimeline } from './RetentionTimeline';
 import { useEventFootageCost } from './RetentionEvents';
@@ -120,7 +120,7 @@ export function KeptFootage({
   health,
   cameraId,
   adjust,
-  cameraValues,
+  cameraOwn,
 }: {
   scope: SettingsScope;
   layer: Layer;
@@ -130,8 +130,11 @@ export function KeptFootage({
   cameraId?: string;
   /** Under Automatic, the streams' budgets as the drafted split divides them: the timeline previews it. */
   adjust?: (streams: readonly StreamEstimate[]) => readonly StreamEstimate[];
-  /** The global page: each camera's settings as they apply to it, for the lanes' range across cameras. */
-  cameraValues?: ReadonlyMap<string, ReadonlyMap<string, SettingData | null>>;
+  /**
+   * The global page: each camera's own values (set on it), for the lanes' range across cameras; where a camera
+   * inherits, the global layer on screen says, its draft included.
+   */
+  cameraOwn?: ReadonlyMap<string, ReadonlyMap<string, SettingData | null>>;
 }) {
   const { t } = useTranslation('core');
   const [drawn] = useState(() => Date.now());
@@ -369,10 +372,26 @@ export function KeptFootage({
   const estimates = keptEstimates(shown, numbers);
   // The global page: each lane's reach across cameras, from each camera's own
   // settings and streams, as its panel and the per-camera table work them out.
-  const ranges =
-    cameraValues === undefined
-      ? undefined
-      : laneRanges(cameraValues, health ?? null, strategy, drawn);
+  // The draft as a key: the range follows every edit of the global layer (Saver, Events only, the split).
+  const draftKey = JSON.stringify(scope.draft);
+  const ranges = useMemo(() => {
+    const storage = health?.storage;
+    if (cameraOwn === undefined || !storage || storage.strategy !== strategy) return undefined;
+    const all = adjust ? adjust(storage.streams) : storage.streams;
+    const gone = new Set(storage.deletedCameras.map((camera) => camera.cameraId));
+    const cameras = [...cameraOwn].flatMap(([id, own]) => {
+      if (gone.has(id)) return [];
+      // A camera's own value, else what the global layer on screen says (its draft included), else the default.
+      const read = (path: string): SettingData | null =>
+        own.has(path)
+          ? (own.get(path) ?? null)
+          : (current(scope, path) ?? SETTING_DEFAULTS[path] ?? null);
+      const numbers = cameraNumbers({ id, read, storage, streams: all, today: drawn });
+      return numbers === null ? [] : [numbers];
+    });
+    return { high: laneRange(cameras, 'high'), low: laneRange(cameras, 'low') };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the scope is read through the draft's key
+  }, [cameraOwn, health, strategy, drawn, adjust, draftKey]);
 
   // The heading's mark: any cell set on this camera; the resets are the cells'.
   const marked = layer === 'camera' && CELL_KEYS.some((key) => marks[key].overridden);
@@ -401,34 +420,4 @@ export function KeptFootage({
       {short !== null && <SettingNote icon={TriangleAlert}>{short}</SettingNote>}
     </div>
   );
-}
-
-/** Each lane's reach across the cameras of `values`: their own settings over their own streams. */
-function laneRanges(
-  values: ReadonlyMap<string, ReadonlyMap<string, SettingData | null>>,
-  health: Health | null,
-  strategy: GridStrategy,
-  today: number,
-): { high: Range | null; low: Range | null } | undefined {
-  const storage = health?.storage;
-  if (!storage || storage.strategy !== strategy) return undefined;
-  const deleted = new Set(storage.deletedCameras.map((camera) => camera.cameraId));
-  const cameras = [...values].flatMap(([id, own]) => {
-    if (deleted.has(id)) return [];
-    const read = (path: string): SettingData | null =>
-      own.has(path) ? (own.get(path) ?? null) : (SETTING_DEFAULTS[path] ?? null);
-    const streams = storage.streams.filter((stream) => stream.cameraId === id && !stream.settled);
-    if (streams.length === 0) return [];
-    const cost = cameraCost(streams, storage.streams, read, strategy, storage.limitBytes);
-    const maxDays = read('retention.max_days');
-    return [
-      cellNumbers(
-        gridOf(read, strategy),
-        cost,
-        footageAges(streams, today),
-        strategy === 'space' && typeof maxDays === 'number' ? maxDays : null,
-      ),
-    ];
-  });
-  return { high: laneRange(cameras, 'high'), low: laneRange(cameras, 'low') };
 }

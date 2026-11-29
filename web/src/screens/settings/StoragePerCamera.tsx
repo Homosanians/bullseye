@@ -23,11 +23,9 @@ import { formatBytes } from '../dashboardFacts';
 import { describeError } from '../errors';
 import { formatOldest } from '../format';
 import { setPerCameraOpen, takeGoTo, usePerCameraOpen, openPerCameraAndGo } from './perCameraOpen';
-import { gridOf, type CellKey } from './retentionGrid';
+import { type CellKey } from './retentionGrid';
 import {
-  cameraCost,
-  cellNumbers,
-  footageAges,
+  cameraNumbers,
   formatKept,
   type CellNumbers,
   type KeptNumbers,
@@ -94,7 +92,8 @@ function qualityText(
 /** The event footage a stream keeps apart: its size and numbers; a dash when none is kept apart. */
 function eventText(stream: StreamEstimate | undefined, numbers: KeptNumbers | null): ReactNode {
   const kept = stream?.eventUsedBytes;
-  if (typeof kept !== 'number') return '–';
+  // No event footage kept apart: none, as the table says nothing (not the dash of an unknown age).
+  if (typeof kept !== 'number') return 'None';
   return (
     <CellStack value={formatBytes(kept)} detail={numbers === null ? null : formatKept(numbers)} />
   );
@@ -148,6 +147,7 @@ const NAME_ORDER = new Intl.Collator(undefined, { numeric: true, sensitivity: 'b
 export function StoragePerCamera({
   storage,
   now: at,
+  refresh = 0,
 }: {
   storage: StorageHealth;
   now?: number;
@@ -198,7 +198,7 @@ export function StoragePerCamera({
         : [],
     [all, open],
   );
-  const overrides = useCameraOverrides(ids);
+  const overrides = useCameraOverrides(ids, refresh);
   // Under fixed days no share applies: no camera has its own.
   const shares = storage.strategy === 'space' ? overrides.shares : NO_SHARES;
   const splits = storage.strategy === 'space' ? overrides.splits : NO_SPLITS;
@@ -211,18 +211,14 @@ export function StoragePerCamera({
       const own = overrides.values.get(row.id);
       const read = (path: string): SettingData | null =>
         own?.has(path) === true ? (own.get(path) ?? null) : (SETTING_DEFAULTS[path] ?? null);
-      const streams = storage.streams.filter((stream) => stream.cameraId === row.id);
-      const cost = cameraCost(streams, storage.streams, read, storage.strategy, storage.limitBytes);
-      const maxDays = read('retention.max_days');
-      result.set(
-        row.id,
-        cellNumbers(
-          gridOf(read, storage.strategy),
-          cost,
-          footageAges(streams, now),
-          storage.strategy === 'space' && typeof maxDays === 'number' ? maxDays : null,
-        ),
-      );
+      const numbers = cameraNumbers({
+        id: row.id,
+        read,
+        storage,
+        streams: storage.streams,
+        today: now,
+      });
+      if (numbers !== null) result.set(row.id, numbers);
     }
     return result;
   }, [all, overrides, storage, now]);

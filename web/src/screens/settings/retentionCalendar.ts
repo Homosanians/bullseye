@@ -2,6 +2,7 @@ import { getI18n } from 'react-i18next';
 import { boxFormat, formatDateWords } from '../../time/boxTime';
 import { CELL_KEYS, cellName, type CellKey } from './retentionGrid';
 import {
+  formatKept,
   formatKeptLength,
   limitOf,
   roundedDays,
@@ -37,8 +38,12 @@ export interface Range {
   max: number;
 }
 
+/** Event footage kept apart, of a stream the camera records. */
 const shownEvents = (events: KeptNumbers) =>
-  events.state !== 'sameAsRegular' && events.state !== 'notKept';
+  events.state !== 'sameAsRegular' && events.state !== 'notKept' && events.state !== 'noStream';
+/** Regular footage kept, of a stream the camera records. */
+const shownRegular = (regular: KeptNumbers) =>
+  regular.state !== 'notKept' && regular.state !== 'noStream';
 
 /** Days back on the drawn scale: as they are to 60, then pressed smoothly (the slope is 1 at 60 and falls). */
 export function warp(days: number): number {
@@ -54,10 +59,13 @@ export function calendarX(daysAgo: number, span: number): number {
   return 100 - (warp(clamped) / whole) * 100;
 }
 
-/** The span in whole days: the farthest any lane reaches (what fits, a cap, a Fixed-days target), a day at least. */
+/**
+ * The span in days: exactly the farthest anything reaches (what fits, a cap, a Fixed-days target, the longest camera of
+ * a range), so the farthest bar starts at the axis's left edge. A day when nothing is known yet.
+ */
 export function calendarSpan(
   numbers: CellNumbers,
-  _ranges?: { high: Range | null; low: Range | null },
+  ranges?: { high: Range | null; low: Range | null },
 ): number {
   const reach = (each: KeptNumbers) => {
     const limit = limitOf(each);
@@ -65,10 +73,14 @@ export function calendarSpan(
   };
   const days = CELL_KEYS.flatMap((key: CellKey) => {
     const each = numbers[key];
-    if (each.state === 'notKept' || each.state === 'sameAsRegular') return [];
+    if (each.state !== undefined) return [];
     return reach(each);
   });
-  return Math.max(1, Math.ceil(Math.max(0, ...days) - 1e-9));
+  if (ranges !== undefined) {
+    for (const range of [ranges.high, ranges.low]) if (range !== null) days.push(range.max);
+  }
+  const longest = Math.max(0, ...days);
+  return longest > 0 ? longest : 1;
 }
 
 /* ---------- Calendar days in the server's zone ---------- */
@@ -172,6 +184,18 @@ export interface Tick {
   anchor: 'start' | 'middle' | 'end';
 }
 
+/**
+ * The axis: its calendar steps (every one of the size chosen, each with its gridline and label), today's label at the
+ * right end and the far end's at the left, each dropped where it would touch a step (the step wins), and the gridlines
+ * (today's edge, every step, the far end's, which always stays).
+ */
+export interface Axis {
+  steps: Tick[];
+  today: Tick | null;
+  far: Tick | null;
+  gridlines: number[];
+}
+
 /** About how wide a date label is drawn, in pixels (the small text, a little room each side). */
 export function labelWidth(label: string): number {
   return label.length * 6.6 + 4;
@@ -180,99 +204,149 @@ export function labelWidth(label: string): number {
 /** The least gap between two labels, in pixels. */
 const LABEL_GAP_PX = 8;
 
+type Step = 'day' | 'week' | 'month' | 'quarter' | 'half' | 'year';
+const LINEAR_STEPS: readonly Step[] = ['day', 'week', 'month', 'quarter', 'half', 'year'];
+/** Where the days are pressed together, never a step finer than a month. */
+const COMPRESSED_STEPS: readonly Step[] = ['month', 'quarter', 'half', 'year'];
+
+const isStep = (step: Step, day: Day): boolean => {
+  if (step === 'day') return true;
+  if (step === 'week') return new Date(Date.UTC(day.y, day.m - 1, day.d)).getUTCDay() === 1;
+  if (day.d !== 1) return false;
+  if (step === 'month') return true;
+  if (step === 'quarter') return day.m % 3 === 1;
+  if (step === 'half') return day.m === 1 || day.m === 7;
+  return day.m === 1;
+};
+
 /**
- * The axis's ticks, today first (right-anchored at the right end) and the far end last (left-anchored at the left).
- * Between them calendar steps in the zone: each day for a short span, each Monday for a few weeks, the 1st of each
- * month past about 60 days, the 1st of January beyond two years. With `width` known, a tick stays only where its
- * label, centred on it, clears the labels already kept by `LABEL_GAP_PX`: a tick too close to today or to the far end
- * is dropped rather than squeezed in.
+ * The axis for a span `width` pixels wide (null: a test's DOM, where the step sizes are chosen by the span alone). In
+ * the linear part (to 60 days) the finest step of day, week (Mondays), month, quarter, half-year or year whose labels
+ * do not touch; in the pressed part beyond, the finest of month or coarser that does not touch them or crowd closer
+ * than the linear part's. The year is written once, where it changes; a year step is its year. Today's and the far
+ * end's labels give way to a step they would touch.
  */
-/** Red stub (round 3): the axis as steps, today's label, the far end's label and the gridlines. */
-export interface Axis {
-  steps: Tick[];
-  today: Tick | null;
-  far: Tick | null;
-  gridlines: number[];
-}
 export function calendarTicks(
   span: number,
   width: number | null,
   today: number,
   zone: string | undefined = zoneNow(),
 ): Axis {
-  const ticks = oldTicks(span, width, today, zone);
-  return {
-    steps: ticks.filter((tick) => tick.anchor === 'middle'),
-    today: ticks[0] ?? null,
-    far: ticks.at(-1) ?? null,
-    gridlines: ticks.map((tick) => tick.daysAgo),
-  };
-}
-/** Red stub (round 3): the range part of a global lane's note. */
-export function rangePart(_range: Range | null): string | null {
-  return null;
-}
-function oldTicks(
-  span: number,
-  width: number | null,
-  today: number,
-  zone: string | undefined,
-): Tick[] {
   const now = dayOf(today, zone);
   const back = (day: Day) => (today - midnight(day, zone)) / DAY_MS;
-  const ends: Tick[] = [
-    { daysAgo: 0, label: labelOf(now, now, zone), anchor: 'end' },
-    { daysAgo: span, label: dateBack(span, today, zone), anchor: 'start' },
-  ];
-  const step = span <= 14 ? 'day' : span <= LINEAR_DAYS ? 'week' : span <= 730 ? 'month' : 'year';
-  const middle: Tick[] = [];
-  const add = (day: Day, label: string) => {
+  // Every calendar day back to the span, near to far, with how far back it begins.
+  const days: { day: Day; daysAgo: number }[] = [];
+  for (let n = 1; n <= Math.ceil(span) + 1; n++) {
+    const day = addDays(now, -n);
     const daysAgo = back(day);
-    if (daysAgo > 0 && daysAgo < span) middle.push({ daysAgo, label, anchor: 'middle' });
-  };
-  if (step === 'year') {
-    for (let y = now.y; ; y--) {
-      const day = { y, m: 1, d: 1 };
-      if (back(day) >= span) break;
-      add(day, String(y));
-    }
-  } else if (step === 'month') {
-    for (let i = 0; ; i++) {
-      const at = new Date(Date.UTC(now.y, now.m - 1 - i, 1));
-      const day = { y: at.getUTCFullYear(), m: at.getUTCMonth() + 1, d: 1 };
-      if (back(day) >= span) break;
-      if (day.y === now.y && day.m === now.m && now.d === 1) continue;
-      add(day, labelOf(day, now, zone));
-    }
-  } else {
-    for (let n = 1; ; n++) {
-      const day = addDays(now, -n);
-      if (back(day) >= span) break;
-      const monday = new Date(Date.UTC(day.y, day.m - 1, day.d)).getUTCDay() === 1;
-      if (step === 'day' || monday) add(day, labelOf(day, now, zone));
-    }
+    if (daysAgo >= span) break;
+    if (daysAgo > 0) days.push({ day, daysAgo });
   }
-  // A middle tick that says an end's date again says nothing.
-  const fresh = middle.filter((tick) => ends.every((end) => end.label !== tick.label));
-  if (width === null || width <= 0) return [ends[0] as Tick, ...fresh, ends[1] as Tick];
-
-  const extent = (tick: Tick): [number, number] => {
-    const x = (calendarX(tick.daysAgo, span) / 100) * width;
+  const pick = (step: Step, from: number, to: number) =>
+    days.filter((each) => each.daysAgo > from && each.daysAgo <= to && isStep(step, each.day));
+  // Labels: the year once where it changes (near to far), a year step its year alone.
+  const label = (ticks: { day: Day; daysAgo: number }[], step: (daysAgo: number) => Step) => {
+    let year = now.y;
+    return ticks.map(({ day, daysAgo }): Tick => {
+      const words =
+        step(daysAgo) === 'year'
+          ? String(day.y)
+          : day.y === year
+            ? labelOf(day, { ...day }, zone)
+            : labelOf(day, now, zone);
+      year = day.y;
+      return { daysAgo, label: words, anchor: 'middle' };
+    });
+  };
+  const extentOf = (tick: Tick, px: number): [number, number] => {
+    const x = (calendarX(tick.daysAgo, span) / 100) * px;
     const w = labelWidth(tick.label);
     if (tick.anchor === 'end') return [x - w, x];
     if (tick.anchor === 'start') return [x, x + w];
     return [x - w / 2, x + w / 2];
   };
-  const kept: [number, number][] = ends.map(extent);
-  const clear = ([a, b]: [number, number]) =>
-    kept.every(([c, d]) => a >= d + LABEL_GAP_PX || b <= c - LABEL_GAP_PX);
-  const shown = fresh.filter((tick) => {
-    const span_ = extent(tick);
-    if (!clear(span_)) return false;
-    kept.push(span_);
-    return true;
-  });
-  return [ends[0] as Tick, ...shown, ends[1] as Tick];
+  const touches = (a: [number, number], b: [number, number]) =>
+    a[0] < b[1] + LABEL_GAP_PX && b[0] < a[1] + LABEL_GAP_PX;
+  const placeOf = (tick: Tick, px: number) => (calendarX(tick.daysAgo, span) / 100) * px;
+  const minGap = (ticks: Tick[], px: number) =>
+    ticks.length < 2
+      ? Number.POSITIVE_INFINITY
+      : Math.min(
+          ...ticks.slice(1).map((tick, i) => placeOf(ticks[i] as Tick, px) - placeOf(tick, px)),
+        );
+
+  const linearTo = Math.min(span, LINEAR_DAYS);
+  let linearStep: Step;
+  let olderStep: Step | null = span > LINEAR_DAYS ? 'month' : null;
+  if (width === null || width <= 0) {
+    linearStep = span <= 14 ? 'day' : span <= LINEAR_DAYS ? 'week' : 'month';
+    if (span > 730) olderStep = 'year';
+  } else {
+    const fits = (ticks: Tick[], kept: [number, number][]) => {
+      const spans = ticks.map((tick) => extentOf(tick, width));
+      return spans.every(
+        (each, i) =>
+          kept.every((other) => !touches(each, other)) &&
+          spans.slice(0, i).every((other) => !touches(each, other)),
+      );
+    };
+    linearStep =
+      LINEAR_STEPS.find((step) =>
+        fits(
+          label(pick(step, 0, linearTo), () => step),
+          [],
+        ),
+      ) ?? 'year';
+    if (olderStep !== null) {
+      const linear = label(pick(linearStep, 0, linearTo), () => linearStep);
+      const kept = linear.map((tick) => extentOf(tick, width));
+      const gap = minGap(linear, width);
+      olderStep =
+        COMPRESSED_STEPS.find((step) => {
+          const older = label(
+            [...pick(linearStep, 0, linearTo), ...pick(step, LINEAR_DAYS, span)],
+            (daysAgo) => (daysAgo > LINEAR_DAYS ? step : linearStep),
+          ).filter((tick) => tick.daysAgo > LINEAR_DAYS);
+          return fits(older, kept) && minGap(older, width) >= gap - 1;
+        }) ?? 'year';
+    }
+  }
+  const chosen = [
+    ...pick(linearStep, 0, linearTo),
+    ...(olderStep === null ? [] : pick(olderStep, LINEAR_DAYS, span)),
+  ];
+  const steps = label(chosen, (daysAgo) =>
+    daysAgo > LINEAR_DAYS && olderStep !== null ? olderStep : linearStep,
+  );
+
+  const lastYear = chosen.at(-1)?.day.y ?? now.y;
+  const farDay = addDays(now, -roundedDays(span));
+  let todayTick: Tick | null = { daysAgo: 0, label: labelOf(now, now, zone), anchor: 'end' };
+  let farTick: Tick | null = {
+    daysAgo: span,
+    label: labelOf(farDay, { ...now, y: lastYear }, zone),
+    anchor: 'start',
+  };
+  if (steps.some((tick) => tick.label === farTick?.label)) farTick = null;
+  if (width !== null && width > 0) {
+    const stepSpans = steps.map((tick) => extentOf(tick, width));
+    if (stepSpans.some((each) => todayTick !== null && touches(each, extentOf(todayTick, width)))) {
+      todayTick = null;
+    }
+    const others = todayTick === null ? stepSpans : [...stepSpans, extentOf(todayTick, width)];
+    if (
+      farTick !== null &&
+      others.some((each) => farTick !== null && touches(each, extentOf(farTick, width)))
+    ) {
+      farTick = null;
+    }
+  }
+  return {
+    steps,
+    today: todayTick,
+    far: farTick,
+    gridlines: [0, ...steps.map((tick) => tick.daysAgo), span],
+  };
 }
 
 /* ---------- Lanes ---------- */
@@ -292,7 +366,7 @@ export function laneSegments(regular: KeptNumbers, events: KeptNumbers): Run[] {
     }
     return Math.max(from, limit ?? 0, now ?? 0);
   };
-  if (regular.state !== 'notKept') reach = add('regular', regular, 0);
+  if (shownRegular(regular)) reach = add('regular', regular, 0);
   if (shownEvents(events)) add('events', events, reach);
   return runs;
 }
@@ -303,14 +377,14 @@ export function laneMarks(
   events: KeptNumbers,
 ): { caps: { kind: Run['kind']; at: number }[]; target: number | null } {
   const caps: { kind: Run['kind']; at: number }[] = [];
-  const reach = regular.state === 'notKept' ? 0 : (limitOf(regular) ?? 0);
-  if (regular.state !== 'notKept' && regular.cap !== null) {
+  const reach = shownRegular(regular) ? (limitOf(regular) ?? 0) : 0;
+  if (shownRegular(regular) && regular.cap !== null) {
     caps.push({ kind: 'regular', at: regular.cap });
   }
   if (shownEvents(events) && events.cap !== null && events.cap > reach) {
     caps.push({ kind: 'events', at: events.cap });
   }
-  return { caps, target: regular.state === 'notKept' ? null : (regular.target ?? null) };
+  return { caps, target: shownRegular(regular) ? (regular.target ?? null) : null };
 }
 
 /**
@@ -321,6 +395,7 @@ export function datedReach(numbers: KeptNumbers, today: number): string {
   const t = getI18n().t;
   if (numbers.state === 'notKept') return t('retentionTimeline.dated.notKept');
   if (numbers.state === 'sameAsRegular') return t('retentionTimeline.dated.sameAsRegular');
+  if (numbers.state === 'noStream') return t('retentionTimeline.dated.noStream');
   const limit = limitOf(numbers);
   const date = (days: number) => dateBack(days, today);
   let says: string;
@@ -342,40 +417,55 @@ export function datedReach(numbers: KeptNumbers, today: number): string {
 }
 
 /**
- * A lane's muted second line: its reach in dates. A capped regular lane says "last 12 h", with how far its events
- * kept apart reach beyond it ("last 12 h, events back to 20 Nov"); otherwise the farther of its two kinds.
+ * A lane's muted second line, one sentence pattern for every lane: a part for each kind that names it, in the rows'
+ * own numbers ("Regular 12 of 13 d, events 12 of 29 d"), then how far back the farther reaches as a date when that is
+ * days and not a cap ("back to Oct 31"). A lane without its stream says so.
  */
-export function laneNote(regular: KeptNumbers, events: KeptNumbers, today: number): string {
+export function laneNote(
+  regular: KeptNumbers,
+  events: KeptNumbers,
+  today: number,
+  quality: 'high' | 'low' = 'high',
+): string {
   const t = getI18n().t;
-  const regularLimit = regular.state === 'notKept' ? null : limitOf(regular);
-  const eventLimit = shownEvents(events) ? limitOf(events) : null;
-  const further = eventLimit !== null && (regularLimit === null || eventLimit > regularLimit);
-  if (regular.state !== 'notKept' && regular.cap !== null) {
-    const last = t('retentionTimeline.dated.last', { cap: formatKeptLength(regular.cap) });
-    return eventLimit !== null && further
-      ? t('retentionTimeline.dated.lastWithEvents', {
-          last,
-          limit: events.cap !== null ? formatKeptLength(events.cap) : dateBack(eventLimit, today),
-        })
-      : last;
+  if (regular.state === 'noStream') {
+    return quality === 'high'
+      ? t('retentionTimeline.lane.noHigh')
+      : t('retentionTimeline.lane.noLow');
   }
-  if (further) {
-    const nows = [regular.state === 'notKept' ? null : regular.now, events.now].filter(
-      (days): days is number => days !== null,
-    );
-    return datedReach(
-      { now: nows.length === 0 ? null : Math.max(...nows), fits: events.fits, cap: events.cap },
-      today,
-    );
+  const parts: string[] = [
+    shownRegular(regular)
+      ? t('retentionTimeline.lane.regular', { kept: formatKept(regular) })
+      : t('retentionTimeline.lane.regularNotKept'),
+  ];
+  if (shownEvents(events))
+    parts.push(t('retentionTimeline.lane.events', { kept: formatKept(events) }));
+  // The farther kind: a date for it, unless a cap holds it there (the part says "up to") or it is under 2 days.
+  const kinds = [
+    ...(shownRegular(regular) ? [regular] : []),
+    ...(shownEvents(events) ? [events] : []),
+  ].filter((each) => limitOf(each) !== null);
+  const farthest = kinds.toSorted((a, b) => (limitOf(b) ?? 0) - (limitOf(a) ?? 0))[0];
+  const far = farthest === undefined ? null : limitOf(farthest);
+  if (farthest !== undefined && far !== null && farthest.cap === null && far * 24 >= 47.5) {
+    parts.push(t('retentionTimeline.lane.backTo', { date: dateBack(far, today) }));
   }
-  return datedReach(regular, today);
+  return parts.join(', ');
+}
+
+/** The range part of a global lane: "by camera 12 h to 4 d"; null where the cameras are shown alike. */
+export function rangePart(range: Range | null): string | null {
+  if (range === null) return null;
+  const min = formatKeptLength(range.min);
+  const max = formatKeptLength(range.max);
+  return min === max ? null : getI18n().t('retentionTimeline.range.part', { min, max });
 }
 
 /** How far a lane's continuous footage reaches on one camera: its regular footage, or its events under Events only. */
 function laneReach(numbers: CellNumbers, quality: 'high' | 'low'): number | null {
   const regular = quality === 'high' ? numbers.regularHigh : numbers.regularLow;
   const events = quality === 'high' ? numbers.eventHigh : numbers.eventLow;
-  if (regular.state !== 'notKept') return limitOf(regular);
+  if (shownRegular(regular)) return limitOf(regular);
   return shownEvents(events) ? limitOf(events) : null;
 }
 

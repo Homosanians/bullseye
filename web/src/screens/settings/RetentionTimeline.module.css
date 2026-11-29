@@ -52,7 +52,6 @@
     transparent 0 4px,
     color-mix(in srgb, var(--color-chart-grid) 70%, transparent) 4px 5px
   );
-  border-right: var(--border-width) dashed var(--color-chart-axis-text);
 }
 
 /* The lane's own gridlines and shading are the phone's: from 600 px the shared ones above serve. */
@@ -90,6 +89,8 @@
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
   overflow-wrap: anywhere;
+  /* No word stranded on a line of its own ("first"). */
+  text-wrap: pretty;
 }
 
 .lane {
@@ -154,10 +155,21 @@
 
 .run[data-capped]::before {
   content: '';
-  left: -4px;
+  /* At the run's drawn end: the cap is where the footage stops. */
+  left: -1px;
 }
 
-/* A Fixed-days target the space does not reach: a dashed mark at the row's days, inset from the edge, labelled. */
+/* Fixed days: the row's days the space does not reach, a dashed track from the bar's end to a dashed target mark. */
+.shortfall {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  border: var(--border-width) dashed var(--color-text-secondary);
+  border-right: 0;
+  border-radius: var(--radius-round) 0 0 var(--radius-round);
+}
+
 .target {
   position: absolute;
   top: calc(-1 * var(--space-1-5));
@@ -182,7 +194,7 @@
   bottom: calc(-1 * var(--space-1-5));
   height: 3px;
   border-radius: var(--radius-round);
-  background: var(--color-text-primary);
+  background: var(--color-text-secondary);
 }
 
 .ticks {
@@ -327,5 +339,13 @@
   width: 0.875rem;
   height: 3px;
   border-radius: var(--radius-round);
-  background: var(--color-text-primary);
+  background: var(--color-text-secondary);
+}
+
+/* On a phone the legend's keys stand in two even columns: no key left alone on a line. */
+@media (max-width: 599px) {
+  .legend {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, max-content));
+  }
 }

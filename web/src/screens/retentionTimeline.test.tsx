@@ -450,16 +450,16 @@ const at = Date.parse('2026-11-29T12:00:00Z');
 const day = (iso: string) => formatDateWords(Date.parse(iso), { timeZone: UTC, year: false });
 
 test('every calendar step of the chosen size is kept: no Monday lost to the end labels', () => {
-  // camera-1440: about 29 days on a 650 px axis; same-as-regular: 13 days.
+  // camera-1440: about 29 days on a 650 px axis; same-as-regular: about 14 days.
   const month = calendarTicks(29.3, 650, at, UTC);
   expect(month.steps.map((tick) => tick.label)).toEqual(
     ['2026-11-23', '2026-11-16', '2026-11-09', '2026-11-02'].map((iso) => day(`${iso}T12:00:00Z`)),
   );
   noCollisions(month, 29.3, 650);
-  const fortnight = calendarTicks(13.4, 650, at, UTC);
+  const fortnight = calendarTicks(14.2, 650, at, UTC);
   expect(fortnight.steps.map((tick) => tick.label)).toContain(day('2026-11-23T12:00:00Z'));
   expect(fortnight.steps.map((tick) => tick.label)).toContain(day('2026-11-16T12:00:00Z'));
-  noCollisions(fortnight, 13.4, 650);
+  noCollisions(fortnight, 14.2, 650);
 });
 
 test("today's label gives way to a step it would touch; the far end keeps its gridline, its label gives way too", () => {
@@ -557,7 +557,7 @@ test("the global page leads with the lane's numbers, then its range by camera, o
   expect(container.querySelector('[data-lane="high"] [data-guaranteed]')).not.toBeNull();
   expect(container.querySelector('[data-lane="low"] [data-guaranteed]')).toBeNull();
   expect(container.querySelector('[data-legend] [data-key="range"]')?.textContent).toBe(
-    'Bar: longest camera, line: shortest',
+    'Bar: all cameras, line: the shortest camera',
   );
 });
 
@@ -635,7 +635,7 @@ test('a capped run is readable, its cap at its true end, and nothing is drawn ov
   const regular = placed.filter((run) => run.kind === 'regular');
   const events = placed.filter((run) => run.kind === 'events');
   const pxOf = (pct: number) => (pct / 100) * 230;
-  expect(pxOf(regular.reduce((sum, run) => sum + run.width, 0))).toBeGreaterThanOrEqual(14);
+  expect(pxOf(regular.reduce((sum, run) => sum + run.width, 0))).toBeGreaterThanOrEqual(14 - 1e-6);
   const regularLeft = Math.min(...regular.map((run) => run.right - run.width));
   for (const run of events) expect(run.right).toBeLessThanOrEqual(regularLeft + 1e-9);
   // No sliver: a run with no width of its own is not drawn.

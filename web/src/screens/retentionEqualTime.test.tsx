@@ -222,7 +222,7 @@ test('the history table gives the event footage each camera keeps of each qualit
   const gate = row(/^Gate/);
   expect(gate[3]).toMatch(/^\d[\d.]* [KMGT]?B, (\S+ of )?(up to )?\d+ [hd]$/);
   // High quality only: the low quality events are not kept.
-  expect(gate[4]).toBe('–');
+  expect(gate[4]).toBe('None');
   // A deleted camera's event footage is kept by no mode.
-  expect(row(/^Bakery/).slice(3, 5)).toEqual(['–', '–']);
+  expect(row(/^Bakery/).slice(3, 5)).toEqual(['None', 'None']);
 });

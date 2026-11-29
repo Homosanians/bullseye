@@ -129,7 +129,7 @@ export function RetentionGridSpecimen() {
             </div>
           </div>
         ),
-        why: 'the timeline is the picture (now solid, what more fits light, a cap marked); under it the presets (Automatic only) and plain rows with hairlines, each its rule and, muted under it, now of fits in one format; a row opens its rule in a popover by it on a desktop window and in a sheet below 1024 px. The same rows on a phone.',
+        why: 'the presets (Automatic only), then the timeline (solid kept now, faint what more fits, a cap marked), then plain rows with hairlines under Regular and Events, each row its quality, its rule in the accent colour and under it its reach in the text colour, now of fits (27 of 144 d); the whole row opens its rule in a popover on a desktop window and in a sheet below 1024 px, no chevron. The same rows on a phone.',
       }}
       bad={{
         example: (
@@ -336,7 +336,7 @@ export function RetentionTimelineSpecimen() {
             </div>
           </div>
         ),
-        why: 'read only, back by dates: today at the right end, the farthest reach at the left, date ticks that never collide; a lane per quality labelled with its reach in dates; one run of colours, regular from today then the events kept apart beyond it; solid is kept now, light what more fits, a mark a cap that binds; one image whose text says the dates; the legend and the measuring line (polite, while nothing is estimated yet) under it.',
+        why: "read only, back by dates: today at the right end, the farthest reach at the left, every calendar step kept; a lane per quality, named as the rows, its line the rows' numbers by kind; one run of colours, regular from today then the events kept apart beyond it; solid is kept now, faint what more fits, a mark a cap; one image whose text says the dates; the legend, of only what is drawn, and the measuring line (polite) under it.",
       }}
       bad={{
         example: (

@@ -243,6 +243,8 @@ interface CameraOverrides {
    * be asked.
    */
   values: ReadonlyMap<string, ReadonlyMap<string, SettingData | null>>;
+  /** Each camera's own values only (set on the camera): where it inherits, the global layer, its draft included, says. */
+  own: ReadonlyMap<string, ReadonlyMap<string, SettingData | null>>;
   /** The cameras have answered (or failed to): until then there is nothing to work out. */
   answered: boolean;
 }
@@ -251,6 +253,7 @@ const NO_OVERRIDES: CameraOverrides = {
   shares: new Map(),
   splits: new Map(),
   values: new Map(),
+  own: new Map(),
   answered: false,
 };
 
@@ -259,7 +262,11 @@ const NO_OVERRIDES: CameraOverrides = {
  * that has its own is not moved by them. Asked of each camera once the estimates are there; with them each camera's
  * settings as they apply, for its numbers.
  */
-export function useCameraOverrides(cameraIds: readonly string[]): CameraOverrides {
+export function useCameraOverrides(
+  cameraIds: readonly string[],
+  /** Moves after each save: the cameras are asked again. */
+  refresh = 0,
+): CameraOverrides {
   const api = useApi();
   const [overrides, setOverrides] = useState<CameraOverrides>(NO_OVERRIDES);
   const key = cameraIds.join('\n');
@@ -283,6 +290,11 @@ export function useCameraOverrides(cameraIds: readonly string[]): CameraOverride
               share: typeof share === 'number' ? share : undefined,
               split,
               values: new Map(settings.values.map((value) => [value.path, value.value])),
+              own: new Map(
+                settings.values
+                  .filter((value) => value.source === 'camera')
+                  .map((value) => [value.path, value.value]),
+              ),
             };
           },
           () => null,
@@ -293,17 +305,21 @@ export function useCameraOverrides(cameraIds: readonly string[]): CameraOverride
       const shares = new Map<string, number>();
       const splits = new Map<string, QualitySplit>();
       const values = new Map<string, ReadonlyMap<string, SettingData | null>>();
+      const own = new Map<string, ReadonlyMap<string, SettingData | null>>();
       for (const entry of found) {
         if (entry?.share !== undefined) shares.set(entry.id, entry.share);
         if (entry?.split !== undefined) splits.set(entry.id, entry.split);
-        if (entry) values.set(entry.id, entry.values);
+        if (entry) {
+          values.set(entry.id, entry.values);
+          own.set(entry.id, entry.own);
+        }
       }
-      setOverrides({ shares, splits, values, answered: true });
+      setOverrides({ shares, splits, values, own, answered: true });
     });
     return () => {
       alive = false;
     };
-  }, [api, key]);
+  }, [api, key, refresh]);
   return overrides;
 }
 
@@ -343,7 +359,10 @@ export function AutomaticRetentionRows({
         .sort(),
     [streams, deleted],
   );
-  const { shares, splits, values } = useCameraOverrides(layer === 'global' ? ids : []);
+  const { shares, splits, own } = useCameraOverrides(
+    layer === 'global' ? ids : [],
+    scope.savedCount,
+  );
   const sharing = useGlobalSharing(scope, layer);
   // A drafted split moves the budgets before it is saved: the timeline previews it (Task 7). Saved, the budgets the
   // recorder reports are the ones, so the rows and the per-camera table say the same.
@@ -376,7 +395,7 @@ export function AutomaticRetentionRows({
         health={shared}
         cameraId={cameraId}
         {...(adjust ? { adjust } : {})}
-        {...(layer === 'global' ? { cameraValues: values } : {})}
+        {...(layer === 'global' ? { cameraOwn: own } : {})}
       />
       <SpaceSplit scope={scope} layer={layer} strategy="space">
         {layer === 'global' && (
