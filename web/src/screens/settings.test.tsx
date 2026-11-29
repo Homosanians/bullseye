@@ -1118,7 +1118,7 @@ test('under Fixed days high quality kept longer than low quality is refused at i
 
   expect(
     within(form).getByText(
-      'Continuous, high quality: Under Fixed days, high quality cannot be kept longer than low quality',
+      'Continuous, high quality: In time mode, high quality cannot be kept longer than low quality',
     ),
   ).toBeVisible();
   expect(saveButton()).toBeDisabled();

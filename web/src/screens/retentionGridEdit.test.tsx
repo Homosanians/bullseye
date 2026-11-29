@@ -155,7 +155,7 @@ test('under Fixed days the event row turns to Up to one cell at a time and unblo
     ]),
   );
   expect(save()).toBeEnabled();
-  expect(screen.queryByText(/is not a cap|Under Fixed days/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/is not a cap|In time mode/)).not.toBeInTheDocument();
 });
 
 test('lengthening high quality past low quality, then low quality, ends valid', async () => {

@@ -189,8 +189,8 @@ export type SettingRowProps = SettingRowBase &
 
 /**
  * Whether a segmented choice is short enough to sit beside its label on a phone (`compact`): two
- * segments of a few words, 16 characters together at most ("By time | By space", "Main | Sub").
- * Three or more, or two long ones ("Automatic (by space) | Fixed days"), are a `choice`, a sheet
+ * segments of a few words, 16 characters together at most ("By space | By time", "Main | Sub").
+ * Three or more, or two long ones, are a `choice`, a sheet
  * there. Decided by the choices, never by measuring, so the same choice is always placed alike.
  * Every row that holds a `SegmentedControl` asks this one rule.
  */

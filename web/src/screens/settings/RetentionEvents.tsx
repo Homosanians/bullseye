@@ -121,7 +121,7 @@ export function cameraSplitText(
     const high = tiered ? numberOr(current(scope, 'retention.high_quality_days'), 14) : total;
     return `As the camera keeps its footage: high quality ${high} days, low quality ${total} days`;
   }
-  const split = current(scope, 'retention.quality_split') === 'space' ? 'by space' : 'by days';
+  const split = current(scope, 'retention.quality_split') === 'space' ? 'by space' : 'by time';
   const share = numberOr(current(scope, 'retention.high_quality_share'), 30);
   return `As the camera: ${SHARING_WORDS[sharing] ?? SHARING_WORDS.equal_time}, ${split}, ${share}% high quality`;
 }

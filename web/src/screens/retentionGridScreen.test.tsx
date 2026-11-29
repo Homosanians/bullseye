@@ -260,7 +260,7 @@ test('the camera panel shows the strategy as text, not a toggle', async () => {
   const user = userEvent.setup();
   renderSettings();
   const { form } = await openGate(user);
-  expect(within(form).getByText('Automatic, set on the Retention page')).toBeInTheDocument();
+  expect(within(form).getByText('By space, set on the Retention page')).toBeInTheDocument();
   expect(within(form).queryByRole('radiogroup', { name: 'Keep footage' })).toBeNull();
 });
 
@@ -534,7 +534,7 @@ test('Fixed days: resetting one event cell into a mixed row resets the whole eve
   await user.click(resetOf(kept, 'Events, high quality'));
   expect(cell(kept, /^Events, high quality: As space allows/)).toBeInTheDocument();
   expect(cell(kept, /^Events, low quality: As space allows/)).toBeInTheDocument();
-  expect(within(kept).queryByText(/Under Fixed days, keep both qualities/)).toBeNull();
+  expect(within(kept).queryByText(/In time mode, keep both qualities/)).toBeNull();
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
   await waitFor(() => {
     expect(cameraPatches(patches)).toHaveLength(1);
@@ -597,7 +597,7 @@ test('a grid held under the other strategy is dropped when the strategy changes:
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   await user.click(
     within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByRole('radio', {
-      name: 'Fixed days',
+      name: 'By time',
     }),
   );
   expect(within(grid(form)).queryByText(/is not a cap/)).toBeNull();

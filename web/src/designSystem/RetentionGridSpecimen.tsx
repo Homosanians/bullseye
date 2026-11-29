@@ -130,7 +130,7 @@ export function RetentionGridSpecimen() {
             </div>
           </div>
         ),
-        why: 'the presets (Automatic only), then the timeline (solid kept now, faint what more fits, a cap marked), then plain rows with hairlines under Continuous and Events, each row its quality, its rule in the accent colour and under it its reach in the text colour, now of fits (27 of 144 d); the whole row opens its rule in a popover on a desktop window and in a sheet below 1024 px, no chevron. The same rows on a phone.',
+        why: 'the presets (By space only), then the timeline (solid kept now, faint what more fits, a cap marked), then plain rows with hairlines under Continuous and Events, each row its quality, its rule in the accent colour and under it its reach in the text colour, now of fits (27 of 144 d); the whole row opens its rule in a popover on a desktop window and in a sheet below 1024 px, no chevron. The same rows on a phone.',
       }}
       bad={{
         example: (
@@ -228,8 +228,8 @@ export function RetentionGridProblemSpecimen() {
 }
 
 const SPLIT_OPTIONS = [
-  { value: 'time', label: 'By days' },
   { value: 'space', label: 'By space' },
+  { value: 'time', label: 'By time' },
 ];
 
 /** The HQ split row: the choice, the slider under it and its muted line, in the row's control column. */
@@ -242,7 +242,7 @@ function HqSplitDemo() {
       summary=""
       label="HQ split"
       labelFor="group"
-      note={`HQ keeps ${share}% of ${split === 'time' ? 'days' : 'space'}`}
+      note={`HQ keeps ${share}% of ${split === 'time' ? 'time' : 'space'}`}
     >
       <div className={styles.hqSplitDemo}>
         <SegmentedControl
@@ -270,8 +270,8 @@ const SHARING_OPTIONS = [
   { value: 'equal_space', label: 'Same space' },
 ];
 const STRATEGY_OPTIONS = [
-  { value: 'space', label: 'Automatic (by space)' },
-  { value: 'days', label: 'Fixed days' },
+  { value: 'space', label: 'By space' },
+  { value: 'days', label: 'By time' },
 ];
 
 /**
@@ -280,7 +280,7 @@ const STRATEGY_OPTIONS = [
  */
 export function RetentionOrderSpecimen() {
   const keep = (
-    <SettingRow label="Keep footage" labelFor="group" kind="choice" summary="Automatic (by space)">
+    <SettingRow label="Keep footage" labelFor="group" kind="choice" summary="By space">
       <SegmentedControl
         label="Keep footage"
         options={STRATEGY_OPTIONS}
@@ -309,7 +309,7 @@ export function RetentionOrderSpecimen() {
               {keep}
               {cameras}
               <Demo start={SAVER} />
-              <Collapsible title="Space split" description="HQ by days 30%">
+              <Collapsible title="Space split" description="HQ by time 30%">
                 {null}
               </Collapsible>
             </SettingGroup>
@@ -347,14 +347,14 @@ export function RetentionScreenSpecimen() {
           <div className={styles.rowKindsPanel}>
             <PhoneRows value={false}>
               <SettingGroup title="Retention">
-                <SettingNote>Automatic, set on the Retention page</SettingNote>
+                <SettingNote>By space, set on the Retention page</SettingNote>
                 <SettingSubheading info="How long each of the four kinds of footage is kept.">
                   Kept footage
                 </SettingSubheading>
                 <Demo start={SAVER} />
                 <Collapsible
                   title="Space split"
-                  description="HQ by days 30%, events 20%"
+                  description="HQ by time 30%, events 20%"
                   info={
                     <>
                       <p>
@@ -362,8 +362,8 @@ export function RetentionScreenSpecimen() {
                         footage; the rest is continuous footage.
                       </p>
                       <p>
-                        HQ split: how much of continuous footage stays in high quality, by days or
-                        by space.
+                        HQ split: how much of continuous footage stays in high quality, by space or
+                        by time.
                       </p>
                     </>
                   }
@@ -385,8 +385,8 @@ export function RetentionScreenSpecimen() {
                   <SegmentedControl
                     label="Keep footage"
                     options={[
-                      { value: 'space', label: 'Automatic' },
-                      { value: 'days', label: 'Fixed days' },
+                      { value: 'space', label: 'By space' },
+                      { value: 'days', label: 'By time' },
                     ]}
                     value="space"
                     onChange={noop}
