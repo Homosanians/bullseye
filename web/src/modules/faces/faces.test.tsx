@@ -14,6 +14,7 @@ import { COMING_LATER } from '../comingLater';
 import { Faces } from './Faces';
 import manifest from './manifest.json';
 import { SCREENS } from './screens';
+import { formatDateWords } from '../../time/boxTime';
 
 /*
  * 1h Task 7: the Faces screen's People and Lists tabs, at 375 px (a phone), against the mock,
@@ -191,6 +192,23 @@ test('a name without its score and word, as a link-only crop, is never drawn as 
   expect(within(row).getByText('Unknown')).toBeInTheDocument();
   expect(within(row).queryByText(/Person A/)).toBeNull();
   expect(within(row).queryByText('Staff')).toBeNull();
+});
+
+test('a group says its days on one short line, "Nov 27 to Nov 29", and its camera', async () => {
+  // PR 546 review: "First 11/27/2026, last 11/29/2026" wrapped badly at 390 px.
+  const api = await box();
+  renderFaces(api, 'unknown');
+  const groups = await screen.findByRole('list', { name: 'Unknown faces' });
+  const [group] = within(groups).getAllByRole('listitem');
+  if (!group) throw new Error('no group drawn');
+  const [found] = (await api.listUnknownFaceGroups()).items;
+  if (!found) throw new Error('no group in the mock');
+  const day = (at: string) => formatDateWords(at, { year: false });
+  expect(
+    within(group).getByText(`${day(found.firstAt)} to ${day(found.lastAt)}`),
+  ).toBeInTheDocument();
+  expect(within(group).getByText('Gate')).toBeInTheDocument();
+  expect(group).not.toHaveTextContent(/First /);
 });
 
 test('a group that looks like someone says so on its card', async () => {
