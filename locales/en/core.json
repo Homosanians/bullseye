@@ -1672,7 +1672,8 @@
     "sightingsOf": "Sightings of {name}",
     "notAdded": "Not added",
     "addToAsk": "Add to {name}?",
-    "goBack": "Back"
+    "goBack": "Back",
+    "makeNew": "Make a new person"
   },
   "player": {
     "failed": "Playback failed.",

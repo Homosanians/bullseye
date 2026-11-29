@@ -14,6 +14,7 @@ import { useApi } from '../../api/context';
 import {
   PROBLEM_FACE_GROUP_LINKED,
   type FaceIdentityRef,
+  type FaceGroupResolve,
   type FaceIdentitySummary,
   type FaceSampleResolve,
 } from '../../api/types';
@@ -78,10 +79,18 @@ function answers(api: ReturnType<typeof useApi>, target: FaceTarget) {
             sightingId: target.id,
             ...(resolve === undefined ? {} : { resolve }),
           }),
-    create: (name: string) =>
-      target.kind === 'group'
-        ? api.nameFaceGroup(target.id, { name, listIds: [], resolve: 'newPerson' })
-        : api.addFaceToList(target.id, { name, listIds: [], resolve: 'newPerson' }),
+    /** Asked plain first; once Bullseye said whom the faces look like, with the answer. */
+    create: (name: string, resolve?: FaceGroupResolve, identityId?: string) => {
+      const request = {
+        name,
+        listIds: [],
+        ...(resolve === undefined ? {} : { resolve }),
+        ...(identityId === undefined ? {} : { identityId }),
+      };
+      return target.kind === 'group'
+        ? api.nameFaceGroup(target.id, request)
+        : api.addFaceToList(target.id, request);
+    },
   };
 }
 
@@ -93,7 +102,8 @@ function answers(api: ReturnType<typeof useApi>, target: FaceTarget) {
  * words highlight a person only on their whole name, else the new person (PR 546 review); the
  * arrows move the highlight and Enter picks it; a click picks any. A person picked asks once in
  * place, "Add to Person A?" with Back and Add, which adds the faces, busy on itself; when Bullseye says the face names someone else (409,
- * `linkedPerson`) it asks first: Add to them, or Add to the person picked anyway. A refusal is said
+ * `linkedPerson`) it asks first: Add to them, or Add to the person picked anyway; a new person
+ * whose faces look like someone asks too: Make a new person, or Add to them. A refusal is said
  * in Bullseye's words in the picker, which stays open; it closes on success.
  */
 export function WhoIsThis({
@@ -122,6 +132,8 @@ export function WhoIsThis({
   const [linked, setLinked] = useState<{ asked: FaceIdentityRef; linked: FaceIdentityRef } | null>(
     null,
   );
+  // A new person whose faces look like someone (409): asked to add to them or make a new person.
+  const [naming, setNaming] = useState<{ name: string; linked: FaceIdentityRef } | null>(null);
   const failures = useSaveFailures();
   const calls = answers(api, target);
 
@@ -226,7 +238,10 @@ export function WhoIsThis({
     }
   }
 
-  /** The new person named by the words typed; a refused name is said in the picker. */
+  /**
+   * The new person named by the words typed; a refused name is said in the picker. Faces that look
+   * like someone enrolled are never named silently (409, PR 469): the picker asks.
+   */
   async function create(name: string) {
     if (busy !== null) return;
     setRefusal(null);
@@ -236,7 +251,26 @@ export function WhoIsThis({
       onDone();
     } catch (refused) {
       setBusy(null);
-      setRefusal(fieldRefusal(refused, 'name') ?? reasonOf(refused));
+      const other =
+        refused instanceof ApiError && refused.problem.type === PROBLEM_FACE_GROUP_LINKED
+          ? refused.problem.linkedPerson
+          : undefined;
+      if (other !== undefined) setNaming({ name, linked: other });
+      else setRefusal(fieldRefusal(refused, 'name') ?? reasonOf(refused));
+    }
+  }
+
+  /** The answer to a naming Bullseye asked about: the person confirmed goes with it (PR 532 review). */
+  async function resolveNaming(how: FaceGroupResolve, label: string) {
+    if (naming === null || busy !== null) return;
+    failures.succeed(how);
+    setBusy(how);
+    try {
+      await calls.create(naming.name, how, how === 'addToExisting' ? naming.linked.id : undefined);
+      onDone();
+    } catch (refused) {
+      setBusy(null);
+      failures.fail(how, label, reasonOf(refused));
     }
   }
 
@@ -280,6 +314,33 @@ export function WhoIsThis({
             onClick={() => void add('linked', addToLinked, linked.linked)}
           >
             {addToLinked}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (naming !== null) {
+    const addTo = t('faces.addTo', { name: naming.linked.name });
+    return (
+      <div className={styles.picker}>
+        <p className={styles.hint}>{t('faces.looksLike', { name: naming.linked.name })}</p>
+        {failures.announcer}
+        <div className={styles.answers}>
+          <Button
+            busy={busy === 'newPerson'}
+            saveFailure={failures.of('newPerson')}
+            onClick={() => void resolveNaming('newPerson', t('faces.makeNew'))}
+          >
+            {t('faces.makeNew')}
+          </Button>
+          <Button
+            variant="primary"
+            busy={busy === 'addToExisting'}
+            saveFailure={failures.of('addToExisting')}
+            onClick={() => void resolveNaming('addToExisting', addTo)}
+          >
+            {addTo}
           </Button>
         </div>
       </div>

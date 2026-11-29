@@ -1824,6 +1824,7 @@ export const english = {
       notAdded: 'Not added',
       addToAsk: 'Add to {name}?',
       goBack: 'Back',
+      makeNew: 'Make a new person',
     },
     player: {
       failed: 'Playback failed.',
