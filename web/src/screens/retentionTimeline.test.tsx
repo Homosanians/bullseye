@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { expect, test } from 'vitest';
 import type { StorageHealth, StreamEstimate } from '../api/types';
 import { english } from '../i18n/generated/english';
@@ -817,4 +818,82 @@ test('the legend: the room-left key has its faint swatch, the shortest camera is
   expect(container.querySelector('[data-legend] [data-key="range"]')?.textContent).toBe(
     'Shortest camera',
   );
+});
+
+/* ---------- Tips on hover ---------- */
+
+const drawn = (container: HTMLElement, selector: string) => {
+  const element = container.querySelector<HTMLElement>(selector);
+  if (element === null) throw new Error(`nothing drawn at ${selector}`);
+  return element;
+};
+
+test('hovering a solid run tips its kind, quality, what is kept now and since when; leaving hides it', async () => {
+  const user = userEvent.setup();
+  const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
+  const run = drawn(container, '[data-lane="high"] [data-run="regular-now"]');
+  await user.hover(run);
+  expect(screen.getByText('Regular, high quality')).toBeInTheDocument();
+  expect(screen.getByText(`4 d, since ${dayBack(4)}`)).toBeInTheDocument();
+  await user.unhover(run);
+  expect(screen.queryByText(`4 d, since ${dayBack(4)}`)).toBeNull();
+  expect(screen.queryByText('Regular, high quality')).toBeNull();
+});
+
+test('a faint run tips how much more fits', async () => {
+  const user = userEvent.setup();
+  const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
+  await user.hover(drawn(container, '[data-lane="high"] [data-run="regular-fits"]'));
+  expect(screen.getByText('Room for 9 d more')).toBeInTheDocument();
+  await user.hover(drawn(container, '[data-lane="high"] [data-run="events-fits"]'));
+  expect(screen.getByText('Events, high quality')).toBeInTheDocument();
+  expect(screen.getByText('Room for 16 d more')).toBeInTheDocument();
+  expect(screen.queryByText('Room for 9 d more')).toBeNull();
+});
+
+test('a cap tips "Up to" its length', async () => {
+  const user = userEvent.setup();
+  const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
+  await user.hover(drawn(container, '[data-lane="low"] [data-cap="regular"]'));
+  expect(screen.getByText('Regular, low quality')).toBeInTheDocument();
+  expect(screen.getByText('Up to 12 h')).toBeInTheDocument();
+});
+
+test("the Fixed-days target tips its set days, the shortest camera's line its reach", async () => {
+  const user = userEvent.setup();
+  const short: KeptNumbers = { now: 5, fits: 20, cap: null, spaceShort: true, target: 30 };
+  const numbers: CellNumbers = {
+    ...LANES,
+    regularHigh: short,
+    eventHigh: { ...short, state: 'sameAsRegular' },
+  };
+  const { container } = render(
+    <RetentionTimeline
+      numbers={numbers}
+      today={TODAY}
+      ranges={{ high: { min: 0.5, max: 29 }, low: null }}
+    />,
+  );
+  await user.hover(drawn(container, '[data-lane="high"] [data-target]'));
+  expect(screen.getAllByText('30 days set').length).toBe(2);
+  await user.hover(drawn(container, '[data-lane="high"] [data-guaranteed]'));
+  expect(screen.getAllByText('Shortest camera').length).toBe(2);
+  expect(screen.getByText('12 h')).toBeInTheDocument();
+});
+
+test('the hatched older days tip nothing', async () => {
+  const user = userEvent.setup();
+  const long: CellNumbers = { ...LANES, eventHigh: kept(2, 200) };
+  const { container } = render(<RetentionTimeline numbers={long} today={TODAY} />);
+  await user.hover(drawn(container, '[data-compressed]'));
+  expect(container.querySelector('[role="tooltip"]')).toBeNull();
+});
+
+test('on touch a tap shows the tip and a tap elsewhere hides it', async () => {
+  const user = userEvent.setup();
+  const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
+  await user.pointer({ keys: '[TouchA]', target: drawn(container, '[data-lane="low"] [data-cap]') });
+  expect(screen.getByText('Up to 12 h')).toBeInTheDocument();
+  await user.pointer({ keys: '[TouchA]', target: document.body });
+  expect(screen.queryByText('Up to 12 h')).toBeNull();
 });
