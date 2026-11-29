@@ -726,18 +726,18 @@ export const english = {
         custom: 'Custom',
       },
       strategy: {
-        space: 'Automatic, set on the Retention page',
-        days: 'Fixed days, set on the Retention page',
+        space: 'By space, set on the Retention page',
+        days: 'By time, set on the Retention page',
       },
       problem: {
         zero: 'Up to 0 h is not a cap; choose As space allows',
         tooLong: 'Up to {days, number} days at most',
         wholeDays: 'Past 3650 days, use whole days',
         wholeHours: 'Use whole hours',
-        needsTime: 'Fixed days keeps continuous footage for a set time; choose Up to',
-        hqOverLq: 'Under Fixed days, high quality cannot be kept longer than low quality',
+        needsTime: 'By time keeps continuous footage for a set time; choose Up to',
+        hqOverLq: 'In time mode, high quality cannot be kept longer than low quality',
         eventMix:
-          'Under Fixed days, keep both qualities of events Up to a time, or both As space allows',
+          'In time mode, keep both qualities of events Up to a time, or both As space allows',
       },
       label: 'Kept footage',
       presetLabel: 'Preset',
@@ -760,10 +760,10 @@ export const english = {
         infoSpace:
           "Each camera's space: Events share for events older than continuous footage; the rest is continuous footage.",
         infoSplit:
-          'HQ split: how much of continuous footage stays in high quality, by days or by space.',
-        summary: 'HQ {split, select, space {by space} other {by days}} {share}%',
+          'HQ split: how much of continuous footage stays in high quality, by space or by time.',
+        summary: 'HQ {split, select, space {by space} other {by time}} {share}%',
         summaryWithEvents:
-          'HQ {split, select, space {by space} other {by days}} {share}%, events {percent}%',
+          'HQ {split, select, space {by space} other {by time}} {share}%, events {percent}%',
         summaryEvents: 'Events {percent}%',
       },
     },

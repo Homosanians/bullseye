@@ -6,7 +6,7 @@
 import { english } from '../../i18n/generated/english';
 
 export const STRATEGY_INFO =
-  'Automatic keeps as much as the space limit holds, shared between the cameras by how much each records, and you choose between longer history and higher quality. Fixed days keeps footage for the number of days you set, and the oldest goes first if the space fills before that.';
+  'By space keeps as much as the space limit holds, shared between the cameras by how much each records, and you choose between longer history and higher quality. By time keeps footage for the number of days you set, and the oldest goes first if the space fills before that.';
 
 /** The Cameras row's tip, one line per choice (the row draws each as its own paragraph). */
 export const SHARING_LINES = [
@@ -14,13 +14,13 @@ export const SHARING_LINES = [
   'Same space: every camera gets the same space; busy cameras keep fewer days.',
   'A row set to Up to gives the space it frees to the other cameras.',
 ] as const;
-const BY_DAYS =
-  'By days: high quality is kept for this share of the days; older footage is kept in low quality only.';
+const BY_TIME =
+  'By time: high quality is kept for this share of the time; older footage is kept in low quality only.';
 const BY_SPACE = "By space: high quality gets this part of each camera's space.";
 
 export const SHARING_INFO = SHARING_LINES.join(' ');
 
-export const SPLIT_INFO = `${BY_DAYS} ${BY_SPACE}`;
+export const SPLIT_INFO = `${BY_SPACE} ${BY_TIME}`;
 
 /** What the HQ split's slider does: in the row's tip after the choices, and in the settings search. */
 export const BALANCE_INFO =

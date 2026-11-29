@@ -245,7 +245,7 @@ test('the box offers how cameras share the disk and how quality is split, by def
   expect(within(split).getByRole('radio', { name: 'By space' })).not.toBeChecked();
 });
 
-test('under the slider a muted line says the HQ part: of days By days, of space By space', async () => {
+test('under the slider a muted line says the HQ part: of time By time, of space By space', async () => {
   const user = userEvent.setup();
   renderSettings();
   const form = await retention();
@@ -256,9 +256,13 @@ test('under the slider a muted line says the HQ part: of days By days, of space 
   });
   expect(within(form).getByText('HQ keeps 35% of time')).toBeVisible();
 
-  await user.click(within(form).getByRole('radio', { name: 'By space' }));
+  await user.click(
+    within(within(form).getByRole('radiogroup', { name: 'HQ split' })).getByRole('radio', {
+      name: 'By space',
+    }),
+  );
 
-  expect(within(form).queryByText(/of days$/)).toBeNull();
+  expect(within(form).queryByText(/of time$/)).toBeNull();
   expect(within(form).getByText('HQ keeps 35% of space')).toBeVisible();
   expect(within(form).getByRole('slider', { name: 'HQ share' })).toBeInTheDocument();
 });

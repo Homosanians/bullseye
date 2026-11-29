@@ -413,7 +413,7 @@ export function CameraPanel({
           </SettingNote>
           {hidden.length > 0 && (
             <SettingNote>
-              {hidden.length} {strategy === 'space' ? 'fixed-days' : 'automatic retention'} override
+              {hidden.length} {strategy === 'space' ? 'by-time' : 'by-space'} override
               {hidden.length === 1 ? '' : 's'} not used now.{' '}
               <Button
                 variant="link"
@@ -421,7 +421,7 @@ export function CameraPanel({
                   for (const path of hidden) scope.reset(path);
                 }}
               >
-                {strategy === 'space' ? 'Reset day overrides' : 'Reset automatic overrides'}
+                {strategy === 'space' ? 'Reset by-time overrides' : 'Reset by-space overrides'}
               </Button>
             </SettingNote>
           )}
