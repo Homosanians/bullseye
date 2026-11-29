@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
@@ -88,10 +90,13 @@ test('on a wide window the Cameras row is one of the grid list: its control on t
   const row = form.querySelector<HTMLElement>('[data-setting-row="retention.camera_sharing"]');
   // A compact row: the label on the left, the control in one right column on the row's right edge.
   expect(row?.classList.contains('compact')).toBe(true);
-  const item = getComputedStyle(row?.parentElement as HTMLElement);
-  expect(item.borderTopStyle).toBe('solid');
-  expect(item.paddingLeft).not.toBe('0px');
-  expect(item.paddingRight).toBe(item.paddingLeft);
+  // Its item draws the grid rows' hairline above and their 8 px inset on both sides (jsdom reads no var() border).
+  expect(row?.parentElement?.classList.contains('keptListRow')).toBe(true);
+  const rule = /\.keptListRow\s*\{([^}]*)\}/.exec(
+    readFileSync(join(__dirname, 'settings/settings.module.css'), 'utf8'),
+  )?.[1];
+  expect(rule).toMatch(/padding-inline:\s*var\(--space-2\);/);
+  expect(rule).toMatch(/border-top:\s*var\(--border-width\) solid var\(--color-border\);/);
 });
 
 test('the Cameras row explains both choices in its tip, one line each', async () => {

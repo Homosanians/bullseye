@@ -856,3 +856,13 @@
 .keptSection > :first-child {
   margin-top: var(--space-2);
 }
+
+/*
+ * The Cameras row under the Kept footage grid (PR 541 review): one more item of the grid's list, so its hairline
+ * above and the same 8 px inset on both sides as the grid rows (RetentionGridView.module.css `.list > *`,
+ * `.rowButton`), and drawn compact (`CompactRows`), so its control ends on the rows' right edge.
+ */
+.keptListRow {
+  padding-inline: var(--space-2);
+  border-top: var(--border-width) solid var(--color-border);
+}

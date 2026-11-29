@@ -11,7 +11,7 @@ import { caption, ChoiceSetting, current, parseNumber, type Layer } from './fiel
 import { BALANCE_INFO, SHARING_LINES, SPLIT_INFO } from './retentionText';
 import { DEFAULT_SHARE } from './retentionPreview';
 import { Collapsible } from '../../components/Collapsible';
-import { RowHighlightContext } from '../../components/SettingRow';
+import { CompactRows, RowHighlightContext } from '../../components/SettingRow';
 import {
   EVENT_HQ_SHARE_PATH,
   EVENT_MODE_PATH,
@@ -432,22 +432,29 @@ export function AutomaticRetentionRows({
         {...(adjust ? { adjust } : {})}
         {...(layer === 'global' ? { cameraOwn: own } : {})}
       />
-      {/* How the cameras share the disk: global only, in sight under the grid rather than inside Space split. */}
+      {/*
+        How the cameras share the disk: global only, in sight under the grid rather than inside Space split. One more
+        item of the grid's list (its hairline, its inset, its right edge), not a form row with a label column.
+      */}
       {layer === 'global' && (
-        <ChoiceSetting
-          scope={scope}
-          layer={layer}
-          path={SHARING_PATH}
-          label="Cameras"
-          info={
-            <>
-              {SHARING_LINES.map((line) => (
-                <p key={line}>{line}</p>
-              ))}
-            </>
-          }
-          choices={SHARING_CHOICES}
-        />
+        <div className={styles.keptListRow}>
+          <CompactRows value>
+            <ChoiceSetting
+              scope={scope}
+              layer={layer}
+              path={SHARING_PATH}
+              label="Cameras"
+              info={
+                <>
+                  {SHARING_LINES.map((line) => (
+                    <p key={line}>{line}</p>
+                  ))}
+                </>
+              }
+              choices={SHARING_CHOICES}
+            />
+          </CompactRows>
+        </div>
       )}
       <SpaceSplit scope={scope} layer={layer} strategy="space">
         <ChoiceSetting
