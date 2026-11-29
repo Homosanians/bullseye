@@ -255,11 +255,14 @@ recording all along.
   ran late"), and once more when they are back on time. Cameras are still judged, but only on the
   newest report.
 - A stall is never a camera's problem and never "the network". It sends no Camera offline notice,
-  no notice that cameras are back and no Cameras down together notice. It shows only in the log.
-- A stall that lasts longer than a minute is treated like a recorder that does not answer: one
-  **The recorder process does not answer** problem for the server, never one for each camera. When
-  fresh reports come back, that problem ends, and each camera gets a fresh delay before it can count
-  as offline.
+  no notice that cameras are back and no Cameras down together notice. Up to a minute, it shows only
+  in the log.
+- A stall that lasts longer than a minute raises one recorder problem for the server, never one for
+  each camera: "The recorder has given no fresh status for over a minute". Like any recorder problem,
+  it notifies admins. The minute is counted only while health checks run on time, so a server that
+  froze as a whole and has just woken first gets a fresh report. From then on, lost footage stops
+  being counted, as during any recorder outage. When fresh reports come back, the problem ends, and
+  each camera gets a fresh delay before it can count as offline.
 
 ## Who is told
 

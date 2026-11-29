@@ -593,6 +593,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "The recorder process has not answered for {Seconds} s: one event was started for it, and no camera is judged until it answers")]
     public static partial void RecorderUnreachableEvent(ILogger logger, int seconds);
 
+    [LoggerMessage(Level = LogLevel.Error, Message = "The recorder has given no fresh status for {Seconds} s: one event was started for it, and no camera is judged until a fresh status is read")]
+    public static partial void RecorderStaleEvent(ILogger logger, int seconds);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "The recorder process answers again: its event ended, and every camera has a fresh offline delay")]
     public static partial void RecorderAnswersAgain(ILogger logger);
 
