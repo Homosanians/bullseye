@@ -83,7 +83,7 @@ test('on a wide window each row draws its rules in the row, never a popover to o
   expect(openers()).toHaveLength(0);
   const events = screen.getByRole('radiogroup', { name: 'Events, low quality' });
   expect(within(events).getAllByRole('radio')).toHaveLength(3);
-  expect(within(events).getByRole('radio', { name: 'Not kept apart' })).toBeChecked();
+  expect(within(events).getByRole('radio', { name: 'Same as regular' })).toBeChecked();
 
   const low = screen.getByRole('radiogroup', { name: 'Regular, low quality' });
   expect(within(low).getByRole('radio', { name: 'As space allows' })).toBeChecked();
@@ -124,7 +124,7 @@ test("on a wide window a row's rules are described by its number, as the pressed
   ).toHaveAccessibleDescription('2 of 14 d');
   expect(
     screen.getByRole('radiogroup', { name: 'Events, low quality' }),
-  ).toHaveAccessibleDescription('Same as regular');
+  ).not.toHaveAccessibleDescription();
 });
 
 test('on a wide window under Fixed days a regular row is its amount alone, no rules to pick', () => {
@@ -169,7 +169,7 @@ test("the numbers' column is sized by every number as drawn, not by the longest 
   const slot = document.querySelector('[data-fit-probe] [data-probe-detail]') as HTMLElement;
   const drawn = [...slot.children].map((one) => one.textContent);
   expect(drawn).toEqual(
-    expect.arrayContaining(['6 h of up to 12 h', '2 of 14 d', 'Same as regular']),
+    expect.arrayContaining(['6 h of up to 12 h', '2 of 14 d']),
   );
 });
 
@@ -185,7 +185,7 @@ test('a popover open when the row turns inline closes, and the focus goes to the
   rerender(<Grid />);
   expect(screen.queryByRole('dialog')).toBeNull();
   const rules = screen.getByRole('radiogroup', { name: 'Events, low quality' });
-  expect(within(rules).getByRole('radio', { name: 'Not kept apart' })).toHaveFocus();
+  expect(within(rules).getByRole('radio', { name: 'Same as regular' })).toHaveFocus();
 });
 
 test('on a wide window a row whose choice does not fit opens it in a popover, as before', async () => {

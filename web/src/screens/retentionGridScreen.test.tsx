@@ -351,7 +351,7 @@ async function setRule(
   user: ReturnType<typeof userEvent.setup>,
   container: HTMLElement,
   name: RegExp,
-  rule: 'As space allows' | 'Up to' | 'Not kept apart',
+  rule: 'As space allows' | 'Up to' | 'Same as regular',
   length?: { value: string; unit: 'hours' | 'days' },
 ) {
   await user.click(cell(container, name));
