@@ -222,7 +222,7 @@ export function RetentionTimeline({
         data-retention-timeline=""
       >
         {/* The gridlines at the ticks, once across both lanes; the pressed older days shaded. */}
-        <div ref={ref} className={styles.grid}>
+        <div className={styles.grid}>
           {has.compressed && (
             <span
               className={styles.compressed}
@@ -272,7 +272,8 @@ export function RetentionTimeline({
             </div>
           );
         })}
-        <div className={styles.ticks}>
+        {/* Measured here: the dates' row is drawn at every width (the shared gridlines are not, on a phone). */}
+        <div ref={ref} className={styles.ticks}>
           {ticks.map((tick) => (
             <span
               key={tick.daysAgo}
