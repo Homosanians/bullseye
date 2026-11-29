@@ -537,6 +537,29 @@ public sealed class ControlDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void A_stored_old_standard_is_never_rewritten_and_still_keeps_event_footage_with_continuous_footage()
+    {
+        // The built-in default became the share mode; a server that saved the old Standard keeps it.
+        const string stored = """{"retention.event_mode":"off","retention.event_space_percent":20,"retention.event_quality":"split"}""";
+        using (ControlDatabase first = ControlDatabase.Open(DatabasePath))
+        {
+            Run(first, $"INSERT INTO settings (scope, json, updated_ms) VALUES ('global', '{stored}', 5);");
+            Run(first, """INSERT INTO settings (scope, json, updated_ms) VALUES ('camera:c1', '{"retention.event_mode":"off"}', 6);""");
+        }
+
+        using ControlDatabase database = ControlDatabase.Open(DatabasePath);
+
+        Assert.Equal(stored, Scalar(database, "SELECT json FROM settings WHERE scope = 'global';"));
+        Assert.Equal("""{"retention.event_mode":"off"}""", Scalar(database, "SELECT json FROM settings WHERE scope = 'camera:c1';"));
+        var problems = new List<Bullseye.Control.Domain.Settings.SettingProblem>();
+        Bullseye.Control.Domain.Settings.SettingsLayer global = Bullseye.Control.Domain.Settings.SettingsCodec.Parse(stored, problems);
+        Assert.Empty(problems);
+        Bullseye.Control.Domain.Settings.EffectiveSettings resolved = Bullseye.Control.Domain.Settings.SettingsResolver.Resolve(
+            Bullseye.Control.Domain.Settings.BuiltInDefaults.Settings, global, null).Settings;
+        Assert.Equal(Bullseye.Control.Domain.Settings.RetentionEventMode.Off, resolved.RetentionEventMode);
+    }
+
+    [Fact]
     public void Automatic_aac_becomes_the_wanted_audio_codecs_at_its_own_layer_and_the_old_key_is_dropped()
     {
         using (ControlDatabase old = ControlDatabase.Open(DatabasePath, [.. ControlDatabase.Migrations.Take(12)]))

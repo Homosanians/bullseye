@@ -52,7 +52,7 @@ test('choosing Fixed days asks first when it would delete older footage, and say
   const form = await retention();
 
   await user.click(
-    within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByText('Fixed days', {
+    within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByText('By time', {
       exact: true,
     }),
   );
@@ -63,23 +63,27 @@ test('choosing Fixed days asks first when it would delete older footage, and say
   );
   // Cancel keeps the automatic retention, and nothing is unsaved.
   await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-  expect(within(form).getByRole('radio', { name: 'Automatic (by space)' })).toBeChecked();
+  expect(
+    within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByRole('radio', {
+      name: 'By space',
+    }),
+  ).toBeChecked();
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 
   await user.click(
-    within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByText('Fixed days', {
+    within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByText('By time', {
       exact: true,
     }),
   );
   await user.click(
     within(await screen.findByRole('dialog', { name: 'Delete older footage?' })).getByRole(
       'button',
-      { name: 'Use fixed days' },
+      { name: 'Use By time' },
     ),
   );
   expect(
     within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByRole('radio', {
-      name: 'Fixed days',
+      name: 'By time',
     }),
   ).toBeChecked();
   expect(screen.getByRole('button', { name: 'Save' })).toBeVisible();
@@ -91,7 +95,7 @@ test('choosing Fixed days asks nothing when no footage is older than the days', 
   const form = await retention();
 
   await user.click(
-    within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByText('Fixed days', {
+    within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByText('By time', {
       exact: true,
     }),
   );
@@ -99,7 +103,7 @@ test('choosing Fixed days asks nothing when no footage is older than the days', 
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(
     within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByRole('radio', {
-      name: 'Fixed days',
+      name: 'By time',
     }),
   ).toBeChecked();
 });
@@ -145,9 +149,9 @@ test('the camera panel counts what applies under the strategy, and offers to res
   const form = openSpaceSplit(await within(panel).findByRole('form', { name: 'Gate settings' }));
 
   expect(within(panel).getByText(/1 set for this camera/)).toBeInTheDocument();
-  expect(within(panel).getByText(/1 fixed-days override not used now/)).toBeInTheDocument();
+  expect(within(panel).getByText(/1 by-time override not used now/)).toBeInTheDocument();
 
-  await user.click(within(panel).getByRole('button', { name: 'Reset day overrides' }));
+  await user.click(within(panel).getByRole('button', { name: 'Reset by-time overrides' }));
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
 
   await waitFor(() => {

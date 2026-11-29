@@ -36,6 +36,7 @@ import {
   type GridState,
   type PresetName,
 } from './retentionGrid';
+import { EventLogCap } from './EventLogCap';
 import styles from './RetentionGridView.module.css';
 
 /*
@@ -74,6 +75,11 @@ export interface RetentionGridProps {
   header?: ReactNode;
   /** The grid Custom puts back: `useRetentionGridEdit`'s `custom`. None: Custom cannot be pressed. */
   custom?: GridState | null;
+  /**
+   * The event log's days, where they cap event footage As space allows (Automatic with no age limit): the Events (i)
+   * says so under its As space allows line. None: the line is not drawn.
+   */
+  eventLogDays?: number | null;
 }
 
 type RuleKind = CellRule['kind'];
@@ -93,6 +99,7 @@ export function RetentionGrid({
   cellPaths,
   header,
   custom = null,
+  eventLogDays = null,
 }: RetentionGridProps) {
   const { t } = useTranslation('core');
   const base = useId();
@@ -442,6 +449,7 @@ export function RetentionGrid({
                     <>
                       <p>{t('retentionGrid.ruleTips.events.apart')}</p>
                       <p>{t('retentionGrid.ruleTips.events.space')}</p>
+                      {eventLogDays !== null && <EventLogCap days={eventLogDays} />}
                       <p>{t('retentionGrid.ruleTips.events.upTo')}</p>
                     </>
                   )}

@@ -445,7 +445,7 @@ test('a sample from a sighting opens Who is this? for another person', async () 
 });
 
 test('faces at view shows the people without a change', async () => {
-  // The faces feature at view reads; manage changes. The box refuses the rest.
+  // The faces feature at view reads; manage changes. Bullseye refuses the rest.
   const api = await box();
   const user = renderFaces(api, VIEWER);
   const card = await open(user, 'Person A');

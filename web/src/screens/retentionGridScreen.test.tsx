@@ -114,7 +114,7 @@ test('the global Retention page shows the grid with presets under Automatic and 
   expect(within(days).queryByRole('radiogroup', { name: 'Event footage mode' })).toBeNull();
 });
 
-test('saving Saver on a camera sends exactly its drafts: cap_regular_hq 12, cap_event_hq 168 and the event share for high quality', async () => {
+test('saving Saver on a camera sends exactly its drafts: cap_regular_hq 12, cap_event_hq 168 and the event quality high', async () => {
   const user = userEvent.setup();
   const { patches } = renderSettings();
   const { panel, form } = await openGate(user);
@@ -126,7 +126,6 @@ test('saving Saver on a camera sends exactly its drafts: cap_regular_hq 12, cap_
   expect(cameraPatches(patches)[0]?.body.values).toEqual({
     'retention.cap_regular_hq': 12,
     'retention.cap_event_hq': 168,
-    'retention.event_mode': 'share',
     'retention.event_quality': 'hq',
   });
   expect(cameraPatches(patches)[0]?.body.inherit).toBeUndefined();
@@ -143,7 +142,6 @@ test('the Events only preset saves recording.mode from the Retention page', asyn
   });
   expect(patches[0]?.body.values).toEqual({
     'recording.mode': 'events_only',
-    'retention.event_mode': 'share',
   });
 });
 
@@ -262,7 +260,7 @@ test('the camera panel shows the strategy as text, not a toggle', async () => {
   const user = userEvent.setup();
   renderSettings();
   const { form } = await openGate(user);
-  expect(within(form).getByText('Automatic, set on the Retention page')).toBeInTheDocument();
+  expect(within(form).getByText('By space, set on the Retention page')).toBeInTheDocument();
   expect(within(form).queryByRole('radiogroup', { name: 'Keep footage' })).toBeNull();
 });
 
@@ -455,7 +453,6 @@ test('Saver, a visit to Recording, then Events only: the save holds the Events o
   });
   expect(patches[0]?.body.values).toEqual({
     'recording.mode': 'events_only',
-    'retention.event_mode': 'share',
   });
 });
 
@@ -474,7 +471,6 @@ test("Saver on a camera, its tab left and opened again, then Events only: the ca
   });
   expect(cameraPatches(patches)[0]?.body.values).toEqual({
     'recording.mode': 'events_only',
-    'retention.event_mode': 'share',
   });
 });
 
@@ -538,7 +534,7 @@ test('Fixed days: resetting one event cell into a mixed row resets the whole eve
   await user.click(resetOf(kept, 'Events, high quality'));
   expect(cell(kept, /^Events, high quality: As space allows/)).toBeInTheDocument();
   expect(cell(kept, /^Events, low quality: As space allows/)).toBeInTheDocument();
-  expect(within(kept).queryByText(/Under Fixed days, keep both qualities/)).toBeNull();
+  expect(within(kept).queryByText(/In time mode, keep both qualities/)).toBeNull();
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
   await waitFor(() => {
     expect(cameraPatches(patches)).toHaveLength(1);
@@ -601,7 +597,7 @@ test('a grid held under the other strategy is dropped when the strategy changes:
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   await user.click(
     within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByRole('radio', {
-      name: 'Fixed days',
+      name: 'By time',
     }),
   );
   expect(within(grid(form)).queryByText(/is not a cap/)).toBeNull();

@@ -73,8 +73,8 @@ test('the default is the automatic retention, with the slider at thirty percent 
   const form = await retention();
 
   const choice = within(form).getByRole('radiogroup', { name: 'Keep footage' });
-  expect(within(choice).getByRole('radio', { name: 'Automatic (by space)' })).toBeChecked();
-  expect(within(choice).getByRole('radio', { name: 'Fixed days' })).not.toBeChecked();
+  expect(within(choice).getByRole('radio', { name: 'By space' })).toBeChecked();
+  expect(within(choice).getByRole('radio', { name: 'By time' })).not.toBeChecked();
   const share = slider(form);
   expect(value(share)).toBe('30');
   expect(share).toHaveAttribute('aria-valuemin', '10');
@@ -116,7 +116,8 @@ test('the slider reads out its value, and the timeline previews what it keeps', 
 });
 
 test('the table gives each camera its high and low quality history and its oldest footage', async () => {
-  renderSettings();
+  // Event mode off, so the table has no event columns.
+  renderSettings(createMockControlPlane(Date.now(), { eventMode: 'off' }));
   const form = await retention();
 
   const table = await perCamera(form);
@@ -169,7 +170,7 @@ test('choosing Fixed days shows the days as they were in the grid, and saves the
 
   await user.click(
     within(within(form).getByRole('radiogroup', { name: 'Keep footage' })).getByRole('radio', {
-      name: 'Fixed days',
+      name: 'By time',
     }),
   );
 
@@ -292,7 +293,7 @@ test('a camera follows the box when it is on the fixed days: it shows the days, 
   expect(
     within(form).getByRole('button', { name: /^Continuous, low quality: Up to 30 days/ }),
   ).toBeEnabled();
-  expect(within(form).getByText('Fixed days, set on the Retention page')).toBeInTheDocument();
+  expect(within(form).getByText('By time, set on the Retention page')).toBeInTheDocument();
   expect(within(form).queryByRole('slider')).toBeNull();
   expect(within(form).queryByRole('switch', { name: 'Never keep footage longer than' })).toBeNull();
 });

@@ -948,7 +948,7 @@ test('the space limit takes a fraction and the days have no invented ceiling', a
   await user.clear(field);
   await user.type(field, '5000');
   await user.keyboard('{Escape}');
-  expect(within(form).queryByText(/at most/)).toBeNull();
+  expect(within(form).queryByText(/days at most/)).toBeNull();
   expect(saveButton()).toBeEnabled();
 });
 
@@ -1118,7 +1118,7 @@ test('under Fixed days high quality kept longer than low quality is refused at i
 
   expect(
     within(form).getByText(
-      'Continuous, high quality: Under Fixed days, high quality cannot be kept longer than low quality',
+      'Continuous, high quality: In time mode, high quality cannot be kept longer than low quality',
     ),
   ).toBeVisible();
   expect(saveButton()).toBeDisabled();

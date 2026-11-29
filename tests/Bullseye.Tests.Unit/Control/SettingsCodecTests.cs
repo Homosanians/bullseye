@@ -535,7 +535,7 @@ public class SettingsCodecTests
         Assert.Equal(false, SettingsCodec.ValueOf(defaults, SettingPaths.RetentionTiered));
         Assert.Equal(90d, SettingsCodec.ValueOf(defaults, SettingPaths.SpaceLimitPercent));
         Assert.Null(SettingsCodec.ValueOf(defaults, SettingPaths.SpaceLimitBytes));
-        Assert.Equal("off", SettingsCodec.ValueOf(defaults, SettingPaths.RetentionEventMode));
+        Assert.Equal("share", SettingsCodec.ValueOf(defaults, SettingPaths.RetentionEventMode));
         Assert.Equal("protect_low_quality", SettingsCodec.ValueOf(defaults, SettingPaths.SlowDiskPriority));
         Assert.Equal(60d, SettingsCodec.ValueOf(defaults, SettingPaths.SegmentLength));
         Assert.Equal("always", SettingsCodec.ValueOf(defaults, SettingPaths.Mode));

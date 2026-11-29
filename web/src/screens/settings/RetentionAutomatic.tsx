@@ -43,8 +43,8 @@ const SHARING_CHOICES = [
   { value: 'equal_space', label: 'Same space' },
 ];
 const SPLIT_CHOICES = [
-  { value: 'time', label: 'By days' },
   { value: 'space', label: 'By space' },
+  { value: 'time', label: 'By time' },
 ];
 
 function sharingOf(scope: SettingsScope): CameraSharing {
@@ -89,8 +89,8 @@ const HQ_SPLIT = 'HQ split';
 const HQ_SHARE = 'HQ share';
 
 /**
- * "HQ split": one row for how high quality is kept within continuous footage, By days | By space,
- * and under the choice the slider and a muted line ("HQ keeps 30% of days"). A slider row: in the right control column
+ * "HQ split": one row for how high quality is kept within continuous footage, By space | By time,
+ * and under the choice the slider and a muted line ("HQ keeps 30% of time"). A slider row: in the right control column
  * on a wide row like every other, stacked under its label at the full width on a narrow one (a phone, a camera's
  * panel). While the handle moves, the timeline above is worked out again from the draft: the one estimate. The split
  * and the share are two settings a camera may own apart, so each keeps its own reset: the split's on the label's line,
@@ -107,7 +107,7 @@ function HqSplitRow({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
     typeof shown === 'number' ? `${shown}% for high quality` : 'the default',
   );
   const splitCaption = caption(scope, layer, SPLIT_PATH, HQ_SPLIT);
-  const line = `HQ keeps ${share}% of ${split === 'time' ? 'days' : 'space'}`;
+  const line = `HQ keeps ${share}% of ${split === 'time' ? 'time' : 'space'}`;
   return (
     <SettingRow
       kind="slider"
@@ -520,8 +520,8 @@ const SPACE_SPLIT_PATHS = [
 
 /**
  * "Space split" (retention grid plan, Task 6): how the room is divided, under the grid, collapsed with its summary
- * ("HQ by days 30%, events 25%"), its (i) one short line for each part. Under Automatic the HQ split, then the
- * event share; under Fixed days the event share alone, while the grid keeps event footage As space allows.
+ * ("HQ by time 30%, events 25%"), its (i) one short line for each part. By space has the HQ split, then the
+ * event share; By time has the event share alone, while the grid keeps event footage As space allows.
  */
 export function SpaceSplit({
   scope,

@@ -263,11 +263,12 @@ export function draftsFor(
   ).map((path) => [path, wanted.get(path) ?? null] as const);
 }
 
+/** Standard is what the built-in defaults read as: everything As space allows. */
 const PRESETS: Record<Exclude<PresetName, 'custom'>, Omit<GridState, 'read'>> = {
   standard: {
     strategy: 'space',
     regularKept: true,
-    cells: { regularHigh: SPACE, regularLow: SPACE, eventHigh: APART, eventLow: APART },
+    cells: { regularHigh: SPACE, regularLow: SPACE, eventHigh: SPACE, eventLow: SPACE },
   },
   eventsOnly: {
     strategy: 'space',
@@ -287,7 +288,10 @@ export function presetGrid(name: Exclude<PresetName, 'custom'>): GridState {
   return { ...preset, cells: { ...preset.cells } };
 }
 
-/** The preset a grid matches; Custom for any other grid, and always under Fixed days. Events only ignores the regular row. */
+/**
+ * The preset a grid matches; Custom for any other grid, and always under Fixed days. Events only ignores the regular row, so it
+ * is tried first: Standard has the same event cells and differs only in keeping regular footage.
+ */
 export function presetOf(grid: GridState): PresetName {
   if (grid.strategy !== 'space') return 'custom';
   const matches = (name: Exclude<PresetName, 'custom'>, keys: readonly CellKey[]) => {

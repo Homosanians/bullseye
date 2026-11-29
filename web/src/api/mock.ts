@@ -625,6 +625,11 @@ export interface MockOptions {
    */
   retentionStrategy?: 'space' | 'days';
   /**
+   * How event footage is kept when nothing says: the server's default is `share` (the Standard preset). A test of event
+   * footage kept with continuous footage, as a server that saved the old Standard, starts from `off`.
+   */
+  eventMode?: 'off' | 'days' | 'share';
+  /**
    * This many cameras (the seed has 10): more for a browser test of a grid taller than the screen,
    * fewer (the seed's first) for a small grid.
    */
@@ -738,6 +743,7 @@ export function createMockControlPlane(
     (id) => devices.some((device) => device.id === id),
     {
       ...(options.retentionStrategy ? { 'retention.strategy': options.retentionStrategy } : {}),
+      ...(options.eventMode ? { 'retention.event_mode': options.eventMode } : {}),
       ...(options.timeDefaults
         ? {
             'time.zone': options.timeDefaults.zone,

@@ -5,6 +5,7 @@ import { Checkbox } from '../../components/Checkbox';
 import { SettingRow } from '../../components/SettingRow';
 import { caption, current, NumberSetting, type Layer } from './fields';
 import { eventCost, type EventChoice, type EventCost } from './eventCost';
+import { EventLogCap, eventLogCapDays } from './EventLogCap';
 import { numberOr } from './retentionGrid';
 import { EVENT_HQ_SHARE_INFO, EVENT_SPACE_INFO, EVENT_SPLIT_INFO } from './retentionText';
 import type { SettingsScope } from './useSettingsScope';
@@ -120,7 +121,7 @@ export function cameraSplitText(
     const high = tiered ? numberOr(current(scope, 'retention.high_quality_days'), 14) : total;
     return `As the camera keeps its footage: high quality ${high} days, low quality ${total} days`;
   }
-  const split = current(scope, 'retention.quality_split') === 'space' ? 'by space' : 'by days';
+  const split = current(scope, 'retention.quality_split') === 'space' ? 'by space' : 'by time';
   const share = numberOr(current(scope, 'retention.high_quality_share'), 30);
   return `As the camera: ${SHARING_WORDS[sharing] ?? SHARING_WORDS.equal_time}, ${split}, ${share}% high quality`;
 }
@@ -263,6 +264,7 @@ export function EventShareRows({
   if (!scope.stored(EVENT_MODE_PATH)) return null;
   const choice = choiceOf(scope);
   if (choice.mode !== 'share') return null;
+  const capDays = eventLogCapDays(scope, strategy);
   return (
     <>
       <NumberSetting
@@ -270,7 +272,16 @@ export function EventShareRows({
         layer={layer}
         path={EVENT_SPACE_PATH}
         label="Events share"
-        info={EVENT_SPACE_INFO}
+        info={
+          capDays === null ? (
+            EVENT_SPACE_INFO
+          ) : (
+            <>
+              <p>{EVENT_SPACE_INFO}</p>
+              <EventLogCap days={capDays} />
+            </>
+          )
+        }
         unit="%"
         min={1}
         max={90}

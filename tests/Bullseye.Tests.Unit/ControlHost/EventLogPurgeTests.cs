@@ -52,6 +52,29 @@ public sealed class EventLogPurgeTests
     }
 
     [Fact]
+    public async Task On_the_built_in_defaults_with_no_age_limit_a_counted_events_row_follows_the_event_log_days()
+    {
+        // The defaults keep event footage by its share under Automatic, with no age limit. The rows still follow
+        // logs.event_days, as they did while the default mode was off: a share with no age has no bound of its own.
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await host.SignInAsync();
+        MediaLinkTests.AddCamera(host, "gate");
+        var values = new Dictionary<string, object> { [SettingPaths.LogsEventDays] = 30 };
+        using (HttpResponseMessage saved = await host.Client.PatchAsJsonAsync("api/v1/settings", new { values }))
+        {
+            saved.EnsureSuccessStatusCode();
+        }
+
+        CountedBox.Set(host.Services, [new CountedEvent(EventSource.OnvifProfileM, "person")]);
+        Insert(host, "gate", CameraEventSources.ProfileM, "person", endedDaysAgo: 20);
+        Insert(host, "gate", CameraEventSources.ProfileM, "person", endedDaysAgo: 60);
+
+        host.Services.GetRequiredService<EventLogPurge>().PurgeNow();
+
+        Assert.Equal([20], EndedDaysAgo(host));
+    }
+
+    [Fact]
     public void In_events_only_with_no_age_limit_a_kept_events_row_lives_as_long_as_the_oldest_footage_of_its_camera()
     {
         DateTimeOffset now = new(2026, 11, 9, 12, 0, 0, TimeSpan.Zero);
@@ -64,10 +87,13 @@ public sealed class EventLogPurgeTests
         };
         DateTimeOffset oldest = now - TimeSpan.FromDays(400);
 
-        // The oldest footage bounds the rows; not known, every row stays; a camera that is not in Events only keeps its own rule.
+        // The oldest footage bounds the rows; not known, every row stays; a camera that is not in Events only keeps its own rule: a
+        // share with no age limit protects nothing past the event log days.
         Assert.Equal(oldest - TimeSpan.FromSeconds(10) - EventFootage.WindowSlack, EventLogPurge.KeptSince(unbounded, now, oldest));
         Assert.Equal(DateTimeOffset.MinValue, EventLogPurge.KeptSince(unbounded, now, null));
-        Assert.Equal(DateTimeOffset.MinValue, EventLogPurge.KeptSince(unbounded with { Mode = RecordingMode.Always, RetentionEventMode = RetentionEventMode.Share }, now, oldest));
+        Assert.Equal(
+            now - TimeSpan.FromSeconds(10) - EventFootage.WindowSlack,
+            EventLogPurge.KeptSince(unbounded with { Mode = RecordingMode.Always, RetentionEventMode = RetentionEventMode.Share }, now, oldest));
         Assert.Equal(
             now - TimeSpan.FromDays(30) - TimeSpan.FromSeconds(10) - EventFootage.WindowSlack,
             EventLogPurge.KeptSince(unbounded with { RetentionStrategy = RetentionStrategy.Days, RetentionTotalDays = 30 }, now, oldest));

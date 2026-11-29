@@ -45,7 +45,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'retention.cap_regular_lq': null,
   'retention.cap_event_hq': null,
   'retention.cap_event_lq': null,
-  'retention.event_mode': 'off',
+  'retention.event_mode': 'share',
   'retention.event_hq_days': 30,
   'retention.event_lq_days': 30,
   'retention.event_space_percent': 20,

@@ -661,8 +661,8 @@ export const CATALOG: readonly CatalogEntry[] = [
     card: 'retention.kept',
     label: 'Keep footage',
     help: STRATEGY_INFO,
-    options: ['Automatic (by space)', 'Fixed days'],
-    keywords: ['automatic', 'by space', 'fixed days', 'strategy', 'proportion'],
+    options: ['By space', 'By time'],
+    keywords: ['by space', 'by time', 'days', 'strategy', 'proportion'],
   },
   {
     key: 'retention.camera_sharing',
@@ -679,10 +679,10 @@ export const CATALOG: readonly CatalogEntry[] = [
     // The slider is part of the row: its share is the row's too.
     alsoPaths: ['retention.high_quality_share'],
     help: `${SPLIT_INFO} ${BALANCE_INFO}`,
-    options: ['By days', 'By space'],
+    options: ['By space', 'By time'],
     keywords: [
       'quality split',
-      'by time',
+      'by days',
       'hq share',
       'slider',
       'history or quality',

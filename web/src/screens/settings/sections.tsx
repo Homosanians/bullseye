@@ -964,8 +964,8 @@ export function RetentionTab({
 }
 
 const RETENTION_STRATEGIES = [
-  { value: 'space', label: 'Automatic (by space)' },
-  { value: 'days', label: 'Fixed days' },
+  { value: 'space', label: 'By space' },
+  { value: 'days', label: 'By time' },
 ];
 
 export function RetentionCard({ scope, health = null }: SectionProps & { health?: Health | null }) {
@@ -1006,7 +1006,7 @@ export function RetentionCard({ scope, health = null }: SectionProps & { health?
       {asking !== null && (
         <ConfirmDialog
           title="Delete older footage?"
-          confirmLabel="Use fixed days"
+          confirmLabel="Use By time"
           destructive
           onConfirm={() => {
             scope.setDraft('retention.strategy', { wire: 'days', complete: true });

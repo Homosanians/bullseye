@@ -249,6 +249,20 @@ public class SettingsResolverTests
     }
 
     [Fact]
+    public void An_event_mode_no_layer_sets_is_the_share_under_both_strategies_and_a_stored_one_wins()
+    {
+        // The Standard preset (everything as space allows) is the default under Automatic and Fixed days alike.
+        EffectiveSettings automatic = SettingsResolver.Resolve(BuiltInDefaults.Settings, SettingsLayer.Empty).Settings;
+        EffectiveSettings fixedDays = SettingsResolver.Resolve(BuiltInDefaults.Settings, new SettingsLayer { RetentionStrategy = RetentionStrategy.Days }).Settings;
+        EffectiveSettings fixedOff = SettingsResolver.Resolve(
+            BuiltInDefaults.Settings, new SettingsLayer { RetentionStrategy = RetentionStrategy.Days, RetentionEventMode = RetentionEventMode.Off }).Settings;
+
+        Assert.Equal(RetentionEventMode.Share, automatic.RetentionEventMode);
+        Assert.Equal(RetentionEventMode.Share, fixedDays.RetentionEventMode);
+        Assert.Equal(RetentionEventMode.Off, fixedOff.RetentionEventMode);
+    }
+
+    [Fact]
     public void The_built_in_defaults_are_the_table_the_owner_accepted()
     {
         EffectiveSettings d = BuiltInDefaults.Settings;
@@ -260,10 +274,10 @@ public class SettingsResolverTests
         Assert.Equal(30, d.RetentionTotalDays);
         Assert.False(d.RetentionTiered);
         Assert.Equal(14, d.RetentionHighQualityDays);
-        Assert.Equal(RetentionEventMode.Off, d.RetentionEventMode);
+        Assert.Equal(RetentionEventMode.Share, d.RetentionEventMode);
         Assert.Equal((30, 30, 20), (d.RetentionEventHqDays, d.RetentionEventLqDays, d.RetentionEventSpacePercent));
         Assert.Equal((RetentionEventQuality.Split, false, 30), (d.RetentionEventQuality, d.RetentionEventQualityOwn, d.RetentionEventHqShare));
-        Assert.Equal(0, d.EventProtectionDays);
+        Assert.Null(d.EventProtectionDays);
 
         // The retention grid's four caps: none, so every camera keeps what it kept before them.
         Assert.Equal<int?[]>([null, null, null, null], [d.RetentionCapRegularHq, d.RetentionCapRegularLq, d.RetentionCapEventHq, d.RetentionCapEventLq]);
@@ -491,7 +505,7 @@ public class SettingsResolverTests
 
         Assert.Equal(RecordingMode.EventsOnly, resolved.Settings.Mode);
         Assert.Equal(20, resolved.Settings.RetentionTotalDays);
-        Assert.Equal(RetentionEventMode.Off, resolved.Settings.RetentionEventMode);
+        Assert.Equal(RetentionEventMode.Share, resolved.Settings.RetentionEventMode);
         Assert.Equal(Seconds(7), resolved.Settings.PreRoll);
         Assert.False(resolved.Settings.Audio);
     }

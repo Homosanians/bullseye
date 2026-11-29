@@ -701,6 +701,9 @@ export const english = {
         apart: 'Same as continuous',
       },
       notKept: 'Not kept (events only)',
+      eventLogCap:
+        'At most as long as {link} ({days, plural, one {# day} other {# days}}), under System.',
+      eventLogCapLink: 'Keep events for',
       ruleTips: {
         regular: {
           space: 'As space allows: kept until the disk is full.',
@@ -723,23 +726,23 @@ export const english = {
         custom: 'Custom',
       },
       strategy: {
-        space: 'Automatic, set on the Retention page',
-        days: 'Fixed days, set on the Retention page',
+        space: 'By space, set on the Retention page',
+        days: 'By time, set on the Retention page',
       },
       problem: {
         zero: 'Up to 0 h is not a cap; choose As space allows',
         tooLong: 'Up to {days, number} days at most',
         wholeDays: 'Past 3650 days, use whole days',
         wholeHours: 'Use whole hours',
-        needsTime: 'Fixed days keeps continuous footage for a set time; choose Up to',
-        hqOverLq: 'Under Fixed days, high quality cannot be kept longer than low quality',
+        needsTime: 'By time keeps continuous footage for a set time; choose Up to',
+        hqOverLq: 'In time mode, high quality cannot be kept longer than low quality',
         eventMix:
-          'Under Fixed days, keep both qualities of events Up to a time, or both As space allows',
+          'In time mode, keep both qualities of events Up to a time, or both As space allows',
       },
       label: 'Kept footage',
       presetLabel: 'Preset',
       presetInfo:
-        'Fills the four rows at once. Custom is shown when the rows match no preset, and puts back the rows you made after you try a preset. It is off until you make your own rows.',
+        'Fills the four rows at once. Standard, where a new install starts, keeps everything as space allows, and events outlive continuous footage within their share. Custom is shown when the rows match no preset, and puts back the rows you made after you try a preset. It is off until you make your own rows.',
       kept: 'Kept',
       keptName: 'Kept, continuous footage',
       ruleLabel: 'Rule',
@@ -757,10 +760,10 @@ export const english = {
         infoSpace:
           "Each camera's space: Events share for events older than continuous footage; the rest is continuous footage.",
         infoSplit:
-          'HQ split: how much of continuous footage stays in high quality, by days or by space.',
-        summary: 'HQ {split, select, space {by space} other {by days}} {share}%',
+          'HQ split: how much of continuous footage stays in high quality, by space or by time.',
+        summary: 'HQ {split, select, space {by space} other {by time}} {share}%',
         summaryWithEvents:
-          'HQ {split, select, space {by space} other {by days}} {share}%, events {percent}%',
+          'HQ {split, select, space {by space} other {by time}} {share}%, events {percent}%',
         summaryEvents: 'Events {percent}%',
       },
     },
@@ -2010,13 +2013,13 @@ export const english = {
       suggestedAnyPerson:
         'Notifies in Away of a person on any camera, and marks that footage as event footage.',
       suggestedFootageOff:
-        "Event footage is Off, the default, so nothing is kept longer. Once it is on, each camera's event days set how long it stays:",
+        "Event footage is Same as continuous, so nothing is kept longer. Once it is kept apart, each camera's settings say how long it stays:",
       suggestedFootageDays:
         'Event footage is kept {hq, plural, one {# day} other {# days}} in high quality and {lq} in low quality, unless a camera sets its own event days:',
       suggestedFootageShare:
         'Event footage is kept within its share of the space, unless a camera sets its own:',
       suggestedFootageUnknown:
-        "How long event footage stays is set by each camera's event days, and while it is Off, the default, nothing is kept longer:",
+        'How long event footage stays is set for each camera, and while it is Same as continuous nothing is kept longer:',
       suggestedFootageLink: 'Storage & Retention',
       suggestedAutotrack: 'Off in Home and on in Away, only where you have not chosen yet.',
       suggestedPick: 'The perimeter',
