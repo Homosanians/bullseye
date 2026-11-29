@@ -157,15 +157,15 @@
   border-radius: 1px;
 }
 
-/* The thin marks take the pointer over more than their drawn width, so their tips can be found. */
-.cap::after,
-.target::after {
+/* The cap takes the pointer a few pixels outward, away from the run it ends, never over it: a 14 px run keeps all but
+   the mark's own 1 px for its own tip. */
+.cap::after {
   content: '';
   position: absolute;
   top: 0;
+  right: 0;
   bottom: 0;
-  left: -6px;
-  width: 14px;
+  left: -8px;
 }
 
 /* Fixed days: the row's days the space does not reach, a dashed track from the bar's end to a dashed target mark. */

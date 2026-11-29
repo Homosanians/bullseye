@@ -12,6 +12,7 @@ import {
   laneMarks,
   laneNote,
   laneSegments,
+  laneTipId,
   laneTips,
   rangePart,
   type Range,
@@ -31,12 +32,45 @@ import styles from './RetentionTimeline.module.css';
  * under Fixed days a dashed track from the bar's end to a dashed target, "30 days set". On the global page each lane
  * also gives its range across cameras where they differ, a line under the bar for the shortest (owner: "Range").
  * The plot is one image whose text says every date; the measuring line (polite) and the legend, of only what is
- * drawn, are outside it. Each drawn thing but the hatching carries a tip, the shared chart tooltip: shown on hover, or on a tap until a tap elsewhere. Nothing in the image takes the
+ * drawn, are outside it. Each drawn thing but the hatching carries a tip, the shared chart tooltip in its one-line form, at the pointer: shown on hover, or on a tap until a tap
+ * elsewhere. Nothing in the image takes the
  * keyboard: its text alternative already says every tip's figure.
  */
 
-/** The room between a lane and the tip under it, in pixels: `--space-1`. */
+/** The room between a lane and its tip, in pixels: `--space-1`. */
 const TIP_GAP_PX = 4;
+
+/** A box's edges in pixels, in the chart's box. */
+interface Edges {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+/**
+ * Where a tip goes: beside the pointer's x (clamped to its lane), inside the chart's box (`tooltipLeft`); under the
+ * lane, or above it where under would reach the dates (the low lane), unless above would leave the box.
+ */
+export function tipPlace({
+  x,
+  lane,
+  ticksTop,
+  tip,
+  boxWidth,
+}: {
+  x: number;
+  lane: Edges;
+  ticksTop: number;
+  tip: { width: number; height: number };
+  boxWidth: number;
+}): { left: number; top: number } {
+  const at = Math.min(Math.max(x, lane.left), lane.right);
+  const left = tooltipLeft(at, tip.width, boxWidth);
+  const under = lane.bottom + TIP_GAP_PX;
+  const over = lane.top - TIP_GAP_PX - tip.height;
+  return { left, top: under + tip.height > ticksTop && over >= 0 ? over : under };
+}
 
 const LANES: readonly { quality: 'high' | 'low'; cells: readonly [CellKey, CellKey] }[] = [
   { quality: 'high', cells: ['regularHigh', 'eventHigh'] },
@@ -159,7 +193,7 @@ function Lane({
             run.shade === 'fits' && placed[index - 1]?.shade === 'now' ? '' : undefined
           }
           data-capped={capped.has(index) ? '' : undefined}
-          data-tip={`${quality}:run:${run.kind}-${run.shade}`}
+          data-tip={laneTipId(quality, run)}
           style={{ right: pct(100 - run.right), width: pct(run.width) }}
         />
       ))}
@@ -168,7 +202,7 @@ function Lane({
           key={`cap-${cap.kind}`}
           className={styles.cap}
           data-cap={cap.kind}
-          data-tip={`${quality}:cap:${cap.kind}`}
+          data-tip={laneTipId(quality, { cap: cap.kind })}
           style={{ left: pct(capLeft(cap)) }}
         />
       ))}
@@ -176,7 +210,6 @@ function Lane({
         <span
           className={styles.target}
           data-target=""
-          data-tip={`${quality}:target`}
           style={{ left: pct(Math.max(1, calendarX(target, span))) }}
         >
           <span className={styles.targetLabel}>
@@ -189,7 +222,7 @@ function Lane({
         <span
           className={styles.guaranteed}
           data-guaranteed=""
-          data-tip={`${quality}:range`}
+          data-tip={laneTipId(quality, 'range')}
           // At least 12 px long (the CSS minimum), with a tick at its end.
           data-min-px="12"
           style={{ right: pct(0), width: pct(100 - calendarX(range.min, span)) }}
@@ -275,39 +308,54 @@ export function RetentionTimeline({
     LANES.flatMap((lane) =>
       Object.entries(
         laneTips(
+          lane.quality,
           lane.cells,
           numbers[lane.cells[0]],
           numbers[lane.cells[1]],
           ranges?.[lane.quality] ?? null,
           at,
         ),
-      ).map(([id, tip]) => [`${lane.quality}:${id}`, tip] as const),
+      ),
     ),
   );
-  const [tipId, setTipId] = useState<string | null>(null);
-  const tip = tipId === null ? undefined : tips[tipId];
+  // What the pointer (or the last tap) is on, and its x in the chart's box.
+  const [pointed, setPointed] = useState<{ id: string; x: number } | null>(null);
+  const tip = pointed === null ? undefined : tips[pointed.id];
   const chartRef = useRef<HTMLDivElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
-  // The drawn thing under the pointer that has a tip; null over anything else.
-  const tipUnder = (event: PointerEvent) => {
+  // The drawn thing under the pointer that has a tip, and where the pointer is; null over anything else.
+  const pointAt = (event: PointerEvent) => {
     const target = event.target instanceof Element ? event.target.closest('[data-tip]') : null;
-    return target?.getAttribute('data-tip') ?? null;
+    const id = target?.getAttribute('data-tip') ?? null;
+    const box = chartRef.current?.getBoundingClientRect();
+    setPointed(id === null ? null : { id, x: event.clientX - (box?.left ?? 0) });
   };
 
-  // Under its lane, beside the drawn thing, inside the chart's box, once its own width is known.
+  // At the pointer's x, under its lane (above it where under would cover the dates), once its size is known.
   useLayoutEffect(() => {
     const element = tipRef.current;
     const chart = chartRef.current;
-    if (!element || !chart || tipId === null) return;
-    const anchor = chart.querySelector(`[data-tip="${tipId}"]`);
+    if (!element || !chart || pointed === null) return;
+    const anchor = chart.querySelector(`[data-tip="${pointed.id}"]`);
     if (!anchor) return;
     const box = chart.getBoundingClientRect();
     const drawnAt = anchor.getBoundingClientRect();
     const lane = anchor.closest('[data-lane]')?.getBoundingClientRect() ?? drawnAt;
-    const middle = (drawnAt.left + drawnAt.right) / 2 - box.left;
-    element.style.left = `${String(tooltipLeft(middle, element.offsetWidth, box.width))}px`;
-    element.style.top = `${String(Math.max(lane.bottom, drawnAt.bottom) - box.top + TIP_GAP_PX)}px`;
-  }, [tipId, tip, width]);
+    const place = tipPlace({
+      x: pointed.x,
+      lane: {
+        left: lane.left - box.left,
+        right: lane.right - box.left,
+        top: Math.min(lane.top, drawnAt.top) - box.top,
+        bottom: Math.max(lane.bottom, drawnAt.bottom) - box.top,
+      },
+      ticksTop: (ref.current?.getBoundingClientRect().top ?? box.bottom) - box.top,
+      tip: { width: element.offsetWidth, height: element.offsetHeight },
+      boxWidth: box.width,
+    });
+    element.style.left = `${String(place.left)}px`;
+    element.style.top = `${String(place.top)}px`;
+  }, [pointed, tip, width, ref]);
 
   // A tap anywhere but on the chart hides the tip (a finger has no "leave").
   const open = tip !== undefined;
@@ -316,7 +364,7 @@ export function RetentionTimeline({
     function onDown(event: globalThis.PointerEvent) {
       const chart = chartRef.current;
       if (chart && event.target instanceof Node && chart.contains(event.target)) return;
-      setTipId(null);
+      setPointed(null);
     }
     document.addEventListener('pointerdown', onDown);
     return () => {
@@ -330,14 +378,14 @@ export function RetentionTimeline({
         ref={chartRef}
         className={styles.chart}
         onPointerMove={(event) => {
-          if (event.pointerType !== 'touch') setTipId(tipUnder(event));
+          if (event.pointerType !== 'touch') pointAt(event);
         }}
         onPointerDown={(event) => {
-          // A tap shows the tip of what it lands on and hides it on anything else.
-          setTipId(tipUnder(event));
+          // A tap shows the tip of what it lands on, at the tap's x, and hides it on anything else.
+          pointAt(event);
         }}
         onPointerLeave={(event) => {
-          if (event.pointerType !== 'touch') setTipId(null);
+          if (event.pointerType !== 'touch') setPointed(null);
         }}
       >
         <div
@@ -415,13 +463,7 @@ export function RetentionTimeline({
             ))}
           </div>
         </div>
-        {tip !== undefined && (
-          <ChartTooltip
-            ref={tipRef}
-            heading={tip.heading}
-            rows={[{ key: 'line', name: tip.line, value: '' }]}
-          />
-        )}
+        {tip !== undefined && <ChartTooltip ref={tipRef} heading={tip.heading} line={tip.line} />}
       </div>
       {/* Polite: the first estimate, or a preview that leaves nothing estimated, is said once. */}
       <p className={styles.measuring} aria-live="polite">

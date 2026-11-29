@@ -955,8 +955,9 @@ test('the tip ids drawn are the ids the tips are worked out under: one source', 
 test("a cap's pointer area reaches outward from its run: a 14 px run keeps all but 1 px for its own tip", () => {
   const css = readFileSync('src/screens/settings/RetentionTimeline.module.css', 'utf8');
   const rule = (selector: string) =>
-    new RegExp(`(^|\\n)${selector.replace(/[.:]/g, (c) => `\\${c}`)} \\{([^}]*)\\}`).exec(css)?.[2] ??
-    '';
+    new RegExp(`(^|\\n)${selector.replace(/[.:]/g, (c) => `\\${c}`)} \\{([^}]*)\\}`).exec(
+      css,
+    )?.[2] ?? '';
   const cap = rule('.cap');
   const area = rule('.cap::after');
   // The mark is 2 px wide, centred on the run's end: 1 px of it lies over the run.

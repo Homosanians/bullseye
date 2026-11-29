@@ -446,12 +446,23 @@ export interface LaneTip {
   line: string;
 }
 
+/** A drawn thing that has a tip: a run, a cap (by its kind) or the shortest camera's line. */
+export type TipPart = Pick<Run, 'kind' | 'shade'> | { cap: Run['kind'] } | 'range';
+
+/** The one id of a drawn thing's tip: the lane draws it (`data-tip`) and `laneTips` keys its words by it. */
+export function laneTipId(quality: 'high' | 'low', part: TipPart): string {
+  if (part === 'range') return `${quality}:range`;
+  if ('cap' in part) return `${quality}:cap:${part.cap}`;
+  return `${quality}:run:${part.kind}-${part.shade}`;
+}
+
 /**
- * The tips of a lane's drawn things, by the id each carries (`run:regular-now`, `cap:events`, `target`, `range`): a
- * solid run "4 d, since Nov 25"; a faint run "Room for 9 d more"; a cap "Up to 12 h"; the Fixed-days target its set
- * days; the shortest camera's line its reach. The hatched older days have none.
+ * The tips of a lane's drawn things, by `laneTipId`: a solid regular run "4 d, since Nov 25"; a solid events run its
+ * own span, "7 d, Nov 9 to Nov 16"; a faint run "Room for 9 d more"; a cap "Up to 12 h"; the shortest camera's line
+ * its reach. The hatched older days and the Fixed-days target (its label says it) have none.
  */
 export function laneTips(
+  quality: 'high' | 'low',
   cells: readonly [CellKey, CellKey],
   regular: KeptNumbers,
   events: KeptNumbers,
@@ -464,7 +475,14 @@ export function laneTips(
   const runs = laneSegments(regular, events);
   runs.forEach((run, index) => {
     let line: string;
-    if (run.shade === 'now') {
+    if (run.shade === 'now' && run.near > 0) {
+      // Events beyond the regular footage: their own span, both ends dated.
+      line = t('retentionTimeline.tip.span', {
+        length: formatKeptLength(run.far - run.near),
+        from: dateBack(run.far, today),
+        to: dateBack(run.near, today),
+      });
+    } else if (run.shade === 'now') {
       const length = formatKeptLength(run.far);
       // Under a day back the date would be today's: the length alone.
       line =
@@ -479,23 +497,16 @@ export function laneTips(
           ? t('retentionTimeline.tip.roomMore', { length })
           : t('retentionTimeline.tip.room', { length });
     }
-    tips[`run:${run.kind}-${run.shade}`] = { heading: heading(run.kind), line };
+    tips[laneTipId(quality, run)] = { heading: heading(run.kind), line };
   });
-  const { caps, target } = laneMarks(regular, events);
-  for (const cap of caps) {
-    tips[`cap:${cap.kind}`] = {
+  for (const cap of laneMarks(regular, events).caps) {
+    tips[laneTipId(quality, { cap: cap.kind })] = {
       heading: heading(cap.kind),
       line: t('retentionTimeline.tip.upTo', { value: formatKeptLength(cap.at) }),
     };
   }
-  if (target !== null) {
-    tips.target = {
-      heading: heading('regular'),
-      line: t('retentionTimeline.targetSet', { count: Math.round(target) }),
-    };
-  }
   if (range !== null && rangePart(range) !== null) {
-    tips.range = {
+    tips[laneTipId(quality, 'range')] = {
       heading: t('retentionTimeline.legend.range'),
       line: formatKeptLength(range.min),
     };
