@@ -263,7 +263,7 @@ public class SettingsResolverTests
         Assert.Equal(RetentionEventMode.Share, d.RetentionEventMode);
         Assert.Equal((30, 30, 20), (d.RetentionEventHqDays, d.RetentionEventLqDays, d.RetentionEventSpacePercent));
         Assert.Equal((RetentionEventQuality.Split, false, 30), (d.RetentionEventQuality, d.RetentionEventQualityOwn, d.RetentionEventHqShare));
-        Assert.Equal(0, d.EventProtectionDays);
+        Assert.Null(d.EventProtectionDays);
 
         // The retention grid's four caps: none, so every camera keeps what it kept before them.
         Assert.Equal<int?[]>([null, null, null, null], [d.RetentionCapRegularHq, d.RetentionCapRegularLq, d.RetentionCapEventHq, d.RetentionCapEventLq]);
@@ -491,7 +491,7 @@ public class SettingsResolverTests
 
         Assert.Equal(RecordingMode.EventsOnly, resolved.Settings.Mode);
         Assert.Equal(20, resolved.Settings.RetentionTotalDays);
-        Assert.Equal(RetentionEventMode.Off, resolved.Settings.RetentionEventMode);
+        Assert.Equal(RetentionEventMode.Share, resolved.Settings.RetentionEventMode);
         Assert.Equal(Seconds(7), resolved.Settings.PreRoll);
         Assert.False(resolved.Settings.Audio);
     }

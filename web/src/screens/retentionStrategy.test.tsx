@@ -116,7 +116,8 @@ test('the slider reads out its value, and the timeline previews what it keeps', 
 });
 
 test('the table gives each camera its high and low quality history and its oldest footage', async () => {
-  renderSettings();
+  // Event mode off, so the table has no event columns.
+  renderSettings(createMockControlPlane(Date.now(), { eventMode: 'off' }));
   const form = await retention();
 
   const table = await perCamera(form);

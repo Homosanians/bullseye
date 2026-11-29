@@ -4,6 +4,7 @@ import { SETTING_DEFAULTS } from '../../api/settingDefaults';
 import type { SettingData } from '../../api/types';
 import {
   CAP_PATHS,
+  CELL_KEYS,
   GRID_PATHS,
   cellName,
   cellProblem,
@@ -127,7 +128,6 @@ describe('presets', () => {
     const before = gridOf(reader(), 'space');
     expect(Object.fromEntries(draftsFor(presetGrid('saver'), before))).toEqual({
       'retention.cap_regular_hq': 12,
-      'retention.event_mode': 'share',
       'retention.event_quality': 'hq',
       'retention.cap_event_hq': 168,
     });
@@ -136,7 +136,7 @@ describe('presets', () => {
 
   it('names an edited grid Custom', () => {
     expect(presetOf(withCell(presetGrid('saver'), 'regularHigh', upTo(13)))).toBe('custom');
-    expect(presetOf(withCell(presetGrid('standard'), 'eventLow', SPACE))).toBe('custom');
+    expect(presetOf(withCell(presetGrid('standard'), 'eventLow', APART))).toBe('custom');
   });
 
   it('names every grid under Fixed days Custom', () => {
@@ -262,10 +262,11 @@ describe('the mapping under Fixed days', () => {
     });
     // Untiered, the main stream keeps the total days.
     expect(gridOf(reader(), 'days').cells.regularHigh).toEqual(upTo(30 * 24));
-    // Share is As space allows; off is Same as continuous.
-    const share = gridOf(reader({ 'retention.event_mode': 'share' }), 'days');
-    expect(share.cells.eventHigh).toEqual(SPACE);
-    expect(gridOf(reader(), 'days').cells.eventLow).toEqual(APART);
+    // Share (the built-in default) is As space allows, and valid as it stands; off is Same as continuous.
+    const share = gridOf(reader(), 'days');
+    expect([share.cells.eventHigh, share.cells.eventLow]).toEqual([SPACE, SPACE]);
+    expect(CELL_KEYS.map((key) => cellProblem(share, key))).toEqual([null, null, null, null]);
+    expect(gridOf(reader({ 'retention.event_mode': 'off' }), 'days').cells.eventLow).toEqual(APART);
   });
 
   it('writes a 12 h Fixed-days cell as one day and a 12 h cap, and 48 h as two days and no cap', () => {
@@ -328,7 +329,7 @@ describe('the mapping under Fixed days', () => {
   });
 
   it('writes event days and turns the mode to days', () => {
-    const before = gridOf(reader(), 'days');
+    const before = gridOf(reader({ 'retention.event_mode': 'off' }), 'days');
     expect(Object.fromEntries(draftsFor(withCell(before, 'eventHigh', upTo(36)), before))).toEqual({
       'retention.event_mode': 'days',
       'retention.event_quality': 'hq',
@@ -410,7 +411,11 @@ describe('what a cell shows', () => {
   });
 
   it('shows a capped cell as Up to with now of fits', () => {
-    const grid = withCell(gridOf(reader(), 'space'), 'regularHigh', upTo(12));
+    const grid = withCell(
+      gridOf(reader({ 'retention.event_mode': 'off' }), 'space'),
+      'regularHigh',
+      upTo(12),
+    );
     const shown = estimates(grid, { high: 4, low: 14 }, { high: null, low: null }, null);
     expect(shown.regularHigh).toEqual({ rule: 'Up to 12 h', detail: '6 h of up to 12 h' });
     expect(shown.regularLow).toEqual({ rule: 'As space allows', detail: '2 of 14 d' });

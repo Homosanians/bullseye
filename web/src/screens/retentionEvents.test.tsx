@@ -19,7 +19,7 @@ import {
 } from './settings/eventCost';
 
 /*
- * Event footage: off by default, fixed days per quality or a share of the space, with the
+ * Event footage: its share by default (the Standard preset), off, fixed days per quality or a share of the space, with the
  * quality and its split, on the global page and in a camera's panel, under both strategies. The grid's
  * event cells write the mode, the days and the quality (retention grid plan, Task 6); the share's
  * percent and split are under Space split; what a choice costs is worked out below.
@@ -94,12 +94,12 @@ function patched(calls: string[], target: string): Record<string, unknown> | und
     .values;
 }
 
-test('event footage is off by default: both event cells read Same as continuous, ageing as regular footage', async () => {
+test('event footage is kept by its share by default: both event cells read As space allows', async () => {
   renderSettings();
   const form = await retention();
 
-  expect(eventCell(form, 'high')).toHaveAccessibleName('Events, high quality: Same as continuous');
-  expect(eventCell(form, 'low')).toHaveAccessibleName('Events, low quality: Same as continuous');
+  expect(eventCell(form, 'high')).toHaveAccessibleName(/^Events, high quality: As space allows/);
+  expect(eventCell(form, 'low')).toHaveAccessibleName(/^Events, low quality: As space allows/);
   // The mode, its days and its quality are the grid's now.
   expect(within(form).queryByRole('radiogroup', { name: 'Event footage mode' })).toBeNull();
   expect(within(form).queryByRole('radiogroup', { name: 'Event quality' })).toBeNull();
@@ -109,7 +109,7 @@ test('event footage is off by default: both event cells read Same as continuous,
 test('under fixed days an event cell Up to writes the days mode, its quality and its days', async () => {
   const user = sheetUser();
   const { calls } = renderSettings(
-    createMockControlPlane(Date.now(), { retentionStrategy: 'days' }),
+    createMockControlPlane(Date.now(), { retentionStrategy: 'days', eventMode: 'off' }),
   );
   const form = await retention();
 
@@ -128,7 +128,7 @@ test('under fixed days an event cell Up to writes the days mode, its quality and
 
 test('As space allows on both event cells is the share: its percent and its split are under Space split', async () => {
   const user = sheetUser();
-  const { calls } = renderSettings();
+  const { calls } = renderSettings(createMockControlPlane(Date.now(), { eventMode: 'off' }));
   const form = await retention();
 
   await setEventRule(user, form, 'high', 'As space allows');
@@ -176,7 +176,7 @@ test('a share out of range is refused at the field', async () => {
 
 test('a camera keeps its own event footage from its panel', async () => {
   const user = sheetUser();
-  const { calls } = renderSettings();
+  const { calls } = renderSettings(createMockControlPlane(Date.now(), { eventMode: 'off' }));
   window.location.hash = '#/settings/cameras';
   const table = await screen.findByRole('table', { name: 'Cameras' });
   await user.click(await within(table).findByRole('button', { name: 'Gate' }));
@@ -196,7 +196,9 @@ test('a camera keeps its own event footage from its panel', async () => {
 });
 
 test('under fixed days the event cells are there too, Same as continuous while the mode is off', async () => {
-  renderSettings(createMockControlPlane(Date.now(), { retentionStrategy: 'days' }));
+  renderSettings(
+    createMockControlPlane(Date.now(), { retentionStrategy: 'days', eventMode: 'off' }),
+  );
   const form = await retention();
 
   expect(eventCell(form, 'high')).toHaveTextContent('Same as continuous');

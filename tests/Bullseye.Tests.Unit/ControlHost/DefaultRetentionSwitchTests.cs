@@ -51,8 +51,8 @@ public class DefaultRetentionSwitchTests
         };
     }
 
-    /// <summary>Three days of both streams of both cameras in ten-minute segments, an event in every sixth segment.</summary>
-    private static RetentionSnapshot Recorded(IEnumerable<RecordedEvent>? extraEvents = null, IEnumerable<LockedRange>? locked = null)
+    /// <summary>Three days of both streams of both cameras in ten-minute segments, an event in every <paramref name="every"/>th segment.</summary>
+    private static RetentionSnapshot Recorded(IEnumerable<RecordedEvent>? extraEvents = null, IEnumerable<LockedRange>? locked = null, int every = 6)
     {
         List<RecordedSegment> segments =
         [
@@ -61,7 +61,7 @@ public class DefaultRetentionSwitchTests
             .. Footage.Recording("yard", StreamRole.Main, 3, Ten, 1_000),
             .. Footage.Recording("yard", StreamRole.Sub, 3, Ten, 200),
         ];
-        IEnumerable<RecordedEvent> events = segments.Where((_, i) => i % 6 == 0).Select(segment => Footage.EventInside(segment));
+        IEnumerable<RecordedEvent> events = segments.Where((_, i) => i % every == 0).Select(segment => Footage.EventInside(segment));
         return Footage.Snapshot(segments, [.. events, .. extraEvents ?? []], locked);
     }
 
@@ -129,14 +129,17 @@ public class DefaultRetentionSwitchTests
     [Fact]
     public void Under_pressure_the_new_defaults_take_continuous_footage_before_the_event_footage_within_its_share()
     {
-        RetentionSnapshot snapshot = Recorded();
+        // Events in one segment of 24, well within the share of what is left at half the space.
+        RetentionSnapshot snapshot = Recorded(every: 24);
         long limit = Footage.Stored(snapshot) / 2;
 
         RetentionPlan before = Footage.Plan(snapshot, PolicyOf(OldStandard, limit));
         RetentionPlan after = Footage.Plan(snapshot, PolicyOf(SettingsLayer.Empty, limit));
 
-        // The old Standard takes event footage with the continuous footage around it; the new defaults keep it.
-        Assert.Contains(before.Deletions, deletion => deletion.Class == FootageClass.Event);
-        Assert.DoesNotContain(after.Deletions, deletion => deletion.Class == FootageClass.Event);
+        // The old Standard takes the oldest footage, events and all; the new defaults take continuous footage and keep the events.
+        var withEvents = snapshot.Segments.Where(s => snapshot.Events.Any(e => e.CameraId == s.Id.CameraId && e.StartUtc >= s.Id.StartUtc && e.StartUtc < s.Id.StartUtc + s.Duration)).Select(s => s.Id).ToHashSet();
+        Assert.Contains(before.Deletions, deletion => withEvents.Contains(deletion.Segment));
+        Assert.DoesNotContain(after.Deletions, deletion => withEvents.Contains(deletion.Segment));
+        Assert.Equal(before.Deletions.Sum(d => d.Bytes) > 0, after.Deletions.Sum(d => d.Bytes) > 0);
     }
 }

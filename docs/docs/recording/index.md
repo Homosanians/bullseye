@@ -139,7 +139,7 @@ Pressing a row opens its rule: in a popover by the row on a desktop window, in a
 
 **Presets** above the grid fill the four cells under automatic retention:
 
-- **Standard:** both qualities of continuous footage as space allows, event footage Same as continuous. A new install starts here.
+- **Standard:** all four rows as space allows: continuous footage until the disk is full, and event footage kept after the continuous footage around it is gone, within the event share (20% of each camera's space by default). A new install starts here: these are the built-in defaults. A server that saved event footage as Same as continuous before keeps it, and reads as Custom.
 - **Events only:** continuous footage not kept, both qualities of event footage as space allows.
 - **Saver:** continuous high quality up to 12 hours, continuous low quality as space allows, event high quality up to 7 days, event low quality Same as continuous.
 - **Custom** is shown for any other grid. Pressing it puts back your own grid after you try a preset: the grid as saved when you opened the page, if it was Custom, or your last edit that made it Custom. It cannot be pressed until there is such a grid. Like a preset, it only fills the rows; Save keeps them, Discard drops them.

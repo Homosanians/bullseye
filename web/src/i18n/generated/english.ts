@@ -739,7 +739,7 @@ export const english = {
       label: 'Kept footage',
       presetLabel: 'Preset',
       presetInfo:
-        'Fills the four rows at once. Custom is shown when the rows match no preset, and puts back the rows you made after you try a preset. It is off until you make your own rows.',
+        'Fills the four rows at once. Standard, where a new install starts, keeps everything as space allows, and events outlive continuous footage within their share. Custom is shown when the rows match no preset, and puts back the rows you made after you try a preset. It is off until you make your own rows.',
       kept: 'Kept',
       keptName: 'Kept, continuous footage',
       ruleLabel: 'Rule',
@@ -1984,13 +1984,13 @@ export const english = {
       suggestedAnyPerson:
         'Notifies in Away of a person on any camera, and marks that footage as event footage.',
       suggestedFootageOff:
-        "Event footage is Off, the default, so nothing is kept longer. Once it is on, each camera's event days set how long it stays:",
+        "Event footage is Same as continuous, so nothing is kept longer. Once it is kept apart, each camera's settings say how long it stays:",
       suggestedFootageDays:
         'Event footage is kept {hq, plural, one {# day} other {# days}} in high quality and {lq} in low quality, unless a camera sets its own event days:',
       suggestedFootageShare:
         'Event footage is kept within its share of the space, unless a camera sets its own:',
       suggestedFootageUnknown:
-        "How long event footage stays is set by each camera's event days, and while it is Off, the default, nothing is kept longer:",
+        'How long event footage stays is set for each camera, and while it is Same as continuous nothing is kept longer:',
       suggestedFootageLink: 'Storage & Retention',
       suggestedAutotrack: 'Off in Home and on in Away, only where you have not chosen yet.',
       suggestedPick: 'The perimeter',
