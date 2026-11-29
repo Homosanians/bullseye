@@ -175,6 +175,8 @@ function Lane({
         <span
           className={styles.guaranteed}
           data-guaranteed=""
+          // At least 12 px long (the CSS minimum), with a tick at its end.
+          data-min-px="12"
           style={{ right: pct(0), width: pct(100 - calendarX(range.min, span)) }}
         />
       )}
@@ -249,7 +251,8 @@ export function RetentionTimeline({
     range:
       ranges !== undefined && (rangePart(ranges.high) !== null || rangePart(ranges.low) !== null),
   };
-  const labels = [axis.today, ...axis.steps, axis.far].filter(
+  // A quiet step keeps its gridline and draws no label.
+  const labels = [axis.today, ...axis.steps.filter((tick) => tick.quiet !== true), axis.far].filter(
     (tick): tick is Tick => tick !== null,
   );
   return (
@@ -298,9 +301,16 @@ export function RetentionTimeline({
                     : t('retentionTimeline.lane.low')}
                 </span>
                 <span className={styles.note} data-lane-note="">
-                  {part === null
-                    ? note
-                    : t('retentionTimeline.lane.withRange', { note, range: part })}
+                  {note}
+                  {part !== null && (
+                    <>
+                      {'; '}
+                      {/* On one line: "by camera 12 h to 4 d" never breaks. */}
+                      <span className={styles.rangePart} data-range-part="">
+                        {part}
+                      </span>
+                    </>
+                  )}
                 </span>
               </span>
               <Lane

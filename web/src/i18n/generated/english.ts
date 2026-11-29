@@ -761,7 +761,6 @@ export const english = {
         regularNotKept: 'Regular not kept',
         events: 'events {kept}',
         backTo: 'back to {date}',
-        withRange: '{note}; {range}',
       },
       legend: {
         regular: 'Regular',
@@ -770,7 +769,7 @@ export const english = {
         cap: 'Cap',
         target: 'Days set',
         compressed: 'Older days closer',
-        range: 'Bar: all cameras, line: the shortest camera',
+        range: 'bar: these settings, line: the shortest camera',
       },
       measuring: 'Not estimated yet: measuring what the cameras record takes about an hour.',
       length: {

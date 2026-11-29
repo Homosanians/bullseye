@@ -6,7 +6,7 @@
  * `--color-kept-events`), never the quality blues of the storage bar and the slider; light and dark both hold.
  */
 .root {
-  --timeline-label: 11rem;
+  --timeline-label: 14rem;
   /* What fits: the hue at 30 % over the card, clearly paler than kept now. */
   --timeline-fits: 30%;
   --timeline-bar: 0.75rem;
@@ -192,9 +192,26 @@
 .guaranteed {
   position: absolute;
   bottom: calc(-1 * var(--space-1-5));
+  min-width: 12px;
   height: 3px;
-  border-radius: var(--radius-round);
+  border-radius: 0 var(--radius-round) var(--radius-round) 0;
   background: var(--color-text-secondary);
+}
+
+/* The line's end: the shortest camera's reach, a small tick across it. */
+.guaranteed::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: -3px;
+  width: 2px;
+  height: 9px;
+  border-radius: 1px;
+  background: var(--color-text-secondary);
+}
+
+.rangePart {
+  white-space: nowrap;
 }
 
 .ticks {
@@ -342,10 +359,20 @@
   background: var(--color-text-secondary);
 }
 
-/* On a phone the legend's keys stand in two even columns: no key left alone on a line. */
+/* On a phone the legend's keys stand in two even columns, each wrapping inside its column; the range key takes a row. */
 @media (max-width: 599px) {
   .legend {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, max-content));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .key {
+    white-space: normal;
+    min-width: 0;
+  }
+
+  .key[data-key='range'],
+  .key[data-key='shades'] {
+    grid-column: 1 / -1;
   }
 }

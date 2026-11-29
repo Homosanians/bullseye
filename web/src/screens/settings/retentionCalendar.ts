@@ -222,11 +222,13 @@ const isStep = (step: Step, day: Day): boolean => {
 };
 
 /**
- * The axis for a span `width` pixels wide (null: a test's DOM, where the step sizes are chosen by the span alone). In
- * the linear part (to 60 days) the finest step of day, week (Mondays), month, quarter, half-year or year whose labels
- * do not touch; in the pressed part beyond, the finest of month or coarser that does not touch them or crowd closer
- * than the linear part's. The year is written once, where it changes; a year step is its year. Today's and the far
- * end's labels give way to a step they would touch.
+ * The axis for a span `width` pixels wide (null: a test's DOM, where the step size is chosen by the span alone). To
+ * 60 days the finest of day, week (Mondays), month, quarter, half-year or year whose labels do not touch; past 60 days
+ * one size across the whole axis, month or coarser, so the pressed part is never stepped finer. A step whose label
+ * would run past the axis's edge keeps its gridline and draws no label. The year is written once, on the first tick
+ * of the new year (today's label when that step's label gives way). Today is always labelled: a step it would touch
+ * keeps its gridline, its label gives way. The far end's label gives way to any label it would touch; its gridline
+ * always stays.
  */
 export function calendarTicks(
   span: number,
@@ -236,7 +238,6 @@ export function calendarTicks(
 ): Axis {
   const now = dayOf(today, zone);
   const back = (day: Day) => (today - midnight(day, zone)) / DAY_MS;
-  // Every calendar day back to the span, near to far, with how far back it begins.
   const days: { day: Day; daysAgo: number }[] = [];
   for (let n = 1; n <= Math.ceil(span) + 1; n++) {
     const day = addDays(now, -n);
@@ -244,21 +245,20 @@ export function calendarTicks(
     if (daysAgo >= span) break;
     if (daysAgo > 0) days.push({ day, daysAgo });
   }
-  const pick = (step: Step, from: number, to: number) =>
-    days.filter((each) => each.daysAgo > from && each.daysAgo <= to && isStep(step, each.day));
-  // Labels: the year once where it changes (near to far), a year step its year alone.
-  const label = (ticks: { day: Day; daysAgo: number }[], step: (daysAgo: number) => Step) => {
-    let year = now.y;
-    return ticks.map(({ day, daysAgo }): Tick => {
+  const farDay = addDays(now, -roundedDays(span));
+  const pick = (step: Step) => days.filter((each) => isStep(step, each.day));
+  // The year on the first tick of a new year, walking from the far end towards today.
+  const label = (ticks: { day: Day; daysAgo: number }[], step: Step): Tick[] => {
+    let year = farDay.y;
+    const labelled = [...ticks].reverse().map(({ day, daysAgo }): Tick => {
       const words =
-        step(daysAgo) === 'year'
+        step === 'year'
           ? String(day.y)
-          : day.y === year
-            ? labelOf(day, { ...day }, zone)
-            : labelOf(day, now, zone);
+          : labelOf(day, day.y === year ? day : { ...day, y: day.y + 1 }, zone);
       year = day.y;
       return { daysAgo, label: words, anchor: 'middle' };
     });
+    return labelled.reverse();
   };
   const extentOf = (tick: Tick, px: number): [number, number] => {
     const x = (calendarX(tick.daysAgo, span) / 100) * px;
@@ -269,79 +269,54 @@ export function calendarTicks(
   };
   const touches = (a: [number, number], b: [number, number]) =>
     a[0] < b[1] + LABEL_GAP_PX && b[0] < a[1] + LABEL_GAP_PX;
-  const placeOf = (tick: Tick, px: number) => (calendarX(tick.daysAgo, span) / 100) * px;
-  const minGap = (ticks: Tick[], px: number) =>
-    ticks.length < 2
-      ? Number.POSITIVE_INFINITY
-      : Math.min(
-          ...ticks.slice(1).map((tick, i) => placeOf(ticks[i] as Tick, px) - placeOf(tick, px)),
-        );
-
-  const linearTo = Math.min(span, LINEAR_DAYS);
-  let linearStep: Step;
-  let olderStep: Step | null = span > LINEAR_DAYS ? 'month' : null;
+  // A step whose label would run past an edge is quiet: its gridline stays.
+  const edged = (ticks: Tick[], px: number): Tick[] =>
+    ticks.map((tick) => {
+      const [a, b] = extentOf(tick, px);
+      return a < 0 || b > px ? { ...tick, quiet: true } : tick;
+    });
+  const fits = (ticks: Tick[], px: number) => {
+    const spans = ticks.filter((tick) => tick.quiet !== true).map((tick) => extentOf(tick, px));
+    return spans.every((each, i) => spans.slice(0, i).every((other) => !touches(each, other)));
+  };
+  const sizes: readonly Step[] = span > LINEAR_DAYS ? COMPRESSED_STEPS : LINEAR_STEPS;
+  let steps: Tick[];
   if (width === null || width <= 0) {
-    linearStep = span <= 14 ? 'day' : span <= LINEAR_DAYS ? 'week' : 'month';
-    if (span > 730) olderStep = 'year';
+    const step: Step =
+      span <= 14 ? 'day' : span <= LINEAR_DAYS ? 'week' : span <= 730 ? 'month' : 'year';
+    steps = label(pick(step), step);
   } else {
-    const fits = (ticks: Tick[], kept: [number, number][]) => {
-      const spans = ticks.map((tick) => extentOf(tick, width));
-      return spans.every(
-        (each, i) =>
-          kept.every((other) => !touches(each, other)) &&
-          spans.slice(0, i).every((other) => !touches(each, other)),
-      );
-    };
-    linearStep =
-      LINEAR_STEPS.find((step) =>
-        fits(
-          label(pick(step, 0, linearTo), () => step),
-          [],
-        ),
-      ) ?? 'year';
-    if (olderStep !== null) {
-      const linear = label(pick(linearStep, 0, linearTo), () => linearStep);
-      const kept = linear.map((tick) => extentOf(tick, width));
-      const gap = minGap(linear, width);
-      olderStep =
-        COMPRESSED_STEPS.find((step) => {
-          const older = label(
-            [...pick(linearStep, 0, linearTo), ...pick(step, LINEAR_DAYS, span)],
-            (daysAgo) => (daysAgo > LINEAR_DAYS ? step : linearStep),
-          ).filter((tick) => tick.daysAgo > LINEAR_DAYS);
-          return fits(older, kept) && minGap(older, width) >= gap - 1;
-        }) ?? 'year';
-    }
+    const tried = sizes.map((step) => edged(label(pick(step), step), width));
+    steps = tried.find((ticks) => fits(ticks, width)) ?? tried.at(-1) ?? [];
   }
-  const chosen = [
-    ...pick(linearStep, 0, linearTo),
-    ...(olderStep === null ? [] : pick(olderStep, LINEAR_DAYS, span)),
-  ];
-  const steps = label(chosen, (daysAgo) =>
-    daysAgo > LINEAR_DAYS && olderStep !== null ? olderStep : linearStep,
-  );
 
-  const lastYear = chosen.at(-1)?.day.y ?? now.y;
-  const farDay = addDays(now, -roundedDays(span));
-  let todayTick: Tick | null = { daysAgo: 0, label: labelOf(now, now, zone), anchor: 'end' };
+  // Today: always labelled; a step it touches keeps its gridline. When a step that carried the year gives way, today
+  // carries it (it is then the first label of the new year).
+  let todayTick: Tick = { daysAgo: 0, label: labelOf(now, now, zone), anchor: 'end' };
+  const quieten = (tick: Tick): Tick =>
+    width !== null &&
+    width > 0 &&
+    tick.quiet !== true &&
+    touches(extentOf(tick, width), extentOf(todayTick, width))
+      ? { ...tick, quiet: true }
+      : tick;
+  steps = steps.map(quieten);
+  const yearGone = steps.some((tick) => tick.quiet === true && /\d{4}/.test(tick.label));
+  const drawnYear = steps.some((tick) => tick.quiet !== true && /\d{4}/.test(tick.label));
+  if (yearGone && !drawnYear) {
+    todayTick = { ...todayTick, label: labelOf(now, { ...now, y: now.y + 1 }, zone) };
+    steps = steps.map(quieten);
+  }
   let farTick: Tick | null = {
     daysAgo: span,
-    label: labelOf(farDay, { ...now, y: lastYear }, zone),
+    label: labelOf(farDay, farDay, zone),
     anchor: 'start',
   };
   if (steps.some((tick) => tick.label === farTick?.label)) farTick = null;
-  if (width !== null && width > 0) {
-    const stepSpans = steps.map((tick) => extentOf(tick, width));
-    if (stepSpans.some((each) => todayTick !== null && touches(each, extentOf(todayTick, width)))) {
-      todayTick = null;
-    }
-    const others = todayTick === null ? stepSpans : [...stepSpans, extentOf(todayTick, width)];
-    if (
-      farTick !== null &&
-      others.some((each) => farTick !== null && touches(each, extentOf(farTick, width)))
-    ) {
-      farTick = null;
-    }
+  if (farTick !== null && width !== null && width > 0) {
+    const far = extentOf(farTick, width);
+    const drawn = [todayTick, ...steps.filter((tick) => tick.quiet !== true)];
+    if (drawn.some((tick) => touches(extentOf(tick, width), far))) farTick = null;
   }
   return {
     steps,
