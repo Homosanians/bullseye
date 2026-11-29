@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { useState } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { english } from '../i18n/generated/english';
-import { stubViewportWidth } from '../test/viewport';
+import { stubNoRoomInline, stubViewportWidth } from '../test/viewport';
 import { presetGrid, type CellKey, type GridState } from './settings/retentionGrid';
 import { cellNumbers, keptEstimates } from './settings/retentionNumbers';
 import { RetentionGrid, type RetentionGridProps } from './settings/RetentionGridView';
@@ -100,6 +100,7 @@ test("shows each cell's rule and estimate", () => {
 
 test("opens a popover with the cell's rules and saves an Up to of 12 h", async () => {
   stubViewportWidth(1440);
+  stubNoRoomInline();
   const user = userEvent.setup();
   const onChange = vi.fn();
   render(<Harness start={CUSTOM} onChange={onChange} />);
@@ -144,6 +145,7 @@ test('below 1024 px of window the cell opens a sheet with Done', async () => {
 
 test('offers Not kept apart on event cells only', async () => {
   stubViewportWidth(1440);
+  stubNoRoomInline();
   const user = userEvent.setup();
   render(<Harness start={CUSTOM} />);
   await user.click(cell(/^Regular, high quality/));
@@ -160,6 +162,7 @@ test('offers Not kept apart on event cells only', async () => {
 
 test('under Fixed days a regular cell offers no As space allows', async () => {
   stubViewportWidth(1440);
+  stubNoRoomInline();
   const user = userEvent.setup();
   const days: GridState = {
     strategy: 'days',
@@ -183,6 +186,7 @@ test('under Fixed days a regular cell offers no As space allows', async () => {
 
 test('picks a preset and shows Custom after an edit', async () => {
   stubViewportWidth(1440);
+  stubNoRoomInline();
   const user = userEvent.setup();
   const onChange = vi.fn();
   render(<Harness start={presetGrid('standard')} onChange={onChange} />);
@@ -246,6 +250,7 @@ test('with Kept off, a regular cell that has a problem still says it as text', (
 
 test('the problem in the editor describes its field', async () => {
   stubViewportWidth(1440);
+  stubNoRoomInline();
   const user = userEvent.setup();
   render(<Harness start={CUSTOM} />);
   await user.click(cell(/^Regular, high quality/));
@@ -269,6 +274,7 @@ test('shows the reset on an overridden cell and calls onReset', async () => {
 
 test('names the cell in its error', async () => {
   stubViewportWidth(1440);
+  stubNoRoomInline();
   const user = userEvent.setup();
   render(<Harness start={CUSTOM} marks={{ eventLow: { error: 'Bullseye refused this value' } }} />);
   // A problem the screen passes (Bullseye's refusal) is said under the cell, named by it.
@@ -345,6 +351,7 @@ test('is rows at every width: Regular with Kept, then the four cells, never a 2Ã
 
 test('has no "Â·" and no "the box" in its text', async () => {
   stubViewportWidth(1440);
+  stubNoRoomInline();
   const user = userEvent.setup();
   const { container } = render(
     <Harness

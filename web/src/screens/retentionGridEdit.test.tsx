@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { SettingData } from '../api/types';
-import { stubViewportWidth } from '../test/viewport';
+import { stubNoRoomInline, stubViewportWidth } from '../test/viewport';
 import { gridOf, type GridStrategy } from './settings/retentionGrid';
 import { cellNumbers, keptEstimates } from './settings/retentionNumbers';
 import { RetentionGrid } from './settings/RetentionGridView';
@@ -86,6 +86,7 @@ async function openCell(user: ReturnType<typeof userEvent.setup>, name: string) 
 
 test('clearing a field after an edit leaves no stale draft and blocks Save', async () => {
   stubViewportWidth(1440);
+  stubNoRoomInline();
   const user = userEvent.setup();
   const onEdit = vi.fn();
   render(
@@ -119,6 +120,7 @@ test('clearing a field after an edit leaves no stale draft and blocks Save', asy
 
 test('under Fixed days the event row turns to Up to one cell at a time and unblocks once both are set', async () => {
   stubViewportWidth(1440);
+  stubNoRoomInline();
   const user = userEvent.setup();
   const onEdit = vi.fn();
   render(
@@ -157,6 +159,7 @@ test('under Fixed days the event row turns to Up to one cell at a time and unblo
 
 test('lengthening high quality past low quality, then low quality, ends valid', async () => {
   stubViewportWidth(1440);
+  stubNoRoomInline();
   const user = userEvent.setup();
   const onEdit = vi.fn();
   render(
