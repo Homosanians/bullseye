@@ -39,7 +39,7 @@ export interface KeptNumbers {
   fits: number | null;
   /** Days of a cap that binds (shorter than what fits); null when none does. */
   cap: number | null;
-  /** Regular footage not kept (events only), or event footage kept as regular footage is (Not kept apart). */
+  /** Regular footage not kept (events only), or event footage kept as regular footage is (Same as regular). */
   state?: 'notKept' | 'sameAsRegular' | 'noStream';
   /** Fixed days: the space holds less than the row's days, so it, not the days, is the limit. */
   spaceShort?: boolean;
@@ -311,7 +311,7 @@ export function cellNumbers(
   };
 }
 
-/** The rule a cell's row says: As space allows, Up to 12 h, Not kept apart; Not kept (events only). */
+/** The rule a cell's row says: As space allows, Up to 12 h, Same as regular; Not kept (events only). */
 function ruleText(grid: GridState, key: CellKey): string {
   const rule = grid.cells[key];
   const isEvent = key === 'eventHigh' || key === 'eventLow';
@@ -323,7 +323,7 @@ function ruleText(grid: GridState, key: CellKey): string {
 
 /**
  * What each row shows: its rule, and under it the cell's numbers ("27 of 144 d"). A cell at its own Up to says the cap
- * once, in its rule; footage not kept says so in its rule alone; an event cell not kept apart says Same as regular.
+ * once, in its rule; footage not kept says so in its rule alone; an event cell at Same as regular shows no figure, its rule says it.
  */
 export function keptEstimates(
   grid: GridState,
@@ -338,13 +338,9 @@ export function keptEstimates(
       each.cap !== null &&
       Math.abs(each.cap - cellRule.hours / 24) < 1e-9 &&
       reached(each);
-    // Not kept apart: its numbers are its regular row's, so the row says that instead of repeating them.
+    // Same as regular: its numbers are its regular row's, and its rule says so, so it shows no figure.
     const detail =
-      each.state === 'notKept' || atOwnCap
-        ? null
-        : cellRule.kind === 'apart'
-          ? getI18n().t('retentionGrid.sameAsRegular')
-          : formatKept(each);
+      each.state === 'notKept' || atOwnCap || cellRule.kind === 'apart' ? null : formatKept(each);
     return [key, { rule, detail }];
   });
   return Object.fromEntries(entries) as Record<CellKey, CellEstimate>;

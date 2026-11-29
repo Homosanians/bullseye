@@ -25,7 +25,7 @@ async function setEventRule(
   page: import('@playwright/test').Page,
   form: Locator,
   quality: 'high' | 'low',
-  rule: 'As space allows' | 'Up to' | 'Not kept apart',
+  rule: 'As space allows' | 'Up to' | 'Same as regular',
 ) {
   await form.getByRole('button', { name: new RegExp(`^Events, ${quality} quality`) }).click();
   const editor = page.getByRole('dialog', { name: `Events, ${quality} quality` });

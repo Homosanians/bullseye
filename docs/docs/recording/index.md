@@ -131,7 +131,7 @@ Pressing a row opens its rule: in a popover by the row on a desktop window, in a
 
 - **As space allows** keeps the footage as long as the space holds. On an event cell it is the event share: event footage keeps up to its share of the space (**Share of the space**, under Space split).
 - **Up to** a number of hours or days removes the footage once its end is older than that, even when there is room for it. It is an age pass, as the age limit is: the space it frees is not divided again inside the camera, it goes to the other cameras. Hours are shown under 48 hours, days from there when they are whole days. Up to 0 hours is not an age, and the cell says so: choose As space allows instead.
-- **Not kept apart** (event cells only): that quality's event footage is regular footage, aged by its regular cell. With both event cells not kept apart, event footage has no rule of its own.
+- **Same as regular** (event cells only): that quality's event footage is regular footage, aged by its regular cell. With both event cells at Same as regular, event footage has no rule of its own. The row shows no figure: its numbers are its regular row's.
 - **Kept**, on the Regular row, off: regular footage is not kept and only events are recorded (the Events only recording mode, with its hold window, as on Settings › Recording). Recording mode Never is not changed by the grid.
 
 **An event never goes before the regular footage around it.** Event footage of a quality lives as long as the longer of its event cell and its regular cell. A short regular cell (Regular, high quality: Up to 12 h) never cuts the high quality of an event kept for 7 days; an event cell shorter than its regular cell changes nothing, since the regular footage around the event stays anyway.
@@ -155,6 +155,23 @@ Pressing a row opens its rule: in a popover by the row on a desktop window, in a
 **On a camera** each cell follows the global grid until it is changed there. A row set for the camera shows a dot before its rule and a reset after it. The camera's timeline and rows say the camera's own numbers. The reset returns the cell to the global rule: its settings follow the global ones again, read as the global grid has them, and the other cell of its row keeps its rule through what the two share (the event mode and quality). A reset never changes the other cell, except when keeping it would make the row refused (one event cell As space allows and the other Up to under Fixed days, or high quality longer than low quality): then the whole row returns to the global rule. Under Fixed days, where a camera's high quality keeps the same total days as its low quality, resetting high quality keeps it apart for fewer days on that camera, and low quality keeps its days. Save is off while a cell has a problem (a screen reader reads why with Save); the line under the cell names it ("Regular, high quality: Up to 0 h is not a cap; choose As space allows"), and **Discard** puts the grid back as it was saved. The problem stays while you look at another settings page, until it is put right or discarded. Switching **Keep footage** to the other strategy while a problem is held drops the held edit: the grid shows the saved values again under the new strategy. A refused setting of the grid goes to the cell that writes it.
 
 A camera whose event footage used fixed event days under automatic retention (a mode the grid no longer offers there) shows its event cells as As space allows, and keeps them by the share from its next save.
+
+### Kept footage rules
+
+Each of the four rows has a rule. The (i) beside the **Regular** and **Events** subheadings says the same in one line each.
+
+Regular footage:
+
+- **As space allows**: kept until the disk is full, then the oldest goes.
+- **Up to**: deleted after this long, even with room left.
+
+Event footage:
+
+- **Same as regular**: deleted with the regular footage around it. Events have no rule of their own.
+- **As space allows**: kept after the regular footage is deleted, within the event share of the space.
+- **Up to**: kept after the regular footage is deleted, for at most this long.
+
+Example: Regular, high quality is As space allows and the disk holds 4 days of it. Events, high quality is As space allows and the event share holds 15 days. Regular footage goes after 4 days; an event clip stays until it is 15 days old, so for 11 days after the regular footage around it is gone.
 
 ### The age limit under automatic retention
 

@@ -89,7 +89,7 @@ test("shows each cell's rule and estimate", () => {
   );
   expect(cell(/^Events, high quality/)).toHaveTextContent('Up to 7 days');
   expect(cell(/^Events, low quality/)).toHaveAccessibleName(
-    'Events, low quality: Not kept apart, Same as regular',
+    'Events, low quality: Same as regular',
   );
   // Each row names its cell (look C: rows, no column heads).
   // Under the Regular and Events subheadings each row is named by its quality alone; its button's name stays whole.
@@ -143,20 +143,37 @@ test('below 1024 px of window the cell opens a sheet with Done', async () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
-test('offers Not kept apart on event cells only', async () => {
+test('the Regular and Events subheadings each carry an (i) tip saying what every rule does', async () => {
+  stubViewportWidth(1440);
+  const user = userEvent.setup();
+  render(<Harness start={CUSTOM} />);
+  await user.click(screen.getByRole('button', { name: 'More about Regular' }));
+  let tip = await screen.findByRole('tooltip');
+  expect(tip).toHaveTextContent('As space allows: kept until the disk is full.');
+  expect(tip).toHaveTextContent('Up to: deleted after this long, even with room left.');
+  await user.keyboard('{Escape}');
+
+  await user.click(screen.getByRole('button', { name: 'More about Events' }));
+  tip = await screen.findByRole('tooltip');
+  expect(tip).toHaveTextContent('Same as regular: deleted with regular footage.');
+  expect(tip).toHaveTextContent('As space allows: kept after regular footage is deleted.');
+  expect(tip).toHaveTextContent('Up to: kept after regular footage, at most this long.');
+});
+
+test('offers Same as regular on event cells only', async () => {
   stubViewportWidth(1440);
   stubNoRoomInline();
   const user = userEvent.setup();
   render(<Harness start={CUSTOM} />);
   await user.click(cell(/^Regular, high quality/));
   let dialog = screen.getByRole('dialog', { name: 'Regular, high quality' });
-  expect(within(dialog).queryByRole('radio', { name: 'Not kept apart' })).not.toBeInTheDocument();
+  expect(within(dialog).queryByRole('radio', { name: 'Same as regular' })).not.toBeInTheDocument();
   expect(within(dialog).getByRole('radio', { name: 'Up to' })).toBeChecked();
   await user.keyboard('{Escape}');
 
   await user.click(cell(/^Events, low quality/));
   dialog = screen.getByRole('dialog', { name: 'Events, low quality' });
-  expect(within(dialog).getByRole('radio', { name: 'Not kept apart' })).toBeChecked();
+  expect(within(dialog).getByRole('radio', { name: 'Same as regular' })).toBeChecked();
   expect(within(dialog).getByRole('radio', { name: 'As space allows' })).toBeInTheDocument();
 });
 

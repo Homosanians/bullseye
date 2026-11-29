@@ -74,7 +74,7 @@ async function setEventRule(
   user: ReturnType<typeof userEvent.setup>,
   form: HTMLElement,
   quality: 'high' | 'low',
-  rule: 'As space allows' | 'Up to' | 'Not kept apart',
+  rule: 'As space allows' | 'Up to' | 'Same as regular',
 ) {
   await user.click(eventCell(form, quality));
   const dialog = screen.getByRole('dialog');
@@ -94,15 +94,15 @@ function patched(calls: string[], target: string): Record<string, unknown> | und
     .values;
 }
 
-test('event footage is off by default: both event cells read Not kept apart, ageing as regular footage', async () => {
+test('event footage is off by default: both event cells read Same as regular, ageing as regular footage', async () => {
   renderSettings();
   const form = await retention();
 
   expect(eventCell(form, 'high')).toHaveAccessibleName(
-    'Events, high quality: Not kept apart, Same as regular',
+    'Events, high quality: Same as regular',
   );
   expect(eventCell(form, 'low')).toHaveAccessibleName(
-    'Events, low quality: Not kept apart, Same as regular',
+    'Events, low quality: Same as regular',
   );
   // The mode, its days and its quality are the grid's now.
   expect(within(form).queryByRole('radiogroup', { name: 'Event footage mode' })).toBeNull();
@@ -117,7 +117,7 @@ test('under fixed days an event cell Up to writes the days mode, its quality and
   );
   const form = await retention();
 
-  // An event cell turns to Up to a week; the low quality stays Not kept apart.
+  // An event cell turns to Up to a week; the low quality stays Same as regular.
   await setEventRule(user, form, 'high', 'Up to');
   expect(eventCell(form, 'high')).toHaveTextContent('Up to 7 days');
 
@@ -199,12 +199,12 @@ test('a camera keeps its own event footage from its panel', async () => {
   });
 });
 
-test('under fixed days the event cells are there too, Not kept apart while the mode is off', async () => {
+test('under fixed days the event cells are there too, Same as regular while the mode is off', async () => {
   renderSettings(createMockControlPlane(Date.now(), { retentionStrategy: 'days' }));
   const form = await retention();
 
-  expect(eventCell(form, 'high')).toHaveTextContent('Not kept apart');
-  expect(eventCell(form, 'low')).toHaveTextContent('Not kept apart');
+  expect(eventCell(form, 'high')).toHaveTextContent('Same as regular');
+  expect(eventCell(form, 'low')).toHaveTextContent('Same as regular');
   expect(within(form).queryByRole('radiogroup', { name: 'Event footage mode' })).toBeNull();
 });
 

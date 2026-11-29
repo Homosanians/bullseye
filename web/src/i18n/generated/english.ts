@@ -698,10 +698,20 @@ export const english = {
       rule: {
         space: 'As space allows',
         upTo: 'Up to {cap}',
-        apart: 'Not kept apart',
+        apart: 'Same as regular',
       },
       notKept: 'Not kept (events only)',
-      sameAsRegular: 'Same as regular',
+      ruleTips: {
+        regular: {
+          space: 'As space allows: kept until the disk is full.',
+          upTo: 'Up to: deleted after this long, even with room left.',
+        },
+        events: {
+          apart: 'Same as regular: deleted with regular footage.',
+          space: 'As space allows: kept after regular footage is deleted.',
+          upTo: 'Up to: kept after regular footage, at most this long.',
+        },
+      },
       cap: {
         hours: '{hours} h',
         days: '{days, plural, one {# day} other {# days}}',

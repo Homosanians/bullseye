@@ -351,7 +351,7 @@ async function setRule(
   user: ReturnType<typeof userEvent.setup>,
   container: HTMLElement,
   name: RegExp,
-  rule: 'As space allows' | 'Up to' | 'Not kept apart',
+  rule: 'As space allows' | 'Up to' | 'Same as regular',
   length?: { value: string; unit: 'hours' | 'days' },
 ) {
   await user.click(cell(container, name));
@@ -505,7 +505,7 @@ test('Fixed days: the days have no invented ceiling, up to the 100000 days the s
   );
   const kept = grid(await retention());
   await setRule(user, kept, /^Regular, low quality/, 'Up to', { value: '5000', unit: 'days' });
-  expect(within(kept).queryByText(/at most/)).toBeNull();
+  expect(within(kept).queryByText(/days at most/)).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => {
     expect(patches).toHaveLength(1);
