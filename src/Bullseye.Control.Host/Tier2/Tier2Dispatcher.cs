@@ -309,10 +309,13 @@ public sealed class Tier2Dispatcher : BackgroundService
         // Background work on a camera never keeps a live job of that camera waiting.
         var left = ready.Where(job => !(IsLive(job.Klass) ? liveCameras : cameras).Contains((job.Module, job.CameraId))).ToList();
 
-        // The second look comes after everything: only with nothing else waiting or out, and not right after it gave way; one at a time.
+        // The second look comes after everything: only with nothing else waiting or out, and not right after it gave way; one at a time. A job the hourly
+        // cap holds waits for the budget, not the compute, so it does not count (2026-11-29: a held catch-up backlog kept the second look, paid from its own
+        // share, waiting for hours).
         lock (_gate)
         {
-            if (running.Count > 0 || now < _recheckAfter || ready.Any(job => job.Klass != Tier2Classes.Recheck))
+            if (running.Count > 0 || now < _recheckAfter
+                || ready.Any(job => job.Klass != Tier2Classes.Recheck && _budget.Allow(job.Klass, job.CameraId, now, cached) != Tier2Allowance.Held))
             {
                 left.RemoveAll(job => job.Klass == Tier2Classes.Recheck);
             }
