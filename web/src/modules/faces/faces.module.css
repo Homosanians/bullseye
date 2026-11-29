@@ -267,6 +267,7 @@
 .faceTileWhere,
 .faceTileCount {
   position: absolute;
+  z-index: 1;
   max-width: calc(100% - 2 * var(--space-2));
   overflow: hidden;
   border-radius: var(--radius-control);
@@ -298,6 +299,7 @@
 
 .faceTileWho {
   position: absolute;
+  z-index: 1;
   left: var(--space-2);
   bottom: var(--space-2);
   max-width: calc(100% - 48px);
@@ -408,6 +410,10 @@
 .openedFoot {
   display: flex;
   justify-content: flex-end;
+}
+
+/* On a phone the sheet has no footer of its own: the line and the room are this one's. */
+.openedSheetFoot {
   padding: var(--space-3) var(--space-4);
   border-top: var(--border-width) solid var(--color-border);
 }

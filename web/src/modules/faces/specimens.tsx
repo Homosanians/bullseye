@@ -447,31 +447,84 @@ function SightingsSpecimen({ broken }: { broken: boolean }) {
   );
 }
 
-/** A group of unknown faces and a manager's Who is this?: named once, the group goes. */
-function UnknownGroupSpecimen({ broken }: { broken: boolean }) {
-  const [named, setNamed] = useState(false);
-  if (named && !broken) return <p className={styles.meta}>No unknown faces</p>;
+/** One tile of the grid: the face, where at the top, the count, and the chip over the picture. */
+function GroupTileSpecimen({ where, count }: { where: string; count: number }) {
   return (
-    <ul className={styles.groups} aria-label="Unknown faces">
-      <li className={styles.group}>
-        <FaceSquare size={72} />
-        <span className={styles.what}>
-          <span className={styles.who}>{broken ? 'Unknown 1' : 'Seen 3 times'}</span>
-          <span className={styles.meta}>Nov 24 to Nov 26</span>
-          <span className={styles.meta}>Gate</span>
-          {!broken && <span className={styles.meta}>Looks like Person A</span>}
+    <li className={styles.faceTile}>
+      <span className={styles.faceTileButton} aria-hidden="true">
+        <span className={styles.faceTileFace} style={{ display: 'flex' }}>
+          <FaceSquare size={168} />
         </span>
+        <span className={styles.faceTileWhere}>{where}</span>
+        <span className={styles.faceTileCount}>{count}</span>
+      </span>
+      <span className={`${picker.root} ${styles.faceTileWho}`}>
+        <Button variant="text" className={picker.pickerOnPicture}>
+          Who is this?
+        </Button>
+      </span>
+    </li>
+  );
+}
+
+/**
+ * The Unknown faces tab: a grid of faces, and a group opened with its
+ * sightings by day, two ticked, Split off on the button (Do); or the old long tile with a made-up
+ * name, dates that wrap, a middle dot and a status line after the split (Don't).
+ */
+function UnknownGroupSpecimen({ broken }: { broken: boolean }) {
+  const [split, setSplit] = useState(false);
+  if (broken) {
+    return (
+      <div className={styles.meta}>
+        <p className={styles.who}>Unknown 1</p>
+        <p>First 11/24/2026 · last 11/26/2026, Gate</p>
         <Button
           variant="link"
           onClick={() => {
-            setNamed(true);
+            setSplit(true);
           }}
         >
-          Who is this?
+          Split
         </Button>
-        {broken && named && <p className={styles.meta}>Named. Saved. 4 faces were left out.</p>}
-      </li>
-    </ul>
+        {split && <p>Split. Saved. 2 faces moved.</p>}
+      </div>
+    );
+  }
+  return (
+    <div style={{ display: 'grid', gap: 'var(--space-3)', maxWidth: 400 }}>
+      <ul className={styles.faceGrid} aria-label="Unknown faces">
+        <GroupTileSpecimen where="2 cameras" count={6} />
+        <GroupTileSpecimen where="Gate" count={1} />
+      </ul>
+      <div className={styles.openedBody} style={{ padding: 0 }}>
+        <span className={styles.meta}>2 cameras, Nov 27 to Nov 29</span>
+        <section className={styles.openedDay} aria-label="Today">
+          <h3 className={styles.openedDayHeading}>Today</h3>
+          <ul className={styles.openedSightings}>
+            {[
+              ['09:58', 'Gate', true],
+              ['08:15', 'Dune', false],
+            ].map(([time, camera, picked]) => (
+              <li
+                key={String(time)}
+                className={`${styles.openedSighting} ${picked ? styles.openedSightingPicked : ''}`}
+              >
+                <input type="checkbox" readOnly checked={Boolean(picked)} aria-label="Tick" />
+                <FaceSquare size={48} />
+                <span className={styles.what}>
+                  <span className={styles.who}>{time}</span>
+                  <span className={styles.meta}>{camera}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <div className={styles.openedFoot}>
+          <Button>Split off 1</Button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -831,16 +884,16 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-unknown-group',
     title: 'Face recognition: a group of unknown faces',
-    rule: "1h Task 12: unknown faces grouped by likeness are tiles in a grid (one column on a phone), not Cards: a list that grows. A tile shows the group's best face, how many times it was seen, from when to when, and the cameras, and a muted 'Looks like Person A' when it looks like someone the user is shown (the faces a naming left out say so on their own card, PR 532 review); it is never a person and has no name. A manager's Who is this? (a link button) opens the one picker; once the group is someone's, it goes: it is named once. A viewer sees the tiles with no button.",
+    rule: "Unknown faces grouped by likeness are a grid of square faces (two columns on a phone), Most seen or Most recent and the time (Last 7 days) over it. A tile is the group's best face with where it was seen at the top (the camera, or '2 cameras'), the count at the bottom right and a manager's Who is this? chip at the bottom left, beside the face's press, never inside it. A press opens the group beside the grid (a bottom sheet on a phone): its sightings, cameras and days, 'Looks like Person A' when it looks like someone the user is shown, a primary Who is this? for the whole group, then every sighting by day with its face, time, camera and a play link, and for a manager a tick on each and Split off N, which moves the ticked sightings into a group of their own. A group is never a person and has no name; named, it goes. A viewer sees no chip, tick or Split off.",
     draw: () => (
       <DoDont
         good={{
           example: <UnknownGroupSpecimen broken={false} />,
-          why: 'the group says what was seen, and once named it is gone: the button said the rest while it was busy.',
+          why: 'the grid is faces; the days and every sighting are the opened group’s, and Split off says the count on the button, which is busy while Bullseye answers.',
         }}
         bad={{
           example: <UnknownGroupSpecimen broken />,
-          why: 'a made-up name for a group ("Unknown 1") draws it as a person, and a status line after naming, the faces left out counted there, with the group left in place (save state lives on the button).',
+          why: 'a made-up name for a group ("Unknown 1") draws it as a person, long dates that wrap on a phone, a middle dot, and a status line after the split (save state lives on the button).',
         }}
       />
     ),

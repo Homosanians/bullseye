@@ -372,7 +372,7 @@ function GroupPanel({
   );
 
   const footer = canManage ? (
-    <div className={styles.openedFoot}>
+    <div className={cx(styles.openedFoot, phone && styles.openedSheetFoot)}>
       <Button
         disabled={picked.size === 0}
         busy={splitting}

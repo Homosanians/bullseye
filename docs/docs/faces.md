@@ -339,6 +339,27 @@ faces**. Users with Face recognition at View see all four. Only users at Manage 
   watch is left out before the groups are made, so it never shows and never joins two of your
   faces into one group: someone who watches fewer cameras may see a smaller group, or none.
   Faces older than their camera's `analysis.unknown_face_days` are in no group.
+- The groups are a grid of faces. Each tile shows the group's best face, the camera it was seen
+  on (or how many cameras) and how many times it was seen. **Most seen** puts the groups seen most
+  often first, **Most recent** the ones seen last. The time choice (**Last 7 days** at first, then
+  **Today**, **Last 24 hours**, **Last 30 days** or **Any time**) shows only the groups last seen
+  in it. There is no "Broad … Precise" control: the groups always follow the **Match threshold**
+  for all cameras.
+- **Opening a group** (a press on its face) shows it beside the grid, or in a sheet from the
+  bottom on a phone: how many sightings, on how many cameras, from which day to which, and whom
+  it looks like when you are shown them. Under that is every sighting of the group, one per
+  track, newest first and by day, each with its face, the time and the camera, 50 at a time
+  (**Show more**). A press on a sighting plays that moment.
+- **Split off** (Manage) takes faces that are someone else out of a group: tick their sightings
+  and press **Split off 2**. The sightings ticked become a group of their own (alike to each
+  other, they stay together), and the rest stay where they were. Nothing is deleted: no face,
+  face vector, track or sample. Bullseye only notes on the ticked tracks' faces that they were
+  split off together, so the two groups are never joined again however alike their faces are.
+  The same split again changes nothing. A split sighting goes on following its camera's
+  retention like any unknown face. Only sightings you may watch can be split, and never every
+  sighting of a group (nothing would be left). Faces seen later never join a group split off;
+  they group with the faces that were never split. A track whose faces face recognition reads
+  again (a re-index) loses its split and may join the first group again.
 - **Who is this?** (Manage) names a group (see [Saying who a face is](#saying-who-a-face-is)).
   As a **New person**, of the group's tracks, up to five whose best faces look alike to each other
   each give that face (fit to be a sample: at least 80 pixels high, sharp and frontal enough), and
