@@ -157,7 +157,7 @@ import { CameraSwipeSpecimen } from './CameraSwipeSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
 import { Tier2Specimen } from './Tier2Specimen';
-import { SettingRowKindsSpecimen } from './SettingRowKindsSpecimen';
+import { ChoiceRowNoChevronSpecimen, SettingRowKindsSpecimen } from './SettingRowKindsSpecimen';
 import {
   RetentionGridProblemSpecimen,
   RetentionGridSpecimen,
@@ -867,6 +867,7 @@ export function DesignSystemPage() {
         <Organisms />
         <SettingsPattern />
         <SettingRowKindsPattern />
+        <ChoiceRowNoChevronPattern />
         <RetentionGridPattern />
         <SettingsTablePattern />
         <SectionTabsPattern />
@@ -2702,9 +2703,21 @@ function SettingRowKindsPattern() {
     <Block
       id="setting-row-kinds"
       title="Settings rows by kind"
-      rule="Where a setting's control sits is its kind's rule alone, never a measured wrap (patterns/settings.md). Compact (a side panel, and below 1024 px) the label left and one right column, at least 240 px (--size-setting-control) and growing to its control up to 60 % of the row, where every control ends on one right edge; a camera's panel is 560 px (--size-camera-panel), docked only where the page keeps 600 px beside it. A choice that still does not fit becomes a value row. A row under 420 px follows the phone's rules: a switch, a short number and two short segments stay right; segments that are three or more or two over 16 characters, a select, radios, a duration or a switch with a number are a value row, the label then the value and a chevron, whose value opens the control in a BottomSheet with Done below 1024 px of window and in a Popover by the row from 1024 px, the change kept as the row keeps it, a control that saves at once closing it on success; a slider goes under its label at the full width, its value on the label's line. Tables and lists are blocks of their own, the label a heading over them. Don't: the same kind beside its label in one row and under it in the next."
+      rule="Where a setting's control sits is its kind's rule alone, never a measured wrap (patterns/settings.md). Compact (a side panel, and below 1024 px) the label left and one right column, at least 240 px (--size-setting-control) and growing to its control up to 60 % of the row, where every control ends on one right edge; a camera's panel is 560 px (--size-camera-panel), docked only where the page keeps 600 px beside it. A choice that still does not fit becomes a value row. A row under 420 px follows the phone's rules: a switch, a short number and two short segments stay right; segments that are three or more or two over 16 characters, a select, radios, a duration or a switch with a number are a value row, the label then the value with no chevron, the whole row one button that opens the control in a BottomSheet with Done below 1024 px of window and in a Popover by the row from 1024 px, the change kept as the row keeps it, a control that saves at once closing it on success; a slider goes under its label at the full width, its value on the label's line. Tables and lists are blocks of their own, the label a heading over them. Don't: the same kind beside its label in one row and under it in the next."
     >
       <SettingRowKindsSpecimen />
+    </Block>
+  );
+}
+
+function ChoiceRowNoChevronPattern() {
+  return (
+    <Block
+      id="choice-row-no-chevron"
+      title="A choice row has no chevron"
+      rule="What a row's end says (patterns/settings.md): › goes to another view, ⌄ opens in place, nothing is a choice made in place. A choice row changes its value in place: the label in secondary text, then the value at the right end in the accent colour at the regular weight, and no chevron. The whole row is one button: a press anywhere on it opens the control, in a BottomSheet below 1024 px of window and in a Popover by the row from 1024 px; the (i) and the reset on the label's line stay buttons of their own. The label, the value's line, the note and an error let a press through to the row; the (i) keeps its 44 px touch target. The row lights under the pointer (--color-surface-raised-hover), darkens while pressed (--color-surface-chip) and takes the focus ring inside its edge; its name is the label, the value and Change. The retention grid's stacked rows are choice rows too. A notification panel's row and a table's row open under themselves: the disclosure's down caret, turned while open. A chevron stays only where a row goes somewhere: a settings menu entry opening its section, a card's title link, Storage on the System card, a summary row that opens a list in the panel's place with Back. Don't: value › on a row whose value changes in place."
+    >
+      <ChoiceRowNoChevronSpecimen />
     </Block>
   );
 }
@@ -2715,7 +2728,7 @@ function RetentionGridPattern() {
       <Block
         id="retention-grid"
         title="Retention grid"
-        rule="The four keep rules of footage and nothing else (retention grid, 2026-11-28; look C, 2026-11-29; components.md, Added for the retention grid): regular and event footage, each in high and low quality, as plain rows with hairlines between them and no boxes (RetentionGrid), under the RetentionTimeline, on the Retention page and a camera's Retention panel. Presets above the rows under Automatic only (Standard, Events only, Saver; Custom shown when the grid matches none, never pressed). Quiet subheadings, Regular (with Kept at its right end: off, the regular rows read Not kept (events only)) and Events, over their two rows each; they open nothing. Each cell is a row button: its name left (Regular, high quality), its rule right (As space allows, Up to 12 h, Not kept apart) and, muted under it, now of fits (27 of 144 d; one number at the limit; up to N when a cap binds; Same as regular when not kept apart; never ≈), then a chevron. A row opens its rule in a Popover by it on a desktop window and in a BottomSheet with Done below 1024 px: a SegmentedControl of its rules (Not kept apart on event cells only; no As space allows on a regular cell under Fixed days), Up to with a DurationField in hours or days, the problem under it. It keeps no state and saves nothing itself: a screen drives it through useRetentionGridEdit, and the Save bar saves the drafts it reports. Don't: the outlined 2×2 boxes, each estimate repeated with other numbers."
+        rule="The four keep rules of footage and nothing else (retention grid, 2026-11-28; look C, 2026-11-29; components.md, Added for the retention grid): regular and event footage, each in high and low quality, as plain rows with hairlines between them and no boxes (RetentionGrid), under the RetentionTimeline, on the Retention page and a camera's Retention panel. Presets above the rows under Automatic only (Standard, Events only, Saver; Custom shown when the grid matches none, never pressed). Quiet subheadings, Regular (with Kept at its right end: off, the regular rows read Not kept (events only)) and Events, over their two rows each; they open nothing. Each cell is a row button: its name left (Regular, high quality), its rule right (As space allows, Up to 12 h, Not kept apart) and, muted under it, now of fits (27 of 144 d; one number at the limit; up to N when a cap binds; Same as regular when not kept apart; never ≈); no chevron: the whole row is the button, the rule in the accent colour, and it opens in place. A row opens its rule in a Popover by it on a desktop window and in a BottomSheet with Done below 1024 px: a SegmentedControl of its rules (Not kept apart on event cells only; no As space allows on a regular cell under Fixed days), Up to with a DurationField in hours or days, the problem under it. It keeps no state and saves nothing itself: a screen drives it through useRetentionGridEdit, and the Save bar saves the drafts it reports. Don't: the outlined 2×2 boxes, each estimate repeated with other numbers."
       >
         <RetentionGridSpecimen />
       </Block>

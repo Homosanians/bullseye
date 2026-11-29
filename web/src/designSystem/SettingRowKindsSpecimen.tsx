@@ -1,9 +1,12 @@
+import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { DurationField } from '../components/DurationField';
+import { Icon } from '../components/Icon';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { CompactRows, PhoneRows, SettingGroup, SettingRow } from '../components/SettingRow';
 import { Slider } from '../components/Slider';
 import { Switch } from '../components/Switch';
+import { PanelRow } from '../filters/SettingRows';
 import { DoDont } from './DoDont';
 import styles from './designSystem.module.css';
 
@@ -102,7 +105,7 @@ export function SettingRowKindsSpecimen() {
             </div>
           </div>
         ),
-        why: 'in the 560 px panel every control ends on one right edge, in the one 240 px column; on a phone the switch and the two-way choice stay right, a choice of three and a duration are value rows, the label then the value and a chevron, that open a sheet, and the slider goes under its label with its value on the label’s line.',
+        why: 'in the 560 px panel every control ends on one right edge, in the one 240 px column; on a phone the switch and the two-way choice stay right, a choice of three and a duration are value rows, the label then the value with no chevron, the whole row one button that opens a sheet, and the slider goes under its label with its value on the label’s line.',
       }}
       bad={{
         example: (
@@ -146,6 +149,70 @@ export function SettingRowKindsSpecimen() {
           </div>
         ),
         why: 'mixed rows, as before: one segmented choice beside its label and the next under it because it did not fit, the slider dropped under its label in a wide panel; the eye finds no edge.',
+      }}
+    />
+  );
+}
+
+/** A choice row as any other, drawn in a forced state (hover, pressed) by its wrapper. */
+function ChoiceStateRow({ label, value }: { label: string; value: string }) {
+  return (
+    <SettingRow label={label} labelFor="group" kind="choice" summary={value}>
+      <span />
+    </SettingRow>
+  );
+}
+
+/** The old row's look, drawn by hand for the Don't: "label … value ›" for a value changed in place. */
+function ChevronRowDont({ label, value }: { label: string; value: string }) {
+  return (
+    <div className={styles.chevronRowDont}>
+      <span className={styles.chevronRowDontLabel}>{label}</span>
+      <span className={styles.chevronRowDontValue}>
+        {value}
+        <Icon icon={ChevronRight} size="sm" />
+      </span>
+    </div>
+  );
+}
+
+/**
+ * A choice row changes its value in place, so it draws no chevron: the whole
+ * row is one button that opens the control in a sheet (a popover on a desktop window). A chevron
+ * stays only where a row goes somewhere: a settings menu entry that opens its section.
+ */
+export function ChoiceRowNoChevronSpecimen() {
+  return (
+    <DoDont
+      good={{
+        example: (
+          <div className={styles.rowKindsPhone}>
+            <CompactRows value>
+              <PhoneRows value>
+                <Recording />
+                <p className={styles.caption}>Under the pointer, then pressed:</p>
+                <div className={styles.choiceRowHover}>
+                  <ChoiceStateRow label="Pre-roll" value="5 sec" />
+                </div>
+                <div className={styles.choiceRowPressed}>
+                  <ChoiceStateRow label="Post-roll" value="10 sec" />
+                </div>
+              </PhoneRows>
+            </CompactRows>
+            <p className={styles.caption}>A row that opens under itself:</p>
+            <PanelRow label="Urgency" value="Normal" expanded={false} onOpen={noop} />
+          </div>
+        ),
+        why: 'the value in the accent colour, alone at the right end: a press anywhere on the row opens the choice; the row lights under the pointer, darkens while pressed and takes the focus ring, and its name says Change. A row that opens under itself ends in the down caret.',
+      }}
+      bad={{
+        example: (
+          <div className={styles.rowKindsPhone}>
+            <ChevronRowDont label="Recording" value="On events" />
+            <ChevronRowDont label="Before an event" value="5 sec" />
+          </div>
+        ),
+        why: '"value ›" on a row that changes its value in place: the chevron says it goes to another page, and nothing is gone to.',
       }}
     />
   );

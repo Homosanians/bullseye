@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Icon } from '../components/Icon';
 import { cx } from '../components/cx';
@@ -9,7 +9,8 @@ import list from './SwitchRow.module.css';
 
 /**
  * A row of the editor's When or Then (the approved mockup): the label at the
- * left, the value at the right, then a chevron, as the row opens its panel.
+ * left, the value at the right, then the disclosure's down caret, turned while open: the row opens
+ * its editor in place, under it, and goes nowhere, so never a "›".
  */
 export function PanelRow({
   label,
@@ -33,9 +34,11 @@ export function PanelRow({
     >
       <span className={styles.filtersSettingLabel}>{label}</span>
       <span className={styles.filtersSettingValue}>{value}</span>
-      <span className={styles.filtersChevron} data-chevron="" aria-hidden="true">
-        <Icon icon={ChevronRight} size="sm" />
-      </span>
+      <Icon
+        icon={ChevronDown}
+        size="sm"
+        className={cx(styles.filtersCaret, expanded === true && styles.filtersCaretOpen)}
+      />
     </button>
   );
 }

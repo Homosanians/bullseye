@@ -104,8 +104,13 @@
   outline-offset: -2px;
 }
 
+/* A row on the card: the raised hover, visible on it (PR 535 review). */
 .rowButton:hover:not(:disabled) {
-  background: var(--color-surface-hover);
+  background: var(--color-surface-raised-hover);
+}
+
+.rowButton:active:not(:disabled) {
+  background: var(--color-surface-chip);
 }
 
 .rowButton:disabled {
@@ -146,7 +151,7 @@
   margin-left: auto;
 }
 
-/* A cell's row: its name left, the rule and its numbers right, then a chevron. */
+/* A cell's row: its name left, the rule and its numbers right; no chevron, as its rule opens in place. */
 .rowButton {
   flex: 1;
   min-width: 0;
@@ -179,9 +184,13 @@
   text-align: right;
 }
 
-.rowButton svg {
-  flex: none;
-  color: var(--color-text-tertiary);
+/* The rule is the row's value: in the accent colour, something to change (PR 535 review). */
+.rowButton .rule {
+  color: var(--color-text-accent);
+}
+
+.rowButton:disabled .rule {
+  color: inherit;
 }
 
 /* ---------- The cell's editor: a popover on a desktop window, a sheet below ---------- */

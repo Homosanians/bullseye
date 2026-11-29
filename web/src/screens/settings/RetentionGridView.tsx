@@ -1,11 +1,9 @@
-import { ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DESKTOP_QUERY } from '../../breakpoints';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { DurationField, LONG_DURATION_UNITS } from '../../components/DurationField';
-import { Icon } from '../../components/Icon';
 import { InfoTip } from '../../components/InfoTip';
 import { Popover } from '../../components/Popover';
 import { SegmentedControl, type SegmentedOption } from '../../components/SegmentedControl';
@@ -205,7 +203,6 @@ export function RetentionGrid({
               </span>
               {estimate.detail !== null && <span className={styles.detail}>{estimate.detail}</span>}
             </span>
-            {!off && <Icon icon={ChevronRight} size="sm" />}
           </button>
           {/* After the row, centred on it. */}
           {overridden && onReset && (
