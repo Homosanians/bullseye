@@ -60,7 +60,10 @@ public static partial class RetentionPlanner
         public bool Any;
         public bool HasWindow;
 
-        public void Observe(long start, long end, long size, long now)
+        /// <summary>The start of the stream's window (<see cref="SpaceBudgets.WindowStart"/>), in ticks; set before the first segment.</summary>
+        public long WindowFrom;
+
+        public void Observe(long start, long end, long size)
         {
             if (Any)
             {
@@ -75,7 +78,7 @@ public static partial class RetentionPlanner
             }
 
             Used += size;
-            if (end > now - SpaceBudgets.RateWindow.Ticks)
+            if (end > WindowFrom)
             {
                 WindowBytes += size;
                 WindowCovered += Math.Max(0, end - start);
@@ -122,8 +125,8 @@ public static partial class RetentionPlanner
                 {
                     UsedBytes = Capped(Int128.Max(0, stats.Used - stats.Expired)),
                     BytesWindow = stats.WindowBytes,
-                    SpanWindow = stats.HasWindow ? TimeSpan.FromTicks(Math.Clamp(input.Now - stats.WindowFirst, 0, SpaceBudgets.RateWindow.Ticks)) : TimeSpan.Zero,
-                    CoveredWindow = TimeSpan.FromTicks(Math.Clamp(stats.WindowCovered, 0, SpaceBudgets.RateWindow.Ticks)),
+                    SpanWindow = stats.HasWindow ? TimeSpan.FromTicks(Math.Clamp(input.Now - stats.WindowFirst, 0, input.Now - stats.WindowFrom)) : TimeSpan.Zero,
+                    CoveredWindow = TimeSpan.FromTicks(Math.Clamp(stats.WindowCovered, 0, input.Now - stats.WindowFrom)),
                     OldestUtc = Utc(stats.Oldest),
                     NewestEndUtc = Utc(stats.NewestEnd),
                 });

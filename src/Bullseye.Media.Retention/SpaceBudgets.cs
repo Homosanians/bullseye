@@ -146,12 +146,30 @@ public static class SpaceBudgets
     {
         ArgumentNullException.ThrowIfNull(figure);
         ArgumentNullException.ThrowIfNull(camera);
-        return camera.EventsOnlyHold is null ? figure.CoveredWindow : figure.SpanWindow;
+        return IsEventsOnly(camera) ? figure.SpanWindow : figure.CoveredWindow;
     }
 
-    /// <summary>The retention a camera follows: its own, or the global one.</summary>
+    /// <summary>
+    /// The start of a stream's window at <paramref name="now"/>: a week back, or for a camera in Events only its switch to it when that is
+    /// later, so that the continuous footage it recorded before (which keeps its retention) does not hand it a continuous share for the
+    /// rest of the week.
+    /// </summary>
+    public static DateTimeOffset WindowStart(CameraRetention camera, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(camera);
+        DateTimeOffset week = now - RateWindow;
+        return IsEventsOnly(camera) && camera.EventsOnlySince is { } since && since > week ? (since < now ? since : now) : week;
+    }
+
+    /// <summary>
+    /// Whether the camera is set to Events only: its hold, or its switch time. The executor turns every hold off until the kept events
+    /// reach it after a start, so that the hold cuts no event footage, and keeps the switch time: the camera is still in Events only.
+    /// </summary>
+    private static bool IsEventsOnly(CameraRetention camera) => camera.EventsOnlyHold is not null || camera.EventsOnlySince is not null;
+
+    /// <summary>The retention a camera follows: its own, or the global one as for a camera the policy does not list.</summary>
     private static CameraRetention SettingsOf(RetentionPolicy policy, string camera) =>
-        policy.Cameras.TryGetValue(camera, out CameraRetention? own) && own is not null ? own : policy.Global;
+        policy.Cameras.TryGetValue(camera, out CameraRetention? own) && own is not null ? own : EventFootageRules.Unconfigured(policy.Global);
 
     /// <param name="figures">One entry per stream that has footage; a repeated stream is a mistake of the caller and the last wins.</param>
     /// <param name="policy">The shares, and the cameras that record.</param>

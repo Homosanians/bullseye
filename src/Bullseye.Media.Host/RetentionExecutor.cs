@@ -1206,8 +1206,8 @@ public sealed partial class RetentionExecutor : IDisposable
         {
             UsedBytes = usage.Bytes,
             BytesWindow = usage.WindowBytes,
-            SpanWindow = usage.WindowFirst is { } first ? TimeSpan.FromTicks(Math.Clamp((now - first).Ticks, 0, SpaceBudgets.RateWindow.Ticks)) : TimeSpan.Zero,
-            CoveredWindow = TimeSpan.FromTicks(Math.Clamp(usage.WindowCovered.Ticks, 0, SpaceBudgets.RateWindow.Ticks)),
+            SpanWindow = usage.WindowFirst is { } first ? TimeSpan.FromTicks(Math.Clamp((now - first).Ticks, 0, (now - WindowStart(usage.CameraId)).Ticks)) : TimeSpan.Zero,
+            CoveredWindow = TimeSpan.FromTicks(Math.Clamp(usage.WindowCovered.Ticks, 0, (now - WindowStart(usage.CameraId)).Ticks)),
             OldestUtc = usage.Oldest,
             NewestEndUtc = usage.NewestEnd,
         };
@@ -1216,8 +1216,11 @@ public sealed partial class RetentionExecutor : IDisposable
             [
                 .. owner._smoother.Apply(
                     now,
-                    [.. owner._index.StreamUsage(now - SpaceBudgets.RateWindow, (camera, stream) => !owner._smoother.Holds(now, camera, stream)).Select(Figure)]),
+                    [.. owner._index.StreamUsage((camera, stream) => owner._smoother.Holds(now, camera, stream) ? null : WindowStart(camera)).Select(Figure)]),
             ];
+
+        /// <summary>The start of a camera's rate window: a week back, or its switch to Events only when later.</summary>
+        private DateTimeOffset WindowStart(string camera) => SpaceBudgets.WindowStart(RetentionOf(camera), now);
 
         /// <summary>A deleted segment's bytes off its stream's figure, so the next round and the end of the pass need not read the index again.</summary>
         private void Forget(Deletion deletion)

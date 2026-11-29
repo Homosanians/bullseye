@@ -1624,16 +1624,16 @@ public sealed class SegmentIndex : IDisposable
 
     /// <summary>
     /// For every stream that has a closed row: its rows and bytes, the oldest start and the newest end of its footage,
-    /// and the bytes, first start and covered time of the rows that start at or after <paramref name="since"/>, for the streams
-    /// <paramref name="window"/> asks for (all when null): a caller that holds a stream's rate need not read its rows since. The bytes of a stream
+    /// and the bytes, first start and covered time of the rows that start at or after the moment <paramref name="windowFrom"/> gives
+    /// the stream, for the streams it gives one: a caller that holds a stream's rate gives none and does not read its rows. The bytes of a stream
     /// are a read of all its rows along the key (the table is clustered on it): milliseconds for a few hundred thousand
     /// rows, and no more than the stream has. The rest are searches of the key and a read of the rows since.
     /// Open segments, and closed ones whose row is not written yet, are not in it.
     /// </summary>
-    public IReadOnlyList<StreamUsage> StreamUsage(DateTimeOffset since, Func<string, StreamRole, bool>? window = null)
+    public IReadOnlyList<StreamUsage> StreamUsage(Func<string, StreamRole, DateTimeOffset?> windowFrom)
     {
+        ArgumentNullException.ThrowIfNull(windowFrom);
         Interlocked.Increment(ref _streamUsageReads);
-        long sinceMs = since.ToUnixTimeMilliseconds();
         var usage = new List<StreamUsage>();
         foreach ((string camera, StreamRole stream) in ClosedStreams())
         {
@@ -1660,13 +1660,13 @@ public sealed class SegmentIndex : IDisposable
                     }
                 }
 
-                if (window is null || window(camera, stream))
+                if (windowFrom(camera, stream) is { } since)
                 {
                     using SqliteCommand command = Command(connection, SegmentIndexSql.StreamSince);
                     Interlocked.Increment(ref _streamWindowReads);
                     command.Parameters.AddWithValue("$camera", camera);
                     command.Parameters.AddWithValue("$stream", number);
-                    command.Parameters.AddWithValue("$since", sinceMs);
+                    command.Parameters.AddWithValue("$since", since.ToUnixTimeMilliseconds());
                     using SqliteDataReader reader = command.ExecuteReader();
                     if (reader.Read())
                     {
