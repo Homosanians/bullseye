@@ -399,6 +399,16 @@ test('an opened row is followed by its details row', () => {
   expect(screen.queryByText('Flow of Gate')).not.toBeInTheDocument();
 });
 
+test('a row opens in place under its caret, a down chevron that turns, never a "›"', () => {
+  render(<Openable openKey="yard" />);
+  const open = screen.getByRole('button', { name: 'Show details for yard' });
+  const closed = screen.getByRole('button', { name: 'Show details for gate' });
+  expect(open.querySelector('.lucide-chevron-right')).toBeNull();
+  expect(open.querySelector('.lucide-chevron-down')).not.toBeNull();
+  expect(getComputedStyle(open).transform).toBe('rotate(180deg)');
+  expect(getComputedStyle(closed).transform).not.toContain('rotate');
+});
+
 test('the chevron says whether the row is open', async () => {
   const onToggle = vi.fn();
   render(<Openable openKey="yard" onToggle={onToggle} />);
