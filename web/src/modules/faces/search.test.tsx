@@ -16,7 +16,7 @@ import { SEARCH_FILTERS } from './searchFilters';
 
 /*
  * 1h Task 13: Search's Person and Unknown faces (drawn by the faces module only while it is on),
- * a face's claim on a result, a feed row and the event's details, and a manager's Add to list and
+ * a face's claim on a result, a feed row and the event's details, and a manager's Who is this? and
  * Right person / Wrong person there. The mock's people are made up ("Person A", "Person B").
  */
 
@@ -163,19 +163,22 @@ test('an identity claim shows method and word', async () => {
   expect(within(suggested).queryByText('Person A')).toBeNull();
 });
 
-test('a viewer sees no add to list', async () => {
+test('a viewer sees no Who is this?', async () => {
   const api = await box();
   renderRead(api, 'object-face-1', 'details', VIEWER);
   const read = await screen.findByTestId('module-read');
   expect(within(read).getByText('Person A')).toBeInTheDocument();
-  expect(within(read).queryByRole('button', { name: 'Add to list' })).toBeNull();
+  expect(within(read).queryByRole('button', { name: 'Who is this?' })).toBeNull();
   expect(within(read).queryByRole('button', { name: 'Right person' })).toBeNull();
   expect(within(read).queryByRole('button', { name: 'Wrong person' })).toBeNull();
   cleanup();
 
   renderRead(api, 'object-face-1', 'details');
   const managed = await screen.findByTestId('module-read');
-  expect(within(managed).getByRole('button', { name: 'Add to list' })).toBeInTheDocument();
+  // One Who is this?, never the two old dialogs' Add to list and Add to person.
+  expect(within(managed).getByRole('button', { name: 'Who is this?' })).toBeInTheDocument();
+  expect(within(managed).queryByRole('button', { name: 'Add to list' })).toBeNull();
+  expect(within(managed).queryByRole('button', { name: 'Add to person' })).toBeNull();
   expect(within(managed).getByRole('button', { name: 'Right person' })).toBeInTheDocument();
   expect(within(managed).getByRole('button', { name: 'Wrong person' })).toBeInTheDocument();
 });
@@ -198,20 +201,18 @@ test('a verdict is saved on its own button', async () => {
   });
 });
 
-test('adding a named face to a list asks first, then adds to the person', async () => {
+test("Who is this? in the event's details offers the person the face names first", async () => {
   const api = await box();
+  const adding = vi.spyOn(api, 'addFaceSample');
   const user = userEvent.setup();
   renderRead(api, 'object-face-1', 'details');
   const read = await screen.findByTestId('module-read');
-  await user.click(within(read).getByRole('button', { name: 'Add to list' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Add to list' });
-  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Someone');
-  await user.click(within(dialog).getByRole('checkbox', { name: 'Staff' }));
-  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
-  // Never merged silently: Bullseye says who it looks like, and the manager chooses.
-  expect(await within(dialog).findByText('This looks like Person A')).toBeInTheDocument();
-  await user.click(within(dialog).getByRole('button', { name: 'Add to Person A' }));
+  await user.click(within(read).getByRole('button', { name: 'Who is this?' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Who is this?' });
+  const looks = await within(dialog).findByRole('group', { name: 'Looks like' });
+  await user.click(within(looks).getByRole('option', { name: 'Person A' }));
   await waitFor(() => {
-    expect(screen.queryByRole('dialog', { name: 'Add to list' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Who is this?' })).toBeNull();
   });
+  expect(adding).toHaveBeenCalledWith('person-a', { sightingId: 'face-1' });
 });

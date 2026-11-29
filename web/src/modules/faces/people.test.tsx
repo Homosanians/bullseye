@@ -1,0 +1,416 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ScanFace } from 'lucide-react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { ApiError, createApiClient, type ApiClient } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import { createMockControlPlane } from '../../api/mock';
+import { PROBLEM_VALIDATION } from '../../api/types';
+import type { Area } from '../../screens/areas';
+import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
+import { stubViewportWidth } from '../../test/viewport';
+import { Faces } from './Faces';
+import manifest from './manifest.json';
+
+/*
+ * The People tab, at 390 px against the mock (made-up people "Person A"
+ * on "Staff" and "Person B"): a dense list of people, how often and when each was last seen; a
+ * person opens on their own view with a back arrow: their face with Upload photo, the name renamed
+ * in place, "…" with Merge into…, the last 24 hours, the samples, the lists they are in, and Delete,
+ * Cancel and Save; then where they were seen.
+ */
+
+vi.mock('./photoPixels', () => ({
+  photoPixels: () => Promise.resolve({ width: 4, height: 4, bgr: new Uint8Array(48) }),
+}));
+
+const NOW = Date.now();
+
+beforeEach(() => {
+  stubViewportWidth(390);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  window.location.hash = '';
+});
+
+const AREA: Area = {
+  id: 'faces',
+  label: 'Faces',
+  icon: ScanFace,
+  group: 'main',
+  screen: Faces,
+  module: 'faces',
+};
+
+async function box() {
+  const mock = createMockControlPlane(NOW, { catalogued: manifest.models });
+  const api = createApiClient({ fetch: (input, init) => mock.fetch(input, init) });
+  await api.updateCameraSettings('gate', { values: { 'analysis.face_recognition': true } });
+  return api;
+}
+
+const VIEWER = {
+  ...ADMIN_ME,
+  isAdmin: false,
+  level: 'viewOnly',
+  features: { faces: 'view' },
+} as const;
+
+function renderFaces(api: ApiClient, me = ADMIN_ME) {
+  const user = userEvent.setup();
+  render(
+    <ApiContext value={api}>
+      <AsAdmin me={me}>
+        <Faces area={AREA} path="" />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  return user;
+}
+
+type User = ReturnType<typeof userEvent.setup>;
+
+const peopleList = () => screen.findByRole('list', { name: 'People' });
+
+/** Opens a person from the list; their card is the region named for them. */
+async function open(user: User, name: string) {
+  const list = await peopleList();
+  await user.click(within(list).getByRole('button', { name: new RegExp(`^${name}`) }));
+  return screen.findByRole('region', { name });
+}
+
+async function pickPhoto(user: User, where: HTMLElement) {
+  const input = where.querySelector('input[type="file"]');
+  if (!(input instanceof HTMLInputElement)) throw new Error('no file input');
+  await user.upload(input, new File([new Uint8Array(10)], 'photo.jpg', { type: 'image/jpeg' }));
+}
+
+test('the list says how often each person was seen, and a person opens on their own view', async () => {
+  const api = await box();
+  const user = renderFaces(api);
+  const list = await peopleList();
+  const rowA = await within(list).findByRole('button', { name: /^Person A/ });
+  // Person A is named by one face of the mock; Person B by none.
+  await waitFor(() => {
+    expect(rowA).toHaveTextContent('1');
+  });
+  expect(within(list).getByRole('button', { name: /^Person B/ })).toHaveTextContent('0');
+
+  const card = await open(user, 'Person A');
+  // On a phone the card is its own view: the list goes, and the back arrow brings it again.
+  expect(screen.queryByRole('list', { name: 'People' })).toBeNull();
+  expect(within(card).getByText('Last 24 hours')).toBeInTheDocument();
+  expect(within(card).getByText('In lists: Staff')).toBeInTheDocument();
+  expect(await screen.findByText('Seen once')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'People' }));
+  expect(await peopleList()).toBeInTheDocument();
+});
+
+test('the search finds people by name', async () => {
+  const api = await box();
+  const user = renderFaces(api);
+  const list = await peopleList();
+  await within(list).findByRole('button', { name: /^Person A/ });
+  await user.type(screen.getByRole('searchbox', { name: 'Search people' }), 'b');
+  expect(within(list).queryByRole('button', { name: /^Person A/ })).toBeNull();
+  expect(within(list).getByRole('button', { name: /^Person B/ })).toBeInTheDocument();
+});
+
+test('Save is disabled until there is an edit, busy while saving, and the card closes on success', async () => {
+  const api = await box();
+  let answer: () => void = () => undefined;
+  const saving = vi.fn();
+  const slow: ApiClient = {
+    ...api,
+    saveFaceIdentity: (identityId, request) => {
+      saving(identityId, request);
+      return new Promise((resolve) => {
+        answer = () => {
+          resolve(api.saveFaceIdentity(identityId, request));
+        };
+      });
+    },
+  };
+  const user = renderFaces(slow);
+  const card = await open(user, 'Person B');
+  const save = within(card).getByRole('button', { name: 'Save' });
+  expect(save).toBeDisabled();
+
+  const name = within(card).getByRole('textbox', { name: 'Name' });
+  await user.clear(name);
+  await user.type(name, 'Person C');
+  expect(save).toBeEnabled();
+  await user.click(save);
+  expect(save).toHaveAttribute('aria-busy', 'true');
+  expect(saving).toHaveBeenCalledWith('person-b', { name: 'Person C' });
+  answer();
+
+  // Closed on success: back on the list, with the new name.
+  const list = await peopleList();
+  expect(await within(list).findByRole('button', { name: /^Person C/ })).toBeInTheDocument();
+});
+
+test('Cancel puts the name back and Save is disabled again', async () => {
+  const api = await box();
+  const user = renderFaces(api);
+  const card = await open(user, 'Person B');
+  const name = within(card).getByRole('textbox', { name: 'Name' });
+  await user.type(name, ' 2');
+  await user.click(within(card).getByRole('button', { name: 'Cancel' }));
+  // On a phone Cancel also goes back to the list; open again: nothing was saved.
+  const again = await open(user, 'Person B');
+  expect(within(again).getByRole('textbox', { name: 'Name' })).toHaveValue('Person B');
+  expect(within(again).getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
+test("the lists are changed from the card's Change and saved with Save", async () => {
+  const api = await box();
+  const adding = vi.spyOn(api, 'addFaceListMember');
+  const user = renderFaces(api);
+  const card = await open(user, 'Person B');
+  expect(within(card).getByText('In lists: none')).toBeInTheDocument();
+
+  await user.click(within(card).getByRole('button', { name: 'Change' }));
+  await user.click(within(card).getByRole('checkbox', { name: 'Staff' }));
+  await user.click(within(card).getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => {
+    expect(adding).toHaveBeenCalledWith('face-list-staff', { identityId: 'person-b' });
+  });
+  expect(
+    (await api.listFaceIdentities()).find((one) => one.id === 'person-b')?.lists.map((l) => l.name),
+  ).toEqual(['Staff']);
+});
+
+test('deleting a person asks for confirmation and names what goes', async () => {
+  const api = await box();
+  const user = renderFaces(api);
+  const card = await open(user, 'Person A');
+
+  await user.click(within(card).getByRole('button', { name: 'Delete' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Delete Person A' });
+  expect(dialog).toHaveTextContent(/their 1 sample/);
+  expect(dialog).toHaveTextContent(/every list/);
+  expect(dialog).toHaveTextContent(/every sighting that named or suggested them/);
+  expect(dialog).toHaveTextContent(
+    /The recordings and the events stay, with no name or face picture/,
+  );
+  await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+  await waitFor(async () => {
+    expect((await api.listFaceIdentities()).map((one) => one.name)).toEqual(['Person B']);
+  });
+  const list = await peopleList();
+  await waitFor(() => {
+    expect(within(list).queryByRole('button', { name: /^Person A/ })).toBeNull();
+  });
+});
+
+test('Merge into… is in the "…" menu, names both and closes on success', async () => {
+  // 1h Task 16b: Person B (one sample, on no list) is merged into Person A and goes.
+  const api = await box();
+  const user = renderFaces(api);
+  const card = await open(user, 'Person B');
+
+  await user.click(within(card).getByRole('button', { name: 'More' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Merge into…' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Merge Person B into…' });
+  expect(within(dialog).getByRole('combobox', { name: 'Person' })).toHaveTextContent(
+    'Person A, 1 sample',
+  );
+  expect(dialog).toHaveTextContent(
+    /Person B with 1 sample goes into Person A with 1 sample, who keeps their own name/,
+  );
+  expect(dialog).not.toHaveTextContent(/dropped/);
+  await user.click(within(dialog).getByRole('button', { name: 'Merge' }));
+
+  await waitFor(async () => {
+    expect((await api.listFaceIdentities()).map((one) => one.name)).toEqual(['Person A']);
+  });
+});
+
+test('a refused merge stays open with the refusal on Merge', async () => {
+  const api = await box();
+  const refusing: ApiClient = {
+    ...api,
+    mergeFaceIdentity: () =>
+      Promise.reject(
+        new ApiError({
+          type: 'urn:bullseye:problem:forbidden',
+          title: 'You may not merge them',
+          status: 403,
+        }),
+      ),
+  };
+  const user = renderFaces(refusing);
+  const card = await open(user, 'Person B');
+  await user.click(within(card).getByRole('button', { name: 'More' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Merge into…' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Merge Person B into…' });
+  await user.click(within(dialog).getByRole('button', { name: 'Merge' }));
+
+  await waitFor(() => {
+    expect(within(dialog).getByRole('button', { name: 'Merge' })).toHaveAttribute(
+      'title',
+      'You may not merge them',
+    );
+  });
+  expect(screen.getByRole('dialog', { name: 'Merge Person B into…' })).toBeInTheDocument();
+});
+
+test('a new person is made by name and opens on their card', async () => {
+  const api = await box();
+  const user = renderFaces(api);
+  await peopleList();
+
+  await user.click(screen.getByRole('button', { name: 'New person' }));
+  const dialog = await screen.findByRole('dialog', { name: 'New person' });
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Person C');
+  await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  const card = await screen.findByRole('region', { name: 'Person C' });
+  expect(within(card).getByText('No samples yet')).toBeInTheDocument();
+});
+
+test('a new person is made from a photo after its face is shown', async () => {
+  const api = await box();
+  const enrolling = vi.spyOn(api, 'enrolFacePhoto');
+  const making = vi.spyOn(api, 'createFaceIdentity');
+  const user = renderFaces(api);
+  await peopleList();
+
+  await user.click(screen.getByRole('button', { name: 'New person' }));
+  const dialog = await screen.findByRole('dialog', { name: 'New person' });
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Person C');
+  await pickPhoto(user, dialog);
+  expect(
+    await within(dialog).findByRole('img', { name: 'The face found in the photo' }),
+  ).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Create' }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(making).not.toHaveBeenCalled();
+  expect(enrolling.mock.calls[0]?.[0]).toMatchObject({ name: 'Person C' });
+  const card = await screen.findByRole('region', { name: 'Person C' });
+  expect(within(card).getByText('Samples')).toBeInTheDocument();
+});
+
+test("a photo shows the face found before it is saved to a person's samples", async () => {
+  const api = await box();
+  const checking = vi.spyOn(api, 'checkFacePhoto');
+  const enrolling = vi.spyOn(api, 'enrolFacePhoto');
+  const user = renderFaces(api);
+  const card = await open(user, 'Person B');
+
+  await user.click(within(card).getByRole('button', { name: 'Upload photo' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Upload a photo of Person B' });
+  expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+  await pickPhoto(user, dialog);
+
+  expect(
+    await within(dialog).findByRole('img', { name: 'The face found in the photo' }),
+  ).toBeInTheDocument();
+  expect(checking.mock.calls[0]?.[0]).toMatchObject({ width: 4, height: 4 });
+  expect(enrolling).not.toHaveBeenCalled();
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  expect(enrolling.mock.calls[0]?.[0]).toMatchObject({ identityId: 'person-b' });
+  await waitFor(async () => {
+    expect((await api.getFaceIdentity('person-b')).samples).toHaveLength(2);
+  });
+});
+
+test('a photo Bullseye refuses says why on the button that chose it, and nothing is saved', async () => {
+  const api = await box();
+  const enrolling = vi.spyOn(api, 'enrolFacePhoto');
+  const refusing: ApiClient = {
+    ...api,
+    checkFacePhoto: () =>
+      Promise.reject(
+        new ApiError({
+          type: PROBLEM_VALIDATION,
+          title: 'The request is not valid',
+          status: 422,
+          errors: [
+            {
+              path: 'photo',
+              message: 'This photo holds 2 faces. Give a photo of one person alone.',
+            },
+          ],
+        }),
+      ),
+  };
+  const user = renderFaces(refusing);
+  const card = await open(user, 'Person B');
+
+  await user.click(within(card).getByRole('button', { name: 'Upload photo' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Upload a photo of Person B' });
+  await pickPhoto(user, dialog);
+
+  expect(await within(dialog).findByText(/This photo holds 2 faces/)).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(enrolling).not.toHaveBeenCalled();
+});
+
+test('a sample is removed from the card, and on touch a select mode removes several', async () => {
+  const api = await box();
+  await api.addFaceSample('person-a', { sightingId: 'face-3' });
+  const removing = vi.spyOn(api, 'removeFaceSample');
+  const user = renderFaces(api);
+  const card = await open(user, 'Person A');
+  const samples = await within(card).findByRole('list', { name: 'Samples of Person A' });
+  expect(within(samples).getAllByRole('listitem')).toHaveLength(2);
+
+  await user.click(within(card).getByRole('button', { name: 'Select' }));
+  for (const box of within(samples).getAllByRole('checkbox')) await user.click(box);
+  await user.click(within(card).getByRole('button', { name: 'Remove 2' }));
+
+  await waitFor(() => {
+    expect(removing).toHaveBeenCalledTimes(2);
+  });
+  await waitFor(async () => {
+    expect((await api.getFaceIdentity('person-a')).samples).toHaveLength(0);
+  });
+});
+
+test('a sample from a sighting opens Who is this? for another person', async () => {
+  const api = await box();
+  await api.addFaceSample('person-a', { sightingId: 'face-3' });
+  const user = renderFaces(api);
+  const card = await open(user, 'Person A');
+  const samples = await within(card).findByRole('list', { name: 'Samples of Person A' });
+  await user.click(within(card).getByRole('button', { name: 'Select' }));
+  const boxes = within(samples).getAllByRole('checkbox');
+  await user.click(boxes[1] as HTMLElement);
+
+  await user.click(within(card).getByRole('button', { name: 'Who is this?' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Who is this?' });
+  // The person it is a sample of is not offered, and no new person is made from it here.
+  expect(within(dialog).queryByRole('option', { name: 'Person A' })).toBeNull();
+  expect(await within(dialog).findByRole('option', { name: 'Person B' })).toBeInTheDocument();
+});
+
+test('faces at view shows the people without a change', async () => {
+  // The faces feature at view reads; manage changes. The box refuses the rest.
+  const api = await box();
+  const user = renderFaces(api, VIEWER);
+  const card = await open(user, 'Person A');
+  expect(within(card).queryByRole('textbox', { name: 'Name' })).toBeNull();
+  expect(within(card).queryByRole('button', { name: 'Delete' })).toBeNull();
+  expect(within(card).queryByRole('button', { name: 'Save' })).toBeNull();
+  expect(within(card).queryByRole('button', { name: 'Upload photo' })).toBeNull();
+  expect(within(card).queryByRole('button', { name: 'Change' })).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'People' }));
+  expect(screen.queryByRole('button', { name: /New person/ })).toBeNull();
+});

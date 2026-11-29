@@ -2,10 +2,9 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { ScanFace } from 'lucide-react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { ApiError, createApiClient, type ApiClient } from '../../api/client';
+import { createApiClient, type ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
-import { PROBLEM_FACE_GROUP_LINKED, PROBLEM_VALIDATION } from '../../api/types';
 import { leadInOf, playFromMs } from '../../events/playFrom';
 import { AREAS, type Area } from '../../screens/areas';
 import { liveHref } from '../../screens/liveAddress';
@@ -72,121 +71,6 @@ test('the faces screen is an area now that face recognition is no longer coming 
   expect(COMING_LATER.has('faces')).toBe(false);
   expect(Object.keys(SCREENS)).toEqual(['faces']);
   expect(AREAS.some((area) => area.id === 'faces')).toBe(true);
-});
-
-test('deleting a person asks for confirmation and names what goes', async () => {
-  const api = await box();
-  const user = renderFaces(api);
-  const card = await cardOf('Person A');
-
-  await user.click(within(card).getByRole('button', { name: 'Delete' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Delete Person A' });
-
-  // It names the samples, the lists and the sightings' faces that go (named or suggested), and what stays.
-  expect(dialog).toHaveTextContent(/their 1 sample/);
-  expect(dialog).toHaveTextContent(/every list/);
-  expect(dialog).toHaveTextContent(/every sighting that named or suggested them/);
-  expect(dialog).toHaveTextContent(
-    /The recordings and the events stay, with no name or face picture/,
-  );
-  await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
-
-  await waitFor(() => {
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-  await waitFor(async () => {
-    expect((await api.listFaceIdentities()).map((one) => one.name)).toEqual(['Person B']);
-  });
-  await waitFor(() => {
-    expect(screen.queryByRole('heading', { name: 'Person A' })).toBeNull();
-  });
-});
-
-test('merging a person names both, says what happens and closes on success', async () => {
-  // 1h Task 16b: Person B (one sample, on no list) is merged into Person A and goes.
-  const api = await box();
-  const user = renderFaces(api);
-  const card = await cardOf('Person B');
-
-  await user.click(within(card).getByRole('button', { name: 'Merge into…' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Merge Person B into…' });
-
-  // The other people, told apart by their samples; then both named and what happens.
-  const picker = within(dialog).getByRole('combobox', { name: 'Person' });
-  expect(picker).toHaveTextContent('Person A, 1 sample');
-  await user.click(picker);
-  expect(screen.getAllByRole('option').map((one) => one.textContent)).toEqual([
-    'Person A, 1 sample',
-  ]);
-  await user.click(screen.getByRole('option', { name: 'Person A, 1 sample' }));
-  expect(dialog).toHaveTextContent(
-    /Person B with 1 sample goes into Person A with 1 sample, who keeps their own name/,
-  );
-  // Two samples together drop none, so the dialog says nothing of dropping.
-  expect(dialog).not.toHaveTextContent(/dropped/);
-  expect(dialog).toHaveTextContent(/This cannot be undone/);
-  await user.click(within(dialog).getByRole('button', { name: 'Merge' }));
-
-  await waitFor(() => {
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-  await waitFor(async () => {
-    expect((await api.listFaceIdentities()).map((one) => one.name)).toEqual(['Person A']);
-  });
-  await waitFor(() => {
-    expect(screen.queryByRole('heading', { name: 'Person B' })).toBeNull();
-  });
-});
-
-test('a refused merge stays open with the refusal on Merge', async () => {
-  const api = await box();
-  const refusing: ApiClient = {
-    ...api,
-    mergeFaceIdentity: () =>
-      Promise.reject(
-        new ApiError({
-          type: 'urn:bullseye:problem:forbidden',
-          title: 'You may not merge them',
-          status: 403,
-        }),
-      ),
-  };
-  const user = renderFaces(refusing);
-  const card = await cardOf('Person B');
-
-  await user.click(within(card).getByRole('button', { name: 'Merge into…' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Merge Person B into…' });
-  await user.click(within(dialog).getByRole('button', { name: 'Merge' }));
-
-  await waitFor(() => {
-    expect(within(dialog).getByRole('button', { name: 'Merge' })).toHaveAttribute(
-      'title',
-      'You may not merge them',
-    );
-  });
-  expect(within(dialog).getByRole('button', { name: 'Merge' })).toHaveAccessibleDescription(
-    /You may not merge them/,
-  );
-  expect(screen.getByRole('dialog', { name: 'Merge Person B into…' })).toBeInTheDocument();
-  expect((await api.listFaceIdentities()).map((one) => one.name)).toEqual(['Person A', 'Person B']);
-});
-
-test('a new person is made by name and the dialog closes on success', async () => {
-  const api = await box();
-  const user = renderFaces(api);
-  await screen.findByRole('heading', { name: 'Person A' });
-
-  await user.click(screen.getByRole('button', { name: 'New person' }));
-  const dialog = await screen.findByRole('dialog', { name: 'New person' });
-  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Person C');
-  await user.click(within(dialog).getByRole('button', { name: 'Create' }));
-
-  await waitFor(() => {
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-  expect(await screen.findByRole('heading', { name: 'Person C' })).toBeInTheDocument();
-  // A person made by name has no sample yet, and says where one comes from.
-  expect(within(await cardOf('Person C')).getByText('No samples yet')).toBeInTheDocument();
 });
 
 test('a list takes a person and lets them go, and the person stays enrolled', async () => {
@@ -309,127 +193,6 @@ test('a name without its score and word, as a link-only crop, is never drawn as 
   expect(within(row).queryByText('Staff')).toBeNull();
 });
 
-test('naming an unknown group asks for a name and lists once', async () => {
-  const api = await box();
-  const naming = vi.spyOn(api, 'nameFaceGroup');
-  const user = renderFaces(api, 'unknown');
-  const groups = await screen.findByRole('list', { name: 'Unknown faces' });
-  const [group] = within(groups).getAllByRole('listitem');
-  if (!group) throw new Error('no group drawn');
-  expect(group).toHaveTextContent('Seen 3 times');
-  expect(group).toHaveTextContent('Gate');
-
-  await user.click(within(group).getByRole('button', { name: 'Name this person' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Name this person' });
-  // A name is asked first.
-  await user.click(within(dialog).getByRole('button', { name: 'Name' }));
-  expect(within(dialog).getByText('Give it a name.')).toBeInTheDocument();
-  expect(naming).not.toHaveBeenCalled();
-
-  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Person C');
-  await user.click(within(dialog).getByRole('checkbox', { name: 'Staff' }));
-  await user.click(within(dialog).getByRole('button', { name: 'Name' }));
-
-  await waitFor(() => {
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-  expect(naming).toHaveBeenCalledTimes(1);
-  expect(naming).toHaveBeenCalledWith('group-1', {
-    name: 'Person C',
-    listIds: ['face-list-staff'],
-  });
-  // Named once: the group is gone, and the person is on the list chosen.
-  expect(await screen.findByText('No unknown faces')).toBeInTheDocument();
-  const people = await api.listFaceIdentities();
-  expect(people.find((one) => one.name === 'Person C')?.lists.map((list) => list.name)).toEqual([
-    'Staff',
-  ]);
-});
-
-test('naming a group that looks like someone asks to add to them or make a new person', async () => {
-  // PR 469 re-review: a group linked to a person the manager is shown answers 409 with that person;
-  // the dialog says so and the manager chooses, never silently.
-  const api = await box();
-  const asked: (string | undefined)[] = [];
-  const confirmed: (string | undefined)[] = [];
-  const linking: ApiClient = {
-    ...api,
-    nameFaceGroup: async (groupId, request) => {
-      asked.push(request.resolve);
-      if (request.resolve !== undefined) confirmed.push(request.identityId);
-      if (request.resolve === undefined) {
-        throw new ApiError({
-          type: PROBLEM_FACE_GROUP_LINKED,
-          title: 'This group looks like someone already enrolled',
-          status: 409,
-          linkedPerson: { id: 'person-a', name: 'Person A' },
-        });
-      }
-      if (request.resolve === 'addToExisting') {
-        return { ...(await api.getFaceIdentity('person-a')), enrolled: 3, leftOut: 0 };
-      }
-      return api.nameFaceGroup(groupId, request);
-    },
-  };
-  const user = renderFaces(linking, 'unknown');
-  await user.click(await screen.findByRole('button', { name: 'Name this person' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Name this person' });
-  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Person C');
-  await user.click(within(dialog).getByRole('button', { name: 'Name' }));
-
-  expect(await within(dialog).findByText('This looks like Person A')).toBeInTheDocument();
-  expect(within(dialog).getByRole('button', { name: 'Make a new person' })).toBeInTheDocument();
-  await user.click(within(dialog).getByRole('button', { name: 'Add to Person A' }));
-
-  await waitFor(() => {
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-  expect(asked).toEqual([undefined, 'addToExisting']);
-  // PR 532 review: the person confirmed goes with the answer, so a link that moved meanwhile asks again.
-  expect(confirmed).toEqual(['person-a']);
-});
-
-test('adding a group to the person it looks like says why Bullseye refused, in its words', async () => {
-  // Add to Person A failed with only "The request cannot be used as it is".
-  const api = await box();
-  const refusing: ApiClient = {
-    ...api,
-    nameFaceGroup: async (_groupId, request) => {
-      await Promise.resolve();
-      if (request.resolve === undefined) {
-        throw new ApiError({
-          type: PROBLEM_FACE_GROUP_LINKED,
-          title: 'This group looks like someone already enrolled',
-          status: 409,
-          linkedPerson: { id: 'person-a', name: 'Person A' },
-        });
-      }
-      throw new ApiError({
-        type: PROBLEM_VALIDATION,
-        title: 'The request cannot be used as it is',
-        status: 422,
-        errors: [
-          {
-            path: 'id',
-            message:
-              'No face of this group is at least 80 pixels high and sharp and frontal enough to enrol.',
-          },
-        ],
-      });
-    },
-  };
-  const user = renderFaces(refusing, 'unknown');
-  await user.click(await screen.findByRole('button', { name: 'Name this person' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Name this person' });
-  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Person C');
-  await user.click(within(dialog).getByRole('button', { name: 'Name' }));
-  await user.click(await within(dialog).findByRole('button', { name: 'Add to Person A' }));
-
-  expect(
-    await within(dialog).findByText(/No face of this group is at least 80 pixels/),
-  ).toBeInTheDocument();
-});
-
 test('a group that looks like someone says so on its card', async () => {
   // PR 532 review: the faces a naming left out come back as a group that looks like the person; the
   // card says so for as long as it is shown, never a status line after the naming.
@@ -470,20 +233,7 @@ test('unknown faces cut short say they are the newest, and a whole list says not
   expect(await screen.findByText('Showing the newest unknown faces')).toBeInTheDocument();
 });
 
-test('naming a group says so when the lists could not be read, never dropping them silently', async () => {
-  const api = await box();
-  const refusing: ApiClient = {
-    ...api,
-    listFaceLists: () => Promise.reject(new Error('The lists could not be read')),
-  };
-  const user = renderFaces(refusing, 'unknown');
-  await user.click(await screen.findByRole('button', { name: 'Name this person' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Name this person' });
-  expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
-  expect(within(dialog).queryByRole('checkbox')).toBeNull();
-});
-
-test('faces at view shows the people and the lists without a change', async () => {
+test('faces at view shows the lists without a change', async () => {
   // The faces feature at view reads; manage changes. The box refuses the rest.
   const api = await box();
   const viewer = {
@@ -492,13 +242,7 @@ test('faces at view shows the people and the lists without a change', async () =
     level: 'viewOnly',
     features: { faces: 'view' },
   } as const;
-  renderFaces(api, '', viewer);
-  const person = await cardOf('Person A');
-  expect(within(person).queryByRole('button', { name: 'Rename' })).toBeNull();
-  expect(within(person).queryByRole('button', { name: 'Delete' })).toBeNull();
-  expect(screen.queryByRole('button', { name: /New person/ })).toBeNull();
-  cleanup();
-
+  // The People tab at view: people.test.tsx.
   renderFaces(api, 'lists', viewer);
   const list = await cardOf('Staff');
   expect(within(list).queryByRole('button', { name: /Add a person/ })).toBeNull();
@@ -510,5 +254,5 @@ test('faces at view shows the people and the lists without a change', async () =
   renderFaces(api, 'unknown', viewer);
   const groups = await screen.findByRole('list', { name: 'Unknown faces' });
   expect(within(groups).getByText('Seen 3 times')).toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Name this person' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Who is this?' })).toBeNull();
 });

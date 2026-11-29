@@ -60,7 +60,7 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'No people you are shown yet':
       "the Person condition's EmptyState words (faces.conditionNoPeople, PersonCard)",
     'No one else is enrolled yet':
-      "Add to person's EmptyState words (faces.noOneToAddTo, AddToPersonDialog)",
+      "Who is this?'s EmptyState words (faces.noOneToAddTo, WhoIsThis)",
   },
   'screens/Logs.tsx': {
     'No events yet': "the Logs EmptyState's words (emptyText)",
