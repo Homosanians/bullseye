@@ -115,12 +115,9 @@ export function FacePicture({
 }
 
 /**
- * A name asked in a short dialog, for a new person or list or a new name, or for a group of
- * unknown faces with the lists it goes on (`children`, under the name). Its button is busy while
- * Bullseye answers and the dialog closes on success; a refused name is said under it, any other
- * refusal marked on the button (README rule 23). `onSave` answering `'ask'` keeps the dialog open
- * for a question its `children` ask, and `actions` then replace Cancel and the save button with
- * the answers, each busy and refused on itself.
+ * A name asked in a short dialog, for a new person (a photo under the name, `children`) or a new
+ * list. Its button is busy while Bullseye answers and the dialog closes on success; a refused name
+ * is said under it, any other refusal marked on the button (README rule 23).
  */
 export function NameDialog({
   title,
@@ -129,7 +126,6 @@ export function NameDialog({
   placeholder,
   suggestions = [],
   children,
-  actions,
   onSave,
   onClose,
 }: {
@@ -139,8 +135,7 @@ export function NameDialog({
   placeholder?: string;
   suggestions?: readonly string[];
   children?: ReactNode;
-  actions?: ReactNode;
-  /** Saves the name; resolving to `'ask'` keeps the dialog open for a question. */
+  /** Saves the name; the caller closes the dialog once it resolves. */
   onSave: (name: string) => Promise<unknown>;
   onClose: () => void;
 }) {
@@ -160,7 +155,7 @@ export function NameDialog({
     failures.succeed('save');
     setBusy(true);
     try {
-      if ((await onSave(name.trim())) === 'ask') setBusy(false);
+      await onSave(name.trim());
     } catch (refused) {
       setBusy(false);
       const field = fieldRefusal(refused, 'name');
@@ -176,7 +171,7 @@ export function NameDialog({
         aria-label={title}
         onSubmit={(event) => {
           event.preventDefault();
-          if (actions === undefined) void save();
+          void save();
         }}
       >
         <TextInput
@@ -209,22 +204,18 @@ export function NameDialog({
         {children}
         {failures.announcer}
         <ModalActions>
-          {actions ?? (
-            <>
-              <Button block onClick={onClose}>
-                {t('faces.cancel')}
-              </Button>
-              <Button
-                block
-                variant="primary"
-                type="submit"
-                busy={busy}
-                saveFailure={failures.of('save')}
-              >
-                {action}
-              </Button>
-            </>
-          )}
+          <Button block onClick={onClose}>
+            {t('faces.cancel')}
+          </Button>
+          <Button
+            block
+            variant="primary"
+            type="submit"
+            busy={busy}
+            saveFailure={failures.of('save')}
+          >
+            {action}
+          </Button>
         </ModalActions>
       </form>
     </Modal>

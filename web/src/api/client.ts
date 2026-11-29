@@ -104,6 +104,7 @@ import {
   isSmartSearchScene,
   isSmartSearchVocabulary,
   isFaceIdentitiesResponse,
+  isFaceSeenResponse,
   isFaceGroupEnrolled,
   isFaceIdentity,
   isFaceList,
@@ -247,6 +248,7 @@ import type {
   FaceGroupEnrolled,
   FaceIdentity,
   FaceIdentitySummary,
+  FaceSeen,
   FaceList,
   FaceListMember,
   FaceSample,
@@ -956,6 +958,8 @@ export interface ApiClient {
   addFaceListMember(listId: string, request: AddFaceListMemberRequest): Promise<FaceListMember>;
   removeFaceListMember(listId: string, identityId: string): Promise<void>;
   listFaceIdentities(): Promise<FaceIdentitySummary[]>;
+  /** How often each person shown was seen and when last (the People tab), most recent first. */
+  listFacesSeen(): Promise<FaceSeen[]>;
   createFaceIdentity(request: CreateFaceIdentityRequest): Promise<FaceIdentity>;
   getFaceIdentity(identityId: string): Promise<FaceIdentity>;
   saveFaceIdentity(identityId: string, request: SaveFaceIdentityRequest): Promise<FaceIdentity>;
@@ -1302,6 +1306,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST faces/lists/{id}/members': isFaceListMember,
   'DELETE faces/lists/{id}/members/{identityId}': null,
   'GET faces/identities': isFaceIdentitiesResponse,
+  'GET faces/seen': isFaceSeenResponse,
   'POST faces/identities': isFaceIdentity,
   'GET faces/identities/{id}': isFaceIdentity,
   'PUT faces/identities/{id}': isFaceIdentity,
@@ -2480,6 +2485,9 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async listFaceIdentities() {
       return (await call('GET faces/identities', null, undefined)).items;
+    },
+    async listFacesSeen() {
+      return (await call('GET faces/seen', null, undefined)).items;
     },
     createFaceIdentity(request) {
       return call('POST faces/identities', null, request);

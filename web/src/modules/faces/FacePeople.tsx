@@ -1,33 +1,56 @@
-import { Plus } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { ChevronLeft, Plus, Upload } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { ApiClient } from '../../api/client';
 import { useApi } from '../../api/context';
+import { usePermissions } from '../../api/permissions';
 import type {
   FaceIdentity,
   FaceIdentitySummary,
+  FaceList,
   FacePhotoCheck,
-  FaceSample,
+  FaceSeen,
+  FaceSighting,
+  FaceSightingsQuery,
 } from '../../api/types';
-import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
-import { Card } from '../../components/Card';
+import { Checkbox } from '../../components/Checkbox';
+import { CheckboxTree } from '../../components/CheckboxTree';
 import { ConfirmAction } from '../../components/ConfirmDialog';
+import { CountBars } from '../../components/CountBars';
 import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
+import { LoadFailure } from '../../components/LoadFailure';
+import { MenuButton } from '../../components/MenuButton';
 import { Modal, ModalActions } from '../../components/Modal';
 import { useSaveFailures } from '../../components/saveFailure';
+import { SearchField } from '../../components/SearchField';
 import { Select } from '../../components/Select';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
+import { TextInput } from '../../components/TextInput';
+import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { KIND_ICONS } from '../../events/EventGlyph';
+import { leadInOf, playFromMs } from '../../events/playFrom';
 import { ErrorAlert } from '../../screens/ErrorAlert';
+import { describeError } from '../../screens/errors';
+import { liveHref } from '../../screens/liveAddress';
+import { useCameraNames } from '../../screens/settings/useCameraNames';
+import { formatClock, formatDate, formatDateTime } from '../../time/boxTime';
 import { useFacesAccess } from './access';
-import { AddToPersonDialog } from './AddToPersonDialog';
 import { FacePhotoDialog, FacePhotoPicker } from './FacePhoto';
-import { FacePicture, NameDialog, reasonOf } from './parts';
-import styles from './faces.module.css';
+import { FacePicture, fieldRefusal, NameDialog, reasonOf } from './parts';
+import { WhoIsThisButton } from './WhoIsThis';
+import styles from './people.module.css';
 
 /** The most samples one person keeps (1h D8); a merge past it drops the lowest quality. */
 const MOST_SAMPLES = 20;
+/** The hours of the activity strip. */
+const DAY_HOURS = 24;
+const HOUR_MS = 3_600_000;
+/** The most pages one read follows: a person filter is applied after Bullseye's bounded scan, so a page may come back short. */
+const MOST_PAGES = 10;
+/** The sightings a person's grid shows before Show more. */
+const GRID_PAGE = 24;
 
 /**
  * "Merge into…" (1h Task 16b): the person is merged into one picked from the other people the
@@ -131,34 +154,314 @@ function MergeDialog({
   );
 }
 
+/** Every sighting a query finds, page by page up to `most` items or `MOST_PAGES` pages, and the cursor left. */
+async function readSightings(
+  api: ApiClient,
+  query: FaceSightingsQuery,
+  most: number,
+): Promise<{ items: FaceSighting[]; next: string | null }> {
+  const items: FaceSighting[] = [];
+  let cursor: string | undefined = query.cursor;
+  for (let page = 0; page < MOST_PAGES; page++) {
+    const found = await api.listFaceSightings({
+      ...query,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    items.push(...found.items);
+    if (found.next === null) return { items, next: null };
+    cursor = found.next;
+    if (items.length >= most) break;
+  }
+  return { items, next: cursor ?? null };
+}
+
+/** When a person was last seen, short: the time today, else the day. */
+function lastSeenWords(at: string): string {
+  const when = new Date(at);
+  return when.toDateString() === new Date().toDateString() ? formatClock(when) : formatDate(when);
+}
+
+/** A person's last day: the count of each hour, oldest first, and when the first hour starts. */
+interface LastDay {
+  counts: number[];
+  start: number;
+}
+
 /**
- * One person: their samples (each its own face, never averaged), the lists they are on, and a
- * faces manager's Rename, Upload a photo, Merge into, Delete, and a sample's Remove and Add to
- * person (a sample cut from a sighting, added to someone else). Merge and Delete ask first and say
- * everything that goes with them; each button is busy while Bullseye answers and carries its
- * refusal.
+ * The person's last 24 hours (owner's mockup): the faces that named them, counted an hour a bar,
+ * from their sightings; null while read. A read that fails draws nothing, the card says the rest.
+ */
+function useLastDay(identityId: string, round: number): LastDay | null {
+  const api = useApi();
+  const [hours, setHours] = useState<LastDay | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const end = Date.now();
+    const start = end - DAY_HOURS * HOUR_MS;
+    readSightings(
+      api,
+      { identity: identityId, from: new Date(start).toISOString() },
+      Number.POSITIVE_INFINITY,
+    ).then(
+      ({ items }) => {
+        if (!alive) return;
+        const counts = Array.from({ length: DAY_HOURS }, () => 0);
+        for (const one of items) {
+          const hour = Math.floor((Date.parse(one.at) - start) / HOUR_MS);
+          if (hour >= 0 && hour < DAY_HOURS) counts[hour] = (counts[hour] ?? 0) + 1;
+        }
+        setHours({ counts, start });
+      },
+      () => {
+        if (alive) setHours(null);
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, identityId, round]);
+  return hours;
+}
+
+/**
+ * The People tab's list: a dense row per person, their best face, the
+ * name, how often they were seen and when last, on the cameras the user may watch; the person open
+ * is marked. Search narrows it by name.
+ */
+function PeopleList({
+  people,
+  seen,
+  open,
+  onOpen,
+}: {
+  people: FaceIdentitySummary[];
+  seen: ReadonlyMap<string, FaceSeen>;
+  open: string | null;
+  onOpen: (id: string) => void;
+}) {
+  const { t } = useTranslation('core');
+  return (
+    <div className={styles.table}>
+      <div className={styles.columns} aria-hidden="true">
+        <span />
+        <span>{t('faces.name')}</span>
+        <span className={styles.number}>{t('faces.seenColumn')}</span>
+        <span>{t('faces.lastSeenColumn')}</span>
+      </div>
+      <ul className={styles.rows} aria-label={t('faces.peopleTab')}>
+        {people.map((person) => {
+          const one = seen.get(person.id);
+          return (
+            <li key={person.id}>
+              <button
+                type="button"
+                className={styles.row}
+                aria-current={person.id === open || undefined}
+                onClick={() => {
+                  onOpen(person.id);
+                }}
+              >
+                <span className={styles.avatar} aria-hidden="true">
+                  <FacePicture url={person.cropUrl} who={person.name} when="" />
+                </span>
+                <span className={styles.rowName}>{person.name}</span>
+                <span className={styles.number}>{one?.count ?? 0}</span>
+                <span className={styles.muted}>
+                  {one === undefined ? t('faces.notSeen') : lastSeenWords(one.lastAt)}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * Where a person was seen (owner's mockup): "Seen N times" on the cameras the user may watch, a
+ * camera filter, and their sightings as a grid of faces with the camera and the time; a face plays
+ * its moment, as a Recent sightings row does.
+ */
+function PersonSightings({
+  person,
+  seen,
+  round,
+}: {
+  person: FaceIdentitySummary;
+  seen: FaceSeen | undefined;
+  round: number;
+}) {
+  const { t } = useTranslation('core');
+  const api = useApi();
+  const { me } = usePermissions();
+  const names = useCameraNames(true);
+  const [camera, setCamera] = useState('');
+  const [found, setFound] = useState<FaceSighting[] | null>(null);
+  const [next, setNext] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
+  const [again, setAgain] = useState(0);
+  const query = useMemo<FaceSightingsQuery>(
+    () => ({ identity: person.id, ...(camera === '' ? {} : { camera }) }),
+    [person.id, camera],
+  );
+
+  useEffect(() => {
+    let alive = true;
+    readSightings(api, query, GRID_PAGE).then(
+      (page) => {
+        if (!alive) return;
+        setFound(page.items);
+        setNext(page.next);
+        setFailure(null);
+      },
+      (error: unknown) => {
+        if (alive) setFailure({ error });
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, query, round, again]);
+
+  async function showMore() {
+    if (next === null) return;
+    setMore(true);
+    try {
+      const page = await readSightings(api, { ...query, cursor: next }, GRID_PAGE);
+      setFound((was) => [...(was ?? []), ...page.items]);
+      setNext(page.next);
+    } catch (error) {
+      setFailure({ error });
+    } finally {
+      setMore(false);
+    }
+  }
+
+  return (
+    <section className={styles.found} aria-label={t('faces.sightingsOf', { name: person.name })}>
+      <div className={styles.foundHead}>
+        <h3 className={styles.title}>{t('faces.seen', { count: seen?.count ?? 0 })}</h3>
+        <Select
+          label={t('faces.camera')}
+          hideLabel
+          variant="quiet"
+          options={[
+            { value: '', label: t('faces.allCameras') },
+            ...[...names].map(([id, name]) => ({ value: id, label: name })),
+          ]}
+          value={camera}
+          onChange={(event) => {
+            setCamera(event.target.value);
+            setFound(null);
+          }}
+        />
+      </div>
+      {failure !== null && (
+        <LoadFailure
+          inline
+          error={failure.error}
+          onRetry={() => {
+            setFailure(null);
+            setAgain((was) => was + 1);
+          }}
+        >
+          <ErrorAlert>{describeError(failure.error).title}</ErrorAlert>
+        </LoadFailure>
+      )}
+      {found === null && failure === null && (
+        <SkeletonGroup label={t('faces.sightingsOf', { name: person.name })}>
+          <Skeleton shape="block" height={96} />
+        </SkeletonGroup>
+      )}
+      {found !== null &&
+        (found.length === 0 ? (
+          <EmptyState icon={KIND_ICONS.face} compact>
+            {t('faces.notSeenYet')}
+          </EmptyState>
+        ) : (
+          <ul className={styles.foundGrid}>
+            {found.map((one) => {
+              const atMs = Date.parse(one.at);
+              const cameraName = names.get(one.camera) ?? one.camera;
+              const time = formatDateTime(atMs);
+              return (
+                <li key={one.id}>
+                  <a
+                    className={styles.tile}
+                    href={liveHref(one.camera, playFromMs(atMs, leadInOf(me)))}
+                  >
+                    <FacePicture
+                      url={one.cropUrl}
+                      who={t('faces.faceOn', { camera: cameraName })}
+                      when={time}
+                    />
+                    <span className={styles.tileWords}>
+                      <span className={styles.tileCamera}>{cameraName}</span>
+                      <span className={styles.muted}>{lastSeenWords(one.at)}</span>
+                    </span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        ))}
+      {next !== null && found !== null && (
+        <Button busy={more} onClick={() => void showMore()}>
+          {t('faces.showMore')}
+        </Button>
+      )}
+    </section>
+  );
+}
+
+/**
+ * One person, one column: their best face large with a manager's
+ * Upload photo; the name, renamed in place; "…" with Merge into…; when they were added; their
+ * last 24 hours as an hourly bar each; their samples, each its own face (never averaged), Remove on hover or, on touch,
+ * Select and Remove several, and Who is this? for a face cut from a sighting; the lists they are in
+ * with Change. The footer: Delete on the left, Cancel and Save on the right; Save is disabled until
+ * there is an edit and busy while Bullseye answers, and the card closes on its success (`onSaved`).
  */
 function PersonCard({
   person,
   others,
+  lists,
+  phone,
+  round,
+  onBack,
   onChanged,
+  onSaved,
+  onGone,
 }: {
   person: FaceIdentitySummary;
   others: FaceIdentitySummary[];
+  lists: FaceList[] | null;
+  phone: boolean;
+  round: number;
+  onBack: () => void;
   onChanged: () => void;
+  onSaved: () => void;
+  onGone: () => void;
 }) {
-  const { t, i18n } = useTranslation('core');
+  const { t } = useTranslation('core');
   const api = useApi();
   const { canManage } = useFacesAccess();
   const [detail, setDetail] = useState<FaceIdentity | null>(null);
-  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState(person.name);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const initialLists = useMemo(() => new Set(person.lists.map((list) => list.id)), [person.lists]);
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(initialLists);
+  const [changingLists, setChangingLists] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [moving, setMoving] = useState<FaceSample | null>(null);
   const [merging, setMerging] = useState(false);
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const [removing, setRemoving] = useState<string | null>(null);
-  const [round, setRound] = useState(0);
   const failures = useSaveFailures();
-  const day = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' });
+  const lastDay = useLastDay(person.id, round);
 
   useEffect(() => {
     let alive = true;
@@ -175,166 +478,376 @@ function PersonCard({
     };
   }, [api, person.id, person.sampleCount, round]);
 
-  async function removeSample(sampleId: string) {
+  const listsEdited =
+    ticked.size !== initialLists.size || [...ticked].some((id) => !initialLists.has(id));
+  const edited = name.trim() !== person.name || listsEdited;
+
+  function reset() {
+    setName(person.name);
+    setNameError(null);
+    setTicked(initialLists);
+    setChangingLists(false);
+  }
+
+  async function save() {
+    if (saving || !edited) return;
+    if (name.trim() === '') {
+      setNameError(t('faces.nameIt'));
+      return;
+    }
+    setNameError(null);
+    failures.succeed('save');
+    setSaving(true);
+    try {
+      if (name.trim() !== person.name) await api.saveFaceIdentity(person.id, { name: name.trim() });
+      for (const id of ticked) {
+        if (!initialLists.has(id)) await api.addFaceListMember(id, { identityId: person.id });
+      }
+      for (const id of initialLists) {
+        if (!ticked.has(id)) await api.removeFaceListMember(id, person.id);
+      }
+      setSaving(false);
+      setChangingLists(false);
+      onSaved();
+    } catch (refused) {
+      setSaving(false);
+      const field = fieldRefusal(refused, 'name');
+      if (field !== null) setNameError(field);
+      else failures.fail('save', t('faces.save'), reasonOf(refused));
+      onChanged();
+    }
+  }
+
+  /** One sample's Remove, at once: busy on itself, a refusal marked on it. */
+  async function remove(sampleId: string) {
     setRemoving(sampleId);
     failures.succeed(sampleId);
     try {
       await api.removeFaceSample(person.id, sampleId);
-      setRound((was) => was + 1);
-      onChanged();
     } catch (refused) {
       failures.fail(sampleId, t('faces.removeSample'), reasonOf(refused));
     } finally {
       setRemoving(null);
+      onChanged();
     }
   }
 
+  /**
+   * The samples picked, once confirmed, one by one: those refused stay picked, and Remove says how
+   * many were not removed and why (PR 546 review).
+   */
+  async function removePicked() {
+    const ids = [...picked];
+    setRemoving('several');
+    failures.succeed('several');
+    const failed: string[] = [];
+    let reason = '';
+    for (const id of ids) {
+      try {
+        await api.removeFaceSample(person.id, id);
+      } catch (refused) {
+        failed.push(id);
+        reason = reasonOf(refused);
+      }
+    }
+    setRemoving(null);
+    setPicked(new Set(failed));
+    if (failed.length === 0) setSelecting(false);
+    else
+      failures.fail(
+        'several',
+        t('faces.removeCount', { count: failed.length }),
+        t('faces.notRemoved', { count: failed.length, reason }),
+      );
+    onChanged();
+  }
+
+  const listNames = person.lists.map((list) => list.name);
+  const pickedOne =
+    picked.size === 1 ? detail?.samples.find((sample) => picked.has(sample.id)) : undefined;
+  const total = lastDay?.counts.reduce((sum, count) => sum + count, 0) ?? 0;
+
   return (
-    <Card
-      title={person.name}
-      action={
-        canManage && (
-          <span className={styles.actions}>
-            <Button
-              variant="link"
-              onClick={() => {
-                setRenaming(true);
-              }}
-            >
-              {t('faces.rename')}
+    <section className={styles.card} aria-label={person.name}>
+      <div className={styles.cardBody}>
+        {phone && (
+          <span className={styles.back}>
+            <Button variant="link" onClick={onBack}>
+              <Icon icon={ChevronLeft} size="sm" />
+              {t('faces.back')}
             </Button>
-            <Button
-              variant="link"
-              onClick={() => {
-                setUploading(true);
+          </span>
+        )}
+        <div className={styles.hero}>
+          <FacePicture
+            className={styles.heroFace}
+            url={person.cropUrl}
+            who={t('faces.sampleOf', { name: person.name })}
+            when=""
+          />
+          {canManage && (
+            <span className={styles.heroAction}>
+              <Button
+                onClick={() => {
+                  setUploading(true);
+                }}
+              >
+                <Icon icon={Upload} size="sm" />
+                {t('faces.uploadPhoto')}
+              </Button>
+            </span>
+          )}
+        </div>
+        <div className={styles.nameRow}>
+          {canManage ? (
+            <TextInput
+              className={styles.nameField}
+              label={t('faces.name')}
+              hideLabel
+              value={name}
+              maxLength={64}
+              error={nameError ?? undefined}
+              onChange={(event) => {
+                setName(event.target.value);
               }}
-            >
-              {t('faces.uploadPhoto')}
-            </Button>
-            <Button
-              variant="link"
-              onClick={() => {
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void save();
+              }}
+            />
+          ) : (
+            <h2 className={styles.name}>{person.name}</h2>
+          )}
+          {canManage && (
+            <MenuButton
+              label={t('faces.more')}
+              menuLabel={t('faces.more')}
+              align="end"
+              options={[{ value: 'merge', label: t('faces.mergeInto') }]}
+              onChoose={() => {
                 setMerging(true);
               }}
-            >
-              {t('faces.mergeInto')}
-            </Button>
-            <ConfirmAction
-              label={t('faces.delete')}
-              title={t('faces.deleteNamed', { name: person.name })}
-              confirmLabel={t('faces.delete')}
-              destructive
-              saveFailure={failures.of('delete')}
-              onConfirm={async () => {
-                failures.succeed('delete');
-                try {
-                  await api.deleteFaceIdentity(person.id);
-                  onChanged();
-                } catch (refused) {
-                  failures.fail('delete', t('faces.delete'), reasonOf(refused));
-                }
-              }}
-            >
-              {t('faces.deletePerson', { name: person.name, count: person.sampleCount })}
-            </ConfirmAction>
-          </span>
-        )
-      }
-    >
-      <p className={styles.facts}>
-        <span>{t('faces.samples', { count: person.sampleCount })}</span>
-        {person.lists.map((list) => (
-          <Badge key={list.id} tone="neutral">
-            {list.name}
-          </Badge>
-        ))}
-      </p>
-      {person.sampleCount === 0 && <p className={styles.hint}>{t('faces.noSamplesHint')}</p>}
-      {person.sampleCount > 0 &&
-        (detail === null ? (
-          <SkeletonGroup label={t('faces.samplesOf', { name: person.name })}>
-            <Skeleton shape="block" height={72} width="72px" />
-          </SkeletonGroup>
-        ) : (
-          <ul className={styles.samples} aria-label={t('faces.samplesOf', { name: person.name })}>
-            {detail.samples.map((sample) => (
-              <li key={sample.id} className={styles.sample}>
-                <FacePicture
-                  className={styles.face}
-                  url={sample.cropUrl}
-                  who={t('faces.sampleOf', { name: person.name })}
-                  when={t('faces.addedAt', { time: day.format(new Date(sample.addedAt)) })}
-                />
-                {canManage && (
-                  <Button
-                    variant="link"
-                    busy={removing === sample.id}
-                    saveFailure={failures.of(sample.id)}
-                    aria-label={t('faces.removeSampleNamed', { name: person.name })}
-                    onClick={() => void removeSample(sample.id)}
-                  >
-                    {t('faces.removeSample')}
-                  </Button>
-                )}
-                {canManage && sample.sightingId !== null && (
-                  <Button
-                    variant="link"
-                    aria-label={t('faces.addSampleToPerson', { name: person.name })}
-                    onClick={() => {
-                      setMoving(sample);
-                    }}
-                  >
-                    {t('faces.addToPerson')}
-                  </Button>
-                )}
-              </li>
+            />
+          )}
+        </div>
+        {detail !== null && (
+          <p className={styles.sub}>
+            {t('faces.addedOn', { date: formatDate(new Date(detail.createdAt)) })}
+          </p>
+        )}
+
+        <div className={styles.block}>
+          <div className={styles.blockHead}>
+            <h3 className={styles.title}>{t('faces.last24')}</h3>
+            {lastDay !== null && <span className={styles.muted}>{total}</span>}
+          </div>
+          {lastDay === null ? (
+            <Skeleton height={40} />
+          ) : (
+            <CountBars
+              label={t('faces.last24')}
+              summary={t('faces.last24Summary', { count: total })}
+              values={lastDay.counts}
+              axis={[0, 6, 12, 18]
+                .map((hour) => formatClock(lastDay.start + hour * HOUR_MS))
+                .concat(t('faces.now'))}
+            />
+          )}
+        </div>
+
+        <div className={styles.block}>
+          <div className={styles.blockHead}>
+            <h3 className={styles.title}>{t('faces.samples', { count: person.sampleCount })}</h3>
+            {canManage && person.sampleCount > 0 && (
+              <Button
+                variant="link"
+                aria-pressed={selecting}
+                onClick={() => {
+                  setSelecting((was) => !was);
+                  setPicked(new Set());
+                }}
+              >
+                {t('faces.select')}
+              </Button>
+            )}
+          </div>
+          {person.sampleCount === 0 && <p className={styles.hint}>{t('faces.noSamplesHint')}</p>}
+          {person.sampleCount > 0 &&
+            (detail === null ? (
+              <SkeletonGroup label={t('faces.samplesOf', { name: person.name })}>
+                <Skeleton shape="block" height={72} width="72px" />
+              </SkeletonGroup>
+            ) : (
+              <ul
+                className={styles.samples}
+                aria-label={t('faces.samplesOf', { name: person.name })}
+              >
+                {detail.samples.map((sample) => {
+                  const added = t('faces.addedAt', {
+                    time: formatDate(new Date(sample.addedAt)),
+                  });
+                  return (
+                    <li
+                      key={sample.id}
+                      className={styles.sample}
+                      data-picked={picked.has(sample.id) || undefined}
+                    >
+                      <FacePicture
+                        url={sample.cropUrl}
+                        who={t('faces.sampleOf', { name: person.name })}
+                        when={added}
+                      />
+                      {canManage && selecting && (
+                        <span className={styles.tick}>
+                          <Checkbox
+                            label={
+                              <span className="sr-only">
+                                {t('faces.sampleOf', { name: person.name })}, {added}
+                              </span>
+                            }
+                            checked={picked.has(sample.id)}
+                            onChange={(event) => {
+                              const next = new Set(picked);
+                              if (event.target.checked) next.add(sample.id);
+                              else next.delete(sample.id);
+                              setPicked(next);
+                            }}
+                          />
+                        </span>
+                      )}
+                      {canManage && !selecting && (
+                        <span className={styles.sampleAction}>
+                          <Button
+                            busy={removing === sample.id}
+                            saveFailure={failures.of(sample.id)}
+                            aria-label={t('faces.removeSampleNamed', { name: person.name })}
+                            onClick={() => void remove(sample.id)}
+                          >
+                            {t('faces.removeSample')}
+                          </Button>
+                        </span>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
             ))}
-          </ul>
-        ))}
+          {canManage && selecting && (
+            <div className={styles.selectBar}>
+              {pickedOne?.sightingId != null && (
+                <WhoIsThisButton
+                  target={{ kind: 'sighting', id: pickedOne.sightingId }}
+                  exclude={person.id}
+                  offersNew={false}
+                  onDone={() => {
+                    setPicked(new Set());
+                    setSelecting(false);
+                    onChanged();
+                  }}
+                />
+              )}
+              <span className={styles.spacer} />
+              <Button
+                onClick={() => {
+                  setSelecting(false);
+                  setPicked(new Set());
+                }}
+              >
+                {t('faces.cancel')}
+              </Button>
+              <ConfirmAction
+                label={t('faces.removeCount', { count: picked.size })}
+                title={t('faces.removeSeveralTitle', { count: picked.size, name: person.name })}
+                confirmLabel={t('faces.removeSample')}
+                destructive
+                disabled={picked.size === 0 || removing === 'several'}
+                saveFailure={failures.of('several')}
+                onConfirm={removePicked}
+              >
+                {t('faces.removeSeveralBody', { count: picked.size, name: person.name })}
+              </ConfirmAction>
+            </div>
+          )}
+        </div>
+
+        <div className={styles.block}>
+          <div className={styles.blockHead}>
+            <span>
+              {listNames.length === 0
+                ? t('faces.inListsNone')
+                : t('faces.inLists', { lists: listNames.join(', ') })}
+            </span>
+            {canManage && lists !== null && lists.length > 0 && (
+              <Button
+                variant="link"
+                aria-expanded={changingLists}
+                onClick={() => {
+                  setChangingLists((was) => !was);
+                }}
+              >
+                {t('faces.change')}
+              </Button>
+            )}
+          </div>
+          {changingLists && lists !== null && (
+            <CheckboxTree
+              label={t('faces.listsLabel')}
+              items={lists.map((list) => ({ id: list.id, label: list.name }))}
+              checked={ticked}
+              onChange={setTicked}
+            />
+          )}
+        </div>
+      </div>
       {failures.announcer}
+      {canManage && (
+        <div className={styles.footer}>
+          <ConfirmAction
+            label={t('faces.delete')}
+            title={t('faces.deleteNamed', { name: person.name })}
+            confirmLabel={t('faces.delete')}
+            destructive
+            saveFailure={failures.of('delete')}
+            onConfirm={async () => {
+              failures.succeed('delete');
+              try {
+                await api.deleteFaceIdentity(person.id);
+                onGone();
+              } catch (refused) {
+                failures.fail('delete', t('faces.delete'), reasonOf(refused));
+              }
+            }}
+          >
+            {t('faces.deletePerson', { name: person.name, count: person.sampleCount })}
+          </ConfirmAction>
+          <span className={styles.spacer} />
+          <Button
+            onClick={() => {
+              reset();
+              if (phone) onBack();
+            }}
+          >
+            {t('faces.cancel')}
+          </Button>
+          <Button
+            variant="primary"
+            disabled={!edited}
+            busy={saving}
+            saveFailure={failures.of('save')}
+            onClick={() => void save()}
+          >
+            {t('faces.save')}
+          </Button>
+        </div>
+      )}
       {uploading && (
         <FacePhotoDialog
           person={person}
           onDone={() => {
             setUploading(false);
-            setRound((was) => was + 1);
             onChanged();
           }}
           onClose={() => {
             setUploading(false);
-          }}
-        />
-      )}
-      {moving?.sightingId != null && (
-        <AddToPersonDialog
-          exclude={person.id}
-          submit={(identityId, resolve) =>
-            api.addFaceSample(identityId, {
-              sightingId: moving.sightingId ?? '',
-              ...(resolve === undefined ? {} : { resolve }),
-            })
-          }
-          onDone={() => {
-            setMoving(null);
-            onChanged();
-          }}
-          onClose={() => {
-            setMoving(null);
-          }}
-        />
-      )}
-      {renaming && (
-        <NameDialog
-          title={t('faces.renameNamed', { name: person.name })}
-          initial={person.name}
-          action={t('faces.save')}
-          onSave={async (name) => {
-            await api.saveFaceIdentity(person.id, { name });
-            setRenaming(false);
-            onChanged();
-          }}
-          onClose={() => {
-            setRenaming(false);
           }}
         />
       )}
@@ -344,29 +857,37 @@ function PersonCard({
           others={others}
           onMerged={() => {
             setMerging(false);
-            onChanged();
+            onGone();
           }}
           onClose={() => {
             setMerging(false);
           }}
         />
       )}
-    </Card>
+    </section>
   );
 }
 
 /**
- * The People tab (the faces feature: view reads, manage changes): everyone enrolled, each with
- * their samples and lists. A person is made here by name, from a photo or not (1h Q6); their
- * samples come from faces Bullseye saw (Add to list or Add to person on a face or a group) and
- * from uploaded photos.
+ * The People tab (the faces feature: view reads, manage changes): the
+ * list of everyone enrolled with how often and when last each was seen, a search and a manager's
+ * New person (by name, from a photo or not, 1h Q6); one person's card beside it and where they
+ * were seen beside that. On a phone the list is one view and a person another, with a back arrow.
+ * A person's samples come from faces Bullseye saw (Who is this? on a face or a group) and from
+ * uploaded photos.
  */
 export function FacePeople() {
   const { t } = useTranslation('core');
   const api = useApi();
   const { canManage } = useFacesAccess();
+  const phone = useMediaQuery(PHONE_QUERY);
   const [people, setPeople] = useState<FaceIdentitySummary[] | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [seen, setSeen] = useState<ReadonlyMap<string, FaceSeen>>(new Map());
+  const [lists, setLists] = useState<FaceList[] | null>(null);
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
+  const [query, setQuery] = useState('');
+  // The person open: undefined until one is picked (wider than a phone the first then is), null once closed.
+  const [open, setOpen] = useState<string | null | undefined>(undefined);
   const [making, setMaking] = useState(false);
   const [photo, setPhoto] = useState<FacePhotoCheck | null>(null);
   const [round, setRound] = useState(0);
@@ -383,49 +904,126 @@ export function FacePeople() {
         setFailure(null);
       },
       (error: unknown) => {
-        if (alive) setFailure(reasonOf(error));
+        if (alive) setFailure({ error });
       },
+    );
+    // How often each was seen, and the lists to put them on: a failed read leaves them out quietly.
+    api.listFacesSeen().then(
+      (found) => {
+        if (alive) setSeen(new Map(found.map((one) => [one.identityId, one])));
+      },
+      () => undefined,
+    );
+    api.listFaceLists().then(
+      (found) => {
+        if (alive) setLists(found);
+      },
+      () => undefined,
     );
     return () => {
       alive = false;
     };
   }, [api, round]);
 
+  const shown = useMemo(() => {
+    const needle = query.trim().toLocaleLowerCase();
+    return (people ?? []).filter((one) => one.name.toLocaleLowerCase().includes(needle));
+  }, [people, query]);
+  // Wider than a phone, the first person is open until one is picked or a card is closed.
+  const current =
+    people?.find((one) => one.id === open) ??
+    (phone || open !== undefined ? undefined : (shown[0] ?? people?.[0]));
+  const showList = !phone || current === undefined;
+
   return (
     <>
-      {canManage && (
-        <div className={styles.head}>
-          <Button
-            variant="primary"
-            onClick={() => {
-              setMaking(true);
-            }}
-          >
-            <Icon icon={Plus} size="sm" /> {t('faces.newPerson')}
-          </Button>
-        </div>
+      {failure !== null && (
+        <LoadFailure
+          quiet={people !== null && people.length > 0}
+          error={failure.error}
+          onRetry={() => {
+            setFailure(null);
+            changed();
+          }}
+        >
+          <ErrorAlert>{describeError(failure.error).title}</ErrorAlert>
+        </LoadFailure>
       )}
-      {failure !== null && <ErrorAlert>{failure}</ErrorAlert>}
       {people === null && failure === null && (
         <SkeletonGroup label={t('faces.peopleTab')}>
           <Skeleton shape="block" height={96} />
         </SkeletonGroup>
       )}
-      {people !== null &&
-        (people.length === 0 ? (
-          <EmptyState icon={KIND_ICONS.face}>{t('faces.noPeople')}</EmptyState>
-        ) : (
-          <div className={styles.cards}>
-            {people.map((person) => (
+      {people !== null && (
+        <div className={styles.people} data-phone={phone || undefined}>
+          {showList && (
+            <div className={styles.listColumn}>
+              <div className={styles.listHead}>
+                <SearchField
+                  className={styles.search}
+                  label={t('faces.searchPeople')}
+                  placeholder={t('faces.searchPeople')}
+                  value={query}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                  }}
+                />
+                {canManage && (
+                  <Button
+                    onClick={() => {
+                      setMaking(true);
+                    }}
+                  >
+                    <Icon icon={Plus} size="sm" />
+                    {t('faces.newPerson')}
+                  </Button>
+                )}
+              </div>
+              {people.length === 0 ? (
+                <EmptyState icon={KIND_ICONS.face}>{t('faces.noPeople')}</EmptyState>
+              ) : (
+                <PeopleList
+                  people={shown}
+                  seen={seen}
+                  open={current?.id ?? null}
+                  onOpen={setOpen}
+                />
+              )}
+            </div>
+          )}
+          {current !== undefined && (
+            <>
               <PersonCard
-                key={person.id}
-                person={person}
-                others={people.filter((one) => one.id !== person.id)}
+                key={`${current.id}:${current.name}:${current.lists.map((one) => one.id).join(',')}`}
+                person={current}
+                others={people.filter((one) => one.id !== current.id)}
+                lists={lists}
+                phone={phone}
+                round={round}
+                onBack={() => {
+                  setOpen(null);
+                }}
                 onChanged={changed}
+                onSaved={() => {
+                  // Saved: the card closes (owner's rule, components.md); on a phone, back to the list.
+                  setOpen(null);
+                  changed();
+                }}
+                onGone={() => {
+                  setOpen(null);
+                  changed();
+                }}
               />
-            ))}
-          </div>
-        ))}
+              <PersonSightings
+                key={current.id}
+                person={current}
+                seen={seen.get(current.id)}
+                round={round}
+              />
+            </>
+          )}
+        </div>
+      )}
       {making && (
         <NameDialog
           title={t('faces.newPerson')}
@@ -433,10 +1031,13 @@ export function FacePeople() {
           placeholder={t('faces.nameHint')}
           onSave={async (name) => {
             // With a photo whose face was shown, the person is made from it (1h Q6); else by name alone.
-            if (photo === null) await api.createFaceIdentity({ name });
-            else await api.enrolFacePhoto({ token: photo.token, name });
+            const made =
+              photo === null
+                ? await api.createFaceIdentity({ name })
+                : await api.enrolFacePhoto({ token: photo.token, name });
             setMaking(false);
             setPhoto(null);
+            setOpen(made.id);
             changed();
           }}
           onClose={() => {

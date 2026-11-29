@@ -10,7 +10,12 @@ import { CheckboxTree } from '../../components/CheckboxTree';
 import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
 import { TextInput } from '../../components/TextInput';
 import { DoDont } from '../../designSystem/DoDont';
+import { CountBars } from '../../components/CountBars';
+import { MenuButton } from '../../components/MenuButton';
+import { SearchField } from '../../components/SearchField';
 import styles from './faces.module.css';
+import people from './people.module.css';
+import picker from './whoIsThis.module.css';
 
 /*
  * Face recognition's specimens on the design-system page (design-system/patterns/settings.md › A
@@ -209,68 +214,130 @@ function MergeSpecimen({ broken }: { broken: boolean }) {
   );
 }
 
-/** A person's card as the People tab draws it: samples side by side, each with its own Remove. */
+/** A person's card as the People tab draws it: one column, one footer. */
 function PersonSpecimen({ broken }: { broken: boolean }) {
   const [samples, setSamples] = useState(['s1', 's2', 's3']);
+  const [name, setName] = useState('Person A');
   const [said, setSaid] = useState(false);
-  return (
-    <Card
-      title="Person A"
-      action={
-        <span style={{ display: 'inline-flex', gap: 'var(--space-3)' }}>
-          <Button variant="link">Rename</Button>
-          <Button variant="link">Merge into…</Button>
-          <Button variant="link">Delete</Button>
-        </span>
-      }
-    >
-      <p style={{ display: 'flex', gap: 'var(--space-3)', margin: 0 }}>
-        <span>{samples.length} samples</span>
-        <Badge tone="neutral">Staff</Badge>
-      </p>
-      <ul
-        aria-label="Samples of Person A"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(72px, 1fr))',
-          gap: 'var(--space-2)',
-          margin: 'var(--space-2) 0 0',
-          padding: 0,
-          listStyle: 'none',
-        }}
+  if (broken) {
+    return (
+      <Card
+        title="Person A"
+        action={
+          <span style={{ display: 'inline-flex', gap: 'var(--space-3)' }}>
+            <Button variant="link">Rename</Button>
+            <Button variant="link">Upload a photo</Button>
+            <Button variant="link">Merge into…</Button>
+            <Button variant="link">Delete</Button>
+          </span>
+        }
       >
-        {samples.map((sample) => (
-          <li
-            key={sample}
+        <p style={{ display: 'flex', gap: 'var(--space-3)', margin: 0 }}>
+          <span>{samples.length} samples</span>
+          <Badge tone="neutral">Staff</Badge>
+        </p>
+        <ul aria-label="Samples of Person A" className={people.samples}>
+          {samples.map((sample) => (
+            <li key={sample} className={people.sample}>
+              <FaceSquare size={72} />
+              <Button
+                variant="link"
+                onClick={() => {
+                  setSamples((was) => was.filter((one) => one !== sample));
+                  setSaid(true);
+                }}
+              >
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+        {said && <p>Sample removed. Saved.</p>}
+      </Card>
+    );
+  }
+  return (
+    <section className={people.card} aria-label="Person A" style={{ maxWidth: '360px' }}>
+      <div className={people.cardBody}>
+        <div className={people.hero}>
+          <span
+            aria-hidden="true"
             style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 'var(--space-1)',
+              display: 'block',
+              aspectRatio: '1 / 1',
+              background: 'var(--color-surface-inverse-soft)',
             }}
-          >
-            <span
-              style={{
-                width: '100%',
-                aspectRatio: '1 / 1',
-                borderRadius: 'var(--radius-control)',
-                background: 'var(--color-surface-inverse-soft)',
-              }}
-            />
-            <Button
-              variant="link"
-              onClick={() => {
-                setSamples((was) => was.filter((one) => one !== sample));
-                setSaid(true);
-              }}
-            >
-              Remove
-            </Button>
-          </li>
-        ))}
-      </ul>
-      {broken && said && <p>Sample removed. Saved.</p>}
-    </Card>
+          />
+          <span className={people.heroAction}>
+            <Button>Upload photo</Button>
+          </span>
+        </div>
+        <div className={people.nameRow}>
+          <TextInput
+            className={people.nameField}
+            label="Name"
+            hideLabel
+            value={name}
+            onChange={(event) => {
+              setName(event.target.value);
+            }}
+          />
+          <MenuButton
+            label="More"
+            menuLabel="More"
+            align="end"
+            options={[{ value: 'merge', label: 'Merge into…' }]}
+            onChoose={() => undefined}
+          />
+        </div>
+        <div className={people.block}>
+          <div className={people.blockHead}>
+            <h3 className={people.title}>Last 24 hours</h3>
+            <span className={people.muted}>4</span>
+          </div>
+          <CountBars
+            label="Last 24 hours"
+            summary="Seen 4 times in the last 24 hours"
+            values={[0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 1]}
+            axis={['15:00', '21:00', '03:00', '09:00', 'Now']}
+          />
+        </div>
+        <div className={people.block}>
+          <div className={people.blockHead}>
+            <h3 className={people.title}>{samples.length} samples</h3>
+            <Button variant="link">Select</Button>
+          </div>
+          <ul aria-label="Samples of Person A" className={people.samples}>
+            {samples.map((sample) => (
+              <li key={sample} className={people.sample}>
+                <FaceSquare size={72} />
+                <span className={people.sampleAction}>
+                  <Button
+                    onClick={() => {
+                      setSamples((was) => was.filter((one) => one !== sample));
+                    }}
+                  >
+                    Remove
+                  </Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className={people.blockHead}>
+          <span>In lists: Staff</span>
+          <Button variant="link">Change</Button>
+        </div>
+      </div>
+      <div className={people.footer}>
+        <Button variant="linkDanger">Delete</Button>
+        <span className={people.spacer} />
+        <Button>Cancel</Button>
+        <Button variant="primary" disabled={name === 'Person A'}>
+          Save
+        </Button>
+      </div>
+    </section>
   );
 }
 
@@ -380,7 +447,7 @@ function SightingsSpecimen({ broken }: { broken: boolean }) {
   );
 }
 
-/** A group of unknown faces and a manager's Name this person: named once, the group goes. */
+/** A group of unknown faces and a manager's Who is this?: named once, the group goes. */
 function UnknownGroupSpecimen({ broken }: { broken: boolean }) {
   const [named, setNamed] = useState(false);
   if (named && !broken) return <p className={styles.meta}>No unknown faces</p>;
@@ -390,7 +457,7 @@ function UnknownGroupSpecimen({ broken }: { broken: boolean }) {
         <FaceSquare size={72} />
         <span className={styles.what}>
           <span className={styles.who}>{broken ? 'Unknown 1' : 'Seen 3 times'}</span>
-          <span className={styles.meta}>First 11/24/2026, last 11/26/2026</span>
+          <span className={styles.meta}>Nov 24 to Nov 26</span>
           <span className={styles.meta}>Gate</span>
           {!broken && <span className={styles.meta}>Looks like Person A</span>}
         </span>
@@ -400,7 +467,7 @@ function UnknownGroupSpecimen({ broken }: { broken: boolean }) {
             setNamed(true);
           }}
         >
-          Name this person
+          Who is this?
         </Button>
         {broken && named && <p className={styles.meta}>Named. Saved. 4 faces were left out.</p>}
       </li>
@@ -408,93 +475,119 @@ function UnknownGroupSpecimen({ broken }: { broken: boolean }) {
   );
 }
 
-/** Naming a group that looks like someone enrolled: the dialog asks, or (broken) names them silently. */
-function LinkedGroupSpecimen({ broken }: { broken: boolean }) {
+/** A row of the picker: a face and a name, or the new person typed. */
+function PickerRow({ name, active, add }: { name: ReactNode; active?: boolean; add?: boolean }) {
   return (
-    <Card title="Name this person">
-      <p className={styles.meta}>Name: Person C</p>
-      {broken ? (
-        <p className={styles.meta}>Named Person A.</p>
+    <li className={`${picker.option} ${active ? picker.active : ''}`}>
+      {add ? (
+        <span className={picker.plus} aria-hidden="true">
+          +
+        </span>
       ) : (
-        <>
-          <p className={styles.hint}>This looks like Person A</p>
-          <p style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', margin: 0 }}>
-            <Button>Make a new person</Button>
-            <Button variant="primary">Add to Person A</Button>
-          </p>
-        </>
+        <span className={picker.avatar} aria-hidden="true">
+          <FaceSquare size={24} />
+        </span>
       )}
-    </Card>
-  );
-}
-
-/** Add to person after Bullseye said the face names someone else: it asks (Do), or adds it silently (Don't). */
-function AddToPersonSpecimen({ broken }: { broken: boolean }) {
-  const [picked, setPicked] = useState('person-b');
-  return (
-    <Card title="Add to person">
-      <div className={styles.form}>
-        <Select
-          label="Person"
-          options={[
-            { value: 'person-a', label: 'Person A' },
-            { value: 'person-b', label: 'Person B' },
-          ]}
-          value={picked}
-          disabled={!broken}
-          onChange={(event) => {
-            setPicked(event.target.value);
-          }}
-        />
-        {broken ? (
-          <p className={styles.meta}>Added to Person B. Saved.</p>
-        ) : (
-          <>
-            <p className={styles.hint}>This looks like Person A</p>
-            <p style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', margin: 0 }}>
-              <Button>Add to Person B anyway</Button>
-              <Button variant="primary">Add to Person A</Button>
-            </p>
-          </>
-        )}
-      </div>
-    </Card>
+      <span className={picker.name}>{name}</span>
+    </li>
   );
 }
 
 /**
- * New person in Add to person: the first choice of the same Select, a hairline
- * before the people, a Name field under it once picked (Do); or a list of people only, the manager
- * sent to the People tab to make the person first and the faces lost on the way (Don't).
+ * Who is this?: one picker for every face and group (Do); or the two old
+ * dialogs, Name this person and Add to person, side by side on one face (Don't).
  */
-function AddToNewPersonSpecimen({ broken }: { broken: boolean }) {
-  const [picked, setPicked] = useState(broken ? 'person-a' : 'new');
-  return (
-    <Card title="Add to person">
-      <div className={styles.form}>
-        <Select
-          label="Person"
-          options={[
-            ...(broken ? [] : [{ value: 'new', label: 'New person', group: 'new' }]),
-            { value: 'person-a', label: 'Person A', group: 'people' },
-            { value: 'person-b', label: 'Person B', group: 'people' },
-          ]}
-          value={picked}
-          onChange={(event) => {
-            setPicked(event.target.value);
-          }}
-        />
-        {broken ? (
-          <p className={styles.meta}>Not listed? Make the person on the People tab first.</p>
-        ) : (
-          picked === 'new' && <TextInput label="Name" defaultValue="Person C" maxLength={64} />
-        )}
-        <p style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', margin: 0 }}>
-          <Button>Cancel</Button>
-          <Button variant="primary">Add</Button>
-        </p>
+function WhoIsThisSpecimen({ broken }: { broken: boolean }) {
+  if (broken) {
+    return (
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
+        <Card title="Name this person">
+          <div className={styles.form}>
+            <TextInput label="Name" defaultValue="Person C" maxLength={64} />
+            <CheckboxTree
+              label="Put on lists"
+              items={[{ id: 'staff', label: 'Staff' }]}
+              checked={new Set()}
+              onChange={() => undefined}
+            />
+            <p style={{ display: 'flex', gap: 'var(--space-2)', margin: 0 }}>
+              <Button>Cancel</Button>
+              <Button variant="primary">Name</Button>
+            </p>
+          </div>
+        </Card>
+        <Card title="Add to person">
+          <div className={styles.form}>
+            <Select
+              label="Person"
+              options={[
+                { value: 'new', label: 'New person', group: 'new' },
+                { value: 'person-a', label: 'Person A', group: 'people' },
+              ]}
+              value="person-a"
+              onChange={() => undefined}
+            />
+            <p style={{ display: 'flex', gap: 'var(--space-2)', margin: 0 }}>
+              <Button>Cancel</Button>
+              <Button variant="primary">Add</Button>
+            </p>
+          </div>
+        </Card>
       </div>
-    </Card>
+    );
+  }
+  return (
+    <div className={picker.popover} style={{ position: 'static' }}>
+      <div className={picker.picker}>
+        <SearchField label="Name" placeholder="Name or new person" defaultValue="" />
+        <ul className={picker.list} aria-label="People">
+          <li>
+            <span className={picker.section}>Looks like</span>
+            <ul className={picker.list}>
+              <PickerRow name="Person A" active />
+            </ul>
+          </li>
+          <li>
+            <span className={picker.section}>People</span>
+            <ul className={picker.list}>
+              <PickerRow name="Person B" />
+              <PickerRow name="Person C" />
+            </ul>
+          </li>
+          <li>
+            <ul className={picker.list}>
+              <PickerRow
+                add
+                name={
+                  <>
+                    New person: <b>Person D</b>
+                  </>
+                }
+              />
+            </ul>
+          </li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/** A face that names someone else, picked for another: the picker asks (Do), or adds it silently (Don't). */
+function AskFirstSpecimen({ broken }: { broken: boolean }) {
+  return (
+    <div className={picker.popover} style={{ position: 'static' }}>
+      {broken ? (
+        <p className={styles.meta}>Added to Person B. Saved.</p>
+      ) : (
+        <div className={picker.picker}>
+          <p className={picker.hint}>This looks like Person A</p>
+          <div className={picker.answers}>
+            <Button>Add to Person B anyway</Button>
+            <Button variant="primary">Add to Person A</Button>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -668,52 +761,35 @@ export const SPECIMENS: readonly Specimen[] = [
     ),
   },
   {
-    id: 'face-group-linked',
-    title: 'Face recognition: a group that looks like someone',
-    rule: 'PR 469: when Bullseye answers that a group of unknown faces looks like a person already enrolled whom the manager is shown (409), the naming dialog stays open, says "This looks like Person A" in a muted line, and its buttons become Make a new person and, primary, Add to Person A, each busy and refused on itself; it closes on success. A link to a person the manager is not shown is never told.',
+    id: 'face-who-is-this',
+    title: 'Face recognition: Who is this?',
+    rule: "One picker names every face a manager is shown: a group of unknown faces, a Recent sightings row (after the row's link, outside it), a face in the event's details, and a sample cut from a sighting on a person's card (Select, then one sample). Who is this? is a link button; it opens WhoIsThis in a Popover beside it, or a BottomSheet on a phone. A search field (a combobox; its placeholder Name or new person) over the people: Looks like first, the person Bullseye links the face to (a group's linkedPerson, or the person a sighting names with its word; never a suggestion), then People, everyone else with their face; typed words narrow them, each with its samples, and the last row is New person: and the words. The words highlight a person only on their whole name, any case, else the new person (\"Ann\" never picks \"Anna\"); the arrows move the highlight, Enter picks it, a press picks any. A person picked asks once in place, Add to Person A? with Back and Add; New person names the faces at once, and faces that look like someone ask first: Make a new person or Add to Person A. A refusal is said in Bullseye's words in an ErrorBlock in the picker, which stays open; it closes on success. The lists are not asked here: they are the person card's In lists, Change.",
     draw: () => (
       <DoDont
         good={{
-          example: <LinkedGroupSpecimen broken={false} />,
-          why: 'the manager decides: the faces go to the person they look like, or to a new one.',
+          example: <WhoIsThisSpecimen broken={false} />,
+          why: 'one picker, the closest person first, a new person by the name typed: one place to say who a face is.',
         }}
         bad={{
-          example: <LinkedGroupSpecimen broken />,
-          why: 'the name typed is dropped and the faces silently go to someone else, with a status line saying so after the fact.',
+          example: <WhoIsThisSpecimen broken />,
+          why: 'two dialogs for one question, Name this person and Add to person, side by side on the same face (replaced by Who is this?).',
         }}
       />
     ),
   },
   {
-    id: 'face-add-to-person',
-    title: 'Face recognition: Add to person',
-    rule: "The faces docs' first gap: Add to person (a link button) on every face a manager is shown, a Recent sightings row, a group of unknown faces beside Name this person, a face in the event's details beside Add to list, and a sample cut from a sighting on a person's card, opens AddToPersonDialog: a compact Modal with a Select of the people Bullseye shows them (the first picked; the person whose sample it is left out), Cancel and Add, Add busy on itself, closing on success, a refusal (too small, the 20-sample cap) marked on it. When Bullseye answers that the face or group names someone else (409, linkedPerson), the same dialog says \"This looks like Person A\" in a muted line, the Select is locked, and its buttons become Add to Person B anyway and, primary, Add to Person A, each busy and refused on itself. It is not NameFaceDialog (no name is asked: the person exists) and not AddToListDialog (a person, not a list). The label has no ellipsis: one is only for something still happening (writing.md).",
+    id: 'face-ask-first',
+    title: 'Face recognition: Who is this?, asked first',
+    rule: 'PR 469: when Bullseye answers that the face or group names someone else whom the manager is shown (409, linkedPerson), the picker says "This looks like Person A" in a muted line and asks: Add to Person B anyway and, primary, Add to Person A, each busy and refused on itself; it closes on success. A link to a person the manager is not shown is never told.',
     draw: () => (
       <DoDont
         good={{
-          example: <AddToPersonSpecimen broken={false} />,
+          example: <AskFirstSpecimen broken={false} />,
           why: 'the manager decides whose sample a face that names someone else becomes, and the answer is on the button pressed.',
         }}
         bad={{
-          example: <AddToPersonSpecimen broken />,
+          example: <AskFirstSpecimen broken />,
           why: "a face that names Person A silently made Person B's sample, then a status line saying so (save state lives on the button).",
-        }}
-      />
-    ),
-  },
-  {
-    id: 'face-add-to-new-person',
-    title: 'Face recognition: Add to person, New person',
-    rule: "Add to person on a sighting, a face in the event's details or a group of unknown faces also makes a new person. AddToPersonDialog's create: New person is the first option of the same Select, a group of its own with a hairline before the people (a built-in choice before the owner's own), picked at once when no one is enrolled; picked, a Name field shows under the Select and Add makes that person from the face or group through the naming endpoints (Add to list, Name this person) as a new person even when the faces look like someone. An empty name says \"Give it a name.\" under the field; a refusal is on Add. No ellipsis on New person (writing.md: one is only for something still happening), and no second dialog.",
-    draw: () => (
-      <DoDont
-        good={{
-          example: <AddToNewPersonSpecimen broken={false} />,
-          why: 'the faces become a new person in the same dialog, named where they were picked.',
-        }}
-        bad={{
-          example: <AddToNewPersonSpecimen broken />,
-          why: 'only people already enrolled: the manager leaves for the People tab and the faces are lost on the way.',
         }}
       />
     ),
@@ -721,7 +797,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-photo',
     title: 'Face recognition: enrolling from a photo',
-    rule: "1h Q6: Upload a photo (a link button on a person's card) opens FacePhotoDialog, and New person holds the same FacePhotoPicker under its name. Choose a photo is a Button over a hidden file input, busy while the browser decodes the photo and Bullseye reads its pixels; the face found is then shown as the square crop that would be kept (96 px), beside Choose another photo and a muted hint that only the face is kept, with no metadata. Save (Create in New person) is disabled until a face is shown, busy on itself, and closes the dialog on success. A refused photo (no face, two faces, a face too small or blurred) says why under Choose a photo in the danger text, as a refused field, and nothing is held. The photo itself is never drawn and its file name never shown: only the pixels go to Bullseye.",
+    rule: "1h Q6: Upload photo (a Button over the person's face on their card) opens FacePhotoDialog, and New person holds the same FacePhotoPicker under its name. Choose a photo is a Button over a hidden file input, busy while the browser decodes the photo and Bullseye reads its pixels; the face found is then shown as the square crop that would be kept (96 px), beside Choose another photo and a muted hint that only the face is kept, with no metadata. Save (Create in New person) is disabled until a face is shown, busy on itself, and closes the dialog on success. A refused photo (no face, two faces, a face too small or blurred) says why under Choose a photo in the danger text, as a refused field, and nothing is held. The photo itself is never drawn and its file name never shown: only the pixels go to Bullseye.",
     draw: () => (
       <DoDont
         good={{
@@ -755,7 +831,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-unknown-group',
     title: 'Face recognition: a group of unknown faces',
-    rule: "1h Task 12: unknown faces grouped by likeness are tiles in a grid (one column on a phone), not Cards: a list that grows. A tile shows the group's best face, how many times it was seen, from when to when, and the cameras, and a muted 'Looks like Person A' when it looks like someone the user is shown (the faces a naming left out say so on their own card, PR 532 review); it is never a person and has no name. A manager's Name this person (a link button) opens the name dialog with the face lists as a CheckboxTree under the name; Name is busy on itself, the dialog closes on success, and the group goes: it is named once. A viewer sees the tiles with no button.",
+    rule: "1h Task 12: unknown faces grouped by likeness are tiles in a grid (one column on a phone), not Cards: a list that grows. A tile shows the group's best face, how many times it was seen, from when to when, and the cameras, and a muted 'Looks like Person A' when it looks like someone the user is shown (the faces a naming left out say so on their own card, PR 532 review); it is never a person and has no name. A manager's Who is this? (a link button) opens the one picker; once the group is someone's, it goes: it is named once. A viewer sees the tiles with no button.",
     draw: () => (
       <DoDont
         good={{
@@ -795,16 +871,16 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-person',
     title: 'Face recognition: a person and their samples',
-    rule: "1h Task 7: a person is a Card in the People tab's grid (one column on a phone). Its samples stand side by side, each its own square face with its own Remove, never one averaged picture; a Remove is busy on its own button while Bullseye answers and the face simply goes. Delete asks first in a ConfirmAction that names what goes: the samples, the person's place on every list, and the face pictures and face data of every sighting that named or suggested them, and that the recordings and the events stay with no name or face picture. Only a manager who may watch every camera the person was seen on may delete them; anyone else is refused with the reason on the button. Only a face of at least 80 px that passes quality ever becomes a sample.",
+    rule: "The People tab is a dense list (each person's face, name, how often and when last they were seen on the cameras the user may watch, GET faces/seen; Search people and New person over it), one person's card beside it, and where they were seen beside that (Seen N times, a camera filter, a grid of their faces that play their moments); on a phone the list and the card are two views, the card with a back arrow. The card is one column: the best face large with Upload photo; the name, renamed in place in a TextInput; a \"…\" MenuButton with Merge into…; when they were added; Last 24 hours as CountBars, an hourly bar each; the samples side by side, each its own square face, never one averaged picture, Remove over a sample under the pointer and, on touch, Select then Remove 2; In lists: and the names, with Change opening the lists as a CheckboxTree in place. The footer: Delete (red text, a ConfirmAction that names what goes) on the left, Cancel and Save on the right; Save is always drawn, disabled until there is an edit, busy on itself, and on a phone the card closes on success. Only a face of at least 80 px that passes quality ever becomes a sample.",
     draw: () => (
       <DoDont
         good={{
           example: <PersonSpecimen broken={false} />,
-          why: 'each sample its own face with its own Remove; the face goes, and the button said the rest while it was busy.',
+          why: 'one column, one footer: the edits wait for Save, which says its own wait; each sample its own face.',
         }}
         bad={{
           example: <PersonSpecimen broken />,
-          why: 'a status line under the card after a Remove (save state lives on the button), and nothing that says a delete also takes the sightings’ faces.',
+          why: 'a row of links over a card of samples, Rename in a dialog of its own, and a status line under the card after a Remove (save state lives on the button).',
         }}
       />
     ),
@@ -812,7 +888,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-merge',
     title: 'Face recognition: merging two people',
-    rule: "1h Task 16b: a person's card has Merge into… (a link beside Rename and Delete) for a faces manager. It opens a compact Modal: a Select of the other people the manager is shown, each with their samples so two of the same name are told apart, then a muted line that names both people with their samples and says what happens: the person merged in goes, the one kept keeps their name and gets the samples of both, every list either was on, and the sightings, reviews and saved filters of the one merged in; how many samples are dropped, only when the two together hold more than 20; and that it cannot be undone. Merge is destructive, busy on itself while Bullseye answers, closes the dialog on success and marks a refusal on itself (a manager who may not watch every camera of either person's data is refused).",
+    rule: '1h Task 16b: a person\'s card has Merge into… in its "…" menu beside the name, for a faces manager. It opens a compact Modal: a Select of the other people the manager is shown, each with their samples so two of the same name are told apart, then a muted line that names both people with their samples and says what happens: the person merged in goes, the one kept keeps their name and gets the samples of both, every list either was on, and the sightings, reviews and saved filters of the one merged in; how many samples are dropped, only when the two together hold more than 20; and that it cannot be undone. Merge is destructive, busy on itself while Bullseye answers, closes the dialog on success and marks a refusal on itself (a manager who may not watch every camera of either person\'s data is refused).',
     draw: () => (
       <DoDont
         good={{

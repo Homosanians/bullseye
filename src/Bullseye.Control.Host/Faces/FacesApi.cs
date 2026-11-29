@@ -51,6 +51,12 @@ public sealed record FaceIdentitySummaryModel(string Id, string Name, int Sample
 /// <summary>The faces module's people, by when they were enrolled.</summary>
 public sealed record FaceIdentitiesResponse(IReadOnlyList<FaceIdentitySummaryModel> Items);
 
+/// <summary>How many tracks a face named the person on, and the start of the latest, on the cameras the user may watch.</summary>
+public sealed record FaceSeenModel(string IdentityId, int Count, DateTimeOffset LastAt);
+
+/// <summary>The people the user is shown who were seen, most recently seen first.</summary>
+public sealed record FaceSeenResponse(IReadOnlyList<FaceSeenModel> Items);
+
 /// <summary>One person with their samples, best first.</summary>
 public sealed record FaceIdentityModel(string Id, string Name, IReadOnlyList<ModuleNamedRef> Lists, IReadOnlyList<FaceSampleModel> Samples, DateTimeOffset CreatedAt);
 
@@ -182,6 +188,24 @@ public static partial class FacesApi
                     : [])))
             .WithName($"Get{name}Identities").ReadsFaces(module)
             .Produces<FaceIdentitiesResponse>();
+
+        // The People tab: how often each person was seen and when last, read with the cameras the user may watch and
+        // only for the people they are shown, as the sightings are.
+        group.MapGet("seen", (HttpContext context, FaceSightingStore sightings, CameraStore cameras, FacePeople people, FaceSampleStore samples) =>
+            {
+                FaceReaders readers = Readers(context, module);
+                Principal? who = context.Principal();
+                string[] watched = readers.MayRead(who) ? [.. cameras.List().Select(camera => camera.Id).Where(camera => readers.MayRead(who, camera))] : [];
+                return Results.Ok(new FaceSeenResponse([.. sightings.Seen(watched)
+                    .GroupBy(row => row.IdentityId, StringComparer.Ordinal)
+                    .Where(person => people.IsPerson(person.Key) && Visible(context, module, samples, person.Key))
+                    .Select(person => new FaceSeenModel(person.Key, person.Sum(row => row.Tracks),
+                        DateTimeOffset.FromUnixTimeMilliseconds(person.Max(row => row.LastMs))))
+                    .OrderByDescending(person => person.LastAt)
+                    .ThenBy(person => person.IdentityId, StringComparer.Ordinal)]));
+            })
+            .WithName($"Get{name}Seen").ReadsFaces(module)
+            .Produces<FaceSeenResponse>();
 
         group.MapPost("identities", (HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples, FaceGallery gallery) =>
                 Enrol(context, module, identities, lists, samples, gallery))

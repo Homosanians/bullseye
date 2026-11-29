@@ -3232,6 +3232,8 @@ export interface ApiRoutes {
   'POST faces/lists/{id}/members': Route<AddFaceListMemberRequest, FaceListMember>;
   'DELETE faces/lists/{id}/members/{identityId}': Route<undefined, undefined>;
   'GET faces/identities': Route<undefined, FaceIdentitiesResponse>;
+  /** Phase 1h, the People tab: how often each person shown was seen and when last, on the cameras the caller may watch. */
+  'GET faces/seen': Route<undefined, FaceSeenResponse>;
   /** Admin, audited (enrolment). 201; 422 `PROBLEM_VALIDATION`. */
   'POST faces/identities': Route<CreateFaceIdentityRequest, FaceIdentity>;
   'GET faces/identities/{id}': Route<undefined, FaceIdentity>;
@@ -4471,6 +4473,7 @@ export const PHASE_1H_ROUTES = [
   'POST faces/lists/{id}/members',
   'DELETE faces/lists/{id}/members/{identityId}',
   'GET faces/identities',
+  'GET faces/seen',
   'POST faces/identities',
   'GET faces/identities/{id}',
   'PUT faces/identities/{id}',
@@ -5731,6 +5734,21 @@ export interface FaceIdentitySummary {
   sampleCount: number;
   lists: FaceListRef[];
   cropUrl: string | null;
+}
+
+/**
+ * How often a person was seen (the People tab): the tracks a face named them on, on the cameras
+ * the caller may watch, and the start of the latest. A person never seen there is not listed.
+ */
+export interface FaceSeen {
+  identityId: string;
+  count: number;
+  lastAt: string;
+}
+
+/** `GET faces/seen`: most recently seen first. */
+export interface FaceSeenResponse {
+  items: FaceSeen[];
 }
 
 export interface FaceIdentitiesResponse {

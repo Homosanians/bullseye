@@ -190,6 +190,19 @@ test('a viewer reads unknown faces only from cameras whose recordings they may w
     kind: 'ok',
     body: { items: [] },
   });
+  // Nor is anyone counted as seen there.
+  expect(handlers['GET faces/seen'](undefined, '', query)).toMatchObject({
+    kind: 'ok',
+    body: { items: [] },
+  });
+});
+
+test('each person is counted as seen by the faces that named them, with the last time', async () => {
+  const api = await on();
+  const seen = await api.listFacesSeen();
+  expect(seen).toEqual([
+    { identityId: 'person-a', count: 1, lastAt: new Date(NOW - 4 * 60_000).toISOString() },
+  ]);
 });
 
 test("the module's data goes with its delete-all", async () => {

@@ -236,6 +236,8 @@ import {
   type PrivacyPresetValue,
   type PrivacyPresets,
   type FaceIdentitiesResponse,
+  type FaceSeen,
+  type FaceSeenResponse,
   type FaceGroupEnrolled,
   type FaceIdentity,
   type FaceIdentityRef,
@@ -2927,6 +2929,16 @@ function isFaceIdentitySummary(value: unknown): value is FaceIdentitySummary {
 
 export function isFaceIdentitiesResponse(value: unknown): value is FaceIdentitiesResponse {
   return isRecord(value) && Array.isArray(value.items) && value.items.every(isFaceIdentitySummary);
+}
+
+function isFaceSeen(value: unknown): value is FaceSeen {
+  return (
+    isRecord(value) && isString(value.identityId) && isNumber(value.count) && isIso(value.lastAt)
+  );
+}
+
+export function isFaceSeenResponse(value: unknown): value is FaceSeenResponse {
+  return isRecord(value) && Array.isArray(value.items) && value.items.every(isFaceSeen);
 }
 
 export function isFaceIdentity(value: unknown): value is FaceIdentity {

@@ -77,8 +77,8 @@ placed for them does far better.
    [Modules and analysis](./modules.md#switching-a-module-on).
 4. **Give users access.** Only admins see named people until you give others the **Face
    recognition** feature; see [Who sees named people](#who-sees-named-people).
-5. **Enrol people** from the faces Bullseye saw: **Add to list** on any face, or **Name this
-   person** on a group of unknown faces.
+5. **Enrol people** from the faces Bullseye saw: **Who is this?** on any face or group of unknown
+   faces, then put them on lists from their card on the **People** tab.
 
 ### Installing the models
 
@@ -183,37 +183,72 @@ hold for every person:
   grouped among unknown faces or found by name again. A person can be deleted while face
   recognition is switched off. See [What deleting a person removes and keeps](#what-deleting-a-person-removes-and-keeps).
 
-**The People tab** lists the people you are shown, each with their samples you may see and the
-lists they are on. With Manage, **New person** makes a person by name, from a photo or with no
-sample yet; a person with no sample names no face until one is added. A person's **Rename**,
-**Upload a photo**, **Merge into…**, **Delete**, and each sample's **Remove** are on the tab too.
-A sample cut from a sighting also has **Add to person**, which adds that face to someone else (it
-stays this person's sample too). **Delete** says what goes before it does anything (see
-[What deleting a person removes and keeps](#what-deleting-a-person-removes-and-keeps)).
+**The People tab** lists the people you are shown: each one's face, name, how many times they
+were seen and when last, counting only the faces that named them on cameras whose recordings you
+may watch. **Search people** narrows the list by name. With Manage, **New person** makes a person
+by name, from a photo or with no sample yet; a person with no sample names no face until one is
+added.
 
-### Adding a face to a person
+A press on a person opens their card beside the list (on a phone, in its own view, with a back
+arrow to the list), and where they were seen beside that:
 
-**Add to person** (Manage) adds a face to someone already enrolled. It is on every face Bullseye
-shows: a row of **Recent sightings**, a group of **Unknown faces**, a face in an event's details
-(from Events, Search or the feed), and a person's sample. It opens a short list of the people you
-are shown; pick one and press **Add**. On a sighting, an event's face and a group, the list starts
-with **New person**: pick it, give a name, and **Add** makes that person from the face or the group,
-as **Add to list** and **Name this person** do (a new person even when the face looks like someone).
+- **Their face**, the best of their samples, with **Upload photo** (Manage) over its corner (see
+  [Enrolling from a photo](#enrolling-from-a-photo)).
+- **The name.** With Manage it is a field: change it in place. **…** next to it holds
+  **Merge into…**.
+- **Last 24 hours**: how often the person was seen each hour of the last day, a bar an hour, from
+  their sightings on cameras you may watch.
+- **Samples**, each its own face. With Manage, **Remove** shows on a sample under the pointer and
+  takes it at once. On a touch screen, **Select** puts a box on each sample: tick some and press
+  **Remove** with their count, which asks first. If some cannot be removed, they stay ticked and
+  **Remove** says how many and why. With one sample cut from a sighting ticked, **Who is this?** adds that
+  face to someone else (it stays this person's sample too; see
+  [Saying who a face is](#saying-who-a-face-is)).
+- **In lists:** the face lists the person is on. **Change** (Manage) shows the lists to tick.
+- **Delete, Cancel and Save** (Manage). A new name and the ticked lists wait for **Save**, which is
+  disabled until something changed and turns busy while Bullseye saves; the card then closes (on a
+  phone, back to the list). **Cancel** puts back what you changed. **Delete** says what goes before
+  it does anything (see [What deleting a person removes and keeps](#what-deleting-a-person-removes-and-keeps)).
+- **Seen N times**, beside the card: the person's sightings on cameras you may watch, newest
+  first, as a grid of faces with the camera and time; **All cameras** narrows it to one camera.
+  A press on a face plays its moment.
+
+### Saying who a face is
+
+**Who is this?** (Manage) says who a face is: someone already enrolled, or a new person. It is on
+every face Bullseye shows: a group of **Unknown faces**, a row of **Recent sightings**, a face in
+an event's details (from Events, Search or the feed), and a person's sample. It opens one picker:
+
+- **Looks like** comes first: the person the face already names (with the word that named them),
+  or the person a group looks like. A suggestion is no name, and is never offered here.
+- **People** follows: everyone else you are shown, with their face.
+- **Typing** narrows the people by name, and the last row is **New person:** with what you typed.
+  What you typed highlights a person only when it is their whole name (in any case); otherwise it
+  highlights **New person**, so typing "Ann" never picks "Anna". The arrow keys move the
+  highlighted row, and Enter picks it.
+
+Picking a person asks once, in the picker: "Add to Person A?", with **Back** and **Add**. **Add**
+adds the face, or the group's faces, to them. Picking **New person** makes that person from the
+face or the group at once; if the faces look like someone already enrolled, it asks first:
+**Add to Person A** (the faces become theirs) or **Make a new person**. The picker does not ask for
+lists: a new person's lists are set on their card, **In lists**, **Change**, where every person's
+lists are kept, so a list is chosen in one place whether the person was just made or not. On a person's sample, **Who is this?** offers only the other people, and
+no new person.
 
 - **Which face.** From a sighting, its best face that is fit to be a sample (at least 80 pixels
   high, or the camera's minimum face size if that is larger, and sharp and frontal enough). From a group of unknown
   faces, the faces of up to five of its tracks that look alike to the person picked and to each
-  other, as **Name this person** takes them (see [Which faces of a group are enrolled](#which-faces-of-a-group-are-enrolled)).
+  other, as naming a group takes them (see [Which faces of a group are enrolled](#which-faces-of-a-group-are-enrolled)).
   Each sample keeps the camera it was seen on. A face too small or unclear is refused with the
   reason, and nothing is added.
 - **The 20-sample cap.** A person with 20 samples keeps the best 20: a better face replaces the
   weakest, and a face no better than all of them is refused with that reason.
 - **A face that names someone else asks first.** When the face already names someone you are shown
   (with the word that named them), or is already one of their samples, or a group looks like
-  them, the dialog says "This looks like Person A" and offers **Add to Person A** or
+  them, the picker says "This looks like Person A" and offers **Add to Person A** or
   **Add to Person B anyway**, Person B being the one you picked. It never adds the face to
   someone silently. A suggestion is no name, and never asks.
-- **Once.** Pressing **Add** twice, or adding a face that is already the person's sample, adds no
+- **Once.** Picking the person twice, or adding a face that is already the person's sample, adds no
   second sample and writes one audit row. The track is then matched again quietly, so its face
   names the person from then on and no list notifies for it.
 - **Who may.** Face recognition at Manage, and the recordings of the face's camera. A face, a group
@@ -221,7 +256,7 @@ as **Add to list** and **Name this person** do (a new person even when the face 
 
 ### Enrolling from a photo
 
-**Upload a photo** on a person's card adds a face from a photo to them; **New person** can make a
+**Upload photo** on a person's card adds a face from a photo to them; **New person** can make a
 person from a photo the same way. Choose a photo: Bullseye shows the face it found, as the square
 picture it would keep, and nothing is saved until you press **Save** (or **Create**).
 
@@ -278,8 +313,8 @@ faces**. Users with Face recognition at View see all four. Only users at Manage 
   event. A sighting is the track's face event, so a track is listed only while the face event
   kind is recorded for its camera, and only while its face is kept: once retention deletes an
   unknown face, its sighting leaves the list (the event stays). A page holds at most 50 faces,
-  and **Show more** brings the next. With Manage, each row has **Add to person** (see
-  [Adding a face to a person](#adding-a-face-to-a-person)).
+  and **Show more** brings the next. With Manage, each row has **Who is this?** (see
+  [Saying who a face is](#saying-who-a-face-is)).
 - **A name comes from the match, never from the list.** A sighting names a person only when
   the match stored the method, the score and the word with it, and the person is still enrolled.
   A deleted person's sightings, and any face whose match is incomplete, say **Unknown**.
@@ -304,28 +339,27 @@ faces**. Users with Face recognition at View see all four. Only users at Manage 
   watch is left out before the groups are made, so it never shows and never joins two of your
   faces into one group: someone who watches fewer cameras may see a smaller group, or none.
   Faces older than their camera's `analysis.unknown_face_days` are in no group.
-- **Name this person** (Manage) asks for a name and the face lists to put the person on. Of the
-  group's tracks, up to five whose best faces look alike to each other each give that face (fit
-  to be a sample: at least 80 pixels high, sharp and frontal enough), and each sample keeps the
-  camera it was seen on (see [Which faces of a group are enrolled](#which-faces-of-a-group-are-enrolled)).
-  If no face of the group is fit, nobody is made and Bullseye says why at once, before it asks
-  whom the group looks like. The group's tracks are then
-  matched again against the new person, so their faces name the person and the group goes: a
+- **Who is this?** (Manage) names a group (see [Saying who a face is](#saying-who-a-face-is)).
+  As a **New person**, of the group's tracks, up to five whose best faces look alike to each other
+  each give that face (fit to be a sample: at least 80 pixels high, sharp and frontal enough), and
+  each sample keeps the camera it was seen on (see [Which faces of a group are enrolled](#which-faces-of-a-group-are-enrolled)).
+  Picked as someone already enrolled, the group's faces alike to them become their samples. If no
+  face of the group is fit, nobody is made and Bullseye says why at once, before it asks whom the
+  group looks like. The group's tracks are then
+  matched again against the person, so their faces name the person and the group goes: a
   group is named once. This is a correction of the past: there is no push or email for past
   events, by any filter, and a past event is only rewritten while it is still kept (one deleted
-  is never made again, nor a face retention took). Pressing **Name** twice makes one person; another
+  is never made again, nor a face retention took). Picking twice makes one person; another
   manager sending the same naming makes their own request, and finds the group gone once named.
-- **Add to person** (Manage) adds the group's best faces to someone already enrolled instead,
-  and the group goes the same way (see [Adding a face to a person](#adding-a-face-to-a-person)).
-- **A group that looks like someone already enrolled asks first.** When a face of the group is
+- **A group that looks like someone already enrolled says so.** When a face of the group is
   alike to a track that already names someone, or that a sample was enrolled from (such as the
-  far end of a named group's chain that the new samples do not match), **Name** says "This looks
-  like Person A" and offers **Add to Person A** (the group's faces alike to them become their samples) or
-  **Make a new person**. Bullseye knows this from the stored faces, so it holds after a restart.
-  It asks only about a person you are shown; a link to someone you may not see is never told,
-  and the group is named as a new person. Faces of named tracks only say whom a group looks like:
-  they never join two groups and are never shown or counted in one. The naming and
-  each list the person is put on are written to the audit log.
+  far end of a named group's chain that the new samples do not match), the group's tile says
+  "Looks like Person A", and **Who is this?** offers Person A first. Picked as anyone else, it asks
+  first: **Add to Person A** or **Add to Person B anyway**. Bullseye knows this from the stored
+  faces, so it holds after a restart. It tells only about a person you are shown; a link to
+  someone you may not see is never told. Faces of named tracks only say whom a group looks like:
+  they never join two groups and are never shown or counted in one. The naming is written to the
+  audit log.
 
 #### Which faces of a group are enrolled
 
@@ -401,20 +435,15 @@ for faces from cameras whose recordings they may watch.
   or suggests someone, as on the Faces screen's matches; each review feeds the calibration
   (see [How sure a face match is](#how-sure-a-face-match-is)). The button you pressed turns busy
   while Bullseye saves it, then stays pressed.
-- **Add to person** (Manage) on any face adds it to someone already enrolled (see
-  [Adding a face to a person](#adding-a-face-to-a-person)).
-- **Add to list** (Manage) on any face, named or not, asks for a name and the face lists. The
-  face's best crop that is fit to be a sample (at least 80 pixels high, sharp and frontal enough)
-  becomes the new person's sample and keeps the camera it was seen on; a smaller face only ties a
-  track together and is refused, and nobody is made. When the face already names someone you are
-  shown (a face on a camera you may read naming them is enough), or is already one of their
-  samples, it asks first: **Add to Person A** (the face becomes
-  their sample, if it is not already, and they go on the lists) or **Make a new person**. It never
-  adds the face to someone silently. Pressing **Add** twice makes one person (each manager's request is
-  their own: a second manager asking the same is asked first, and audited as theirs); adding a face that is
-  already theirs adds no second sample. The track is then matched again quietly, so its face names
-  the person from then on and no list notifies for it. The enrolment, the sample and each list the
-  person is put on are written to the audit log.
+- **Who is this?** (Manage) on any face, named or not, adds it to someone or makes a new person
+  from it, the person it names offered first (see [Saying who a face is](#saying-who-a-face-is)).
+  As a new person, the face's best crop that is fit to be a sample (at least 80 pixels high, sharp
+  and frontal enough) becomes their sample and keeps the camera it was seen on; a smaller face only
+  ties a track together and is refused, and nobody is made. It never adds the face to someone
+  silently. Picking twice makes one person (each manager's request is their own); adding a face
+  that is already theirs adds no second sample. The track is then matched again quietly, so its
+  face names the person from then on and no list notifies for it. The enrolment and the sample are
+  written to the audit log.
 
 ## How sure a face match is
 
