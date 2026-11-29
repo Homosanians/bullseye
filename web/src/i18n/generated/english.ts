@@ -682,7 +682,7 @@ export const english = {
     },
     retentionGrid: {
       row: {
-        regular: 'Regular',
+        regular: 'Continuous',
         events: 'Events',
       },
       quality: {
@@ -690,15 +690,15 @@ export const english = {
         low: 'Low quality',
       },
       cell: {
-        regularHigh: 'Regular, high quality',
-        regularLow: 'Regular, low quality',
+        regularHigh: 'Continuous, high quality',
+        regularLow: 'Continuous, low quality',
         eventHigh: 'Events, high quality',
         eventLow: 'Events, low quality',
       },
       rule: {
         space: 'As space allows',
         upTo: 'Up to {cap}',
-        apart: 'Same as regular',
+        apart: 'Same as continuous',
       },
       notKept: 'Not kept (events only)',
       ruleTips: {
@@ -707,9 +707,9 @@ export const english = {
           upTo: 'Up to: deleted after this long, even with room left.',
         },
         events: {
-          apart: 'Same as regular: deleted with regular footage.',
-          space: 'As space allows: kept after regular footage is deleted.',
-          upTo: 'Up to: kept after regular footage, at most this long.',
+          apart: 'Same as continuous: deleted with continuous footage.',
+          space: 'As space allows: kept after continuous footage is deleted.',
+          upTo: 'Up to: kept after continuous footage, at most this long.',
         },
       },
       cap: {
@@ -731,7 +731,7 @@ export const english = {
         tooLong: 'Up to {days, number} days at most',
         wholeDays: 'Past 3650 days, use whole days',
         wholeHours: 'Use whole hours',
-        needsTime: 'Fixed days keeps regular footage for a set time; choose Up to',
+        needsTime: 'Fixed days keeps continuous footage for a set time; choose Up to',
         hqOverLq: 'Under Fixed days, high quality cannot be kept longer than low quality',
         eventMix:
           'Under Fixed days, keep both qualities of events Up to a time, or both As space allows',
@@ -741,7 +741,7 @@ export const english = {
       presetInfo:
         'Fills the four rows at once. Custom is shown when the rows match no preset, and puts back the rows you made after you try a preset. It is off until you make your own rows.',
       kept: 'Kept',
-      keptName: 'Kept, regular footage',
+      keptName: 'Kept, continuous footage',
       ruleLabel: 'Rule',
       upToChoice: 'Up to',
       upToField: 'Up to',
@@ -751,12 +751,15 @@ export const english = {
       problemOf: '{cell}: {problem}',
       reset: 'Use the global value',
       resetName: 'Use the global value for {cell}',
-      info: 'How long each kind of footage is kept, regular and event footage in high and low quality. A row reads now of fits, such as 5 of 23 d: the age of the oldest footage, then how long the space holds it; one number means full, a dash means the age is not known yet. The timeline shows it back from today: solid is kept now, faint is the room left, and on the Retention page a lane gives the range across cameras.',
+      info: 'How long each kind of footage is kept, continuous and event footage in high and low quality. A row reads now of fits, such as 5 of 23 d: the age of the oldest footage, then how long the space holds it; one number means full, a dash means the age is not known yet. The timeline shows it back from today: solid is kept now, faint is the room left, and on the Retention page a lane gives the range across cameras.',
       spaceSplit: {
         title: 'Space split',
-        summary: 'HQ/LQ {split, select, space {by space} other {by time}} {share}%',
+        infoSpace:
+          "Each camera's space: Events share for events older than continuous footage; the rest is continuous footage.",
+        infoSplit: 'HQ split: how long high quality is kept within continuous footage.',
+        summary: 'HQ {split, select, space {by space} other {by days}} {share}%',
         summaryWithEvents:
-          'HQ/LQ {split, select, space {by space} other {by time}} {share}%, events {percent}%',
+          'HQ {split, select, space {by space} other {by days}} {share}%, events {percent}%',
         summaryEvents: 'Events {percent}%',
       },
     },
@@ -772,7 +775,7 @@ export const english = {
         unknown: '–',
       },
       legend: {
-        regular: 'Regular',
+        regular: 'Continuous',
         events: 'Events',
         shades: 'Faint: room left',
         cap: 'Cap',
@@ -793,7 +796,7 @@ export const english = {
       notEstimated: 'Not estimated yet',
       dated: {
         notKept: 'not kept',
-        sameAsRegular: 'same as regular',
+        sameAsRegular: 'same as continuous',
         notEstimated: 'not estimated yet',
         from: 'from {now}',
         upTo: 'up to {cap}',

@@ -316,7 +316,9 @@ test('events not kept apart add no colour; with regular footage not kept the lan
 test('the text alternative says the dates of every cell', () => {
   render(<RetentionTimeline numbers={LANES} today={TODAY} />);
   const name = screen.getByRole('img').getAttribute('aria-label') ?? '';
-  expect(name).toContain(`Continuous, high quality: from ${dayBack(4)}, fits back to ${dayBack(13)}.`);
+  expect(name).toContain(
+    `Continuous, high quality: from ${dayBack(4)}, fits back to ${dayBack(13)}.`,
+  );
   expect(name).toContain('Continuous, low quality: up to 12 h.');
   expect(name).toContain(`Events, high quality: from ${dayBack(2)}, fits back to ${dayBack(29)}.`);
   expect(name).toContain('Events, low quality: same as continuous.');

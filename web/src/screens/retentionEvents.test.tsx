@@ -98,12 +98,8 @@ test('event footage is off by default: both event cells read Same as continuous,
   renderSettings();
   const form = await retention();
 
-  expect(eventCell(form, 'high')).toHaveAccessibleName(
-    'Events, high quality: Same as continuous',
-  );
-  expect(eventCell(form, 'low')).toHaveAccessibleName(
-    'Events, low quality: Same as continuous',
-  );
+  expect(eventCell(form, 'high')).toHaveAccessibleName('Events, high quality: Same as continuous');
+  expect(eventCell(form, 'low')).toHaveAccessibleName('Events, low quality: Same as continuous');
   // The mode, its days and its quality are the grid's now.
   expect(within(form).queryByRole('radiogroup', { name: 'Event footage mode' })).toBeNull();
   expect(within(form).queryByRole('radiogroup', { name: 'Event quality' })).toBeNull();

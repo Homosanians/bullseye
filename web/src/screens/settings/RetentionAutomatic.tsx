@@ -11,7 +11,8 @@ import { caption, ChoiceSetting, current, parseNumber, type Layer } from './fiel
 import { BALANCE_INFO, SHARING_LINES, SPLIT_INFO } from './retentionText';
 import { DEFAULT_SHARE } from './retentionPreview';
 import { Collapsible } from '../../components/Collapsible';
-import { CompactRows, RowHighlightContext } from '../../components/SettingRow';
+import { RowHighlightContext, SettingResetButton } from '../../components/SettingRow';
+import { SegmentedControl } from '../../components/SegmentedControl';
 import {
   EVENT_HQ_SHARE_PATH,
   EVENT_MODE_PATH,
@@ -42,7 +43,7 @@ const SHARING_CHOICES = [
   { value: 'equal_space', label: 'Same space' },
 ];
 const SPLIT_CHOICES = [
-  { value: 'time', label: 'By time' },
+  { value: 'time', label: 'By days' },
   { value: 'space', label: 'By space' },
 ];
 
@@ -84,51 +85,110 @@ export function shareText(share: number): string {
   return `${share}% high quality`;
 }
 
+const HQ_SPLIT = 'HQ split';
+const HQ_SHARE = 'HQ share';
+
 /**
- * The split between high and low quality: a bar with a handle. While the handle moves, the timeline
- * above (`RetentionTimeline`) is worked out again from the draft, so it is the one estimate. A
- * camera's own setting is the compact form: a horizontal bar.
+ * "HQ split": one row for how high quality is kept within continuous footage, By days | By space,
+ * and under the choice the slider and a muted line ("HQ keeps 30% of days"). A slider row: in the right control column
+ * on a wide row like every other, stacked under its label at the full width on a narrow one (a phone, a camera's
+ * panel). While the handle moves, the timeline above is worked out again from the draft: the one estimate. The split
+ * and the share are two settings a camera may own apart, so each keeps its own reset: the split's on the label's line,
+ * the share's beside the slider.
  */
-function BalanceSetting({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
-  const stored = scope.stored(SHARE_PATH);
+function HqSplitRow({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
+  const stored = scope.stored(SPLIT_PATH);
   if (!stored) return null;
+  const split = splitOf(scope);
+  const hasShare = Boolean(scope.stored(SHARE_PATH));
   const value = current(scope, SHARE_PATH);
   const share = typeof value === 'number' ? value : DEFAULT_SHARE;
-  const split = splitOf(scope);
-  const global = layer === 'global';
+  const splitWords = SPLIT_CHOICES.find((choice) => choice.value === split)?.label ?? '';
+  const shareCaption = caption(scope, layer, SHARE_PATH, HQ_SHARE, (shown) =>
+    typeof shown === 'number' ? `${shown}% for high quality` : 'the default',
+  );
+  const splitCaption = caption(scope, layer, SPLIT_PATH, HQ_SPLIT);
+  const line = `HQ keeps ${share}% of ${split === 'time' ? 'days' : 'space'}`;
   return (
     <SettingRow
-      kind="block"
-      label="History or quality"
+      kind="slider"
+      summary={hasShare ? `${splitWords}, ${share}%` : splitWords}
+      label={HQ_SPLIT}
       labelFor="group"
-      info={BALANCE_INFO}
-      path={SHARE_PATH}
-      error={scope.errors[SHARE_PATH]}
-      {...caption(scope, layer, SHARE_PATH, 'History or quality', (shown) =>
-        typeof shown === 'number' ? `${shown}% for high quality` : 'the default',
-      )}
+      info={
+        <>
+          <p>{SPLIT_INFO}</p>
+          {hasShare && <p>{BALANCE_INFO}</p>}
+        </>
+      }
+      path={SPLIT_PATH}
+      error={scope.errors[SPLIT_PATH] ?? scope.errors[SHARE_PATH]}
+      note={hasShare ? line : undefined}
+      reset={splitCaption.reset}
+      marked={splitCaption.marked || shareCaption.marked}
+      description={
+        [splitCaption.description, hasShare ? shareCaption.description : undefined]
+          .filter(Boolean)
+          .join(' ') || undefined
+      }
     >
       {(ids) => (
-        <div className={global ? styles.splitBlock : styles.splitCompact}>
-          <p className={styles.estimateLine}>
-            High quality for {share}% of the {split === 'time' ? 'history' : 'space'}
-          </p>
-          <SplitControl
-            label="History or quality"
-            value={share}
-            compact={!global}
-            firstLabel="High quality"
-            secondLabel="Low quality"
-            valueText={shareText(share)}
-            describedBy={ids.describedBy}
-            invalid={ids.invalid}
+        <div className={styles.hqSplit}>
+          <SegmentedControl
+            label={HQ_SPLIT}
+            options={SPLIT_CHOICES}
+            value={split}
             onChange={(next) => {
-              scope.setDraft(SHARE_PATH, { text: String(next), wire: next, complete: true });
+              scope.setDraft(SPLIT_PATH, { wire: next, complete: true });
             }}
+            invalid={Boolean(scope.errors[SPLIT_PATH])}
+            describedBy={ids.describedBy}
           />
+          {hasShare && (
+            // The share's own place: a refusal of it, or a link to it, lands here.
+            <div className={styles.hqShare} data-setting-path={SHARE_PATH}>
+              <SplitControl
+                label={HQ_SHARE}
+                value={share}
+                compact={layer !== 'global'}
+                firstLabel="High quality"
+                secondLabel="Low quality"
+                valueText={shareText(share)}
+                describedBy={ids.describedBy}
+                invalid={Boolean(scope.errors[SHARE_PATH])}
+                onChange={(next) => {
+                  scope.setDraft(SHARE_PATH, { text: String(next), wire: next, complete: true });
+                }}
+              />
+              {shareCaption.reset && <SettingResetButton reset={shareCaption.reset} />}
+            </div>
+          )}
         </div>
       )}
     </SettingRow>
+  );
+}
+
+/**
+ * "Cameras" (Same days | Same space): how the disk is shared between the cameras, global only. A whole-disk choice, so
+ * it stands right under Keep footage, a form row as that one is, before anything per camera.
+ */
+export function CameraSharingRow({ scope }: { scope: SettingsScope }) {
+  return (
+    <ChoiceSetting
+      scope={scope}
+      layer="global"
+      path={SHARING_PATH}
+      label="Cameras"
+      info={
+        <>
+          {SHARING_LINES.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </>
+      }
+      choices={SHARING_CHOICES}
+    />
   );
 }
 
@@ -432,40 +492,8 @@ export function AutomaticRetentionRows({
         {...(adjust ? { adjust } : {})}
         {...(layer === 'global' ? { cameraOwn: own } : {})}
       />
-      {/*
-        How the cameras share the disk: global only, in sight under the grid rather than inside Space split. One more
-        item of the grid's list (its hairline, its inset, its right edge), not a form row with a label column.
-      */}
-      {layer === 'global' && (
-        <div className={styles.keptListRow}>
-          <CompactRows value>
-            <ChoiceSetting
-              scope={scope}
-              layer={layer}
-              path={SHARING_PATH}
-              label="Cameras"
-              info={
-                <>
-                  {SHARING_LINES.map((line) => (
-                    <p key={line}>{line}</p>
-                  ))}
-                </>
-              }
-              choices={SHARING_CHOICES}
-            />
-          </CompactRows>
-        </div>
-      )}
       <SpaceSplit scope={scope} layer={layer} strategy="space">
-        <ChoiceSetting
-          scope={scope}
-          layer={layer}
-          path={SPLIT_PATH}
-          label="The quality split"
-          info={SPLIT_INFO}
-          choices={SPLIT_CHOICES}
-        />
-        <BalanceSetting scope={scope} layer={layer} />
+        <HqSplitRow scope={scope} layer={layer} />
       </SpaceSplit>
       {/* The global cap for every camera; on a camera only while it has its own (an override that deletes stays in sight). */}
       {(layer === 'global' || scope.stored(MAX_DAYS_PATH)?.source === 'camera') && (
@@ -492,8 +520,8 @@ const SPACE_SPLIT_PATHS = [
 
 /**
  * "Space split" (retention grid plan, Task 6): how the room is divided, under the grid, collapsed with its summary
- * ("HQ/LQ by time 30 %, events 25 %"). Under Automatic the split between the qualities, then the event
- * share; under Fixed days the event share alone, while the grid keeps event footage As space allows.
+ * ("HQ by days 30%, events 25%"), its (i) one short line for each part. Under Automatic the HQ split, then the
+ * event share; under Fixed days the event share alone, while the grid keeps event footage As space allows.
  */
 export function SpaceSplit({
   scope,
@@ -532,6 +560,12 @@ export function SpaceSplit({
     <Collapsible
       title={t('retentionGrid.spaceSplit.title')}
       description={summary}
+      info={
+        <>
+          <p>{t('retentionGrid.spaceSplit.infoSpace')}</p>
+          {strategy === 'space' && <p>{t('retentionGrid.spaceSplit.infoSplit')}</p>}
+        </>
+      }
       forceOpen={asked}
     >
       {children}

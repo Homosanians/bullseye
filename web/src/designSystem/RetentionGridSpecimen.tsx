@@ -80,8 +80,8 @@ function Demo({ start, presets = true }: { start: GridState; presets?: boolean }
  */
 function OutlinedBoxes() {
   const boxes = [
-    ['Regular, high quality', 'Up to 12 h', 'Room for about 4 days'],
-    ['Regular, low quality', 'As space allows', '≈ 38 days'],
+    ['Continuous, high quality', 'Up to 12 h', 'Room for about 4 days'],
+    ['Continuous, low quality', 'As space allows', '≈ 38 days'],
     ['Events, high quality', 'As space allows', '≈ 27 days'],
     ['Events, low quality', 'As space allows', '≈ 27 days'],
   ];
@@ -93,7 +93,7 @@ function OutlinedBoxes() {
       {boxes.map(([name, rule, estimate], index) => (
         <div key={name} className={styles.retentionBoxCell}>
           {index % 2 === 0 && (
-            <span className={styles.retentionBoxHead}>{index === 0 ? 'Regular' : 'Events'}</span>
+            <span className={styles.retentionBoxHead}>{index === 0 ? 'Continuous' : 'Events'}</span>
           )}
           <div className={styles.retentionBox}>
             <strong>{rule}</strong>
@@ -130,7 +130,7 @@ export function RetentionGridSpecimen() {
             </div>
           </div>
         ),
-        why: 'the presets (Automatic only), then the timeline (solid kept now, faint what more fits, a cap marked), then plain rows with hairlines under Regular and Events, each row its quality, its rule in the accent colour and under it its reach in the text colour, now of fits (27 of 144 d); the whole row opens its rule in a popover on a desktop window and in a sheet below 1024 px, no chevron. The same rows on a phone.',
+        why: 'the presets (Automatic only), then the timeline (solid kept now, faint what more fits, a cap marked), then plain rows with hairlines under Continuous and Events, each row its quality, its rule in the accent colour and under it its reach in the text colour, now of fits (27 of 144 d); the whole row opens its rule in a popover on a desktop window and in a sheet below 1024 px, no chevron. The same rows on a phone.',
       }}
       bad={{
         example: (
@@ -227,6 +227,112 @@ export function RetentionGridProblemSpecimen() {
   );
 }
 
+const SPLIT_OPTIONS = [
+  { value: 'time', label: 'By days' },
+  { value: 'space', label: 'By space' },
+];
+
+/** The HQ split row: the choice, the slider under it and its muted line, in the row's control column. */
+function HqSplitDemo() {
+  const [split, setSplit] = useState('time');
+  const [share, setShare] = useState(30);
+  return (
+    <SettingRow
+      kind="slider"
+      summary={`${split === 'time' ? 'By days' : 'By space'}, ${share}%`}
+      label="HQ split"
+      labelFor="group"
+      note={`HQ keeps ${share}% of ${split === 'time' ? 'days' : 'space'}`}
+    >
+      <div className={styles.hqSplitDemo}>
+        <SegmentedControl
+          label="HQ split"
+          options={SPLIT_OPTIONS}
+          value={split}
+          onChange={setSplit}
+        />
+        <SplitControl
+          label="HQ share"
+          value={share}
+          compact
+          firstLabel="High quality"
+          secondLabel="Low quality"
+          valueText={`${share}% high quality`}
+          onChange={setShare}
+        />
+      </div>
+    </SettingRow>
+  );
+}
+
+const SHARING_OPTIONS = [
+  { value: 'equal_time', label: 'Same days' },
+  { value: 'equal_space', label: 'Same space' },
+];
+const STRATEGY_OPTIONS = [
+  { value: 'space', label: 'Automatic (by space)' },
+  { value: 'days', label: 'Fixed days' },
+];
+
+/**
+ * The Retention page reads from the whole to the part: the mode, the cameras right under it, then
+ * the kept footage rows, then the split inside a camera. The Don't: the whole-disk Cameras choice under the rows.
+ */
+export function RetentionOrderSpecimen() {
+  const keep = (
+    <SettingRow label="Keep footage" labelFor="group" kind="choice" summary="Automatic (by space)">
+      <SegmentedControl
+        label="Keep footage"
+        options={STRATEGY_OPTIONS}
+        value="space"
+        onChange={noop}
+      />
+    </SettingRow>
+  );
+  const cameras = (
+    <SettingRow label="Cameras" labelFor="group">
+      <SegmentedControl
+        label="Cameras"
+        options={SHARING_OPTIONS}
+        value="equal_time"
+        onChange={noop}
+      />
+    </SettingRow>
+  );
+  return (
+    <DoDont
+      stacked
+      good={{
+        example: (
+          <div className={styles.rowKindsPanel}>
+            <SettingGroup title="How long footage is kept">
+              {keep}
+              {cameras}
+              <Demo start={SAVER} />
+              <Collapsible title="Space split" description="HQ by days 30%">
+                {null}
+              </Collapsible>
+            </SettingGroup>
+          </div>
+        ),
+        why: 'the mode, then how the disk is shared between the cameras, a form row in the same columns as Keep footage, then the kept footage rows, then the split inside a camera.',
+      }}
+      bad={{
+        example: (
+          <div className={styles.rowKindsPanel}>
+            <SettingGroup title="How long footage is kept">
+              {keep}
+              <Demo start={SAVER} />
+              {cameras}
+            </SettingGroup>
+          </div>
+        ),
+        why: 'a whole-disk choice under the per-camera rows: it reads as one more setting of the rows above it.',
+      }}
+    />
+  );
+}
+
 /**
  * The grid on its screens (retention grid plan, Task 6), as a camera's Retention panel draws it: the strategy as text
  * (global only), the grid under its Kept footage heading, then Space split collapsed with its summary. The Don't: the
@@ -246,24 +352,26 @@ export function RetentionScreenSpecimen() {
                   Kept footage
                 </SettingSubheading>
                 <Demo start={SAVER} />
-                <Collapsible title="Space split" description="HQ/LQ by time 30 %, events 20 %">
-                  <SettingRow label="The quality split" labelFor="group">
-                    <SegmentedControl
-                      label="The quality split"
-                      options={[
-                        { value: 'time', label: 'By time' },
-                        { value: 'space', label: 'By space' },
-                      ]}
-                      value="time"
-                      onChange={noop}
-                    />
-                  </SettingRow>
+                <Collapsible
+                  title="Space split"
+                  description="HQ by days 30%, events 20%"
+                  info={
+                    <>
+                      <p>
+                        Each camera&apos;s space: Events share for events older than continuous
+                        footage; the rest is continuous footage.
+                      </p>
+                      <p>HQ split: how long high quality is kept within continuous footage.</p>
+                    </>
+                  }
+                >
+                  <HqSplitDemo />
                 </Collapsible>
               </SettingGroup>
             </PhoneRows>
           </div>
         ),
-        why: 'the grid is what is kept; how the room is divided (the quality split, the slider, the event share) waits under Space split, its summary saying the split at a glance; the strategy is global, so a camera says it as text; a camera shows the age limit row only while it has its own.',
+        why: 'the grid is what is kept; how the room is divided (the HQ split with its slider, the event share) waits under Space split, its summary saying the split at a glance; the strategy is global, so a camera says it as text; a camera shows the age limit row only while it has its own.',
       }}
       bad={{
         example: (
@@ -282,9 +390,9 @@ export function RetentionScreenSpecimen() {
                   />
                 </SettingRow>
                 <Demo start={SAVER} />
-                <SettingRow label="History or quality" labelFor="group" kind="block">
+                <SettingRow label="HQ share" labelFor="group" kind="block">
                   <SplitControl
-                    label="History or quality"
+                    label="HQ share"
                     value={30}
                     compact
                     firstLabel="High quality"
@@ -305,7 +413,7 @@ export function RetentionScreenSpecimen() {
 
 /**
  * The retention timeline (retention grid plan, Task 7): the camera's panel width and a phone's, and three states: a
- * cap that binds (regular HQ up to 12 h), footage at its limit (low quality, one solid bar), and events only (no
+ * cap that binds (continuous HQ up to 12 h), footage at its limit (low quality, one solid bar), and events only (no
  * regular bars). Its text alternative says every value.
  */
 export function RetentionTimelineSpecimen() {
@@ -337,7 +445,7 @@ export function RetentionTimelineSpecimen() {
             </div>
           </div>
         ),
-        why: "read only, back by dates: today at the right end, the farthest reach at the left, every calendar step kept; a lane per quality, named as the rows, its line the rows' numbers by kind; one run of colours, regular from today then the events kept apart beyond it; solid is kept now, faint what more fits, a mark a cap; one image whose text says the dates; the legend, of only what is drawn, and the measuring line (polite) under it.",
+        why: "read only, back by dates: today at the right end, the farthest reach at the left, every calendar step kept; a lane per quality, named as the rows, its line the rows' numbers by kind; one run of colours, continuous from today then the events kept apart beyond it; solid is kept now, faint what more fits, a mark a cap; one image whose text says the dates; the legend, of only what is drawn, and the measuring line (polite) under it.",
       }}
       bad={{
         example: (

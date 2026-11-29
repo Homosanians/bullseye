@@ -167,7 +167,9 @@ test('offers Same as continuous on event cells only', async () => {
   render(<Harness start={CUSTOM} />);
   await user.click(cell(/^Continuous, high quality/));
   let dialog = screen.getByRole('dialog', { name: 'Continuous, high quality' });
-  expect(within(dialog).queryByRole('radio', { name: 'Same as continuous' })).not.toBeInTheDocument();
+  expect(
+    within(dialog).queryByRole('radio', { name: 'Same as continuous' }),
+  ).not.toBeInTheDocument();
   expect(within(dialog).getByRole('radio', { name: 'Up to' })).toBeChecked();
   await user.keyboard('{Escape}');
 
@@ -359,7 +361,9 @@ test('is rows at every width: Regular with Kept, then the four cells, never a 2Ã
   render(<Harness start={CUSTOM} />);
   const kept = screen.getByRole('group', { name: 'Kept footage' });
   expect(kept).toHaveAttribute('data-layout', 'rows');
-  expect(within(kept).getByRole('switch', { name: 'Kept, continuous footage' })).toBeInTheDocument();
+  expect(
+    within(kept).getByRole('switch', { name: 'Kept, continuous footage' }),
+  ).toBeInTheDocument();
   expect(within(kept).getAllByRole('button', { name: /quality:/ })).toHaveLength(4);
   expect(within(kept).getByRole('button', { name: /^Continuous, high quality/ })).toHaveTextContent(
     'High quality',

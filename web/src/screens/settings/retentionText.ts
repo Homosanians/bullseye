@@ -12,17 +12,19 @@ export const STRATEGY_INFO =
 export const SHARING_LINES = [
   'Same days: every camera keeps the same number of days; busy cameras get more space.',
   'Same space: every camera gets the same space; busy cameras keep fewer days.',
+  'A row set to Up to gives the space it frees to the other cameras.',
 ] as const;
-const BY_TIME =
-  'By time: high quality is kept for this part of the history; older footage is low quality only.';
+const BY_DAYS =
+  'By days: high quality is kept for this part of the days; older footage is low quality only.';
 const BY_SPACE = "By space: high quality gets this part of each camera's space.";
 
 export const SHARING_INFO = SHARING_LINES.join(' ');
 
-export const SPLIT_INFO = `${BY_TIME} ${BY_SPACE}`;
+export const SPLIT_INFO = `${BY_DAYS} ${BY_SPACE}`;
 
+/** What the HQ split's slider does: in the row's tip after the choices, and in the settings search. */
 export const BALANCE_INFO =
-  'Within a camera, this decides how its footage is split between the full-quality stream and the small stream. A larger share keeps more days in full quality; a smaller share keeps the older footage longer. The newest hour of the small stream is always kept.';
+  "The slider splits each camera's continuous footage between the full-quality stream and the small stream. A larger share keeps more days in full quality; a smaller share keeps the older footage longer. The newest hour of the small stream is always kept.";
 
 export const AUDIO_RETENTION_INFO = 'Removes the sound from older footage and keeps its picture.';
 
@@ -36,7 +38,7 @@ export const EVENT_SPACE_INFO =
   "The most of the recordings' space that event footage may take, 1 to 90 percent. Nothing stays longer than the rest would.";
 
 export const EVENT_SPLIT_INFO =
-  "How the share is split between high and low quality. Same as the camera: as the camera's own footage is split, by Cameras and the quality split. Otherwise by the high-quality part you set.";
+  "How the share is split between high and low quality. Same as the camera: as the camera's own footage is split, by Cameras and the HQ split. Otherwise by the high-quality part you set.";
 
 export const EVENT_HQ_SHARE_INFO = "The high quality's part of the share, 10 to 90 percent.";
 

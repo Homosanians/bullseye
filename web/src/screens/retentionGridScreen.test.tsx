@@ -192,7 +192,9 @@ test("a camera's own cell shows the reset icon, and the reset returns its paths 
   expect(cell(kept, /^Continuous, high quality: Up to 12 h/)).toBeInTheDocument();
   // Only the camera's own cell offers the reset.
   expect(
-    within(kept).queryByRole('button', { name: 'Use the global value for Continuous, low quality' }),
+    within(kept).queryByRole('button', {
+      name: 'Use the global value for Continuous, low quality',
+    }),
   ).toBeNull();
   await user.click(
     within(kept).getByRole('button', { name: 'Use the global value for Continuous, high quality' }),

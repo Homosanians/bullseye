@@ -475,6 +475,15 @@
   max-width: 390px;
 }
 
+/* The HQ split row's control, as the page draws it (settings.module.css `.hqSplit`). */
+.hqSplitDemo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-row);
+  width: 100%;
+  min-width: 0;
+}
+
 /* The Do of a choice row: one row drawn as under the pointer, one as pressed (the states are hard to catch). */
 .choiceRowHover [data-setting-summary]::before {
   background: var(--color-surface-raised-hover);

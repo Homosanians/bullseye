@@ -373,15 +373,27 @@
 }
 
 /*
- * The split between high and low quality: the caption and the bar; what it keeps is the retention
- * timeline's above it (look C). One group: its parts are --space-row apart.
+ * The HQ split row's control: By days | By space, then the slider with its reset when the camera
+ * owns the share; what it keeps is the timeline's above (look C). One group: its parts are --space-row apart, as wide as
+ * the row's control column, never the full row on a wide window.
  */
-.splitBlock,
-.splitCompact {
+.hqSplit {
   display: flex;
   flex-direction: column;
   gap: var(--space-row);
   width: 100%;
+  min-width: 0;
+}
+
+.hqShare {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.hqShare > :first-child {
+  flex: 1;
   min-width: 0;
 }
 
@@ -405,12 +417,6 @@
   padding: 0;
   border: 0;
   opacity: 0.55;
-}
-
-.estimateLine {
-  margin: 0;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
 }
 
 /*
@@ -855,14 +861,4 @@
 
 .keptSection > :first-child {
   margin-top: var(--space-2);
-}
-
-/*
- * The Cameras row under the Kept footage grid (PR 541 review): one more item of the grid's list, so its hairline
- * above and the same 8 px inset on both sides as the grid rows (RetentionGridView.module.css `.list > *`,
- * `.rowButton`), and drawn compact (`CompactRows`), so its control ends on the rows' right edge.
- */
-.keptListRow {
-  padding-inline: var(--space-2);
-  border-top: var(--border-width) solid var(--color-border);
 }

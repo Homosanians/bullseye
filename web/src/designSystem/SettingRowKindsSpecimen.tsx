@@ -221,7 +221,7 @@ export function ChoiceRowNoChevronSpecimen() {
 const RULES = [
   { value: 'space', label: 'As space allows' },
   { value: 'upTo', label: 'Up to' },
-  { value: 'apart', label: 'Same as regular' },
+  { value: 'apart', label: 'Same as continuous' },
 ] as const;
 
 /**

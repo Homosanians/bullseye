@@ -168,9 +168,7 @@ test("the numbers' column is sized by every number as drawn, not by the longest 
   // The probe holds each number, laid one over another, so its slot is as wide as the widest drawn.
   const slot = document.querySelector('[data-fit-probe] [data-probe-detail]') as HTMLElement;
   const drawn = [...slot.children].map((one) => one.textContent);
-  expect(drawn).toEqual(
-    expect.arrayContaining(['6 h of up to 12 h', '2 of 14 d']),
-  );
+  expect(drawn).toEqual(expect.arrayContaining(['6 h of up to 12 h', '2 of 14 d']));
 });
 
 test('a popover open when the row turns inline closes, and the focus goes to the row', async () => {
