@@ -46,6 +46,40 @@ public sealed class StreamFactsTrackerTests
     }
 
     [Fact]
+    public void SilenceCountsOnlyUpToTheLastStatusRead()
+    {
+        // No status read for 40 s (the server stalled): nothing is known of those 40 s, so they are not silence.
+        _tracker.Observe(Status(frames: 100));
+        _time.Advance(Pass);
+        _tracker.Observe(Status(frames: 125));
+        _time.Advance(TimeSpan.FromSeconds(40));
+
+        Assert.Equal(TimeSpan.Zero, Facts().SinceLastFrame);
+    }
+
+    [Fact]
+    public void AStallBetweenTwoReadsIsNotSilence()
+    {
+        // A read with a rise, then the next read 40 s later: the time past one poll is the server's own stall, not the stream's.
+        _tracker.Observe(Status(frames: 100));
+        _time.Advance(Pass);
+        _tracker.Observe(Status(frames: 125));
+        _time.Advance(TimeSpan.FromSeconds(40));
+        _tracker.Observe(Status(frames: 125));
+
+        Assert.True(Facts().SinceLastFrame <= Pass, $"{Facts().SinceLastFrame}");
+
+        // Still flat on the polls after it: silence counts again from there.
+        for (int pass = 0; pass < 6; pass++)
+        {
+            _time.Advance(Pass);
+            _tracker.Observe(Status(frames: 125));
+        }
+
+        Assert.True(Facts().SinceLastFrame >= TimeSpan.FromSeconds(30), $"{Facts().SinceLastFrame}");
+    }
+
+    [Fact]
     public void ReconnectRisesAreSessionEnds()
     {
         for (int reconnects = 0; reconnects <= 3; reconnects++)
@@ -149,8 +183,12 @@ public sealed class StreamFactsTrackerTests
     public void RestartStartsEveryStreamAsJustSeen()
     {
         _tracker.Observe(Status(frames: 100));
-        _time.Advance(TimeSpan.FromMinutes(3));
-        _tracker.Observe(Status(frames: 100));
+        for (int pass = 0; pass < 36; pass++)
+        {
+            _time.Advance(Pass);
+            _tracker.Observe(Status(frames: 100));
+        }
+
         Assert.Equal(TimeSpan.FromMinutes(3), Facts().SinceLastFrame);
 
         _tracker.Restart();

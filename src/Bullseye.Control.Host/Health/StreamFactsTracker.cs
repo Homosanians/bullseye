@@ -1,10 +1,11 @@
+using Bullseye.Control.Host.Media;
 using Bullseye.Media.Domain;
 using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Control.Host.Health;
 
 /// <summary>What is known of one stream on the monotonic clock.</summary>
-/// <param name="SinceLastFrame">How long since a frame last arrived, counted from when the stream was first known, a restart or a new media-core lifetime when no frame has arrived since.</param>
+/// <param name="SinceLastFrame">How long a frame had not arrived as of the last status read, counted from when the stream was first known, a restart or a new media-core lifetime when no frame has arrived since. Time after the last read is unknown, never silence.</param>
 /// <param name="SessionEndsInWindow">How many of its sessions ended within the window asked for.</param>
 /// <param name="ReceivedThisLifetime">True once a frame was seen to arrive since the tracker started, its last restart, or the media core's last start.</param>
 public sealed record StreamFacts(TimeSpan SinceLastFrame, int SessionEndsInWindow, bool ReceivedThisLifetime);
@@ -15,6 +16,12 @@ public sealed record StreamFacts(TimeSpan SinceLastFrame, int SessionEndsInWindo
 /// nothing. A counter that goes down is a reset, never a negative count: a frame counter that starts again above zero is a frame. A new
 /// <c>started_unix_ms</c> is a new media-core lifetime: every stream starts as just seen, with nothing received yet. The first look at a
 /// stream is never a frame of its own: what the counters held then rose before this tracker saw them. Safe from any thread.
+/// <para>
+/// Silence is what the reads show, never the time this server took: <see cref="StreamFacts.SinceLastFrame"/> is measured as of the last read,
+/// so a status looked at again changes nothing, and when two reads lie further apart than <see cref="StaleAfter"/> (this server
+/// or its link to the media core stalled) every stream's last frame moves on by the time past one poll, so the stall is not counted as silence.
+/// A stream that stays silent on the polls after it still goes down, that much later.
+/// </para>
 /// </summary>
 public sealed class StreamFactsTracker(TimeProvider time)
 {
@@ -26,6 +33,26 @@ public sealed class StreamFactsTracker(TimeProvider time)
     private readonly Dictionary<(string Camera, StreamRole Role), Stream> _streams = [];
     private readonly HashSet<string> _withSub = new(StringComparer.Ordinal);
     private long? _started;
+    private long? _readAt;
+
+    /// <summary>
+    /// The one threshold for a status read that is too old: one poll, plus the longest a call to the media core may take
+    /// (<see cref="GrpcMediaCore.CallTimeout"/>). Two reads further apart than this are a stall, and the health pass judges no camera on a
+    /// read older than this.
+    /// </summary>
+    public static readonly TimeSpan StaleAfter = MediaLink.Interval + GrpcMediaCore.CallTimeout;
+
+    /// <summary>When the last status was read, on the monotonic clock; null before the first, and after <see cref="Restart"/>.</summary>
+    public long? LastReadAt
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _readAt;
+            }
+        }
+    }
 
     /// <summary>The media core's start (<c>started_unix_ms</c>) as the last status gave it; null before the first.</summary>
     public long? StartedUnixMs
@@ -40,12 +67,35 @@ public sealed class StreamFactsTracker(TimeProvider time)
     }
 
     /// <summary>Reads one status of the media core.</summary>
-    public void Observe(Wire.StatusReply status)
+    /// <param name="status">The status.</param>
+    /// <param name="readAt">When the media link read it, on the monotonic clock; null for a status read just now. A status older than the last read changes nothing; the same one again changes nothing either, since its counters have not risen and silence is measured as of the read.</param>
+    public void Observe(Wire.StatusReply status, long? readAt = null)
     {
         ArgumentNullException.ThrowIfNull(status);
         lock (_gate)
         {
-            long now = _time.GetTimestamp();
+            long now = readAt ?? _time.GetTimestamp();
+            if (_readAt is { } last)
+            {
+                if (now < last)
+                {
+                    // Older than what was read already: nothing new in it.
+                    return;
+                }
+
+                TimeSpan gap = _time.GetElapsedTime(last, now);
+                if (gap > StaleAfter)
+                {
+                    // A stall: only one poll of it is the streams' own time.
+                    long excess = (long)((gap - MediaLink.Interval).TotalSeconds * _time.TimestampFrequency);
+                    foreach (Stream stream in _streams.Values)
+                    {
+                        stream.LastFrameAt = Math.Min(stream.LastFrameAt + excess, now);
+                    }
+                }
+            }
+
+            _readAt = now;
             bool newLifetime = _started is { } known && known != status.StartedUnixMs;
             _started = status.StartedUnixMs;
             if (newLifetime)
@@ -97,7 +147,11 @@ public sealed class StreamFactsTracker(TimeProvider time)
             long now = _time.GetTimestamp();
             Stream stream = Find(cameraId, role, now);
             long windowStart = now - (long)(flapWindow.TotalSeconds * _time.TimestampFrequency);
-            return new StreamFacts(_time.GetElapsedTime(stream.LastFrameAt, now), stream.SessionEnds.Count(at => at >= windowStart), stream.Received);
+
+            // As of the last read: what came after it is not known yet. A stream first known after that read has had no silence yet.
+            long asOf = _readAt ?? now;
+            TimeSpan silent = stream.LastFrameAt >= asOf ? TimeSpan.Zero : _time.GetElapsedTime(stream.LastFrameAt, asOf);
+            return new StreamFacts(silent, stream.SessionEnds.Count(at => at >= windowStart), stream.Received);
         }
     }
 
@@ -116,6 +170,8 @@ public sealed class StreamFactsTracker(TimeProvider time)
     {
         lock (_gate)
         {
+            // The next read is a first one: the time the media core was away is not a stall to take off.
+            _readAt = null;
             RestartAll(_time.GetTimestamp());
         }
     }

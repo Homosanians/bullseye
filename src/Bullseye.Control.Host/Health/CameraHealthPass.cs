@@ -28,6 +28,10 @@ namespace Bullseye.Control.Host.Health;
 /// Cameras that go offline together are one group (<see cref="CameraGroups"/>): their own problems are held while a group can still form and
 /// while it is open, and one still down as it ends is told then.
 /// An offline event opened before these rules is adopted without a word and never told again.</item>
+/// <item><b>Fresh reads only:</b> a camera is judged only on a status read within <see cref="StreamFactsTracker.StaleAfter"/>. An older one means this server (or its
+/// link to the media core) stalled while the recorder went on: nothing opens, clears, groups or is told, one log line says so, and judging
+/// resumes with the next fresh read. The stall never counts as silence (<see cref="StreamFactsTracker"/>), and it is never a camera's problem
+/// nor the network's.</item>
 /// </list>
 /// What is held in memory (when a problem opened, when it cleared on the monotonic clock, a pending escalation) starts again after a restart
 /// of this process: a wait restarts, and a clear is read back from <see cref="HealthData.ClearedAt"/>.
@@ -58,6 +62,15 @@ public sealed class CameraHealthPass
     private readonly List<(string Kind, string Camera, string Key)> _toTell = [];
     private long? _lastRun;
 
+    /// <summary>True while the newest status is too old to judge on: said once as it starts and once as it ends.</summary>
+    private bool _stale;
+
+    /// <summary>True while passes run late: said once as it starts and once as it ends.</summary>
+    private bool _late;
+
+    /// <summary>The open problems whose lost footage the last judged pass counted: they go on counting while the status is too old to judge.</summary>
+    private readonly Dictionary<string, (string Key, BoxEvent Event)> _counting = new(StringComparer.Ordinal);
+
     /// <summary>When this process, or the media core's present lifetime, started: a problem older than this is held while its camera has had no frame since.</summary>
     private long _lifetimeStart;
     private long _stamp;
@@ -83,7 +96,12 @@ public sealed class CameraHealthPass
     internal CameraGroups Groups { get; }
 
     /// <summary>One pass over every camera, with the status the media core gave.</summary>
-    public void Run(DateTimeOffset now, Wire.StatusReply status, IReadOnlyList<CameraRecord> cameras, StoredSettings stored)
+    /// <param name="now">The wall time of the pass.</param>
+    /// <param name="status">The newest status the media link has.</param>
+    /// <param name="cameras">The cameras.</param>
+    /// <param name="stored">The settings.</param>
+    /// <param name="statusReadAt">When the media link read <paramref name="status"/>, on the monotonic clock; null for now.</param>
+    public void Run(DateTimeOffset now, Wire.StatusReply status, IReadOnlyList<CameraRecord> cameras, StoredSettings stored, long? statusReadAt = null)
     {
         ArgumentNullException.ThrowIfNull(status);
         ArgumentNullException.ThrowIfNull(cameras);
@@ -92,16 +110,60 @@ public sealed class CameraHealthPass
         {
             long stamp = _time.GetTimestamp();
             _stamp = stamp;
-            TimeSpan sinceLast = _lastRun is { } last ? Min(_time.GetElapsedTime(last, stamp), LongestPass) : TimeSpan.Zero;
+            TimeSpan gap = _lastRun is { } last ? _time.GetElapsedTime(last, stamp) : TimeSpan.Zero;
+            TimeSpan sinceLast = Min(gap, LongestPass);
             _lastRun = stamp;
+            bool late = gap > StreamFactsTracker.StaleAfter;
+            if (late != _late)
+            {
+                // A late pass is judged on the newest read only, so the delay is no camera's silence.
+                if (late)
+                {
+                    ControlLog.HealthPassLate(_logger, (int)gap.TotalSeconds);
+                }
+                else
+                {
+                    ControlLog.HealthPassOnTime(_logger);
+                }
+
+                _late = late;
+            }
+
             long? lifetime = _facts.StartedUnixMs;
-            _facts.Observe(status);
+            _facts.Observe(status, statusReadAt);
             if (lifetime is not null && lifetime != _facts.StartedUnixMs)
             {
                 // A new lifetime of the media core while the link stayed: as much a restart as one after an outage.
                 Groups.Restart();
                 _openedAt.Clear();
                 _lifetimeStart = stamp;
+            }
+
+            TimeSpan age = _facts.LastReadAt is { } readAt ? _time.GetElapsedTime(readAt, stamp) : TimeSpan.Zero;
+            if (age > StreamFactsTracker.StaleAfter)
+            {
+                // The recorder went on; this server did not read it. Unknown is not down: nothing of any camera changes until a fresh read.
+                if (!_stale)
+                {
+                    ControlLog.HealthStatusStale(_logger, (int)age.TotalSeconds);
+                    _stale = true;
+                }
+
+                // What was losing footage at the last judged pass still is, as far as anyone knows.
+                foreach ((string key, BoxEvent e) in _counting.Values.ToList())
+                {
+                    CountLost(key, e, stamp, sinceLast);
+                }
+
+                return;
+            }
+
+            _counting.Clear();
+
+            if (_stale)
+            {
+                ControlLog.HealthStatusFresh(_logger);
+                _stale = false;
             }
 
             int expected = 0;
@@ -414,6 +476,8 @@ public sealed class CameraHealthPass
             return;
         }
 
+        _counting[e.Id] = (key, e);
+
         // A camera down for hours is not a write every 5 seconds.
         (long pending, long writtenAt) = _lost.TryGetValue(e.Id, out var lost) ? lost : (0, stamp);
         _lost[e.Id] = (pending + (long)Math.Round(sinceLast.TotalSeconds), writtenAt);
@@ -584,6 +648,7 @@ public sealed class CameraHealthPass
 
     private void Forget(string eventId)
     {
+        _counting.Remove(eventId);
         _openedAt.Remove(eventId);
         _clearedAt.Remove(eventId);
         _lost.Remove(eventId);

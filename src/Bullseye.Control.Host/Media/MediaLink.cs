@@ -49,6 +49,7 @@ public sealed record PushResult(long Version, PushOutcome Outcome, IReadOnlyList
 /// <param name="NeedsLogin">The cameras whose login did not open when the link last read them.</param>
 /// <param name="DatabaseBehindAt">When the database was found behind the media core and its configuration replaced the media core's; null when it never was in this process's life.</param>
 /// <param name="ReplacementHeld">The database is behind the media core and its configuration would stop cameras (or another control plane pushes): nothing is pushed until an admin confirms. Null otherwise.</param>
+/// <param name="StatusReadAt">When <paramref name="Status"/> was read from the media core, on the monotonic clock (<see cref="TimeProvider.GetTimestamp"/>); 0 before the first. A pass that stalls keeps publishing nothing new, and this says how old the status is.</param>
 public sealed record MediaLinkSnapshot(
     bool Reachable,
     Wire.StatusReply? Status,
@@ -56,7 +57,8 @@ public sealed record MediaLinkSnapshot(
     PushResult? LastPush,
     IReadOnlySet<string> NeedsLogin,
     DateTimeOffset? DatabaseBehindAt,
-    ReplacementHold? ReplacementHeld = null)
+    ReplacementHold? ReplacementHeld = null,
+    long StatusReadAt = 0)
 {
     public static MediaLinkSnapshot Initial { get; } = new(false, null, null, null, FrozenSet<string>.Empty, null);
 
@@ -407,9 +409,20 @@ public sealed class MediaLink : BackgroundService
         bool connected = !Snapshot.Reachable || restarted;
         _started = status.StartedUnixMs;
         bool asked = Interlocked.Exchange(ref _dirty, 0) == 1;
+        long readAt = _time.GetTimestamp();
+
+        // Published at once, not only when the pass ends: a long push or footage call must not age what health judges on.
+        Publish(Snapshot with { Status = status, StatusReadAt = readAt });
         try
         {
-            status = await PushWhenDueAsync(status, connected, asked, cancellation).ConfigureAwait(false);
+            Wire.StatusReply pushed = await PushWhenDueAsync(status, connected, asked, cancellation).ConfigureAwait(false);
+            if (!ReferenceEquals(pushed, status))
+            {
+                // Read again after a push: the status published is that later one.
+                readAt = _time.GetTimestamp();
+                status = pushed;
+            }
+
             await SendEventFootageWhenDueAsync(status, connected, cancellation).ConfigureAwait(false);
         }
         catch (MediaUnavailableException error)
@@ -427,7 +440,7 @@ public sealed class MediaLink : BackgroundService
         _started = status.StartedUnixMs != 0 ? status.StartedUnixMs : _started;
         await ReleaseRetiredIdsAsync(status, cancellation).ConfigureAwait(false);
         Volatile.Write(ref _failures, 0);
-        Publish(Snapshot with { Reachable = true, Status = status, UnreachableSince = null });
+        Publish(Snapshot with { Reachable = true, Status = status, UnreachableSince = null, StatusReadAt = readAt });
         _recording?.Observe(status, _time.GetUtcNow());
         if (connected || !_everAnswered)
         {

@@ -16,7 +16,8 @@ namespace Bullseye.Control.Host.Events;
 /// <item><b>The recorder.</b> Once the media core has not answered for <see cref="RecorderGrace"/>, one
 /// <c>recorder_unreachable</c> event is open. While the media core does not answer at all, no camera is judged: what
 /// it last said is old, and every camera would look the same. When it answers again, every camera gets a fresh
-/// delay (<see cref="CameraHealthPass.Restart"/>), so an outage of the recorder is one event and never one per camera.</item>
+/// delay (<see cref="CameraHealthPass.Restart"/>), so an outage of the recorder is one event and never one per camera. A media link that
+/// still counts as answering but has read no fresh status for <see cref="RecorderGrace"/> is treated the same way.</item>
 /// <item><b>Cameras</b> are judged by <see cref="CameraHealthPass"/>: each stream's frames and session ends, the down rule
 /// (<c>health.stream_down_after</c>, global with a per-camera override, read at every pass), and at most one open problem a
 /// camera (<c>camera_offline</c> when every stream is down), merged within <c>health.merge_within</c>. A camera that is deleted
@@ -46,6 +47,12 @@ public sealed class SystemEventWatch : BackgroundService
 
     private const string RecorderKey = "recorder";
 
+    /// <summary>The recorder event's words when the media core does not answer.</summary>
+    private const string RecorderSilent = "The recorder process does not answer.";
+
+    /// <summary>The recorder event's words when the link still counts the media core as answering but has read no fresh status for over a minute.</summary>
+    private const string RecorderStale = "The recorder has given no fresh status for over a minute.";
+
     private readonly MediaLink _link;
     private readonly CameraStore _cameras;
     private readonly SettingsStore _settings;
@@ -66,6 +73,12 @@ public sealed class SystemEventWatch : BackgroundService
 
     /// <summary>True once the media core has answered since this process started.</summary>
     private bool _answered;
+
+    /// <summary>When the last pass ran, on the monotonic clock: a pass later than a poll and a call after it woke from a freeze of its own.</summary>
+    private long? _lastPass;
+
+    /// <summary>Since when this watch has seen the status stale on passes that ran on time; null while it is fresh.</summary>
+    private long? _staleSeenSince;
 
     public SystemEventWatch(MediaLink link, CameraStore cameras, SettingsStore settings, OpenEvents events, OutageRecorder outages, CameraHealthPass health, TimeProvider time, ILoggerFactory loggers)
     {
@@ -104,11 +117,33 @@ public sealed class SystemEventWatch : BackgroundService
         lock (_gate)
         {
             DateTimeOffset now = _time.GetUtcNow();
+            long stamp = _time.GetTimestamp();
+            bool onTime = _lastPass is { } last && _time.GetElapsedTime(last, stamp) <= StreamFactsTracker.StaleAfter;
+            _lastPass = stamp;
             MediaLinkSnapshot snapshot = _link.Snapshot;
             if (!snapshot.Reachable)
             {
-                Unreachable(now, snapshot);
+                _staleSeenSince = null;
+                Unreachable(now, snapshot.UnreachableSince, RecorderSilent);
                 return;
+            }
+
+            // Answering once, but no fresh status: as good as silent once this watch has itself seen it stale for the grace, on passes that ran
+            // on time. A watch that just woke from a freeze of its own starts counting again, so the link gets a tick to read first.
+            TimeSpan age = snapshot.StatusReadAt > 0 ? _time.GetElapsedTime(snapshot.StatusReadAt) : TimeSpan.Zero;
+            if (age > StreamFactsTracker.StaleAfter)
+            {
+                _staleSeenSince = onTime ? (_staleSeenSince ?? stamp) : stamp;
+                if (_time.GetElapsedTime(_staleSeenSince.Value, stamp) >= RecorderGrace)
+                {
+                    // One recorder event, never one a camera.
+                    Unreachable(now, now - age, RecorderStale);
+                    return;
+                }
+            }
+            else
+            {
+                _staleSeenSince = null;
             }
 
             Reachable(now, snapshot);
@@ -154,12 +189,12 @@ public sealed class SystemEventWatch : BackgroundService
         }
     }
 
-    private void Unreachable(DateTimeOffset now, MediaLinkSnapshot snapshot)
+    private void Unreachable(DateTimeOffset now, DateTimeOffset? silentSince, string message)
     {
         _wasUnreachable = true;
 
         // A media core that never answered since this process started is silent from the first look.
-        DateTimeOffset since = snapshot.UnreachableSince ?? (_unreachableFrom ??= now);
+        DateTimeOffset since = silentSince ?? (_unreachableFrom ??= now);
         if (now - since >= RecorderGrace)
         {
             bool planned = !_answered && _time.GetElapsedTime(_started) < PlannedStartLimit;
@@ -171,9 +206,13 @@ public sealed class SystemEventWatch : BackgroundService
             }
 
             bool known = _events.OpenOf(EventSources.System, SystemEventKinds.RecorderUnreachable).Count > 0;
-            _events.Ensure(EventSources.System, SystemEventKinds.RecorderUnreachable, null, RecorderKey, EventSeverity.Error, "The recorder process does not answer.",
+            _events.Ensure(EventSources.System, SystemEventKinds.RecorderUnreachable, null, RecorderKey, EventSeverity.Error, message,
                 data: planned ? new Dictionary<string, string>(StringComparer.Ordinal) { [OutageData.Quiet] = "true" } : null);
-            if (!known)
+            if (!known && message == RecorderStale)
+            {
+                ControlLog.RecorderStaleEvent(_logger, (int)(now - since).TotalSeconds);
+            }
+            else if (!known)
             {
                 ControlLog.RecorderUnreachableEvent(_logger, (int)(now - since).TotalSeconds);
             }
@@ -210,7 +249,7 @@ public sealed class SystemEventWatch : BackgroundService
         Wire.StatusReply? status = snapshot.Status;
         if (status is not null)
         {
-            _health.Run(now, status, cameras, stored);
+            _health.Run(now, status, cameras, stored, snapshot.StatusReadAt > 0 ? snapshot.StatusReadAt : null);
         }
 
         // Also a problem a restart left open for a camera that was deleted meanwhile.

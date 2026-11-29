@@ -578,8 +578,23 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera} health problem ({Kind}) ended: {Why}")]
     public static partial void HealthProblemEnded(ILogger logger, string camera, string kind, string why);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Health: no fresh status from the recorder for {Seconds} s; no camera is judged until one is read, and none is told")]
+    public static partial void HealthStatusStale(ILogger logger, int seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Health: a fresh status from the recorder was read; cameras are judged again")]
+    public static partial void HealthStatusFresh(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The health pass ran late, {Seconds} s after the one before; cameras are judged on the newest status read only, and the delay does not count as silence")]
+    public static partial void HealthPassLate(ILogger logger, int seconds);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "The health pass runs on time again")]
+    public static partial void HealthPassOnTime(ILogger logger);
+
     [LoggerMessage(Level = LogLevel.Error, Message = "The recorder process has not answered for {Seconds} s: one event was started for it, and no camera is judged until it answers")]
     public static partial void RecorderUnreachableEvent(ILogger logger, int seconds);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The recorder has given no fresh status for {Seconds} s: one event was started for it, and no camera is judged until a fresh status is read")]
+    public static partial void RecorderStaleEvent(ILogger logger, int seconds);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "The recorder process answers again: its event ended, and every camera has a fresh offline delay")]
     public static partial void RecorderAnswersAgain(ILogger logger);

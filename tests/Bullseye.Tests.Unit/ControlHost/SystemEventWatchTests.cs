@@ -56,14 +56,11 @@ public sealed class SystemEventWatchTests
         await rig.PassAsync();
 
         rig.Receiving();
-        rig.Advance(TimeSpan.FromSeconds(25));
-        await rig.PassAsync();
+        await rig.ForAsync(TimeSpan.FromSeconds(25));
         rig.Receiving("gate");
-        rig.Advance(TimeSpan.FromSeconds(5));
-        await rig.PassAsync();
+        await rig.ForAsync(MediaLink.Interval);
         rig.Receiving();
-        rig.Advance(TimeSpan.FromSeconds(25));
-        await rig.PassAsync();
+        await rig.ForAsync(TimeSpan.FromSeconds(25));
 
         Assert.Empty(rig.Open());
         Assert.Empty(rig.Logs.Events.List(new EventQuery(null, null, null, null, null, null, 100)));
@@ -77,11 +74,11 @@ public sealed class SystemEventWatchTests
         rig.Receiving("gate");
         await rig.PassAsync();
         rig.Receiving();
-        rig.Advance(Delay);
-        await rig.PassAsync();
+        await rig.ForAsync(Delay);
         Assert.Single(rig.Open());
 
-        rig.Advance(TimeSpan.FromSeconds(20));
+        await rig.ForAsync(TimeSpan.FromSeconds(15));
+        rig.Advance(MediaLink.Interval);
         rig.Receiving("gate");
         await rig.PassAsync();
         DateTimeOffset back = rig.Now;
@@ -106,15 +103,13 @@ public sealed class SystemEventWatchTests
         await rig.PassAsync();
 
         rig.Receiving();
-        rig.Advance(TimeSpan.FromSeconds(20));
-        await rig.PassAsync();
+        await rig.ForAsync(TimeSpan.FromSeconds(20));
 
         BoxEvent offline = Assert.Single(rig.Open());
         Assert.Equal("gate", offline.CameraId);
 
         // The global delay applies to the yard, whose own is not set.
-        rig.Advance(TimeSpan.FromSeconds(40));
-        await rig.PassAsync();
+        await rig.ForAsync(TimeSpan.FromSeconds(40));
         Assert.Equal(["gate", "yard"], rig.Open().Select(e => e.CameraId).Order(StringComparer.Ordinal));
     }
 
@@ -267,12 +262,10 @@ public sealed class SystemEventWatchTests
         rig.Receiving();
         await rig.PassAsync();
         Assert.Empty(rig.Open());
-        rig.Advance(TimeSpan.FromSeconds(25));
-        await rig.PassAsync();
+        await rig.ForAsync(TimeSpan.FromSeconds(25));
         Assert.Empty(rig.Open());
 
-        rig.Advance(TimeSpan.FromSeconds(10));
-        await rig.PassAsync();
+        await rig.ForAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(["gate", "yard"], rig.Open().Select(e => e.CameraId).Order(StringComparer.Ordinal));
     }
 
@@ -345,8 +338,7 @@ public sealed class SystemEventWatchTests
         rig.Receiving("gate");
         await rig.PassAsync();
         rig.Receiving();
-        rig.Advance(Delay);
-        await rig.PassAsync();
+        await rig.ForAsync(Delay);
         Assert.Single(rig.Open());
 
         // A new process: the open events are read back from the log, and the cameras are all "seen now".
@@ -372,8 +364,7 @@ public sealed class SystemEventWatchTests
         rig.Receiving("gate");
         await rig.PassAsync();
         rig.Receiving();
-        rig.Advance(Delay);
-        await rig.PassAsync();
+        await rig.ForAsync(Delay);
         Assert.Single(rig.Open());
 
         rig.Cameras.Delete("gate");
@@ -390,8 +381,7 @@ public sealed class SystemEventWatchTests
         rig.Receiving("gate");
         await rig.PassAsync();
         rig.Receiving();
-        rig.Advance(Delay);
-        await rig.PassAsync();
+        await rig.ForAsync(Delay);
 
         Assert.True(rig.Cameras.Rename("gate", "Front gate"));
         await rig.PassAsync();
@@ -407,8 +397,7 @@ public sealed class SystemEventWatchTests
         rig.Receiving("gate");
         await rig.PassAsync();
         rig.Receiving();
-        rig.Advance(Delay);
-        await rig.PassAsync();
+        await rig.ForAsync(Delay);
         rig.Media.Down = true;
         rig.Advance(TimeSpan.FromMinutes(2));
         await rig.PassAsync();
@@ -418,6 +407,205 @@ public sealed class SystemEventWatchTests
         Assert.NotEmpty(rig.Open());
         Assert.All(rig.Logs.Events.List(new EventQuery(null, null, null, null, null, null, 100)), e => Assert.DoesNotContain("192.0.2.", e.Message, StringComparison.Ordinal));
         Assert.DoesNotContain("192.0.2.", rig.Logs.Logs.Text, StringComparison.Ordinal);
+    }
+
+    private static readonly string[] Seven = ["c1", "c2", "c3", "c4", "c5", "c6", "c7"];
+
+    /// <summary>Seven cameras, each receiving, past the start's settling time so cameras that go down together may make a group.</summary>
+    private static async Task<Rig> SevenSettledAsync()
+    {
+        var rig = new Rig();
+        foreach (string id in Seven)
+        {
+            rig.AddCamera(id, id.ToUpperInvariant());
+        }
+
+        rig.Receiving(Seven);
+        await rig.ForAsync(SystemEventWatch.PlannedStartLimit + TimeSpan.FromMinutes(1));
+        Assert.Empty(rig.Open());
+        return rig;
+    }
+
+    private static IReadOnlyList<BoxEvent> Ever(Rig rig, string kind) =>
+        [.. rig.Logs.Events.List(new EventQuery(null, null, null, null, null, null, 500)).Where(e => e.Kind == kind)];
+
+    [Fact]
+    public async Task A_stalled_media_link_that_keeps_an_old_status_makes_no_camera_offline_and_no_group()
+    {
+        // Production, 2026-11-29: the server stalled; the media link's pass did not publish a new status for some 40 s while the
+        // recorder kept every stream's frames rising. The watch kept judging the old status, and all seven cameras went "offline".
+        using Rig rig = await SevenSettledAsync();
+        for (int pass = 0; pass < 8; pass++)
+        {
+            rig.Advance(MediaLink.Interval);
+            rig.Watch.Pass();
+        }
+
+        await rig.ForAsync(TimeSpan.FromMinutes(2));
+
+        Assert.Empty(Ever(rig, SystemEventKinds.CameraOffline));
+        Assert.Empty(Ever(rig, SystemEventKinds.CamerasDownTogether));
+        Assert.Contains("no fresh status from the recorder", rig.Logs.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_status_that_stays_stale_past_the_recorder_grace_raises_one_recorder_event_and_no_camera_offline()
+    {
+        // Seven cameras really stop, and the media link never publishes a new status: health may not stay silent for good.
+        using Rig rig = await SevenSettledAsync();
+        rig.Receiving();
+        for (TimeSpan spent = TimeSpan.Zero; spent < TimeSpan.FromMinutes(10); spent += MediaLink.Interval)
+        {
+            rig.Advance(MediaLink.Interval);
+            rig.Watch.Pass();
+        }
+
+        BoxEvent recorder = Assert.Single(rig.Open());
+        Assert.Equal(SystemEventKinds.RecorderUnreachable, recorder.Kind);
+        Assert.Empty(Ever(rig, SystemEventKinds.CameraOffline));
+
+        // The link publishes again: the recorder event ends, and the cameras get a fresh delay before they count as offline.
+        await rig.ForAsync(TimeSpan.FromSeconds(25));
+        Assert.Empty(Ever(rig, SystemEventKinds.CameraOffline));
+        Assert.Empty(rig.Open());
+        await rig.ForAsync(TimeSpan.FromMinutes(2));
+        Assert.Equal(7, rig.Open().Count(e => e.Kind == SystemEventKinds.CameraOffline));
+    }
+
+    [Fact]
+    public async Task A_watch_that_wakes_from_a_freeze_gives_the_link_a_tick_before_it_calls_the_recorder_silent()
+    {
+        // The whole process froze for 70 s: the watch's pass runs before the media link's read returns. Its own freeze is not the recorder's.
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.ForAsync(TimeSpan.FromMinutes(1));
+
+        rig.Advance(TimeSpan.FromSeconds(70));
+        rig.Watch.Pass();
+        Assert.Empty(rig.Open());
+
+        await rig.ForAsync(TimeSpan.FromMinutes(1));
+        Assert.Empty(rig.Open());
+        Assert.Empty(Ever(rig, SystemEventKinds.RecorderUnreachable));
+    }
+
+    [Fact]
+    public async Task A_status_stale_past_the_grace_says_so_in_its_own_words()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.ForAsync(TimeSpan.FromMinutes(1));
+        for (TimeSpan spent = TimeSpan.Zero; spent < TimeSpan.FromMinutes(3); spent += MediaLink.Interval)
+        {
+            rig.Advance(MediaLink.Interval);
+            rig.Watch.Pass();
+        }
+
+        BoxEvent recorder = Assert.Single(rig.Open());
+        Assert.Equal((SystemEventKinds.RecorderUnreachable, "The recorder has given no fresh status for over a minute."), (recorder.Kind, recorder.Message));
+    }
+
+    [Fact]
+    public async Task A_camera_that_really_dies_during_a_stall_still_goes_offline_after_it()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.ForAsync(TimeSpan.FromSeconds(20));
+
+        // It dies as the link stalls for 40 s; nothing is judged meanwhile.
+        rig.Receiving();
+        for (int pass = 0; pass < 8; pass++)
+        {
+            rig.Advance(MediaLink.Interval);
+            rig.Watch.Pass();
+        }
+
+        Assert.Empty(rig.Open());
+        await rig.ForAsync(TimeSpan.FromMinutes(1));
+        Assert.Equal(SystemEventKinds.CameraOffline, Assert.Single(rig.Open()).Kind);
+    }
+
+    [Fact]
+    public async Task Lost_footage_of_an_open_problem_keeps_counting_while_the_status_is_stale()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.ForAsync(TimeSpan.FromSeconds(20));
+        rig.Receiving();
+        await rig.ForAsync(Delay);
+        DateTimeOffset opened = rig.Now;
+        Assert.Single(rig.Open());
+
+        await rig.ForAsync(TimeSpan.FromMinutes(1));
+        for (int pass = 0; pass < 8; pass++)
+        {
+            rig.Advance(MediaLink.Interval);
+            rig.Watch.Pass();
+        }
+
+        await rig.ForAsync(TimeSpan.FromMinutes(1));
+        DateTimeOffset lastDark = rig.Now;
+
+        // Back: clearing writes what it lost, the stale 40 s included.
+        rig.Receiving("gate");
+        await rig.ForAsync(MediaLink.Interval);
+        long lost = long.Parse(Assert.Single(rig.Open()).Data[HealthData.LostSeconds], System.Globalization.CultureInfo.InvariantCulture);
+        Assert.True(lost >= (lastDark - opened).TotalSeconds - 10, $"lost {lost} s of {(lastDark - opened).TotalSeconds} s dark");
+    }
+
+    [Fact]
+    public async Task A_late_health_pass_is_logged_once_as_it_starts_and_once_as_it_clears()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.ForAsync(TimeSpan.FromSeconds(20));
+        for (int pass = 0; pass < 3; pass++)
+        {
+            rig.Advance(TimeSpan.FromSeconds(20));
+            await rig.PassAsync();
+        }
+
+        await rig.ForAsync(TimeSpan.FromSeconds(20));
+
+        // One log line each (a line holds its message twice: as said and as its format).
+        string[] lines = rig.Logs.Logs.Text.Split('\n');
+        Assert.Single(lines, line => line.Contains("The health pass ran late", StringComparison.Ordinal));
+        Assert.Single(lines, line => line.Contains("The health pass runs on time again", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Guard_a_stream_whose_counters_stop_while_status_reads_are_fresh_goes_down_at_the_delay()
+    {
+        using var rig = new Rig();
+        rig.AddCamera("gate", "Gate");
+        rig.Receiving("gate");
+        await rig.ForAsync(TimeSpan.FromSeconds(20));
+
+        rig.Receiving();
+        await rig.ForAsync(Delay - MediaLink.Interval);
+        Assert.Empty(rig.Open());
+        await rig.ForAsync(MediaLink.Interval);
+
+        Assert.Equal(SystemEventKinds.CameraOffline, Assert.Single(rig.Open()).Kind);
+    }
+
+    [Fact]
+    public async Task Guard_cameras_that_really_go_down_together_while_status_reads_are_fresh_still_make_one_group()
+    {
+        using Rig rig = await SevenSettledAsync();
+        rig.Receiving();
+        await rig.ForAsync(TimeSpan.FromMinutes(2));
+
+        BoxEvent group = Assert.Single(Ever(rig, SystemEventKinds.CamerasDownTogether));
+        Assert.Null(group.EndUtc);
+        Assert.Equal(string.Join(",", Seven), group.Data[HealthData.Members]);
+        Assert.Equal(7, Ever(rig, SystemEventKinds.CameraOffline).Count);
+        Assert.All(Ever(rig, SystemEventKinds.CameraOffline), offline => Assert.False(offline.Data.ContainsKey(HealthData.Told)));
     }
 
     [Fact]

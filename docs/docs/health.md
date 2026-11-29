@@ -235,6 +235,35 @@ problem is not judged until its video comes back, or until it has been dark for 
 the group window together (90 seconds): its problems stay as they were, so a dark spell that ends
 with the restart tells nothing, and a camera that never comes back is never told as back.
 
+## When the server itself stalls
+
+Bullseye learns that a stream has video by asking the recorder every 5 seconds how many frames each
+stream has received. A stream is down only when those counts stop rising in the recorder's reports.
+If the server is too busy to ask for a while (another heavy program on the same machine, a slow
+disk), nothing new is known, and not knowing is not the same as no video. The recorder keeps
+recording all along.
+
+- A report counts as fresh for **15 seconds**: the 5 seconds between questions, plus the 10 seconds
+  one question may take before Bullseye gives up on it. While the newest report is older than that,
+  no camera is judged: nothing opens, clears, joins a group or is told. A problem that was already
+  open keeps counting the footage it loses. The log says "no fresh status from the recorder" once
+  when this starts, and once more when a fresh report is read and cameras are judged again.
+- When two reports are further apart than 15 seconds, only 5 seconds of the gap count towards a
+  stream's silence. A camera whose video really stopped during the stall still goes down, just that
+  much later.
+- If health checks themselves run more than 15 seconds apart, the log says so once ("The health pass
+  ran late"), and once more when they are back on time. Cameras are still judged, but only on the
+  newest report.
+- A stall is never a camera's problem and never "the network". It sends no Camera offline notice,
+  no notice that cameras are back and no Cameras down together notice. Up to a minute, it shows only
+  in the log.
+- A stall that lasts longer than a minute raises one recorder problem for the server, never one for
+  each camera: "The recorder has given no fresh status for over a minute". Like any recorder problem,
+  it notifies admins. The minute is counted only while health checks run on time, so a server that
+  froze as a whole and has just woken first gets a fresh report. From then on, lost footage stops
+  being counted, as during any recorder outage. When fresh reports come back, the problem ends, and
+  each camera gets a fresh delay before it can count as offline.
+
 ## Who is told
 
 A problem is told **once**, when it has lasted a full minute more (the group window) and no group
