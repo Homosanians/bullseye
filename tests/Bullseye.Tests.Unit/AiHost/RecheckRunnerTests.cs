@@ -41,7 +41,7 @@ public class RecheckRunnerTests
     private static Task<RecheckOutcome> Run(ReplayRig rig, Tier2Job job, CameraAnalysis? camera = null, Func<bool>? mustYield = null, TimeSpan? bound = null, byte[]? jpeg = null)
     {
         job.RecheckCamera = camera ?? RuntimeRig.Camera("gate", rateFps: 5);
-        return Runner(rig, jpeg).RunAsync(job, "auto", mustYield ?? (() => false), bound ?? TimeSpan.FromSeconds(30), default);
+        return Runner(rig, jpeg).RunAsync(job, "auto", mustYield ?? (() => false), bound ?? TimeSpan.FromSeconds(30), bound ?? TimeSpan.FromSeconds(30), default);
     }
 
     [Fact]
@@ -395,7 +395,7 @@ public class RecheckRunnerTests
         job.RecheckCamera = RuntimeRig.Camera("gate", rateFps: 5);
 
         // The pace starts at its floor: a frame, then the next one only seconds later.
-        RecheckOutcome outcome = await runner.RunAsync(job, "auto", () => false, TimeSpan.FromMilliseconds(500), default).WaitAsync(TimeSpan.FromSeconds(5));
+        RecheckOutcome outcome = await runner.RunAsync(job, "auto", () => false, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(30), default).WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded, 0L), (outcome.State, outcome.Reason, outcome.ResumeFromUnixMs));
         Assert.True(outcome.Paced > TimeSpan.FromMilliseconds(200), $"paced {outcome.Paced}");

@@ -189,8 +189,8 @@ pictures would be skipped for it.
   recording again". It never notifies, fires a rule or keeps footage.
 - It costs about 14 seconds of detector time per skipped minute on a fast PC, more on a small server.
 - Footage deleted before it was looked at is not looked at.
-- A look has a time limit against a read or a decoder that hangs. The time it spends slowed down
-  for the live pictures does not count against that limit, so a slow look is not a failed one.
+- A look slowed down for the live pictures stops at its time limit and goes on later from where it
+  got to. Only a look that hangs, such as a read or a decoder that never comes back, fails on time.
 - If the detector model is switched while a moment is being looked at, even between two parts of
   one look, what that look found is thrown away and the moment waits in the queue to be looked at
   again in full on the new model. Nothing is lost, and the switch never counts against it.

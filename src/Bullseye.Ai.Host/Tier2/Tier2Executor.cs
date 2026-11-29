@@ -518,7 +518,7 @@ public sealed class Tier2Executor
         try
         {
             string hwDecode = _configuration()?.HwDecode is { Length: > 0 } applied ? applied : "auto";
-            RecheckOutcome outcome = await Recheck.RunAsync(job, hwDecode, MustYield, _limits.SlowJobBound, cancellation).ConfigureAwait(false);
+            RecheckOutcome outcome = await Recheck.RunAsync(job, hwDecode, MustYield, _limits.SlowJobBound, _limits.JobBound, cancellation).ConfigureAwait(false);
             if (outcome.Reason == Tier2Reasons.Timeout)
             {
                 AiLog.Tier2JobFailed(_logger, job.JobId, job.Module, Tier2Reasons.Timeout, nameof(TimeoutException));

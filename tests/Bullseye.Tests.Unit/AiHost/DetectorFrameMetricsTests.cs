@@ -297,7 +297,7 @@ public sealed class DetectorFrameMetricsTests
             ReadStream = RecheckRunner.SubStream, ReadGrant = "grant", RecheckCamera = RuntimeRig.Camera("gate"),
         };
 
-        Task<RecheckOutcome> run = runner.RunAsync(job, "auto", () => false, TimeSpan.FromSeconds(30), default);
+        Task<RecheckOutcome> run = runner.RunAsync(job, "auto", () => false, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30), default);
         Assert.True(inDetector.Wait(TimeSpan.FromSeconds(30)));
         Assert.Equal(0, computing.Now);
 
