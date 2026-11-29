@@ -15,7 +15,7 @@ export const SHARING_LINES = [
   'A row set to Up to gives the space it frees to the other cameras.',
 ] as const;
 const BY_DAYS =
-  'By days: high quality is kept for this part of the days; older footage is low quality only.';
+  'By days: high quality is kept for this share of the days; older footage is kept in low quality only.';
 const BY_SPACE = "By space: high quality gets this part of each camera's space.";
 
 export const SHARING_INFO = SHARING_LINES.join(' ');

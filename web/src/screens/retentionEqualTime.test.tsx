@@ -174,7 +174,9 @@ test("Space split says the split in its summary and explains each camera's space
   expect(text).toContain(
     "Each camera's space: Events share for events older than continuous footage; the rest is continuous footage.",
   );
-  expect(text).toContain('HQ split: how long high quality is kept within continuous footage.');
+  expect(text).toContain(
+    'HQ split: how much of continuous footage stays in high quality, by days or by space.',
+  );
   openSpaceSplit(form);
   expect(within(form).getByRole('spinbutton', { name: 'Events share' })).toBeVisible();
 });

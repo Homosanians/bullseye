@@ -103,7 +103,6 @@ function HqSplitRow({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
   const hasShare = Boolean(scope.stored(SHARE_PATH));
   const value = current(scope, SHARE_PATH);
   const share = typeof value === 'number' ? value : DEFAULT_SHARE;
-  const splitWords = SPLIT_CHOICES.find((choice) => choice.value === split)?.label ?? '';
   const shareCaption = caption(scope, layer, SHARE_PATH, HQ_SHARE, (shown) =>
     typeof shown === 'number' ? `${shown}% for high quality` : 'the default',
   );
@@ -112,7 +111,8 @@ function HqSplitRow({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
   return (
     <SettingRow
       kind="slider"
-      summary={hasShare ? `${splitWords}, ${share}%` : splitWords}
+      // No copy of the values over the control on a narrow row: the choice and the slider show them (PR 544 review).
+      summary=""
       label={HQ_SPLIT}
       labelFor="group"
       info={

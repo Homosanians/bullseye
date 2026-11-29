@@ -756,7 +756,8 @@ export const english = {
         title: 'Space split',
         infoSpace:
           "Each camera's space: Events share for events older than continuous footage; the rest is continuous footage.",
-        infoSplit: 'HQ split: how long high quality is kept within continuous footage.',
+        infoSplit:
+          'HQ split: how much of continuous footage stays in high quality, by days or by space.',
         summary: 'HQ {split, select, space {by space} other {by days}} {share}%',
         summaryWithEvents:
           'HQ {split, select, space {by space} other {by days}} {share}%, events {percent}%',

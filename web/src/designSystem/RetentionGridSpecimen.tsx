@@ -239,7 +239,7 @@ function HqSplitDemo() {
   return (
     <SettingRow
       kind="slider"
-      summary={`${split === 'time' ? 'By days' : 'By space'}, ${share}%`}
+      summary=""
       label="HQ split"
       labelFor="group"
       note={`HQ keeps ${share}% of ${split === 'time' ? 'days' : 'space'}`}
@@ -361,7 +361,10 @@ export function RetentionScreenSpecimen() {
                         Each camera&apos;s space: Events share for events older than continuous
                         footage; the rest is continuous footage.
                       </p>
-                      <p>HQ split: how long high quality is kept within continuous footage.</p>
+                      <p>
+                        HQ split: how much of continuous footage stays in high quality, by days or
+                        by space.
+                      </p>
                     </>
                   }
                 >
