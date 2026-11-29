@@ -198,6 +198,35 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_week_of_rows_is_added_up_only_when_the_held_rates_are_measured_again_once_an_hour()
+    {
+        // The rates are held for an hour (measured over a week), so a pass a minute must not add up a week of rows of
+        // every stream: the first pass measures the four streams, the passes within the hour none, the first pass after it all four.
+        Record("gate", StreamRole.Main, 2, 1);
+        Record("gate", StreamRole.Sub, 2, 1);
+        Record("yard", StreamRole.Main, 2, 1);
+        Record("yard", StreamRole.Sub, 2, 1);
+        _configuration = _configuration with { SpaceLimitBytes = 1_000_000 * U };
+        RetentionExecutor executor = Executor();
+
+        int before = _index.StreamWindowReads;
+        await executor.RunOnceAsync(CancellationToken.None);
+        int first = _index.StreamWindowReads - before;
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await executor.RunOnceAsync(CancellationToken.None);
+        _time.Advance(TimeSpan.FromMinutes(30));
+        await executor.RunOnceAsync(CancellationToken.None);
+        int within = _index.StreamWindowReads - before - first;
+        _time.Advance(TimeSpan.FromMinutes(30));
+        await executor.RunOnceAsync(CancellationToken.None);
+        int after = _index.StreamWindowReads - before - first - within;
+
+        Assert.Equal(4, first);
+        Assert.Equal(0, within);
+        Assert.Equal(4, after);
+    }
+
+    [Fact]
     public async Task When_the_newest_hour_of_a_sub_stream_holds_the_disk_the_main_stream_gives_up_the_rest_even_within_its_budget()
     {
         // The sub stream is 50 minutes old, so all of it is kept; it holds 7 500 of a limit of 10 000. The main stream is within

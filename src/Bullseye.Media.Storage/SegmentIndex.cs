@@ -1615,6 +1615,11 @@ public sealed class SegmentIndex : IDisposable
     /// <summary>How many times <see cref="StreamUsage"/> has read the streams. For tests that pin how often a pass pays for it.</summary>
     public int StreamUsageReads => Volatile.Read(ref _streamUsageReads);
 
+    private int _streamWindowReads;
+
+    /// <summary>How many streams' windows <see cref="StreamUsage"/> has added up. For tests that pin how often a pass pays for a week of rows.</summary>
+    public int StreamWindowReads => Volatile.Read(ref _streamWindowReads);
+
     /// <summary>
     /// For every stream that has a closed row: its rows and bytes, the oldest start and the newest end of its footage,
     /// and the bytes and first start of the rows that start at or after <paramref name="since"/>. The bytes of a stream
@@ -1653,6 +1658,7 @@ public sealed class SegmentIndex : IDisposable
 
                 using (SqliteCommand command = Command(connection, SegmentIndexSql.StreamSince))
                 {
+                    Interlocked.Increment(ref _streamWindowReads);
                     command.Parameters.AddWithValue("$camera", camera);
                     command.Parameters.AddWithValue("$stream", number);
                     command.Parameters.AddWithValue("$since", sinceMs);

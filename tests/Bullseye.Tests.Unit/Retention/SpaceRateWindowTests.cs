@@ -31,6 +31,90 @@ public class SpaceRateWindowTests
     private static double DaysLeft(RetentionSnapshot snapshot, RetentionPlan plan, string camera, StreamRole stream) =>
         (Footage.Now - Footage.Left(snapshot, plan).Where(s => s.Id.CameraId == camera && s.Id.Stream == stream).Min(s => s.Id.StartUtc)).TotalDays;
 
+    private static StreamBudget Budget(RetentionPlan plan, string camera, StreamRole stream) =>
+        plan.Summary.Streams.Single(b => b.CameraId == camera && b.Stream == stream);
+
+    /// <summary>Three days of main and ten of sub, back to back, at 1,000 and 100 bytes per ten minutes.</summary>
+    private static RecordedSegment[] ThreeDaysOfMain(string camera) =>
+        [.. Footage.Recording(camera, StreamRole.Main, 3, Ten, 1000), .. Footage.Recording(camera, StreamRole.Sub, 10, Ten, 100)];
+
+    /// <summary>A ten-minute main segment of <paramref name="camera"/> that ended <paramref name="days"/> ago.</summary>
+    private static RecordedSegment OldMain(string camera, double days) =>
+        new(new SegmentId(camera, StreamRole.Main, Footage.Now - TimeSpan.FromDays(days) - Ten), Ten, 1000);
+
+    [Fact]
+    public void An_old_locked_clip_and_old_kept_events_do_not_shrink_a_cameras_rate()
+    {
+        // The gate and the yard write alike and keep three days of main. The gate also keeps a locked clip from six and a half days ago
+        // and event clips from four, five and six days ago (share mode keeps events longer than regular footage). Its rate is what it
+        // writes, not its three days of bytes spread from that clip to now: the two get the same budgets.
+        RecordedSegment locked = OldMain("gate", 6.5);
+        RecordedSegment[] events = [OldMain("gate", 4), OldMain("gate", 5), OldMain("gate", 6)];
+        RecordedSegment[] all = [.. ThreeDaysOfMain("gate"), .. ThreeDaysOfMain("yard"), locked, .. events];
+        RetentionSnapshot snapshot = Footage.Snapshot(all, events: events.Select(clip => Footage.EventInside(clip)), locked: [Footage.LockOn(locked)]);
+        RetentionPolicy policy = Space(Total(all) / 2) with
+        {
+            Global = Footage.Camera with { HighQualityShare = 30, QualitySplit = QualitySplit.Time, EventMode = EventFootageMode.Share },
+        };
+
+        RetentionPlan plan = Footage.Plan(snapshot, policy);
+
+        foreach (StreamRole stream in (StreamRole[])[StreamRole.Main, StreamRole.Sub])
+        {
+            double gate = Budget(plan, "gate", stream).BudgetBytes;
+            double yard = Budget(plan, "yard", stream).BudgetBytes;
+            Assert.True(Math.Abs(gate - yard) <= yard * 0.02, $"{stream}: the gate's budget is {gate:0} and the yard's {yard:0}.");
+        }
+    }
+
+    [Fact]
+    public void A_camera_that_was_down_three_days_of_the_week_gets_the_budget_of_one_that_was_up()
+    {
+        // The gate was down from five days ago to two days ago; the yard, which writes alike, was up all week. Time the gate did not record
+        // is not time it wrote nothing at its rate: its rate is what it writes while it records, and its budget the yard's.
+        static bool Down(RecordedSegment segment) => Footage.AgeDays(segment) is > 2 and < 5;
+        RecordedSegment[] gate = [.. Footage.Recording("gate", StreamRole.Main, 10, Ten, 1000).Concat(Footage.Recording("gate", StreamRole.Sub, 10, Ten, 100)).Where(s => !Down(s))];
+        RecordedSegment[] yard = [.. Footage.Recording("yard", StreamRole.Main, 10, Ten, 1000), .. Footage.Recording("yard", StreamRole.Sub, 10, Ten, 100)];
+        RetentionSnapshot snapshot = Footage.Snapshot([.. gate, .. yard]);
+
+        RetentionPlan plan = Footage.Plan(snapshot, Space(Total(snapshot.Segments) / 2));
+
+        foreach (StreamRole stream in (StreamRole[])[StreamRole.Main, StreamRole.Sub])
+        {
+            double down = Budget(plan, "gate", stream).BudgetBytes;
+            double up = Budget(plan, "yard", stream).BudgetBytes;
+            Assert.True(Math.Abs(down - up) <= up * 0.02, $"{stream}: the camera that was down has {down:0} and the one that was up {up:0}.");
+        }
+    }
+
+    [Fact]
+    public void An_events_only_stream_is_measured_per_calendar_day_not_per_hour_it_recorded()
+    {
+        // The porch is in Events only: an hour of footage it holds for, and a ten-minute event clip every six hours. What it keeps a day is
+        // its clips' bytes over the days, not their bitrate: measured over the hours it covered it would be handed many times its need.
+        RecordedSegment[] porch =
+        [
+            .. Footage.Recording("porch", StreamRole.Main, 1.0 / 24, Ten, 1000),
+            .. Enumerable.Range(1, 39).Select(i => OldMain("porch", i * 0.25)),
+        ];
+        RecordedSegment[] clips = [.. porch.Where(s => Footage.AgeDays(s) > 0.1)];
+        RetentionSnapshot snapshot = Footage.Snapshot([.. porch, .. Footage.Recording("gate", StreamRole.Main, 10, Ten, 1000)], events: clips.Select(clip => Footage.EventInside(clip)));
+        RetentionPolicy policy = Space(Total(snapshot.Segments) * 2) with
+        {
+            Cameras = new Dictionary<string, CameraRetention>(StringComparer.Ordinal)
+            {
+                ["porch"] = Footage.Camera with { HighQualityShare = 30, QualitySplit = QualitySplit.Space, EventsOnlyHold = TimeSpan.FromHours(1), EventsOnlySince = DateTimeOffset.MinValue },
+            },
+        };
+
+        RetentionPlan plan = Footage.Plan(snapshot, policy);
+
+        // Per calendar day: the window's bytes over the days from its first clip to now.
+        RecordedSegment[] window = [.. porch.Where(s => Footage.AgeDays(s) < 7)];
+        double week = window.Sum(s => s.SizeBytes) / (Footage.Now - window.Min(s => s.Id.StartUtc)).TotalDays;
+        Assert.Equal(week, Budget(plan, "porch", StreamRole.Main).BytesPerDay!.Value, week * 0.02);
+    }
+
     [Fact]
     public void Two_cameras_whose_last_day_differs_from_their_week_keep_the_same_days()
     {
