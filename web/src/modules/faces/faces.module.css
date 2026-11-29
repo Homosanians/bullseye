@@ -305,7 +305,7 @@
   max-width: calc(100% - 48px);
 }
 
-/* A group opened: its face and where, Who is this?, then its sightings by day. */
+/* A group opened: its face and where, Identify, then its sightings by day. */
 .openedBody {
   display: flex;
   flex-direction: column;

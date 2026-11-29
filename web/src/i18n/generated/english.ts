@@ -1820,7 +1820,7 @@ export const english = {
       review: 'Review this match',
       rightPerson: 'Right person',
       wrongPerson: 'Wrong person',
-      whoIsThis: 'Who is this?',
+      whoIsThis: 'Identify',
       pickerHint: 'Name or new person',
       looksLikeGroup: 'Looks like',
       newPersonNamed: 'New person: {name}',

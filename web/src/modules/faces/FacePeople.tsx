@@ -420,7 +420,7 @@ function PersonSightings({
  * One person, one column: their best face large with a manager's
  * Upload photo; the name, renamed in place; "…" with Merge into…; when they were added; their
  * last 24 hours as an hourly bar each; their samples, each its own face (never averaged), Remove on hover or, on touch,
- * Select and Remove several, and Who is this? for a face cut from a sighting; the lists they are in
+ * Select and Remove several, and Identify for a face cut from a sighting; the lists they are in
  * with Change. The footer: Delete on the left, Cancel and Save on the right; Save is disabled until
  * there is an edit and busy while Bullseye answers, and the card closes on its success (`onSaved`).
  */
@@ -873,7 +873,7 @@ function PersonCard({
  * list of everyone enrolled with how often and when last each was seen, a search and a manager's
  * New person (by name, from a photo or not, 1h Q6); one person's card beside it and where they
  * were seen beside that. On a phone the list is one view and a person another, with a back arrow.
- * A person's samples come from faces Bullseye saw (Who is this? on a face or a group) and from
+ * A person's samples come from faces Bullseye saw (Identify on a face or a group) and from
  * uploaded photos.
  */
 export function FacePeople() {

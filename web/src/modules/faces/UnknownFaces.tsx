@@ -73,7 +73,7 @@ function useWhere(): (group: UnknownFaceGroup) => string {
 /**
  * One group of unknown faces in the grid (design-system/components.md › Unknown face groups): its
  * best face, square, with where it was seen at the top, how many times at the bottom right, and a
- * manager's Who is this? chip at the bottom left. A press on the face opens the group; the chip is
+ * manager's Identify chip at the bottom left. A press on the face opens the group; the chip is
  * beside that press, never inside it. A group is never a person until named.
  */
 function GroupTile({
@@ -178,7 +178,7 @@ function SightingRow({
 /**
  * A group opened: beside the grid from 1230 px (`usePanelDocks`), over
  * it below that, a bottom sheet on a phone. It says how many sightings, where and on which days,
- * and offers a manager's Who is this? for the whole group; then every sighting, newest first, by
+ * and offers a manager's Identify for the whole group; then every sighting, newest first, by
  * day, each with its face, time and camera and a link that plays it. A manager ticks the faces
  * that are someone else and Split off moves them into a group of their own: the button is busy
  * while Bullseye answers and a refusal is marked on it, never a status line.

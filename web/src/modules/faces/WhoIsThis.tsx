@@ -95,7 +95,7 @@ function answers(api: ReturnType<typeof useApi>, target: FaceTarget) {
 }
 
 /**
- * "Who is this?": the one picker that names a face or a group of
+ * "Identify": the one picker that names a face or a group of
  * unknown faces, wherever one is shown (Unknown faces, Recent sightings, an event's details, a
  * person's sample). A search field (a combobox) over the people: Looks like first, the person
  * Bullseye links the face to, then everyone with their face, and last "New person: <typed>". The
@@ -513,7 +513,7 @@ export function WhoIsThis({
 }
 
 /**
- * The "Who is this?" link that opens the picker: a `Popover` beside it on a wider screen, a
+ * The "Identify" link that opens the picker: a `Popover` beside it on a wider screen, a
  * `BottomSheet` on a phone. It closes on Escape, a press outside, and once Bullseye took the
  * answer. `look`: a `link` in a row (default); `primary`, the whole width, the one action of an
  * opened group; `onPicture`, a chip over a group's face in the grid. Both but the link end in a

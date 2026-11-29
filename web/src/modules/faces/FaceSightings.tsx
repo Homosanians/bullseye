@@ -26,7 +26,7 @@ import styles from './faces.module.css';
  * the person it names or Unknown, how it was named and how sure ("face 82%, likely"), a middle-tier
  * suggestion on its own muted line (never in the name's place), the camera and the time, and the
  * lists the person is on. The row is a link that plays its moment from Bullseye's lead-in, as a
- * plate read's does; a manager's Who is this? sits after it, outside the link, the person the face
+ * plate read's does; a manager's Identify sits after it, outside the link, the person the face
  * names offered first.
  */
 function SightingRow({
@@ -38,7 +38,7 @@ function SightingRow({
   sighting: FaceSighting;
   cameraName: string;
   me: Me | null;
-  /** A manager's Who is this?, and what follows its answer; none for a viewer. */
+  /** A manager's Identify, and what follows its answer; none for a viewer. */
   onNamed?: () => void;
 }) {
   const { t, i18n } = useTranslation('core');

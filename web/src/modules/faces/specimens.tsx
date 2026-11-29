@@ -460,7 +460,7 @@ function GroupTileSpecimen({ where, count }: { where: string; count: number }) {
       </span>
       <span className={`${picker.root} ${styles.faceTileWho}`}>
         <Button variant="text" className={picker.pickerOnPicture}>
-          Who is this?
+          Identify
         </Button>
       </span>
     </li>
@@ -547,7 +547,7 @@ function PickerRow({ name, active, add }: { name: ReactNode; active?: boolean; a
 }
 
 /**
- * Who is this?: one picker for every face and group (Do); or the two old
+ * Identify: one picker for every face and group (Do); or the two old
  * dialogs, Name this person and Add to person, side by side on one face (Don't).
  */
 function WhoIsThisSpecimen({ broken }: { broken: boolean }) {
@@ -815,8 +815,8 @@ export const SPECIMENS: readonly Specimen[] = [
   },
   {
     id: 'face-who-is-this',
-    title: 'Face recognition: Who is this?',
-    rule: "One picker names every face a manager is shown: a group of unknown faces, a Recent sightings row (after the row's link, outside it), a face in the event's details, and a sample cut from a sighting on a person's card (Select, then one sample). Who is this? is a link button; it opens WhoIsThis in a Popover beside it, or a BottomSheet on a phone. A search field (a combobox; its placeholder Name or new person) over the people: Looks like first, the person Bullseye links the face to (a group's linkedPerson, or the person a sighting names with its word; never a suggestion), then People, everyone else with their face; typed words narrow them, each with its samples, and the last row is New person: and the words. The words highlight a person only on their whole name, any case, else the new person (\"Ann\" never picks \"Anna\"); the arrows move the highlight, Enter picks it, a press picks any. A person picked asks once in place, Add to Person A? with Back and Add; New person names the faces at once, and faces that look like someone ask first: Make a new person or Add to Person A. A refusal is said in Bullseye's words in an ErrorBlock in the picker, which stays open; it closes on success. The lists are not asked here: they are the person card's In lists, Change.",
+    title: 'Face recognition: Identify',
+    rule: "One picker names every face a manager is shown: a group of unknown faces, a Recent sightings row (after the row's link, outside it), a face in the event's details, and a sample cut from a sighting on a person's card (Select, then one sample). Identify is a link button; it opens WhoIsThis in a Popover beside it, or a BottomSheet on a phone. A search field (a combobox; its placeholder Name or new person) over the people: Looks like first, the person Bullseye links the face to (a group's linkedPerson, or the person a sighting names with its word; never a suggestion), then People, everyone else with their face; typed words narrow them, each with its samples, and the last row is New person: and the words. The words highlight a person only on their whole name, any case, else the new person (\"Ann\" never picks \"Anna\"); the arrows move the highlight, Enter picks it, a press picks any. A person picked asks once in place, Add to Person A? with Back and Add; New person names the faces at once, and faces that look like someone ask first: Make a new person or Add to Person A. A refusal is said in Bullseye's words in an ErrorBlock in the picker, which stays open; it closes on success. The lists are not asked here: they are the person card's In lists, Change.",
     draw: () => (
       <DoDont
         good={{
@@ -825,14 +825,14 @@ export const SPECIMENS: readonly Specimen[] = [
         }}
         bad={{
           example: <WhoIsThisSpecimen broken />,
-          why: 'two dialogs for one question, Name this person and Add to person, side by side on the same face (replaced by Who is this?).',
+          why: 'two dialogs for one question, Name this person and Add to person, side by side on the same face (replaced by Identify).',
         }}
       />
     ),
   },
   {
     id: 'face-ask-first',
-    title: 'Face recognition: Who is this?, asked first',
+    title: 'Face recognition: Identify, asked first',
     rule: 'PR 469: when Bullseye answers that the face or group names someone else whom the manager is shown (409, linkedPerson), the picker says "This looks like Person A" in a muted line and asks: Add to Person B anyway and, primary, Add to Person A, each busy and refused on itself; it closes on success. A link to a person the manager is not shown is never told.',
     draw: () => (
       <DoDont
@@ -884,7 +884,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-unknown-group',
     title: 'Face recognition: a group of unknown faces',
-    rule: "Unknown faces grouped by likeness are a grid of square faces (two columns on a phone), Most seen or Most recent and the time (Last 7 days) over it. A tile is the group's best face with where it was seen at the top (the camera, or '2 cameras'), the count at the bottom right and a manager's Who is this? chip at the bottom left, beside the face's press, never inside it. A press opens the group beside the grid (a bottom sheet on a phone): its sightings, cameras and days, 'Looks like Person A' when it looks like someone the user is shown, a primary Who is this? for the whole group, then every sighting by day with its face, time, camera and a play link, and for a manager a tick on each and Split off N, which moves the ticked sightings into a group of their own. A group is never a person and has no name; named, it goes. A viewer sees no chip, tick or Split off.",
+    rule: "Unknown faces grouped by likeness are a grid of square faces (two columns on a phone), Most seen or Most recent and the time (Last 7 days) over it. A tile is the group's best face with where it was seen at the top (the camera, or '2 cameras'), the count at the bottom right and a manager's Identify chip at the bottom left, beside the face's press, never inside it. A press opens the group beside the grid (a bottom sheet on a phone): its sightings, cameras and days, 'Looks like Person A' when it looks like someone the user is shown, a primary Identify for the whole group, then every sighting by day with its face, time, camera and a play link, and for a manager a tick on each and Split off N, which moves the ticked sightings into a group of their own. A group is never a person and has no name; named, it goes. A viewer sees no chip, tick or Split off.",
     draw: () => (
       <DoDont
         good={{
