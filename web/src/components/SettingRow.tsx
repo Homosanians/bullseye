@@ -22,6 +22,7 @@ import { InfoTip } from './InfoTip';
 import styles from './SettingRow.module.css';
 import { SAVE_FAILED_CLASS, saveFailureProps, type SaveFailure } from './saveFailure';
 import { DESKTOP_QUERY } from '../breakpoints';
+import { useRemeasure } from './useFits';
 import { PHONE_QUERY, useMediaQuery } from './useMediaQuery';
 
 /** The ids a row hands its control, so the label, the note and the error belong to the control. */
@@ -274,10 +275,14 @@ function useNeededWidth(
 ): number | null {
   // The width the control needs, and the window's width when it did not fit.
   const [needs, setNeeds] = useState<{ width: number; window: number } | null>(null);
-  const measure = useRef<() => void>(() => undefined);
   if (!enabled && needs !== null) setNeeds(null);
-  useLayoutEffect(() => {
-    measure.current = () => {
+  // The skeleton is shared (`useRemeasure`): after every render (the control may have grown), when
+  // the row's width changes, and once the web font has loaded. Unlike `useFits`, which measures a
+  // hidden copy at its widest, this measures the control where it lies, so it must remember the
+  // width it needed; the font's arrival forgets it, and the row is measured afresh.
+  useRemeasure({
+    enabled,
+    measure: () => {
       const box = row.current;
       if (!enabled || !box) return;
       if (needs !== null) {
@@ -296,35 +301,12 @@ function useNeededWidth(
           window: window.innerWidth,
         });
       }
-    };
+    },
+    observe: () => [row.current],
+    fontsReady: () => {
+      setNeeds(null);
+    },
   });
-  // After every render (the control may have grown), and when the row's width changes.
-  useLayoutEffect(() => {
-    measure.current();
-  });
-  // Measured before the web font loaded: once it has, the row is measured afresh.
-  useEffect(() => {
-    if (!enabled || typeof document === 'undefined' || !('fonts' in document)) return;
-    if (document.fonts.status === 'loaded') return;
-    let live = true;
-    void document.fonts.ready.then(() => {
-      if (live) setNeeds(null);
-    });
-    return () => {
-      live = false;
-    };
-  }, [enabled]);
-  useLayoutEffect(() => {
-    const box = row.current;
-    if (!enabled || !box || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      measure.current();
-    });
-    observer.observe(box);
-    return () => {
-      observer.disconnect();
-    };
-  }, [row, enabled]);
   return enabled && needs !== null ? needs.width : null;
 }
 

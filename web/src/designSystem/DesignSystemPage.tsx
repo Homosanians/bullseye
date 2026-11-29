@@ -157,7 +157,11 @@ import { CameraSwipeSpecimen } from './CameraSwipeSpecimen';
 import { StreamFallbackSpecimen } from './StreamFallbackSpecimen';
 import { TrickPlaySpecimen } from './TrickPlaySpecimen';
 import { Tier2Specimen } from './Tier2Specimen';
-import { ChoiceRowNoChevronSpecimen, SettingRowKindsSpecimen } from './SettingRowKindsSpecimen';
+import {
+  ChoiceInlineWideSpecimen,
+  ChoiceRowNoChevronSpecimen,
+  SettingRowKindsSpecimen,
+} from './SettingRowKindsSpecimen';
 import {
   RetentionGridProblemSpecimen,
   RetentionGridSpecimen,
@@ -868,6 +872,7 @@ export function DesignSystemPage() {
         <SettingsPattern />
         <SettingRowKindsPattern />
         <ChoiceRowNoChevronPattern />
+        <ChoiceInlineWidePattern />
         <RetentionGridPattern />
         <SettingsTablePattern />
         <SectionTabsPattern />
@@ -2722,13 +2727,25 @@ function ChoiceRowNoChevronPattern() {
   );
 }
 
+function ChoiceInlineWidePattern() {
+  return (
+    <Block
+      id="choice-inline-wide"
+      title="A choice that fits is drawn in its row"
+      rule="On a wide window (from 1024 px) a choice that fits its row (the owner's case: three rules) is drawn in the row, at its right end, in place of the accent value: a SegmentedControl named by its row, a duration's amount in place when its option is picked, the row's number beside it. Fit is measured on the row at its widest (every option, the amount, the longest number), never decided by the screen, so picking an option never turns the row into a popover under the pointer; where it does not fit, the row opens the choice in a Popover as before, and on a phone or below 1024 px in a BottomSheet. A setting row's choice does the same through its own measure (SettingRow, placement right); the retention grid's rows measure with useFits. A row's inset is the same on the right as on the left. Don't: a popover opened for a choice of three that would have fitted in the row."
+    >
+      <ChoiceInlineWideSpecimen />
+    </Block>
+  );
+}
+
 function RetentionGridPattern() {
   return (
     <>
       <Block
         id="retention-grid"
         title="Retention grid"
-        rule="The four keep rules of footage and nothing else (retention grid, 2026-11-28; look C, 2026-11-29; components.md, Added for the retention grid): regular and event footage, each in high and low quality, as plain rows with hairlines between them and no boxes (RetentionGrid), under the RetentionTimeline, on the Retention page and a camera's Retention panel. Presets above the rows under Automatic only (Standard, Events only, Saver; Custom shown when the grid matches none; pressing it puts back the last Custom grid of the visit, disabled while there is none). Quiet subheadings, Regular (with Kept at its right end: off, the regular rows read Not kept (events only)) and Events, over their two rows each; they open nothing. Each cell is a row button: its name left (Regular, high quality), its rule right (As space allows, Up to 12 h, Not kept apart) and, under it, in the text colour at the body size, its reach, now of fits (27 of 144 d; one number at the limit; up to N when a cap binds; Same as regular when not kept apart; never ≈); no chevron: the whole row is the button, the rule in the accent colour, and it opens in place. A row opens its rule in a Popover by it on a desktop window and in a BottomSheet with Done below 1024 px: a SegmentedControl of its rules (Not kept apart on event cells only; no As space allows on a regular cell under Fixed days), Up to with a DurationField in hours or days, the problem under it. It keeps no state and saves nothing itself: a screen drives it through useRetentionGridEdit, and the Save bar saves the drafts it reports. Don't: the outlined 2×2 boxes, each estimate repeated with other numbers."
+        rule="The four keep rules of footage and nothing else (retention grid, 2026-11-28; look C, 2026-11-29; components.md, Added for the retention grid): regular and event footage, each in high and low quality, as plain rows with hairlines between them and no boxes (RetentionGrid), under the RetentionTimeline, on the Retention page and a camera's Retention panel. Presets above the rows under Automatic only (Standard, Events only, Saver; Custom shown when the grid matches none; pressing it puts back the last Custom grid of the visit, disabled while there is none). Quiet subheadings, Regular (with Kept at its right end: off, the regular rows read Not kept (events only)) and Events, over their two rows each; they open nothing. Each cell is a row button: its name left (Regular, high quality), its rule right (As space allows, Up to 12 h, Not kept apart) and, under it, in the text colour at the body size, its reach, now of fits (27 of 144 d; one number at the limit; up to N when a cap binds; Same as regular when not kept apart; never ≈); no chevron: the whole row is the button, the rule in the accent colour, and it opens in place. On a wide window where the widest row fits, the rules are the row: a SegmentedControl named by the cell at its right end, Up to's amount in place and the number beside them, the inset the same on both sides (A choice that fits is drawn in its row). Otherwise a row opens its rule in a Popover by it on a desktop window and in a BottomSheet with Done below 1024 px: a SegmentedControl of its rules (Not kept apart on event cells only; no As space allows on a regular cell under Fixed days), Up to with a DurationField in hours or days, the problem under it. It keeps no state and saves nothing itself: a screen drives it through useRetentionGridEdit, and the Save bar saves the drafts it reports. Don't: the outlined 2×2 boxes, each estimate repeated with other numbers."
       >
         <RetentionGridSpecimen />
       </Block>
