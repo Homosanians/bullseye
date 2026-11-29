@@ -24,6 +24,10 @@ const ALLOWED_CHECKBOX_MAPS: Readonly<Record<string, { maps: number; why: string
   // A select box per row of something that is not a list of ticks: a table's or a card's own pick.
   'screens/AdoptModal.tsx': { maps: 1, why: 'a found camera\'s "Select" box in its result row' },
   'screens/AdoptMany.tsx': { maps: 1, why: "a camera's trust box beside its certificate" },
+  'modules/faces/FacePeople.tsx': {
+    maps: 1,
+    why: "a sample's Select box over its face, in a person card's select mode (Remove several on touch)",
+  },
   // Hand-made lists not yet moved onto CheckboxTree. Each is a follow-up;
   // the count only goes down.
   'filters/SubscriptionForm.tsx': {

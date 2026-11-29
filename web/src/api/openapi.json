@@ -24713,6 +24713,46 @@
         }
       }
     },
+    "/api/v1/faces/seen": {
+      "get": {
+        "tags": [
+          "Face recognition"
+        ],
+        "operationId": "GetFacesSeen",
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FaceSeenResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/faces/identities/{id}": {
       "get": {
         "tags": [
@@ -30433,6 +30473,45 @@
           },
           "cropUrl": {
             "type": "string"
+          }
+        }
+      },
+      "FaceSeenModel": {
+        "required": [
+          "identityId",
+          "count",
+          "lastAt"
+        ],
+        "type": "object",
+        "properties": {
+          "identityId": {
+            "type": "string"
+          },
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "lastAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "FaceSeenResponse": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FaceSeenModel"
+            }
           }
         }
       },

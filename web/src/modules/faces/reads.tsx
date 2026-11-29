@@ -8,11 +8,10 @@ import { useSaveFailures } from '../../components/saveFailure';
 import { KeyValueList } from '../../components/SidePanel';
 import type { ReadProps, ReadsModule } from '../searchFilters';
 import { useFacesAccess } from './access';
-import { AddToPersonDialog } from './AddToPersonDialog';
 import manifest from './manifest.json';
-import { NameFaceDialog } from './NameFaceDialog';
 import { faceClaimWords, reasonOf } from './parts';
 import { useSightingOf } from './sightingsOf';
+import { WhoIsThisButton } from './WhoIsThis';
 import styles from './faces.module.css';
 
 /** The module's face events (`server_analytics.face`), and the labels whose tracks it reads. */
@@ -75,19 +74,16 @@ function Review({ sighting }: { sighting: FaceSighting }) {
  * shows it (design-system/components.md › Identity claims): the person a face named, in bold, with
  * its claim on the line under it ("face 82%, likely": the method, the whole percent and the word),
  * or **Unknown**, a middle-tier suggestion on its own muted line, never in the name's place. In
- * the event's details it is a list of facts with the lists the person is on, a manager's Add to
- * list (any face, named or not) and Right person / Wrong person for a face that names or suggests
- * someone. Only for a user with the faces feature, and only a face Bullseye lets them see (its
+ * the event's details it is a list of facts with the lists the person is on, a manager's Who is
+ * this? (any face, named or not: the one picker, the person it names first) and Right person /
+ * Wrong person for a face that names or suggests someone. Only for a user with the faces feature, and only a face Bullseye lets them see (its
  * camera's recordings); nothing for a track with no face.
  */
 function FaceOfObject({ objectId, label, source, kind, place }: ReadProps) {
   const { t, i18n } = useTranslation('core');
-  const api = useApi();
   const { canView, canManage } = useFacesAccess();
   const ours = OWN_EVENTS.has(`${source}.${kind}`) || (label !== null && READ_LABELS.has(label));
   const { sighting, reload } = useSightingOf(ours && canView ? objectId : null);
-  const [adding, setAdding] = useState(false);
-  const [addingTo, setAddingTo] = useState(false);
   if (!sighting) return null;
 
   const words = faceClaimWords(sighting, t, i18n.language);
@@ -146,61 +142,14 @@ function FaceOfObject({ objectId, label, source, kind, place }: ReadProps) {
         <>
           {reviewable && <Review sighting={sighting} />}
           <span className={styles.rowActions}>
-            <Button
-              variant="link"
+            <WhoIsThisButton
               className={styles.cardAction}
-              onClick={() => {
-                setAdding(true);
-              }}
-            >
-              {t('faces.addToList')}
-            </Button>
-            <Button
-              variant="link"
-              className={styles.cardAction}
-              onClick={() => {
-                setAddingTo(true);
-              }}
-            >
-              {t('faces.addToPerson')}
-            </Button>
+              target={{ kind: 'sighting', id: sighting.id }}
+              looksLike={words.name === null ? null : sighting.identity}
+              onDone={reload}
+            />
           </span>
         </>
-      )}
-      {addingTo && (
-        <AddToPersonDialog
-          submit={(identityId, resolve) =>
-            api.addFaceSample(identityId, {
-              sightingId: sighting.id,
-              ...(resolve === undefined ? {} : { resolve }),
-            })
-          }
-          create={(name) =>
-            api.addFaceToList(sighting.id, { name, listIds: [], resolve: 'newPerson' })
-          }
-          onDone={() => {
-            setAddingTo(false);
-            reload();
-          }}
-          onClose={() => {
-            setAddingTo(false);
-          }}
-        />
-      )}
-      {adding && (
-        <NameFaceDialog
-          title={t('faces.addToList')}
-          action={t('faces.add')}
-          {...(words.name === null ? {} : { suggestions: [words.name] })}
-          submit={(naming) => api.addFaceToList(sighting.id, naming)}
-          onDone={() => {
-            setAdding(false);
-            reload();
-          }}
-          onClose={() => {
-            setAdding(false);
-          }}
-        />
       )}
     </div>
   );

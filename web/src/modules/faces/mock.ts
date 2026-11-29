@@ -604,6 +604,27 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
     'GET faces/identities': () =>
       refuseRead() ?? ok(200, { items: [...identities.values()].map(asSummary) }),
 
+    // How often each person was seen: the faces that named them, on cameras the user may watch.
+    'GET faces/seen': () => {
+      const refused = refuseRead();
+      if (refused) return refused;
+      const seen = new Map<string, { count: number; lastAt: string }>();
+      for (const sighting of sightings) {
+        if (sighting.identityId === null || !identities.has(sighting.identityId)) continue;
+        if (!env.mayPlayBack(sighting.camera)) continue;
+        const was = seen.get(sighting.identityId);
+        seen.set(sighting.identityId, {
+          count: (was?.count ?? 0) + 1,
+          lastAt: was === undefined || was.lastAt < sighting.at ? sighting.at : was.lastAt,
+        });
+      }
+      return ok(200, {
+        items: [...seen]
+          .map(([identityId, one]) => ({ identityId, ...one }))
+          .toSorted((a, b) => b.lastAt.localeCompare(a.lastAt)),
+      });
+    },
+
     'POST faces/identities': (request) => {
       const refused = refuseWrite();
       if (refused) return refused;

@@ -103,13 +103,9 @@ test('the person a face names comes first, under Looks like, and only once', asy
 
   const dialog = await whoIs(user, row);
   const looks = await within(dialog).findByRole('group', { name: 'Looks like' });
-  expect(within(looks).getAllByRole('option').map(nameOf)).toEqual([
-    'Person A',
-  ]);
+  expect(within(looks).getAllByRole('option').map(nameOf)).toEqual(['Person A']);
   const people = within(dialog).getByRole('group', { name: 'People' });
-  expect(within(people).getAllByRole('option').map(nameOf)).toEqual([
-    'Person B',
-  ]);
+  expect(within(people).getAllByRole('option').map(nameOf)).toEqual(['Person B']);
   // A suggestion is never a link: a face that only might be someone offers no Looks like.
   await user.keyboard('{Escape}');
   const suggested = await screen.findByTestId('sighting-face-2');
@@ -247,9 +243,7 @@ test('a group of unknown faces is made a new person by the name typed, and Enter
     expect(field).toHaveFocus();
   });
   await user.type(field, 'Person C');
-  expect(within(dialog).getAllByRole('option').map(nameOf)).toEqual([
-    'New person: Person C',
-  ]);
+  expect(within(dialog).getAllByRole('option').map(nameOf)).toEqual(['New person: Person C']);
   await user.keyboard('{Enter}');
 
   await waitFor(() => {
@@ -269,10 +263,7 @@ test('typing filters the people, and the new person comes last', async () => {
   const user = renderFaces(api, 'sightings');
   const dialog = await whoIs(user, await screen.findByTestId('sighting-face-3'));
   await user.type(within(dialog).getByRole('combobox', { name: 'Name' }), 'b');
-  expect(within(dialog).getAllByRole('option').map(nameOf)).toEqual([
-    'Person B',
-    'New person: b',
-  ]);
+  expect(within(dialog).getAllByRole('option').map(nameOf)).toEqual(['Person B', 'New person: b']);
   // The first row is the one Enter picks.
   expect(within(dialog).getByRole('option', { name: 'Person B' })).toHaveAttribute(
     'aria-selected',

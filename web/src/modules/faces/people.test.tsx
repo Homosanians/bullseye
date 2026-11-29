@@ -300,7 +300,7 @@ test('a new person is made from a photo after its face is shown', async () => {
   expect(making).not.toHaveBeenCalled();
   expect(enrolling.mock.calls[0]?.[0]).toMatchObject({ name: 'Person C' });
   const card = await screen.findByRole('region', { name: 'Person C' });
-  expect(within(card).getByText('Samples')).toBeInTheDocument();
+  expect(within(card).getByText('1 sample')).toBeInTheDocument();
 });
 
 test("a photo shows the face found before it is saved to a person's samples", async () => {

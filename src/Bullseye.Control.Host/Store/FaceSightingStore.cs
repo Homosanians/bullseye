@@ -508,6 +508,46 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         return named;
     }
 
+    /// <summary>How many of one camera's tracks a face named a person on, and the start of the latest (Unix ms).</summary>
+    public sealed record SeenOn(string IdentityId, string CameraId, int Tracks, long LastMs);
+
+    /// <summary>
+    /// The People tab's "seen": per person and camera, the tracks whose faces named them (the search key the ingest
+    /// writes, one per track however many of its crops carry it) and the latest one's start, on the cameras given only. One grouped read
+    /// over the <c>enrichments_by_key</c> index: as many rows as named faces are kept, never a scan of the events.
+    /// </summary>
+    public IReadOnlyList<SeenOn> Seen(IReadOnlyCollection<string> cameraIds)
+    {
+        ArgumentNullException.ThrowIfNull(cameraIds);
+        if (cameraIds.Count == 0)
+        {
+            return [];
+        }
+
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        string[] names = [.. cameraIds.Select((_, n) => "$camera" + n.ToString(CultureInfo.InvariantCulture))];
+        command.CommandText = $"""
+            SELECT n.search_key, o.camera_id, COUNT(DISTINCT o.id), MAX(o.start_ms) FROM enrichments n INDEXED BY enrichments_by_key
+            JOIN objects o ON o.id = n.object_id
+            WHERE n.kind = 'face' AND n.search_key IS NOT NULL AND o.camera_id IN ({string.Join(", ", names)})
+            GROUP BY n.search_key, o.camera_id;
+            """;
+        foreach ((string name, string camera) in names.Zip(cameraIds))
+        {
+            command.Parameters.AddWithValue(name, camera);
+        }
+
+        var seen = new List<SeenOn>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            seen.Add(new SeenOn(reader.GetString(0), reader.GetString(1), reader.GetInt32(2), reader.GetInt64(3)));
+        }
+
+        return seen;
+    }
+
     /// <summary>
     /// Deletes every face enrichment and face vector of <paramref name="objectIds"/> (a deleted person's sightings, D11), and then the
     /// crop files they named. The objects and their events stay. Returns how many rows went.
