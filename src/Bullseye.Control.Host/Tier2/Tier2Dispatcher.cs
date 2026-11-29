@@ -1,3 +1,4 @@
+using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Analysis;
@@ -173,6 +174,9 @@ public sealed class Tier2Dispatcher : BackgroundService
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _subAsked = new(StringComparer.Ordinal);
     private DateTimeOffset _lastWork = DateTimeOffset.MinValue;
     private DateTimeOffset _recheckAfter = DateTimeOffset.MinValue;
+    private string _recheckGaveWay = string.Empty;
+    private DateTimeOffset _recheckWaitSaid = DateTimeOffset.MinValue;
+    private bool _aiHostAway;
     private bool _seeded;
 
     public Tier2Dispatcher(
@@ -289,6 +293,7 @@ public sealed class Tier2Dispatcher : BackgroundService
         var background = new Dictionary<string, int>(StringComparer.Ordinal);
         var cameras = new HashSet<(string Module, string Camera)>();
         var liveCameras = new HashSet<(string Module, string Camera)>();
+        var runningClasses = new SortedSet<string>(StringComparer.Ordinal);
         lock (_gate)
         {
             foreach ((string id, (string module, string camera, string klass, Task run)) in _inFlight.ToArray())
@@ -301,6 +306,7 @@ public sealed class Tier2Dispatcher : BackgroundService
 
                 running[module] = running.GetValueOrDefault(module) + 1;
                 background[module] = background.GetValueOrDefault(module) + (IsLive(klass) ? 0 : 1);
+                runningClasses.Add(klass);
                 cameras.Add((module, camera));
                 if (IsLive(klass))
                 {
@@ -321,6 +327,12 @@ public sealed class Tier2Dispatcher : BackgroundService
                 || ready.Any(job => job.Klass != Tier2Classes.Recheck && _budget.Allow(job.Klass, job.CameraId, now, cached) != Tier2Allowance.Held))
             {
                 left.RemoveAll(job => job.Klass == Tier2Classes.Recheck);
+            }
+
+            if (now - _recheckWaitSaid >= RecheckWaitSaidEvery && WhyRecheckWaits(now, ready, runningClasses, cached) is { } why)
+            {
+                _recheckWaitSaid = now;
+                ControlLog.RecheckWaits(_logger, why.Waiting, why.Reason);
             }
         }
 
@@ -370,6 +382,48 @@ public sealed class Tier2Dispatcher : BackgroundService
     }
 
     private static bool IsLive(string klass) => klass is Tier2Classes.Alert or Tier2Classes.Detection;
+
+    /// <summary>
+    /// Under the gate: how many second looks wait and why none goes out now, or null while one runs, none waits, or one is about to go. Said once a minute
+    /// (2026-11-29: it sat idle for 40 minutes and nothing said so).
+    /// </summary>
+    private (int Waiting, string Reason)? WhyRecheckWaits(DateTimeOffset now, IReadOnlyList<Tier2Candidate> ready, SortedSet<string> runningClasses, Tier2BudgetSettings settings)
+    {
+        int waiting = runningClasses.Contains(Tier2Classes.Recheck) ? 0 : _queue.CountOf(ModuleTableRules.Core, Tier2Classes.Recheck);
+        return waiting > 0 && RecheckWaitReason(now, ready, runningClasses, settings) is { } reason ? (waiting, reason) : null;
+    }
+
+    private string? RecheckWaitReason(DateTimeOffset now, IReadOnlyList<Tier2Candidate> ready, SortedSet<string> runningClasses, Tier2BudgetSettings settings)
+    {
+        if (Volatile.Read(ref _aiHostAway))
+        {
+            return "no AI host answers";
+        }
+
+        if (runningClasses.Count > 0)
+        {
+            return $"waiting behind running {string.Join(", ", runningClasses)} work";
+        }
+
+        string[] before = [.. ready.Where(job => job.Klass != Tier2Classes.Recheck && _budget.Allow(job.Klass, job.CameraId, now, settings) != Tier2Allowance.Held)
+            .Select(job => job.Klass).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        if (before.Length > 0)
+        {
+            return $"waiting behind {string.Join(", ", before)} work that may start";
+        }
+
+        if (now < _recheckAfter)
+        {
+            return $"backing off until {_recheckAfter:HH:mm:ss} UTC because {_recheckGaveWay}";
+        }
+
+        if (ready.FirstOrDefault(job => job.Klass == Tier2Classes.Recheck) is not { } next)
+        {
+            return "every waiting job waits out its time before a retry";
+        }
+
+        return _budget.Allow(Tier2Classes.Recheck, next.CameraId, now, settings) == Tier2Allowance.Held ? "its share of the hourly cap is spent" : null;
+    }
 
     /// <summary>Under the gate: whether a live job of the module may go out: background work does not count, as it gives way on the worker.</summary>
     private bool RoomForLive(string module, int running, int background) => running - background < ParallelOf(module);
@@ -701,10 +755,12 @@ public sealed class Tier2Dispatcher : BackgroundService
             catch (Exception error) when (error is AiHostUnavailableException or RpcException)
             {
                 // Refused before it started (not dialled, unavailable at connect): free.
+                Volatile.Write(ref _aiHostAway, true);
                 _queue.Retry(job, countAttempt: false, _time.GetUtcNow() + RetryAfter);
                 return;
             }
 
+            Volatile.Write(ref _aiHostAway, false);
             Heard(job, reply);
             if (reply.IgnoredHits.Count > 0 && job.Klass is not (Tier2Classes.Offset or Tier2Classes.Recheck))
             {
@@ -931,6 +987,8 @@ public sealed class Tier2Dispatcher : BackgroundService
                 lock (_gate)
                 {
                     _recheckAfter = now + RecheckBackOff;
+                    _recheckGaveWay = reply.PacePaused ? "its pace stayed paused: the live cameras left no room"
+                        : partDone ? "it gave way part done" : "the AI host had it give way before it got anywhere (module work or an analysis replay)";
                 }
 
                 break;
