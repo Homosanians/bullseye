@@ -1779,6 +1779,8 @@ export const english = {
       splitHint: 'Tick the faces of someone else',
       selectAll: 'Select all',
       splitOff: '{count, plural, =0 {Split off} one {Split off #} other {Split off #}}',
+      selectedCount: '{count, plural, one {# selected} other {# selected}}',
+      leaveOne: 'Leave one in the group',
       sightingTick: '{camera}, {time}',
       playSighting: 'Play {camera} at {time}',
       unknown: 'Unknown',

@@ -286,22 +286,15 @@ function GroupPanel({
 
   const body = (
     <div className={styles.openedBody}>
-      <div className={styles.openedHead}>
-        <FacePicture
-          className={styles.openedHeadFace}
-          url={group.cropUrl}
-          who={t('faces.faceOn', { camera: where })}
-          when={formatDateTime(group.lastAt)}
-        />
-        <span className={styles.what}>
-          <span className={styles.meta}>{t('faces.groupWhere', { where, days })}</span>
-          {group.linkedPerson && (
-            <span className={styles.meta}>
-              {t('faces.groupLooksLike', { name: group.linkedPerson.name })}
-            </span>
-          )}
-        </span>
-      </div>
+      {/* The face is the grid's tile and each sighting's: drawn once here, never again in the head (PR 548 review). */}
+      <span className={styles.what}>
+        <span className={styles.meta}>{t('faces.groupWhere', { where, days })}</span>
+        {group.linkedPerson && (
+          <span className={styles.meta}>
+            {t('faces.groupLooksLike', { name: group.linkedPerson.name })}
+          </span>
+        )}
+      </span>
       {canManage && (
         <WhoIsThisButton
           look="primary"
@@ -316,7 +309,10 @@ function GroupPanel({
           <Button
             variant="link"
             onClick={() => {
-              setPicked(new Set(items.map((one) => one.id)));
+              // Every sighting but the group's best face, which keeps the group: a split never takes all of it.
+              setPicked(
+                new Set(items.filter((one) => one.cropUrl !== group.cropUrl).map((one) => one.id)),
+              );
             }}
           >
             {t('faces.selectAll')}
@@ -371,10 +367,19 @@ function GroupPanel({
     </div>
   );
 
+  // Every sighting of the group ticked: nothing would be left, so Split off waits and says why.
+  const whole = picked.size > 0 && picked.size >= group.count;
   const footer = canManage ? (
     <div className={cx(styles.openedFoot, phone && styles.openedSheetFoot)}>
+      <span className={styles.meta}>
+        {whole
+          ? t('faces.leaveOne')
+          : picked.size > 0
+            ? t('faces.selectedCount', { count: picked.size })
+            : null}
+      </span>
       <Button
-        disabled={picked.size === 0}
+        disabled={picked.size === 0 || whole}
         busy={splitting}
         saveFailure={failures.of('split')}
         onClick={() => void split()}
@@ -467,9 +472,6 @@ export function UnknownFaces() {
         open !== null && docks && !phone && styles.unknownViewDocked,
       )}
     >
-      <div className={styles.head}>
-        <InfoTip about={t('faces.unknownTab')}>{t('faces.unknownKept')}</InfoTip>
-      </div>
       <div className={styles.unknownTools}>
         <SegmentedControl<Order>
           label={t('faces.groupOrder')}
@@ -495,6 +497,7 @@ export function UnknownFaces() {
             { value: 'any', label: t('faces.rangeAny') },
           ]}
         />
+        <InfoTip about={t('faces.unknownTab')}>{t('faces.unknownKept')}</InfoTip>
       </div>
       {failure !== null && (
         <LoadFailure

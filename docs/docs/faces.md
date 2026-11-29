@@ -353,13 +353,14 @@ faces**. Users with Face recognition at View see all four. Only users at Manage 
 - **Split off** (Manage) takes faces that are someone else out of a group: tick their sightings
   and press **Split off 2**. The sightings ticked become a group of their own (alike to each
   other, they stay together), and the rest stay where they were. Nothing is deleted: no face,
-  face vector, track or sample. Bullseye only notes on the ticked tracks' faces that they were
-  split off together, so the two groups are never joined again however alike their faces are.
-  The same split again changes nothing. A split sighting goes on following its camera's
-  retention like any unknown face. Only sightings you may watch can be split, and never every
-  sighting of a group (nothing would be left). Faces seen later never join a group split off;
-  they group with the faces that were never split. A track whose faces face recognition reads
-  again (a re-index) loses its split and may join the first group again.
+  face vector, track or sample. Bullseye only notes, apart from the faces, which tracks were
+  split off and which stayed, so the two sides are never joined again however alike their faces
+  are, and a re-index of their faces changes nothing. The same split again changes nothing. A
+  face seen later joins the side it is most alike to, never both, and never joins the two. A
+  split sighting goes on following its camera's retention like any unknown face, and the note
+  goes with its track. Only sightings you may watch can be split, and never every sighting of a
+  group (nothing would be left): **Select all** leaves the group's best face, and with every
+  face ticked **Split off** waits and says to leave one.
 - **Identify** (Manage) names a group (see [Saying who a face is](#saying-who-a-face-is)).
   As a **New person**, of the group's tracks, up to five whose best faces look alike to each other
   each give that face (fit to be a sample: at least 80 pixels high, sharp and frontal enough), and

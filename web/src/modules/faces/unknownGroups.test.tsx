@@ -213,7 +213,7 @@ test('Select all leaves the group its best face, so Split off never takes the wh
   const panel = await open(user, 6);
   await within(panel).findAllByRole('checkbox');
   await user.click(within(panel).getByRole('button', { name: 'Select all' }));
-  const boxes = within(panel).getAllByRole('checkbox') as HTMLInputElement[];
+  const boxes = within(panel).getAllByRole<HTMLInputElement>('checkbox');
   expect(boxes.filter((one) => one.checked)).toHaveLength(5);
   expect(within(panel).getByRole('button', { name: 'Split off 5' })).toBeEnabled();
 });

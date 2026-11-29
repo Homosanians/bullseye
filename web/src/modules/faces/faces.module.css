@@ -320,18 +320,6 @@
   flex: 1 1 auto;
 }
 
-.openedHead {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-width: 0;
-}
-
-.openedHeadFace {
-  flex: 0 0 auto;
-  width: 64px;
-}
-
 .openedTools {
   display: flex;
   flex-wrap: wrap;
@@ -409,7 +397,10 @@
 
 .openedFoot {
   display: flex;
-  justify-content: flex-end;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
 }
 
 /* On a phone the sheet has no footer of its own: the line and the room are this one's. */

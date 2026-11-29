@@ -382,7 +382,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       firstAt: times[0] ?? iso(0),
       lastAt: times.at(-1) ?? iso(0),
       cameras: [...new Set(group.sightings.map((one) => one.camera))],
-      cropUrl: `api/v1/faces/unknown-groups/${group.id}/crop`,
+      // As the server's: a group is drawn by its best face, the same picture as that sighting's.
+      cropUrl: `api/v1/faces/unknown-groups/${group.sightings.toSorted((a, b) => b.quality - a.quality)[0]?.id ?? group.id}/crop`,
     };
   };
 

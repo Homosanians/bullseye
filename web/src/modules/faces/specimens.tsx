@@ -521,6 +521,7 @@ function UnknownGroupSpecimen({ broken }: { broken: boolean }) {
           </ul>
         </section>
         <div className={styles.openedFoot}>
+          <span className={styles.meta}>1 selected</span>
           <Button>Split off 1</Button>
         </div>
       </div>
