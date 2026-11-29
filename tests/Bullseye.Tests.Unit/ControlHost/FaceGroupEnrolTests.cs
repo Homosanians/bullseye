@@ -89,7 +89,7 @@ public sealed class FaceGroupEnrolTests
         JsonElement asked = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", new { name = "Person D", listIds = Array.Empty<string>() }),
             HttpStatusCode.UnprocessableEntity);
         JsonElement added = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name",
-            new { name = "Person D", listIds = Array.Empty<string>(), resolve = "addToExisting" }), HttpStatusCode.UnprocessableEntity);
+            new { name = "Person D", listIds = Array.Empty<string>(), resolve = "addToExisting", identityId = personC }), HttpStatusCode.UnprocessableEntity);
         JsonElement chosen = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/samples", new { identityId = personC }),
             HttpStatusCode.UnprocessableEntity);
 
@@ -142,7 +142,7 @@ public sealed class FaceGroupEnrolTests
         }
 
         JsonElement added = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name",
-            new { name = "Person H", listIds = Array.Empty<string>(), resolve = "addToExisting" }), HttpStatusCode.OK);
+            new { name = "Person H", listIds = Array.Empty<string>(), resolve = "addToExisting", identityId = personG }), HttpStatusCode.OK);
 
         Assert.Equal(personG, added.GetProperty("id").GetString());
         // Person 2's three and the face between (nearly person 2's: 0.95 to them); person 1's three are left out.
@@ -172,14 +172,17 @@ public sealed class FaceGroupEnrolTests
         Assert.DoesNotContain(SampleTracks(host, personG), track => one.Contains(track));
     }
 
-    [Fact]
-    public async Task The_faces_left_out_of_a_naming_are_never_added_to_that_person_afterwards()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_faces_left_out_of_a_naming_are_never_added_to_that_person_afterwards(bool chosen)
     {
-        // PR 532 review: name the mixed group Person F (person 1's faces); the four left out come back as a group that looks like Person F
-        // through the face between (0.41 to a sample). Add to Person F, from the naming dialog or Add to person, must not make person 2's
-        // faces, or the face between that is theirs, Person F's samples: refused on "id", nothing added.
+        // PR 532 reviews: name the mixed group Person F (person 1's faces); the four left out come back as a group that looks like
+        // Person F through the face between (0.41 to a sample). Add to Person F, from the naming dialog or Add to person, never makes
+        // person 2's faces Person F's samples: they score under the match threshold to Person F. The face between, alike enough to both,
+        // is added (only a person's eye tells; the next faces PR shows each face with a checkbox).
         await using ControlHostFixture host = await StartAsync();
-        (string[] one, _, _) = MixedGroup(host);
+        (string[] one, string between, string[] two) = MixedGroup(host);
         string personF = (await Json(await host.Client.PostAsJsonAsync($"{Groups}/{await OnlyGroupAsync(host)}/name",
             new { name = "Person F", listIds = Array.Empty<string>() }), HttpStatusCode.Created)).GetProperty("id").GetString()!;
         string leftover = await OnlyGroupAsync(host);
@@ -187,17 +190,50 @@ public sealed class FaceGroupEnrolTests
         JsonElement shown = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups)));
         Assert.Equal(personF, shown.GetProperty("linkedPerson").GetProperty("id").GetString());
 
-        JsonElement asked = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{leftover}/name", new { name = "Person H", listIds = Array.Empty<string>() }),
-            HttpStatusCode.Conflict);
-        Assert.Equal(personF, asked.GetProperty("linkedPerson").GetProperty("id").GetString());
-        JsonElement named = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{leftover}/name",
-            new { name = "Person H", listIds = Array.Empty<string>(), resolve = "addToExisting", identityId = personF }), HttpStatusCode.UnprocessableEntity);
-        JsonElement chosen = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{leftover}/samples", new { identityId = personF }),
+        JsonElement added = chosen
+            ? await Json(await host.Client.PostAsJsonAsync($"{Groups}/{leftover}/samples", new { identityId = personF }), HttpStatusCode.OK)
+            : await Json(await host.Client.PostAsJsonAsync($"{Groups}/{leftover}/name",
+                new { name = "Person H", listIds = Array.Empty<string>(), resolve = "addToExisting", identityId = personF }), HttpStatusCode.OK);
+
+        Assert.Equal(1, added.GetProperty("enrolled").GetInt32());
+        Assert.Equal(3, added.GetProperty("leftOut").GetInt32());
+        Assert.Equal(one.Append(between).Order(StringComparer.Ordinal), SampleTracks(host, personF).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(SampleTracks(host, personF), track => two.Contains(track));
+    }
+
+    [Fact]
+    public async Task Add_to_the_person_it_looks_like_needs_the_person_confirmed()
+    {
+        // PR 532 review: addToExisting names the person the manager confirmed; without it the answer is refused on identityId.
+        await using ControlHostFixture host = await StartAsync();
+        await PersonCAsync(host);
+        Track(host, "gate", FaceOf(1, 0.9), quality: 0.9);
+        string group = await OnlyGroupAsync(host);
+
+        JsonElement refused = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name",
+            new { name = "Person D", listIds = Array.Empty<string>(), resolve = "addToExisting" }), HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("identityId", FieldOf(refused));
+    }
+
+    [Fact]
+    public async Task A_person_whose_samples_are_all_of_another_model_is_refused_never_added_as_if_new()
+    {
+        // PR 532 review: a gallery that cannot be compared with the group's faces says so, never falling back to naming's rule.
+        await using ControlHostFixture host = await StartAsync();
+        Identity person = host.Services.GetRequiredService<IdentityStore>().Create("faces", "person", "Person K", "admin");
+        Assert.NotNull(host.Services.GetRequiredService<FaceSampleStore>().Add(person.Id, "faces_gallery/" + person.Id + "/2026-11-24/s1.jpg", "upload", null,
+            0.9, "other-model", "1", FaceOf(1), "admin"));
+        Track(host, "gate", FaceOf(1, 0.02), quality: 0.9);
+        Track(host, "gate", FaceOf(1, 0.05), quality: 0.85);
+        string group = await OnlyGroupAsync(host);
+
+        JsonElement refused = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/samples", new { identityId = person.Id }),
             HttpStatusCode.UnprocessableEntity);
 
-        Assert.Equal("id", FieldOf(named));
-        Assert.Equal("id", FieldOf(chosen));
-        Assert.Equal(one.Order(StringComparer.Ordinal), SampleTracks(host, personF).Order(StringComparer.Ordinal));
+        Assert.Equal("id", FieldOf(refused));
+        Assert.Contains("model", refused.GetProperty("errors")[0].GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.Single(host.Services.GetRequiredService<FaceSampleStore>().Samples(person.Id));
     }
 
     [Fact]

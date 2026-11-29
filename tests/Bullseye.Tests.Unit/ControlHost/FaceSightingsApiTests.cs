@@ -515,7 +515,7 @@ public sealed class FaceSightingsApiTests
         string left = Assert.Single(Items(await max.GetFromJsonAsync<JsonElement>(Groups))).GetProperty("id").GetString()!;
 
         using HttpResponseMessage asked = await max.PostAsJsonAsync($"{Groups}/{left}/name",
-            new { name = "Person D", listIds = Array.Empty<string>(), resolve = "addToExisting" });
+            new { name = "Person D", listIds = Array.Empty<string>(), resolve = "addToExisting", identityId = first });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, asked.StatusCode);
         Assert.DoesNotContain(first, await asked.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
