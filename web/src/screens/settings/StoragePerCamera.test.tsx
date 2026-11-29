@@ -529,3 +529,17 @@ test('an event column says None where no event footage is kept apart, not the da
   await within(table()).findByRole('cell', { name: /^Gate/ });
   expect(cells(/^Gate/)[4]).toBe('None');
 });
+
+test('a camera whose settings cannot be read shows its sizes without figures, as the range leaves it out', async () => {
+  const user = userEvent.setup();
+  renderSection({
+    ...STORAGE,
+    streams: [stream('no-such-camera', 'main', 30)],
+    deletedCameras: [],
+  });
+  await user.click(toggle());
+  const row = (await within(table()).findByRole('cell', { name: /no-such-camera/ })).closest('tr');
+  if (row === null) throw new Error('no row');
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(lines(/no-such-camera/, 1)).toEqual(['30.0 GB']);
+});

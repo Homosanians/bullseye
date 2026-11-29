@@ -50,8 +50,11 @@ const timeline = (container: HTMLElement) =>
   within(container).getByRole('img', { name: /^Kept footage over time/ });
 /** The timeline once the estimates are in. */
 async function estimated(container: HTMLElement) {
+  // Read and worked out: no lane still waiting, and no stream reported missing before the streams are read.
   await waitFor(() => {
-    expect(timeline(container).getAttribute('aria-label')).not.toMatch(/not estimated yet/);
+    expect(timeline(container).getAttribute('aria-label')).not.toMatch(
+      /not estimated yet|no stream/,
+    );
   });
   return timeline(container);
 }
@@ -233,7 +236,7 @@ test("the global page's lanes say their reach as a range across cameras", async 
   // Gate's regular high quality is capped at 12 h; the other cameras keep days.
   await waitFor(() => {
     expect(form.querySelector('[data-lane-row="high"] [data-lane-note]')?.textContent).toMatch(
-      /; by camera 12 h to \d+ d$/,
+      /^12 h to \d+ d$/,
     );
   });
   expect(form.querySelector('[data-lane="high"] [data-guaranteed]')).not.toBeNull();
@@ -246,14 +249,14 @@ test("the global page's range follows the draft: Saver caps every camera's regul
   const image = await estimated(form);
   await waitFor(() => {
     expect(form.querySelector('[data-lane-row="high"] [data-lane-note]')?.textContent).toMatch(
-      /by camera/,
+      / to /,
     );
   });
   const before = image.getAttribute('aria-label');
   await user.click(within(form).getByRole('radio', { name: 'Saver' }));
   await waitFor(() => {
     expect(form.querySelector('[data-lane-row="high"] [data-lane-note]')?.textContent).not.toMatch(
-      /by camera/,
+      / to /,
     );
   });
   expect(form.querySelector('[data-lane="high"] [data-guaranteed]')).toBeNull();

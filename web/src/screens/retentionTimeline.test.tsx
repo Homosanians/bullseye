@@ -9,6 +9,7 @@ import {
   calendarSpan,
   calendarTicks,
   calendarX,
+  dateBack,
   datedReach,
   labelWidth,
   laneNote,
@@ -502,23 +503,6 @@ test('the year is said once, on the first tick of the new year', () => {
   expect(new Date(january - (withYear[0]?.daysAgo ?? 0) * 86_400_000).getUTCFullYear()).toBe(2027);
 });
 
-test("the shortest camera's line is at least 12 px with an end tick; the range keeps to one line", () => {
-  const { container } = render(
-    <RetentionTimeline
-      numbers={LANES}
-      today={TODAY}
-      ranges={{ high: { min: 0.5, max: 29 }, low: null }}
-    />,
-  );
-  expect(container.querySelector('[data-lane="high"] [data-guaranteed]')).toHaveAttribute(
-    'data-min-px',
-    '12',
-  );
-  expect(container.querySelector('[data-lane-row="high"] [data-range-part]')?.textContent).toBe(
-    'by camera 12 h to 29 d',
-  );
-});
-
 test('days are counted on the calendar in the zone, across a clock change', () => {
   // Berlin moved its clocks forward on 29 Mar 2026: that day had 23 hours. 00:30 on 30 Mar there.
   const when = Date.parse('2026-03-29T22:30:00Z');
@@ -537,31 +521,20 @@ test('the axis ends at the longest reach, not a whole day past it, and holds the
   expect(calendarSpan(LANES, { high: { min: 1, max: 45 }, low: null })).toBeCloseTo(45, 9);
 });
 
-test("one sentence pattern for every lane: each part names its kind, in the rows' numbers", () => {
-  expect(laneNote(kept(12, 13), kept(12, 29), TODAY)).toBe(
-    `Regular 12 of 13 d, events 12 of 29 d, back to ${dayBack(29)}`,
-  );
-  expect(laneNote(kept(8 * H, 40, 0.5), kept(0.5, 9), TODAY)).toBe(
-    `Regular 8 h of up to 12 h, events 12 h of 9 d, back to ${dayBack(9)}`,
-  );
-  // An event cap: "up to", never a date for it.
-  expect(laneNote(kept(2, 4), kept(3, 20, 7), TODAY)).toBe(
-    'Regular 2 of 4 d, events 3 d of up to 7 d',
-  );
-  expect(laneNote(kept(2, 4), { ...kept(2, 4), state: 'sameAsRegular' }, TODAY)).toBe(
-    `Regular 2 of 4 d, back to ${dayBack(4)}`,
-  );
+test('a lane says one date: the oldest footage you can go back to now; a capped lane "last 12 h"', () => {
+  // The farther of its kinds now: regular 12 d, events 12 d.
+  expect(laneNote(kept(12, 13), kept(12, 29), TODAY)).toBe(`since ${dayBack(12)}`);
+  expect(laneNote(kept(4, 13), kept(9, 29), TODAY)).toBe(`since ${dayBack(9)}`);
+  expect(laneNote(kept(8 * H, 40, 0.5), kept(0.5, 9), TODAY)).toBe('last 12 h');
   expect(laneNote({ ...kept(null, null), state: 'notKept' }, kept(3, 9), TODAY)).toBe(
-    `Regular not kept, events 3 of 9 d, back to ${dayBack(9)}`,
+    `since ${dayBack(3)}`,
   );
-  // Under 2 days the lane rounds as the row does: "20 h of 24 h", not "back to" a full day.
-  expect(laneNote(kept(20 * H, 1), { ...kept(20 * H, 1), state: 'sameAsRegular' }, TODAY)).toBe(
-    'Regular 20 of 24 h',
-  );
+  // No numbers in the lane: they are the rows'.
+  expect(laneNote(kept(2, 4), kept(3, 20, 7), TODAY)).not.toMatch(/of|Regular|events|fits/);
 });
 
-test("the global page leads with the lane's numbers, then its range by camera, only where cameras differ", () => {
-  expect(rangePart({ min: 0.5, max: 4 })).toBe('by camera 12 h to 4 d');
+test('on the global page a lane with cameras that differ says their range alone', () => {
+  expect(rangePart({ min: 0.5, max: 4 })).toBe('12 h to 4 d');
   expect(rangePart({ min: 4, max: 4.2 })).toBeNull();
   const { container } = render(
     <RetentionTimeline
@@ -571,14 +544,14 @@ test("the global page leads with the lane's numbers, then its range by camera, o
     />,
   );
   expect(container.querySelector('[data-lane-row="high"] [data-lane-note]')?.textContent).toBe(
-    `Regular 4 of 13 d, events 2 of 29 d, back to ${dayBack(29)}; by camera 12 h to 29 d`,
+    '12 h to 29 d',
   );
-  // The shortest camera's line only where the cameras differ.
-  expect(container.querySelector('[data-lane="high"] [data-guaranteed]')).not.toBeNull();
+  // The shortest camera's line only where the cameras differ, at least 12 px.
+  expect(container.querySelector('[data-lane="high"] [data-guaranteed]')).toHaveAttribute(
+    'data-min-px',
+    '12',
+  );
   expect(container.querySelector('[data-lane="low"] [data-guaranteed]')).toBeNull();
-  expect(container.querySelector('[data-legend] [data-key="range"]')?.textContent).toBe(
-    'bar: these settings, line: the shortest camera',
-  );
 });
 
 test('a missing stream is neither drawn nor counted', () => {
@@ -602,7 +575,7 @@ test('a missing stream is neither drawn nor counted', () => {
   const { container } = render(<RetentionTimeline numbers={numbers} today={TODAY} />);
   expect(container.querySelector('[data-lane="low"] [data-run]')).toBeNull();
   expect(container.querySelector('[data-lane-row="low"] [data-lane-note]')?.textContent).toBe(
-    'No low quality stream',
+    'No stream',
   );
 });
 
@@ -631,11 +604,11 @@ test("one helper works out a camera's numbers: settled streams and unreadable se
   ).toBeNull();
 });
 
-test('the legend holds in both themes: "solid: kept now, faint: fits", only when both shades are drawn', () => {
+test('the legend is three short keys at most, the marks one word each and only when drawn', () => {
   const { container, unmount } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
   const keys = () =>
     [...container.querySelectorAll('[data-legend] [data-key]')].map((key) => key.textContent);
-  expect(keys()).toContain('solid: kept now, faint: fits');
+  expect(keys()).toEqual(['Regular', 'Events', 'Faint: room left', 'Cap']);
   unmount();
   const faintOnly: CellNumbers = {
     regularHigh: kept(null, 13),
@@ -646,7 +619,7 @@ test('the legend holds in both themes: "solid: kept now, faint: fits", only when
   const again = render(<RetentionTimeline numbers={faintOnly} today={TODAY} />);
   expect(
     [...again.container.querySelectorAll('[data-legend] [data-key]')].map((key) => key.textContent),
-  ).not.toContain('solid: kept now, faint: fits');
+  ).toEqual(['Regular']);
 });
 
 test('a capped run is readable, its cap at its true end, and nothing is drawn over it', () => {
@@ -678,13 +651,129 @@ test("Fixed days: a dashed track from the bar's end to the target, labelled with
     '30 days set',
   );
   // Its own mark in the legend, apart from the compressed part's.
-  expect(container.querySelector('[data-legend] [data-key="target"]')?.textContent).toBe(
-    'Days set',
-  );
+  expect(container.querySelector('[data-legend] [data-key="target"]')?.textContent).toBe('Set');
 });
 
 test('the lanes are named as the rows: High quality, Low quality', () => {
   render(<RetentionTimeline numbers={LANES} today={TODAY} />);
   expect(screen.getByText('High quality')).toBeInTheDocument();
   expect(screen.getByText('Low quality')).toBeInTheDocument();
+});
+
+/* ---------- Round 4 of PR 533 ---------- */
+
+test('before the streams are read no stream is missing: the timeline waits, it never says "No stream"', () => {
+  const ages = footageAges([], at);
+  expect(ages.present).toBeUndefined();
+  const numbers = cellNumbers(SPACE, null, ages, null);
+  expect(numbers.regularLow.state).toBeUndefined();
+  expect(numbers.regularHigh.state).toBeUndefined();
+  // Read, with a main stream only: then the sub stream is missing.
+  const read = footageAges([stream('gate', 'main', 300)], at);
+  expect(read.present).toEqual({ high: true, low: false });
+});
+
+/** The ticks drawn: today's, the steps that are not quiet, the far end's, each within the axis. */
+function drawnWithin(axis: Axis, span: number, width: number) {
+  for (const tick of labels(axis)) {
+    const [a, b] = extent(tick, span, width);
+    expect(a).toBeGreaterThanOrEqual(-0.5);
+    expect(b).toBeLessThanOrEqual(width + 0.5);
+  }
+}
+
+test('labels never collide and never spill past the axis, from 10 days to 10 years, at every width', () => {
+  const todays = [
+    Date.parse('2027-01-10T12:00:00Z'),
+    Date.parse('2026-11-29T12:00:00Z'),
+    Date.parse('2026-03-29T22:30:00Z'),
+  ];
+  const cases: [number, number][] = [
+    [10, 300],
+    [40, 300],
+    [200, 300],
+    [1200, 300],
+    [40, 1000],
+    [400, 640],
+    [3650, 300],
+    [3650, 390],
+    [3650, 768],
+    [3650, 1440],
+  ];
+  for (const when of todays) {
+    for (const zone of [UTC, 'Europe/Berlin']) {
+      for (const [span, width] of cases) {
+        const axis = calendarTicks(span, width, when, zone);
+        noCollisions(axis, span, width);
+        drawnWithin(axis, span, width);
+        expect(axis.today).not.toBeNull();
+      }
+    }
+  }
+});
+
+test('the step sizes: days, Mondays, month starts, years', () => {
+  const days = calendarTicks(10, null, at, UTC).steps;
+  expect(days.map((tick) => tick.label)).toEqual(
+    [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) =>
+      day(new Date(Date.parse('2026-11-29T12:00:00Z') - n * 86_400_000).toISOString()),
+    ),
+  );
+  const weeks = calendarTicks(40, null, at, UTC).steps;
+  expect(
+    new Set(weeks.map((tick) => new Date(at - tick.daysAgo * 86_400_000).getUTCDay())),
+  ).toEqual(new Set([1]));
+  const months = calendarTicks(200, null, at, UTC).steps;
+  expect(months.every((tick) => new Date(at - tick.daysAgo * 86_400_000).getUTCDate() === 1)).toBe(
+    true,
+  );
+  const years = calendarTicks(1200, null, at, UTC).steps;
+  expect(years.map((tick) => tick.label)).toEqual(['2026', '2025', '2024']);
+});
+
+test('dates are written in one style: no zero-padded day, the year only where it changes', () => {
+  const january = Date.parse('2027-01-12T12:00:00Z');
+  for (const width of [230, 390, 640]) {
+    const axis = calendarTicks(29, width, january, UTC);
+    for (const tick of labels(axis)) expect(tick.label).not.toMatch(/\b0\d\b/);
+  }
+  expect(dateBack(40, january, UTC)).not.toMatch(/\b0\d\b/);
+});
+
+test("the far end never repeats today's date: under a day back it carries its year", () => {
+  const axis = calendarTicks(0.3, 300, at, UTC);
+  if (axis.far !== null) expect(axis.far.label).not.toBe(axis.today?.label);
+});
+
+test('labels stay unique across a clock change', () => {
+  const when = Date.parse('2026-03-29T22:30:00Z');
+  for (const span of [5, 9]) {
+    const axis = calendarTicks(span, null, when, 'Europe/Berlin');
+    const words = labels(axis).map((tick) => tick.label);
+    expect(new Set(words).size).toBe(words.length);
+  }
+});
+
+test("the shortest camera's line runs from today back to the shortest camera's reach", () => {
+  const { container } = render(
+    <RetentionTimeline
+      numbers={LANES}
+      today={TODAY}
+      ranges={{ high: { min: 2, max: 29 }, low: null }}
+    />,
+  );
+  const span = calendarSpan(LANES, { high: { min: 2, max: 29 }, low: null });
+  const line = container.querySelector<HTMLElement>('[data-lane="high"] [data-guaranteed]');
+  expect(line?.style.right).toBe(percent(0));
+  expect(line?.style.width).toBe(percent(100 - calendarX(2, span)));
+});
+
+test("each kind's legend swatch pairs its solid and its faint shade", () => {
+  const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
+  for (const kind of ['regular', 'events']) {
+    const shades = [
+      ...container.querySelectorAll(`[data-legend] [data-key="${kind}"] [data-shade]`),
+    ].map((shade) => shade.getAttribute('data-shade'));
+    expect(shades).toEqual(['now', 'fits']);
+  }
 });
