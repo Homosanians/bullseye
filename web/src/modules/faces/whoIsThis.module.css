@@ -24,6 +24,11 @@
   min-width: 0;
 }
 
+.field {
+  box-sizing: border-box;
+  width: 100%;
+}
+
 .list {
   display: flex;
   flex-direction: column;

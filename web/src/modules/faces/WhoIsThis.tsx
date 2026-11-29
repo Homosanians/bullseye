@@ -136,8 +136,21 @@ export function WhoIsThis({
     };
   }, [api, exclude, round]);
 
+  // The field takes the focus once it can: a Popover is hidden until it is placed, and a hidden
+  // field cannot take it, so it is tried again on the next frames.
   useEffect(() => {
-    field.current?.focus();
+    let frame = 0;
+    let tries = 0;
+    const take = () => {
+      field.current?.focus();
+      if (document.activeElement !== field.current && tries++ < 10) {
+        frame = requestAnimationFrame(take);
+      }
+    };
+    take();
+    return () => {
+      cancelAnimationFrame(frame);
+    };
   }, []);
 
   const typed = query.trim();
@@ -369,6 +382,7 @@ export function WhoIsThis({
     <div className={styles.picker}>
       <SearchField
         ref={field}
+        className={styles.field}
         role="combobox"
         label={t('faces.name')}
         placeholder={t('faces.pickerHint')}
