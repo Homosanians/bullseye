@@ -49,7 +49,7 @@ public sealed class FaceIngest : ITier2Results
     public const string UnclearData = "unclear";
 
     /// <summary>The key of a face row's value that names the job it came from.</summary>
-    public const string JobKey = "job";
+    public const string JobKey = StoredFace.JobKey;
 
     /// <summary>
     /// The key of a face row's value that is true when the camera's middle tier is set on but the AI host has no body re-ID model: the
@@ -76,7 +76,7 @@ public sealed class FaceIngest : ITier2Results
     [
         EnrichmentIngest.ObjectData, EnrichmentIngest.EnrichmentData, EnrichmentIngest.ModelData, EnrichmentIngest.ModelVersionData,
         EnrichmentIngest.ListsData, EnrichmentIngest.ListIdentitiesData, EnrichmentIngest.ListsQuietData, EnrichmentIngest.ConfidenceData,
-        IdentityData, NameData, MethodData, WordData, SuggestionData, UnknownData, FoundLater.Data, LateKept.Data,
+        IdentityData, NameData, MethodData, WordData, SuggestionData, UnknownData, UnclearData, FoundLater.Data, LateKept.Data,
     ];
 
     private readonly ModuleManifest _module;
@@ -164,15 +164,16 @@ public sealed class FaceIngest : ITier2Results
                 string model = face.VectorModel is { Length: > 0 } vectorModel ? vectorModel : face.Model;
                 string version = face.VectorModel is { Length: > 0 } ? face.VectorModelVersion : face.ModelVersion;
                 // The job the crop came from: its body check holds within that job only (crops agree only within one).
-                JsonObject value = ValueOf(face.ValueJson);
+                JsonObject value = StoredFace.Parse(face.ValueJson);
                 value[JobKey] = job.Id;
-                if (Flag(value, ReidMissingKey) && TellReidMissing(row.CameraId))
+                if (StoredFace.Flag(value, ReidMissingKey) && TellReidMissing(row.CameraId))
                 {
                     ControlLog.FaceReidMissing(_logger, row.CameraId, ReidTask);
                 }
 
-                FaceCrop matched = CropOf(id, value, [.. face.Vector], model, version);
-                double score = FaceMatcher.Scores(matched, gallery) is [{ } top, ..] ? top.Score : 0;
+                // An unclear crop scores 0: it never names, so it never skips the second pass either.
+                FaceCrop matched = CropOf(id, StoredFace.Of(value), [.. face.Vector], model, version);
+                double score = FaceClarity.IsClear(matched.Quality) && FaceMatcher.Scores(matched, gallery) is [{ } top, ..] ? top.Score : 0;
                 rows.Add(new Store.Enrichment(id, objectId, _module.Id, _tier2.Kind, Tier2Tracks.Source, face.Model, face.ModelVersion,
                     value.ToJsonString(), Math.Round(score, 4), null, crop,
                     face.AtUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(face.AtUnixMs) : null, now,
@@ -230,7 +231,7 @@ public sealed class FaceIngest : ITier2Results
                 return;
             }
 
-            FaceCrop[] crops = [.. faces.Select(face => CropOf(face.Id, ValueOf(face.Value), vectors[face.Id].Vector, vectors[face.Id].Model, vectors[face.Id].ModelVersion))];
+            FaceCrop[] crops = [.. faces.Select(face => CropOf(face.Id, StoredFace.Of(face.Value), vectors[face.Id].Vector, vectors[face.Id].Model, vectors[face.Id].ModelVersion))];
             double threshold = _settings.Resolve(row.CameraId).Settings.FaceMatchThreshold;
             FaceDecision decision = MiddleTier.Decide(crops, gallery, threshold);
 
@@ -248,12 +249,13 @@ public sealed class FaceIngest : ITier2Results
             Store.Enrichment lead = decision.Crops is [{ } first, ..]
                 ? faces.First(face => face.Id == first)
                 : faces.Zip(crops).OrderByDescending(each => each.Second.Quality).ThenBy(each => each.First.Id, StringComparer.Ordinal).First().First;
-            Event(row, decision, lead, quiet, threshold, correction);
+            Event(row, decision, lead, quiet, threshold, correction, unclear: !crops.Any(crop => FaceClarity.IsClear(crop.Quality)));
         }
     }
 
     /// <param name="threshold">The camera's match threshold the decision was made at; the name's word is from it.</param>
-    private void Event(ObjectRow row, FaceDecision decision, Store.Enrichment lead, bool quiet, double threshold, bool correction)
+    /// <param name="unclear">Every face of the track is under the recognition floor: an unclear face, never an unknown one.</param>
+    private void Event(ObjectRow row, FaceDecision decision, Store.Enrichment lead, bool quiet, double threshold, bool correction, bool unclear)
     {
         (string source, string kind) = _tier2.EventParts;
         if (!Records(row.CameraId, source, kind))
@@ -298,6 +300,11 @@ public sealed class FaceIngest : ITier2Results
                     data[EnrichmentIngest.ListsQuietData] = "true";
                 }
             }
+        }
+        else if (unclear)
+        {
+            // Every face under the recognition floor: no unknown face, so no unknown-face filter fires on a hat or a blob.
+            data[UnclearData] = "true";
         }
         else
         {
@@ -369,29 +376,12 @@ public sealed class FaceIngest : ITier2Results
     }
 
     /// <summary>A crop as the matcher sees it, from its stored value: its quality, <c>small</c> and the middle tier's body check.</summary>
-    private static FaceCrop CropOf(string id, JsonObject value, IReadOnlyList<float> vector, string model, string version) =>
-        new(id, vector, model, version, Number(value, "quality") ?? 0)
+    private static FaceCrop CropOf(string id, StoredFace face, IReadOnlyList<float> vector, string model, string version) =>
+        new(id, vector, model, version, face.Quality)
         {
-            Small = Flag(value, "small"),
-            Body = Number(value, "body"),
-            BodyLinked = Flag(value, "body_linked"),
-            Job = value[JobKey] is JsonValue job && job.TryGetValue(out string? jobId) ? jobId : null,
+            Small = face.Small,
+            Body = face.Body,
+            BodyLinked = face.BodyLinked,
+            Job = face.Job,
         };
-
-    private static JsonObject ValueOf(string? json)
-    {
-        try
-        {
-            return JsonNode.Parse(string.IsNullOrEmpty(json) ? "{}" : json) as JsonObject ?? [];
-        }
-        catch (JsonException)
-        {
-            return [];
-        }
-    }
-
-    private static double? Number(JsonObject value, string key) =>
-        value[key] is JsonValue node && node.TryGetValue(out double number) && double.IsFinite(number) ? number : null;
-
-    private static bool Flag(JsonObject value, string key) => value[key] is JsonValue node && node.TryGetValue(out bool flag) && flag;
 }

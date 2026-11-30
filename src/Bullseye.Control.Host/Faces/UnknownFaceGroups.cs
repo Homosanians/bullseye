@@ -126,8 +126,9 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
         int unknown = 0, linking = 0;
         foreach (FaceSightingStore.UnknownFaceRow row in rows)
         {
-            JsonObject value = ValueOf(row.Value);
-            if (Flag(value, "small") || !readers.MayRead(who, row.CameraId))
+            // An unclear face is in no group (the grouping's rule): it is left out here too, so junk never spends the cap.
+            StoredFace face = StoredFace.Of(row.Value);
+            if (face.Small || !face.Clear || !readers.MayRead(who, row.CameraId))
             {
                 continue;
             }
@@ -166,9 +167,10 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
                 linking++;
             }
 
-            faces.Add(new UnknownFace(row.Id, row.ObjectId, row.CameraId, row.At, Number(value, "quality") ?? 0, row.Vector, row.Model, row.ModelVersion)
+            faces.Add(new UnknownFace(row.Id, row.ObjectId, row.CameraId, row.At, face.Quality, row.Vector, row.Model, row.ModelVersion)
             {
                 NamedAs = named,
+                Seen = row.Seen,
             });
         }
 
@@ -184,11 +186,12 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
         HashSet<string> read = [.. faces.Select(face => face.ObjectId)];
         string[] missing = [.. splits.SelectMany(split => split.Kept.Concat(split.Apart)).Where(track => !read.Contains(track)).Distinct(StringComparer.Ordinal)];
         UnknownFace[] beyond = [.. store.FacesOf(module.Id, missing)
-            .Where(row => readers.MayRead(who, row.CameraId) && !Flag(ValueOf(row.Value), "small"))
-            .Select(row => new UnknownFace(row.Id, row.ObjectId, row.CameraId, row.At, Number(ValueOf(row.Value), "quality") ?? 0, row.Vector, row.Model,
+            .Where(row => readers.MayRead(who, row.CameraId) && !StoredFace.Of(row.Value).Small)
+            .Select(row => new UnknownFace(row.Id, row.ObjectId, row.CameraId, row.At, StoredFace.Of(row.Value).Quality, row.Vector, row.Model,
                 row.ModelVersion)
             {
                 NamedAs = row.NamedAs ?? enrolledFrom.GetValueOrDefault(row.ObjectId),
+                Seen = row.Seen,
             })];
         return new UnknownGroups(UnknownGrouping.Group(faces, settings.ResolveGlobal().Settings.FaceMatchThreshold, splits, beyond), truncated);
     }
@@ -301,22 +304,46 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
         return new GroupEnrolment(agreed.Tracks, agreed.LeftOut, usable.Length, all.Length - usable.Length, agreed.Incomparable);
     }
 
-    private static JsonObject ValueOf(string? json)
+    /// <summary>
+    /// Whom <paramref name="group"/> looks like (a junk group said "Looks like" someone, and both adds Identify then
+    /// offered were refused): of the people it links to (<see cref="UnknownGroup.LinkedPeople"/>, the most recent first), the first one
+    /// <paramref name="shown"/> to the manager, not split off from it, to whom adding the group would add a face by the add's own rule
+    /// (<see cref="Enrolment"/> against their samples). So the group's "Looks like", the question asked before naming it and the add it
+    /// offers all agree with what the add does. Null when none.
+    /// </summary>
+    public string? LooksLike(UnknownGroup group, FaceGallery gallery, Func<string, bool> mayRead, Func<string, bool> shown)
     {
-        try
+        ArgumentNullException.ThrowIfNull(group);
+        ArgumentNullException.ThrowIfNull(gallery);
+        ArgumentNullException.ThrowIfNull(mayRead);
+        ArgumentNullException.ThrowIfNull(shown);
+        foreach (string person in group.LinkedPeople)
         {
-            return JsonNode.Parse(string.IsNullOrEmpty(json) ? "{}" : json) as JsonObject ?? [];
+            if (group.SplitFrom.Contains(person) || !shown(person))
+            {
+                continue;
+            }
+
+            if (AddTo(group, gallery, mayRead, person).Tracks.Count > 0)
+            {
+                return person;
+            }
         }
-        catch (JsonException)
-        {
-            return [];
-        }
+
+        return null;
     }
 
-    private static double? Number(JsonObject value, string key) =>
-        value[key] is JsonValue node && node.TryGetValue(out double number) && double.IsFinite(number) ? number : null;
-
-    private static bool Flag(JsonObject value, string key) => value[key] is JsonValue node && node.TryGetValue(out bool flag) && flag;
+    /// <summary>
+    /// What adding <paramref name="group"/> to <paramref name="identityId"/> would enrol, by the add's rule: the person's own sample tracks
+    /// left aside (<see cref="GroupEnrolment.Theirs"/>).
+    /// </summary>
+    public GroupEnrolment AddTo(UnknownGroup group, FaceGallery gallery, Func<string, bool> mayRead, string identityId)
+    {
+        ArgumentNullException.ThrowIfNull(identityId);
+        IReadOnlyList<FaceSample> theirs = samples?.Samples(identityId) ?? [];
+        HashSet<string> sources = [.. theirs.Select(sample => sample.SourceObjectId).OfType<string>()];
+        return Enrolment(group, gallery, mayRead, theirs, sources);
+    }
 }
 
 /// <summary>

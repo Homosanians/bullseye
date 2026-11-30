@@ -35,6 +35,7 @@ public sealed class FaceSightingsApiTests
     private const string SeenPath = "api/v1/faces/seen";
     private const int Dim = 8;
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
+    private static int _tracks;
 
     private static async Task<ControlHostFixture> StartAsync()
     {
@@ -66,7 +67,8 @@ public sealed class FaceSightingsApiTests
     internal static string Track(ControlHostFixture host, string camera, float[] vector, double quality = 0.8, bool small = false, TimeSpan? ago = null,
         int? size = null)
     {
-        DateTimeOffset start = host.Time.GetUtcNow() - (ago ?? TimeSpan.FromMinutes(10));
+        // Tracks made without a time are a few seconds apart: two tracks seen at one moment on one camera are two people, never one group.
+        DateTimeOffset start = host.Time.GetUtcNow() - (ago ?? TimeSpan.FromMinutes(10) + TimeSpan.FromSeconds(2 * Interlocked.Increment(ref _tracks) % 240));
         string objectId = GlobalIds.New(start, Random);
         LogsHarness.PutObject(host.Services.GetRequiredService<LogDatabase>(), host.Services.GetRequiredService<ObjectStore>(),
             new ObjectRow(objectId, camera, AnalysisSources.ServerAnalytics, DetectorLabels.Person, null, start, start.AddSeconds(5), "event", 0.9, "t", null, null, start));
@@ -522,16 +524,16 @@ public sealed class FaceSightingsApiTests
     [Fact]
     public async Task A_group_named_once_is_never_named_into_a_second_person()
     {
-        // Five tracks close to one face and a chain of two further off: the five best become the samples; the far end of the chain is not
-        // matched by them and stays unknown, but it was in the named group, so naming it again answers with the same person.
+        // Five tracks close to one face and two further off, all one group: the five best become the samples; the far one does not agree
+        // with the best face and stays unknown, but it was in the named group and could be added to them, so naming it again asks about them.
         await using ControlHostFixture host = await StartAsync();
         foreach (int n in Enumerable.Range(0, 5))
         {
             Track(host, "gate", FaceOf(1, n * 0.02), quality: 0.9);
         }
 
-        Track(host, "gate", FaceOf(1, 0.9), quality: 0.4);
-        string far = Track(host, "gate", FaceOf(1, 1.8), quality: 0.35);
+        Track(host, "gate", FaceOf(1, 0.65), quality: 0.4);
+        string far = Track(host, "gate", FaceOf(1, 1.3), quality: 0.35);
         string group = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups))).GetProperty("id").GetString()!;
         string first = (await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", new { name = "Person C", listIds = Array.Empty<string>() }),
             HttpStatusCode.Created)).GetProperty("id").GetString()!;
@@ -562,41 +564,52 @@ public sealed class FaceSightingsApiTests
             Track(host, "gate", FaceOf(1, n * 0.02), quality: 0.9);
         }
 
-        // A chain off each side of the five: its near link is matched by the samples, its far end is not.
-        Track(host, "gate", FaceOf(1, 0.9), quality: 0.4);
-        string farOne = Track(host, "gate", FaceOf(1, 1.8), quality: 0.35);
-        Track(host, "gate", FaceOf(1, -0.9), quality: 0.4);
-        string farTwo = Track(host, "gate", FaceOf(1, -1.8), quality: 0.35);
+        // A near face the naming enrols or names, and a far one alike enough to the group, but not to the best face: it stays unknown.
+        Track(host, "gate", FaceOf(1, 0.65), quality: 0.4);
+        string far = Track(host, "gate", FaceOf(1, 1.3), quality: 0.35);
         string group = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups))).GetProperty("id").GetString()!;
         string first = (await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", new { name = "Person C", listIds = Array.Empty<string>() }),
             HttpStatusCode.Created)).GetProperty("id").GetString()!;
+        // Later, a face alike only to the near face that named Person C, nothing like Person C's samples.
+        float[] near = FaceOf(1, 0.65);
+        float[] odd = new float[Dim];
+        for (int i = 0; i < Dim; i++)
+        {
+            odd[i] = (float)(near[i] * Math.Cos(1.25));
+        }
 
-        // A new service over the same store, as after a restart: both far ends are known as linked to that person from the data alone.
+        odd[4] = (float)Math.Sin(1.25);
+        string unlike = Track(host, "gate", odd, quality: 0.8);
+
+        // A new service over the same store, as after a restart: both are linked to that person from the data alone.
         ModuleManifest module = host.Services.GetRequiredService<ModuleRegistry>().All.Single(each => each.Id == "faces");
         var fresh = new UnknownFaceGroups(module, host.Services.GetRequiredService<FaceSightingStore>(), host.Services.GetRequiredService<SettingsStore>(),
             host.Services.GetRequiredService<TimeProvider>());
         IReadOnlyList<UnknownGroup> left = fresh.Groups(new Principal(User.Admin("a")), FaceReaders.Of(host.Services, module)).Groups;
         Assert.Equal(2, left.Count);
         Assert.All(left, each => Assert.Equal(first, each.NamedAs));
-        UnknownGroup one = left.Single(each => each.Faces.Any(face => face.ObjectId == farOne));
-        UnknownGroup two = left.Single(each => each.Faces.Any(face => face.ObjectId == farTwo));
+        UnknownGroup one = left.Single(each => each.Faces.Any(face => face.ObjectId == far));
+        UnknownGroup two = left.Single(each => each.Faces.Any(face => face.ObjectId == unlike));
 
+        // The far face could be added to Person C: the group looks like them, so naming it asks first, and the manager adds it to them.
+        JsonElement[] shown = Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups));
+        Assert.Equal(first, shown.Single(each => each.GetProperty("id").GetString() == one.Id).GetProperty("linkedPerson").GetProperty("id").GetString());
         using (HttpResponseMessage asked = await host.Client.PostAsJsonAsync($"{Groups}/{one.Id}/name", new { name = "Person D", listIds = Array.Empty<string>() }))
         {
             Assert.Equal(HttpStatusCode.Conflict, asked.StatusCode);
         }
 
-        // PR 532 review: the far end is linked through the chain but is nothing like Person C's samples (it is only alike to a face that
-        // named them): adding it to them is refused on "id", never made their sample.
-        JsonElement refused = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{one.Id}/name",
-            new { name = "Person D", listIds = Array.Empty<string>(), resolve = "addToExisting", identityId = first }), HttpStatusCode.UnprocessableEntity);
-        Assert.Equal("id", Assert.Single(refused.GetProperty("errors").EnumerateArray()).GetProperty("path").GetString());
-        Assert.DoesNotContain(host.Services.GetRequiredService<FaceSampleStore>().Samples(first), sample => sample.SourceObjectId == farOne);
+        await Json(await host.Client.PostAsJsonAsync($"{Groups}/{one.Id}/name",
+            new { name = "Person D", listIds = Array.Empty<string>(), resolve = "addToExisting", identityId = first }), HttpStatusCode.OK);
+        Assert.Contains(host.Services.GetRequiredService<FaceSampleStore>().Samples(first), sample => sample.SourceObjectId == far);
 
+        // The unlike face is linked by the data alone and could never be added to Person C: it looks like no one, and naming it asks nothing.
+        JsonElement other = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups)));
+        Assert.True(!other.TryGetProperty("linkedPerson", out JsonElement linked) || linked.ValueKind == JsonValueKind.Null);
         JsonElement made = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{two.Id}/name",
-            new { name = "Person D", listIds = Array.Empty<string>(), resolve = "newPerson" }), HttpStatusCode.Created);
+            new { name = "Person D", listIds = Array.Empty<string>() }), HttpStatusCode.Created);
         Assert.NotEqual(first, made.GetProperty("id").GetString());
-        Assert.Equal("Person D", made.GetProperty("name").GetString());
+        Assert.DoesNotContain(host.Services.GetRequiredService<FaceSampleStore>().Samples(first), sample => sample.SourceObjectId == unlike);
         Assert.Equal(["Person C", "Person D"], host.Services.GetRequiredService<IdentityStore>().List("faces", "person").Select(person => person.Name).Order());
     }
 
@@ -610,11 +623,11 @@ public sealed class FaceSightingsApiTests
             Track(host, "yard", FaceOf(1, n * 0.02), quality: 0.9);
         }
 
-        Track(host, "yard", FaceOf(1, 0.9), quality: 0.4);
-        Track(host, "gate", FaceOf(1, 1.8), quality: 0.35);
         string group = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups))).GetProperty("id").GetString()!;
         string first = (await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", new { name = "Person C", listIds = Array.Empty<string>() }),
             HttpStatusCode.Created)).GetProperty("id").GetString()!;
+        Track(host, "yard", FaceOf(1, 0.65), quality: 0.4);
+        Track(host, "gate", FaceOf(1, 1.3), quality: 0.35);
         HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = FaceAccessTests.Manages }, 97);
         string left = Assert.Single(Items(await max.GetFromJsonAsync<JsonElement>(Groups))).GetProperty("id").GetString()!;
 
@@ -735,7 +748,7 @@ public sealed class FaceSightingsApiTests
     public async Task A_group_with_no_face_fit_to_enrol_names_nobody()
     {
         await using ControlHostFixture host = await StartAsync();
-        Track(host, "gate", FaceOf(1), quality: 0.05);
+        Track(host, "gate", FaceOf(1), quality: 0.2);
         string group = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups))).GetProperty("id").GetString()!;
 
         using HttpResponseMessage refused = await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", new { name = "Person C", listIds = Array.Empty<string>() });

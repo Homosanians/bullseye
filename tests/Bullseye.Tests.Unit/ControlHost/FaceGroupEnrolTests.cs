@@ -57,8 +57,9 @@ public sealed class FaceGroupEnrolTests
     }
 
     /// <summary>
-    /// One unknown group chained by single link across two made-up people: person 1 (three faces, the best of the group), a face between
-    /// them alike to both (nearly person 2's, below the agreement bar to person 1's best face), and person 2 (three faces). Its tracks by person.
+    /// Two made-up people a face between them is alike to: person 1 (three faces), the face between (nearly person 2's, below the agreement
+    /// bar to person 1's best face, over the match threshold to person 1's third face), and person 2 (three faces). Single link chained them
+    /// into one group; average link keeps person 1 apart from the face between and person 2. Its tracks by person.
     /// </summary>
     private static (string[] One, string Between, string[] Two) MixedGroup(ControlHostFixture host, double twoQuality = 0.8)
     {
@@ -69,6 +70,11 @@ public sealed class FaceGroupEnrolTests
             Track(host, "gate", FaceOf(2, 0.1), quality: twoQuality - 0.1)];
         return (one, between, two);
     }
+
+    /// <summary>The id of the one group shown with <paramref name="count"/> sightings.</summary>
+    private static async Task<string> GroupOfAsync(ControlHostFixture host, int count) =>
+        Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups)), group => group.GetProperty("count").GetInt32() == count)
+            .GetProperty("id").GetString()!;
 
     private static string[] SampleTracks(ControlHostFixture host, string identityId) =>
         [.. host.Services.GetRequiredService<FaceSampleStore>().Samples(identityId).Select(sample => sample.SourceObjectId).OfType<string>()];
@@ -101,40 +107,37 @@ public sealed class FaceGroupEnrolTests
     }
 
     [Fact]
-    public async Task Naming_a_mixed_group_enrols_only_the_faces_that_agree_and_says_how_many_were_left_out()
+    public async Task Two_people_a_face_between_once_chained_are_two_groups_and_naming_one_enrols_only_its_faces()
     {
-        // Single link chains person 2 onto person 1 through a face alike to both. Naming the group enrols person 1's faces only: person 2's
-        // faces and the face between stay unknown, and the answer says four were left out.
+        // Single link chained person 2 onto person 1 through a face alike to both. Average link keeps them two groups: naming person 1's
+        // enrols their three faces and leaves nothing out; person 2's three and the face between are a group of their own.
         await using ControlHostFixture host = await StartAsync();
         (string[] one, string between, string[] two) = MixedGroup(host);
-        string group = await OnlyGroupAsync(host);
+        Assert.Equal(2, Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups)).Length);
 
-        JsonElement named = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", new { name = "Person F", listIds = Array.Empty<string>() }),
-            HttpStatusCode.Created);
+        JsonElement named = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{await GroupOfAsync(host, 3)}/name",
+            new { name = "Person F", listIds = Array.Empty<string>() }), HttpStatusCode.Created);
 
         string person = named.GetProperty("id").GetString()!;
         Assert.Equal(one.Order(StringComparer.Ordinal), SampleTracks(host, person).Order(StringComparer.Ordinal));
         Assert.DoesNotContain(between, SampleTracks(host, person));
         Assert.Equal(3, named.GetProperty("enrolled").GetInt32());
-        Assert.Equal(4, named.GetProperty("leftOut").GetInt32());
-
-        // The faces left out stay unknown: they are not decided again with the group, so the face between (0.41 to a sample, over the
-        // match threshold) is not named Person F. Person 2's three and the face between are a group of their own.
+        Assert.Equal(0, named.GetProperty("leftOut").GetInt32());
         JsonElement left = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups)));
         Assert.Equal(4, left.GetProperty("count").GetInt32());
         Assert.DoesNotContain(two, track => SampleTracks(host, person).Contains(track));
     }
 
     [Fact]
-    public async Task Adding_a_mixed_group_to_the_person_it_looks_like_enrols_only_the_faces_that_agree_with_them()
+    public async Task Adding_the_group_to_the_person_it_looks_like_enrols_its_faces_and_never_the_other_person_s()
     {
         // The web's sequence on a group linked to Person G (enrolled from one of person 2's faces): Name this person asks first, then Add
-        // to Person G enrols person 2's faces only, though person 1's are the group's best. Never person 1's faces into Person G.
+        // to Person G enrols person 2's faces and the face between. Never person 1's faces into Person G: they are a group of their own.
         await using ControlHostFixture host = await StartAsync();
         string personG = (await Json(await host.Client.PostAsJsonAsync(People, new { name = "Person G", sightingId = Track(host, "gate", FaceOf(2, 0.02), quality: 0.9) }),
             HttpStatusCode.Created)).GetProperty("id").GetString()!;
         (string[] one, _, string[] two) = MixedGroup(host, twoQuality: 0.7);
-        string group = await OnlyGroupAsync(host);
+        string group = await GroupOfAsync(host, 4);
 
         using (HttpResponseMessage asked = await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", new { name = "Person H", listIds = Array.Empty<string>() }))
         {
@@ -145,29 +148,33 @@ public sealed class FaceGroupEnrolTests
             new { name = "Person H", listIds = Array.Empty<string>(), resolve = "addToExisting", identityId = personG }), HttpStatusCode.OK);
 
         Assert.Equal(personG, added.GetProperty("id").GetString());
-        // Person 2's three and the face between (nearly person 2's: 0.95 to them); person 1's three are left out.
+        // Person 2's three and the face between (nearly person 2's: 0.95 to them).
         Assert.Equal(4, added.GetProperty("enrolled").GetInt32());
-        Assert.Equal(3, added.GetProperty("leftOut").GetInt32());
+        Assert.Equal(0, added.GetProperty("leftOut").GetInt32());
         Assert.All(two, track => Assert.Contains(track, SampleTracks(host, personG)));
         Assert.DoesNotContain(SampleTracks(host, personG), track => one.Contains(track));
     }
 
     [Fact]
-    public async Task Add_to_person_on_a_mixed_group_enrols_only_the_faces_that_agree_with_the_person_chosen()
+    public async Task Add_to_person_enrols_the_faces_alike_to_the_person_chosen_and_refuses_a_group_unlike_them()
     {
         // Add to person (the samples endpoint) follows the same rule as naming: the faces most like the person chosen, and those agreeing
-        // with them; the rest stay unknown and are counted.
+        // with them. Person 1's group is nothing like Person G: refused at once, never asked about anyone first.
         await using ControlHostFixture host = await StartAsync();
         string personG = (await Json(await host.Client.PostAsJsonAsync(People, new { name = "Person G", sightingId = Track(host, "gate", FaceOf(2, 0.02), quality: 0.9) }),
             HttpStatusCode.Created)).GetProperty("id").GetString()!;
         (string[] one, _, string[] two) = MixedGroup(host, twoQuality: 0.7);
-        string group = await OnlyGroupAsync(host);
+        string theirs = await GroupOfAsync(host, 4);
+        string others = await GroupOfAsync(host, 3);
 
-        JsonElement added = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/samples", new { identityId = personG }), HttpStatusCode.OK);
+        JsonElement refused = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{others}/samples", new { identityId = personG }),
+            HttpStatusCode.UnprocessableEntity);
+        JsonElement added = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{theirs}/samples", new { identityId = personG }), HttpStatusCode.OK);
 
-        // Person 2's three and the face between (nearly person 2's: 0.95 to them); person 1's three are left out.
+        Assert.Equal("id", FieldOf(refused));
+        // Person 2's three and the face between (nearly person 2's: 0.95 to them).
         Assert.Equal(4, added.GetProperty("enrolled").GetInt32());
-        Assert.Equal(3, added.GetProperty("leftOut").GetInt32());
+        Assert.Equal(0, added.GetProperty("leftOut").GetInt32());
         Assert.All(two, track => Assert.Contains(track, SampleTracks(host, personG)));
         Assert.DoesNotContain(SampleTracks(host, personG), track => one.Contains(track));
     }
@@ -177,13 +184,13 @@ public sealed class FaceGroupEnrolTests
     [InlineData(true)]
     public async Task The_faces_left_out_of_a_naming_are_never_added_to_that_person_afterwards(bool chosen)
     {
-        // PR 532 reviews: name the mixed group Person F (person 1's faces); the four left out come back as a group that looks like
-        // Person F through the face between (0.41 to a sample). Add to Person F, from the naming dialog or Add to person, never makes
-        // person 2's faces Person F's samples: they score under the match threshold to Person F. The face between, alike enough to both,
-        // is added (only a person's eye tells; the next faces PR shows each face with a checkbox).
+        // PR 532 reviews: name person 1's group Person F; person 2's group looks like Person F through the face between (0.41 to a
+        // sample), so adding it to them would add a face. Add to Person F, from the naming dialog or Add to person, never makes person 2's
+        // faces Person F's samples: they score under the match threshold to Person F. The face between, alike enough to both, is added
+        // (only a person's eye tells; the next faces PR shows each face with a checkbox).
         await using ControlHostFixture host = await StartAsync();
         (string[] one, string between, string[] two) = MixedGroup(host);
-        string personF = (await Json(await host.Client.PostAsJsonAsync($"{Groups}/{await OnlyGroupAsync(host)}/name",
+        string personF = (await Json(await host.Client.PostAsJsonAsync($"{Groups}/{await GroupOfAsync(host, 3)}/name",
             new { name = "Person F", listIds = Array.Empty<string>() }), HttpStatusCode.Created)).GetProperty("id").GetString()!;
         string leftover = await OnlyGroupAsync(host);
         // The group says whom it looks like, so its card can say so (no status line after the naming).

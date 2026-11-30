@@ -86,6 +86,16 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
 
     private const int Batch = 500;
 
+    /// <summary>
+    /// Whether the face row <paramref name="alias"/> is clear enough to recognise (<see cref="Domain.Faces.FaceClarity"/>): its stored quality
+    /// at or above the floor. A name resting on an unclear face (one stored before the floor) is read as no name: it is
+    /// not counted as a sighting of its person and does not make its track's other faces named. The row and its search key stay as they
+    /// are; retention, a person's delete and a merge still read the key itself.
+    /// </summary>
+    private static string Clear(string alias) =>
+        $"(CASE WHEN json_valid({alias}.value) THEN coalesce(json_extract({alias}.value, '$.quality'), 0) ELSE 0 END) >= "
+        + Domain.Faces.FaceClarity.LeastQuality.ToString("R", CultureInfo.InvariantCulture);
+
     /// <summary>A face row of an object that named an identity (its <c>search_key</c>).</summary>
     private static string Named(string owner) =>
         $"EXISTS (SELECT 1 FROM enrichments n WHERE n.object_id = {owner} AND n.kind = 'face' AND n.search_key IS NOT NULL)";
@@ -259,7 +269,8 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             SELECT e.id, e.start_ms, e.data,
-                EXISTS (SELECT 1 FROM enrichments n WHERE n.object_id = json_extract(e.data, '$.objectId') AND n.module = $module AND n.kind = 'face')
+                EXISTS (SELECT 1 FROM enrichments n WHERE n.object_id = json_extract(e.data, '$.objectId') AND n.module = $module AND n.kind = 'face'),
+                (SELECT l.value FROM enrichments l WHERE l.id = json_extract(e.data, '$.enrichmentId') AND l.module = $module AND l.kind = 'face')
             FROM events e INDEXED BY events_by_camera_type
             WHERE e.camera_id = $camera AND e.source = $source AND e.kind = $kind
             AND ($below IS NULL OR e.id < $below) AND ($floor IS NULL OR e.id >= $floor)
@@ -277,7 +288,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         while (reader.Read())
         {
             rows.Add(new FaceEventRow(reader.GetString(0), cameraId, DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(1)), reader.GetString(2),
-                reader.GetInt64(3) != 0));
+                reader.GetInt64(3) != 0, reader.IsDBNull(4) ? null : reader.GetString(4)));
         }
 
         return rows;
@@ -300,7 +311,8 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         string[] names = [.. eventIds.Select((_, n) => "$id" + n.ToString(System.Globalization.CultureInfo.InvariantCulture))];
         command.CommandText = $"""
             SELECT e.id, e.camera_id, e.start_ms, e.data,
-                EXISTS (SELECT 1 FROM enrichments n WHERE n.object_id = json_extract(e.data, '$.objectId') AND n.module = $module AND n.kind = 'face')
+                EXISTS (SELECT 1 FROM enrichments n WHERE n.object_id = json_extract(e.data, '$.objectId') AND n.module = $module AND n.kind = 'face'),
+                (SELECT l.value FROM enrichments l WHERE l.id = json_extract(e.data, '$.enrichmentId') AND l.module = $module AND l.kind = 'face')
             FROM events e
             WHERE e.id IN ({string.Join(", ", names)}) AND e.source = $source AND e.kind = $kind AND e.camera_id IS NOT NULL
             ORDER BY e.id DESC;
@@ -318,7 +330,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         while (reader.Read())
         {
             rows.Add(new FaceEventRow(reader.GetString(0), reader.GetString(1), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)), reader.GetString(3),
-                reader.GetInt64(4) != 0));
+                reader.GetInt64(4) != 0, reader.IsDBNull(5) ? null : reader.GetString(5)));
         }
 
         return rows;
@@ -348,10 +360,11 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         }
 
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = """
+        command.CommandText = $"""
             SELECT v.id, v.owner_id, o.camera_id, o.start_ms, v.created_ms, n.value, v.model, v.model_version, v.vector,
                 (SELECT k.search_key FROM enrichments k WHERE k.object_id = v.owner_id AND k.module = $module AND k.kind = 'face' AND k.search_key IS NOT NULL
-                 ORDER BY k.id LIMIT 1)
+                 AND {Clear("k")} ORDER BY k.id LIMIT 1),
+                n.at_ms
             FROM (SELECT id, owner_id, model, model_version, vector, created_ms FROM embeddings INDEXED BY embeddings_by_module_time
                   WHERE module = $module AND owner_kind = 'object' AND kind = 'face' ORDER BY created_ms DESC LIMIT $scan) v
             JOIN enrichments n ON n.id = v.id AND n.kind = 'face'
@@ -367,7 +380,10 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         {
             rows.Add(new UnknownFaceRow(reader.GetString(0), reader.GetString(1), reader.GetString(2), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
                 DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)), reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetString(6), reader.GetString(7),
-                EmbeddingVectors.Decode((byte[])reader.GetValue(8)), reader.IsDBNull(9) ? null : reader.GetString(9)));
+                EmbeddingVectors.Decode((byte[])reader.GetValue(8)), reader.IsDBNull(9) ? null : reader.GetString(9))
+            {
+                Seen = reader.IsDBNull(10) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(10)),
+            });
         }
 
         return (rows, full);
@@ -388,10 +404,11 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
 
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = """
+        command.CommandText = $"""
             SELECT v.id, v.owner_id, o.camera_id, o.start_ms, v.created_ms, n.value, v.model, v.model_version, v.vector,
                 (SELECT k.search_key FROM enrichments k WHERE k.object_id = v.owner_id AND k.module = $module AND k.kind = 'face' AND k.search_key IS NOT NULL
-                 ORDER BY k.id LIMIT 1)
+                 AND {Clear("k")} ORDER BY k.id LIMIT 1),
+                n.at_ms
             FROM embeddings v
             JOIN enrichments n ON n.id = v.id AND n.kind = 'face'
             JOIN objects o ON o.id = v.owner_id
@@ -407,7 +424,10 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         {
             rows.Add(new UnknownFaceRow(reader.GetString(0), reader.GetString(1), reader.GetString(2), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
                 DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)), reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetString(6), reader.GetString(7),
-                EmbeddingVectors.Decode((byte[])reader.GetValue(8)), reader.IsDBNull(9) ? null : reader.GetString(9)));
+                EmbeddingVectors.Decode((byte[])reader.GetValue(8)), reader.IsDBNull(9) ? null : reader.GetString(9))
+            {
+                Seen = reader.IsDBNull(10) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(10)),
+            });
         }
 
         return rows;
@@ -418,10 +438,17 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     /// value (quality, size, <c>small</c>), its vector with the model that made it, and the person its track names (null when none).
     /// </summary>
     public sealed record UnknownFaceRow(string Id, string ObjectId, string CameraId, DateTimeOffset At, DateTimeOffset Created, string? Value, string Model,
-        string ModelVersion, IReadOnlyList<float> Vector, string? NamedAs);
+        string ModelVersion, IReadOnlyList<float> Vector, string? NamedAs)
+    {
+        /// <summary>The moment the face was seen (its frame); null when it was not stored.</summary>
+        public DateTimeOffset? Seen { get; init; }
+    }
 
-    /// <summary>One face event (<see cref="Events"/>): its id, camera, start, data as stored, and whether its track still has a face.</summary>
-    public sealed record FaceEventRow(string Id, string CameraId, DateTimeOffset Start, string Data, bool HasFace);
+    /// <summary>
+    /// One face event (<see cref="Events"/>): its id, camera, start, data as stored, whether its track still has a face, and the stored value
+    /// of the face it leads with (its <c>enrichmentId</c>, the one shown and the one a name rests on); null when that face is gone.
+    /// </summary>
+    public sealed record FaceEventRow(string Id, string CameraId, DateTimeOffset Start, string Data, bool HasFace, string? LeadValue = null);
 
     /// <summary>Whether <paramref name="id"/> is a face of <paramref name="module"/> whose track named nobody (an unknown face's picture).</summary>
     public bool IsUnknownFace(string module, string id)
@@ -430,9 +457,10 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         ArgumentNullException.ThrowIfNull(id);
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = """
-            SELECT EXISTS (SELECT 1 FROM enrichments n WHERE n.id = $id AND n.module = $module AND n.kind = 'face'
-                AND NOT EXISTS (SELECT 1 FROM enrichments k WHERE k.object_id = n.object_id AND k.module = $module AND k.kind = 'face' AND k.search_key IS NOT NULL));
+        command.CommandText = $"""
+            SELECT EXISTS (SELECT 1 FROM enrichments n WHERE n.id = $id AND n.module = $module AND n.kind = 'face' AND {Clear("n")}
+                AND NOT EXISTS (SELECT 1 FROM enrichments k WHERE k.object_id = n.object_id AND k.module = $module AND k.kind = 'face' AND k.search_key IS NOT NULL
+                    AND {Clear("k")}));
             """;
         command.Parameters.AddWithValue("$id", id);
         command.Parameters.AddWithValue("$module", module);
@@ -610,7 +638,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     public sealed record SeenOn(string IdentityId, string CameraId, int Tracks, long LastMs);
 
     /// <summary>
-    /// The People tab's "seen": per person and camera, the tracks whose faces named them (the search key the ingest
+    /// The People tab's "seen": per person and camera, the tracks whose clear faces named them (the search key the ingest
     /// writes, one per track however many of its crops carry it) and the latest one's start, on the cameras given only. One grouped read
     /// over the <c>enrichments_by_key</c> index: as many rows as named faces are kept, never a scan of the events.
     /// </summary>
@@ -628,7 +656,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         command.CommandText = $"""
             SELECT n.search_key, o.camera_id, COUNT(DISTINCT o.id), MAX(o.start_ms) FROM enrichments n INDEXED BY enrichments_by_key
             JOIN objects o ON o.id = n.object_id
-            WHERE n.kind = 'face' AND n.search_key IS NOT NULL AND o.camera_id IN ({string.Join(", ", names)})
+            WHERE n.kind = 'face' AND n.search_key IS NOT NULL AND {Clear("n")} AND o.camera_id IN ({string.Join(", ", names)})
             GROUP BY n.search_key, o.camera_id;
             """;
         foreach ((string name, string camera) in names.Zip(cameraIds))

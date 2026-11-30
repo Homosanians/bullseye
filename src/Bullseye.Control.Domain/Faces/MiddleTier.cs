@@ -26,7 +26,8 @@ public sealed record FaceDecision(FaceOutcome Outcome, string? IdentityId, doubl
 /// The face decision of one track (1h D5 as amended on 2026-11-24, owner approved), from its face crops scored apart against the enrolled
 /// galleries (<see cref="FaceMatcher"/>). No vector of the track is ever averaged (owner rule): each crop keeps its own vector and score,
 /// and the decision is scored by its best crop. A <see cref="FaceCrop.Small"/> crop (below <see cref="Settings.SettingPaths.FaceMinSize"/>,
-/// the owner's guard against false matches) only links a track: it never names, suggests or adds certainty, alone or in agreement.
+/// the owner's guard against false matches) only links a track: it never names, suggests or adds certainty, alone or in agreement. A crop
+/// under the recognition floor (<see cref="FaceClarity.LeastQuality"/>) is not scored at all.
 /// <list type="number">
 /// <item><b>Name:</b> the best large crop at or above <see cref="Settings.SettingPaths.FaceMatchThreshold"/> names its best person. Only
 /// such a crop ever names anyone.</item>
@@ -61,9 +62,10 @@ public static class MiddleTier
     {
         ArgumentNullException.ThrowIfNull(crops);
         ArgumentNullException.ThrowIfNull(gallery);
-        // Small crops only link a track: they are never scored for a name, a suggestion or its certainty.
+        // Small crops only link a track, and unclear ones (under the recognition floor) not even that: neither is ever scored for a name,
+        // a suggestion or its certainty.
         var scored = new List<(FaceCrop Crop, IdentityScore Top)>();
-        foreach (FaceCrop crop in crops.Where(crop => !crop.Small))
+        foreach (FaceCrop crop in crops.Where(crop => !crop.Small && FaceClarity.IsClear(crop.Quality)))
         {
             if (FaceMatcher.Scores(crop, gallery) is [{ } top, ..])
             {

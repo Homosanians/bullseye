@@ -17,10 +17,13 @@ public sealed record FaceSuggestionModel(ModuleNamedRef Identity, double Confide
 /// One face sighting (1h D6): a person track's face result. <paramref name="Identity"/>, <paramref name="Confidence"/> and
 /// <paramref name="Word"/> are all set or all null; <paramref name="Method"/> is <c>face</c> or <c>face_crops_body</c>. Its id is the track's.
 /// <paramref name="Sample"/>: whether its face may become a person's sample, and why not, by the add endpoint's own rule.
+/// <paramref name="Quality"/> is the quality of the face it is shown by (null when that face is gone); <paramref name="Unclear"/> why that
+/// face is under the recognition floor (<c>small</c>, <c>blurred</c>, <c>turned</c>, <c>unsure</c> or <c>low_quality</c>), null when it
+/// is clear. An unclear sighting names and suggests no one.
 /// </summary>
 public sealed record FaceSightingModel(string Id, string ObjectId, string Camera, DateTimeOffset At, ModuleNamedRef? Identity,
     IReadOnlyList<ModuleNamedRef> Lists, string Method, double? Confidence, string? Word, FaceSuggestionModel? Suggestion, string CropUrl,
-    FaceSampleCheckModel Sample);
+    FaceSampleCheckModel Sample, double? Quality = null, string? Unclear = null);
 
 /// <summary>A page of sightings, newest first, and the cursor of the next page (null at the end).</summary>
 public sealed record FaceSightingsPage(IReadOnlyList<FaceSightingModel> Items, string? Next);
@@ -43,6 +46,9 @@ public sealed record FaceSightingsQuery(string? Camera, DateTimeOffset? From, Da
 /// <item><b>Naming rules:</b> a sighting names a person only when its event carries the person, a method, a score and a word, and the
 /// person is still enrolled (<see cref="FaceIngest"/> writes them only for a large face at or above the threshold); anything else is
 /// unknown. A suggestion is its own field, never the name, and is dropped once its person is gone.</item>
+/// <item><b>Unclear faces:</b> the face a sighting is shown by is judged against the recognition floor (<see cref="FaceClarity"/>) each
+/// time it is listed; under it, or gone, the sighting names and suggests no one and is not an unknown face either: it is unclear, with its
+/// quality and the reason. So names stored before the floor drop off at once, and nothing is deleted or rewritten.</item>
 /// </list>
 /// </summary>
 public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store, IdentityStore identities, ListStore lists, CameraStore cameras,
@@ -130,7 +136,7 @@ public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store
     private static bool Wanted(FaceSightingModel model, FaceSightingsQuery query) =>
         (query.Identity is null || model.Identity?.Id == query.Identity)
         && (query.List is null || model.Lists.Any(list => list.Id == query.List))
-        && (!query.Unknown || model.Identity is null);
+        && (!query.Unknown || (model.Identity is null && model.Unclear is null));
 
     private FaceSightingModel? Model(FaceSightingStore.FaceEventRow row)
     {
@@ -149,11 +155,15 @@ public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store
             return null;
         }
 
+        // The face it is shown by, and a name rests on, judged again whenever it is listed: a name stored before the recognition floor on
+        // a face under it is shown as an unclear face, its event and rows left as they are.
+        StoredFace? lead = row.LeadValue is null ? null : StoredFace.Of(row.LeadValue);
+        FaceUnclear? unclear = lead is null ? FaceUnclear.LowQuality : lead.Unclear;
         string? method = data.GetValueOrDefault(FaceIngest.MethodData);
         ModuleNamedRef? named = null;
         double? confidence = null;
         string? word = data.GetValueOrDefault(FaceIngest.WordData);
-        if (data.GetValueOrDefault(FaceIngest.IdentityData) is { Length: > 0 } identityId && Methods.Contains(method) && Words.Contains(word)
+        if (unclear is null && data.GetValueOrDefault(FaceIngest.IdentityData) is { Length: > 0 } identityId && Methods.Contains(method) && Words.Contains(word)
             && double.TryParse(data.GetValueOrDefault(EnrichmentIngest.ConfidenceData), NumberStyles.Float, CultureInfo.InvariantCulture, out double score)
             && Enrolled(identityId) is { } person)
         {
@@ -165,13 +175,14 @@ public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store
             word = null;
         }
 
-        FaceSuggestionModel? suggestion = named is null ? Suggestion(data.GetValueOrDefault(FaceIngest.SuggestionData), ref method) : null;
+        FaceSuggestionModel? suggestion = named is null && unclear is null ? Suggestion(data.GetValueOrDefault(FaceIngest.SuggestionData), ref method) : null;
         IReadOnlyList<ModuleNamedRef> on = named is null
             ? []
             : [.. lists.ListsOf(named.Id).Where(list => list.Module == module.Id).Select(list => new ModuleNamedRef(list.Id, list.Name))];
         return new FaceSightingModel(objectId, objectId, row.CameraId, row.Start, named, on, WireMethod(named is null && suggestion is null ? null : method),
             confidence, word, suggestion, $"{module.ApiPrefix.TrimStart('/')}/sightings/{Uri.EscapeDataString(objectId)}/crop",
-            FaceSampleCheckModel.Of(gallery.Check(objectId)));
+            FaceSampleCheckModel.Of(gallery.Check(objectId)), lead is null ? null : Math.Round(lead.Quality, 4),
+            unclear is { } reason ? StoredFace.Code(reason) : null);
     }
 
     /// <summary>The suggestion of an event's data, with its method, when it is whole and its person still enrolled; else null.</summary>
