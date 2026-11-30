@@ -39,6 +39,8 @@ import {
   type FaceListMember,
   type FaceMethod,
   type FaceSample,
+  type FaceSampleBlock,
+  type FaceSampleCheck,
   type FaceSighting,
   type FaceVerdict,
   type FieldError,
@@ -83,6 +85,8 @@ export interface FacesMockEnv {
    * revision moves on). Absent: the mock keeps the accepted value to itself.
    */
   setThreshold?: (value: number) => void;
+  /** `faces.min_size` of a camera: a sample needs at least this and 80 px. Absent: 80. */
+  minSize?: (cameraId: string) => number;
   /** The signed-in user's name, for a sample's `addedBy`. */
   userName(): string;
 }
@@ -118,6 +122,11 @@ const invalid = (errors: FieldError[]) =>
 const notFound = (what: string) => problem(404, what, { type: PROBLEM_NOT_FOUND });
 const forbidden = () => problem(403, 'You may not do this', { type: PROBLEM_FORBIDDEN });
 
+/** The owner's sample floor (`FaceEnrolment.LeastSizePx`): recognition may go lower, a sample never does. */
+const SAMPLE_LEAST_PX = 80;
+/** The least quality of a sample (`FaceEnrolment.LeastQuality`). */
+const SAMPLE_LEAST_QUALITY = 0.3;
+
 interface StoredSighting {
   id: string;
   objectId: string;
@@ -128,6 +137,39 @@ interface StoredSighting {
   confidence: number | null;
   suggestion: { identityId: string; confidence: number } | null;
   quality: number;
+  /** The face's height on the main stream's picture. */
+  sizePx: number;
+  /** The AI host marked the face small. */
+  small?: boolean;
+}
+
+/** Whether a sighting's face may be a sample, and why not: the server's `FaceEnrolment.Verdict`. */
+function sampleCheck(sighting: StoredSighting, minSize: number): FaceSampleCheck {
+  const neededPx = Math.max(SAMPLE_LEAST_PX, minSize);
+  const high = sighting.sizePx >= neededPx;
+  const small = sighting.small === true;
+  const reason: FaceSampleBlock | null = !high
+    ? 'too_small'
+    : small
+      ? 'marked_small'
+      : sighting.quality < SAMPLE_LEAST_QUALITY
+        ? 'low_quality'
+        : null;
+  return { eligible: reason === null, reason, sizePx: sighting.sizePx, neededPx };
+}
+
+/** Why a sighting may not be a sample, in the server's plain words (`FaceSampleCheckModel.Refusal`). */
+function sampleRefusal(check: FaceSampleCheck): string {
+  switch (check.reason) {
+    case 'too_small':
+      return `This face is ${String(check.sizePx)} pixels high; a sample needs at least ${String(check.neededPx)}. Smaller faces can still be recognised.`;
+    case 'marked_small':
+      return 'This face was marked too small to be a sample.';
+    case 'low_quality':
+      return 'This face is not sharp or frontal enough to be a sample.';
+    default:
+      return 'No face of this sighting is kept that can be a sample.';
+  }
 }
 
 interface StoredIdentity {
@@ -203,6 +245,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       confidence: 0.82,
       suggestion: null,
       quality: 0.85,
+      sizePx: 120,
     },
     {
       id: 'face-2',
@@ -214,6 +257,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       confidence: null,
       suggestion: { identityId: 'person-a', confidence: 0.47 },
       quality: 0.4,
+      sizePx: 96,
     },
     {
       id: 'face-3',
@@ -225,6 +269,20 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       confidence: null,
       suggestion: null,
       quality: 0.7,
+      sizePx: 110,
+    },
+    // Recognised on a camera whose faces.min_size is lowered to 64 px, but under the 80 px sample floor.
+    {
+      id: 'face-4',
+      objectId: 'object-face-4',
+      camera: 'gate',
+      at: iso(-30 * 3_600_000),
+      identityId: 'person-a',
+      method: 'face',
+      confidence: 0.8,
+      suggestion: null,
+      quality: 0.6,
+      sizePx: 70,
     },
   ];
   const groups = new Map<string, StoredGroup>([
@@ -276,6 +334,13 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
     return calibrated && confidence + 1e-9 >= threshold + env.highMargin() ? 'high' : 'likely';
   };
 
+  const checkOf = (sighting: StoredSighting) =>
+    sampleCheck(sighting, env.minSize?.(sighting.camera) ?? SAMPLE_LEAST_PX);
+  /** The refusal of a sighting whose face may not be a sample, as the server answers it; null when it may. */
+  const unusable = (sighting: StoredSighting, path: string) => {
+    const check = checkOf(sighting);
+    return check.eligible ? null : invalid([{ path, message: sampleRefusal(check) }]);
+  };
   const asSighting = (sighting: StoredSighting): FaceSighting => {
     const suggested = sighting.suggestion && refOf(sighting.suggestion.identityId);
     return {
@@ -293,6 +358,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           ? { identity: suggested, confidence: sighting.suggestion.confidence }
           : null,
       cropUrl: `api/v1/faces/sightings/${sighting.id}/crop`,
+      sample: checkOf(sighting),
     };
   };
   const sampleUrl = (identityId: string, sample: FaceSample): FaceSample => ({
@@ -637,6 +703,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
         errors.push({ path: 'sightingId', message: 'The sighting was not found.' });
       }
       if (errors.length > 0) return invalid(errors);
+      const refusedFace = sighting && unusable(sighting, 'sightingId');
+      if (refusedFace) return refusedFace;
       const identity: StoredIdentity = {
         id: newId('person'),
         name: request.name.trim(),
@@ -741,7 +809,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           linkedPerson: { id: linked.id, name: linked.name },
         });
       }
-      return ok(201, addSample(identity, sighting));
+      return unusable(sighting, 'sightingId') ?? ok(201, addSample(identity, sighting));
     },
 
     'DELETE faces/identities/{id}/samples/{sampleId}': (_request, id, query) => {
@@ -985,6 +1053,9 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           { path: 'resolve', message: 'This face is linked to no one you may add it to.' },
         ]);
       }
+      // A new person needs a face fit to be a sample, checked before anyone is made.
+      const refusedFace = adding ? null : unusable(sighting, 'id');
+      if (refusedFace) return refusedFace;
       const identity: StoredIdentity =
         adding && linked
           ? linked

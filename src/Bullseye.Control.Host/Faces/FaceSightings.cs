@@ -16,9 +16,11 @@ public sealed record FaceSuggestionModel(ModuleNamedRef Identity, double Confide
 /// <summary>
 /// One face sighting (1h D6): a person track's face result. <paramref name="Identity"/>, <paramref name="Confidence"/> and
 /// <paramref name="Word"/> are all set or all null; <paramref name="Method"/> is <c>face</c> or <c>face_crops_body</c>. Its id is the track's.
+/// <paramref name="Sample"/>: whether its face may become a person's sample, and why not, by the add endpoint's own rule.
 /// </summary>
 public sealed record FaceSightingModel(string Id, string ObjectId, string Camera, DateTimeOffset At, ModuleNamedRef? Identity,
-    IReadOnlyList<ModuleNamedRef> Lists, string Method, double? Confidence, string? Word, FaceSuggestionModel? Suggestion, string CropUrl);
+    IReadOnlyList<ModuleNamedRef> Lists, string Method, double? Confidence, string? Word, FaceSuggestionModel? Suggestion, string CropUrl,
+    FaceSampleCheckModel Sample);
 
 /// <summary>A page of sightings, newest first, and the cursor of the next page (null at the end).</summary>
 public sealed record FaceSightingsPage(IReadOnlyList<FaceSightingModel> Items, string? Next);
@@ -43,7 +45,8 @@ public sealed record FaceSightingsQuery(string? Camera, DateTimeOffset? From, Da
 /// unknown. A suggestion is its own field, never the name, and is dropped once its person is gone.</item>
 /// </list>
 /// </summary>
-public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store, IdentityStore identities, ListStore lists, CameraStore cameras)
+public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store, IdentityStore identities, ListStore lists, CameraStore cameras,
+    FaceGallery gallery)
 {
     /// <summary>The most sightings a page holds.</summary>
     public const int PageSize = 50;
@@ -167,7 +170,8 @@ public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store
             ? []
             : [.. lists.ListsOf(named.Id).Where(list => list.Module == module.Id).Select(list => new ModuleNamedRef(list.Id, list.Name))];
         return new FaceSightingModel(objectId, objectId, row.CameraId, row.Start, named, on, WireMethod(named is null && suggestion is null ? null : method),
-            confidence, word, suggestion, $"{module.ApiPrefix.TrimStart('/')}/sightings/{Uri.EscapeDataString(objectId)}/crop");
+            confidence, word, suggestion, $"{module.ApiPrefix.TrimStart('/')}/sightings/{Uri.EscapeDataString(objectId)}/crop",
+            FaceSampleCheckModel.Of(gallery.Check(objectId)));
     }
 
     /// <summary>The suggestion of an event's data, with its method, when it is whole and its person still enrolled; else null.</summary>

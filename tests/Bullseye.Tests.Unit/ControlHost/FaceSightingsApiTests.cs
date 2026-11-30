@@ -61,9 +61,9 @@ public sealed class FaceSightingsApiTests
         return vector;
     }
 
-    /// <summary>A person track with one face (120 px unless <paramref name="small"/>), made <paramref name="ago"/> before now; its id.</summary>
+    /// <summary>A person track with one face (<paramref name="size"/> px, else 120, or 40 when <paramref name="small"/>), made <paramref name="ago"/> before now; its id.</summary>
     internal static string Track(ControlHostFixture host, string camera, float[] vector, double quality = 0.8, bool small = false, TimeSpan? ago = null,
-        int size = 120)
+        int? size = null)
     {
         DateTimeOffset start = host.Time.GetUtcNow() - (ago ?? TimeSpan.FromMinutes(10));
         string objectId = GlobalIds.New(start, Random);
@@ -73,7 +73,7 @@ public sealed class FaceSightingsApiTests
         string id = enrichments.NewId();
         string crop = new FaceCropStore(host.Services.GetRequiredService<EnrichmentCropStore>(), "faces")
             .WriteSighting(camera, start, id, [0xFF, 0xD8, (byte)(quality * 100), 0xFF, 0xD9]);
-        var value = new JsonObject { ["quality"] = quality, ["size_px"] = small ? 40 : size };
+        var value = new JsonObject { ["quality"] = quality, ["size_px"] = size ?? (small ? 40 : 120) };
         if (small)
         {
             value["small"] = true;

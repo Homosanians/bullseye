@@ -17,7 +17,7 @@ import { liveHref } from '../../screens/liveAddress';
 import { useCameraNames } from '../../screens/settings/useCameraNames';
 import { formatDateTime } from '../../time/boxTime';
 import { useFacesAccess } from './access';
-import { faceClaimWords, FacePicture } from './parts';
+import { faceClaimWords, FacePicture, sampleRefusalWords } from './parts';
 import { WhoIsThisButton } from './WhoIsThis';
 import styles from './faces.module.css';
 
@@ -27,7 +27,8 @@ import styles from './faces.module.css';
  * suggestion on its own muted line (never in the name's place), the camera and the time, and the
  * lists the person is on. The row is a link that plays its moment from Bullseye's lead-in, as a
  * plate read's does; a manager's Who is this? sits after it, outside the link, the person the face
- * names offered first.
+ * names offered first. A face Bullseye may not keep as a sample (under 80 px, marked small, not
+ * sharp or frontal) offers no Identify, whose every answer enrols it: a muted line says why.
  */
 function SightingRow({
   sighting,
@@ -46,6 +47,8 @@ function SightingRow({
   const time = formatDateTime(atMs);
   const words = faceClaimWords(sighting, t, i18n.language);
   const lists = words.name === null ? [] : sighting.lists;
+  // Every answer of Identify on a face enrols it: a face Bullseye would refuse says why instead.
+  const refusal = sampleRefusalWords(sighting.sample, t);
 
   return (
     <li className={styles.sighting} data-testid={`sighting-${sighting.id}`}>
@@ -72,13 +75,16 @@ function SightingRow({
           ))}
         </span>
       )}
-      {onNamed !== undefined && (
-        <WhoIsThisButton
-          target={{ kind: 'sighting', id: sighting.id }}
-          looksLike={words.name === null ? null : sighting.identity}
-          onDone={onNamed}
-        />
-      )}
+      {onNamed !== undefined &&
+        (refusal === null ? (
+          <WhoIsThisButton
+            target={{ kind: 'sighting', id: sighting.id }}
+            looksLike={words.name === null ? null : sighting.identity}
+            onDone={onNamed}
+          />
+        ) : (
+          <span className={styles.meta}>{refusal}</span>
+        ))}
     </li>
   );
 }

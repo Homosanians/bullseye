@@ -2,7 +2,12 @@ import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { ApiError } from '../../api/client';
-import type { FaceConfidenceWord, FaceMethod, FaceSighting } from '../../api/types';
+import type {
+  FaceConfidenceWord,
+  FaceMethod,
+  FaceSampleCheck,
+  FaceSighting,
+} from '../../api/types';
 import { formatPercent } from '../../screens/format';
 import { Button } from '../../components/Button';
 import { Modal, ModalActions } from '../../components/Modal';
@@ -22,6 +27,29 @@ const methodWord = (method: FaceMethod, t: TFunction) =>
 
 const confidenceWord = (word: FaceConfidenceWord, t: TFunction) =>
   word === 'high' ? t('faces.wordHigh') : t('faces.wordLikely');
+
+/**
+ * Why a face may not become a sample, in a short line ("Too small: 70 px, needs 80"), from
+ * Bullseye's own rule (`sighting.sample`); null when it may. Wherever an add or Identify leads to
+ * enrolment, this line stands in for the action Bullseye would refuse.
+ */
+export function sampleRefusalWords(check: FaceSampleCheck, t: TFunction): string | null {
+  switch (check.reason) {
+    case null:
+      return null;
+    case 'too_small':
+      return t('faces.notSampleTooSmall', {
+        size: check.sizePx ?? 0,
+        needed: check.neededPx,
+      });
+    case 'marked_small':
+      return t('faces.notSampleMarkedSmall');
+    case 'low_quality':
+      return t('faces.notSampleLowQuality');
+    default:
+      return t('faces.notSampleNoFace');
+  }
+}
 
 /** What a face says of who it is, in words: the name it gives, or none, and how. */
 export interface FaceClaimWords {
