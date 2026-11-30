@@ -38,7 +38,7 @@ type Range = 'today' | '24h' | '7d' | '30d' | 'any';
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
-/** The first instant of a time choice at `now`: today is the box's day; none for any time. */
+/** The first instant of a time choice at `now`: today is the server's day; none for any time. */
 function sinceOf(range: Range, now: number, zone: string): number {
   switch (range) {
     case 'today':
@@ -54,7 +54,7 @@ function sinceOf(range: Range, now: number, zone: string): number {
   }
 }
 
-/** The zone days are counted in: the box's, else the browser's until the box answers. */
+/** The zone days are counted in: the server's, else the browser's until the server answers. */
 function useZone(): string {
   const { time } = useBoxTime();
   return time?.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
