@@ -345,9 +345,14 @@ faces**. Users with Face recognition at View see all four. Only users at Manage 
   made by the body check alone, may tie a track together. The screen still shows that face as
   **Unknown**, never as the person.
 - **Unknown faces** groups the faces that named nobody by how alike they are, with how many times
-  each group was seen, when, and on which cameras. Two faces are in one group when they are at
-  least as alike as the **Match threshold** for all cameras, and so is every face alike to either;
-  the faces of one track are always together. A group is not a person and is never stored as
+  each group was seen, when, and on which cameras. Two groups join only when their faces are, on
+  average over every pair, at least as alike as the **Match threshold** for all cameras; a face
+  alike only to its neighbour never pulls in a third face unlike the first. Two groups of several
+  sightings join only through two faces that each have at least two faces of other sightings alike
+  to them, so one stray face alike to two people never merges them. The faces of one track are
+  always together, and two sightings seen at the same moment (within a second) on one camera are two
+  people, never one group. Unclear faces (see [Which faces are recognised](#which-faces-are-recognised))
+  are in no group. A group is not a person and is never stored as
   one: Bullseye works the groups out each time the tab is opened, from the newest faces (at most
   600 of them, of the newest 4000 face vectors). When those bounds leave older faces out, the tab
   says **Showing the newest unknown faces**. Small faces are in no group. A face from a camera whose recordings you may not
@@ -392,10 +397,13 @@ faces**. Users with Face recognition at View see all four. Only users at Manage 
   is never made again, nor a face retention took). Picking twice makes one person; another
   manager sending the same naming makes their own request, and finds the group gone once named.
 - **A group that looks like someone already enrolled says so.** When a face of the group is
-  alike to a track that already names someone, or that a sample was enrolled from (such as the
-  far end of a named group's chain that the new samples do not match), the group's tile says
-  "Looks like Person A", and **Identify** offers Person A first. Picked as anyone else, it asks
-  first: **Add to Person A** or **Add to Person B anyway**. Bullseye knows this from the stored
+  alike to a track that already names someone, or that a sample was enrolled from (such as a face
+  of a named group that the new samples did not take), and adding the group to that person would
+  add at least one of its faces by the rule below, the group's tile says "Looks like Person A", and
+  **Identify** offers Person A first. A link alone is not enough: a group whose faces could not be
+  added to them looks like no one. Picked as anyone else, Bullseye first checks that adding to the
+  person picked would add a face (else it says why at once), then asks: **Add to Person A** or
+  **Add to Person B anyway**. So every add offered is one Bullseye takes. Bullseye knows this from the stored
   faces, so it holds after a restart. It tells only about a person you are shown; a link to
   someone you may not see is never told. Faces of named tracks only say whom a group looks like:
   they never join two groups and are never shown or counted in one. The naming is written to the
@@ -403,9 +411,9 @@ faces**. Users with Face recognition at View see all four. Only users at Manage 
 
 #### Which faces of a group are enrolled
 
-A group is made by chaining: two faces alike are in one group, and so is every face alike to either.
-Two people can end up in one group through a face alike to both (a turned head, a blurred frame).
-So a group never gives all its faces to one person:
+A group's faces are alike on average, not each to each: two people can still share one group when
+their faces are alike enough overall (a turned head, a blurred frame). So a group never gives all
+its faces to one person:
 
 - The bar is the **Match threshold** plus `faces.high_margin`.
 - Adding to someone: a face can be added only when it is at least as alike as the **Match
@@ -484,6 +492,45 @@ for faces from cameras whose recordings they may watch.
   that is already theirs adds no second sample. The track is then matched again quietly, so its
   face names the person from then on and no list notifies for it. The enrolment and the sample are
   written to the audit log.
+
+## Which faces are recognised
+
+Not everything the face detector finds on a person is a face worth a name: a hat, the back of a
+head, a turned profile, a blurred blob. Bullseye judges every face twice.
+
+**On the AI host, before a face is kept.** The detector gives each face a score and five points
+(the eyes, the nose and the mouth corners). A face is dropped when:
+
+- the detector's score is under 0.6;
+- the five points, turned, moved and scaled as the crop is cut, miss the standard face layout by
+  more than 9 pixels on average (of a 112 pixel face). A layout no face has (a nose above the eyes,
+  crossed mouth corners, points on one line) cannot be fitted; a tilted head fits;
+- the points are bunched into a small part of the face's box, or spread far past it;
+- the face is turned more than about 60 degrees to the side.
+
+**On the server, for every face kept.** Each face has a **quality** from 0 to 1: its height (24
+pixels or less is 0, 112 or more is 1), its sharpness, how frontal it is and the detector's score,
+multiplied. A face under **0.10** is **unclear**: about a 52 pixel face, half sharp, slightly
+turned, that the detector was 75% sure of. An unclear face:
+
+- never names anyone, is never a "Might be", and is never counted as a sighting of a person;
+- is never in a group of unknown faces, never makes a group look like someone, and is never an
+  unknown face for a filter;
+- is never offered to **Identify** or add;
+- is still kept, and listed in **Recent sightings** as **Face unclear**, so nothing disappears.
+
+A sample needs more: a quality of at least 0.30 and 80 pixels (see
+[People and their samples](#people-and-their-samples)). Both floors are fixed values for now, not
+settings, until real faces from your cameras are measured.
+
+An event's details show the face's **Face quality**, "0.42", and for an unclear face why: too small,
+blurred, turned away, may not be a face, or low quality (for faces stored before the reason was
+kept). Faces named before this rule existed are judged again each time they are listed: a name on
+an unclear face is shown as **Face unclear** and no longer counted, while the stored name and the
+face itself are left as they are.
+
+The "face 82%" beside a name is not the quality: it is how alike the face is to the person's
+closest sample (the cosine of the two face vectors), compared with the **Match threshold**.
 
 ## How sure a face match is
 
