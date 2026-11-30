@@ -34,6 +34,9 @@ namespace Bullseye.Control.Host.Faces;
 /// confidence and method as JSON), never in <c>lists</c>, so a suggestion never alerts (the fusion rule). A re-index's or a found-later
 /// track's lists are quiet.</item>
 /// </list>
+/// A crop under the recognition floor (<see cref="FaceClarity"/>) is stored like any other, but scores 0 and is never
+/// scored for a name or a suggestion; a track whose crops are all under it has <c>unclear</c> in its event's data instead of
+/// <c>unknownFace</c>, so no unknown-face filter fires on a hat or a blob.
 /// Identity deletion (D11, <see cref="IdentityDeletion"/>) finds suggested sightings by the event's <c>suggestion</c> too, not by the search key alone.
 /// </summary>
 public sealed class FaceIngest : ITier2Results

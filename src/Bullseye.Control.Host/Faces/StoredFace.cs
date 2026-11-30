@@ -15,6 +15,9 @@ internal sealed record StoredFace(double Quality, bool Small, double? Body, bool
     /// <summary>The key of the value that names the job the face came from.</summary>
     public const string JobKey = "job";
 
+    /// <summary>The face's height on the main stream's picture, in pixels (the detector's box); 0 when not stored.</summary>
+    public int SizePx { get; init; }
+
     /// <summary>Why the face is too unclear to recognise; null when it is clear.</summary>
     public FaceUnclear? Unclear => FaceClarity.Judge(Quality, Factors);
 
@@ -34,7 +37,10 @@ internal sealed record StoredFace(double Quality, bool Small, double? Body, bool
                 ? new FaceFactors(size, sharpness, frontal, detector)
                 : null;
         return new StoredFace(Number(value, "quality") ?? 0, Flag(value, "small"), Number(value, "body"), Flag(value, "body_linked"),
-            value[JobKey] is JsonValue job && job.TryGetValue(out string? jobId) ? jobId : null, factors);
+            value[JobKey] is JsonValue job && job.TryGetValue(out string? jobId) ? jobId : null, factors)
+        {
+            SizePx = (int)(Number(value, "size_px") ?? 0),
+        };
     }
 
     /// <summary>A stored value as a JSON object; an empty one when it is missing or not an object.</summary>
