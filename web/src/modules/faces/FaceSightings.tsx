@@ -28,7 +28,9 @@ import styles from './faces.module.css';
  * lists the person is on. The row is a link that plays its moment from Bullseye's lead-in, as a
  * plate read's does; a manager's Identify sits after it, outside the link, the person the face
  * names offered first. A face Bullseye may not keep as a sample (under 80 px, marked small, not
- * sharp or frontal) offers no Identify, whose every answer enrols it: a muted line says why.
+ * sharp or frontal) offers no Identify, whose every answer enrols it: a muted line says why. A face
+ * too unclear to recognise reads "Face unclear" in the name's place and offers nothing; its quality
+ * and why are in the event's details, never on the row.
  */
 function SightingRow({
   sighting,
@@ -60,7 +62,7 @@ function SightingRow({
           when={time}
         />
         <span className={styles.what}>
-          <span className={styles.who}>{words.name ?? t('faces.unknown')}</span>
+          <span className={styles.who}>{words.who}</span>
           {words.claim !== null && <span className={styles.claim}>{words.claim}</span>}
           {words.suggestion !== null && <span className={styles.meta}>{words.suggestion}</span>}
           <span className={styles.meta}>{t('faces.where', { camera: cameraName, time })}</span>
@@ -75,7 +77,9 @@ function SightingRow({
           ))}
         </span>
       )}
+      {/* An unclear face is never offered to identify; its name already says why. */}
       {onNamed !== undefined &&
+        !words.unclear &&
         (refusal === null ? (
           <WhoIsThisButton
             target={{ kind: 'sighting', id: sighting.id }}

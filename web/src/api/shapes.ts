@@ -231,6 +231,7 @@ import {
   FACE_CONFIDENCE_WORDS,
   FACE_METHODS,
   FACE_SAMPLE_SOURCES,
+  FACE_UNCLEAR_REASONS,
   type FaceCalibration,
   type PrivacyPreset,
   type PrivacyPresetValue,
@@ -2852,7 +2853,9 @@ function isFaceSighting(value: unknown): value is FaceSighting {
       (isRecord(value.suggestion) &&
         isFaceRef(value.suggestion.identity) &&
         isNumber(value.suggestion.confidence))) &&
-    isString(value.cropUrl)
+    isString(value.cropUrl) &&
+    isNullable(isNumber)(value.quality) &&
+    (value.unclear === null || isOneOf(FACE_UNCLEAR_REASONS, value.unclear))
   );
 }
 
