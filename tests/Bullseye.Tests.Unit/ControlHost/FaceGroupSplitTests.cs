@@ -20,9 +20,16 @@ public sealed class FaceGroupSplitTests
 {
     private const string Groups = "api/v1/faces/unknown-groups";
 
-    private static async Task<ControlHostFixture> StartAsync()
+    private static async Task<ControlHostFixture> StartAsync(Bullseye.Control.Host.Faces.UnknownFaceGroupLimits? limits = null)
     {
-        ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton(FacesApiTests.FacesAvailable()));
+        ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
+        {
+            services.AddSingleton(FacesApiTests.FacesAvailable());
+            if (limits is not null)
+            {
+                services.AddSingleton(limits);
+            }
+        });
         MediaLinkTests.AddCamera(host, "gate");
         MediaLinkTests.AddCamera(host, "yard");
         host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { FaceRecognition = true });
@@ -366,6 +373,54 @@ public sealed class FaceGroupSplitTests
         Assert.All(from, track => Assert.Contains(track, new[] { a, b }));
         Assert.DoesNotContain(s, from);
         Assert.DoesNotContain(again, from);
+    }
+
+    [Fact]
+    public async Task A_split_holds_once_the_group_it_left_is_named()
+    {
+        // PR 548 re-review: the stranger split off, the group they left named Person A, then Person A seen again.
+        await using ControlHostFixture host = await StartAsync();
+        (_, _, string s, string kept) = await SplitStrangerAsync(host);
+        using (HttpResponseMessage named = await host.Client.PostAsJsonAsync($"{Groups}/{kept}/name", new { name = "Person A", listIds = Array.Empty<string>() }))
+        {
+            Assert.Equal(HttpStatusCode.Created, named.StatusCode);
+        }
+
+        string person = host.Services.GetRequiredService<FaceSampleStore>().All().Select(sample => sample.IdentityId).Distinct().Single();
+        int before = host.Services.GetRequiredService<FaceSampleStore>().Samples(person).Count;
+        string again = Track(host, "gate", FaceOf(1, 0.05), quality: 0.7, ago: TimeSpan.FromMinutes(10));
+
+        // Person A seen again never joins the stranger, and the stranger's group never looks like Person A.
+        JsonElement stranger = (await GroupsOf(host.Client)).Single(each => SightingsOf(host.Client, each.GetProperty("id").GetString()!).Result.Contains(s));
+        string theirs = stranger.GetProperty("id").GetString()!;
+        Assert.Equal([s], await SightingsOf(host.Client, theirs));
+        Assert.True(stranger.GetProperty("linkedPerson").ValueKind == JsonValueKind.Null);
+        Assert.DoesNotContain(again, await SightingsOf(host.Client, theirs));
+
+        // Identify the stranger as Person A: refused, in words, and none of their faces is Person A's.
+        using (HttpResponseMessage added = await host.Client.PostAsJsonAsync($"{Groups}/{theirs}/samples", new { identityId = person, resolve = "addAnyway" }))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, added.StatusCode);
+            Assert.Contains("split off", await added.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        }
+
+        Assert.Equal(before, host.Services.GetRequiredService<FaceSampleStore>().Samples(person).Count);
+        Assert.DoesNotContain(s, host.Services.GetRequiredService<FaceSampleStore>().Samples(person).Select(sample => sample.SourceObjectId));
+    }
+
+    [Fact]
+    public async Task A_split_holds_when_the_group_it_left_is_past_the_newest_faces_grouped()
+    {
+        // At most 3 unknown faces grouped: once two newer faces come, the group the stranger left is past that window.
+        await using ControlHostFixture host = await StartAsync(new Bullseye.Control.Host.Faces.UnknownFaceGroupLimits(4000, 3));
+        (_, _, string s, _) = await SplitStrangerAsync(host);
+        string again = Track(host, "gate", FaceOf(1, 0.05), quality: 0.7, ago: TimeSpan.FromMinutes(10));
+        Track(host, "gate", FaceOf(5), quality: 0.7, ago: TimeSpan.FromMinutes(5));
+
+        JsonElement[] groups = await GroupsOf(host.Client);
+        string theirs = groups.Select(each => each.GetProperty("id").GetString()!).Single(id => SightingsOf(host.Client, id).Result.Contains(s));
+        Assert.Equal([s], await SightingsOf(host.Client, theirs));
+        Assert.Contains(groups, each => SightingsOf(host.Client, each.GetProperty("id").GetString()!).Result.SequenceEqual([again]));
     }
 
     [Fact]
