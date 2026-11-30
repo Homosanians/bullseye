@@ -42,6 +42,12 @@ public sealed class FaceIngest : ITier2Results
     public const string IdentityData = Domain.Filters.IdentityMatchCondition.DataKey, NameData = Domain.Filters.ListMatchCondition.NameKey, MethodData = Domain.Filters.ListMatchCondition.MethodKey,
         WordData = Domain.Filters.ListMatchCondition.WordKey, SuggestionData = "suggestion", UnknownData = Domain.Filters.UnknownFaceCondition.DataKey;
 
+    /// <summary>
+    /// The key of the face event's data that is <c>true</c> when every face of the track is under the recognition floor
+    /// (<see cref="FaceClarity.LeastQuality"/>): the track is an unclear face, never an unknown one.
+    /// </summary>
+    public const string UnclearData = "unclear";
+
     /// <summary>The key of a face row's value that names the job it came from.</summary>
     public const string JobKey = "job";
 

@@ -32,6 +32,7 @@ public sealed class FaceSightingsApiTests
     private const string Groups = "api/v1/faces/unknown-groups";
     private const string People = "api/v1/faces/identities";
     private const string Lists = "api/v1/faces/lists";
+    private const string SeenPath = "api/v1/faces/seen";
     private const int Dim = 8;
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
@@ -273,6 +274,109 @@ public sealed class FaceSightingsApiTests
         HttpClient gina = await UserAsync(host, ScopedUser.ViewOnly("gina", "gate") with { Features = FaceAccessTests.Views }, 93);
         Assert.Equal(HttpStatusCode.OK, (await gina.GetAsync(cropUrl)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await gina.GetAsync($"{Sightings}/{yard}/crop")).StatusCode);
+    }
+
+    // ---------- Unclear faces ----------
+
+    /// <summary>Adds a face of <paramref name="quality"/> to a track made by <see cref="Track"/>; its row id.</summary>
+    private static string AddFace(ControlHostFixture host, string objectId, float[] vector, double quality)
+    {
+        ObjectRow track = host.Services.GetRequiredService<ObjectStore>().Find(objectId)!;
+        var enrichments = host.Services.GetRequiredService<EnrichmentStore>();
+        string id = enrichments.NewId();
+        string crop = new FaceCropStore(host.Services.GetRequiredService<EnrichmentCropStore>(), "faces")
+            .WriteSighting(track.CameraId, track.Start, id, [0xFF, 0xD8, (byte)(quality * 100), 0xFF, 0xD9]);
+        var value = new JsonObject { ["quality"] = quality, ["size_px"] = 120 };
+        Assert.True(enrichments.Add(new Enrichment(id, objectId, "faces", "face", "recorded", "scrfd", "1", value.ToJsonString(), 0.1, null, crop, track.Start,
+            track.Start)));
+        Assert.True(host.Services.GetRequiredService<EmbeddingStore>().Add(new Embedding(id, "object", objectId, "faces", "face", "arcface", "1", vector,
+            track.Start)));
+        return id;
+    }
+
+    [Fact]
+    public async Task An_old_name_resting_on_a_face_under_the_floor_is_listed_as_unclear_and_nothing_is_deleted()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string person = await PersonAsync(host, "Person A");
+        string junk = Track(host, "gate", FaceOf(1), quality: 0.05, ago: TimeSpan.FromMinutes(20));
+        FaceEvent(host, junk, Named(person, confidence: "0.240"));
+        string clear = Track(host, "gate", FaceOf(1, 0.1), quality: 0.6, ago: TimeSpan.FromMinutes(10));
+        FaceEvent(host, clear, Named(person));
+
+        JsonElement[] items = Items(await host.Client.GetFromJsonAsync<JsonElement>(Sightings));
+
+        JsonElement unclear = items.Single(item => item.GetProperty("id").GetString() == junk);
+        Assert.Equal(JsonValueKind.Null, unclear.GetProperty("identity").ValueKind);
+        Assert.Equal(JsonValueKind.Null, unclear.GetProperty("confidence").ValueKind);
+        Assert.Equal(JsonValueKind.Null, unclear.GetProperty("suggestion").ValueKind);
+        Assert.Equal("low_quality", unclear.GetProperty("unclear").GetString());
+        Assert.Equal(0.05, unclear.GetProperty("quality").GetDouble(), 4);
+        JsonElement named = items.Single(item => item.GetProperty("id").GetString() == clear);
+        Assert.Equal(person, named.GetProperty("identity").GetProperty("id").GetString());
+        Assert.Equal(JsonValueKind.Null, named.GetProperty("unclear").ValueKind);
+        Assert.Equal(0.6, named.GetProperty("quality").GetDouble(), 4);
+
+        // The person's sightings hold the clear face only; the unclear face is no unknown face either.
+        Assert.Equal([clear], Items(await host.Client.GetFromJsonAsync<JsonElement>($"{Sightings}?identity={person}"))
+            .Select(item => item.GetProperty("id").GetString()));
+        Assert.DoesNotContain(Items(await host.Client.GetFromJsonAsync<JsonElement>($"{Sightings}?unknown=true")),
+            item => item.GetProperty("id").GetString() == junk);
+
+        // Nothing was deleted or rewritten: the event still names the person and the face row still carries the search key.
+        BoxEvent held = host.Services.GetRequiredService<EventStore>().Find(EnrichmentIngest.EventIdOf("faces", junk))!;
+        Assert.Equal(person, held.Data[FaceIngest.IdentityData]);
+        Assert.Equal(person, Assert.Single(host.Services.GetRequiredService<EnrichmentStore>().ForObject(junk, "faces")).SearchKey);
+    }
+
+    [Fact]
+    public async Task A_sighting_whose_lead_face_is_gone_is_listed_as_unclear()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string person = await PersonAsync(host, "Person A");
+        string track = Track(host, "gate", FaceOf(1), quality: 0.6);
+        FaceEvent(host, track, new Dictionary<string, string>(Named(person)) { [EnrichmentIngest.EnrichmentData] = "gone" });
+
+        JsonElement item = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Sightings)));
+
+        Assert.Equal(JsonValueKind.Null, item.GetProperty("identity").ValueKind);
+        Assert.Equal("low_quality", item.GetProperty("unclear").GetString());
+        Assert.Equal(JsonValueKind.Null, item.GetProperty("quality").ValueKind);
+    }
+
+    [Fact]
+    public async Task An_old_name_resting_on_a_face_under_the_floor_is_not_counted_as_a_sighting_of_the_person()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string person = await PersonAsync(host, "Person A");
+        FaceEvent(host, Track(host, "gate", FaceOf(1), quality: 0.6), Named(person));
+        FaceEvent(host, Track(host, "gate", FaceOf(1, 0.1), quality: 0.05), Named(person));
+
+        JsonElement seen = await host.Client.GetFromJsonAsync<JsonElement>(SeenPath);
+
+        JsonElement only = Assert.Single(seen.GetProperty("items").EnumerateArray());
+        Assert.Equal(1, only.GetProperty("count").GetInt32());
+    }
+
+    [Fact]
+    public async Task Unknown_faces_under_the_floor_are_in_no_group_and_an_old_unclear_name_links_none()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        // Junk faces alike to each other: no group of their own.
+        Track(host, "gate", FaceOf(4), quality: 0.05);
+        Track(host, "gate", FaceOf(4, 0.05), quality: 0.04);
+        // A track an old unclear crop named Person A, with a clear face that named no one, and a clear unknown face alike to it.
+        string person = await PersonAsync(host, "Person A");
+        string mixed = Track(host, "gate", FaceOf(1, 0.1), quality: 0.05);
+        string junkFace = Assert.Single(host.Services.GetRequiredService<EnrichmentStore>().ForObject(mixed, "faces")).Id;
+        AddFace(host, mixed, FaceOf(1, 0.05), quality: 0.8);
+        host.Services.GetRequiredService<FaceSightingStore>().SetNamed(mixed, person, [junkFace]);
+        Track(host, "gate", FaceOf(1), quality: 0.8);
+
+        JsonElement group = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups)));
+
+        Assert.Equal(2, group.GetProperty("count").GetInt32());
+        Assert.True(!group.TryGetProperty("linkedPerson", out JsonElement linked) || linked.ValueKind == JsonValueKind.Null);
     }
 
     // ---------- Unknown faces ----------

@@ -3,8 +3,9 @@ using Bullseye.Control.Domain.Faces;
 namespace Bullseye.Tests.Unit.Control;
 
 /// <summary>
-/// 1h D9: unknown faces grouped by likeness, single-link at the match threshold, so a person seen many times is named once. A group is
-/// a computed view, never a person. Vectors are made up; no real face.
+/// 1h D9: unknown faces grouped by likeness at the match threshold, so a person seen many times is named once; a face joins a group only
+/// when it is alike to every face of it (complete link), so a chain of neighbours never becomes one group. A group is a
+/// computed view, never a person. Vectors are made up; no real face.
 /// </summary>
 public sealed class UnknownGroupingTests
 {
@@ -18,12 +19,12 @@ public sealed class UnknownGroupingTests
     }
 
     [Fact]
-    public void Faces_alike_at_the_threshold_are_one_group_by_single_link()
+    public void Faces_alike_to_each_other_at_the_threshold_are_one_group()
     {
-        // a and b alike, b and c alike, a and c not: one group of three tracks.
+        // a, b and c are alike to each other; d to none of them.
         UnknownFace a = Face("f1", "t1", Unit(1, 0, 0));
-        UnknownFace b = Face("f2", "t2", Unit(1, 1, 0));
-        UnknownFace c = Face("f3", "t3", Unit(0, 1, 0));
+        UnknownFace b = Face("f2", "t2", Unit(1, 0.3f, 0));
+        UnknownFace c = Face("f3", "t3", Unit(1, 0, 0.3f));
         UnknownFace d = Face("f4", "t4", Unit(0, 0, 1));
 
         IReadOnlyList<UnknownGroup> groups = UnknownGrouping.Group([a, b, c, d], threshold: 0.6);
@@ -101,13 +102,17 @@ public sealed class UnknownGroupingTests
     }
 
     [Fact]
-    public void Without_a_split_the_groups_are_single_link_as_before()
+    public void Without_a_split_a_face_between_two_unlike_faces_joins_the_one_it_is_most_alike()
     {
+        // e is alike to a and to d, but a and d are unlike: e joins d, the most alike, and a stays apart, as with the split.
         UnknownFace a = Face("f1", "t1", Unit(1, 0, 0));
         UnknownFace d = Face("f4", "t4", Unit(0, 1, 0));
         UnknownFace e = Face("f5", "t5", Unit(0.6f, 1, 0));
 
-        Assert.Single(UnknownGrouping.Group([a, d, e], threshold: 0.4));
+        IReadOnlyList<UnknownGroup> groups = UnknownGrouping.Group([a, d, e], threshold: 0.4);
+
+        Assert.Equal(2, groups.Count);
+        Assert.Contains(groups, group => group.Faces.Select(face => face.Id).Order().SequenceEqual(["f4", "f5"]));
     }
 
     [Fact]
