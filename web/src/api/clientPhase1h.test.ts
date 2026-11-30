@@ -15,7 +15,28 @@ const SIGHTING = {
   word: 'likely',
   suggestion: null,
   cropUrl: 'api/v1/faces/sightings/face-1/crop',
+  quality: 0.42,
+  unclear: null,
 };
+
+test('a sighting carries its quality and, when unclear, why', () => {
+  const unclear = { ...SIGHTING, identity: null, confidence: null, word: null, lists: [] };
+  expect(
+    isFaceSightingsPage({ items: [{ ...unclear, quality: 0.05, unclear: 'turned' }], next: null }),
+  ).toBe(true);
+  expect(
+    isFaceSightingsPage({
+      items: [{ ...unclear, quality: null, unclear: 'low_quality' }],
+      next: null,
+    }),
+  ).toBe(true);
+  expect(isFaceSightingsPage({ items: [{ ...unclear, unclear: 'fuzzy' }], next: null })).toBe(
+    false,
+  );
+  expect(isFaceSightingsPage({ items: [{ ...SIGHTING, quality: 'high' }], next: null })).toBe(
+    false,
+  );
+});
 
 test('a sighting carries its method and confidence word, from the known ones', () => {
   expect(isFaceSightingsPage({ items: [SIGHTING], next: null })).toBe(true);

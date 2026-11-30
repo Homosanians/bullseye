@@ -186,6 +186,33 @@ test('a viewer sees no Identify', async () => {
   expect(within(managed).getByRole('button', { name: 'Wrong person' })).toBeInTheDocument();
 });
 
+test("the event's details say the face's quality, and why an unclear face is unclear", async () => {
+  // The quality is shown in the details so the floor can be calibrated.
+  const api = await box();
+  renderRead(api, 'object-face-1', 'details');
+  const clear = await screen.findByTestId('module-read');
+  expect(within(clear).getByText('Face quality')).toBeInTheDocument();
+  expect(within(clear).getByText(/^\d\.\d\d$/)).toBeInTheDocument();
+  cleanup();
+
+  const unclear: ApiClient = {
+    ...api,
+    listFaceSightings: async (query) => {
+      const page = await api.listFaceSightings(query);
+      return {
+        ...page,
+        items: page.items.map((one) => ({ ...one, quality: 0.06, unclear: 'turned' as const })),
+      };
+    },
+  };
+  renderRead(unclear, 'object-face-1', 'details');
+  const read = await screen.findByTestId('module-read');
+  expect(within(read).getByText('Face unclear')).toBeInTheDocument();
+  expect(within(read).getByText('0.06, too unclear to recognise: turned away')).toBeInTheDocument();
+  expect(within(read).queryByText('Person A')).toBeNull();
+  expect(within(read).queryByRole('button')).toBeNull();
+});
+
 test('a verdict is saved on its own button', async () => {
   const api = await box();
   const user = userEvent.setup();
