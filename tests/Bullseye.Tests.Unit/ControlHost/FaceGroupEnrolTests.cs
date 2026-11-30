@@ -260,4 +260,48 @@ public sealed class FaceGroupEnrolTests
         Assert.Single(SampleTracks(host, personB));
         Assert.Equal(5, SampleTracks(host, personC).Length);
     }
+
+    [Fact]
+    public async Task A_group_looks_like_a_person_only_when_its_faces_could_be_added_to_them()
+    {
+        // A junk group showed "Looks like" someone, and Identify then offered two adds that both answered 422. A track
+        // of person 1 was named Person E by an old match, but Person E's sample is person 3: no face of the group agrees with it.
+        await using ControlHostFixture host = await StartAsync();
+        string personE = (await Json(await host.Client.PostAsJsonAsync(People,
+            new { name = "Person E", sightingId = Track(host, "gate", FaceOf(3), quality: 0.9) }), HttpStatusCode.Created)).GetProperty("id").GetString()!;
+        string personF = (await Json(await host.Client.PostAsJsonAsync(People,
+            new { name = "Person F", sightingId = Track(host, "gate", FaceOf(5), quality: 0.9) }), HttpStatusCode.Created)).GetProperty("id").GetString()!;
+        string named = Track(host, "gate", FaceOf(1, 0.1), quality: 0.9);
+        host.Services.GetRequiredService<FaceSightingStore>().SetNamed(named, personE,
+            [Assert.Single(host.Services.GetRequiredService<EnrichmentStore>().ForObject(named, "faces")).Id]);
+        Track(host, "gate", FaceOf(1), quality: 0.9);
+        Track(host, "gate", FaceOf(1, 0.05), quality: 0.85);
+
+        JsonElement shown = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups)));
+
+        // It looks like no one, so naming it asks about no one, and adding it to someone it does not agree with is refused at once.
+        Assert.True(!shown.TryGetProperty("linkedPerson", out JsonElement linked) || linked.ValueKind == JsonValueKind.Null);
+        string group = shown.GetProperty("id").GetString()!;
+        JsonElement refused = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/samples", new { identityId = personF }),
+            HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("id", FieldOf(refused));
+        Assert.Single(SampleTracks(host, personE));
+        Assert.Single(SampleTracks(host, personF));
+    }
+
+    [Fact]
+    public async Task A_group_that_looks_like_a_person_can_be_added_to_them()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string personC = await PersonCAsync(host);
+        Track(host, "gate", FaceOf(1, 0.12), quality: 0.9);
+        Track(host, "gate", FaceOf(1, 0.14), quality: 0.85);
+
+        JsonElement shown = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups)));
+        Assert.Equal(personC, shown.GetProperty("linkedPerson").GetProperty("id").GetString());
+
+        JsonElement added = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{shown.GetProperty("id").GetString()}/samples",
+            new { identityId = personC }), HttpStatusCode.OK);
+        Assert.True(added.GetProperty("enrolled").GetInt32() > 0);
+    }
 }

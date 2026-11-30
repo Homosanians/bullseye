@@ -155,4 +155,60 @@ public sealed class UnknownGroupingTests
 
         Assert.Equal("person-a", group.NamedAs);
     }
+
+    // ---------- Average link and core faces (one group of 57 mixed sightings) ----------
+
+    [Fact]
+    public void A_lone_face_alike_to_two_groups_does_not_merge_them()
+    {
+        UnknownFace[] first = [.. Enumerable.Range(0, 3).Select(i => Face($"p{i}", $"tp{i}", Unit(1, 0.05f * i, 0, 0)))];
+        UnknownFace[] second = [.. Enumerable.Range(0, 3).Select(i => Face($"q{i}", $"tq{i}", Unit(0, 0.05f * i, 1, 0)))];
+        UnknownFace bridge = Face("x1", "tx", Unit(1, 0, 1, 0));
+
+        IReadOnlyList<UnknownGroup> groups = UnknownGrouping.Group([.. first, bridge, .. second], threshold: 0.6);
+
+        Assert.DoesNotContain(groups, group => group.Faces.Any(face => face.Id.StartsWith('p')) && group.Faces.Any(face => face.Id.StartsWith('q')));
+    }
+
+    [Fact]
+    public void A_chain_of_faces_each_alike_to_the_next_splits_instead_of_making_one_mega_group()
+    {
+        // Twelve faces 8 degrees apart: each alike to the next, the ends 88 degrees apart. Single link made them one group.
+        UnknownFace[] chain = [.. Enumerable.Range(0, 12).Select(i =>
+        {
+            double angle = i * 8 * Math.PI / 180;
+            return Face($"c{i:00}", $"t{i:00}", Unit((float)Math.Cos(angle), (float)Math.Sin(angle), 0));
+        })];
+
+        IReadOnlyList<UnknownGroup> groups = UnknownGrouping.Group(chain, threshold: Math.Cos(10 * Math.PI / 180));
+
+        Assert.True(groups.Count >= 3);
+        Assert.DoesNotContain(groups, group => group.Faces.Any(face => face.Id == "c00") && group.Faces.Any(face => face.Id == "c11"));
+    }
+
+    [Fact]
+    public void Two_tracks_seen_at_the_same_moment_on_one_camera_are_never_one_group()
+    {
+        DateTimeOffset now = DateTimeOffset.UnixEpoch.AddHours(1);
+        UnknownFace a = Face("f1", "t1", Unit(1, 0, 0)) with { Seen = now };
+        UnknownFace b = Face("f2", "t2", Unit(1, 0.01f, 0)) with { Seen = now.AddMilliseconds(200) };
+        UnknownFace later = Face("f3", "t3", Unit(1, 0.02f, 0)) with { Seen = now.AddMinutes(5) };
+
+        IReadOnlyList<UnknownGroup> groups = UnknownGrouping.Group([a, b, later], threshold: 0.5);
+
+        Assert.Equal(2, groups.Count);
+        Assert.DoesNotContain(groups, group => group.Faces.Any(face => face.Id == "f1") && group.Faces.Any(face => face.Id == "f2"));
+    }
+
+    [Fact]
+    public void The_crops_of_one_track_stay_together_under_average_link()
+    {
+        UnknownFace a = Face("f1", "t1", Unit(1, 0, 0));
+        UnknownFace b = Face("f2", "t1", Unit(0.8f, 0.6f, 0));
+        UnknownFace c = Face("f3", "t2", Unit(1, 0.1f, 0));
+
+        UnknownGroup group = Assert.Single(UnknownGrouping.Group([a, b, c], threshold: 0.7));
+
+        Assert.Equal(2, group.Tracks);
+    }
 }

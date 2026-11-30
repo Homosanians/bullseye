@@ -6,20 +6,17 @@ public enum FaceShapeFault
     /// <summary>It is taken for a face.</summary>
     None,
 
-    /// <summary>The detector's score is under <see cref="FaceShape.LeastDetectorScore"/>.</summary>
+    /// <summary>The detector is unsure.</summary>
     Unsure,
 
-    /// <summary>The five landmarks are collapsed into a point.</summary>
-    Collapsed,
+    /// <summary>The landmarks are collapsed or spread past the box.</summary>
+    OutOfProportion,
 
-    /// <summary>The eyes are too close or too far apart for the box.</summary>
-    EyesOutOfProportion,
+    /// <summary>The landmarks do not fit the alignment template.</summary>
+    Misfit,
 
-    /// <summary>The nose is not below the eyes.</summary>
-    NoseNotBelowEyes,
-
-    /// <summary>The mouth is not below the nose, or the mouth's corners are crossed.</summary>
-    MouthNotBelowNose,
+    /// <summary>The face is turned too far.</summary>
+    Turned,
 }
 
 /// <summary>Placeholder: filled in by the change that follows its tests.</summary>
@@ -28,11 +25,17 @@ public static class FaceShape
     /// <summary>The least detector score a face is taken at.</summary>
     public const double LeastDetectorScore = 0.6;
 
-    /// <summary>The least eye distance, as a share of the box's width.</summary>
-    public const double LeastEyeShare = 0.15;
+    /// <summary>The most mean fit error, in template pixels.</summary>
+    public const double MostFitError = 9.0;
 
-    /// <summary>The most eye distance, as a share of the box's width.</summary>
-    public const double MostEyeShare = 0.9;
+    /// <summary>The most yaw.</summary>
+    public const double MostYaw = 0.8;
+
+    /// <summary>The least fill.</summary>
+    public const double LeastFill = 0.5;
+
+    /// <summary>The most fill.</summary>
+    public const double MostFill = 2.0;
 
     /// <summary>Whether a detection is taken for a face, and why not.</summary>
     public static FaceShapeFault Judge(FaceBox face)
@@ -40,4 +43,10 @@ public static class FaceShape
         ArgumentNullException.ThrowIfNull(face);
         return FaceShapeFault.None;
     }
+
+    /// <summary>The mean fit error.</summary>
+    public static double FitError(IReadOnlyList<FacePoint> landmarks, Similarity fit) => 0;
+
+    /// <summary>The yaw.</summary>
+    public static double Yaw(IReadOnlyList<FacePoint> landmarks) => 0;
 }

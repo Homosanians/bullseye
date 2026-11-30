@@ -36,54 +36,73 @@ public sealed class FaceShapeTests
     }
 
     [Fact]
-    public void A_face_turned_to_the_side_is_still_a_face()
+    public void A_face_turned_a_little_is_still_a_face()
     {
-        // Eyes close together, the nose out past the nearer eye: a strong yaw. The quality marks it down; it is still a face.
-        FacePoint[] turned = [new(50, 51), new(72, 51), new(80, 72), new(55, 92), new(75, 92)];
+        // The nose a third of the eye distance off the eyes' midline: about 35 degrees. The quality marks it down; it is still a face.
+        FacePoint[] turned = [new(42, 51), new(72, 51), new(67, 72), new(46, 92), new(71, 92)];
 
         Assert.Equal(FaceShapeFault.None, FaceShape.Judge(Face(turned)));
+    }
+
+    [Fact]
+    public void A_face_turned_past_the_cap_is_dropped()
+    {
+        // Eyes close together, the nose out past the nearer eye: past 60 degrees.
+        FacePoint[] profile = [new(50, 51), new(72, 51), new(82, 72), new(58, 92), new(76, 92)];
+
+        Assert.True(FaceShape.Yaw(profile) > FaceShape.MostYaw);
+        Assert.Equal(FaceShapeFault.Turned, FaceShape.Judge(Face(profile)));
     }
 
     [Fact]
     public void The_back_of_a_head_with_its_landmarks_collapsed_is_dropped()
     {
         FacePoint[] collapsed = [new(56, 56), new(57, 56), new(56.5f, 57), new(56, 57.5f), new(57, 57.5f)];
+        FacePoint[] onePoint = [new(56, 56), new(56, 56), new(56, 56), new(56, 56), new(56, 56)];
 
-        Assert.Equal(FaceShapeFault.Collapsed, FaceShape.Judge(Face(collapsed)));
+        Assert.Equal(FaceShapeFault.OutOfProportion, FaceShape.Judge(Face(collapsed)));
+        Assert.Equal(FaceShapeFault.OutOfProportion, FaceShape.Judge(Face(onePoint)));
     }
 
     [Fact]
-    public void A_hat_brim_read_with_the_nose_above_the_eyes_is_dropped()
+    public void A_hat_brim_read_with_the_nose_and_mouth_above_the_eyes_is_dropped()
     {
+        // The face's layout flipped upside down without swapping left and right: no turn or scale fits it.
         FacePoint[] hat = [new(38, 80), new(74, 80), new(56, 60), new(42, 40), new(70, 40)];
 
-        Assert.Equal(FaceShapeFault.NoseNotBelowEyes, FaceShape.Judge(Face(hat)));
+        Assert.Equal(FaceShapeFault.Misfit, FaceShape.Judge(Face(hat)));
     }
 
     [Fact]
     public void A_mouth_above_the_nose_is_dropped()
     {
-        FacePoint[] mouthUp = [new(38, 50), new(74, 50), new(56, 85), new(42, 68), new(70, 68)];
+        FacePoint[] mouthUp = [new(38, 50), new(74, 50), new(56, 92), new(42, 62), new(70, 62)];
 
-        Assert.Equal(FaceShapeFault.MouthNotBelowNose, FaceShape.Judge(Face(mouthUp)));
+        Assert.Equal(FaceShapeFault.Misfit, FaceShape.Judge(Face(mouthUp)));
     }
 
     [Fact]
-    public void Crossed_mouth_corners_are_dropped()
+    public void Landmarks_on_one_line_are_dropped()
     {
-        FacePoint[] crossed = [new(38, 51), new(74, 51), new(56, 72), new(70, 92), new(42, 92)];
+        // A blob's edge: all five points on a row.
+        FacePoint[] line = [new(20, 56), new(40, 56), new(56, 56), new(72, 56), new(92, 56)];
 
-        Assert.Equal(FaceShapeFault.MouthNotBelowNose, FaceShape.Judge(Face(crossed)));
+        Assert.Equal(FaceShapeFault.Misfit, FaceShape.Judge(Face(line)));
     }
 
     [Fact]
-    public void Eyes_out_of_proportion_to_the_box_are_dropped()
+    public void Landmarks_spread_far_past_the_box_are_dropped()
     {
-        FacePoint[] close = [new(54, 51), new(58, 51), new(56, 72), new(42, 92), new(70, 92)];
-        FacePoint[] wide = [new(0, 51), new(112, 51), new(56, 72), new(42, 92), new(70, 92)];
+        FacePoint[] spread = [.. Frontal.Select(point => new FacePoint((point.X * 4) - 168, (point.Y * 4) - 168))];
 
-        Assert.Equal(FaceShapeFault.EyesOutOfProportion, FaceShape.Judge(Face(close)));
-        Assert.Equal(FaceShapeFault.EyesOutOfProportion, FaceShape.Judge(Face(wide)));
+        Assert.Equal(FaceShapeFault.OutOfProportion, FaceShape.Judge(Face(spread)));
+    }
+
+    [Fact]
+    public void The_fit_error_cap_is_inclusive()
+    {
+        Assert.Equal(0, FaceShape.FitError(Frontal, FaceAlign.ToTemplate(Frontal)), 6);
+        Assert.Equal(9.0, FaceShape.MostFitError);
     }
 
     [Fact]
@@ -97,8 +116,8 @@ public sealed class FaceShapeTests
     public void The_floors_are_above_the_decoder_s_and_inside_a_face_s_proportions()
     {
         Assert.True(FaceShape.LeastDetectorScore > 0.5);
-        Assert.InRange(FaceShape.LeastEyeShare, 0.05, 0.25);
-        Assert.InRange(FaceShape.MostEyeShare, 0.6, 1.0);
+        Assert.InRange(FaceShape.MostYaw, 0.47, 1.0);
+        Assert.True(FaceShape.LeastFill < 1 && FaceShape.MostFill > 1);
     }
 
     [Fact]
