@@ -166,7 +166,7 @@ test('Save is off while a cell has a problem, and Discard drops the held grid', 
   const form = await retention();
   await upToHours(user, grid(form), /^Continuous, high quality/, '0');
   expect(
-    within(grid(form)).getByText(/Up to 0 h is not a cap; choose As space allows/),
+    within(grid(form)).getByText(/Up to 0 h is not a cap; choose Max allocated/),
   ).toBeVisible();
   const save = screen.getByRole('button', { name: 'Save' });
   expect(save).toBeDisabled();
@@ -174,7 +174,7 @@ test('Save is off while a cell has a problem, and Discard drops the held grid', 
   expect(patches).toHaveLength(0);
 
   await user.click(screen.getByRole('button', { name: 'Discard' }));
-  expect(cell(grid(form), /^Continuous, high quality: As space allows/)).toBeInTheDocument();
+  expect(cell(grid(form), /^Continuous, high quality: Max allocated/)).toBeInTheDocument();
   expect(within(grid(form)).queryByText(/is not a cap/)).toBeNull();
 });
 
@@ -197,7 +197,7 @@ test("a camera's own cell shows the reset icon, and the reset returns its paths 
   await user.click(
     within(kept).getByRole('button', { name: 'Use the global value for Continuous, high quality' }),
   );
-  expect(cell(kept, /^Continuous, high quality: As space allows/)).toBeInTheDocument();
+  expect(cell(kept, /^Continuous, high quality: Max allocated/)).toBeInTheDocument();
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
   await waitFor(() => {
     expect(cameraPatches(patches)).toHaveLength(1);
@@ -351,7 +351,7 @@ async function setRule(
   user: ReturnType<typeof userEvent.setup>,
   container: HTMLElement,
   name: RegExp,
-  rule: 'As space allows' | 'Up to' | 'Same as continuous',
+  rule: 'Max allocated' | 'Up to' | 'Same as continuous',
   length?: { value: string; unit: 'hours' | 'days' },
 ) {
   await user.click(cell(container, name));
@@ -425,16 +425,16 @@ test('a reset and then the camera rule again sends nothing', async () => {
   const box = createMockControlPlane();
   const client = createApiClient({ fetch: box.fetch });
   await client.updateSettings({ values: { 'retention.cap_regular_hq': 6 } });
-  // The camera's own Unset: As space allows over the global 6 h.
+  // The camera's own Unset: Max allocated over the global 6 h.
   await client.updateCameraSettings('gate', { values: { 'retention.cap_regular_hq': null } });
   const { patches } = renderSettings(box);
   const { panel, form } = await openGate(user);
   const kept = grid(form);
-  expect(cell(kept, /^Continuous, high quality: As space allows/)).toBeInTheDocument();
+  expect(cell(kept, /^Continuous, high quality: Max allocated/)).toBeInTheDocument();
   await user.click(resetOf(kept, 'Continuous, high quality'));
   expect(cell(kept, /^Continuous, high quality: Up to 6 h/)).toBeInTheDocument();
-  await setRule(user, kept, /^Continuous, high quality/, 'As space allows');
-  expect(cell(kept, /^Continuous, high quality: As space allows/)).toBeInTheDocument();
+  await setRule(user, kept, /^Continuous, high quality/, 'Max allocated');
+  expect(cell(kept, /^Continuous, high quality: Max allocated/)).toBeInTheDocument();
   expect(within(panel).getByRole('button', { name: 'Save' })).toBeDisabled();
   expect(cameraPatches(patches)).toEqual([]);
 });
@@ -485,7 +485,7 @@ test('a held problem outlives a visit to Recording: it shows again, Save says wh
   await user.type(preRoll, '8');
   go('#/settings/storage/retention');
   const kept = grid(await retention());
-  const problem = 'Continuous, high quality: Up to 0 h is not a cap; choose As space allows';
+  const problem = 'Continuous, high quality: Up to 0 h is not a cap; choose Max allocated';
   expect(within(kept).getByText(problem)).toBeVisible();
   const save = screen.getByRole('button', { name: 'Save' });
   expect(save).toBeDisabled();
@@ -493,7 +493,7 @@ test('a held problem outlives a visit to Recording: it shows again, Save says wh
 
   await user.click(screen.getByRole('button', { name: 'Discard' }));
   expect(within(grid(await retention())).queryByText(problem)).toBeNull();
-  expect(cell(grid(await retention()), /^Continuous, high quality: As space allows/)).toBeVisible();
+  expect(cell(grid(await retention()), /^Continuous, high quality: Max allocated/)).toBeVisible();
 });
 
 test('Fixed days: the days have no invented ceiling, up to the 100000 days the server takes', async () => {
@@ -532,8 +532,8 @@ test('Fixed days: resetting one event cell into a mixed row resets the whole eve
   const { panel, form } = await openGate(user);
   const kept = grid(form);
   await user.click(resetOf(kept, 'Events, high quality'));
-  expect(cell(kept, /^Events, high quality: As space allows/)).toBeInTheDocument();
-  expect(cell(kept, /^Events, low quality: As space allows/)).toBeInTheDocument();
+  expect(cell(kept, /^Events, high quality: Max allocated/)).toBeInTheDocument();
+  expect(cell(kept, /^Events, low quality: Max allocated/)).toBeInTheDocument();
   expect(within(kept).queryByText(/In time mode, keep both qualities/)).toBeNull();
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
   await waitFor(() => {
@@ -608,7 +608,7 @@ test('the reason Save is off is in its description, never a status line beside i
   const user = sheetUser();
   renderSettings();
   await upToHours(user, grid(await retention()), /^Continuous, high quality/, '0');
-  const problem = 'Continuous, high quality: Up to 0 h is not a cap; choose As space allows';
+  const problem = 'Continuous, high quality: Up to 0 h is not a cap; choose Max allocated';
   const save = screen.getByRole('button', { name: 'Save' });
   expect(save).toHaveAccessibleDescription(expect.stringContaining(problem));
   // Save's state is on the button (owner): the bar draws no line of text beside it.
@@ -711,7 +711,7 @@ test("Custom on a camera puts back the camera's edit and leaves its other rows i
   await upToHours(user, grid(form), /^Continuous, high quality/, '6');
   expect(presetRadio(grid(form), 'Custom')).toBeChecked();
   await user.click(presetRadio(grid(form), 'Standard'));
-  expect(cell(grid(form), /^Continuous, high quality: As space allows/)).toBeInTheDocument();
+  expect(cell(grid(form), /^Continuous, high quality: Max allocated/)).toBeInTheDocument();
 
   await user.click(presetRadio(grid(form), 'Custom'));
   expect(cell(grid(form), /^Continuous, high quality: Up to 6 h/)).toBeInTheDocument();
@@ -735,7 +735,7 @@ test('Discard after Custom puts the saved grid back', async () => {
   expect(cell(grid(form), /^Continuous, high quality: Up to 6 h/)).toBeInTheDocument();
 
   await user.click(screen.getByRole('button', { name: 'Discard' }));
-  expect(cell(grid(form), /^Continuous, high quality: As space allows/)).toBeInTheDocument();
+  expect(cell(grid(form), /^Continuous, high quality: Max allocated/)).toBeInTheDocument();
   expect(presetRadio(grid(form), 'Standard')).toBeChecked();
   expect(patches).toHaveLength(0);
 });

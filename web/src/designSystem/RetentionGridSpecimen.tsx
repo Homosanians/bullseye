@@ -81,9 +81,9 @@ function Demo({ start, presets = true }: { start: GridState; presets?: boolean }
 function OutlinedBoxes() {
   const boxes = [
     ['Continuous, high quality', 'Up to 12 h', 'Room for about 4 days'],
-    ['Continuous, low quality', 'As space allows', '≈ 38 days'],
-    ['Events, high quality', 'As space allows', '≈ 27 days'],
-    ['Events, low quality', 'As space allows', '≈ 27 days'],
+    ['Continuous, low quality', 'Max allocated', '≈ 38 days'],
+    ['Events, high quality', 'Max allocated', '≈ 27 days'],
+    ['Events, low quality', 'Max allocated', '≈ 27 days'],
   ];
   return (
     <div className={styles.retentionBoxes} role="group" aria-label="Outlined boxes">

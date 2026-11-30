@@ -66,7 +66,7 @@ const withCell = (grid: GridState, key: CellKey, rule: CellRule): GridState => (
 });
 
 describe('presets', () => {
-  it('reads the built-in defaults (event mode share) as every cell As space allows, preset Standard', () => {
+  it('reads the built-in defaults (event mode share) as every cell Max allocated, preset Standard', () => {
     const grid = gridOf(reader(), 'space');
     expect(grid.regularKept).toBe(true);
     expect(grid.cells).toEqual({
@@ -223,7 +223,7 @@ describe('the mapping under Automatic', () => {
     });
   });
 
-  it('reads a stored days mode under Automatic as As space allows and writes it back as share', () => {
+  it('reads a stored days mode under Automatic as Max allocated and writes it back as share', () => {
     const before = gridOf(reader({ 'retention.event_mode': 'days' }), 'space');
     expect(before.cells.eventHigh).toEqual(SPACE);
     expect(before.cells.eventLow).toEqual(SPACE);
@@ -262,7 +262,7 @@ describe('the mapping under Fixed days', () => {
     });
     // Untiered, the main stream keeps the total days.
     expect(gridOf(reader(), 'days').cells.regularHigh).toEqual(upTo(30 * 24));
-    // Share (the built-in default) is As space allows, and valid as it stands; off is Same as continuous.
+    // Share (the built-in default) is Max allocated, and valid as it stands; off is Same as continuous.
     const share = gridOf(reader(), 'days');
     expect([share.cells.eventHigh, share.cells.eventLow]).toEqual([SPACE, SPACE]);
     expect(CELL_KEYS.map((key) => cellProblem(share, key))).toEqual([null, null, null, null]);
@@ -353,7 +353,7 @@ describe('validation', () => {
     expect(cellProblem(automatic, 'regularHigh')).toBeNull();
   });
 
-  it('refuses mixing Up to and As space allows in the event row under Fixed days', () => {
+  it('refuses mixing Up to and Max allocated in the event row under Fixed days', () => {
     const grid = withCell(
       withCell(gridOf(reader(), 'days'), 'eventHigh', upTo(48)),
       'eventLow',
@@ -374,7 +374,7 @@ describe('validation', () => {
 
   it('refuses Up to 0 h with the spec text', () => {
     const grid = withCell(gridOf(reader(), 'space'), 'eventLow', upTo(0));
-    expect(cellProblem(grid, 'eventLow')).toBe('Up to 0 h is not a cap; choose As space allows');
+    expect(cellProblem(grid, 'eventLow')).toBe('Up to 0 h is not a cap; choose Max allocated');
     expect(cellProblem(grid, 'eventHigh')).toBeNull();
   });
 
@@ -418,7 +418,7 @@ describe('what a cell shows', () => {
     );
     const shown = estimates(grid, { high: 4, low: 14 }, { high: null, low: null }, null);
     expect(shown.regularHigh).toEqual({ rule: 'Up to 12 h', detail: '6 h of up to 12 h' });
-    expect(shown.regularLow).toEqual({ rule: 'As space allows', detail: '2 of 14 d' });
+    expect(shown.regularLow).toEqual({ rule: 'Max allocated', detail: '2 of 14 d' });
     expect(shown.eventHigh).toEqual({ rule: 'Same as continuous', detail: null });
   });
 
@@ -429,7 +429,7 @@ describe('what a cell shows', () => {
     // Longer than the regular footage, the event cell shows its own reach.
     const longer = withCell(grid, 'eventHigh', SPACE);
     expect(estimates(longer, { high: 4, low: 14 }, { high: 9, low: 7 }, null).eventHigh).toEqual({
-      rule: 'As space allows',
+      rule: 'Max allocated',
       detail: '3 of 9 d',
     });
   });
@@ -442,7 +442,7 @@ describe('what a cell shows', () => {
       null,
     );
     expect(shown.regularHigh).toEqual({ rule: 'Not kept (events only)', detail: null });
-    expect(shown.eventLow).toEqual({ rule: 'As space allows', detail: '3 of 20 d' });
+    expect(shown.eventLow).toEqual({ rule: 'Max allocated', detail: '3 of 20 d' });
   });
 
   it('bounds every estimate by max_days', () => {
@@ -466,7 +466,7 @@ describe('what a cell shows', () => {
       null,
       { regular: { high: null, low: null }, events: { high: null, low: null } },
     );
-    expect(shown.regularHigh).toEqual({ rule: 'As space allows', detail: 'Not estimated yet' });
+    expect(shown.regularHigh).toEqual({ rule: 'Max allocated', detail: 'Not estimated yet' });
   });
 });
 
@@ -565,7 +565,7 @@ describe('PR 524 review', () => {
     const grid = gridOf(reader(saverValues), 'days');
     expect(grid.cells.eventHigh).toEqual(upTo(168));
     expect(grid.cells.eventLow).toEqual(APART);
-    // Without a cap, Share is still As space allows.
+    // Without a cap, Share is still Max allocated.
     const uncapped = gridOf(reader({ 'retention.event_mode': 'share' }), 'days');
     expect(uncapped.cells.eventHigh).toEqual(SPACE);
   });
@@ -608,7 +608,7 @@ describe('PR 524 review', () => {
   it('shows a Share event cell under Fixed days as long as its regular days', () => {
     const grid = gridOf(reader({ 'retention.event_mode': 'share' }), 'days');
     const shown = estimates(grid, { high: 40, low: 40 }, { high: 90, low: 90 }, null);
-    expect(shown.eventHigh).toEqual({ rule: 'As space allows', detail: '3 of 30 d' });
+    expect(shown.eventHigh).toEqual({ rule: 'Max allocated', detail: '3 of 30 d' });
   });
 });
 
@@ -621,7 +621,7 @@ describe('PR 527 controller notes', () => {
     );
     expect(grid.cells.regularHigh).toEqual(upTo(12));
     const shown = estimates(grid, { high: null, low: null }, { high: null, low: null }, null);
-    expect(shown.eventHigh).toEqual({ rule: 'As space allows', detail: '3 of 30 d' });
+    expect(shown.eventHigh).toEqual({ rule: 'Max allocated', detail: '3 of 30 d' });
   });
 });
 

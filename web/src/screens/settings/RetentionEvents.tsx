@@ -249,7 +249,7 @@ export function useEventFootageCost({
 
 /**
  * The event share's rows, under Space split: the Events share and its quality split, while the grid
- * keeps event footage As space allows (the share mode). The grid writes the mode, the event days and the quality.
+ * keeps event footage Max allocated (the share mode). The grid writes the mode, the event days and the quality.
  */
 export function EventShareRows({
   scope,

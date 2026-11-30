@@ -144,7 +144,7 @@ The button opens a dialog that lists what it makes:
   cameras and zones ticked.
 - **Any person**, a public filter: mode Away, a person on any camera, with a `keep_footage` rule.
   The rule marks the footage of events that start in Away with a person as event footage. By
-  default event footage is kept as space allows within each camera's event share, so it outlives
+  default event footage is kept at Max allocated within each camera's event share, so it outlives
   the continuous footage around it. **While event footage is Same as continuous, nothing is kept
   longer.** Change it under **Settings › Storage & Retention**, Retention tab (see
   [How old footage is removed](./recording/index.md#how-old-footage-is-removed)): how long event

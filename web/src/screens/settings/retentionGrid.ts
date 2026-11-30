@@ -9,18 +9,18 @@ import type { SettingData } from '../../api/types';
  * The mapping, both ways (`gridOf` reads, `draftsFor` writes):
  *
  * Automatic (by space):
- * - A regular cell is As space allows when its cap is unset, else Up to its cap.
+ * - A regular cell is Max allocated when its cap is unset, else Up to its cap.
  * - Event cells: `event_mode` off reads both as Same as regular. Otherwise a stream the `event_quality` covers is Up to its
- *   cap when one is set, else As space allows; a stream it does not cover is Same as regular. A stored `days` mode reads as
- *   As space allows and is written back as `share` once an event cell is edited (a pre-release note: Automatic keeps event
+ *   cap when one is set, else Max allocated; a stream it does not cover is Same as regular. A stored `days` mode reads as
+ *   Max allocated and is written back as `share` once an event cell is edited (a pre-release note: Automatic keeps event
  *   footage by its share only).
  * - Writes: `event_mode` off when both event cells are Same as regular, else share; `event_quality` split, hq or lq; each
  *   cap its hours or unset.
  *
  * Fixed days:
  * - Regular high quality is Up to min(main days × 24, its cap), the main days being `high_quality_days` when tiered and
- *   `total_days` when not; regular low quality is Up to min(`total_days` × 24, its cap). Never As space allows.
- * - Event cells: the days mode reads Up to min(event days × 24, the cap); share reads As space allows, or Up to
+ *   `total_days` when not; regular low quality is Up to min(`total_days` × 24, its cap). Never Max allocated.
+ * - Event cells: the days mode reads Up to min(event days × 24, the cap); share reads Max allocated, or Up to
  *   min(the stream's days × 24, the cap) when an event cap is set; off or a stream the quality leaves out reads Not
  *   kept apart. Writing the row as share clears both event caps.
  * - Writes: the day settings are whole days, so a cell of h hours writes ceil(h / 24) days, and a cap of h unless the days
@@ -244,7 +244,7 @@ export function draftsFor(
       for (const key of ['eventHigh', 'eventLow'] as const) {
         const rule = next.cells[key];
         if (mode === 'share') {
-          // As space allows under Fixed days is Share with no event cap: a cap left behind would still delete.
+          // Max allocated under Fixed days is Share with no event cap: a cap left behind would still delete.
           wanted.set(CAP_PATHS[key], null);
         } else if (rule.kind === 'upTo' && (changed(key) || modeChanged)) {
           // A cell read from Share and a cap keeps its hours once the row turns to days.
@@ -263,7 +263,7 @@ export function draftsFor(
   ).map((path) => [path, wanted.get(path) ?? null] as const);
 }
 
-/** Standard is what the built-in defaults read as: everything As space allows. */
+/** Standard is what the built-in defaults read as: everything Max allocated. */
 const PRESETS: Record<Exclude<PresetName, 'custom'>, Omit<GridState, 'read'>> = {
   standard: {
     strategy: 'space',

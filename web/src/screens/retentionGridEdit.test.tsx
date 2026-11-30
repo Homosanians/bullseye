@@ -115,7 +115,7 @@ test('clearing a field after an edit leaves no stale draft and blocks Save', asy
   await user.keyboard('{Escape}');
   expect(cell(/^Continuous, high quality/)).toHaveTextContent('Up to 0 h');
   expect(cell(/^Continuous, high quality/)).toHaveAccessibleDescription(
-    'Continuous, high quality: Up to 0 h is not a cap; choose As space allows',
+    'Continuous, high quality: Up to 0 h is not a cap; choose Max allocated',
   );
 });
 
@@ -138,7 +138,7 @@ test('under Fixed days the event row turns to Up to one cell at a time and unblo
   let dialog = await openCell(user, 'Events, high quality');
   await user.click(within(dialog).getByRole('radio', { name: 'Up to' }));
   await user.keyboard('{Escape}');
-  // Half way the row mixes Up to and As space allows: refused, held, Save off, and still editable.
+  // Half way the row mixes Up to and Max allocated: refused, held, Save off, and still editable.
   expect(last(onEdit).blocked).toBe(true);
   expect(cell(/^Events, high quality/)).toHaveTextContent('Up to 7 days');
   expect(save()).toBeDisabled();
@@ -227,7 +227,7 @@ test('a Custom grid, then Saver, then Custom puts the custom cells back', async 
   await user.click(preset('Custom'));
   expect(preset('Custom')).toBeChecked();
   expect(cell(/^Continuous, high quality/)).toHaveTextContent('Up to 6 h');
-  expect(cell(/^Events, high quality/)).toHaveTextContent('As space allows');
+  expect(cell(/^Events, high quality/)).toHaveTextContent('Max allocated');
   // Back to the saved grid: nothing is left to save.
   expect(last(onEdit)).toMatchObject({ blocked: false, drafts: [] });
   expect(save()).toBeDisabled();
@@ -252,7 +252,7 @@ test('opened on Standard, Custom is off; after an edit and Standard, Custom puts
   expect(cell(/^Continuous, high quality/)).toHaveTextContent('Up to 30 days');
 
   await user.click(preset('Standard'));
-  expect(cell(/^Continuous, high quality/)).toHaveTextContent('As space allows');
+  expect(cell(/^Continuous, high quality/)).toHaveTextContent('Max allocated');
   await user.click(preset('Custom'));
   expect(preset('Custom')).toBeChecked();
   expect(cell(/^Continuous, high quality/)).toHaveTextContent('Up to 30 days');
@@ -277,7 +277,7 @@ test('on a wide window, clearing a row amount in place says the problem under th
   await user.clear(field);
   expect(last(onEdit)).toMatchObject({ blocked: true, drafts: [] });
   expect(save()).toBeDisabled();
-  const problem = 'Continuous, high quality: Up to 0 h is not a cap; choose As space allows';
+  const problem = 'Continuous, high quality: Up to 0 h is not a cap; choose Max allocated';
   expect(screen.getByText(problem)).toBeVisible();
   expect(field).toHaveAccessibleDescription(problem);
   expect(screen.queryByRole('dialog')).toBeNull();

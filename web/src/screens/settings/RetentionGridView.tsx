@@ -76,8 +76,8 @@ export interface RetentionGridProps {
   /** The grid Custom puts back: `useRetentionGridEdit`'s `custom`. None: Custom cannot be pressed. */
   custom?: GridState | null;
   /**
-   * The event log's days, where they cap event footage As space allows (Automatic with no age limit): the Events (i)
-   * says so under its As space allows line. None: the line is not drawn.
+   * The event log's days, where they cap event footage Max allocated (Automatic with no age limit): the Events (i)
+   * says so under its Max allocated line. None: the line is not drawn.
    */
   eventLogDays?: number | null;
 }
@@ -503,7 +503,7 @@ export function RetentionGrid({
 }
 
 /**
- * One cell's rule: As space allows, Up to (a length in hours or days) and, on an event cell, Not
+ * One cell's rule: Max allocated, Up to (a length in hours or days) and, on an event cell, Not
  * kept apart; under Fixed days a regular cell is always Up to. The cell's problem goes under the
  * length. Every change goes to the grid at once, as a row's control in a sheet does.
  */

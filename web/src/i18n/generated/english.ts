@@ -696,7 +696,7 @@ export const english = {
         eventLow: 'Events, low quality',
       },
       rule: {
-        space: 'As space allows',
+        space: 'Max allocated',
         upTo: 'Up to {cap}',
         apart: 'Same as continuous',
       },
@@ -706,12 +706,12 @@ export const english = {
       eventLogCapLink: 'Keep events for',
       ruleTips: {
         regular: {
-          space: 'As space allows: kept until the disk is full.',
+          space: 'Max allocated: kept as long as its allocated space or time allows.',
           upTo: 'Up to: deleted after this long, even with room left.',
         },
         events: {
           apart: 'Same as continuous: deleted with continuous footage.',
-          space: 'As space allows: kept after continuous footage is deleted.',
+          space: 'Max allocated: kept after continuous footage is deleted.',
           upTo: 'Up to: kept after continuous footage, at most this long.',
         },
       },
@@ -730,19 +730,18 @@ export const english = {
         days: 'By time, set on the Retention page',
       },
       problem: {
-        zero: 'Up to 0 h is not a cap; choose As space allows',
+        zero: 'Up to 0 h is not a cap; choose Max allocated',
         tooLong: 'Up to {days, number} days at most',
         wholeDays: 'Past 3650 days, use whole days',
         wholeHours: 'Use whole hours',
         needsTime: 'By time keeps continuous footage for a set time; choose Up to',
         hqOverLq: 'In time mode, high quality cannot be kept longer than low quality',
-        eventMix:
-          'In time mode, keep both qualities of events Up to a time, or both As space allows',
+        eventMix: 'In time mode, keep both qualities of events Up to a time, or both Max allocated',
       },
       label: 'Kept footage',
       presetLabel: 'Preset',
       presetInfo:
-        'Fills the four rows at once. Standard, where a new install starts, keeps everything as space allows, and events outlive continuous footage within their share. Custom is shown when the rows match no preset, and puts back the rows you made after you try a preset. It is off until you make your own rows.',
+        'Fills the four rows at once. Standard, where a new install starts, keeps everything at Max allocated, and events outlive continuous footage within their share. Custom is shown when the rows match no preset, and puts back the rows you made after you try a preset. It is off until you make your own rows.',
       kept: 'Kept',
       keptName: 'Kept, continuous footage',
       ruleLabel: 'Rule',

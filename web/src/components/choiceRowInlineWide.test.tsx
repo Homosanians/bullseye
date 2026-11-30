@@ -86,7 +86,7 @@ test('on a wide window each row draws its rules in the row, never a popover to o
   expect(within(events).getByRole('radio', { name: 'Same as continuous' })).toBeChecked();
 
   const low = screen.getByRole('radiogroup', { name: 'Continuous, low quality' });
-  expect(within(low).getByRole('radio', { name: 'As space allows' })).toBeChecked();
+  expect(within(low).getByRole('radio', { name: 'Max allocated' })).toBeChecked();
   // Its number stays beside the choice.
   const row = low.closest('[data-cell]') as HTMLElement;
   expect(row).toHaveTextContent('2 of 14 d');

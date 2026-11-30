@@ -521,7 +521,7 @@ const SPACE_SPLIT_PATHS = [
 /**
  * "Space split" (retention grid plan, Task 6): how the room is divided, under the grid, collapsed with its summary
  * ("HQ by time 30%, events 25%"), its (i) one short line for each part. By space has the HQ split, then the
- * event share; By time has the event share alone, while the grid keeps event footage As space allows.
+ * event share; By time has the event share alone, while the grid keeps event footage Max allocated.
  */
 export function SpaceSplit({
   scope,
