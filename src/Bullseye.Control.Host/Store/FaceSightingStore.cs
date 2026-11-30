@@ -374,6 +374,46 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     }
 
     /// <summary>
+    /// The faces of the tracks <paramref name="objectIds"/> as <see cref="Unknown"/> reads them, whatever their age (PR 548 re-review: the sides
+    /// of a split past the newest faces grouped still hold it), by <c>embeddings_by_owner</c>.
+    /// </summary>
+    public IReadOnlyList<UnknownFaceRow> FacesOf(string module, IReadOnlyCollection<string> objectIds)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(objectIds);
+        if (objectIds.Count == 0)
+        {
+            return [];
+        }
+
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT v.id, v.owner_id, o.camera_id, o.start_ms, v.created_ms, n.value, v.model, v.model_version, v.vector,
+                (SELECT k.search_key FROM enrichments k WHERE k.object_id = v.owner_id AND k.module = $module AND k.kind = 'face' AND k.search_key IS NOT NULL
+                 ORDER BY k.id LIMIT 1)
+            FROM embeddings v
+            JOIN enrichments n ON n.id = v.id AND n.kind = 'face'
+            JOIN objects o ON o.id = v.owner_id
+            WHERE v.owner_kind = 'object' AND v.owner_id IN (SELECT value FROM json_each($objects)) AND v.kind = 'face' AND v.module = $module
+            AND n.crop_ref IS NOT NULL
+            ORDER BY v.created_ms DESC, v.id;
+            """;
+        command.Parameters.AddWithValue("$module", module);
+        command.Parameters.AddWithValue("$objects", System.Text.Json.JsonSerializer.Serialize(objectIds));
+        var rows = new List<UnknownFaceRow>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new UnknownFaceRow(reader.GetString(0), reader.GetString(1), reader.GetString(2), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)), reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetString(6), reader.GetString(7),
+                EmbeddingVectors.Decode((byte[])reader.GetValue(8)), reader.IsDBNull(9) ? null : reader.GetString(9)));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
     /// One unknown face (<see cref="Unknown"/>): its row id (its vector's), its track, camera, the track's start, when it was made, its
     /// value (quality, size, <c>small</c>), its vector with the model that made it, and the person its track names (null when none).
     /// </summary>

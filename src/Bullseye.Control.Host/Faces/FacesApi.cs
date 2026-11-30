@@ -442,6 +442,11 @@ public static partial class FacesApi
             }
 
             bool adding = request.Resolve == NameFaceGroupRequest.AddToExisting;
+            if (adding && chosen.SplitFrom.Contains(linked!.Id))
+            {
+                return Problems.Invalid(SplitFromThem(linked.Name));
+            }
+
             // Only faces that agree with each other are enrolled, anchored on the person added to: a chained group never gives one person
             // another's faces. The rest stay unknown and are counted.
             GroupEnrolment plan = adding ? groups.Enrolment(chosen, gallery, track => readers.MayReadSighting(who, track), samples.Samples(linked!.Id)) : plain;
@@ -762,6 +767,9 @@ public static partial class FacesApi
 
     private static FieldError NotAlike() => new("id",
         "No face of this group looks enough like this person to add. Its faces stay unknown; name them as a new person if they are someone else.");
+
+    private static FieldError SplitFromThem(string? name) => new("id",
+        $"These faces were split off from {(string.IsNullOrEmpty(name) ? "this person" : name)}, so they are not added to them. Name them as a new person if they are someone else.");
 
     private static FieldError AlreadyTheirs() => new("id", "Every face of this group that is fit to add is already this person's sample.");
 

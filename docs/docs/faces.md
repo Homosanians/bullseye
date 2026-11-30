@@ -356,7 +356,10 @@ faces**. Users with Face recognition at View see all four. Only users at Manage 
   face vector, track or sample. Bullseye only notes, apart from the faces, which tracks were
   split off and which stayed, so the two sides are never joined again however alike their faces
   are, and a re-index of their faces changes nothing. The same split again changes nothing. A
-  face seen later joins the side it is most alike to, never both, and never joins the two. A
+  face seen later joins the side it is most alike to, never both, and never joins the two. This
+  holds once a side is named, and for a side older than the newest faces Bullseye groups: a
+  group split off from someone never looks like them, and **Identify** refuses to add it to them
+  ("These faces were split off from Person A, so they are not added to them"). A
   split sighting goes on following its camera's retention like any unknown face, and the note
   goes with its track. Only sightings you may watch can be split, and never every sighting of a
   group (nothing would be left): **Select all** leaves the group's best face, and with every

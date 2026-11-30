@@ -113,6 +113,12 @@ public static partial class FacesApi
                 return Problems.Missing("The group");
             }
 
+            // A group split off from this person is never added to them, however alike its faces (PR 548 re-review).
+            if (chosen.SplitFrom.Contains(identityId))
+            {
+                return Problems.Invalid(SplitFromThem(identities.Get(identityId)?.Name));
+            }
+
             // Only faces that agree with each other are added, anchored on the person chosen; a group with none fit to add is refused at
             // once, before anyone is asked about a link.
             HashSet<string> theirs = [.. samples.Samples(identityId).Select(sample => sample.SourceObjectId).OfType<string>()];

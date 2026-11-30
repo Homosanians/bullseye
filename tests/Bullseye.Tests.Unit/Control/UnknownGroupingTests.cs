@@ -111,6 +111,36 @@ public sealed class UnknownGroupingTests
     }
 
     [Fact]
+    public void A_named_side_still_holds_its_split_and_the_other_side_never_looks_like_them()
+    {
+        // t1 was named Person A after t4 was split off from it; e, Person A again, is most alike to t1: it never joins t4.
+        UnknownFace named = Face("f1", "t1", Unit(1, 0, 0)) with { NamedAs = "person-a" };
+        UnknownFace apart = Face("f4", "t4", Unit(0.6f, 1, 0));
+        UnknownFace e = Face("f5", "t5", Unit(1, 0.2f, 0));
+
+        IReadOnlyList<UnknownGroup> groups = UnknownGrouping.Group([named, apart, e], threshold: 0.4, [Split(["t1"], ["t4"])]);
+
+        UnknownGroup theirs = groups.Single(group => group.Faces.Any(face => face.Id == "f4"));
+        Assert.Equal(["f4"], theirs.Faces.Select(face => face.Id));
+        Assert.Null(theirs.NamedAs);
+        Assert.Contains("person-a", theirs.SplitFrom);
+        Assert.Equal("person-a", groups.Single(group => group.Faces.Any(face => face.Id == "f5")).NamedAs);
+    }
+
+    [Fact]
+    public void A_side_past_the_window_still_holds_its_split()
+    {
+        UnknownFace apart = Face("f4", "t4", Unit(0.6f, 1, 0));
+        UnknownFace e = Face("f5", "t5", Unit(1, 0.2f, 0));
+        UnknownFace old = Face("f1", "t1", Unit(1, 0, 0));
+
+        IReadOnlyList<UnknownGroup> groups = UnknownGrouping.Group([apart, e], threshold: 0.4, [Split(["t1"], ["t4"])], beyond: [old]);
+
+        Assert.Equal(2, groups.Count);
+        Assert.DoesNotContain(groups, group => group.Faces.Any(face => face.Id == "f1"));
+    }
+
+    [Fact]
     public void A_named_face_still_says_whom_a_split_group_looks_like()
     {
         UnknownFace a = Face("f1", "t1", Unit(1, 0, 0));

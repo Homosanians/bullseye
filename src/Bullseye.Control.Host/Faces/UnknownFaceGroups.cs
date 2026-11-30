@@ -178,7 +178,19 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
             .Select(split => new FaceSplit(split.Key,
                 split.Where(row => !row.Apart).Select(row => row.ObjectId).ToHashSet(StringComparer.Ordinal),
                 split.Where(row => row.Apart).Select(row => row.ObjectId).ToHashSet(StringComparer.Ordinal)))];
-        return new UnknownGroups(UnknownGrouping.Group(faces, settings.ResolveGlobal().Settings.FaceMatchThreshold, splits), truncated);
+
+        // A side's tracks past the newest faces grouped still hold it (PR 548 re-review): their faces are read whatever their age, only to
+        // anchor the side, never grouped or shown; still only large faces of cameras the user may watch.
+        HashSet<string> read = [.. faces.Select(face => face.ObjectId)];
+        string[] missing = [.. splits.SelectMany(split => split.Kept.Concat(split.Apart)).Where(track => !read.Contains(track)).Distinct(StringComparer.Ordinal)];
+        UnknownFace[] beyond = [.. store.FacesOf(module.Id, missing)
+            .Where(row => readers.MayRead(who, row.CameraId) && !Flag(ValueOf(row.Value), "small"))
+            .Select(row => new UnknownFace(row.Id, row.ObjectId, row.CameraId, row.At, Number(ValueOf(row.Value), "quality") ?? 0, row.Vector, row.Model,
+                row.ModelVersion)
+            {
+                NamedAs = row.NamedAs ?? enrolledFrom.GetValueOrDefault(row.ObjectId),
+            })];
+        return new UnknownGroups(UnknownGrouping.Group(faces, settings.ResolveGlobal().Settings.FaceMatchThreshold, splits, beyond), truncated);
     }
 
     /// <summary>A group as the screen shows it.</summary>
