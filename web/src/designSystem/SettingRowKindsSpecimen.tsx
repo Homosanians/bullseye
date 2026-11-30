@@ -219,7 +219,7 @@ export function ChoiceRowNoChevronSpecimen() {
 }
 
 const RULES = [
-  { value: 'space', label: 'As space allows' },
+  { value: 'space', label: 'Max allocated' },
   { value: 'upTo', label: 'Up to' },
   { value: 'apart', label: 'Same as continuous' },
 ] as const;
@@ -258,7 +258,7 @@ export function ChoiceInlineWideSpecimen() {
             <div className={styles.choiceInlineRow}>
               <span className={styles.chevronRowDontLabel}>Low quality</span>
               <span className={styles.choiceInlineControl}>
-                <span className={styles.choiceInlineValue}>As space allows</span>
+                <span className={styles.choiceInlineValue}>Max allocated</span>
                 <span className={styles.choiceInlineDetail}>12 of 14 d</span>
               </span>
             </div>

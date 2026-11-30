@@ -192,7 +192,7 @@ test('with an age limit the age limit bounds event footage, so there is no event
 
   for (const name of ['More about Events share', 'More about Events']) {
     const tip = tipOf(within(form).getByRole('button', { name }));
-    expect(tip).toHaveTextContent(/space/);
+    expect(tip).toHaveTextContent(/space|Max allocated/);
     expect(within(tip).queryByText(/^At most as long as/)).toBeNull();
   }
 });

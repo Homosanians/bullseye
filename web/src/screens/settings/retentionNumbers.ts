@@ -311,7 +311,7 @@ export function cellNumbers(
   };
 }
 
-/** The rule a cell's row says: As space allows, Up to 12 h, Same as regular; Not kept (events only). */
+/** The rule a cell's row says: Max allocated, Up to 12 h, Same as regular; Not kept (events only). */
 function ruleText(grid: GridState, key: CellKey): string {
   const rule = grid.cells[key];
   const isEvent = key === 'eventHigh' || key === 'eventLow';

@@ -738,7 +738,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       'events only',
       'saver',
       'preset',
-      'as space allows',
+      'max allocated',
       'up to',
       'not kept apart',
       'hours',

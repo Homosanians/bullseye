@@ -43,7 +43,7 @@ export function EventLogCap({ days }: { days: number }) {
 }
 
 /**
- * The event log's days where they cap event footage As space allows: under Automatic with no age limit, the share has no age
+ * The event log's days where they cap event footage Max allocated: under Automatic with no age limit, the share has no age
  * of its own, so a counted event's row, which protects its footage, lives as long as the event log keeps it (owner,
  * 2026-11-29). Under Fixed days the days bound it, and with an age limit that limit does; then null, and no line is drawn.
  */
