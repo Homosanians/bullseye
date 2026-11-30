@@ -74,7 +74,7 @@ async function setEventRule(
   user: ReturnType<typeof userEvent.setup>,
   form: HTMLElement,
   quality: 'high' | 'low',
-  rule: 'As space allows' | 'Up to' | 'Same as continuous',
+  rule: 'Max allocated' | 'Up to' | 'Same as continuous',
 ) {
   await user.click(eventCell(form, quality));
   const dialog = screen.getByRole('dialog');
@@ -94,12 +94,12 @@ function patched(calls: string[], target: string): Record<string, unknown> | und
     .values;
 }
 
-test('event footage is kept by its share by default: both event cells read As space allows', async () => {
+test('event footage is kept by its share by default: both event cells read Max allocated', async () => {
   renderSettings();
   const form = await retention();
 
-  expect(eventCell(form, 'high')).toHaveAccessibleName(/^Events, high quality: As space allows/);
-  expect(eventCell(form, 'low')).toHaveAccessibleName(/^Events, low quality: As space allows/);
+  expect(eventCell(form, 'high')).toHaveAccessibleName(/^Events, high quality: Max allocated/);
+  expect(eventCell(form, 'low')).toHaveAccessibleName(/^Events, low quality: Max allocated/);
   // The mode, its days and its quality are the grid's now.
   expect(within(form).queryByRole('radiogroup', { name: 'Event footage mode' })).toBeNull();
   expect(within(form).queryByRole('radiogroup', { name: 'Event quality' })).toBeNull();
@@ -126,13 +126,13 @@ test('under fixed days an event cell Up to writes the days mode, its quality and
   });
 });
 
-test('As space allows on both event cells is the share: its percent and its split are under Space split', async () => {
+test('Max allocated on both event cells is the share: its percent and its split are under Space split', async () => {
   const user = sheetUser();
   const { calls } = renderSettings(createMockControlPlane(Date.now(), { eventMode: 'off' }));
   const form = await retention();
 
-  await setEventRule(user, form, 'high', 'As space allows');
-  await setEventRule(user, form, 'low', 'As space allows');
+  await setEventRule(user, form, 'high', 'Max allocated');
+  await setEventRule(user, form, 'low', 'Max allocated');
   openSpaceSplit(form);
 
   expect(within(form).getByRole('spinbutton', { name: 'Events share' })).toHaveValue(20);
@@ -224,8 +224,8 @@ test('a camera keeps its own event footage from its panel', async () => {
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
   const form = openSpaceSplit(await within(panel).findByRole('form', { name: 'Gate settings' }));
 
-  await setEventRule(user, form, 'high', 'As space allows');
-  expect(eventCell(form, 'high')).toHaveTextContent('As space allows');
+  await setEventRule(user, form, 'high', 'Max allocated');
+  expect(eventCell(form, 'high')).toHaveTextContent('Max allocated');
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
   await within(form).findByRole('group', { name: 'Kept footage' });
 

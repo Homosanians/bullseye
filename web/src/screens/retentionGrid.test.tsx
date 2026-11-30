@@ -85,7 +85,7 @@ test("shows each cell's rule and estimate", () => {
   expect(cell(/^Continuous, high quality/)).toHaveTextContent('Up to 12 h');
   expect(cell(/^Continuous, high quality/)).toHaveTextContent('6 h of up to 12 h');
   expect(cell(/^Continuous, low quality/)).toHaveAccessibleName(
-    'Continuous, low quality: As space allows, 2 of 14 d',
+    'Continuous, low quality: Max allocated, 2 of 14 d',
   );
   expect(cell(/^Events, high quality/)).toHaveTextContent('Up to 7 days');
   expect(cell(/^Events, low quality/)).toHaveAccessibleName(
@@ -112,7 +112,7 @@ test("opens a popover with the cell's rules and saves an Up to of 12 h", async (
   // A popover by the cell on a desktop window, never a phone's sheet.
   expect(dialog).toHaveAttribute('data-popover');
   const rules = within(dialog).getByRole('radiogroup', { name: 'Rule' });
-  expect(within(rules).getByRole('radio', { name: 'As space allows' })).toBeChecked();
+  expect(within(rules).getByRole('radio', { name: 'Max allocated' })).toBeChecked();
   await user.click(within(rules).getByRole('radio', { name: 'Up to' }));
   expect(lastGrid(onChange).cells.regularLow.kind).toBe('upTo');
 
@@ -149,14 +149,14 @@ test('the Regular and Events subheadings each carry an (i) tip saying what every
   render(<Harness start={CUSTOM} />);
   await user.click(screen.getByRole('button', { name: 'More about Continuous' }));
   let tip = await screen.findByRole('tooltip');
-  expect(tip).toHaveTextContent('As space allows: kept until the disk is full.');
+  expect(tip).toHaveTextContent('Max allocated: kept as long as its allocated space or time allows.');
   expect(tip).toHaveTextContent('Up to: deleted after this long, even with room left.');
   await user.keyboard('{Escape}');
 
   await user.click(screen.getByRole('button', { name: 'More about Events' }));
   tip = await screen.findByRole('tooltip');
   expect(tip).toHaveTextContent('Same as continuous: deleted with continuous footage.');
-  expect(tip).toHaveTextContent('As space allows: kept after continuous footage is deleted.');
+  expect(tip).toHaveTextContent('Max allocated: kept after continuous footage is deleted.');
   expect(tip).toHaveTextContent('Up to: kept after continuous footage, at most this long.');
 });
 
@@ -176,10 +176,10 @@ test('offers Same as continuous on event cells only', async () => {
   await user.click(cell(/^Events, low quality/));
   dialog = screen.getByRole('dialog', { name: 'Events, low quality' });
   expect(within(dialog).getByRole('radio', { name: 'Same as continuous' })).toBeChecked();
-  expect(within(dialog).getByRole('radio', { name: 'As space allows' })).toBeInTheDocument();
+  expect(within(dialog).getByRole('radio', { name: 'Max allocated' })).toBeInTheDocument();
 });
 
-test('under Fixed days a regular cell offers no As space allows', async () => {
+test('under Fixed days a regular cell offers no Max allocated', async () => {
   stubViewportWidth(1440);
   stubNoRoomInline();
   const user = userEvent.setup();
@@ -196,7 +196,7 @@ test('under Fixed days a regular cell offers no As space allows', async () => {
   render(<Harness start={days} presets={false} />);
   await user.click(cell(/^Continuous, low quality/));
   const dialog = screen.getByRole('dialog', { name: 'Continuous, low quality' });
-  expect(within(dialog).queryByRole('radio', { name: 'As space allows' })).not.toBeInTheDocument();
+  expect(within(dialog).queryByRole('radio', { name: 'Max allocated' })).not.toBeInTheDocument();
   await user.keyboard('{Escape}');
   // With both event cells kept with the regular footage, they stay pressable: the only way back.
   await user.click(cell(/^Events, high quality/));
@@ -221,7 +221,7 @@ test('picks a preset and shows Custom after an edit', async () => {
 
   await user.click(cell(/^Continuous, high quality/));
   const dialog = screen.getByRole('dialog', { name: 'Continuous, high quality' });
-  await user.click(within(dialog).getByRole('radio', { name: 'As space allows' }));
+  await user.click(within(dialog).getByRole('radio', { name: 'Max allocated' }));
   await user.keyboard('{Escape}');
   expect(within(presets).getByRole('radio', { name: 'Custom' })).toBeChecked();
 
@@ -259,11 +259,11 @@ test('with Kept off, a regular cell that has a problem still says it as text', (
   };
   render(<Harness start={off} />);
   expect(
-    screen.getByText('Continuous, high quality: Up to 0 h is not a cap; choose As space allows'),
+    screen.getByText('Continuous, high quality: Up to 0 h is not a cap; choose Max allocated'),
   ).toBeVisible();
   // The cell is not pressed while regular footage is not kept, but it is still described by its problem.
   expect(cell(/^Continuous, high quality/)).toHaveAccessibleDescription(
-    'Continuous, high quality: Up to 0 h is not a cap; choose As space allows',
+    'Continuous, high quality: Up to 0 h is not a cap; choose Max allocated',
   );
 });
 
@@ -277,7 +277,7 @@ test('the problem in the editor describes its field', async () => {
   const field = within(dialog).getByRole('spinbutton', { name: 'Up to' });
   await user.clear(field);
   await user.type(field, '0');
-  expect(field).toHaveAccessibleDescription('Up to 0 h is not a cap; choose As space allows');
+  expect(field).toHaveAccessibleDescription('Up to 0 h is not a cap; choose Max allocated');
 });
 
 test('shows the reset on an overridden cell and calls onReset', async () => {
@@ -309,10 +309,10 @@ test('names the cell in its error', async () => {
   const field = within(dialog).getByRole('spinbutton', { name: 'Up to' });
   await user.clear(field);
   await user.type(field, '0');
-  expect(within(dialog).getByText('Up to 0 h is not a cap; choose As space allows')).toBeVisible();
+  expect(within(dialog).getByText('Up to 0 h is not a cap; choose Max allocated')).toBeVisible();
   await user.keyboard('{Escape}');
   expect(cell(/^Continuous, high quality/)).toHaveAccessibleDescription(
-    'Continuous, high quality: Up to 0 h is not a cap; choose As space allows',
+    'Continuous, high quality: Up to 0 h is not a cap; choose Max allocated',
   );
 });
 

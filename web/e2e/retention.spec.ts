@@ -25,7 +25,7 @@ async function setEventRule(
   page: import('@playwright/test').Page,
   form: Locator,
   quality: 'high' | 'low',
-  rule: 'As space allows' | 'Up to' | 'Same as regular',
+  rule: 'Max allocated' | 'Up to' | 'Same as regular',
 ) {
   await form.getByRole('button', { name: new RegExp(`^Events, ${quality} quality`) }).click();
   const editor = page.getByRole('dialog', { name: `Events, ${quality} quality` });
@@ -297,8 +297,8 @@ for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto('./#/settings/storage/retention');
     const form = page.getByRole('form', { name: 'Retention' });
-    await setEventRule(page, form, 'high', 'As space allows');
-    await setEventRule(page, form, 'low', 'As space allows');
+    await setEventRule(page, form, 'high', 'Max allocated');
+    await setEventRule(page, form, 'low', 'Max allocated');
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
 
@@ -336,7 +336,7 @@ for (const width of [360, 1280]) {
     await page.goto('./#/settings/storage/retention');
     const form = page.getByRole('form', { name: 'Retention' });
     await expect(form.getByRole('group', { name: 'Kept footage' })).toBeVisible();
-    await setEventRule(page, form, 'high', 'As space allows');
+    await setEventRule(page, form, 'high', 'Max allocated');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );
@@ -353,7 +353,7 @@ for (const width of [360, 1280]) {
     await panel.getByRole('tab', { name: 'Settings' }).click();
     const own = panel.getByRole('form', { name: 'Gate settings' });
     await expect(own.getByRole('group', { name: 'Kept footage' })).toBeVisible();
-    await setEventRule(page, own, 'low', 'As space allows');
+    await setEventRule(page, own, 'low', 'Max allocated');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       width,
     );

@@ -83,7 +83,7 @@ test('the default is the automatic retention, with the slider at thirty percent 
   // The days are not shown: the grid's cells say what is kept (retention grid plan, Task 6).
   expect(within(form).queryByRole('spinbutton', { name: 'Total days' })).toBeNull();
   expect(
-    within(form).getByRole('button', { name: /^Continuous, low quality: As space allows/ }),
+    within(form).getByRole('button', { name: /^Continuous, low quality: Max allocated/ }),
   ).toBeVisible();
   expect(within(form).getByText('Cameras with their own retention override these.')).toBeVisible();
 });
