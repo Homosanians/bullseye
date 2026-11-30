@@ -68,7 +68,7 @@ public sealed class FaceSightingsApiTests
         int? size = null)
     {
         // Tracks made without a time are a few seconds apart: two tracks seen at one moment on one camera are two people, never one group.
-        DateTimeOffset start = host.Time.GetUtcNow() - (ago ?? TimeSpan.FromMinutes(10) + TimeSpan.FromSeconds(2 * Interlocked.Increment(ref _tracks) % 240));
+        DateTimeOffset start = host.Time.GetUtcNow() - (ago ?? TimeSpan.FromMinutes(10) + TimeSpan.FromMilliseconds(1500.0 * (Interlocked.Increment(ref _tracks) % 20_000)));
         string objectId = GlobalIds.New(start, Random);
         LogsHarness.PutObject(host.Services.GetRequiredService<LogDatabase>(), host.Services.GetRequiredService<ObjectStore>(),
             new ObjectRow(objectId, camera, AnalysisSources.ServerAnalytics, DetectorLabels.Person, null, start, start.AddSeconds(5), "event", 0.9, "t", null, null, start));
