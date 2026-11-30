@@ -3,9 +3,10 @@ using Bullseye.Control.Domain.Faces;
 namespace Bullseye.Tests.Unit.Control;
 
 /// <summary>
-/// 1h D9: unknown faces grouped by likeness at the match threshold, so a person seen many times is named once; a face joins a group only
-/// when it is alike to every face of it (complete link), so a chain of neighbours never becomes one group. A group is a
-/// computed view, never a person. Vectors are made up; no real face.
+/// 1h D9: unknown faces grouped by likeness at the match threshold, so a person seen many times is named once. Since 
+/// two groups join only when alike on average over every pair of their faces (average link), and two groups of several tracks only
+/// through two core faces (each alike to faces of at least two other tracks), so a chain of neighbours or one bridge face never makes one
+/// group. A group is a computed view, never a person. Vectors are made up; no real face.
 /// </summary>
 public sealed class UnknownGroupingTests
 {
@@ -184,6 +185,28 @@ public sealed class UnknownGroupingTests
 
         Assert.True(groups.Count >= 3);
         Assert.DoesNotContain(groups, group => group.Faces.Any(face => face.Id == "c00") && group.Faces.Any(face => face.Id == "c11"));
+    }
+
+    [Fact]
+    public void A_bridge_face_alike_to_two_crops_of_one_track_is_no_core_face_and_never_merges_two_groups()
+    {
+        // PR 552 review: the core rule counts other tracks, not crops. Axes: 0 shared by every face (cosine 0.45 between any two), 1 the
+        // first group's, 2 the second's, 3 the bridge's. The two groups are alike enough on average (0.51 at 0.5) and the only links
+        // between them are from x to two crops of one track, ty: x is alike to one other track alone, so it is no core face.
+        float s = (float)Math.Sqrt(0.45), r = (float)Math.Sqrt(0.55), h = (float)Math.Sqrt(0.275);
+        UnknownFace x = Face("x1", "tx", [s, 0, 0, r]);
+        UnknownFace x2 = Face("x2", "tx", [s, r, 0, 0]);
+        UnknownFace p = Face("p1", "tp", [s, r, 0, 0]);
+        UnknownFace y1 = Face("y1", "ty", [s, 0, h, h]);
+        UnknownFace y1b = Face("y3", "ty", [s, 0, h, h]);
+        UnknownFace y2 = Face("y2", "ty", [s, 0, r, 0]);
+        UnknownFace q = Face("q1", "tq", [s, 0, r, 0]);
+
+        IReadOnlyList<UnknownGroup> groups = UnknownGrouping.Group([x, x2, p, y1, y1b, y2, q], threshold: 0.5);
+
+        Assert.Equal(2, groups.Count);
+        Assert.Contains(groups, group => group.Faces.Select(face => face.ObjectId).Distinct().Order().SequenceEqual(["tp", "tx"]));
+        Assert.Contains(groups, group => group.Faces.Select(face => face.ObjectId).Distinct().Order().SequenceEqual(["tq", "ty"]));
     }
 
     [Fact]

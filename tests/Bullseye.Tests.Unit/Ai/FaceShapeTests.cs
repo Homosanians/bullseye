@@ -98,6 +98,29 @@ public sealed class FaceShapeTests
         Assert.Equal(FaceShapeFault.OutOfProportion, FaceShape.Judge(Face(spread)));
     }
 
+    // ---------- Layouts as the detector gives them on what is not a face ----------
+
+    public static TheoryData<string, FacePoint[]> NotFaces => new()
+    {
+        // A crop of a hat alone: the points squeezed into the brim, the "mouth" and "nose" above the "eyes".
+        { "hat only", [new(40, 30), new(70, 31), new(56, 22), new(45, 15), new(67, 15)] },
+        // A hat brim over a face hidden below it: the eyes found on the brim's lower edge, under the nose found on the crown.
+        { "eyes below the nose", [new(38, 70), new(74, 70), new(56, 50), new(42, 90), new(70, 90)] },
+        // The back of a head: the points bunched near the middle of the hair.
+        { "back of a head", [new(52, 60), new(60, 60), new(56, 62), new(53, 64), new(59, 64)] },
+        // A blob: points anywhere in the box.
+        { "blob", [new(10, 90), new(100, 20), new(30, 30), new(90, 95), new(60, 5)] },
+        // An ear and the side of the head: the eyes stacked on one another.
+        { "eyes stacked", [new(56, 30), new(58, 70), new(70, 52), new(40, 85), new(45, 95)] },
+    };
+
+    [Theory]
+    [MemberData(nameof(NotFaces))]
+    public void A_layout_a_detector_gives_on_what_is_not_a_face_is_dropped(string what, FacePoint[] landmarks)
+    {
+        Assert.False(FaceShape.Judge(Face(landmarks)) == FaceShapeFault.None, what);
+    }
+
     [Fact]
     public void The_fit_error_cap_is_inclusive()
     {

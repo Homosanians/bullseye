@@ -332,8 +332,9 @@ public sealed class FaceSightingsApiTests
     }
 
     [Fact]
-    public async Task A_sighting_whose_lead_face_is_gone_is_listed_as_unclear()
+    public async Task A_sighting_whose_lead_face_is_gone_names_no_one_and_says_its_face_is_not_kept()
     {
+        // PR 552 review: a face that is no longer kept was said to be of low quality; it is not kept, and nothing is known of its quality.
         await using ControlHostFixture host = await StartAsync();
         string person = await PersonAsync(host, "Person A");
         string track = Track(host, "gate", FaceOf(1), quality: 0.6);
@@ -342,7 +343,7 @@ public sealed class FaceSightingsApiTests
         JsonElement item = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Sightings)));
 
         Assert.Equal(JsonValueKind.Null, item.GetProperty("identity").ValueKind);
-        Assert.Equal("low_quality", item.GetProperty("unclear").GetString());
+        Assert.Equal("gone", item.GetProperty("unclear").GetString());
         Assert.Equal(JsonValueKind.Null, item.GetProperty("quality").ValueKind);
     }
 

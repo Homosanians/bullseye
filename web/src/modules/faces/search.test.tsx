@@ -211,6 +211,24 @@ test("the event's details say the face's quality, and why an unclear face is unc
   expect(within(read).getByText('0.06, too unclear to recognise: turned away')).toBeInTheDocument();
   expect(within(read).queryByText('Person A')).toBeNull();
   expect(within(read).queryByRole('button')).toBeNull();
+  cleanup();
+
+  // A face no longer kept is not kept, never "low quality".
+  const gone: ApiClient = {
+    ...api,
+    listFaceSightings: async (query) => {
+      const page = await api.listFaceSightings(query);
+      return {
+        ...page,
+        items: page.items.map((one) => ({ ...one, quality: null, unclear: 'gone' as const })),
+      };
+    },
+  };
+  renderRead(gone, 'object-face-1', 'details');
+  const left = await screen.findByTestId('module-read');
+  expect(within(left).getByText('Face not kept')).toBeInTheDocument();
+  expect(within(left).getByText('Not kept')).toBeInTheDocument();
+  expect(within(left).queryByText(/low quality|unclear/i)).toBeNull();
 });
 
 test('a verdict is saved on its own button', async () => {

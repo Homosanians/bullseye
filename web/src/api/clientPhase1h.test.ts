@@ -30,6 +30,9 @@ test('a sighting carries its quality and, when unclear, why', () => {
       next: null,
     }),
   ).toBe(true);
+  expect(
+    isFaceSightingsPage({ items: [{ ...unclear, quality: null, unclear: 'gone' }], next: null }),
+  ).toBe(true);
   expect(isFaceSightingsPage({ items: [{ ...unclear, unclear: 'fuzzy' }], next: null })).toBe(
     false,
   );
