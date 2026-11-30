@@ -427,7 +427,7 @@ test('removing several that fails partway says how many were not removed, and ke
   expect(within(card).getAllByRole('checkbox', { checked: true })).toHaveLength(1);
 });
 
-test('a sample from a sighting opens Who is this? for another person', async () => {
+test('a sample from a sighting opens Identify for another person', async () => {
   const api = await box();
   await api.addFaceSample('person-a', { sightingId: 'face-3' });
   const user = renderFaces(api);
@@ -437,8 +437,8 @@ test('a sample from a sighting opens Who is this? for another person', async () 
   const boxes = within(samples).getAllByRole('checkbox');
   await user.click(boxes[1] as HTMLElement);
 
-  await user.click(within(card).getByRole('button', { name: 'Who is this?' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Who is this?' });
+  await user.click(within(card).getByRole('button', { name: 'Identify' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Identify' });
   // The person it is a sample of is not offered, and no new person is made from it here.
   expect(within(dialog).queryByRole('option', { name: 'Person A' })).toBeNull();
   expect(await within(dialog).findByRole('option', { name: 'Person B' })).toBeInTheDocument();

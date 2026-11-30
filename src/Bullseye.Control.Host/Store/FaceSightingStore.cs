@@ -168,6 +168,64 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         });
     }
 
+    /// <summary>One side of a split: a track, and whether it was moved apart (else it stayed in the group it was split from).</summary>
+    public sealed record SplitRow(string SplitId, string ObjectId, bool Apart);
+
+    /// <summary>
+    /// Split off (PR 548 review): records split <paramref name="splitId"/>, the tracks <paramref name="apart"/> moved out
+    /// of a group and the tracks <paramref name="kept"/> left in it, in <c>faces_group_splits</c>, so the unknown face groups never join the
+    /// two sides. Only that table is written, in one transaction: no face, vector, track or crop is touched, and a row already there is left
+    /// as it is (the same split again changes nothing). Returns how many rows were added.
+    /// </summary>
+    public int SplitOff(string splitId, IReadOnlyCollection<string> kept, IReadOnlyCollection<string> apart, DateTimeOffset at)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(splitId);
+        ArgumentNullException.ThrowIfNull(kept);
+        ArgumentNullException.ThrowIfNull(apart);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT OR IGNORE INTO faces_group_splits (split_id, object_id, apart, created_ms)
+                SELECT $split, value, 0, $at FROM json_each($kept)
+                UNION ALL SELECT $split, value, 1, $at FROM json_each($apart);
+                """;
+            command.Parameters.AddWithValue("$split", splitId);
+            command.Parameters.AddWithValue("$kept", System.Text.Json.JsonSerializer.Serialize(kept));
+            command.Parameters.AddWithValue("$apart", System.Text.Json.JsonSerializer.Serialize(apart));
+            command.Parameters.AddWithValue("$at", at.ToUnixTimeMilliseconds());
+            return command.ExecuteNonQuery();
+        });
+    }
+
+    /// <summary>
+    /// The splits that name any of <paramref name="objectIds"/>, every side of each (<see cref="SplitOff"/>), or of split
+    /// <paramref name="splitId"/> alone when it is given.
+    /// </summary>
+    public IReadOnlyList<SplitRow> Splits(IReadOnlyCollection<string> objectIds, string? splitId = null)
+    {
+        ArgumentNullException.ThrowIfNull(objectIds);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT split_id, object_id, apart FROM faces_group_splits
+            WHERE split_id IN (SELECT s.split_id FROM faces_group_splits s WHERE s.object_id IN (SELECT value FROM json_each($objects)))
+            AND ($split IS NULL OR split_id = $split)
+            ORDER BY split_id, object_id;
+            """;
+        command.Parameters.AddWithValue("$objects", System.Text.Json.JsonSerializer.Serialize(objectIds));
+        command.Parameters.AddWithValue("$split", (object?)splitId ?? DBNull.Value);
+        var rows = new List<SplitRow>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new SplitRow(reader.GetString(0), reader.GetString(1), reader.GetInt64(2) == 1));
+        }
+
+        return rows;
+    }
+
     /// <summary>
     /// One face of a module's: the camera of its object and its crop file (null when it kept none); null when there is no such face
     /// (1h Task 11: the picture of a face list's push).
@@ -313,6 +371,46 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         }
 
         return (rows, full);
+    }
+
+    /// <summary>
+    /// The faces of the tracks <paramref name="objectIds"/> as <see cref="Unknown"/> reads them, whatever their age (PR 548 re-review: the sides
+    /// of a split past the newest faces grouped still hold it), by <c>embeddings_by_owner</c>.
+    /// </summary>
+    public IReadOnlyList<UnknownFaceRow> FacesOf(string module, IReadOnlyCollection<string> objectIds)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(objectIds);
+        if (objectIds.Count == 0)
+        {
+            return [];
+        }
+
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT v.id, v.owner_id, o.camera_id, o.start_ms, v.created_ms, n.value, v.model, v.model_version, v.vector,
+                (SELECT k.search_key FROM enrichments k WHERE k.object_id = v.owner_id AND k.module = $module AND k.kind = 'face' AND k.search_key IS NOT NULL
+                 ORDER BY k.id LIMIT 1)
+            FROM embeddings v
+            JOIN enrichments n ON n.id = v.id AND n.kind = 'face'
+            JOIN objects o ON o.id = v.owner_id
+            WHERE v.owner_kind = 'object' AND v.owner_id IN (SELECT value FROM json_each($objects)) AND v.kind = 'face' AND v.module = $module
+            AND n.crop_ref IS NOT NULL
+            ORDER BY v.created_ms DESC, v.id;
+            """;
+        command.Parameters.AddWithValue("$module", module);
+        command.Parameters.AddWithValue("$objects", System.Text.Json.JsonSerializer.Serialize(objectIds));
+        var rows = new List<UnknownFaceRow>();
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            rows.Add(new UnknownFaceRow(reader.GetString(0), reader.GetString(1), reader.GetString(2), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(3)),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4)), reader.IsDBNull(5) ? null : reader.GetString(5), reader.GetString(6), reader.GetString(7),
+                EmbeddingVectors.Decode((byte[])reader.GetValue(8)), reader.IsDBNull(9) ? null : reader.GetString(9)));
+        }
+
+        return rows;
     }
 
     /// <summary>

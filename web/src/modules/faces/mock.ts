@@ -9,8 +9,8 @@
  *
  * The seed is made up: no real face, name or picture is ever in git (1h Global Constraints). Two
  * people, "Person A" (on the list "Staff") and "Person B"; three sightings on `gate`: Person A named
- * by one face, an unknown face the middle tier suggests is Person A, and an unknown face; one group
- * of unknown faces. The threshold is not calibrated, so no match is called "high" (1h Q1).
+ * by one face, an unknown face the middle tier suggests is Person A, and an unknown face; four groups
+ * of unknown faces on several cameras. The threshold is not calibrated, so no match is called "high" (1h Q1).
  */
 import type { Answer } from '../../api/mockPhase1f';
 import {
@@ -181,7 +181,8 @@ interface StoredIdentity {
 
 interface StoredGroup {
   id: string;
-  sightings: { camera: string; at: string; quality: number }[];
+  /** Its sightings, one per track (`id`), the face's picture under the track's id. */
+  sightings: { id: string; camera: string; at: string; quality: number }[];
   /** The person enrolled already whom the group looks like, if any: naming it asks first. */
   linkedTo?: string;
 }
@@ -291,10 +292,41 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       {
         id: 'group-1',
         sightings: [
-          { camera: 'gate', at: iso(-70 * 60_000), quality: 0.7 },
-          { camera: 'gate', at: iso(-26 * 3_600_000), quality: 0.6 },
-          { camera: 'gate', at: iso(-50 * 3_600_000), quality: 0.5 },
+          { id: 'track-1a', camera: 'gate', at: iso(-70 * 60_000), quality: 0.7 },
+          { id: 'track-1b', camera: 'gate', at: iso(-72 * 60_000), quality: 0.55 },
+          { id: 'track-1c', camera: 'dune', at: iso(-26 * 3_600_000), quality: 0.6 },
+          { id: 'track-1d', camera: 'gate', at: iso(-26.5 * 3_600_000), quality: 0.4 },
+          { id: 'track-1e', camera: 'dune', at: iso(-50 * 3_600_000), quality: 0.45 },
+          { id: 'track-1f', camera: 'gate', at: iso(-50.2 * 3_600_000), quality: 0.5 },
         ],
+      },
+    ],
+    [
+      'group-2',
+      {
+        id: 'group-2',
+        sightings: [
+          { id: 'track-2a', camera: 'porch', at: iso(-3 * 3_600_000), quality: 0.6 },
+          { id: 'track-2b', camera: 'porch', at: iso(-27 * 3_600_000), quality: 0.5 },
+          { id: 'track-2c', camera: 'porch', at: iso(-75 * 3_600_000), quality: 0.4 },
+        ],
+      },
+    ],
+    [
+      'group-3',
+      {
+        id: 'group-3',
+        sightings: [
+          { id: 'track-3a', camera: 'yard', at: iso(-240 * 3_600_000), quality: 0.6 },
+          { id: 'track-3b', camera: 'yard', at: iso(-241 * 3_600_000), quality: 0.5 },
+        ],
+      },
+    ],
+    [
+      'group-4',
+      {
+        id: 'group-4',
+        sightings: [{ id: 'track-4a', camera: 'gate', at: iso(-5 * 60_000), quality: 0.6 }],
       },
     ],
   ]);
@@ -416,7 +448,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       firstAt: times[0] ?? iso(0),
       lastAt: times.at(-1) ?? iso(0),
       cameras: [...new Set(group.sightings.map((one) => one.camera))],
-      cropUrl: `api/v1/faces/unknown-groups/${group.id}/crop`,
+      // As the server's: a group is drawn by its best face, the same picture as that sighting's.
+      cropUrl: `api/v1/faces/unknown-groups/${group.sightings.toSorted((a, b) => b.quality - a.quality)[0]?.id ?? group.id}/crop`,
     };
   };
 
@@ -837,6 +870,65 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           .map(asGroup),
         truncated: false,
       }),
+
+    // A group's sightings, newest first, a page at a time; only those the user may watch.
+    'GET faces/unknown-groups/{id}/sightings': (_request, id, query) => {
+      const refused = refuseRead();
+      if (refused) return refused;
+      const group = groups.get(id);
+      const shown = (group?.sightings ?? [])
+        .filter((one) => env.mayPlayBack(one.camera))
+        .toSorted((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
+      if (shown.length === 0) return notFound('The group was not found');
+      const limit = Number(query.get('limit') ?? SIGHTINGS_PAGE);
+      if (!Number.isInteger(limit) || limit < 1 || limit > SIGHTINGS_PAGE) {
+        return invalid([{ path: 'limit', message: `Ask for 1 to ${String(SIGHTINGS_PAGE)}.` }]);
+      }
+      const cursor = query.get('cursor');
+      const from = cursor === null ? 0 : shown.findIndex((one) => one.id === cursor) + 1;
+      const page = shown.slice(from, from + limit);
+      return ok(200, {
+        items: page.map((one) => ({
+          id: one.id,
+          camera: one.camera,
+          at: one.at,
+          cropUrl: `api/v1/faces/unknown-groups/${one.id}/crop`,
+        })),
+        next: from + limit < shown.length ? (page.at(-1)?.id ?? null) : null,
+      });
+    },
+
+    // Split off: the sightings given go into a group of their own; the same split again changes nothing.
+    'POST faces/unknown-groups/{id}/split': (request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const asked = [...new Set(request.sightingIds)];
+      const apart = [...groups.values()].find(
+        (one) =>
+          one.id !== id &&
+          one.sightings.length === asked.length &&
+          one.sightings.every((sighting) => asked.includes(sighting.id)),
+      );
+      const group = groups.get(id);
+      if (apart && asked.length > 0)
+        return ok(200, { groupId: group?.id ?? null, splitGroupId: apart.id });
+      if (!group) return notFound('The group was not found');
+      const moving = group.sightings.filter((one) => asked.includes(one.id));
+      if (asked.length === 0 || moving.length !== asked.length) {
+        return invalid([
+          { path: 'sightingIds', message: 'Only sightings of this group can be split off.' },
+        ]);
+      }
+      if (moving.length === group.sightings.length) {
+        return invalid([
+          { path: 'sightingIds', message: 'Leave at least one sighting in the group.' },
+        ]);
+      }
+      group.sightings = group.sightings.filter((one) => !asked.includes(one.id));
+      const made: StoredGroup = { id: newId('split-group'), sightings: moving };
+      groups.set(made.id, made);
+      return ok(200, { groupId: group.id, splitGroupId: made.id });
+    },
 
     'POST faces/unknown-groups/{id}/name': (request, id) => {
       const refused = refuseWrite();

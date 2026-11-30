@@ -16,7 +16,7 @@ import { SEARCH_FILTERS } from './searchFilters';
 
 /*
  * 1h Task 13: Search's Person and Unknown faces (drawn by the faces module only while it is on),
- * a face's claim on a result, a feed row and the event's details, and a manager's Who is this? and
+ * a face's claim on a result, a feed row and the event's details, and a manager's Identify and
  * Right person / Wrong person there. The mock's people are made up ("Person A", "Person B").
  */
 
@@ -166,20 +166,20 @@ test('an identity claim shows method and word', async () => {
   expect(within(suggested).queryByText('Person A')).toBeNull();
 });
 
-test('a viewer sees no Who is this?', async () => {
+test('a viewer sees no Identify', async () => {
   const api = await box();
   renderRead(api, 'object-face-1', 'details', VIEWER);
   const read = await screen.findByTestId('module-read');
   expect(within(read).getByText('Person A')).toBeInTheDocument();
-  expect(within(read).queryByRole('button', { name: 'Who is this?' })).toBeNull();
+  expect(within(read).queryByRole('button', { name: 'Identify' })).toBeNull();
   expect(within(read).queryByRole('button', { name: 'Right person' })).toBeNull();
   expect(within(read).queryByRole('button', { name: 'Wrong person' })).toBeNull();
   cleanup();
 
   renderRead(api, 'object-face-1', 'details');
   const managed = await screen.findByTestId('module-read');
-  // One Who is this?, never the two old dialogs' Add to list and Add to person.
-  expect(within(managed).getByRole('button', { name: 'Who is this?' })).toBeInTheDocument();
+  // One Identify, never the two old dialogs' Add to list and Add to person.
+  expect(within(managed).getByRole('button', { name: 'Identify' })).toBeInTheDocument();
   expect(within(managed).queryByRole('button', { name: 'Add to list' })).toBeNull();
   expect(within(managed).queryByRole('button', { name: 'Add to person' })).toBeNull();
   expect(within(managed).getByRole('button', { name: 'Right person' })).toBeInTheDocument();
@@ -204,19 +204,19 @@ test('a verdict is saved on its own button', async () => {
   });
 });
 
-test("Who is this? in the event's details offers the person the face names first", async () => {
+test("Identify in the event's details offers the person the face names first", async () => {
   const api = await box();
   const adding = vi.spyOn(api, 'addFaceSample');
   const user = userEvent.setup();
   renderRead(api, 'object-face-1', 'details');
   const read = await screen.findByTestId('module-read');
-  await user.click(within(read).getByRole('button', { name: 'Who is this?' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Who is this?' });
+  await user.click(within(read).getByRole('button', { name: 'Identify' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Identify' });
   const looks = await within(dialog).findByRole('group', { name: 'Looks like' });
   await user.click(within(looks).getByRole('option', { name: 'Person A' }));
   await user.click(await within(dialog).findByRole('button', { name: 'Add' }));
   await waitFor(() => {
-    expect(screen.queryByRole('dialog', { name: 'Who is this?' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Identify' })).toBeNull();
   });
   expect(adding).toHaveBeenCalledWith('person-a', { sightingId: 'face-1' });
 });

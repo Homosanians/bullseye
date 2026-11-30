@@ -252,6 +252,8 @@ import {
   type FaceSightingsPage,
   type UnknownFaceGroup,
   type UnknownFaceGroupsResponse,
+  type UnknownFaceGroupSightingsPage,
+  type FaceGroupSplit,
   FILTER_VISIBILITIES,
   NOTICE_DELIVERIES,
   NOTICE_LEVELS,
@@ -2985,6 +2987,32 @@ export function isUnknownFaceGroupsResponse(value: unknown): value is UnknownFac
     Array.isArray(value.items) &&
     value.items.every(isUnknownFaceGroup) &&
     typeof value.truncated === 'boolean'
+  );
+}
+
+export function isUnknownFaceGroupSightingsPage(
+  value: unknown,
+): value is UnknownFaceGroupSightingsPage {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.items) &&
+    value.items.every(
+      (item) =>
+        isRecord(item) &&
+        isString(item.id) &&
+        isString(item.camera) &&
+        isIso(item.at) &&
+        isString(item.cropUrl),
+    ) &&
+    isNullable(isString)(value.next)
+  );
+}
+
+export function isFaceGroupSplit(value: unknown): value is FaceGroupSplit {
+  return (
+    isRecord(value) &&
+    isNullable(isString)(value.groupId) &&
+    isNullable(isString)(value.splitGroupId)
   );
 }
 

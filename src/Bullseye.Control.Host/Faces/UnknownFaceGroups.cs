@@ -32,6 +32,21 @@ public sealed record UnknownFaceGroupLimits(int Scan, int MostFaces)
     public static UnknownFaceGroupLimits Default { get; } = new(4000, 600);
 }
 
+/// <summary>One sighting of a group of unknown faces: its track (<paramref name="Id"/>), camera, start and its best face's picture.</summary>
+public sealed record UnknownGroupSightingModel(string Id, string Camera, DateTimeOffset At, string CropUrl);
+
+/// <summary>A page of a group's sightings, newest first, and the cursor of the next page (null at the end).</summary>
+public sealed record UnknownGroupSightingsPage(IReadOnlyList<UnknownGroupSightingModel> Items, string? Next);
+
+/// <summary>Split off: the sightings (tracks) of a group to move into a group of their own.</summary>
+public sealed record SplitFaceGroupRequest(IReadOnlyList<string>? SightingIds);
+
+/// <summary>
+/// What a split did: <paramref name="GroupId"/>, the group the sightings left behind are in now (its id moves when its best face was split
+/// off), and <paramref name="SplitGroupId"/>, the group the sightings split off are in; null for one no longer shown.
+/// </summary>
+public sealed record FaceGroupSplitModel(string? GroupId, string? SplitGroupId);
+
 /// <summary>Groups of unknown faces, and whether the bounds cut them short.</summary>
 public sealed record UnknownGroups(IReadOnlyList<UnknownGroup> Groups, bool Truncated);
 
@@ -90,6 +105,9 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
 
     /// <summary>The most faces of a group that become the new person's samples.</summary>
     public const int SamplesFromGroup = 5;
+
+    /// <summary>The most sightings of a group a page holds.</summary>
+    public const int SightingsPage = 50;
 
     /// <summary>The groups <paramref name="who"/> may see.</summary>
     public UnknownGroups Groups(Principal? who, FaceReaders readers)
@@ -154,7 +172,25 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
             });
         }
 
-        return new UnknownGroups(UnknownGrouping.Group(faces, settings.ResolveGlobal().Settings.FaceMatchThreshold), truncated);
+        // The splits of these faces' tracks: cannot-links the grouping keeps (Split off).
+        FaceSplit[] splits = [.. store.Splits([.. faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal)])
+            .GroupBy(row => row.SplitId, StringComparer.Ordinal)
+            .Select(split => new FaceSplit(split.Key,
+                split.Where(row => !row.Apart).Select(row => row.ObjectId).ToHashSet(StringComparer.Ordinal),
+                split.Where(row => row.Apart).Select(row => row.ObjectId).ToHashSet(StringComparer.Ordinal)))];
+
+        // A side's tracks past the newest faces grouped still hold it (PR 548 re-review): their faces are read whatever their age, only to
+        // anchor the side, never grouped or shown; still only large faces of cameras the user may watch.
+        HashSet<string> read = [.. faces.Select(face => face.ObjectId)];
+        string[] missing = [.. splits.SelectMany(split => split.Kept.Concat(split.Apart)).Where(track => !read.Contains(track)).Distinct(StringComparer.Ordinal)];
+        UnknownFace[] beyond = [.. store.FacesOf(module.Id, missing)
+            .Where(row => readers.MayRead(who, row.CameraId) && !Flag(ValueOf(row.Value), "small"))
+            .Select(row => new UnknownFace(row.Id, row.ObjectId, row.CameraId, row.At, Number(ValueOf(row.Value), "quality") ?? 0, row.Vector, row.Model,
+                row.ModelVersion)
+            {
+                NamedAs = row.NamedAs ?? enrolledFrom.GetValueOrDefault(row.ObjectId),
+            })];
+        return new UnknownGroups(UnknownGrouping.Group(faces, settings.ResolveGlobal().Settings.FaceMatchThreshold, splits, beyond), truncated);
     }
 
     /// <summary>A group as the screen shows it.</summary>
@@ -163,7 +199,74 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
         ArgumentNullException.ThrowIfNull(group);
         return new UnknownFaceGroupModel(group.Id, group.Tracks, group.Faces.Min(face => face.At), group.Faces.Max(face => face.At),
             [.. group.Faces.Select(face => face.CameraId).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
-            $"{module.ApiPrefix.TrimStart('/')}/unknown-groups/{Uri.EscapeDataString(group.Id)}/crop", linked);
+            CropUrl(group.Id), linked);
+    }
+
+    /// <summary>The picture of one unknown face: a group's best, or a sighting's.</summary>
+    private string CropUrl(string faceId) => $"{module.ApiPrefix.TrimStart('/')}/unknown-groups/{Uri.EscapeDataString(faceId)}/crop";
+
+    /// <summary>
+    /// A page of <paramref name="group"/>'s sightings (every time a face was seen): one per track, newest first (a tie to
+    /// the higher id), each with its best face's picture, at most <paramref name="limit"/>, after <paramref name="cursor"/> (the last one of
+    /// the page before). Null when the cursor is not one.
+    /// </summary>
+    public UnknownGroupSightingsPage? Sightings(UnknownGroup group, string? cursor, int limit)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        (long AtMs, string Id)? after = null;
+        if (cursor is not null)
+        {
+            if (Parse(cursor) is not { } last)
+            {
+                return null;
+            }
+
+            after = last;
+        }
+
+        UnknownGroupSightingModel[] tracks = [.. group.Faces
+            .GroupBy(face => face.ObjectId, StringComparer.Ordinal)
+            .Select(track => track.OrderByDescending(face => face.Quality).ThenBy(face => face.Id, StringComparer.Ordinal).First())
+            .OrderByDescending(face => face.At).ThenByDescending(face => face.ObjectId, StringComparer.Ordinal)
+            .Where(face => after is not { } last || face.At.ToUnixTimeMilliseconds() < last.AtMs
+                || (face.At.ToUnixTimeMilliseconds() == last.AtMs && string.CompareOrdinal(face.ObjectId, last.Id) < 0))
+            .Take(limit + 1)
+            .Select(face => new UnknownGroupSightingModel(face.ObjectId, face.CameraId, face.At, CropUrl(face.Id)))];
+        return tracks.Length > limit
+            ? new UnknownGroupSightingsPage(tracks[..limit], CursorOf(tracks[limit - 1]))
+            : new UnknownGroupSightingsPage(tracks, null);
+    }
+
+    /// <summary>
+    /// The track a cursor goes on after: Show more finds its group by it, so a page goes on when the group's id changed meanwhile (its best
+    /// face split off). Null when the cursor is not one.
+    /// </summary>
+    public static string? TrackOf(string? cursor) => cursor is null ? null : Parse(cursor)?.Id;
+
+    /// <summary>A cursor's track start (milliseconds) and track; null when it is not one.</summary>
+    private static (long AtMs, string Id)? Parse(string cursor)
+    {
+        int cut = cursor.IndexOf('_', StringComparison.Ordinal);
+        return cut <= 0 || cut == cursor.Length - 1
+            || !long.TryParse(cursor.AsSpan(0, cut), NumberStyles.None, CultureInfo.InvariantCulture, out long atMs)
+            ? null
+            : (atMs, cursor[(cut + 1)..]);
+    }
+
+    /// <summary>The cursor that goes on after <paramref name="sighting"/>: its track's start and the track.</summary>
+    private static string CursorOf(UnknownGroupSightingModel sighting) =>
+        string.Create(CultureInfo.InvariantCulture, $"{sighting.At.ToUnixTimeMilliseconds()}_{sighting.Id}");
+
+    /// <summary>
+    /// The split the tracks <paramref name="tracks"/> go into when they are split off together: the same tracks always the same split, so
+    /// the same request again changes nothing, and any other set of tracks another.
+    /// </summary>
+    public static string SplitOf(IEnumerable<string> tracks)
+    {
+        ArgumentNullException.ThrowIfNull(tracks);
+        byte[] hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            string.Join('\n', tracks.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))));
+        return Convert.ToHexStringLower(hash.AsSpan(0, 12));
     }
 
     /// <summary>The tracks whose faces would be enrolled, best face first: each track once.</summary>
@@ -177,7 +280,7 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
     /// <summary>
     /// The tracks of <paramref name="group"/> to enrol into one person: of its tracks the manager may read and that have
     /// a face fit to enrol, those that agree with each other (<see cref="FaceAgreement"/>) at the global match threshold plus
-    /// <c>faces.high_margin</c>, and, adding to someone, each at least its camera's match threshold to one of <paramref name="person"/>'s
+    /// the module's high margin setting, and, adding to someone, each at least its camera's match threshold to one of <paramref name="person"/>'s
     /// samples, the most alike the anchor, at most
     /// <see cref="SamplesFromGroup"/>. <see cref="GroupEnrolment.Usable"/> is how many tracks had a face fit to enrol at all.
     /// </summary>

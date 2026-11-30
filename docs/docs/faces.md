@@ -81,7 +81,7 @@ placed for them does far better.
    [Modules and analysis](./modules.md#switching-a-module-on).
 4. **Give users access.** Only admins see named people until you give others the **Face
    recognition** feature; see [Who sees named people](#who-sees-named-people).
-5. **Enrol people** from the faces Bullseye saw: **Who is this?** on any face or group of unknown
+5. **Enrol people** from the faces Bullseye saw: **Identify** on any face or group of unknown
    faces, then put them on lists from their card on the **People** tab.
 
 ### Installing the models
@@ -205,7 +205,7 @@ arrow to the list), and where they were seen beside that:
 - **Samples**, each its own face. With Manage, **Remove** shows on a sample under the pointer and
   takes it at once. On a touch screen, **Select** puts a box on each sample: tick some and press
   **Remove** with their count, which asks first. If some cannot be removed, they stay ticked and
-  **Remove** says how many and why. With one sample cut from a sighting ticked, **Who is this?** adds that
+  **Remove** says how many and why. With one sample cut from a sighting ticked, **Identify** adds that
   face to someone else (it stays this person's sample too; see
   [Saying who a face is](#saying-who-a-face-is)).
 - **In lists:** the face lists the person is on. **Change** (Manage) shows the lists to tick.
@@ -227,7 +227,7 @@ arrow to the list), and where they were seen beside that:
 
 ### Saying who a face is
 
-**Who is this?** (Manage) says who a face is: someone already enrolled, or a new person. It is on
+**Identify** (Manage) says who a face is: someone already enrolled, or a new person. It is on
 every face Bullseye shows: a group of **Unknown faces**, a row of **Recent sightings**, a face in
 an event's details (from Events, Search or the feed), and a person's sample. It opens one picker:
 
@@ -244,7 +244,7 @@ adds the face, or the group's faces, to them. Picking **New person** makes that 
 face or the group at once; if the faces look like someone already enrolled, it asks first:
 **Add to Person A** (the faces become theirs) or **Make a new person**. The picker does not ask for
 lists: a new person's lists are set on their card, **In lists**, **Change**, where every person's
-lists are kept, so a list is chosen in one place whether the person was just made or not. On a person's sample, **Who is this?** offers only the other people, and
+lists are kept, so a list is chosen in one place whether the person was just made or not. On a person's sample, **Identify** offers only the other people, and
 no new person.
 
 - **Which face.** From a sighting, its best face that is fit to be a sample (at least 80 pixels
@@ -325,7 +325,7 @@ faces**. Users with Face recognition at View see all four. Only users at Manage 
   event. A sighting is the track's face event, so a track is listed only while the face event
   kind is recorded for its camera, and only while its face is kept: once retention deletes an
   unknown face, its sighting leaves the list (the event stays). A page holds at most 50 faces,
-  and **Show more** brings the next. With Manage, each row has **Who is this?** (see
+  and **Show more** brings the next. With Manage, each row has **Identify** (see
   [Saying who a face is](#saying-who-a-face-is)). Every answer of it makes the face a sample, so a
   face that cannot be one (too small, not sharp or frontal, marked small) has none: a muted line
   says why instead, such as "Too small: 70 px, needs 80". The face in an event's details does
@@ -354,7 +354,32 @@ faces**. Users with Face recognition at View see all four. Only users at Manage 
   watch is left out before the groups are made, so it never shows and never joins two of your
   faces into one group: someone who watches fewer cameras may see a smaller group, or none.
   Faces older than their camera's `analysis.unknown_face_days` are in no group.
-- **Who is this?** (Manage) names a group (see [Saying who a face is](#saying-who-a-face-is)).
+- The groups are a grid of faces. Each tile shows the group's best face, the camera it was seen
+  on (or how many cameras) and how many times it was seen. **Most seen** puts the groups seen most
+  often first, **Most recent** the ones seen last. The time choice (**Last 7 days** at first, then
+  **Today**, **Last 24 hours**, **Last 30 days** or **Any time**) shows only the groups last seen
+  in it. There is no "Broad … Precise" control: the groups always follow the **Match threshold**
+  for all cameras.
+- **Opening a group** (a press on its face) shows it beside the grid, or in a sheet from the
+  bottom on a phone: how many sightings, on how many cameras, from which day to which, and whom
+  it looks like when you are shown them. Under that is every sighting of the group, one per
+  track, newest first and by day, each with its face, the time and the camera, 50 at a time
+  (**Show more**). A press on a sighting plays that moment.
+- **Split off** (Manage) takes faces that are someone else out of a group: tick their sightings
+  and press **Split off 2**. The sightings ticked become a group of their own (alike to each
+  other, they stay together), and the rest stay where they were. Nothing is deleted: no face,
+  face vector, track or sample. Bullseye only notes, apart from the faces, which tracks were
+  split off and which stayed, so the two sides are never joined again however alike their faces
+  are, and a re-index of their faces changes nothing. The same split again changes nothing. A
+  face seen later joins the side it is most alike to, never both, and never joins the two. This
+  holds once a side is named, and for a side older than the newest faces Bullseye groups: a
+  group split off from someone never looks like them, and **Identify** refuses to add it to them
+  ("These faces were split off from Person A, so they are not added to them"). A
+  split sighting goes on following its camera's retention like any unknown face, and the note
+  goes with its track. Only sightings you may watch can be split, and never every sighting of a
+  group (nothing would be left): **Select all** leaves the group's best face, and with every
+  face ticked **Split off** waits and says to leave one.
+- **Identify** (Manage) names a group (see [Saying who a face is](#saying-who-a-face-is)).
   As a **New person**, of the group's tracks, up to five whose best faces look alike to each other
   each give that face (fit to be a sample: at least 80 pixels high, sharp and frontal enough), and
   each sample keeps the camera it was seen on (see [Which faces of a group are enrolled](#which-faces-of-a-group-are-enrolled)).
@@ -369,7 +394,7 @@ faces**. Users with Face recognition at View see all four. Only users at Manage 
 - **A group that looks like someone already enrolled says so.** When a face of the group is
   alike to a track that already names someone, or that a sample was enrolled from (such as the
   far end of a named group's chain that the new samples do not match), the group's tile says
-  "Looks like Person A", and **Who is this?** offers Person A first. Picked as anyone else, it asks
+  "Looks like Person A", and **Identify** offers Person A first. Picked as anyone else, it asks
   first: **Add to Person A** or **Add to Person B anyway**. Bullseye knows this from the stored
   faces, so it holds after a restart. It tells only about a person you are shown; a link to
   someone you may not see is never told. Faces of named tracks only say whom a group looks like:
@@ -450,7 +475,7 @@ for faces from cameras whose recordings they may watch.
   or suggests someone, as on the Faces screen's matches; each review feeds the calibration
   (see [How sure a face match is](#how-sure-a-face-match-is)). The button you pressed turns busy
   while Bullseye saves it, then stays pressed.
-- **Who is this?** (Manage) on any face, named or not, adds it to someone or makes a new person
+- **Identify** (Manage) on any face, named or not, adds it to someone or makes a new person
   from it, the person it names offered first (see [Saying who a face is](#saying-who-a-face-is)).
   As a new person, the face's best crop that is fit to be a sample (at least 80 pixels high, sharp
   and frontal enough) becomes their sample and keeps the camera it was seen on; a smaller face only

@@ -1,7 +1,32 @@
-/* The one "Who is this?" picker (WhoIsThis.tsx): design-system/components.md › Who is this?. */
+/* The one "Identify" picker (WhoIsThis.tsx): design-system/components.md › Identify. */
 
 .root {
   display: inline-flex;
+}
+
+/* The one action of an opened group: the whole width. */
+.pickerWide {
+  display: flex;
+}
+
+/* A chip over a group's face in the grid: the picture's overlay, as a still's time chip; inside the root, so it
+   wins over the text button's own colour. */
+.root .pickerOnPicture {
+  height: var(--size-chip);
+  min-height: 0;
+  padding: 0 var(--space-1) 0 var(--space-2);
+  gap: 2px;
+  border-radius: var(--radius-control);
+  background: var(--color-thumb-overlay);
+  backdrop-filter: blur(var(--blur-chrome));
+  color: var(--color-text-on-overlay);
+  font-size: var(--font-size-sm);
+}
+
+.root .pickerOnPicture:hover {
+  background: var(--color-thumb-overlay);
+  color: var(--color-text-on-overlay);
+  text-decoration: underline;
 }
 
 .popover {

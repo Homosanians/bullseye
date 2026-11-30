@@ -65,4 +65,89 @@ public sealed class UnknownGroupingTests
         Assert.Equal("f2", group.Id);
         Assert.Equal("f2", group.Best.Id);
     }
+
+    private static FaceSplit Split(string[] kept, string[] apart) =>
+        new("s1", kept.ToHashSet(StringComparer.Ordinal), apart.ToHashSet(StringComparer.Ordinal));
+
+    [Fact]
+    public void The_two_sides_of_a_split_are_never_linked_however_alike()
+    {
+        // Split off: a, b, c and d are alike, but c and d were split off from a and b: two groups.
+        UnknownFace a = Face("f1", "t1", Unit(1, 0, 0));
+        UnknownFace b = Face("f2", "t2", Unit(1, 0.1f, 0));
+        UnknownFace c = Face("f3", "t3", Unit(1, 0.05f, 0));
+        UnknownFace d = Face("f4", "t4", Unit(1, 0.2f, 0));
+
+        IReadOnlyList<UnknownGroup> groups = UnknownGrouping.Group([a, b, c, d], threshold: 0.5, [Split(["t1", "t2"], ["t3", "t4"])]);
+
+        Assert.Equal(2, groups.Count);
+        Assert.Contains(groups, group => group.Faces.Select(face => face.Id).Order().SequenceEqual(["f1", "f2"]));
+        Assert.Contains(groups, group => group.Faces.Select(face => face.Id).Order().SequenceEqual(["f3", "f4"]));
+    }
+
+    [Fact]
+    public void A_face_seen_later_joins_the_side_it_is_most_alike_and_never_bridges_the_two()
+    {
+        // e is alike to both sides at the threshold, most alike to d: it joins d, and a stays apart.
+        UnknownFace a = Face("f1", "t1", Unit(1, 0, 0));
+        UnknownFace d = Face("f4", "t4", Unit(0, 1, 0));
+        UnknownFace e = Face("f5", "t5", Unit(0.6f, 1, 0));
+
+        IReadOnlyList<UnknownGroup> groups = UnknownGrouping.Group([a, d, e], threshold: 0.4, [Split(["t1"], ["t4"])]);
+
+        Assert.Equal(2, groups.Count);
+        Assert.Contains(groups, group => group.Faces.Select(face => face.Id).Order().SequenceEqual(["f4", "f5"]));
+        Assert.Contains(groups, group => group.Faces.Select(face => face.Id).SequenceEqual(["f1"]));
+    }
+
+    [Fact]
+    public void Without_a_split_the_groups_are_single_link_as_before()
+    {
+        UnknownFace a = Face("f1", "t1", Unit(1, 0, 0));
+        UnknownFace d = Face("f4", "t4", Unit(0, 1, 0));
+        UnknownFace e = Face("f5", "t5", Unit(0.6f, 1, 0));
+
+        Assert.Single(UnknownGrouping.Group([a, d, e], threshold: 0.4));
+    }
+
+    [Fact]
+    public void A_named_side_still_holds_its_split_and_the_other_side_never_looks_like_them()
+    {
+        // t1 was named Person A after t4 was split off from it; e, Person A again, is most alike to t1: it never joins t4.
+        UnknownFace named = Face("f1", "t1", Unit(1, 0, 0)) with { NamedAs = "person-a" };
+        UnknownFace apart = Face("f4", "t4", Unit(0.6f, 1, 0));
+        UnknownFace e = Face("f5", "t5", Unit(1, 0.2f, 0));
+
+        IReadOnlyList<UnknownGroup> groups = UnknownGrouping.Group([named, apart, e], threshold: 0.4, [Split(["t1"], ["t4"])]);
+
+        UnknownGroup theirs = groups.Single(group => group.Faces.Any(face => face.Id == "f4"));
+        Assert.Equal(["f4"], theirs.Faces.Select(face => face.Id));
+        Assert.Null(theirs.NamedAs);
+        Assert.Contains("person-a", theirs.SplitFrom);
+        Assert.Equal("person-a", groups.Single(group => group.Faces.Any(face => face.Id == "f5")).NamedAs);
+    }
+
+    [Fact]
+    public void A_side_past_the_window_still_holds_its_split()
+    {
+        UnknownFace apart = Face("f4", "t4", Unit(0.6f, 1, 0));
+        UnknownFace e = Face("f5", "t5", Unit(1, 0.2f, 0));
+        UnknownFace old = Face("f1", "t1", Unit(1, 0, 0));
+
+        IReadOnlyList<UnknownGroup> groups = UnknownGrouping.Group([apart, e], threshold: 0.4, [Split(["t1"], ["t4"])], beyond: [old]);
+
+        Assert.Equal(2, groups.Count);
+        Assert.DoesNotContain(groups, group => group.Faces.Any(face => face.Id == "f1"));
+    }
+
+    [Fact]
+    public void A_named_face_still_says_whom_a_split_group_looks_like()
+    {
+        UnknownFace a = Face("f1", "t1", Unit(1, 0, 0));
+        UnknownFace named = Face("f2", "t2", Unit(1, 0.1f, 0)) with { NamedAs = "person-a" };
+
+        UnknownGroup group = Assert.Single(UnknownGrouping.Group([a, named], threshold: 0.5, [Split(["t9"], ["t1"])]));
+
+        Assert.Equal("person-a", group.NamedAs);
+    }
 }
