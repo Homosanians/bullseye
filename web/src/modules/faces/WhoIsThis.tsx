@@ -51,6 +51,11 @@ export interface WhoIsThisProps {
   exclude?: string;
   /** New person by the name typed, last (default). Off for a sample moved to someone else. */
   offersNew?: boolean;
+  /**
+   * Why Bullseye would refuse the face as a sample ("Too small: 70 px, needs 80"), when it would:
+   * every add is disabled with this line, and no new person is offered.
+   */
+  blocked?: string | null;
   /** Bullseye took the answer: the picker is closed by its button. */
   onDone: () => void;
 }
@@ -111,6 +116,7 @@ export function WhoIsThis({
   looksLike = null,
   exclude,
   offersNew = true,
+  blocked = null,
   onDone,
 }: WhoIsThisProps) {
   const { t } = useTranslation('core');
@@ -185,7 +191,7 @@ export function WhoIsThis({
       const ordered =
         first && found.includes(first) ? [first, ...found.filter((one) => one !== first)] : found;
       for (const one of ordered) rows.push({ kind: 'person', person: one, section: 'people' });
-      if (offersNew) rows.push({ kind: 'new', name: typed });
+      if (offersNew && blocked === null) rows.push({ kind: 'new', name: typed });
     }
   }
   // Words typed highlight a person only when they are that person's whole name (any case); else
@@ -298,9 +304,11 @@ export function WhoIsThis({
     return (
       <div className={styles.picker}>
         <p className={styles.hint}>{t('faces.looksLike', { name: linked.linked.name })}</p>
+        {blocked !== null && <p className={styles.hint}>{blocked}</p>}
         {failures.announcer}
         <div className={styles.answers}>
           <Button
+            disabled={blocked !== null}
             busy={busy === 'anyway'}
             saveFailure={failures.of('anyway')}
             onClick={() => void add('anyway', anyway, linked.asked, 'addAnyway')}
@@ -309,6 +317,7 @@ export function WhoIsThis({
           </Button>
           <Button
             variant="primary"
+            disabled={blocked !== null}
             busy={busy === 'linked'}
             saveFailure={failures.of('linked')}
             onClick={() => void add('linked', addToLinked, linked.linked)}
@@ -351,6 +360,7 @@ export function WhoIsThis({
     return (
       <div className={styles.picker}>
         <p className={styles.ask}>{t('faces.addToAsk', { name: confirming.name })}</p>
+        {blocked !== null && <p className={styles.hint}>{blocked}</p>}
         <div className={styles.answers}>
           <Button
             onClick={() => {
@@ -362,6 +372,7 @@ export function WhoIsThis({
           <Button
             ref={addButton}
             variant="primary"
+            disabled={blocked !== null}
             busy={busy === 'confirm'}
             onClick={() => void add('confirm', t('faces.add'), confirming)}
           >

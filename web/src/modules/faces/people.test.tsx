@@ -93,9 +93,9 @@ test('the list says how often each person was seen, and a person opens on their 
   const user = renderFaces(api);
   const list = await peopleList();
   const rowA = await within(list).findByRole('button', { name: /^Person A/ });
-  // Person A is named by one face of the mock; Person B by none.
+  // Person A is named by two faces of the mock; Person B by none.
   await waitFor(() => {
-    expect(rowA).toHaveTextContent('1');
+    expect(rowA).toHaveTextContent('2');
   });
   expect(within(list).getByRole('button', { name: /^Person B/ })).toHaveTextContent('0');
 
@@ -108,7 +108,7 @@ test('the list says how often each person was seen, and a person opens on their 
   expect(day.querySelectorAll('[data-bar]')).toHaveLength(24);
   expect(day.querySelectorAll('[data-bar]:not([data-zero])')).toHaveLength(1);
   expect(within(card).getByText('In lists: Staff')).toBeInTheDocument();
-  expect(await screen.findByText('Seen once')).toBeInTheDocument();
+  expect(await screen.findByText('Seen 2 times')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'People' }));
   expect(await peopleList()).toBeInTheDocument();
 });
@@ -442,6 +442,100 @@ test('a sample from a sighting opens Identify for another person', async () => {
   // The person it is a sample of is not offered, and no new person is made from it here.
   expect(within(dialog).queryByRole('option', { name: 'Person A' })).toBeNull();
   expect(await within(dialog).findByRole('option', { name: 'Person B' })).toBeInTheDocument();
+});
+
+/** The tiles of "Seen N times": the person's sightings, newest first. */
+async function seenTiles(name: string) {
+  const seen = await screen.findByRole('region', { name: `Sightings of ${name}` });
+  const grid = await within(seen).findByRole('list');
+  await waitFor(() => {
+    expect(within(grid).getAllByRole('listitem').length).toBeGreaterThan(1);
+  });
+  return within(grid).getAllByRole('listitem');
+}
+
+test('a sighting Bullseye may keep is added as a sample from Seen N times, busy on its button', async () => {
+  const api = await box();
+  const adding = vi.spyOn(api, 'addFaceSample');
+  const user = renderFaces(api);
+  const card = await open(user, 'Person A');
+  expect(await within(card).findByText('1 sample')).toBeInTheDocument();
+  // Person A's newest sighting (face-1, 120 px) may be a sample.
+  const [newest] = await seenTiles('Person A');
+  if (!newest) throw new Error('no sighting');
+  const add = within(newest).getByRole('button', { name: 'Add as sample' });
+  expect(add).toBeEnabled();
+
+  await user.click(add);
+
+  // Nothing to confirm: it is the same person. The samples grid shows it once Bullseye answers.
+  expect(adding).toHaveBeenCalledWith('person-a', { sightingId: 'face-1' });
+  expect(await within(card).findByText('2 samples')).toBeInTheDocument();
+  const samples = await within(card).findByRole('list', { name: 'Samples of Person A' });
+  await waitFor(() => {
+    expect(within(samples).getAllByRole('listitem')).toHaveLength(2);
+  });
+  // Now a sample, the sighting offers no add again.
+  const [again] = await seenTiles('Person A');
+  expect(
+    within(again as HTMLElement).getByRole('button', { name: 'Add as sample' }),
+  ).toBeDisabled();
+  expect(within(again as HTMLElement).getByText('Already a sample')).toBeInTheDocument();
+});
+
+test('a face under the 80 px sample floor says why, and its Add as sample is disabled', async () => {
+  const api = await box();
+  const adding = vi.spyOn(api, 'addFaceSample');
+  const user = renderFaces(api);
+  await open(user, 'Person A');
+  // face-4: 70 px, recognised on a camera lowered to 64 px, but under the sample floor.
+  const tiles = await seenTiles('Person A');
+  const small = tiles[1] as HTMLElement;
+
+  expect(within(small).getByRole('button', { name: 'Add as sample' })).toBeDisabled();
+  expect(within(small).getByText('Too small: 70 px, needs 80')).toBeInTheDocument();
+  expect(adding).not.toHaveBeenCalled();
+});
+
+test('a sample whose sighting Bullseye would no longer take is not moved: its adds are disabled with the reason', async () => {
+  const api = await box();
+  await api.addFaceSample('person-a', { sightingId: 'face-3' });
+  // Since added, its face is no longer fit to be a sample (a camera's faces.min_size raised, say).
+  const later: ApiClient = {
+    ...api,
+    listFaceSightings: async (query) => {
+      // On Bullseye a sighting's id is its track's; the mock names them apart, so the face is
+      // asked by its sighting id here and answered as Bullseye would.
+      if (query?.objects?.includes('face-3')) {
+        const all = await api.listFaceSightings();
+        const face = all.items.find((one) => one.id === 'face-3');
+        if (!face) throw new Error('no face-3');
+        const sample = {
+          eligible: false,
+          reason: 'low_quality',
+          sizePx: 110,
+          neededPx: 80,
+        } as const;
+        return { items: [{ ...face, objectId: 'face-3', sample }], next: null };
+      }
+      return api.listFaceSightings(query);
+    },
+  };
+  const adding = vi.spyOn(later, 'addFaceSample');
+  const user = renderFaces(later);
+  const card = await open(user, 'Person A');
+  const samples = await within(card).findByRole('list', { name: 'Samples of Person A' });
+  await user.click(within(card).getByRole('button', { name: 'Select' }));
+  await user.click(within(samples).getAllByRole('checkbox')[1] as HTMLElement);
+  await user.click(within(card).getByRole('button', { name: /who is this|identify/i }));
+  const dialog = await screen.findByRole('dialog');
+  await user.click(await within(dialog).findByRole('option', { name: 'Person B' }));
+
+  await waitFor(() => {
+    expect(within(dialog).getByRole('button', { name: 'Add' })).toBeDisabled();
+  });
+  expect(within(dialog).getByText('Not sharp or frontal')).toBeInTheDocument();
+  expect(adding).not.toHaveBeenCalled();
 });
 
 test('faces at view shows the people without a change', async () => {

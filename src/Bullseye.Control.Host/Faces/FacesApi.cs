@@ -273,7 +273,8 @@ public static partial class FacesApi
 
         // 1h Task 12: the Faces screen's Recent sightings and Unknown faces.
         group.MapGet("sightings", (string? camera, DateTimeOffset? from, DateTimeOffset? to, string? identity, string? list, bool? unknown, string? cursor,
-                string[]? @object, HttpContext context, FaceSightingStore sightings, IdentityStore identities, ListStore lists, CameraStore cameras) =>
+                string[]? @object, HttpContext context, FaceSightingStore sightings, IdentityStore identities, ListStore lists, CameraStore cameras,
+                FaceGallery gallery) =>
             {
                 // 1h Task 13: the faces of a page of results' tracks, at most a page of them.
                 string[]? objects = @object is { Length: > 0 } asked ? [.. asked.Distinct(StringComparer.Ordinal)] : null;
@@ -282,15 +283,15 @@ public static partial class FacesApi
                     return Problems.Invalid(new FieldError("object", string.Create(CultureInfo.InvariantCulture, $"At most {FaceSightings.PageSize} tracks.")));
                 }
 
-                return Results.Ok(new FaceSightings(module, sightings, identities, lists, cameras).Page(context.Principal(), Readers(context, module),
+                return Results.Ok(new FaceSightings(module, sightings, identities, lists, cameras, gallery).Page(context.Principal(), Readers(context, module),
                     new FaceSightingsQuery(camera, from, to, identity, list, unknown == true, cursor, objects)));
             })
             .WithName($"Get{name}Sightings").ReadsFaces(module)
             .Produces<FaceSightingsPage>().ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         group.MapGet("sightings/{id}/crop", (string id, HttpContext context, FaceSightingStore sightings, IdentityStore identities, ListStore lists,
-                CameraStore cameras, EventStore events, EnrichmentCropStore crops) =>
-                new FaceSightings(module, sightings, identities, lists, cameras).LeadFace(id, events) is { } lead
+                CameraStore cameras, EventStore events, EnrichmentCropStore crops, FaceGallery gallery) =>
+                new FaceSightings(module, sightings, identities, lists, cameras, gallery).LeadFace(id, events) is { } lead
                     ? ReadCropAsync(context, module, sightings, crops, lead.EnrichmentId)
                     : Task.FromResult(Problems.Missing("The face")))
             .WithName($"Get{name}SightingCrop").ReadsFaces(module)
@@ -590,7 +591,7 @@ public static partial class FacesApi
             // A new person needs a face fit to be a sample, checked before anyone is made: a refused enrolment leaves no person behind.
             if (!adding && gallery.Pick(id) is { Face: null } unusable)
             {
-                return Problems.Invalid(UnusableSighting("id", unusable.LeastSize));
+                return Problems.Invalid(UnusableSighting("id", unusable.Verdict));
             }
 
             Identity identity = adding ? linked! : identities.Create(module.Id, Person, name, user);
@@ -602,7 +603,7 @@ public static partial class FacesApi
                 {
                     // Its face went between the check and the copy (retention, a purge): nothing is kept of the person.
                     identities.Delete(identity.Id);
-                    return Problems.Invalid(UnusableSighting("id", result.LeastSize));
+                    return Problems.Invalid(UnusableSighting("id", result.Verdict));
                 }
 
                 sampled = result.Outcome == EnrolOutcome.Added;
@@ -773,8 +774,8 @@ public static partial class FacesApi
 
     private static FieldError AlreadyTheirs() => new("id", "Every face of this group that is fit to add is already this person's sample.");
 
-    private static FieldError UnusableSighting(string path, int least) => new(path, string.Create(CultureInfo.InvariantCulture,
-        $"This sighting has no face of at least {least} pixels that is sharp and frontal enough to enrol."));
+    /// <summary>A sighting whose face may not be a sample, and why, in plain words (never a generic error).</summary>
+    private static FieldError UnusableSighting(string path, Domain.Faces.EnrolVerdict? verdict) => new(path, FaceSampleCheckModel.Refusal(verdict));
 
     private static async Task<IResult> CreateList(HttpContext context, ModuleManifest module, ListStore lists, FaceSampleStore samples)
     {
@@ -1003,7 +1004,7 @@ public static partial class FacesApi
         // The sighting is checked before anyone is made: a refused enrolment leaves no person behind.
         if (request.SightingId is { } sightingId)
         {
-            (Store.Enrichment? face, _, int least, bool found) = gallery.Pick(sightingId);
+            (Store.Enrichment? face, _, Domain.Faces.EnrolVerdict verdict, bool found) = gallery.Pick(sightingId);
             // A face from a camera the user may not read faces of is not theirs to enrol: as if it were not there.
             if (!found || !Readers(context, module).MayReadSighting(context.Principal(), sightingId))
             {
@@ -1011,7 +1012,7 @@ public static partial class FacesApi
             }
             else if (face is null)
             {
-                errors.Add(UnusableSighting("sightingId", least));
+                errors.Add(UnusableSighting("sightingId", verdict));
             }
         }
 
@@ -1027,7 +1028,7 @@ public static partial class FacesApi
         {
             // Its face went between the check and the copy (retention, a purge): nothing is kept of the person.
             identities.Delete(identity.Id);
-            return Problems.Invalid(UnusableSighting("sightingId", refused.LeastSize));
+            return Problems.Invalid(UnusableSighting("sightingId", refused.Verdict));
         }
 
         RecordPerson(context, AuditActions.IdentityChanged, identity.Id, request.SightingId is null
@@ -1241,7 +1242,7 @@ public static partial class FacesApi
                 case EnrolOutcome.NoSighting:
                     return Problems.Invalid(new FieldError("sightingId", "The sighting was not found."));
                 case EnrolOutcome.NoUsableFace:
-                    return Problems.Invalid(UnusableSighting("sightingId", result.LeastSize));
+                    return Problems.Invalid(UnusableSighting("sightingId", result.Verdict));
                 case EnrolOutcome.NotBetter:
                     return Problems.Invalid(new FieldError("sightingId", string.Create(CultureInfo.InvariantCulture,
                         $"This person has {FaceSampleStore.MostPerIdentity} samples, all at least as good as this face.")));

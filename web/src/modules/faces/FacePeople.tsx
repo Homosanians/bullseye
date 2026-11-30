@@ -38,7 +38,8 @@ import { useCameraNames } from '../../screens/settings/useCameraNames';
 import { formatClock, formatDate, formatDateTime } from '../../time/boxTime';
 import { useFacesAccess } from './access';
 import { FacePhotoDialog, FacePhotoPicker } from './FacePhoto';
-import { FacePicture, fieldRefusal, NameDialog, reasonOf } from './parts';
+import { FacePicture, fieldRefusal, NameDialog, reasonOf, sampleRefusalWords } from './parts';
+import { useSightingOf } from './sightingsOf';
 import { WhoIsThisButton } from './WhoIsThis';
 import styles from './people.module.css';
 
@@ -224,6 +225,36 @@ function useLastDay(identityId: string, round: number): LastDay | null {
 }
 
 /**
+ * The open person with their samples, read again after every change; null while read or when the
+ * read fails. Shared by the card (the samples) and Seen N times (which sightings are samples).
+ */
+function usePersonDetail(
+  person: FaceIdentitySummary | undefined,
+  round: number,
+): FaceIdentity | null {
+  const api = useApi();
+  const [detail, setDetail] = useState<FaceIdentity | null>(null);
+  const id = person?.id;
+  const sampleCount = person?.sampleCount;
+  useEffect(() => {
+    if (id === undefined) return;
+    let alive = true;
+    api.getFaceIdentity(id).then(
+      (found) => {
+        if (alive) setDetail(found);
+      },
+      () => {
+        if (alive) setDetail(null);
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, [api, id, sampleCount, round]);
+  return detail?.id === id ? detail : null;
+}
+
+/**
  * The People tab's list: a dense row per person, their best face, the
  * name, how often they were seen and when last, on the cameras the user may watch; the person open
  * is marked. Search narrows it by name.
@@ -279,22 +310,98 @@ function PeopleList({
 }
 
 /**
+ * A manager's Add as sample on one tile of Seen N times: over the face under
+ * the pointer or the keyboard, and on touch in the tile's "⋯". No confirm, it is the same person;
+ * busy on the button while Bullseye answers, a refusal marked on it in Bullseye's words. A sighting
+ * Bullseye would refuse (under the 80 px sample floor, marked small, not sharp or frontal, or a
+ * sample already) has the action disabled and a muted line under the tile that says why.
+ */
+function AddAsSample({
+  person,
+  sighting,
+  refusal,
+  onAdded,
+}: {
+  person: FaceIdentitySummary;
+  sighting: FaceSighting;
+  /** Why it may not be added, or null. */
+  refusal: string | null;
+  onAdded: () => void;
+}) {
+  const { t } = useTranslation('core');
+  const api = useApi();
+  const [busy, setBusy] = useState(false);
+  const failures = useSaveFailures();
+  const label = t('faces.addAsSample');
+
+  async function add() {
+    if (busy || refusal !== null) return;
+    setBusy(true);
+    failures.succeed('add');
+    try {
+      await api.addFaceSample(person.id, { sightingId: sighting.id });
+      onAdded();
+    } catch (refused) {
+      failures.fail('add', label, reasonOf(refused));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const failure = failures.of('add');
+  return (
+    <>
+      <span className={styles.tileAction} data-shown={busy || failure !== null || undefined}>
+        <Button
+          busy={busy}
+          disabled={refusal !== null}
+          saveFailure={failure}
+          onClick={() => void add()}
+        >
+          {label}
+        </Button>
+      </span>
+      <span className={styles.tileMenu}>
+        <MenuButton
+          rowAction
+          label={t('faces.tileMenu')}
+          menuLabel={t('faces.tileMenu')}
+          align="end"
+          options={[{ value: 'add', label, disabled: refusal !== null }]}
+          onChoose={() => void add()}
+        />
+      </span>
+      {refusal !== null && <span className={styles.tileReason}>{refusal}</span>}
+      {failures.announcer}
+    </>
+  );
+}
+
+/**
  * Where a person was seen (owner's mockup): "Seen N times" on the cameras the user may watch, a
  * camera filter, and their sightings as a grid of faces with the camera and the time; a face plays
- * its moment, as a Recent sightings row does.
+ * its moment, as a Recent sightings row does. A manager adds a sighting as a sample from its tile
+ * (`AddAsSample`).
  */
 function PersonSightings({
   person,
   seen,
+  sampled,
   round,
+  onAdded,
 }: {
   person: FaceIdentitySummary;
   seen: FaceSeen | undefined;
+  /** The sightings that are this person's samples already; null while read. */
+  sampled: ReadonlySet<string> | null;
   round: number;
+  /** A sighting became a sample: the card reads its samples again. */
+  onAdded: () => void;
 }) {
   const { t } = useTranslation('core');
   const api = useApi();
   const { me } = usePermissions();
+  const { canManage } = useFacesAccess();
   const names = useCameraNames(true);
   const [camera, setCamera] = useState('');
   const [found, setFound] = useState<FaceSighting[] | null>(null);
@@ -387,7 +494,7 @@ function PersonSightings({
               const cameraName = names.get(one.camera) ?? one.camera;
               const time = formatDateTime(atMs);
               return (
-                <li key={one.id}>
+                <li key={one.id} className={styles.tileItem}>
                   <a
                     className={styles.tile}
                     href={liveHref(one.camera, playFromMs(atMs, leadInOf(me)))}
@@ -402,6 +509,18 @@ function PersonSightings({
                       <span className={styles.muted}>{lastSeenWords(one.at)}</span>
                     </span>
                   </a>
+                  {canManage && sampled !== null && (
+                    <AddAsSample
+                      person={person}
+                      sighting={one}
+                      refusal={
+                        sampled.has(one.id)
+                          ? t('faces.alreadySample')
+                          : sampleRefusalWords(one.sample, t)
+                      }
+                      onAdded={onAdded}
+                    />
+                  )}
                 </li>
               );
             })}
@@ -426,6 +545,7 @@ function PersonSightings({
  */
 function PersonCard({
   person,
+  detail,
   others,
   lists,
   phone,
@@ -436,6 +556,8 @@ function PersonCard({
   onGone,
 }: {
   person: FaceIdentitySummary;
+  /** The person with their samples; null while read. */
+  detail: FaceIdentity | null;
   others: FaceIdentitySummary[];
   lists: FaceList[] | null;
   phone: boolean;
@@ -448,7 +570,6 @@ function PersonCard({
   const { t } = useTranslation('core');
   const api = useApi();
   const { canManage } = useFacesAccess();
-  const [detail, setDetail] = useState<FaceIdentity | null>(null);
   const [name, setName] = useState(person.name);
   const [nameError, setNameError] = useState<string | null>(null);
   const initialLists = useMemo(() => new Set(person.lists.map((list) => list.id)), [person.lists]);
@@ -462,21 +583,6 @@ function PersonCard({
   const [removing, setRemoving] = useState<string | null>(null);
   const failures = useSaveFailures();
   const lastDay = useLastDay(person.id, round);
-
-  useEffect(() => {
-    let alive = true;
-    api.getFaceIdentity(person.id).then(
-      (found) => {
-        if (alive) setDetail(found);
-      },
-      () => {
-        if (alive) setDetail(null);
-      },
-    );
-    return () => {
-      alive = false;
-    };
-  }, [api, person.id, person.sampleCount, round]);
 
   const listsEdited =
     ticked.size !== initialLists.size || [...ticked].some((id) => !initialLists.has(id));
@@ -565,6 +671,9 @@ function PersonCard({
   const listNames = person.lists.map((list) => list.name);
   const pickedOne =
     picked.size === 1 ? detail?.samples.find((sample) => picked.has(sample.id)) : undefined;
+  // A sample moved to someone else is enrolled from its sighting again, by today's rule: its
+  // sighting says whether Bullseye would still take it (a camera's faces.min_size raised since).
+  const { sighting: pickedFace } = useSightingOf(pickedOne?.sightingId ?? null);
   const total = lastDay?.counts.reduce((sum, count) => sum + count, 0) ?? 0;
 
   return (
@@ -738,6 +847,7 @@ function PersonCard({
                   target={{ kind: 'sighting', id: pickedOne.sightingId }}
                   exclude={person.id}
                   offersNew={false}
+                  blocked={pickedFace ? sampleRefusalWords(pickedFace.sample, t) : null}
                   onDone={() => {
                     setPicked(new Set());
                     setSelecting(false);
@@ -934,6 +1044,12 @@ export function FacePeople() {
     people?.find((one) => one.id === open) ??
     (phone || open !== undefined ? undefined : (shown[0] ?? people?.[0]));
   const showList = !phone || current === undefined;
+  const detail = usePersonDetail(current, round);
+  const sampled = useMemo(
+    () =>
+      detail === null ? null : new Set(detail.samples.flatMap((sample) => sample.sightingId ?? [])),
+    [detail],
+  );
 
   return (
     <>
@@ -996,6 +1112,7 @@ export function FacePeople() {
               <PersonCard
                 key={`${current.id}:${current.name}:${current.lists.map((one) => one.id).join(',')}`}
                 person={current}
+                detail={detail}
                 others={people.filter((one) => one.id !== current.id)}
                 lists={lists}
                 phone={phone}
@@ -1018,7 +1135,9 @@ export function FacePeople() {
                 key={current.id}
                 person={current}
                 seen={seen.get(current.id)}
+                sampled={sampled}
                 round={round}
+                onAdded={changed}
               />
             </>
           )}

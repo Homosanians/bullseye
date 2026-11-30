@@ -2,7 +2,8 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { ScanFace } from 'lucide-react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { createApiClient, type ApiClient } from '../../api/client';
+import { ApiError, createApiClient, type ApiClient } from '../../api/client';
+import { PROBLEM_FACE_GROUP_LINKED, PROBLEM_VALIDATION } from '../../api/types';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import { leadInOf, playFromMs } from '../../events/playFrom';
@@ -151,6 +152,59 @@ test('a sighting opens playback at its moment', async () => {
   expect(within(row).getByText('face 82%, likely')).toBeInTheDocument();
   expect(within(row).getByText(/^Gate, /)).toBeInTheDocument();
   expect(within(row).getByText('Staff')).toBeInTheDocument();
+});
+
+test('a face that may not be a sample offers no add in Recent sightings, and says why', async () => {
+  const api = await box();
+  renderFaces(api, 'sightings');
+  // face-4: 70 px, under the 80 px sample floor; face-1: 120 px.
+  const small = await sightingOf('face-4');
+  const large = await sightingOf('face-1');
+
+  expect(within(small).queryByRole('button')).toBeNull();
+  expect(within(small).getByText('Too small: 70 px, needs 80')).toBeInTheDocument();
+  expect(within(large).getByRole('button')).toBeEnabled();
+});
+
+test('a face that asks first and is then refused as a sample says the real cause, never a generic error', async () => {
+  // A race: the face was fit when listed, then Bullseye answers that it looks like Person A (409)
+  // and, once answered, that it may not be a sample (422), in its own words.
+  const api = await box();
+  const reason = 'This face is 70 pixels high; a sample needs at least 80.';
+  const refusing: ApiClient = {
+    ...api,
+    addFaceSample: async (_identityId, request) => {
+      await Promise.resolve();
+      if (request.resolve === undefined) {
+        throw new ApiError({
+          type: PROBLEM_FACE_GROUP_LINKED,
+          title: 'This face looks like someone already enrolled',
+          status: 409,
+          linkedPerson: { id: 'person-a', name: 'Person A' },
+        });
+      }
+      throw new ApiError({
+        type: PROBLEM_VALIDATION,
+        title: 'Some fields are not valid',
+        status: 422,
+        errors: [{ path: 'sightingId', message: reason }],
+      });
+    },
+  };
+  const user = renderFaces(refusing, 'sightings');
+  const row = await sightingOf('face-1');
+  await user.click(within(row).getByRole('button', { name: /who is this|identify/i }));
+  const dialog = await screen.findByRole('dialog');
+  await user.click(await within(dialog).findByRole('option', { name: 'Person B' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+  const anyway = await within(dialog).findByRole('button', { name: 'Add to Person B anyway' });
+
+  await user.click(anyway);
+
+  await waitFor(() => {
+    expect(anyway).toHaveAccessibleDescription(new RegExp(reason.replace('.', '\\.')));
+  });
+  expect(within(dialog).queryByText(/Some fields are not valid/)).toBeNull();
 });
 
 test('a suggestion is drawn as a suggestion, never as a name', async () => {

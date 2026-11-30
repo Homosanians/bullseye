@@ -62,6 +62,10 @@ placed for them does far better.
   picture to be compared (`faces.min_size`, 80 pixels by default, 16 to 400). A face to be
   enrolled must be at least 80 pixels high whatever the setting. A smaller face never names or
   suggests anyone; on a camera with the middle tier it can only tie a track together.
+- **Recognition may go lower than samples.** You may lower **Minimum face height** under 80
+  pixels, say to 64, so smaller faces are recognised. The sample floor stays 80 pixels: a face of
+  64 to 79 pixels can name someone but never becomes a sample. The screens know this: such a face
+  offers no **Add as sample** or **Identify** and says why, such as "Too small: 70 px, needs 80".
 - **Sharp and lit.** Bullseye looks at a person track when it is confirmed, and again when the
   track ends if none of its faces has yet scored at or above the match threshold, then at up to 5
   moments where the person was largest and wholly in the picture. Each time it compares the best 3 faces by size, sharpness and how frontal they are. Give
@@ -211,7 +215,15 @@ arrow to the list), and where they were seen beside that:
   it does anything (see [What deleting a person removes and keeps](#what-deleting-a-person-removes-and-keeps)).
 - **Seen N times**, beside the card: the person's sightings on cameras you may watch, newest
   first, as a grid of faces with the camera and time; **All cameras** narrows it to one camera.
-  A press on a face plays its moment.
+  A press on a face plays its moment. With Manage, **Add as sample** over a face (on a phone, in
+  the face's **⋯**) adds it to the person's samples at once, with nothing to confirm: it is the
+  same person. A face that cannot be a sample has the action disabled and a muted line under it
+  that says why: **Too small: 70 px, needs 80** (under 80 pixels, or the camera's minimum face
+  size if that is larger), **Not sharp or frontal**, **Marked too small** (the AI host found it
+  too small to compare), **No face kept** (its picture is gone) or **Already a sample**. Bullseye
+  decides this by the same rule it uses when adding, so the screen never offers an add Bullseye
+  refuses. Should a face change between the list and the press, the refusal says the real cause
+  on the button, never a general error.
 
 ### Saying who a face is
 
@@ -314,7 +326,10 @@ faces**. Users with Face recognition at View see all four. Only users at Manage 
   kind is recorded for its camera, and only while its face is kept: once retention deletes an
   unknown face, its sighting leaves the list (the event stays). A page holds at most 50 faces,
   and **Show more** brings the next. With Manage, each row has **Identify** (see
-  [Saying who a face is](#saying-who-a-face-is)).
+  [Saying who a face is](#saying-who-a-face-is)). Every answer of it makes the face a sample, so a
+  face that cannot be one (too small, not sharp or frontal, marked small) has none: a muted line
+  says why instead, such as "Too small: 70 px, needs 80". The face in an event's details does
+  the same.
 - **A name comes from the match, never from the list.** A sighting names a person only when
   the match stored the method, the score and the word with it, and the person is still enrolled.
   A deleted person's sightings, and any face whose match is incomplete, say **Unknown**.

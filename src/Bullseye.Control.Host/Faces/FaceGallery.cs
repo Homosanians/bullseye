@@ -26,8 +26,8 @@ public enum EnrolOutcome
     NotBetter,
 }
 
-/// <summary>An enrolment's outcome, with the sample when one was added and the least face height the camera asks for.</summary>
-public sealed record EnrolResult(EnrolOutcome Outcome, FaceSample? Sample, int LeastSize);
+/// <summary>An enrolment's outcome, with the sample when one was added and, for a sighting, its verdict (why no face may be a sample, and the least height).</summary>
+public sealed record EnrolResult(EnrolOutcome Outcome, FaceSample? Sample, EnrolVerdict? Verdict);
 
 /// <summary>
 /// Adds a sighting's face to a person's gallery (1h Task 7, D8). A sighting is a person track: its id is the track's object id, so it is
@@ -41,28 +41,55 @@ public sealed class FaceGallery(string module, FacePeople people, FaceSampleStor
 {
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
-    /// <summary>The face of the sighting that would be enrolled, with the least height its camera asks for; null face when none may be.</summary>
-    public (Enrichment? Face, Embedding? Vector, int LeastSize, bool Found) Pick(string sightingId)
+    /// <summary>
+    /// Whether the sighting's face may be a sample and, when none may, why: the one rule <see cref="Pick"/> and so the add endpoints follow,
+    /// so a screen never offers an add Bullseye refuses.
+    /// </summary>
+    public EnrolVerdict Check(string sightingId)
     {
         ArgumentNullException.ThrowIfNull(sightingId);
-        if (objects.Find(sightingId) is not { } track)
+        return Gather(sightingId) is { } faces ? FaceEnrolment.Verdict(faces.Candidates, faces.MinSize) : NoFace;
+    }
+
+    /// <summary>The face of the sighting that would be enrolled, with the sighting's verdict; null face when none may be.</summary>
+    public (Enrichment? Face, Embedding? Vector, EnrolVerdict Verdict, bool Found) Pick(string sightingId)
+    {
+        ArgumentNullException.ThrowIfNull(sightingId);
+        if (Gather(sightingId) is not { } faces)
         {
-            return (null, null, FaceEnrolment.LeastSizePx, false);
+            return (null, null, NoFace, false);
         }
 
-        int least = FaceEnrolment.LeastSize(settings.Resolve(track.CameraId).Settings.FaceMinSize);
+        EnrolVerdict verdict = FaceEnrolment.Verdict(faces.Candidates, faces.MinSize);
+        if (faces.Faces.Length == 0)
+        {
+            return (null, null, verdict, false);
+        }
+
+        EnrolCandidate? best = FaceEnrolment.Best(faces.Candidates, faces.MinSize);
+        Enrichment? picked = best is null ? null : faces.Faces.First(face => face.Id == best.Id);
+        return (picked, picked is null ? null : faces.Vectors[picked.Id], verdict, true);
+    }
+
+    private static EnrolVerdict NoFace => new(EnrolBlock.NoFace, null, FaceEnrolment.LeastSizePx);
+
+    /// <summary>
+    /// The track's faces with a vector of this module, those of them whose picture is kept as enrolment's candidates, and its camera's
+    /// <see cref="Domain.Settings.SettingPaths.FaceMinSize"/>; null when there is no such track.
+    /// </summary>
+    private (Enrichment[] Faces, EnrolCandidate[] Candidates, Dictionary<string, Embedding> Vectors, int MinSize)? Gather(string sightingId)
+    {
+        if (objects.Find(sightingId) is not { } track)
+        {
+            return null;
+        }
+
+        int minSize = settings.Resolve(track.CameraId).Settings.FaceMinSize;
         Dictionary<string, Embedding> vectors = embeddings.ForOwner("object", track.Id, FaceSightingStore.Kind)
             .Where(vector => vector.Module == module)
             .ToDictionary(vector => vector.Id, StringComparer.Ordinal);
         Enrichment[] faces = [.. enrichments.ForObject(track.Id, module).Where(face => face.Kind == FaceSightingStore.Kind && vectors.ContainsKey(face.Id))];
-        if (faces.Length == 0)
-        {
-            return (null, null, least, false);
-        }
-
-        EnrolCandidate? best = FaceEnrolment.Best(faces.Where(face => face.CropRef is not null).Select(Candidate), least);
-        Enrichment? picked = best is null ? null : faces.First(face => face.Id == best.Id);
-        return (picked, picked is null ? null : vectors[picked.Id], least, true);
+        return (faces, [.. faces.Where(face => face.CropRef is not null).Select(Candidate)], vectors, minSize);
     }
 
     /// <summary>
@@ -88,33 +115,33 @@ public sealed class FaceGallery(string module, FacePeople people, FaceSampleStor
         ArgumentNullException.ThrowIfNull(addedBy);
         if (!people.IsPerson(identityId))
         {
-            return new EnrolResult(EnrolOutcome.NoPerson, null, FaceEnrolment.LeastSizePx);
+            return new EnrolResult(EnrolOutcome.NoPerson, null, null);
         }
 
-        (Enrichment? face, Embedding? vector, int least, bool found) = Pick(sightingId);
+        (Enrichment? face, Embedding? vector, EnrolVerdict verdict, bool found) = Pick(sightingId);
         if (!found)
         {
-            return new EnrolResult(EnrolOutcome.NoSighting, null, least);
+            return new EnrolResult(EnrolOutcome.NoSighting, null, verdict);
         }
 
         if (face is null || vector is null)
         {
-            return new EnrolResult(EnrolOutcome.NoUsableFace, null, least);
+            return new EnrolResult(EnrolOutcome.NoUsableFace, null, verdict);
         }
 
         // Its own copy, never the sighting's file: the sighting's crop follows its track, the sample's its person.
         DateTimeOffset now = time.GetUtcNow();
         if (crops.CopyToGallery(face.CropRef!, identityId, GlobalIds.New(now, Random), now) is not { } copy)
         {
-            return new EnrolResult(EnrolOutcome.NoUsableFace, null, least);
+            return new EnrolResult(EnrolOutcome.NoUsableFace, null, verdict with { Block = EnrolBlock.NoFace, SizePx = null });
         }
 
         // The camera it was seen on stays with the sample, so its picture keeps that camera's viewers once retention takes the track.
         FaceSample? sample = samples.Add(identityId, copy, "sighting", sightingId, Quality(face), vector.Model, vector.ModelVersion, vector.Vector, addedBy,
             objects.Find(sightingId)?.CameraId);
         return sample is null
-            ? new EnrolResult(people.IsPerson(identityId) ? EnrolOutcome.NotBetter : EnrolOutcome.NoPerson, null, least)
-            : new EnrolResult(EnrolOutcome.Added, sample, least);
+            ? new EnrolResult(people.IsPerson(identityId) ? EnrolOutcome.NotBetter : EnrolOutcome.NoPerson, null, verdict)
+            : new EnrolResult(EnrolOutcome.Added, sample, verdict);
     }
 
     /// <summary>
@@ -129,15 +156,15 @@ public sealed class FaceGallery(string module, FacePeople people, FaceSampleStor
         ArgumentNullException.ThrowIfNull(addedBy);
         if (!people.IsPerson(identityId))
         {
-            return new EnrolResult(EnrolOutcome.NoPerson, null, FaceEnrolment.LeastSizePx);
+            return new EnrolResult(EnrolOutcome.NoPerson, null, null);
         }
 
         DateTimeOffset now = time.GetUtcNow();
         string copy = crops.WriteGallery(identityId, GlobalIds.New(now, Random), now, crop);
         FaceSample? sample = samples.Add(identityId, copy, "upload", null, quality, model, modelVersion, vector, addedBy);
         return sample is null
-            ? new EnrolResult(people.IsPerson(identityId) ? EnrolOutcome.NotBetter : EnrolOutcome.NoPerson, null, FaceEnrolment.LeastSizePx)
-            : new EnrolResult(EnrolOutcome.Added, sample, FaceEnrolment.LeastSizePx);
+            ? new EnrolResult(people.IsPerson(identityId) ? EnrolOutcome.NotBetter : EnrolOutcome.NoPerson, null, null)
+            : new EnrolResult(EnrolOutcome.Added, sample, null);
     }
 
     private static EnrolCandidate Candidate(Enrichment face)

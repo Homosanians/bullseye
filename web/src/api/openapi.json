@@ -30676,6 +30676,43 @@
           }
         }
       },
+      "FaceSampleCheckModel": {
+        "required": [
+          "eligible",
+          "reason",
+          "sizePx",
+          "neededPx"
+        ],
+        "type": "object",
+        "properties": {
+          "eligible": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sizePx": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "neededPx": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "FaceSampleModel": {
         "required": [
           "id",
@@ -30771,7 +30808,8 @@
           "confidence",
           "word",
           "suggestion",
-          "cropUrl"
+          "cropUrl",
+          "sample"
         ],
         "type": "object",
         "properties": {
@@ -30834,6 +30872,9 @@
           },
           "cropUrl": {
             "type": "string"
+          },
+          "sample": {
+            "$ref": "#/components/schemas/FaceSampleCheckModel"
           }
         }
       },
