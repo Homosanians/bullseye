@@ -273,7 +273,7 @@ test('Not <name> that takes but whose sample removal fails says so, and the row 
   expect(notPerson).toHaveBeenCalledTimes(1);
   expect(within(dialog).getByRole('button', { name: 'Remove that sample' })).toBeEnabled();
 
-  await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Done' }));
   await waitFor(() => {
     expect(within(list).getByTestId('sighting-face-1')).toHaveTextContent('Unknown');
   });

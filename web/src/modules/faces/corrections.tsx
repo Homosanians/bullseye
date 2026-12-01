@@ -13,7 +13,8 @@ import { Checkbox } from '../../components/Checkbox';
 import type { ListMenuOption } from '../../components/ListMenu';
 import { MenuButton } from '../../components/MenuButton';
 import { Modal, ModalActions } from '../../components/Modal';
-import { useSaveFailures } from '../../components/saveFailure';
+import { ErrorBlock } from '../../components/ErrorBlock';
+import { useSaveFailures, type SaveFailure } from '../../components/saveFailure';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { useDismiss } from '../../screens/useDismiss';
 import { FacePicture, reasonOf } from './parts';
@@ -92,6 +93,7 @@ export interface FaceActionsProps {
 
 const NOT = 'not';
 const MOVE = 'move';
+const REMOVE = 'remove';
 
 /**
  * A face's "⋯", wherever a sighting is shown to a faces manager: **Not
@@ -122,6 +124,10 @@ export function FaceActions({
   const [moving, setMoving] = useState(false);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
+  // A Not that took whose sample removal did not: the row as it is now, and why.
+  const [notDone, setNotDone] = useState<{ answer: FaceSighting | null; reason: string } | null>(
+    null,
+  );
   const failures = useSaveFailures();
   const close = useCallback((byKeyboard: boolean) => {
     setMoving(false);
@@ -137,19 +143,45 @@ export function FaceActions({
     { value: MOVE, label: t('faces.moveTo') },
   ];
 
+  /** The dialog closes and the row is put back as Bullseye said it is now. */
+  function finish(answer: FaceSighting | null) {
+    setBusy(false);
+    setAsking(false);
+    setNotDone(null);
+    onChanged(answer);
+  }
+
   async function notPerson(removeMatched: boolean) {
     if (person === null || busy) return;
     failures.succeed(NOT);
     setBusy(true);
+    let answer: FaceSighting | null;
     try {
-      const answer = await api.notFaceSighting(id, { identityId: person.id });
-      if (removeMatched && matched !== null) await api.removeFaceSample(person.id, matched.id);
-      setBusy(false);
-      setAsking(false);
-      onChanged(answer.sighting);
+      answer = (await api.notFaceSighting(id, { identityId: person.id })).sighting;
     } catch (refused) {
       setBusy(false);
       failures.fail(NOT, t('faces.notPerson', { name: person.name }), reasonOf(refused));
+      return;
+    }
+    if (removeMatched && matched !== null) await removeSample(answer);
+    else finish(answer);
+  }
+
+  /**
+   * The matched sample removed after a Not that took. A refusal leaves the dialog open saying the
+   * Not is done and the sample is not, with the removal offered again; closing it puts the row back.
+   */
+  async function removeSample(answer: FaceSighting | null) {
+    if (person === null || matched === null) return;
+    failures.succeed(REMOVE);
+    setBusy(true);
+    try {
+      await api.removeFaceSample(person.id, matched.id);
+      finish(answer);
+    } catch (refused) {
+      setBusy(false);
+      setNotDone({ answer, reason: reasonOf(refused) });
+      failures.fail(REMOVE, t('faces.removeMatched'), reasonOf(refused));
     }
   }
 
@@ -205,9 +237,13 @@ export function FaceActions({
           matched={matched}
           busy={busy}
           failure={failures.of(NOT)}
+          notDone={notDone === null ? null : notDone.reason}
+          removeFailure={failures.of(REMOVE)}
           onNot={(removeMatched) => void notPerson(removeMatched)}
+          onRemoveAgain={() => void removeSample(notDone?.answer ?? null)}
           onClose={() => {
-            setAsking(false);
+            if (notDone !== null) finish(notDone.answer);
+            else setAsking(false);
           }}
         />
       )}
@@ -218,26 +254,56 @@ export function FaceActions({
 /**
  * Not <name> when the name matched one of the person's samples: that sample shown, so a wrong
  * sample can be told, and **Remove that sample too** (off at first). The button is busy on itself
- * and the dialog closes on success.
+ * and the dialog closes on success. When the Not took but the removal did not (`notDone`, why), it
+ * says so and offers **Remove that sample** again; Done (or closing it) puts the row back as it is now.
  */
 function NotPersonDialog({
   person,
   matched,
   busy,
   failure,
+  notDone,
+  removeFailure,
   onNot,
+  onRemoveAgain,
   onClose,
 }: {
   person: FaceIdentityRef;
   matched: FaceMatchedSample | null;
   busy: boolean;
-  failure: ReturnType<ReturnType<typeof useSaveFailures>['of']>;
+  failure: SaveFailure | null;
+  notDone: string | null;
+  removeFailure: SaveFailure | null;
   onNot: (removeMatched: boolean) => void;
+  onRemoveAgain: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation('core');
   const [removeToo, setRemoveToo] = useState(false);
   const title = t('faces.notPerson', { name: person.name });
+  if (notDone !== null) {
+    return (
+      <Modal title={title} onClose={onClose} compact>
+        <div className={styles.notForm}>
+          <ErrorBlock title={t('faces.sampleNotRemoved', { name: person.name })} detail={notDone} />
+          <ModalActions>
+            <Button block onClick={onClose}>
+              {t('faces.done')}
+            </Button>
+            <Button
+              block
+              variant="primary"
+              busy={busy}
+              saveFailure={removeFailure}
+              onClick={onRemoveAgain}
+            >
+              {t('faces.removeMatched')}
+            </Button>
+          </ModalActions>
+        </div>
+      </Modal>
+    );
+  }
   return (
     <Modal title={title} onClose={onClose} compact>
       <form
