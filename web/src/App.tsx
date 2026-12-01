@@ -24,9 +24,17 @@ import { TopBarSlotsProvider, useTopBarSlotTargets } from './components/TopBarSl
 import { featureLevel } from './api/featureAccess';
 import { MeContext, meets } from './api/permissions';
 import { PERMISSIONS, type Me, type Session } from './api/types';
-import { AREAS, DEFAULT_AREA_ID, areaHref, redirectOf, type Area } from './screens/areas';
+import {
+  AREAS,
+  DEFAULT_AREA_ID,
+  areaHref,
+  preloadScreens,
+  redirectOf,
+  type Area,
+} from './screens/areas';
 import { atIn } from './screens/liveAddress';
 import { NotFound } from './screens/NotFound';
+import { ScreenPending } from './screens/ScreenPending';
 import { HealthIndicator } from './screens/HealthIndicator';
 import { isSearchShortcut, requestSearch } from './screens/settings/search/shortcut';
 import { MoreAccount } from './screens/MoreAccount';
@@ -99,6 +107,20 @@ const FULL_ME: Me = {
   isAdmin: true,
   mustChangePassword: false,
 };
+
+/** Runs `run` once the page is idle (a timer where the browser has no idle callback). */
+function whenIdle(run: () => void): () => void {
+  if (typeof window.requestIdleCallback === 'function') {
+    const id = window.requestIdleCallback(run);
+    return () => {
+      window.cancelIdleCallback(id);
+    };
+  }
+  const id = window.setTimeout(run, 2000);
+  return () => {
+    window.clearTimeout(id);
+  };
+}
 
 /** The shell's top bar, with the slots the current screen can fill. */
 function ShellTopBar({
@@ -196,6 +218,9 @@ export function App({
     document.title = `${title} – Bullseye`;
   }, [title]);
 
+  // Once the first screen is drawn, the likely next screens' code is fetched while nothing else runs.
+  useEffect(() => whenIdle(preloadScreens), []);
+
   // Ctrl+K (Cmd+K) anywhere: the settings search, ready to type in. Not over a dialog.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -253,9 +278,9 @@ export function App({
                   <Gallery path={path} />
                 </Suspense>
               )}
-              {/* A module's screen loads when it is first opened (`modules/screens.ts`). */}
+              {/* A screen loads when it is first opened (`screens/areas.ts`, `modules/screens.ts`). */}
               {area && Screen && (
-                <Suspense fallback={null}>
+                <Suspense fallback={<ScreenPending label={title} />}>
                   <Screen area={area} path={path} />
                 </Suspense>
               )}

@@ -1,5 +1,7 @@
 import { Settings } from 'lucide-react';
 import {
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -19,13 +21,24 @@ import { Icon } from '../../components/Icon';
 import { useMediaQuery } from '../../components/useMediaQuery';
 import { navigate, parseRoute, setNavigationGuard } from '../../navigation';
 import { openedIn, settingsIn, withSettings, type LivePanelTab } from '../liveAddress';
-import { CameraPanel } from '../settings/CameraPanel';
-import { CameraFacts } from '../settings/CamerasSection';
+import { ScreenPending } from '../ScreenPending';
 import { useSettingsScope } from '../settings/useSettingsScope';
 import styles from '../screens.module.css';
 import { ZoneStageContext, useZoneStageState, type ZoneStage } from '../zones/zoneStage';
 
 export const CAMERA_SETTINGS = 'Camera settings';
+
+/*
+ * The camera's panel is the Settings screen's, most of its code: it is not in Live's first
+ * download but loads when an admin first opens it, fetched ahead when the button is pointed at.
+ */
+const loadCameraPanel = () =>
+  Promise.all([import('../settings/CameraPanel'), import('../settings/CamerasSection')]);
+const CameraPanel = lazy(async () => ({ default: (await loadCameraPanel())[0].CameraPanel }));
+const CameraFacts = lazy(async () => ({ default: (await loadCameraPanel())[1].CameraFacts }));
+function preloadCameraPanel() {
+  loadCameraPanel().catch(() => undefined);
+}
 
 /**
  * "Camera settings" at the right end of the one-camera view's live bar (admins only, owner
@@ -41,6 +54,8 @@ export function CameraSettingsButton({ open, onToggle }: { open: boolean; onTogg
       title={CAMERA_SETTINGS}
       aria-expanded={open}
       data-zoomed={open ? '' : undefined}
+      onPointerEnter={preloadCameraPanel}
+      onFocus={preloadCameraPanel}
       onClick={onToggle}
     >
       <Icon icon={Settings} />
@@ -108,19 +123,21 @@ function LivePanel({
     inheritedValue: settingDefault,
   });
   return (
-    <CameraPanel
-      device={device}
-      names={names}
-      global={global}
-      modal={false}
-      sheet={sheet}
-      tab={tab}
-      onTabChange={onTabChange}
-      onClose={onClose}
-      onSaved={() => undefined}
-      onDirty={onDirty}
-      overview={<CameraFacts device={device} />}
-    />
+    <Suspense fallback={<ScreenPending label={CAMERA_SETTINGS} />}>
+      <CameraPanel
+        device={device}
+        names={names}
+        global={global}
+        modal={false}
+        sheet={sheet}
+        tab={tab}
+        onTabChange={onTabChange}
+        onClose={onClose}
+        onSaved={() => undefined}
+        onDirty={onDirty}
+        overview={<CameraFacts device={device} />}
+      />
+    </Suspense>
   );
 }
 
