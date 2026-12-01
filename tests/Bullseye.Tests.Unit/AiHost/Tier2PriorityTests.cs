@@ -336,6 +336,39 @@ public sealed class Tier2PriorityTests : IDisposable
     }
 
     [Fact]
+    public async Task A_job_that_got_as_far_as_its_models_before_its_bound_was_watched_still_goes_on()
+    {
+        // A job's first bound runs from the end of its load. The watch over it resumes on the thread pool after the load, and the job's own thread
+        // may get as far as its models first: that is progress within the first bound all the same, as in the test above, only watched late.
+        using var hold = new ManualResetEventSlim();
+        using var inModels = new ManualResetEventSlim();
+        var family = new FakeTier2Family("plates");
+        family.OnRun = _ =>
+        {
+            inModels.Set();
+            hold.Wait(TimeSpan.FromSeconds(20));
+        };
+        Tier2Executor executor = Executor(family, jobThreads: true, clock: new WatchedLate(_time, inModels));
+        try
+        {
+            Task<Tier2Reply> reply = executor.RunAsync(Job("a"), default);
+            await Armed(new Tier2Limits().JobBound);
+
+            _time.Advance(new Tier2Limits().JobBound);
+            Task wentOn = Armed(new Tier2Limits().JobBound);
+            if (await Task.WhenAny(wentOn, reply) == reply)
+            {
+                Tier2Reply answer = await reply;
+                Assert.Fail($"answered {answer.State} ({answer.Reason}) at its first bound");
+            }
+        }
+        finally
+        {
+            hold.Set();
+        }
+    }
+
+    [Fact]
     public void No_new_job_starts_on_models_that_are_to_be_dropped()
     {
         var family = new FakeTier2Family("plates") { ConcurrentJobs = 2 };
@@ -511,5 +544,33 @@ public sealed class Tier2PriorityTests : IDisposable
         };
         job.MomentsUnixMs.Add(T0.AddMilliseconds(1000).ToUnixTimeMilliseconds());
         return job;
+    }
+
+    /// <summary>
+    /// The test's clock, but the executor's watch over a job's bound, as it begins, reads the clock only once <paramref name="late"/> is set: the
+    /// order a busy thread pool can give.
+    /// </summary>
+    private sealed class WatchedLate(ManualTimeProvider time, ManualResetEventSlim late) : TimeProvider
+    {
+        private int _held;
+
+        public override long TimestampFrequency => time.TimestampFrequency;
+
+        public override DateTimeOffset GetUtcNow() => time.GetUtcNow();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => time.CreateTimer(callback, state, dueTime, period);
+
+        public override long GetTimestamp()
+        {
+            if (Volatile.Read(ref _held) == 0 && Watching() && Interlocked.Exchange(ref _held, 1) == 0)
+            {
+                late.Wait(TimeSpan.FromSeconds(10));
+            }
+
+            return time.GetTimestamp();
+        }
+
+        private static bool Watching() =>
+            new System.Diagnostics.StackTrace().GetFrames().Any(frame => frame.GetMethod()?.DeclaringType?.Name.Contains("WaitForWorkAsync", StringComparison.Ordinal) == true);
     }
 }
