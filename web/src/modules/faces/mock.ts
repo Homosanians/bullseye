@@ -23,6 +23,7 @@ import {
   PROBLEM_CALIBRATION_CHANGED,
   PROBLEM_FACE_GROUP_LINKED,
   PROBLEM_FACE_NOT_PERSON,
+  PROBLEM_FACE_SPLIT_FROM,
   PROBLEM_FORBIDDEN,
   PROBLEM_MODULE_OFF,
   PROBLEM_NOT_FOUND,
@@ -422,6 +423,37 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
   }
   /** The people each sighting was said not to be (Not <name>): never named as them again. */
   const notPeople = new Map<string, Set<string>>();
+  /**
+   * The splits (Split off): the sightings kept in a group and those taken apart. One is there from
+   * the start, so the split warning can be seen: track-2a was split off from face-1 (Person A).
+   */
+  const splits: { kept: string[]; apart: string[] }[] = [
+    { kept: ['face-1'], apart: ['track-2a'] },
+  ];
+  /** Whether the sighting was split off from the person earlier, by the server's rule (PR 548). */
+  function splitFrom(sightingId: string, identity: StoredIdentity): boolean {
+    const across = splits.flatMap((split) =>
+      split.kept.includes(sightingId)
+        ? split.apart
+        : split.apart.includes(sightingId)
+          ? split.kept
+          : [],
+    );
+    return across.some(
+      (other) =>
+        identity.samples.some((sample) => sample.sightingId === other) ||
+        sightings.some((one) => one.id === other && one.identityId === identity.id),
+    );
+  }
+  /** An add of a face split off from the person earlier asks first (409), as the server does. */
+  function askSplit(sighting: StoredSighting, identity: StoredIdentity, confirmed?: boolean) {
+    if (confirmed === true || !splitFrom(sighting.id, identity)) return undefined;
+    return problem(409, 'This face was split off from this person earlier', {
+      type: PROBLEM_FACE_SPLIT_FROM,
+      detail: `It was split off from ${identity.name}'s faces. Add it to them anyway?`,
+      splitFrom: { id: identity.id, name: identity.name },
+    });
+  }
   /** A sighting decided again after a sample was added: it names the person, matching that sample. */
   function decideAs(sighting: StoredSighting, identityId: string, sampleId: string) {
     if (notPeople.get(sighting.id)?.has(identityId) === true) return;
@@ -936,8 +968,10 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           linkedPerson: { id: linked.id, name: linked.name },
         });
       }
-      const notAsked = askNotPerson(sighting, identity, request.confirmNotPerson);
-      if (notAsked) return notAsked;
+      const asked =
+        askSplit(sighting, identity, request.confirmSplit) ??
+        askNotPerson(sighting, identity, request.confirmNotPerson);
+      if (asked) return asked;
       return unusable(sighting, 'sightingId') ?? ok(201, addSample(identity, sighting));
     },
 
@@ -1023,6 +1057,10 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       group.sightings = group.sightings.filter((one) => !asked.includes(one.id));
       const made: StoredGroup = { id: newId('split-group'), sightings: moving };
       groups.set(made.id, made);
+      splits.push({
+        kept: group.sightings.map((one) => one.id),
+        apart: moving.map((one) => one.id),
+      });
       return ok(200, { groupId: group.id, splitGroupId: made.id });
     },
 
@@ -1290,8 +1328,11 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       }
       const refusedFace = unusable(sighting, toNew ? 'id' : 'sightingId');
       if (refusedFace) return refusedFace;
-      const notAsked = to && askNotPerson(sighting, to, request.confirmNotPerson);
-      if (notAsked) return notAsked;
+      const asked =
+        to &&
+        (askSplit(sighting, to, request.confirmSplit) ??
+          askNotPerson(sighting, to, request.confirmNotPerson));
+      if (asked) return asked;
       const identity: StoredIdentity = to ?? {
         id: newId('person'),
         name: (request.name ?? '').trim(),
