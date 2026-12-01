@@ -391,41 +391,33 @@
   opacity: 1;
 }
 
-/*
- * The tile's "⋯" (Add as sample, Not <name>, Move to…) at the face's top corner: over the face under
- * the pointer or the keyboard, and always on touch.
- */
-.tileMenu {
-  position: absolute;
-  top: var(--space-1);
-  right: var(--space-1);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-raised);
-  opacity: 0;
-}
-
-.tileItem:hover .tileMenu,
-.tileItem:focus-within .tileMenu {
-  opacity: 1;
-}
-
 @media (hover: none) {
   .tileAction:not([data-shown]) {
     display: none;
   }
-
-  .tileMenu {
-    opacity: 1;
-  }
 }
 
-/* Why a face of Too small or unclear cannot be a sample: an (i) at the face's top left. */
-.tileWhy {
+/*
+ * The tile's (i) (why a face of Too small or unclear cannot be a sample, the app's own info icon)
+ * and its "⋯" (Add as sample, Not <name>, Move to…): at the end of the words line under the face,
+ * never over it, so the tip and the menu open below the tile. The words keep
+ * clear of them.
+ */
+.tileFoot {
   position: absolute;
-  top: var(--space-1);
-  left: var(--space-1);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-raised);
+  right: 0;
+  bottom: 0;
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.tileItem[data-foot='1'] .tileWords {
+  padding-inline-end: calc(var(--size-chip) + var(--space-1));
+}
+
+.tileItem[data-foot='2'] .tileWords {
+  padding-inline-end: calc(2 * var(--size-chip) + 2 * var(--space-1));
 }
 
 /* Can be a sample, and Too small or unclear: each its own grid under a small muted title. */

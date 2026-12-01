@@ -386,8 +386,11 @@ function SightingTile({
   const refusal = sampled === true ? t('faces.alreadySample') : null;
   const adding = useAddAsSample(person, sighting, refusal, onAdded);
   const why = fit ? null : unfitWords(sighting, t);
+  // The (i) and the "⋯" sit on the words line under the face, never over it: what they open drops
+  // below the tile.
+  const foot = (why === null ? 0 : 1) + (canManage ? 1 : 0);
   return (
-    <li className={styles.tileItem}>
+    <li className={styles.tileItem} data-foot={foot > 0 ? foot : undefined}>
       <a className={styles.tile} href={liveHref(sighting.camera, playFromMs(atMs, leadInOf(me)))}>
         <FacePicture
           url={sighting.cropUrl}
@@ -399,13 +402,6 @@ function SightingTile({
           <span className={styles.muted}>{lastSeenWords(sighting.at)}</span>
         </span>
       </a>
-      {why !== null && (
-        <span className={styles.tileWhy}>
-          <InfoTip about={why} buttonLabel={t('faces.whyNotSample')} align="start">
-            {why}
-          </InfoTip>
-        </span>
-      )}
       {canManage && fit && sampled !== null && (
         <span
           className={styles.tileAction}
@@ -421,22 +417,29 @@ function SightingTile({
           </Button>
         </span>
       )}
-      {canManage && (
-        <span className={styles.tileMenu}>
-          <FaceActions
-            id={sighting.id}
-            person={{ id: person.id, name: person.name }}
-            matched={sighting.matchedSample}
-            heldAsSample={sighting.heldAsSample}
-            blocked={sampleRefusalWords(sighting.sample, t)}
-            extra={
-              fit && sampled !== null
-                ? [{ value: 'add', label: adding.label, disabled: refusal !== null }]
-                : []
-            }
-            onExtra={() => void adding.add()}
-            onChanged={onChanged}
-          />
+      {foot > 0 && (
+        <span className={styles.tileFoot}>
+          {why !== null && (
+            <InfoTip about={why} buttonLabel={t('faces.whyNotSample')} placement="bottom">
+              {why}
+            </InfoTip>
+          )}
+          {canManage && (
+            <FaceActions
+              id={sighting.id}
+              person={{ id: person.id, name: person.name }}
+              matched={sighting.matchedSample}
+              heldAsSample={sighting.heldAsSample}
+              blocked={sampleRefusalWords(sighting.sample, t)}
+              extra={
+                fit && sampled !== null
+                  ? [{ value: 'add', label: adding.label, disabled: refusal !== null }]
+                  : []
+              }
+              onExtra={() => void adding.add()}
+              onChanged={onChanged}
+            />
+          )}
         </span>
       )}
       {refusal !== null && <span className={styles.tileReason}>{refusal}</span>}
