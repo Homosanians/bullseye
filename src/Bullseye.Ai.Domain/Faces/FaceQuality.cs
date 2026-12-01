@@ -1,6 +1,16 @@
 namespace Bullseye.Ai.Domain.Faces;
 
 /// <summary>
+/// The parts of a face's quality, each 0 to 1: its height, its sharpness, how frontal it is and the detector's score. Stored with the face
+/// (<c>factors</c>), so the control host can say which part made a face unclear.
+/// </summary>
+public sealed record FaceQualityFactors(double Size, double Sharpness, double Frontal, double Detector)
+{
+    /// <summary>The quality: the four parts multiplied.</summary>
+    public double Score => Size * Sharpness * Frontal * Detector;
+}
+
+/// <summary>
 /// The face quality rules of the 1h spike (V2, <c>faces_bench.py rule_quality</c>): size <c>(h - 24) / 88</c>, sharpness (the variance of
 /// the grey aligned crop's Laplacian / 300) and pose (<c>1 - (yaw + roll)</c> from the five landmarks), each clipped to 0..1, multiplied,
 /// times the detector's score. No model: on the spike's public set they ranked faces as the embedders' own agreement does (Spearman 0.80
@@ -26,13 +36,14 @@ public static class FaceQuality
     /// <param name="sharpness">The aligned crop's <see cref="Sharpness"/>.</param>
     /// <param name="pose">The landmarks' <see cref="Pose"/>.</param>
     /// <param name="detector">The detector's score.</param>
-    public static double Score(double height, double sharpness, double pose, double detector)
-    {
-        double size = Math.Clamp((height - SizeFloor) / (SizeFull - SizeFloor), 0, 1);
-        double sharp = Math.Clamp(sharpness / SharpnessScale, 0, 1);
-        double frontal = Math.Max(0, 1 - pose);
-        return size * sharp * frontal * Math.Clamp(detector, 0, 1);
-    }
+    public static double Score(double height, double sharpness, double pose, double detector) => Factors(height, sharpness, pose, detector).Score;
+
+    /// <summary>The quality's four parts, each 0 to 1; their product is <see cref="Score"/>.</summary>
+    public static FaceQualityFactors Factors(double height, double sharpness, double pose, double detector) => new(
+        Math.Clamp((height - SizeFloor) / (SizeFull - SizeFloor), 0, 1),
+        Math.Clamp(sharpness / SharpnessScale, 0, 1),
+        Math.Max(0, 1 - pose),
+        Math.Clamp(detector, 0, 1));
 
     /// <summary>
     /// 0 for a frontal face, rising with yaw (the nose's offset from the eyes' midline over the eye distance) and roll (the eye line's

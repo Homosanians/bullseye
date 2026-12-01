@@ -5,8 +5,15 @@ using Bullseye.Ai.Domain.Tier2;
 
 namespace Bullseye.Ai.Testing;
 
-/// <summary>A synthetic face the fake detector finds: its box in the frame's pixels and its score.</summary>
-public sealed record FakeFace(PixelRect Rect, double Score);
+/// <summary>
+/// A synthetic face the fake detector finds: its box in the frame's pixels and its score. <see cref="Landmarks"/>, when given, are its five
+/// landmarks in the frame's pixels; else the template's fitted to the box.
+/// </summary>
+public sealed record FakeFace(PixelRect Rect, double Score)
+{
+    /// <summary>Its own five landmarks (left eye first), in the frame's pixels; null for the template's fitted to the box.</summary>
+    public IReadOnlyList<FacePoint>? Landmarks { get; init; }
+}
 
 /// <summary>
 /// The faces family with no model (1h Task 4), for tests: the real <see cref="FaceTier2Family"/> (least size, alignment, quality, best
@@ -151,7 +158,7 @@ public sealed class FakeFaceFamily : ITier2Family
                 .Select(face => new FaceBox(
                     face.Rect,
                     face.Score,
-                    [.. FaceAlign.Template.Select(point => new FacePoint(
+                    face.Landmarks ?? [.. FaceAlign.Template.Select(point => new FacePoint(
                         face.Rect.X + (point.X * face.Rect.Width / FaceAlign.Size),
                         face.Rect.Y + (point.Y * face.Rect.Height / FaceAlign.Size)))]))];
         }

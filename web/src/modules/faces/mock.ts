@@ -126,6 +126,8 @@ const forbidden = () => problem(403, 'You may not do this', { type: PROBLEM_FORB
 const SAMPLE_LEAST_PX = 80;
 /** The least quality of a sample (`FaceEnrolment.LeastQuality`). */
 const SAMPLE_LEAST_QUALITY = 0.3;
+/** The least quality a face is recognised at (`FaceClarity.LeastQuality`): lower than a sample's. */
+const RECOGNITION_LEAST_QUALITY = 0.1;
 
 interface StoredSighting {
   id: string;
@@ -391,6 +393,9 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           : null,
       cropUrl: `api/v1/faces/sightings/${sighting.id}/crop`,
       sample: checkOf(sighting),
+      quality: sighting.quality,
+      // The server's recognition floor (FaceClarity.LeastQuality): an unclear face names no one.
+      unclear: sighting.quality < RECOGNITION_LEAST_QUALITY ? 'low_quality' : null,
     };
   };
   const sampleUrl = (identityId: string, sample: FaceSample): FaceSample => ({

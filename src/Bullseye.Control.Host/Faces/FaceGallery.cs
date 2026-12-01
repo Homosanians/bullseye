@@ -1,6 +1,4 @@
 using System.Security.Cryptography;
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Bullseye.Control.Domain.Faces;
 using Bullseye.Control.Host.Store;
 using Bullseye.Security;
@@ -169,26 +167,9 @@ public sealed class FaceGallery(string module, FacePeople people, FaceSampleStor
 
     private static EnrolCandidate Candidate(Enrichment face)
     {
-        JsonObject value = ValueOf(face.Value);
-        return new EnrolCandidate(face.Id, (int)(Number(value, "size_px") ?? 0), Flag(value, "small"), Number(value, "quality") ?? 0);
+        StoredFace stored = StoredFace.Of(face.Value);
+        return new EnrolCandidate(face.Id, stored.SizePx, stored.Small, stored.Quality);
     }
 
-    private static double Quality(Enrichment face) => Number(ValueOf(face.Value), "quality") ?? 0;
-
-    private static JsonObject ValueOf(string? json)
-    {
-        try
-        {
-            return JsonNode.Parse(string.IsNullOrEmpty(json) ? "{}" : json) as JsonObject ?? [];
-        }
-        catch (JsonException)
-        {
-            return [];
-        }
-    }
-
-    private static double? Number(JsonObject value, string key) =>
-        value[key] is JsonValue node && node.TryGetValue(out double number) && double.IsFinite(number) ? number : null;
-
-    private static bool Flag(JsonObject value, string key) => value[key] is JsonValue node && node.TryGetValue(out bool flag) && flag;
+    private static double Quality(Enrichment face) => StoredFace.Of(face.Value).Quality;
 }

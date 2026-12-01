@@ -5659,7 +5659,31 @@ export interface FaceSighting {
   cropUrl: string;
   /** Whether its face may become a person's sample, by the add's own rule. */
   sample: FaceSampleCheck;
+  /**
+   * The quality of the face it is shown by, 0 to 1 (size, sharpness, pose and the detector's score
+   * multiplied); null when that face is no longer kept.
+   */
+  quality: number | null;
+  /**
+   * Why that face is under the recognition floor; null when it is clear. An unclear sighting names
+   * and suggests no one, is no unknown face, and is never offered to identify.
+   */
+  unclear: FaceUnclearReason | null;
 }
+
+/**
+ * Why a face is too unclear to recognise: its weakest part, or `low_quality` when none is known;
+ * `gone` when the face is no longer kept, so nothing is known of its quality.
+ */
+export type FaceUnclearReason = 'small' | 'blurred' | 'turned' | 'unsure' | 'low_quality' | 'gone';
+export const FACE_UNCLEAR_REASONS: readonly FaceUnclearReason[] = [
+  'small',
+  'blurred',
+  'turned',
+  'unsure',
+  'low_quality',
+  'gone',
+];
 
 /**
  * Why a face may not become a sample: shorter than a sample's least height (80 px, or the camera's
