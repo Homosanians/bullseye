@@ -16,7 +16,7 @@ export function usePictureBusy(waiting: boolean): { busy: boolean; mark: ReactNo
     busy: late.busy,
     mark: (
       <span
-        className={cx(styles.mark, late.timer.className)}
+        className={cx(styles.pictureBusy, late.timer.className)}
         onAnimationEnd={late.timer.onAnimationEnd}
         data-picture-busy=""
         aria-hidden="true"
