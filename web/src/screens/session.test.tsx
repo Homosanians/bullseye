@@ -1123,40 +1123,38 @@ test('the reason the Create button is off is announced', async () => {
   });
 });
 
-test('the sign-in page links to the source of the running commit, without a sign-in', async () => {
+const REPOSITORY = 'https://github.com/Homosanians/bullseye';
+
+test('the sign-in page links to the repository, with no commit and no version asked for', async () => {
+  const box = createMockControlPlane();
+  await signInForm(box);
+
+  expect(screen.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', REPOSITORY);
+  expect(screen.getByText('Licensed under AGPL-3.0-or-later')).toBeVisible();
+});
+
+test('the sign-in page never links to a commit, even if the answer names one', async () => {
   const box = createMockControlPlane();
   const { fetch } = intercept(box, (method, path) =>
     method === 'GET' && path === 'session'
-      ? Response.json({
-          state: 'signedOut',
-          userName: null,
-          me: null,
-          version: '0.0.0-lan+deadbee1',
-        })
+      ? Response.json({ state: 'signedOut', userName: null, me: null, version: '0.0.0-lan+deadbee1' })
       : undefined,
   );
   renderGate(box, fetch);
 
   await screen.findByRole('form', { name: 'Sign in' });
-  expect(screen.getByRole('link', { name: 'Source code' })).toHaveAttribute(
-    'href',
-    'https://github.com/Homosanians/bullseye/tree/deadbee1',
-  );
-  expect(screen.getByText('Licensed under AGPL-3.0')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', REPOSITORY);
 });
 
-test('the first-run page links to the source too, and a dev build links to main', async () => {
+test('the first-run page links to the repository too', async () => {
   const box = createMockControlPlane();
   const { fetch } = intercept(box, (method, path) =>
     method === 'GET' && path === 'session'
-      ? Response.json({ state: 'setup', userName: null, me: null, version: '0.0.0-dev' })
+      ? Response.json({ state: 'setup', userName: null, me: null })
       : undefined,
   );
   renderGate(box, fetch);
 
   expect(await screen.findByRole('heading', { name: 'Create the admin account' })).toBeVisible();
-  expect(screen.getByRole('link', { name: 'Source code' })).toHaveAttribute(
-    'href',
-    'https://github.com/Homosanians/bullseye/tree/main',
-  );
+  expect(screen.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', REPOSITORY);
 });

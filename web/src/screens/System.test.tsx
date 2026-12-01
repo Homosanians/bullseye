@@ -385,5 +385,5 @@ test('the Server card links to the source of the running commit, under the versi
     'href',
     'https://github.com/Homosanians/bullseye/tree/cafe1234',
   );
-  expect(within(server).getByText('Licensed under AGPL-3.0')).toBeInTheDocument();
+  expect(within(server).getByText('Licensed under AGPL-3.0-or-later')).toBeInTheDocument();
 });

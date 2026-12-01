@@ -5,19 +5,27 @@ using Bullseye.Control.Host.Hosting;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// AGPL section 13: the sign-in page links to the source of the running version, so the session the page asks for, before anyone
-/// signs in, names that version (and with it the commit).
+/// The session answer anyone can read, before a sign-in, names neither the version nor the commit: that would tell an attacker which
+/// known bugs fit this build. The source link of the sign-in page points at the repository, not at a commit.
 /// </summary>
 public class SessionVersionTests
 {
     [Fact]
-    public async Task The_session_names_the_running_version_without_a_sign_in()
+    public async Task The_session_without_a_sign_in_names_no_version_and_no_commit()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
 
-        JsonElement session = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/session");
+        using HttpResponseMessage response = await host.Client.GetAsync("api/v1/session");
+        string body = await response.Content.ReadAsStringAsync();
+        JsonElement session = JsonSerializer.Deserialize<JsonElement>(body);
 
-        Assert.Equal("signedOut",session.GetProperty("state").GetString());
-        Assert.Equal(ProductVersion.Current.ToString(), session.GetProperty("version").GetString());
+        Assert.Equal("signedOut", session.GetProperty("state").GetString());
+        Assert.True(!session.TryGetProperty("version", out JsonElement version) || version.ValueKind == JsonValueKind.Null);
+        ProductVersion running = ProductVersion.Current;
+        Assert.DoesNotContain(running.ToString(), body, StringComparison.Ordinal);
+        if (running.Commit is not null)
+        {
+            Assert.DoesNotContain(running.Commit, body, StringComparison.Ordinal);
+        }
     }
 }
