@@ -98,14 +98,17 @@ function SightingRow({
       )}
       {/* An unclear face is never offered to identify; its name already says why. */}
       {onNamed !== undefined && words.name !== null && sighting.identity !== null ? (
-        <FaceActions
-          id={sighting.id}
-          person={sighting.identity}
-          matched={sighting.matchedSample}
-          heldAsSample={sighting.heldAsSample}
-          blocked={refusal}
-          onChanged={onNamed}
-        />
+        <>
+          {refusal !== null && <span className={styles.meta}>{refusal}</span>}
+          <FaceActions
+            id={sighting.id}
+            person={sighting.identity}
+            matched={sighting.matchedSample}
+            heldAsSample={sighting.heldAsSample}
+            blocked={refusal}
+            onChanged={onNamed}
+          />
+        </>
       ) : (
         onNamed !== undefined &&
         !words.unclear &&

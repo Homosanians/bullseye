@@ -1706,7 +1706,6 @@ export const english = {
       canBeSample: 'Can be a sample',
       tooSmallOrUnclear: 'Too small or unclear',
       whyNotSample: 'Why not a sample',
-      whyTooSmall: 'Too small: {size} px',
       whyMarkedSmall: 'Too small',
       whyTurned: 'Turned away',
       whyBlurred: 'Blurred',

@@ -54,7 +54,7 @@ export function sampleRefusalWords(check: FaceSampleCheck, t: TFunction): string
 
 /**
  * Why a face of "Too small or unclear" cannot be a sample, short: "Too small:
- * 70 px", "Turned away", "Face unclear".
+ * 70 px, needs 80", "Turned away", "Face unclear".
  */
 export function unfitWords(
   sighting: Pick<FaceSighting, 'sample' | 'unclear'>,
@@ -62,7 +62,10 @@ export function unfitWords(
 ): string {
   switch (sighting.sample.reason) {
     case 'too_small':
-      return t('faces.whyTooSmall', { size: sighting.sample.sizePx ?? 0 });
+      return t('faces.notSampleTooSmall', {
+        size: sighting.sample.sizePx ?? 0,
+        needed: sighting.sample.neededPx,
+      });
     case 'marked_small':
       return t('faces.whyMarkedSmall');
     case 'low_quality':
