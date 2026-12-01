@@ -137,6 +137,8 @@ A broken link fails the build.
 For anything larger than a small fix, open an issue first and say what you plan. That saves you work on a change that
 does not fit.
 
+Bullseye is under the GNU AGPL, version 3 or later ([LICENSE](LICENSE)); your contribution is under the same licence.
+
 ### The rules
 
 - **Tests first.** Write a test that fails without your change. Commit it, then commit the change that makes it pass.
