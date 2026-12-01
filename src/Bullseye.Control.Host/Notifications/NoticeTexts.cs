@@ -15,8 +15,8 @@ namespace Bullseye.Control.Host.Notifications;
 /// </summary>
 public static class NoticeTexts
 {
-    /// <summary>The in-app route of the test notice.</summary>
-    public const string TestPath = "#/settings/notifications";
+    /// <summary>The in-app route of the test notice: Preferences, where a person's devices and channels are.</summary>
+    public const string TestPath = "#/preferences";
 
     /// <summary>
     /// The in-app route of an event's preview (<c>eventHref</c> in the web app): the Events page with that event playing. A camera event's,

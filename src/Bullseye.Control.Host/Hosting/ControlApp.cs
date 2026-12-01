@@ -1462,6 +1462,7 @@ public static class ControlApp
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new DeliverySettingsStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new UserPreferencesStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<SubscriptionTestGate>();
         // PR 458 review: who reads a module's lists beyond its feature; the faces module decides it in FaceReaders (its feature and the camera).
         builder.Services.AddSingleton(services => new Modules.ListReaders([.. services.GetRequiredService<ModuleRegistry>().All
@@ -1794,6 +1795,7 @@ public static class ControlApp
         MailApi.Map(api);
         PushApi.Map(api);
         DeliveryApi.Map(api);
+        PreferencesApi.Map(api);
         NetworkApi.Map(api);
         SearchApi.Map(api);
         CasesApi.Map(api);
