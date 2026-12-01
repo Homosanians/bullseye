@@ -39,7 +39,7 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
     /// (<see cref="FaceSampleStore.Move"/>); <see cref="Create"/> otherwise.
     /// </summary>
     /// <exception cref="ArgumentException">The kind is not one of <see cref="Kinds"/>.</exception>
-    public Identity Unsaved(string module, string kind, string? name, string createdBy)
+    internal Identity Unsaved(string module, string kind, string? name, string createdBy)
     {
         ArgumentException.ThrowIfNullOrEmpty(module);
         ArgumentNullException.ThrowIfNull(kind);

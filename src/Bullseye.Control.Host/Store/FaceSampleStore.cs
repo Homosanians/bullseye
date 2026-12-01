@@ -101,7 +101,7 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     /// A sample made but not yet written, for <see cref="Move"/>: its crop is the caller's file until then, and goes when it is not
     /// written. The arguments are <see cref="Add"/>'s.
     /// </summary>
-    public FaceSample Unsaved(string identityId, string cropRef, string source, string? sourceObjectId, double quality, string model,
+    internal FaceSample Unsaved(string identityId, string cropRef, string source, string? sourceObjectId, double quality, string model,
         string modelVersion, IReadOnlyList<float> vector, string addedBy, string? cameraId = null)
     {
         ArgumentNullException.ThrowIfNull(identityId);
