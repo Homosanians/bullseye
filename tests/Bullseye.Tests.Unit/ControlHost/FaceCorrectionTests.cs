@@ -332,6 +332,50 @@ public sealed class FaceCorrectionTests
     }
 
     [Fact]
+    public async Task An_add_to_a_person_the_face_was_said_not_to_be_asks_first_even_from_a_stale_tab()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        FaceSampleStore samples = host.Services.GetRequiredService<FaceSampleStore>();
+        string a = await PersonAsync(host, "Person A", Track(host, "gate", FaceOf(1)));
+        string b = await PersonAsync(host, "Person B", Track(host, "gate", FaceOf(2)));
+        string track = NamedTrack(host, FaceOf(1, 0.05));
+        HttpClient stale = host.NewBrowser(IPAddress.Parse("192.0.2.80"));
+        using (HttpResponseMessage signedIn = await stale.PostAsJsonAsync("api/v1/session",
+            new { username = ControlHostFixture.AdminUser, password = ControlHostFixture.AdminPassword }))
+        {
+            signedIn.EnsureSuccessStatusCode();
+        }
+
+        // One tab says Not A; a second tab, still showing the row as it was, adds the face to A.
+        await Json(await host.Client.PostAsJsonAsync($"{SightingsPath}/{track}/not-person", new { identityId = a }), HttpStatusCode.OK);
+        using HttpResponseMessage asked = await stale.PostAsJsonAsync($"{People}/{a}/samples", new { sightingId = track });
+
+        // It is asked, not done: nothing is added, the negative stays, and the face names no one.
+        Assert.Equal(HttpStatusCode.Conflict, asked.StatusCode);
+        JsonElement problem = await asked.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("urn:bullseye:problem:face-not-person", problem.GetProperty("type").GetString());
+        Assert.Equal(a, problem.GetProperty("notPerson").GetProperty("id").GetString());
+        Assert.Equal("Person A", problem.GetProperty("notPerson").GetProperty("name").GetString());
+        Assert.Single(samples.Samples(a));
+        Assert.Equal(1, Negatives(host));
+        Assert.Null(NamedAs(host, track));
+
+        // A move to A asks the same, and writes nothing.
+        await Json(await host.Client.PostAsJsonAsync($"{People}/{b}/samples", new { sightingId = track }), HttpStatusCode.Created);
+        using HttpResponseMessage moveAsked = await host.Client.PostAsJsonAsync($"{SightingsPath}/{track}/move", new { from = b, identityId = a });
+        Assert.Equal(HttpStatusCode.Conflict, moveAsked.StatusCode);
+        Assert.Equal("urn:bullseye:problem:face-not-person", (await moveAsked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("type").GetString());
+        Assert.Single(samples.Samples(a));
+        Assert.Equal(2, samples.Samples(b).Count);
+        Assert.Equal(1, Negatives(host));
+
+        // Confirmed, the add is done and the negative goes: the manager's later word.
+        await Json(await stale.PostAsJsonAsync($"{People}/{a}/samples", new { sightingId = track, confirmNotPerson = true }), HttpStatusCode.Created);
+        Assert.Equal(2, samples.Samples(a).Count);
+        Assert.Equal(0, Negatives(host));
+    }
+
+    [Fact]
     public async Task A_named_sighting_says_the_sample_it_matched_and_an_old_one_says_none()
     {
         await using ControlHostFixture host = await StartAsync();
