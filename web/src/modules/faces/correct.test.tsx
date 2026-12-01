@@ -199,6 +199,40 @@ test('Move to… opens Identify and moves the sighting through Add to X?', async
   });
 });
 
+test("Move to… of a face that is the person's own sample says it leaves their samples too", async () => {
+  const api = await box();
+  await api.addFaceSample('person-a', { sightingId: 'face-1' });
+  const user = renderFaces(api, 'sightings');
+  const row = await within(await sightingsList()).findByTestId('sighting-face-1');
+
+  await command(user, row, 'Move to…');
+  const dialog = await screen.findByRole('dialog', { name: 'Identify' });
+  await user.click(await within(dialog).findByRole('option', { name: 'Person B' }));
+
+  expect(within(dialog).getByText('Add to Person B?')).toBeInTheDocument();
+  expect(within(dialog).getByText("Also removes it from Person A's samples")).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog', { name: 'Identify' })).toBeNull();
+  });
+  const people = await api.listFaceIdentities();
+  const a = people.find((one) => one.id === 'person-a');
+  expect(a?.sampleCount).toBe(1);
+});
+
+test('Move to… of a face that is not their sample says nothing of their samples', async () => {
+  const api = await box();
+  const user = renderFaces(api, 'sightings');
+  const row = await within(await sightingsList()).findByTestId('sighting-face-1');
+
+  await command(user, row, 'Move to…');
+  const dialog = await screen.findByRole('dialog', { name: 'Identify' });
+  await user.click(await within(dialog).findByRole('option', { name: 'Person B' }));
+
+  expect(within(dialog).getByText('Add to Person B?')).toBeInTheDocument();
+  expect(within(dialog).queryByText(/Also removes it/)).toBeNull();
+});
+
 test('Recent sightings offers Not and Move on a named row, and shows the sample it matched', async () => {
   const api = await box();
   const notPerson = vi.spyOn(api, 'notFaceSighting');
