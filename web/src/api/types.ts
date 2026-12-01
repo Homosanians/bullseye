@@ -5783,6 +5783,11 @@ export interface FaceSighting {
    * names no one, was decided before, or the sample is gone or not shown to the user.
    */
   matchedSample: FaceMatchedSample | null;
+  /**
+   * The person it names keeps a sample cut from this face (2026-12-02): a Move to someone else
+   * takes that sample off them too, and its confirm says so.
+   */
+  heldAsSample: boolean;
 }
 
 /** The sample a named sighting matched: its id and its picture. */

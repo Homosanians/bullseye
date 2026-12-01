@@ -18,6 +18,7 @@ const SIGHTING = {
   quality: 0.42,
   unclear: null,
   matchedSample: null,
+  heldAsSample: false,
 };
 
 test('a sighting carries its quality and, when unclear, why', () => {

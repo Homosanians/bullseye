@@ -400,6 +400,12 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       // The server's recognition floor (FaceClarity.LeastQuality): an unclear face names no one.
       unclear: sighting.quality < RECOGNITION_LEAST_QUALITY ? 'low_quality' : null,
       matchedSample: matchedOf(sighting),
+      heldAsSample:
+        sighting.identityId !== null &&
+        (identities
+          .get(sighting.identityId)
+          ?.samples.some((sample) => sample.sightingId === sighting.id) ??
+          false),
     };
   };
   /** The sample a sighting's name matched, while it is still that person's. */

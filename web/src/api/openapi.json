@@ -31583,6 +31583,10 @@
                 "$ref": "#/components/schemas/FaceMatchedSampleModel"
               }
             ]
+          },
+          "heldAsSample": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

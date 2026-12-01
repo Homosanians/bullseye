@@ -177,6 +177,8 @@ public static partial class FacesApi
                 }
             }
 
+            // The face leaves the person it is moved off: a sample of theirs cut from this track would name the track as them again.
+            stores.Samples.RemoveCutFrom(from, id);
             if (stores.Sightings.AddNotPerson(id, from, time.GetUtcNow()))
             {
                 RecordPerson(context, AuditActions.IdentityChanged, from, $"{Typed(user)} said a face is not {AuditTargets.Placeholder} of {Typed(module.Name)}.");

@@ -23,11 +23,13 @@ public sealed record FaceSuggestionModel(ModuleNamedRef Identity, double Confide
 /// </summary>
 /// <remarks>
 /// <paramref name="MatchedSample"/>: the person's sample a name matched, kept with the decision; null for a sighting that
-/// names no one, one decided before the sample was kept, or a sample since removed or one the user may not see.
+/// names no one, one decided before the sample was kept, or a sample since removed or one the user may not see. <paramref name="HeldAsSample"/>
+/// (2026-12-02): the person it names keeps a sample cut from this track, which a Move to someone else takes off them.
 /// </remarks>
 public sealed record FaceSightingModel(string Id, string ObjectId, string Camera, DateTimeOffset At, ModuleNamedRef? Identity,
     IReadOnlyList<ModuleNamedRef> Lists, string Method, double? Confidence, string? Word, FaceSuggestionModel? Suggestion, string CropUrl,
-    FaceSampleCheckModel Sample, double? Quality = null, string? Unclear = null, FaceMatchedSampleModel? MatchedSample = null);
+    FaceSampleCheckModel Sample, double? Quality = null, string? Unclear = null, FaceMatchedSampleModel? MatchedSample = null,
+    bool HeldAsSample = false);
 
 /// <summary>The sample a named sighting matched: its id and its picture.</summary>
 public sealed record FaceMatchedSampleModel(string Id, string CropUrl);
@@ -183,6 +185,8 @@ public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store
             word = null;
         }
 
+        // The named person's samples, read once: the sample the name matched, and whether one was cut from this track.
+        IReadOnlyList<FaceSample>? theirs = named is null ? null : samples?.Samples(named.Id);
         FaceSuggestionModel? suggestion = named is null && unclear is null ? Suggestion(data.GetValueOrDefault(FaceIngest.SuggestionData), ref method) : null;
         IReadOnlyList<ModuleNamedRef> on = named is null
             ? []
@@ -190,14 +194,15 @@ public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store
         return new FaceSightingModel(objectId, objectId, row.CameraId, row.Start, named, on, WireMethod(named is null && suggestion is null ? null : method),
             confidence, word, suggestion, $"{module.ApiPrefix.TrimStart('/')}/sightings/{Uri.EscapeDataString(objectId)}/crop",
             FaceSampleCheckModel.Of(gallery.Check(objectId)), lead is null ? null : Math.Round(lead.Quality, 4),
-            unclear is { } reason ? StoredFace.Code(reason) : null, named is null ? null : Matched(named.Id, row.MatchedSampleId, who, readers));
+            unclear is { } reason ? StoredFace.Code(reason) : null, named is null ? null : Matched(theirs, row.MatchedSampleId, who, readers),
+            theirs?.Any(sample => sample.SourceObjectId == objectId) == true);
     }
 
     /// <summary>The sample a name matched, while it is still that person's and the user may see it; else null.</summary>
-    private FaceMatchedSampleModel? Matched(string identityId, string? sampleId, Principal? who, FaceReaders readers) =>
-        sampleId is not null && samples?.Samples(identityId).FirstOrDefault(sample => sample.Id == sampleId) is { } found && readers.MayReadSample(who, found)
+    private FaceMatchedSampleModel? Matched(IReadOnlyList<FaceSample>? theirs, string? sampleId, Principal? who, FaceReaders readers) =>
+        sampleId is not null && theirs?.FirstOrDefault(sample => sample.Id == sampleId) is { } found && readers.MayReadSample(who, found)
             ? new FaceMatchedSampleModel(found.Id,
-                $"{module.ApiPrefix.TrimStart('/')}/identities/{Uri.EscapeDataString(identityId)}/samples/{Uri.EscapeDataString(found.Id)}/crop")
+                $"{module.ApiPrefix.TrimStart('/')}/identities/{Uri.EscapeDataString(found.IdentityId)}/samples/{Uri.EscapeDataString(found.Id)}/crop")
             : null;
 
     /// <summary>The suggestion of an event's data, with its method, when it is whole and its person still enrolled; else null.</summary>

@@ -2850,7 +2850,8 @@ function isFaceSighting(value: unknown): value is FaceSighting {
     (value.matchedSample === null ||
       (isRecord(value.matchedSample) &&
         isString(value.matchedSample.id) &&
-        isString(value.matchedSample.cropUrl)))
+        isString(value.matchedSample.cropUrl))) &&
+    isBoolean(value.heldAsSample)
   );
 }
 

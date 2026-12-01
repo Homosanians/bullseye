@@ -281,6 +281,41 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     }
 
     /// <summary>
+    /// Removes the samples of one person cut from one track, with their vectors, then their crop files (Move to…, 2026-12-02: the face
+    /// a move takes off a person leaves their gallery too). By both ids, so another person's sample or another track's is never reached;
+    /// none there removes nothing. How many went.
+    /// </summary>
+    public int RemoveCutFrom(string identityId, string objectId)
+    {
+        ArgumentNullException.ThrowIfNull(identityId);
+        ArgumentNullException.ThrowIfNull(objectId);
+        var files = new List<string>();
+        database.Write((connection, transaction) =>
+        {
+            files.Clear();
+            DeleteCutFrom(connection, transaction, identityId, objectId, files);
+            return files.Count;
+        });
+        DeleteFiles(files);
+        if (files.Count > 0)
+        {
+            Changed?.Invoke();
+        }
+
+        return files.Count;
+    }
+
+    private static void DeleteCutFrom(SqliteConnection connection, SqliteTransaction transaction, string identityId, string objectId, List<string> files)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM faces_samples WHERE identity_id = $identity AND source_object_id = $object RETURNING crop_ref;";
+        command.Parameters.AddWithValue("$identity", identityId);
+        command.Parameters.AddWithValue("$object", objectId);
+        ReadFiles(command, files);
+    }
+
+    /// <summary>
     /// Deletes a person of the faces module from <c>control.sqlite</c> in one transaction: the gallery (samples and their vectors), then
     /// the identity with its members, list memberships, cooldowns and reviewed matches (ON DELETE CASCADE); then the gallery's crop files.
     /// The sightings in <c>logs.sqlite</c> are <see cref="FaceSightingStore.DeleteObjects"/>'s (<see cref="Faces.IdentityDeletion"/> runs both, D11).
