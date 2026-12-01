@@ -278,14 +278,21 @@ the group looks like). The row changes where it is; the list keeps its place and
   it matches. A merge carries it to the person kept; deleting the person removes it.
 - **The sample it matched.** A named row shows, beside its claim, the person's sample the name
   rests on. When that sample caused the wrong name, **Not Person A** shows it and offers **Remove
-  that sample too**. A sighting named before Bullseye kept this shows none.
+  that sample too**. If the Not is saved but the sample cannot be removed, the dialog says so and
+  offers the removal again. A sighting named before Bullseye kept this shows none.
 - **Move to…** opens the Identify picker without the person it is taken off: pick someone else, or
   a new person. It is **Not Person A** and an add together, by the add's own rules and questions
-  ("Add to Person B?", a face that looks like someone else); refused, nothing changes.
+  ("Add to Person B?", a face that looks like someone else). When the face is itself one of Person
+  A's samples, the confirm says "Also removes it from Person A's samples": that sample leaves Person
+  A's gallery, so it can never name Person B's face as Person A. A move is one change: the new
+  person, the sample, the removal and the Not are all saved, or none is.
 - **Split off earlier.** A face split off from a person's group (see Split off) asks once before it
   is added to that person: "Split off from Person A earlier; add anyway?".
-- **Adding it back.** Identify of that face to the same person later is your word over the earlier
-  **Not**, which it clears.
+- **Adding it back.** Any add of a face to a person you said it is not asks first: "You said this
+  is not Person A. Add anyway?". This holds when the Not was said in another tab or by someone
+  else. **Add anyway** adds it and takes back the Not.
+- **Filtered lists.** A row you correct leaves a list whose filter no longer finds it (a person's
+  sightings, unknown faces), rather than staying with its new name.
 
 ### Enrolling from a photo
 
