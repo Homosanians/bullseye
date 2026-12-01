@@ -34,15 +34,6 @@ vi.mock('../../push/pushSetup', async (importOriginal) => {
   };
 });
 
-const LIVE_ONLY: Me = {
-  ...ADMIN_ME,
-  id: 'ben',
-  name: 'Ben',
-  isAdmin: false,
-  level: 'custom',
-  permissions: ['live'],
-};
-
 beforeEach(() => {
   push.state = 'off';
   push.device = null;
