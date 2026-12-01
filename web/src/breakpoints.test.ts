@@ -14,6 +14,7 @@ import {
   WIDE_MIN_PX,
   XWIDE_MIN_PX,
   SETTINGS_MENU_PAGE_MAX_PX,
+  TOP_BAR_HEALTH_ICON_MAX_PX,
 } from './breakpoints';
 
 function styleSheets(dir: string): string[] {
@@ -76,6 +77,8 @@ test('every media query on width in the style sheets uses a breakpoint, or one o
     XWIDE_MIN_PX,
     // The settings' list-then-page navigation (SettingsLayout.module.css).
     SETTINGS_MENU_PAGE_MAX_PX,
+    // The top bar's health status as an icon on a narrow tablet (screens.module.css).
+    TOP_BAR_HEALTH_ICON_MAX_PX,
     ...panelWidths,
   ]);
   const stray: string[] = [];
