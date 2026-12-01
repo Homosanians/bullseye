@@ -59,6 +59,8 @@ function isReread(value: unknown): value is FaceRereadCamera {
 export function isFaceCoverageReport(value: unknown): value is FaceCoverageReport {
   return (
     isRecord(value) &&
+    isString(value.id) &&
+    ['planning', 'reading', 'done', 'failed'].includes(value.state as string) &&
     isString(value.made) &&
     isString(value.from) &&
     isString(value.to) &&

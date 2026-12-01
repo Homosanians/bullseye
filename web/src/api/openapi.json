@@ -30632,6 +30632,8 @@
       },
       "FaceCoverageReport": {
         "required": [
+          "id",
+          "state",
           "made",
           "from",
           "to",
@@ -30646,6 +30648,12 @@
         ],
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
           "made": {
             "type": "string",
             "format": "date-time"

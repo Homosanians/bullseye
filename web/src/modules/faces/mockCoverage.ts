@@ -92,6 +92,8 @@ export function createMockFaceCoverage(env: MockFaceCoverageEnv): {
         const each = cameras.length === 0 ? 0 : Math.floor(sample / cameras.length);
         const made = new Date(env.now()).toISOString();
         latest = {
+          id: 'coverage-1',
+          state: 'done',
           made,
           from: new Date(env.now() - days * DAY_MS).toISOString(),
           to: made,

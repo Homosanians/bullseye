@@ -12,8 +12,9 @@ public sealed record FaceCoverageRequest(int? Days = null, int? Sample = null);
 
 /// <summary>
 /// The face coverage measurement's API, under the faces module's API prefix. Admins only: the dense re-read reads
-/// recorded footage. <c>POST coverage</c> starts one (202, with the analysis done and the re-read queued; 409 <see cref="Problems.MeasureRunning"/> while the one before still
-/// reads); <c>GET coverage</c> is the latest (404 before the first). Numbers and camera ids only: no face, name or picture. Like
+/// recorded footage. <c>POST coverage</c> starts one (202 at once, the run <c>planning</c>: the analysis and the queueing run in the background; 409
+/// <see cref="Problems.MeasureRunning"/> while one plans or measure jobs are still queued); <c>GET coverage</c> is the latest (404 before the
+/// first), whether face recognition is on or off, as every faces read is; a start needs it on. Numbers and camera ids only: no face, name or picture. Like
 /// every faces route, both are gated by the faces feature, at manage.
 /// </summary>
 public static class FaceCoverageApi
@@ -34,7 +35,7 @@ public static class FaceCoverageApi
         string coverage = module.ApiPrefix[ApiRoot.Length..] + "/coverage";
 
         UserFeature feature = FaceReaders.FeatureOf(module);
-        api.MapPost(coverage, Start)
+        api.MapPost(coverage, (FaceCoverageRequest? request, IServiceProvider services) => Start(request, RunsOf(services, module)))
             .WithName("StartFaceCoverage").WithTags("Analysis")
             .RequireAccess(AccessAction.ChangeSystemSettings).RequireFeature(feature, FeatureLevel.Manage)
             .Produces<FaceCoverageReport>(StatusCodes.Status202Accepted)
@@ -43,16 +44,20 @@ public static class FaceCoverageApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         api.MapGet(coverage, (IServiceProvider services) =>
-                services.GetService<FaceCoverageRuns>()?.Latest() is { } report ? Results.Ok(report) : Problems.Missing("A face coverage measurement"))
+                RunsOf(services, module)?.Latest() is { } report ? Results.Ok(report) : Problems.Missing("A face coverage measurement"))
             .WithName("GetFaceCoverage").WithTags("Analysis")
             .RequireAccess(AccessAction.ChangeSystemSettings).RequireFeature(feature, FeatureLevel.Manage)
             .Produces<FaceCoverageReport>()
             .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
-    private static IResult Start(FaceCoverageRequest? request, IServiceProvider services)
+    /// <summary>The module's measurement; none when it was not made (its manifest failed after the routes were mapped).</summary>
+    private static FaceCoverageRuns? RunsOf(IServiceProvider services, ModuleManifest module) =>
+        services.GetService<IReadOnlyList<FaceCoverageRuns>>()?.FirstOrDefault(runs => runs.ModuleId == module.Id);
+
+    private static IResult Start(FaceCoverageRequest? request, FaceCoverageRuns? found)
     {
-        if (services.GetService<FaceCoverageRuns>() is not { } runs)
+        if (found is not { } runs)
         {
             return Problems.Missing("The faces module");
         }

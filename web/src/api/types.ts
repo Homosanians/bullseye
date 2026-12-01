@@ -5097,8 +5097,13 @@ export interface FaceRereadCamera {
   native: number;
 }
 
+export type FaceCoverageState = 'planning' | 'reading' | 'done' | 'failed';
+
 /** The latest face coverage measurement: numbers and camera ids only. */
 export interface FaceCoverageReport {
+  id: string;
+  /** `planning` while the analysis reads the tracks (nothing else filled yet), `reading` while the re-read's work waits or runs, `done`, or `failed`. */
+  state: FaceCoverageState;
   made: string;
   from: string;
   to: string;

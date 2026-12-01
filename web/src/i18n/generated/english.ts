@@ -2115,6 +2115,8 @@ export const english = {
     faceCoverage: {
       title: 'Face coverage',
       failed: 'The face coverage could not be loaded. {reason}.',
+      planning: 'Reading the person tracks of the window.',
+      planFailed: 'The person tracks of the window could not be read. Start the measurement again.',
       window: 'Person tracks from {from} to {to}.',
       noTracks: 'No person tracks in this window.',
       ofTracks: '{part} of {whole}',
@@ -2130,7 +2132,7 @@ export const english = {
         'Tracks whose largest box touched an edge of the picture, so the moment the person was nearest was never read again.',
       secondSkipped: 'Second pass skipped',
       secondSkippedInfo:
-        'Tracks whose first read already matched someone, so the near moments were not read.',
+        'Tracks whose first pass read a face at or above the least confidence, so the near moments were not read.',
       headSize: 'Head estimate',
       headSizeInfo:
         "A seventh of the largest person box, in the main stream's pixels. A box cut at the edge makes it smaller than the real head.",

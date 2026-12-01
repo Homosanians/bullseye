@@ -34,7 +34,8 @@ function useFaceCoverage(): Latest {
         (report) => {
           if (!current) return;
           setLatest({ state: 'shown', report });
-          if (report.pending > 0) timer = setTimeout(ask, FACE_COVERAGE_POLL_MS);
+          if (report.state === 'planning' || report.state === 'reading')
+            timer = setTimeout(ask, FACE_COVERAGE_POLL_MS);
         },
         (error: unknown) => {
           if (!current) return;
@@ -218,41 +219,50 @@ export function FaceCoverageView({
             {t('faceCoverage.failed', { reason: latest.reason })}
           </p>
         )}
-        {latest.state === 'shown' && (
-          <>
-            <p className={styles.quiet}>
-              {t('faceCoverage.window', {
-                from: formatDateTime(latest.report.from),
-                to: formatDateTime(latest.report.to),
-                floor: figure(latest.report.floorPx),
-              })}
-            </p>
-            <Table
-              label={t('faceCoverage.title')}
-              columns={analysisColumns(t, name)}
-              rows={latest.report.cameras}
-              rowKey={(row) => row.cameraId}
-              stickyFirstColumn
-              empty={t('faceCoverage.noTracks')}
-            />
-            {latest.report.sampled > 0 && (
-              <>
-                <p className={styles.quiet}>
-                  {latest.report.pending > 0
-                    ? t('faceCoverage.rereading', { count: latest.report.pending })
-                    : t('faceCoverage.rereadDone', { count: latest.report.sampled })}
-                </p>
-                <Table
-                  label={t('faceCoverage.rereadTitle')}
-                  columns={rereadColumns(t, name)}
-                  rows={latest.report.reread}
-                  rowKey={(row) => row.cameraId}
-                  stickyFirstColumn
-                />
-              </>
-            )}
-          </>
+        {latest.state === 'shown' && latest.report.state === 'planning' && (
+          <p className={styles.quiet}>{t('faceCoverage.planning')}</p>
         )}
+        {latest.state === 'shown' && latest.report.state === 'failed' && (
+          <p role="alert" className={styles.error}>
+            {t('faceCoverage.planFailed')}
+          </p>
+        )}
+        {latest.state === 'shown' &&
+          (latest.report.state === 'reading' || latest.report.state === 'done') && (
+            <>
+              <p className={styles.quiet}>
+                {t('faceCoverage.window', {
+                  from: formatDateTime(latest.report.from),
+                  to: formatDateTime(latest.report.to),
+                  floor: figure(latest.report.floorPx),
+                })}
+              </p>
+              <Table
+                label={t('faceCoverage.title')}
+                columns={analysisColumns(t, name)}
+                rows={latest.report.cameras}
+                rowKey={(row) => row.cameraId}
+                stickyFirstColumn
+                empty={t('faceCoverage.noTracks')}
+              />
+              {latest.report.sampled > 0 && (
+                <>
+                  <p className={styles.quiet}>
+                    {latest.report.pending > 0
+                      ? t('faceCoverage.rereading', { count: latest.report.pending })
+                      : t('faceCoverage.rereadDone', { count: latest.report.sampled })}
+                  </p>
+                  <Table
+                    label={t('faceCoverage.rereadTitle')}
+                    columns={rereadColumns(t, name)}
+                    rows={latest.report.reread}
+                    rowKey={(row) => row.cameraId}
+                    stickyFirstColumn
+                  />
+                </>
+              )}
+            </>
+          )}
       </div>
     </Card>
   );

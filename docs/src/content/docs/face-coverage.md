@@ -21,8 +21,11 @@ POST /api/v1/faces/coverage
 - `days`: how far back to look, 1 to 30. The default is 7.
 - `sample`: how many recent person tracks to read again in detail, 0 to 200. The default is 50, and 0 skips the [dense re-read](#the-dense-re-read).
 
-The answer (202) has the analysis done already. `GET /api/v1/faces/coverage` returns the latest measurement, with the dense re-read's
-counts so far. It returns 404 before the first measurement. While a dense re-read still has work waiting, starting another answers 409.
+The answer (202) comes at once, with the run's `id` and its `state`: `planning` while the analysis reads the window's tracks, then
+`reading` while the dense re-read's work waits or runs, then `done` (`failed` if the tracks could not be read). `GET /api/v1/faces/coverage`
+returns the latest measurement, with the dense re-read's
+counts so far, whether face recognition is on or off. It returns 404 before the first measurement. Only one measurement runs at a time:
+while one is planning, or while any of its re-read work is still queued (also work left from before a restart), starting another answers 409.
 
 The latest measurement is shown on the **System** page, in the **Face coverage** card, which appears once there is one. It is kept in
 memory only, so a restart forgets it.
@@ -39,7 +42,7 @@ The analysis reads the stored person tracks of the window and the faces the norm
 | **Quality** | The median of each track's best face quality, from 0 to 1. |
 | **Face 80 px** | Tracks with a face read at least 80 px high: the least size of a sample. |
 | **Nearest cut** | Tracks whose largest box touched an edge of the picture. |
-| **Second pass skipped** | Tracks whose first read already matched someone. |
+| **Second pass skipped** | Tracks whose first pass read a face with a confidence at or above the least confidence. |
 | **Head estimate** | The median head height at each track's largest box. |
 | **Lost faces** | Tracks whose head estimate was at least 80 px while no face was read that large. |
 
@@ -50,9 +53,10 @@ Some of these explain how faces get lost:
 
 - **Nearest cut.** The second pass reads a track at the moments its box was largest while wholly inside the picture. A person walking
   towards a camera is often cut at the bottom of the picture when nearest, so that moment is never read again.
-- **Second pass skipped.** The second pass runs only when no face read so far matched someone. A match made far away stops the near
+- **Second pass skipped.** The second pass runs only when no face read so far has a confidence at or above the least confidence (the
+  camera's match threshold, `faces.match_threshold`; a face marked small never counts). One such read made far away stops the near
   read. The jobs themselves are gone once done, so this is worked out from the faces: every face of the track came from its first job, and
-  one of them matched. A second pass that ran and found no face counts as skipped too.
+  one of them reached the least confidence. A second pass that ran and found no face counts as skipped too.
 - **Head estimate.** A standing person's head is about a seventh (1/7) of their height. The estimate is a seventh of the largest box's
   height, in the main stream's pixels. A box cut at an edge is shorter than the person, so for such a track the estimate is lower than the
   real head. It is empty for a camera whose main stream size is not known yet.

@@ -1177,7 +1177,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     {
         ITier2Results? results = ResultsOf(job);
         // A re-index's answer is handed over even when empty: a re-index replaces, so what the old model said goes (1g Task 6).
-        if (results is null || (reply.Enrichments.Count == 0 && job.Klass != Tier2Classes.Reindex))
+        if (results is null || (reply.Enrichments.Count == 0 && job.Klass is not (Tier2Classes.Reindex or Tier2Classes.Measure)))
         {
             return true;
         }

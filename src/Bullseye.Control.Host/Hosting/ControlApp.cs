@@ -1114,18 +1114,22 @@ public static class ControlApp
             services.GetRequiredService<PrivacyMasks>().Changed += handler.Changed;
             return handler;
         });
-        // The face coverage measurement: its measure jobs' answers are only counted, never stored.
-        builder.Services.AddSingleton(services => new Faces.FaceCoverageRuns(
-            services.GetRequiredService<ModuleRegistry>().All.First(module => module.Tier2?.Kind == FaceSightingStore.Kind),
-            services.GetRequiredService<ObjectStore>(),
-            services.GetRequiredService<EnrichmentStore>(),
-            services.GetRequiredService<SettingsStore>(),
-            services.GetRequiredService<Tier2.Tier2JobStore>(),
-            services.GetRequiredService<TimeProvider>(),
-            camera => services.GetRequiredService<MediaLink>().LastStatus?.Streams
-                .FirstOrDefault(stream => stream.CameraId == camera && stream.Role == Bullseye.Contracts.Media.StreamRole.Main) is { Width: > 0, Height: > 0 } main
-                    ? (main.Width, main.Height)
-                    : null));
+        // The face coverage measurement: its measure jobs' answers are only counted, never stored. One per module whose
+        // tier-2 kind is a face, so a missing or failed faces manifest leaves none (a bad manifest disables only its module).
+        builder.Services.AddSingleton<IReadOnlyList<Faces.FaceCoverageRuns>>(services =>
+        [
+            .. services.GetRequiredService<ModuleRegistry>().All.Where(module => module.Tier2?.Kind == FaceSightingStore.Kind).Select(module => new Faces.FaceCoverageRuns(
+                module,
+                services.GetRequiredService<ObjectStore>(),
+                services.GetRequiredService<EnrichmentStore>(),
+                services.GetRequiredService<SettingsStore>(),
+                services.GetRequiredService<Tier2.Tier2JobStore>(),
+                services.GetRequiredService<TimeProvider>(),
+                camera => services.GetRequiredService<MediaLink>().LastStatus?.Streams
+                    .FirstOrDefault(stream => stream.CameraId == camera && stream.Role == Bullseye.Contracts.Media.StreamRole.Main) is { Width: > 0, Height: > 0 } main
+                        ? (main.Width, main.Height)
+                        : null)),
+        ]);
         builder.Services.AddSingleton<IReadOnlyList<Tier2.ITier2Results>>(services =>
         [
             .. services.GetRequiredService<IReadOnlyList<AppearanceIngest>>(),
@@ -1295,7 +1299,7 @@ public static class ControlApp
                 ? Domain.Modules.ModuleSettingValues.For(manifest, services.GetRequiredService<SettingsStore>().Resolve(camera).Settings)
                 : new Dictionary<string, string>(StringComparer.Ordinal),
             Results = services.GetRequiredService<IReadOnlyList<Tier2.ITier2Results>>(),
-            Measures = [services.GetRequiredService<Faces.FaceCoverageRuns>()],
+            Measures = [.. services.GetRequiredService<IReadOnlyList<Faces.FaceCoverageRuns>>()],
             Reindex = services.GetRequiredService<Tier2.ReindexJobs>(),
             CatchUp = services.GetRequiredService<Tier2.CatchUpSweep>(),
             Recheck = services.GetRequiredService<Tier2.RecheckResults>(),
