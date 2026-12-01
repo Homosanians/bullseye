@@ -388,7 +388,7 @@ public class RecheckRunnerTests
         // was given up. It still stops at its limit, inside the control host's call and its read grant, but gives way to go on later.
         using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 0, 30) };
         rig.Recording.Add(0, 30);
-        var pacing = new RecheckPacing(() => (0, TimeSpan.Zero), () => 0, TimeProvider.System);
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, TimeProvider.System, startAtFloor: true);
         var runner = new RecheckRunner(
             rig.Worker, rig.Recording, _ => rig.NewDecoder(), () => null, () => rig.AnalysisWidth, _ => null, TimeProvider.System, NullLogger.Instance, pacing: pacing);
         Tier2Job job = Job(0, 30);

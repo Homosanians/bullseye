@@ -91,7 +91,6 @@ export const CARD_IDS = [
   'cameras.wanted',
   'intelligence.model',
   'intelligence.detection',
-  'intelligence.budget',
   'intelligence.replay',
   'events.types',
   'time.box',
@@ -233,13 +232,6 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     title: 'Detection',
     href: `${settings}/intelligence/detection`,
   },
-  'intelligence.budget': {
-    id: 'intelligence.budget',
-    page: ['Intelligence', 'Analysis budget'],
-    title: english.core.tier2.budget.title,
-    href: `${settings}/intelligence/budget`,
-    adminOnly: true,
-  },
   'intelligence.replay': {
     id: 'intelligence.replay',
     page: ['Intelligence', 'Detection'],
@@ -331,12 +323,6 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
 export const cardPlace = (card: SearchCard) =>
   [...card.page, ...(card.title ? [card.title] : [])].join(' › ');
 
-/**
- * The `module` of a platform row drawn while any module of recorded footage (one that is not
- * detection) is on: the analysis budget (1f D6). It names no module.
- */
-export const ANY_TIER2 = '*tier2';
-
 export interface CatalogEntry {
   /** The row's setting path; `label:<label>` for a row that has none (it sets no server value). */
   key: string;
@@ -361,7 +347,6 @@ export interface CatalogEntry {
   /**
    * The module the row belongs to: while it is off the row is not drawn and a search
    * does not find it. A module's switch row is drawn while the box has the module, and found while it is on.
-   * `ANY_TIER2`: the platform's row drawn while any module of recorded footage is on (the budget).
    */
   module?: string;
   /**
@@ -1262,43 +1247,6 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: english.core.detectionWeak.daysInfo,
     keywords: ['weak', 'keep', 'days', 'retention', 'purge'],
   },
-  // The analysis budget (1f D6): drawn and found while any module of recorded footage is on.
-  {
-    key: 'analysis.tier2_hourly_seconds',
-    card: 'intelligence.budget',
-    module: ANY_TIER2,
-    label: english.core.tier2.budget.hourly,
-    keywords: [
-      'budget',
-      'analysis budget',
-      'cap',
-      'backlog',
-      'recorded footage',
-      'load',
-      'per hour',
-    ],
-  },
-  {
-    key: 'analysis.overnight_from',
-    card: 'intelligence.budget',
-    module: ANY_TIER2,
-    label: english.core.tier2.budget.nightFrom,
-    keywords: ['night', 'overnight', 'catch up', 'backlog', 'budget'],
-  },
-  {
-    key: 'analysis.overnight_to',
-    card: 'intelligence.budget',
-    module: ANY_TIER2,
-    label: english.core.tier2.budget.nightTo,
-    keywords: ['night', 'overnight', 'morning', 'backlog', 'budget'],
-  },
-  {
-    key: 'analysis.overnight_seconds',
-    card: 'intelligence.budget',
-    module: ANY_TIER2,
-    label: english.core.tier2.budget.night,
-    keywords: ['night', 'overnight', 'catch up', 'backlog', 'budget'],
-  },
   // Analysis replay (Task 6's settings): drawn and found with detection, for an administrator.
   {
     key: 'analysis.replay_max_seconds',
@@ -1824,10 +1772,8 @@ export function buildIndex(scope: SavedSettings, inputs: IndexInputs): IndexedRo
   const modules = inputs.modules ?? [];
   // Detection (1f Task 4) is found until the box says it is off everywhere, as its rows are drawn.
   const shown = modulesDrawn(inputs.modulesOn ?? new Set(), modules);
-  // The analysis budget is found while any module of recorded footage is on, as it is drawn.
-  const drawn = [...shown].some((id) => id !== DETECTION) ? new Set([...shown, ANY_TIER2]) : shown;
   return [...CATALOG, ...moduleEntries(modules)].flatMap((entry): IndexedRow<SearchCardId>[] => {
-    if (entry.module !== undefined && !drawn.has(entry.module)) return [];
+    if (entry.module !== undefined && !shown.has(entry.module)) return [];
     if (entry.family) {
       // A row per listed path of the family, found by its kind's words and the family's own.
       const card = searchCardOf(entry.card, modules);

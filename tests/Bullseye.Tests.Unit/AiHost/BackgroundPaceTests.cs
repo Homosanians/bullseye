@@ -10,106 +10,106 @@ namespace Bullseye.Tests.Unit.AiHost;
 /// The second look's pace beside the live cameras: a scavenger after LEDBAT that rises on clean windows, halves on a live busy skip, holds through a
 /// cooldown, pauses below its floor and tries again, and gives way when it stays paused.
 /// </summary>
-public class RecheckPaceTests
+public class BackgroundPaceTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
 
     private readonly ManualTimeProvider _time = new(T0);
 
     // One window: its time passes, then its figures come.
-    private void Window(RecheckPace pace, double waitMs = 0, long skips = 0)
+    private void Window(BackgroundPace pace, double waitMs = 0, long skips = 0)
     {
-        _time.Advance(RecheckPace.Window);
+        _time.Advance(BackgroundPace.Window);
         pace.Observe(TimeSpan.FromMilliseconds(waitMs), skips);
     }
 
-    private RecheckPace AtMost()
+    private BackgroundPace AtMost()
     {
-        var pace = new RecheckPace(_time);
+        var pace = new BackgroundPace(_time, open: false);
         for (int i = 0; i < 30; i++)
         {
             Window(pace);
         }
 
-        Assert.Equal(RecheckPace.MaxFps, pace.Rate);
+        Assert.Equal(BackgroundPace.MaxFps, pace.Rate);
         return pace;
     }
 
     [Fact]
     public void It_starts_at_the_floor_and_rises_to_the_most_in_about_30_clean_windows()
     {
-        var pace = new RecheckPace(_time);
-        Assert.Equal(RecheckPace.FloorFps, pace.Rate);
+        var pace = new BackgroundPace(_time, open: false);
+        Assert.Equal(BackgroundPace.FloorFps, pace.Rate);
 
         for (int i = 0; i < 10; i++)
         {
             Window(pace);
         }
 
-        Assert.Equal(RecheckPace.FloorFps + (10 * RecheckPace.Gain), pace.Rate, 6);
+        Assert.Equal(BackgroundPace.FloorFps + (10 * BackgroundPace.Gain), pace.Rate, 6);
 
         for (int i = 0; i < 20; i++)
         {
             Window(pace);
         }
 
-        Assert.Equal(RecheckPace.MaxFps, pace.Rate);
+        Assert.Equal(BackgroundPace.MaxFps, pace.Rate);
     }
 
     [Fact]
     public void A_live_busy_skip_halves_it_and_it_does_not_rise_through_the_cooldown()
     {
-        RecheckPace pace = AtMost();
+        BackgroundPace pace = AtMost();
 
         Window(pace, skips: 2);
-        Assert.Equal(RecheckPace.MaxFps / 2, pace.Rate, 6);
+        Assert.Equal(BackgroundPace.MaxFps / 2, pace.Rate, 6);
 
         for (int i = 1; i < 5; i++)
         {
             Window(pace);
-            Assert.Equal(RecheckPace.MaxFps / 2, pace.Rate, 6);
+            Assert.Equal(BackgroundPace.MaxFps / 2, pace.Rate, 6);
         }
 
         Window(pace);
-        Assert.Equal((RecheckPace.MaxFps / 2) + RecheckPace.Gain, pace.Rate, 6);
+        Assert.Equal((BackgroundPace.MaxFps / 2) + BackgroundPace.Gain, pace.Rate, 6);
     }
 
     [Fact]
     public void A_wait_over_the_target_lowers_it_smoothly_and_one_at_the_target_holds_it()
     {
-        RecheckPace pace = AtMost();
+        BackgroundPace pace = AtMost();
 
-        Window(pace, waitMs: RecheckPace.TargetWait.TotalMilliseconds);
-        Assert.Equal(RecheckPace.MaxFps, pace.Rate, 6);
+        Window(pace, waitMs: BackgroundPace.TargetWait.TotalMilliseconds);
+        Assert.Equal(BackgroundPace.MaxFps, pace.Rate, 6);
 
         // Twice the target: down by one gain.
-        Window(pace, waitMs: 2 * RecheckPace.TargetWait.TotalMilliseconds);
-        Assert.Equal(RecheckPace.MaxFps - RecheckPace.Gain, pace.Rate, 6);
+        Window(pace, waitMs: 2 * BackgroundPace.TargetWait.TotalMilliseconds);
+        Assert.Equal(BackgroundPace.MaxFps - BackgroundPace.Gain, pace.Rate, 6);
 
         // Far over: down by at most twice the gain, never all at once.
-        Window(pace, waitMs: 20 * RecheckPace.TargetWait.TotalMilliseconds);
-        Assert.Equal(RecheckPace.MaxFps - (3 * RecheckPace.Gain), pace.Rate, 6);
+        Window(pace, waitMs: 20 * BackgroundPace.TargetWait.TotalMilliseconds);
+        Assert.Equal(BackgroundPace.MaxFps - (3 * BackgroundPace.Gain), pace.Rate, 6);
 
         // Halfway under: up by half a gain.
-        Window(pace, waitMs: RecheckPace.TargetWait.TotalMilliseconds / 2);
-        Assert.Equal(RecheckPace.MaxFps - (2.5 * RecheckPace.Gain), pace.Rate, 6);
+        Window(pace, waitMs: BackgroundPace.TargetWait.TotalMilliseconds / 2);
+        Assert.Equal(BackgroundPace.MaxFps - (2.5 * BackgroundPace.Gain), pace.Rate, 6);
     }
 
     [Fact]
     public void A_wait_over_the_target_lowers_it_even_in_the_cooldown()
     {
-        RecheckPace pace = AtMost();
+        BackgroundPace pace = AtMost();
         Window(pace, skips: 1);
 
-        Window(pace, waitMs: 2 * RecheckPace.TargetWait.TotalMilliseconds);
+        Window(pace, waitMs: 2 * BackgroundPace.TargetWait.TotalMilliseconds);
 
-        Assert.Equal((RecheckPace.MaxFps / 2) - RecheckPace.Gain, pace.Rate, 6);
+        Assert.Equal((BackgroundPace.MaxFps / 2) - BackgroundPace.Gain, pace.Rate, 6);
     }
 
     [Fact]
     public void Below_the_floor_it_pauses_and_after_the_cooldown_tries_again_at_the_floor()
     {
-        var pace = new RecheckPace(_time);
+        var pace = new BackgroundPace(_time, open: false);
 
         Window(pace, skips: 1);
         Assert.True(pace.Paused);
@@ -123,17 +123,17 @@ public class RecheckPaceTests
 
         Window(pace);
         Assert.False(pace.Paused);
-        Assert.Equal(RecheckPace.FloorFps, pace.Rate);
+        Assert.Equal(BackgroundPace.FloorFps, pace.Rate);
 
         // The try went well: it rises again.
         Window(pace);
-        Assert.Equal(RecheckPace.FloorFps + RecheckPace.Gain, pace.Rate, 6);
+        Assert.Equal(BackgroundPace.FloorFps + BackgroundPace.Gain, pace.Rate, 6);
     }
 
     [Fact]
     public void A_skip_while_paused_starts_the_cooldown_again()
     {
-        var pace = new RecheckPace(_time);
+        var pace = new BackgroundPace(_time, open: false);
         Window(pace, skips: 1);
         for (int i = 1; i < 4; i++)
         {
@@ -148,30 +148,7 @@ public class RecheckPaceTests
         }
 
         Window(pace);
-        Assert.Equal(RecheckPace.FloorFps, pace.Rate);
-    }
-
-    [Fact]
-    public void A_pace_that_stays_paused_for_30_seconds_is_starved_and_one_that_rises_is_not()
-    {
-        var pace = new RecheckPace(_time);
-        for (int i = 0; i < 29; i++)
-        {
-            Window(pace, skips: 1);
-            Assert.False(pace.Starved);
-        }
-
-        // Tries at the floor came and failed: still paused all along.
-        Window(pace, skips: 1);
-        Assert.True(pace.Starved);
-
-        for (int i = 0; i < 6; i++)
-        {
-            Window(pace);
-        }
-
-        Assert.True(pace.Rate > RecheckPace.FloorFps);
-        Assert.False(pace.Starved);
+        Assert.Equal(BackgroundPace.FloorFps, pace.Rate);
     }
 
     [Fact]
@@ -179,15 +156,15 @@ public class RecheckPaceTests
     {
         long frames = 0, skips = 0;
         TimeSpan waited = TimeSpan.Zero;
-        var pacing = new RecheckPacing(() => (frames, waited), () => skips, _time);
-        using RecheckPacing.Session session = pacing.Begin();
-        Assert.Equal(RecheckPace.FloorFps, session.Rate);
+        var pacing = new BackgroundPacing(() => (frames, waited), () => skips, _time, startAtFloor: true);
+        using BackgroundPacing.Session session = pacing.Begin();
+        Assert.Equal(BackgroundPace.FloorFps, session.Rate);
 
         // Not a whole window yet: nothing heard.
         _time.Advance(TimeSpan.FromMilliseconds(500));
         skips = 3;
         session.Tick();
-        Assert.Equal(RecheckPace.FloorFps, session.Rate);
+        Assert.Equal(BackgroundPace.FloorFps, session.Rate);
 
         _time.Advance(TimeSpan.FromMilliseconds(500));
         session.Tick();
@@ -200,24 +177,24 @@ public class RecheckPaceTests
         waited = TimeSpan.FromMilliseconds(40);
         for (int i = 0; i < 5; i++)
         {
-            _time.Advance(RecheckPace.Window);
+            _time.Advance(BackgroundPace.Window);
             session.Tick();
         }
 
-        Assert.Equal(RecheckPace.FloorFps, session.Rate);
+        Assert.Equal(BackgroundPace.FloorFps, session.Rate);
         Assert.Equal(3L, pacing.ToWire().LiveSkips);
     }
 
     [Fact]
     public void At_the_most_with_no_live_frame_held_up_it_is_unpaced_and_the_first_one_held_up_closes_it()
     {
-        RecheckPace pace = AtMost();
+        BackgroundPace pace = AtMost();
         Assert.True(pace.Unpaced);
 
         // A live frame waited a little behind it: paced again, at the most.
         Window(pace, waitMs: 5);
         Assert.False(pace.Unpaced);
-        Assert.Equal(RecheckPace.MaxFps, pace.Rate);
+        Assert.Equal(BackgroundPace.MaxFps, pace.Rate);
 
         Window(pace);
         Assert.True(pace.Unpaced);
@@ -229,11 +206,11 @@ public class RecheckPaceTests
     [Fact]
     public async Task Unpaced_frames_go_in_back_to_back_far_faster_than_the_most_and_are_counted()
     {
-        var pacing = new RecheckPacing(() => (0, TimeSpan.Zero), () => 0, _time);
-        using RecheckPacing.Session session = pacing.Begin();
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, _time, startAtFloor: true);
+        using BackgroundPacing.Session session = pacing.Begin();
         for (int i = 0; i < 30; i++)
         {
-            _time.Advance(RecheckPace.Window);
+            _time.Advance(BackgroundPace.Window);
             session.Tick();
         }
 
@@ -243,7 +220,7 @@ public class RecheckPaceTests
             await session.TurnAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
         }
 
-        _time.Advance(RecheckPace.Window);
+        _time.Advance(BackgroundPace.Window);
         session.Tick();
         Assert.Equal(100L, pacing.ToWire().Frames);
         Assert.Equal(TimeSpan.Zero, session.Paced);
@@ -252,35 +229,37 @@ public class RecheckPaceTests
     [Fact]
     public void The_pace_carries_over_to_the_next_job_unless_the_detector_went_without_one_for_a_while()
     {
-        var pacing = new RecheckPacing(() => (0, TimeSpan.Zero), () => 0, _time);
-        using (RecheckPacing.Session first = pacing.Begin())
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, _time, startAtFloor: true);
+        using (BackgroundPacing.Session first = pacing.Begin())
         {
             for (int i = 0; i < 10; i++)
             {
-                _time.Advance(RecheckPace.Window);
+                _time.Advance(BackgroundPace.Window);
                 first.Tick();
             }
 
-            Assert.True(first.Rate > RecheckPace.FloorFps);
+            Assert.True(first.Rate > BackgroundPace.FloorFps);
         }
 
         _time.Advance(TimeSpan.FromSeconds(2));
-        using (RecheckPacing.Session next = pacing.Begin())
+        using (BackgroundPacing.Session next = pacing.Begin())
         {
-            Assert.True(next.Rate > RecheckPace.FloorFps);
+            Assert.True(next.Rate > BackgroundPace.FloorFps);
         }
 
-        _time.Advance(RecheckPacing.FreshAfter);
-        using RecheckPacing.Session later = pacing.Begin();
-        Assert.Equal(RecheckPace.FloorFps, later.Rate);
+        // Past FreshAfter a healthy pace keeps its rate, closed until a clean window (PR 551 review: no climb from the floor after every gap).
+        _time.Advance(BackgroundPacing.FreshAfter);
+        using BackgroundPacing.Session later = pacing.Begin();
+        Assert.True(later.Rate > BackgroundPace.FloorFps);
+        Assert.False(later.Unpaced);
     }
 
     [Fact]
     public async Task A_frame_goes_in_at_once_then_waits_its_turn_and_none_goes_while_paused()
     {
         long skips = 0;
-        var pacing = new RecheckPacing(() => (0, TimeSpan.Zero), () => skips, _time);
-        using RecheckPacing.Session session = pacing.Begin();
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => skips, _time, startAtFloor: true);
+        using BackgroundPacing.Session session = pacing.Begin();
 
         await session.TurnAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -297,7 +276,7 @@ public class RecheckPaceTests
 
         // Paused: none goes, however long it waits, and a stop ends the wait.
         skips = 1;
-        _time.Advance(RecheckPace.Window);
+        _time.Advance(BackgroundPace.Window);
         session.Tick();
         using var stop = new CancellationTokenSource();
         Task paused = session.TurnAsync(stop.Token);
@@ -472,8 +451,8 @@ public class RecheckPaceTests
         worker.Add(live, (frame, _, _, _) => live.Return(frame));
         worker.Add(recheck, (frame, _, _, _) => recheck.Return(frame), dropped: null, measured: false);
         _ = worker.UseModelAsync("blob-a");
-        var pacing = new RecheckPacing(() => worker.LiveWait, () => live.ShedByRecheck, _time);
-        using RecheckPacing.Session session = pacing.Begin();
+        var pacing = new BackgroundPacing(() => worker.LiveWait, () => live.ShedByRecheck, _time, startAtFloor: true);
+        using BackgroundPacing.Session session = pacing.Begin();
 
         // The box's own skip: two live frames, no second look in the detector. Not the second look's; the pace rises.
         live.Offer(RecheckRunnerTestsFrame(0), DetectionPriority.TierZero, 1);
@@ -483,10 +462,10 @@ public class RecheckPaceTests
         {
         }
 
-        _time.Advance(RecheckPace.Window);
+        _time.Advance(BackgroundPace.Window);
         session.Tick();
         Assert.Equal((1L, 0L), (live.Shed, live.ShedByRecheck));
-        Assert.Equal(RecheckPace.FloorFps + RecheckPace.Gain, session.Rate, 6);
+        Assert.Equal(BackgroundPace.FloorFps + BackgroundPace.Gain, session.Rate, 6);
 
         // One it caused: the pace halves, below its floor here, so it pauses.
         inRecheck = true;
@@ -498,7 +477,7 @@ public class RecheckPaceTests
         {
         }
 
-        _time.Advance(RecheckPace.Window);
+        _time.Advance(BackgroundPace.Window);
         session.Tick();
         Assert.Equal((2L, 1L), (live.Shed, live.ShedByRecheck));
         Assert.Equal(0, session.Rate);
@@ -506,38 +485,16 @@ public class RecheckPaceTests
     }
 
     [Fact]
-    public void A_pace_taken_over_by_the_next_job_does_not_start_starved()
-    {
-        long skips = 0;
-        var pacing = new RecheckPacing(() => (0, TimeSpan.Zero), () => skips, _time);
-        using (RecheckPacing.Session first = pacing.Begin())
-        {
-            for (int i = 0; i < 25; i++)
-            {
-                skips++;
-                _time.Advance(RecheckPace.Window);
-                first.Tick();
-            }
-
-            Assert.False(first.Starved);
-        }
-
-        _time.Advance(TimeSpan.FromSeconds(8));
-        using RecheckPacing.Session next = pacing.Begin();
-        Assert.False(next.Starved);
-    }
-
-    [Fact]
     public async Task A_jobs_first_frame_keeps_its_distance_from_the_last_jobs_last()
     {
-        var pacing = new RecheckPacing(() => (0, TimeSpan.Zero), () => 0, _time);
-        using (RecheckPacing.Session first = pacing.Begin())
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, _time, startAtFloor: true);
+        using (BackgroundPacing.Session first = pacing.Begin())
         {
             await first.TurnAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
         }
 
         _time.Advance(TimeSpan.FromSeconds(1));
-        using RecheckPacing.Session next = pacing.Begin();
+        using BackgroundPacing.Session next = pacing.Begin();
         Task turn = next.TurnAsync(default);
         await _time.UntilAsync(t => t.ActiveTimers > 0);
         Assert.False(turn.IsCompleted);
@@ -553,8 +510,8 @@ public class RecheckPaceTests
     [Fact]
     public async Task A_short_jobs_last_part_window_counts_in_the_totals()
     {
-        var pacing = new RecheckPacing(() => (0, TimeSpan.Zero), () => 0, _time);
-        using (RecheckPacing.Session session = pacing.Begin())
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, _time, startAtFloor: true);
+        using (BackgroundPacing.Session session = pacing.Begin())
         {
             await session.TurnAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
             _time.Advance(TimeSpan.FromMilliseconds(500));
@@ -567,14 +524,14 @@ public class RecheckPaceTests
     public void A_skip_it_caused_in_a_jobs_last_part_window_still_slows_the_next_job()
     {
         long skips = 0;
-        var pacing = new RecheckPacing(() => (0, TimeSpan.Zero), () => skips, _time);
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => skips, _time, startAtFloor: true);
         using (pacing.Begin())
         {
             _time.Advance(TimeSpan.FromMilliseconds(500));
             skips = 1;
         }
 
-        using RecheckPacing.Session next = pacing.Begin();
+        using BackgroundPacing.Session next = pacing.Begin();
         Assert.Equal(0, next.Rate);
         Assert.Equal(1L, pacing.ToWire().LiveSkips);
     }

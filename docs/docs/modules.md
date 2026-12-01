@@ -9,14 +9,14 @@ one, [licence plates](./plates.md) another. A module that is off shows nothing a
 no menu entry, no search filter, no setting. Its data is kept while it is off, so switching it back
 on brings back what it made.
 
-Modules that read recorded footage, such as licence plates, share one queue of work and one
-**analysis budget**, so Bullseye never spends more time on them than you allow. This page covers
-the switch, the budget, the backlog and **Re-analyse footage**. A module runs on a server whose
+Modules that read recorded footage, such as licence plates, share one queue of **background
+analysis**, which runs after live work and gives way to it. This page covers the switch, background
+analysis, the backlog and **Re-analyse footage**. A module runs on a server whose
 analysis worker can run it; when none can, its switch says so (see below).
 
 ## Switching a module on
 
-Each module has its own tab on **Settings › Intelligence**, after **Detection**, **Analysis budget**
+Each module has its own tab on **Settings › Intelligence**, after **Detection**, **Background analysis**
 and **Models**, named after it (**Licence plates**, **Face recognition**, **Smart search**). That tab
 is the one place for everything about the module. Object detection's is the **Detection** tab. The tab
 is there whether the module is on or off: it is where you switch it on.
@@ -59,9 +59,11 @@ A module's tab, from the top:
   are still being read, is not listed. With no camera different the list is not shown, and while
   the module is off neither is it. A camera the module is off for has no block, so its name takes
   you to its box under **Cameras** on the same tab, where it is switched back on.
-- **Shared** says what the module uses with other modules, each with a link: the analysis budget
-  ("Uses the analysis budget, shared with Smart search.") for a module that reads recorded
-  footage, and its models, which are on the **Models** tab. It is shown only while the module is
+- **Shared** says what the module uses with other modules, each with a link: background analysis
+  ("Its work on recorded footage runs in the background with Smart search, after live work.", or
+  "Its work on recorded footage runs in the background, after live work." when no other such
+  module is on, linked to **Background analysis**) for a module that reads recorded footage, and
+  its models, which are on the **Models** tab. It is shown only while the module is
   on.
 - **About** says its licence, where it runs and where it runs faster, its version, its models and
   who signed it. **Resources** shows the memory, CPU and GPU time it declares, marked estimated
@@ -84,34 +86,21 @@ presets are on [Face recognition](./faces.md).
 Each module that has a screen also has a feature in the [user permissions](./users.md#features):
 **Licence plates** is offered there only while the module is on.
 
-## The analysis budget
+## Background analysis
 
-On **Settings › Intelligence**, the **Analysis budget** tab shows how much time Bullseye has spent
-analysing recorded footage in the last hour and tonight, decoding included, against what it may. It is shown to administrators while
-a module of recorded footage is on.
+On **Settings › Intelligence**, the **Background analysis** tab shows the work on recorded footage
+that waits, and **Re-analyse footage**. It is shown to administrators while a module of recorded
+footage is on. It has no settings.
 
-| Setting       | Key                             | Default            | Range         |
-| ------------- | ------------------------------- | ------------------ | ------------- |
-| Hourly budget | `analysis.tier2_hourly_seconds` | 600 s (10 minutes) | 0 to 3600 s   |
-| Night starts  | `analysis.overnight_from`       | 01:00              | a time of day |
-| Night ends    | `analysis.overnight_to`         | 06:00              | a time of day |
-| Night budget  | `analysis.overnight_seconds`    | 3600 s (1 hour)    | 0 to 86400 s  |
-
-- **The hourly budget is counted over the last hour, rolling.** It is the whole job's time,
-  decoding of the footage included, of every module together.
-- **A camera can have its own share.** The hourly budget is also in each camera's panel, under
-  **Detection**, while a module of recorded footage is on: that camera's work stops at its own
-  share even when Bullseye has room. Without one, a camera may use the whole global budget.
-- **The night is extra.** Between **Night starts** and **Night ends**, in the server's time zone, work
-  the hour holds back may run within the night budget, on top of the hourly one. A night that ends
-  before it starts ends the next morning; with both the same there is no night.
-- **Alerts are never held.** Work that can raise an alert runs at once: a vehicle that is already
+- **There is no quota.** No seconds an hour, no night window, no limit per camera. Background work
+  runs as fast as the server takes it while the live cameras leave room.
+- **Live work comes first.** Work that can raise an alert runs at once: a vehicle that is already
   part of an alert, or one on a camera where a filter could fire on its read (such as a plate
-  list's filter). It is still counted against the hour, so the meter can show **Over the budget**.
-  Everything else waits for room in the hour or for the night.
-
-The card says how many jobs wait for the budget and when work resumes, such as "tomorrow at 01:00".
-Jobs held back by a camera's own share are counted apart.
+  list's filter). The other reads of new footage follow it.
+- **The rest shares one pace.** When a live picture waits or is skipped because of background
+  work, the pace slows within a second, and stops if it has to; when the live load falls it speeds
+  up again. See [Priorities and the background
+  pace](./background-analysis.md#priorities-and-the-background-pace).
 
 ### The order of work
 
@@ -123,34 +112,33 @@ shares the server with live detection, is on [Background analysis](./background-
 
 ## The backlog
 
-**Backlog**, under the budget, lists the work waiting per camera and module:
+**Backlog**, on the **Background analysis** tab, lists the work waiting per camera and module:
 
 - **Waiting:** the jobs in the queue.
-- **Held:** of those, the jobs the budget holds now.
 - **Oldest:** how long the oldest has waited.
 - **Skipped:** jobs dropped in the last two days because their footage was deleted before they
   could run.
-- **This hour:** that camera and module's analysis in the last hour, against the camera's own
-  share when it has one.
+- **This hour:** that camera and module's analysis in the last hour.
 
 Each module of footage has its own rows, named as the module: **Licence plates** and, once it
 runs, **Face recognition**, one row per camera it is on for.
 
-A backlog that only grows means the budget is too small for what the cameras see: raise the hourly
-or the night budget, give a busy camera less, or switch the module off where it is not needed.
+A backlog that only grows means the live cameras leave too little room on this server for what
+they see: switch the module off where it is not needed, or run analysis on a faster machine.
 On a phone the backlog is summed per module, its cameras listed under it.
 
 ## Re-analyse footage
 
 **Re-analyse footage** (a re-index) runs a module's current model over recorded footage again,
-such as after a model update. It is on the **Analysis budget** tab of **Settings › Intelligence**, for administrators.
+such as after a model update. It is on the **Background analysis** tab of **Settings › Intelligence**, for administrators.
 
 1. Press **Re-analyse**.
 2. Pick the **Module**, the **Cameras** (**All cameras** it is on for, or some) and the **Time**: a
    span that has ended. The module must be on for each camera picked.
 3. **Next** says what will happen and roughly how many hours of footage it is. **Start** queues it.
 
-- **It runs within the budget,** after the reads of new footage, so a long one may take a while.
+- **It runs in the background,** after the reads of new footage and at the background pace, so a
+  long one may take a while.
 - **A track read again with a new result loses its older results** of this module. A track whose
   footage is gone, or where nothing is found this time, keeps its older ones.
 - **Old matches never notify.** A plate found on a list by a re-analysis is recorded and found by

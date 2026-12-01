@@ -124,7 +124,7 @@ import { ToggleChip } from '../components/ToggleChip';
 import { ChartCrosshair, TimeChart } from '../components/TimeChart';
 import { TextInput } from '../components/TextInput';
 import { Toast, ToastRow } from '../components/Toast';
-import { BudgetMeter, UsageBar } from '../components/UsageBar';
+import { UsageBar } from '../components/UsageBar';
 import { StillImage } from '../search/StillImage';
 import { mockStillFetch } from '../search/mockStills';
 import { StillLoader, StillLoaderContext } from '../search/stills';
@@ -527,7 +527,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
     items: [
       ['settings', 'Settings card'],
       ['options', 'Options panel'],
-      ['analysis-budget', 'Analysis budget and re-analysis'],
+      ['analysis-budget', 'Background analysis and re-analysis'],
       ['autotrack', 'Autotrack settings'],
       ['zones', 'Zones and masks'],
       ['feed', 'Feed'],
@@ -1437,42 +1437,6 @@ function Molecules() {
             }
           />
         </div>
-        {/* patterns/settings.md, Budget meters (1f Task 19). */}
-        <DoDont
-          good={{
-            example: (
-              <BudgetMeter
-                title="This hour"
-                label="Analysis in the last hour"
-                note="2 jobs wait for the budget. Work resumes at 14:40."
-                used={640}
-                cap={600}
-                format={(seconds) =>
-                  seconds < 60 ? `${String(seconds)} s` : `${String(Math.round(seconds / 60))} min`
-                }
-                words={{ used: 'Used', left: 'Left', over: 'Over the budget', cap: 'Budget' }}
-              />
-            ),
-            why: 'Used and Left in the budget’s unit; spent past it, its own segment and the budget’s line, then what waits and when it resumes.',
-          }}
-          bad={{
-            example: (
-              <UsageBar
-                label="Analysis budget"
-                segments={[
-                  {
-                    key: 'used',
-                    label: 'Used',
-                    value: 1,
-                    color: 'var(--color-usage-recordings)',
-                  },
-                ]}
-                format={() => '107 %'}
-              />
-            ),
-            why: 'a lone percentage on a full bar: how far past the budget, and what waits, is lost.',
-          }}
-        />
         <Collapsible title="Storage per camera (closed by default, remembered)">
           <p className={styles.empty}>
             A sortable table of every camera, as on the Retention settings page.
@@ -1868,7 +1832,7 @@ function SectionTabsPattern() {
     <Block
       id="section-tabs"
       title="Section tabs at phone width scroll in their track"
-      rule="A settings section of several parts has capsule Tabs under its title, an address per tab (Storage & Retention; Settings › Intelligence: Detection, Analysis budget, Models, then a tab per module, module settings tabs 2026-11-23; patterns/settings.md, Section tabs at phone width scroll in their track). At 360, 390 and 430 px the bar scrolls sideways inside its own track; the chosen tab is scrolled into view when the page opens and when it changes; labels never shrink, wrap or cut, and the page never scrolls sideways. Don't: a Select standing in for the tabs, or labels cut to fit."
+      rule="A settings section of several parts has capsule Tabs under its title, an address per tab (Storage & Retention; Settings › Intelligence: Detection, Background analysis, Models, then a tab per module, module settings tabs 2026-11-23; patterns/settings.md, Section tabs at phone width scroll in their track). At 360, 390 and 430 px the bar scrolls sideways inside its own track; the chosen tab is scrolled into view when the page opens and when it changes; labels never shrink, wrap or cut, and the page never scrolls sideways. Don't: a Select standing in for the tabs, or labels cut to fit."
     >
       <SectionTabsSpecimen />
     </Block>
@@ -3781,8 +3745,8 @@ function AnalysisBudgetPattern() {
   return (
     <Block
       id="analysis-budget"
-      title="Analysis budget and re-analysis"
-      rule="Settings › Intelligence, while a module of recorded footage is on (1f Task 19): the budget as meters of used and left with its settings, a camera's own hourly budget in its panel, the backlog per camera and module, and re-analysing footage in a card with its runs and a two-step dialog. A module's switch, state and resources are on its tab of Settings › Intelligence, whose rows are compact (patterns/settings.md, Budget meters; a module's own hint is in its specimens)."
+      title="Background analysis and re-analysis"
+      rule="Settings › Intelligence › Background analysis, while a module of recorded footage is on (1f Task 19): the backlog per camera and module, and re-analysing footage in a card with its runs and a two-step dialog. Background work has no quota: no meter of a budget, no held count, no per-camera budget. A module's switch, state and resources are on its tab of Settings › Intelligence, whose rows are compact (patterns/settings.md, Background analysis; a module's own hint is in its specimens)."
     >
       <Tier2Specimen />
     </Block>
