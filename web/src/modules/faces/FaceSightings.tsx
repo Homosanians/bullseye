@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
-import type { FaceSighting, Me } from '../../api/types';
+import type { FaceSighting, FaceSightingsQuery, Me } from '../../api/types';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { EmptyState } from '../../components/EmptyState';
@@ -17,7 +17,7 @@ import { liveHref } from '../../screens/liveAddress';
 import { useCameraNames } from '../../screens/settings/useCameraNames';
 import { formatDateTime } from '../../time/boxTime';
 import { useFacesAccess } from './access';
-import { FaceActions, sightingNow } from './corrections';
+import { FaceActions, putBackRow, sightingNow } from './corrections';
 import { faceClaimWords, FacePicture, sampleRefusalWords } from './parts';
 import { WhoIsThisButton } from './WhoIsThis';
 import styles from './faces.module.css';
@@ -124,12 +124,16 @@ function SightingRow({
   );
 }
 
+/** No filter: every face. One object, so the list is not read again on every draw. */
+const NO_FILTER: FaceSightingsQuery = {};
+
 /**
  * The Recent sightings tab (the faces feature at view): the newest faces first, a page at a time,
  * only from the cameras whose recordings the user may watch (Bullseye decides). A press plays the
- * face's moment.
+ * face's moment. `query` filters the list (none: every face); a row edited so the filter no longer
+ * finds it leaves the list in place.
  */
-export function FaceSightings() {
+export function FaceSightings({ query = NO_FILTER }: { query?: FaceSightingsQuery }) {
   const { t } = useTranslation('core');
   const api = useApi();
   const { me } = usePermissions();
@@ -143,7 +147,7 @@ export function FaceSightings() {
 
   useEffect(() => {
     let alive = true;
-    api.listFaceSightings().then(
+    api.listFaceSightings(query).then(
       (page) => {
         if (!alive) return;
         setSightings(page.items);
@@ -157,33 +161,28 @@ export function FaceSightings() {
     return () => {
       alive = false;
     };
-  }, [api, round]);
+  }, [api, query, round]);
 
-  // An edit on a row puts that row back as Bullseye says it is now: the pages read and the place in
-  // the list stay (never reload and jump to the top).
+  // An edit on a row puts that row back as Bullseye says it is now, or takes it out once the filter
+  // no longer finds it: the pages read and the place in the list stay (never
+  // reload and jump to the top).
   const putBack = useCallback(
     async (sighting: FaceSighting, answer?: FaceSighting | null) => {
       try {
         const now = answer === undefined ? await sightingNow(api, sighting) : answer;
-        setSightings(
-          (was) =>
-            was &&
-            (now === null
-              ? was.filter((one) => one.id !== sighting.id)
-              : was.map((one) => (one.id === sighting.id ? now : one))),
-        );
+        setSightings((was) => was && putBackRow(was, sighting, now, query));
       } catch (error) {
         setFailure({ error });
       }
     },
-    [api],
+    [api, query],
   );
 
   const showMore = useCallback(async () => {
     if (next === null) return;
     setMore(true);
     try {
-      const page = await api.listFaceSightings({ cursor: next });
+      const page = await api.listFaceSightings({ ...query, cursor: next });
       setSightings((was) => [...(was ?? []), ...page.items]);
       setNext(page.next);
     } catch (error) {
@@ -191,7 +190,7 @@ export function FaceSightings() {
     } finally {
       setMore(false);
     }
-  }, [api, next]);
+  }, [api, next, query]);
 
   return (
     <>

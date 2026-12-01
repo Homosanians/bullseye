@@ -2,7 +2,12 @@ import { useCallback, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { ApiClient } from '../../api/client';
 import { useApi } from '../../api/context';
-import type { FaceIdentityRef, FaceMatchedSample, FaceSighting } from '../../api/types';
+import type {
+  FaceIdentityRef,
+  FaceMatchedSample,
+  FaceSighting,
+  FaceSightingsQuery,
+} from '../../api/types';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
 import type { ListMenuOption } from '../../components/ListMenu';
@@ -26,6 +31,38 @@ export async function sightingNow(
 ): Promise<FaceSighting | null> {
   const page = await api.listFaceSightings({ objects: [sighting.objectId] });
   return page.items.find((one) => one.id === sighting.id) ?? null;
+}
+
+/**
+ * Whether a list asked with `query` still shows the sighting as it is now, by the server's own
+ * filters: an edited row that no longer matches (named under Unknown, taken off the person under
+ * that person) leaves the list, never staying with its new name.
+ */
+export function stillListed(query: FaceSightingsQuery, sighting: FaceSighting): boolean {
+  if (query.unknown === true && (sighting.identity !== null || sighting.unclear !== null)) {
+    return false;
+  }
+  if (query.identity !== undefined && sighting.identity?.id !== query.identity) return false;
+  if (query.list !== undefined && !sighting.lists.some((list) => list.id === query.list)) {
+    return false;
+  }
+  return query.camera === undefined || sighting.camera === query.camera;
+}
+
+/**
+ * The rows after one was edited: that row put back in its place as Bullseye says it is now, or
+ * taken out when there is none or the list's query no longer finds it. The other rows stay as they
+ * were, so the pages read and the place in the list stay.
+ */
+export function putBackRow(
+  rows: readonly FaceSighting[],
+  edited: Pick<FaceSighting, 'id'>,
+  now: FaceSighting | null,
+  query: FaceSightingsQuery,
+): FaceSighting[] {
+  return now !== null && stillListed(query, now)
+    ? rows.map((one) => (one.id === edited.id ? now : one))
+    : rows.filter((one) => one.id !== edited.id);
 }
 
 /** What a face's "⋯" corrects: the sighting, the person it is said to be, and how a move goes. */

@@ -39,7 +39,7 @@ import { useCameraNames } from '../../screens/settings/useCameraNames';
 import { formatClock, formatDate, formatDateTime } from '../../time/boxTime';
 import { useFacesAccess } from './access';
 import { FacePhotoDialog, FacePhotoPicker } from './FacePhoto';
-import { FaceActions, sightingNow } from './corrections';
+import { FaceActions, putBackRow, sightingNow } from './corrections';
 import {
   FacePicture,
   fieldRefusal,
@@ -516,13 +516,7 @@ function PersonSightings({
   async function putBack(sighting: FaceSighting, answer?: FaceSighting | null) {
     try {
       const now = answer === undefined ? await sightingNow(api, sighting) : answer;
-      setFound(
-        (was) =>
-          was &&
-          (now?.identity?.id === person.id
-            ? was.map((one) => (one.id === sighting.id ? now : one))
-            : was.filter((one) => one.id !== sighting.id)),
-      );
+      setFound((was) => was && putBackRow(was, sighting, now, query));
     } catch (error) {
       setFailure({ error });
     }
