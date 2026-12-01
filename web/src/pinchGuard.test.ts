@@ -37,19 +37,27 @@ test('in the installed app, a pinch on the frame does not zoom the page', () => 
   }
 });
 
-test('a zoom of its own still gets the pinch first: the picture zooms, the page does not', () => {
+test('the guard only cancels the page zoom: the gesture still reaches every other listener', () => {
   standalone(true);
-  stop = guardPagePinch();
+  // A picture that zooms by itself, and does not cancel anything (the guard must).
   const picture = document.createElement('div');
   document.body.append(picture);
-  const scales: number[] = [];
-  picture.addEventListener('gesturechange', (event) => {
-    scales.push(1);
-    event.preventDefault();
+  const seen: string[] = [];
+  picture.addEventListener('gesturechange', () => {
+    seen.push('picture');
   });
+  stop = guardPagePinch();
+  // Added after the guard, on the same document: it still hears the gesture.
+  const later = () => {
+    seen.push('document');
+  };
+  document.addEventListener('gesturechange', later);
 
-  expect(gesture('gesturechange', picture).defaultPrevented).toBe(true);
-  expect(scales).toEqual([1]);
+  const event = gesture('gesturechange', picture);
+
+  expect(event.defaultPrevented).toBe(true);
+  expect(seen).toEqual(['picture', 'document']);
+  document.removeEventListener('gesturechange', later);
   picture.remove();
 });
 
