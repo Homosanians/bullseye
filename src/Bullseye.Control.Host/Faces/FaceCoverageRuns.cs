@@ -176,7 +176,7 @@ public sealed class FaceCoverageRuns : ITier2Results
             {
                 if (Frame(read) is { } frame)
                 {
-                    track.Frames.Add(frame);
+                    track.Keep(frame);
                 }
             }
 
@@ -188,7 +188,7 @@ public sealed class FaceCoverageRuns : ITier2Results
     private FaceCoverageReport Report(Run run)
     {
         IReadOnlyList<RereadCamera> reread = FaceReread.Of(run.Tracks.Values.Select(track =>
-            (track.Track, (IReadOnlyList<RereadFrame>)[.. track.Frames], track.Jobs.All(id => run.Answered.Contains(id) || !_jobs.Exists(id)))));
+            (track.Track, track.Frames, track.Jobs.All(id => run.Answered.Contains(id) || !_jobs.Exists(id)))));
         return new FaceCoverageReport(run.Made, run.From, run.Made, FaceCoverage.HeadRatio, FaceEnrolment.LeastSizePx, run.Capped, run.Cameras,
             run.Tracks.Count, run.Jobs.Count, Pending(run), reread);
     }
@@ -249,14 +249,33 @@ public sealed class FaceCoverageRuns : ITier2Results
         }
     }
 
-    /// <summary>A sampled track, its jobs and the frames measured so far.</summary>
+    /// <summary>
+    /// A sampled track, its jobs, and of the frames measured so far only what the counts need: the frame of its largest face (the best
+    /// quality among equals) and the frame of its best quality.
+    /// </summary>
     private sealed class Sampled(RereadTrack track)
     {
+        private RereadFrame? _largest;
+        private RereadFrame? _sharpest;
+
         public RereadTrack Track { get; } = track;
 
         public List<string> Jobs { get; } = [];
 
-        public List<RereadFrame> Frames { get; } = [];
+        public IReadOnlyList<RereadFrame> Frames => [.. new[] { _largest, _sharpest }.OfType<RereadFrame>().Distinct()];
+
+        public void Keep(RereadFrame frame)
+        {
+            if (_largest is null || frame.SizePx > _largest.SizePx || (frame.SizePx == _largest.SizePx && frame.Quality > _largest.Quality))
+            {
+                _largest = frame;
+            }
+
+            if (_sharpest is null || frame.Quality > _sharpest.Quality)
+            {
+                _sharpest = frame;
+            }
+        }
     }
 
     /// <summary>A measurement: its analysis, its sample and which of its jobs have answered.</summary>

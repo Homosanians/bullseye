@@ -221,6 +221,17 @@ public sealed class FaceCoverageRunTests : IDisposable
     }
 
     [Fact]
+    public void A_measurement_leaves_the_hour_s_last_fifth_to_live_work_as_the_catch_up_does()
+    {
+        var budget = new Tier2Budget();
+        var settings = new Tier2BudgetSettings(TimeSpan.FromSeconds(100), _ => TimeSpan.FromSeconds(100), TimeOnly.MinValue, TimeOnly.MinValue, TimeSpan.Zero, TimeZoneInfo.Utc);
+        budget.Record(new Tier2Spend(B, Gate, "faces", TimeSpan.FromSeconds(80), Tier2Allowance.Hourly));
+
+        Assert.Equal(Tier2Allowance.Held, budget.Allow(Tier2Classes.Measure, Gate, B, settings));
+        Assert.Equal(Tier2Allowance.Hourly, budget.Allow(Tier2Classes.Detection, Gate, B, settings));
+    }
+
+    [Fact]
     public void The_queue_takes_measure_jobs_once_migrated_and_keeps_the_jobs_from_before()
     {
         using var directory = new Storage.TempDirectory();

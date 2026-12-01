@@ -2130,7 +2130,6 @@ export const english = {
     },
     faceCoverage: {
       title: 'Face coverage',
-      none: 'Not measured yet. An admin starts a measurement through the API: the Face coverage page of the docs says how.',
       failed: 'The face coverage could not be loaded. {reason}.',
       window: 'Person tracks from {from} to {to}.',
       noTracks: 'No person tracks in this window.',

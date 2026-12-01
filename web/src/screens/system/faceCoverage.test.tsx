@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import { createApiClient, type ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
@@ -19,10 +19,21 @@ function renderView(client: ApiClient, cameras: { id: string; name: string }[] =
   );
 }
 
-test('before the first measurement it says how one is started', async () => {
-  renderView(mockClient());
-  expect(await screen.findByText(/Not measured yet/)).toBeInTheDocument();
-  expect(screen.queryByRole('table')).toBeNull();
+test('before the first measurement nothing is drawn', async () => {
+  const client = mockClient();
+  let asked = false;
+  const { container } = renderView({
+    ...client,
+    getFaceCoverage: () => {
+      asked = true;
+      return client.getFaceCoverage();
+    },
+  });
+  await waitFor(() => {
+    expect(asked).toBe(true);
+  });
+  await new Promise((settle) => setTimeout(settle, 0));
+  expect(container).toBeEmptyDOMElement();
 });
 
 test("the latest measurement is a table of numbers per camera, under the camera's name", async () => {

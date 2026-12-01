@@ -197,21 +197,22 @@ function rereadColumns(
 /**
  * The System page's face coverage card: the latest measurement of where good
  * faces are lost, per camera, read only. Numbers alone: no face, name or picture. An admin starts a
- * measurement through the API; the docs' Face coverage page says how.
+ * measurement through the API; the docs' Face coverage page says how. Nothing is drawn before the
+ * first measurement (the faces module's UI only once it is used).
  */
 export function FaceCoverageView({
   cameras,
 }: {
   cameras: readonly { id: string; name: string }[];
-}): JSX.Element {
+}): JSX.Element | null {
   const { t } = useTranslation('core');
   const latest = useFaceCoverage();
+  if (latest.state === 'loading' || latest.state === 'none') return null;
   const names = new Map(cameras.map((camera) => [camera.id, camera.name]));
   const name = (cameraId: string) => names.get(cameraId) ?? cameraId;
   return (
     <Card title={t('faceCoverage.title')}>
       <div className={styles.details}>
-        {latest.state === 'none' && <p className={styles.quiet}>{t('faceCoverage.none')}</p>}
         {latest.state === 'failed' && (
           <p role="alert" className={styles.error}>
             {t('faceCoverage.failed', { reason: latest.reason })}

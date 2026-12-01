@@ -26,7 +26,8 @@ POST /api/v1/faces/coverage
 The answer (202) has the analysis done already. `GET /api/v1/faces/coverage` returns the latest measurement, with the dense re-read's
 counts so far. It returns 404 before the first measurement. While a dense re-read still has work waiting, starting another answers 409.
 
-The latest measurement is shown on the **System** page, in the **Face coverage** card. It is kept in memory only, so a restart forgets it.
+The latest measurement is shown on the **System** page, in the **Face coverage** card, which appears once there is one. It is kept in
+memory only, so a restart forgets it.
 
 ## What the analysis counts
 
@@ -85,5 +86,5 @@ Per camera, the card shows:
 | **Best cut** | Tracks whose best face was in a frame where the person's box touched an edge. |
 
 The re-read is background work. It goes through the same queue as the other background analysis, after every class but the second look at
-skipped frames. It counts against the hourly analysis budget, gives way to live work on the same camera, and waits while the detector is
-busy. It never slows live detection, so on a busy server it can take a while.
+skipped frames. Like the catch-up, it may use at most 80 % of the hourly analysis budget, so the rest stays for live work. It gives way
+to live work on the same camera and waits while the detector is busy. It never slows live detection, so on a busy server it can take a while.

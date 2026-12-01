@@ -85,7 +85,7 @@ public sealed class Tier2Budget
     /// <summary>
     /// What a job of <paramref name="klass"/> on <paramref name="cameraId"/> may spend now. Alert work always runs on the hour's account
     /// (never held, Q3). Other work runs while the box and the camera both have room in the hour, else in the night window while the
-    /// night has room, else it is held. <see cref="Tier2Classes.Catchup"/> counts the same spends against <see cref="CatchupShare"/> of each cap, <see cref="Tier2Classes.Recheck"/> against <see cref="RecheckShare"/>.
+    /// night has room, else it is held. <see cref="Tier2Classes.Catchup"/> and <see cref="Tier2Classes.Measure"/> count the same spends against <see cref="CatchupShare"/> of each cap, <see cref="Tier2Classes.Recheck"/> against <see cref="RecheckShare"/>.
     /// </summary>
     /// <param name="cameraId">The job's camera; null to ask for the box alone (what the backlog shows as held).</param>
     public Tier2Allowance Allow(string klass, string? cameraId, DateTimeOffset now, Tier2BudgetSettings settings)
@@ -104,7 +104,7 @@ public sealed class Tier2Budget
             return Room(settings.BoxHourly, null) && (cameraId is null || Room(settings.CameraHourly(cameraId), cameraId)) ? Tier2Allowance.Hourly : Tier2Allowance.Held;
         }
 
-        double share = string.Equals(klass, Tier2Classes.Catchup, StringComparison.Ordinal) ? CatchupShare : 1;
+        double share = klass is Tier2Classes.Catchup or Tier2Classes.Measure ? CatchupShare : 1;
         if (UsedInHour(now) < settings.BoxHourly * share && (cameraId is null || UsedInHour(now, cameraId) < settings.CameraHourly(cameraId) * share))
         {
             return Tier2Allowance.Hourly;
