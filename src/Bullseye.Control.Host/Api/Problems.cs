@@ -304,6 +304,13 @@ public static class Problems
     public const string FaceSplitFrom = "urn:bullseye:problem:face-split-from";
 
     /// <summary>
+    /// 409 (2026-12-02): a face being added to a person was said not to be them (Not &lt;name&gt;), perhaps in another tab. Its
+    /// <c>notPerson</c> (<c>id</c>, <c>name</c>) is that person; the caller asks again with <c>confirmNotPerson</c> to add it all the same,
+    /// which takes back the Not.
+    /// </summary>
+    public const string FaceNotPerson = "urn:bullseye:problem:face-not-person";
+
+    /// <summary>
     /// 409: deleting a module's data while the module is on for any camera. Its data is deleted only while
     /// nothing writes it. The <c>module</c> extension names the module.
     /// </summary>

@@ -73,8 +73,10 @@ public sealed record MergeFaceIdentityRequest(string? From, string? Confirm);
 /// Adds a sighting's face to a person (Add to person). <paramref name="Resolve"/> answers a face linked to someone else (409
 /// <see cref="Problems.FaceGroupLinked"/>): <see cref="AddAnyway"/> adds it to the person chosen all the same. <paramref name="ConfirmSplit"/>
 /// answers a face split off from that person's group earlier (409 <see cref="Problems.FaceSplitFrom"/>): true adds it all the same.
+/// <paramref name="ConfirmNotPerson"/> answers a face said not to be that person (409 <see cref="Problems.FaceNotPerson"/>): true adds it
+/// all the same and takes back the Not.
 /// </summary>
-public sealed record AddFaceSampleRequest(string? SightingId, string? Resolve = null, bool ConfirmSplit = false)
+public sealed record AddFaceSampleRequest(string? SightingId, string? Resolve = null, bool ConfirmSplit = false, bool ConfirmNotPerson = false)
 {
     /// <summary>Add the face to the person chosen although it is linked to someone else.</summary>
     public const string AddAnyway = "addAnyway";
@@ -1252,7 +1254,8 @@ public static partial class FacesApi
         string user = User(context);
         return await naming.AloneAsync(() =>
         {
-            SightingAdd add = AddSightingToPerson(context, module, identities, samples, gallery, events, id, sightingId, request.Resolve, request.ConfirmSplit, user);
+            SightingAdd add = AddSightingToPerson(context, module, identities, samples, gallery, events, id, sightingId, request.Resolve, request.ConfirmSplit,
+                request.ConfirmNotPerson, user);
             if (add.Refused is not null)
             {
                 return add.Refused;
@@ -1277,14 +1280,15 @@ public static partial class FacesApi
     /// The add's own rule for one face and one person (Add to person; Move to… asks the same, <see cref="AskBeforeAdd"/>): a face already
     /// theirs is answered with its sample, nothing added; a face linked to someone else whom the manager is shown asks first (409
     /// <see cref="Problems.FaceGroupLinked"/>, until <paramref name="resolve"/> is <see cref="AddFaceSampleRequest.AddAnyway"/>); a face split
-    /// off from the person's group earlier asks first too (409 <see cref="Problems.FaceSplitFrom"/>, until <paramref name="confirmSplit"/>);
-    /// then the gallery takes its best usable face or says why not. An explicit add is the manager's word over an earlier Not &lt;name&gt;
-    /// for that person, which it clears. Run inside the naming's one-at-a-time.
+    /// off from the person's group earlier asks first too (409 <see cref="Problems.FaceSplitFrom"/>, until <paramref name="confirmSplit"/>),
+    /// and so does a face said not to be them (409 <see cref="Problems.FaceNotPerson"/>, until <paramref name="confirmNotPerson"/>, which
+    /// then takes back that Not); then the gallery takes its best usable face or says why not. Run inside the naming's one-at-a-time.
     /// </summary>
     private static SightingAdd AddSightingToPerson(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples,
-        FaceGallery gallery, EventStore events, string identityId, string sightingId, string? resolve, bool confirmSplit, string user)
+        FaceGallery gallery, EventStore events, string identityId, string sightingId, string? resolve, bool confirmSplit, bool confirmNotPerson,
+        string user)
     {
-        if (AskBeforeAdd(context, module, identities, samples, events, identityId, sightingId, resolve, confirmSplit) is { } asked)
+        if (AskBeforeAdd(context, module, identities, samples, events, identityId, sightingId, resolve, confirmSplit, confirmNotPerson) is { } asked)
         {
             return asked;
         }
@@ -1295,6 +1299,7 @@ public static partial class FacesApi
             return new SightingAdd(refused, null, false);
         }
 
+        // Asked and confirmed (or there was none): a Not for this person is taken back.
         context.RequestServices.GetRequiredService<FaceSightingStore>().ClearNotPerson(sightingId, identityId);
         return new SightingAdd(null, result.Sample, true);
     }
@@ -1316,7 +1321,7 @@ public static partial class FacesApi
     /// face off.
     /// </summary>
     private static SightingAdd? AskBeforeAdd(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples,
-        EventStore events, string identityId, string sightingId, string? resolve, bool confirmSplit, string? besides = null)
+        EventStore events, string identityId, string sightingId, string? resolve, bool confirmSplit, bool confirmNotPerson, string? besides = null)
     {
         if (samples.Samples(identityId).FirstOrDefault(sample => sample.SourceObjectId == sightingId) is { } held)
         {
@@ -1336,6 +1341,14 @@ public static partial class FacesApi
             return new SightingAdd(Problems.Of(StatusCodes.Status409Conflict, Problems.FaceSplitFrom, "This face was split off from this person earlier",
                 $"It was split off from {split.Name}'s faces. Add it to them anyway?",
                 extensions: new Dictionary<string, object?> { ["splitFrom"] = new ModuleNamedRef(split.Id, split.Name ?? string.Empty) }), null, false);
+        }
+
+        // Said not to be them (perhaps in another tab): never taken back silently.
+        if (!confirmNotPerson && sightings.NotPeople(sightingId).Contains(identityId) && identities.Get(identityId) is { } not)
+        {
+            return new SightingAdd(Problems.Of(StatusCodes.Status409Conflict, Problems.FaceNotPerson, "This face was said not to be this person",
+                $"You said this is not {not.Name}. Add anyway?",
+                extensions: new Dictionary<string, object?> { ["notPerson"] = new ModuleNamedRef(not.Id, not.Name ?? string.Empty) }), null, false);
         }
 
         return null;

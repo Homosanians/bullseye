@@ -17,11 +17,12 @@ public sealed record NotFacePersonRequest(string? IdentityId);
 
 /// <summary>
 /// Move to…: the sighting taken off <paramref name="From"/> and given to <paramref name="IdentityId"/>, someone enrolled, or to a new person
-/// named <paramref name="Name"/>. <paramref name="Resolve"/> and <paramref name="ConfirmSplit"/> answer the add's own questions, as
-/// <see cref="AddFaceSampleRequest"/>'s do; a new person that looks like someone answers with <see cref="NameFaceGroupRequest.NewPerson"/>
-/// or <see cref="NameFaceGroupRequest.AddToExisting"/> and that person in <paramref name="IdentityId"/>.
+/// named <paramref name="Name"/>. <paramref name="Resolve"/>, <paramref name="ConfirmSplit"/> and <paramref name="ConfirmNotPerson"/> answer
+/// the add's own questions, as <see cref="AddFaceSampleRequest"/>'s do; a new person that looks like someone answers with
+/// <see cref="NameFaceGroupRequest.NewPerson"/> or <see cref="NameFaceGroupRequest.AddToExisting"/> and that person in <paramref name="IdentityId"/>.
 /// </summary>
-public sealed record MoveFaceSightingRequest(string? From, string? IdentityId = null, string? Name = null, string? Resolve = null, bool ConfirmSplit = false);
+public sealed record MoveFaceSightingRequest(string? From, string? IdentityId = null, string? Name = null, string? Resolve = null, bool ConfirmSplit = false,
+    bool ConfirmNotPerson = false);
 
 /// <summary>The sighting as it is after a correction, for the screen to put in its row's place; null when it has no face event to list.</summary>
 public sealed record FaceSightingAnswer(FaceSightingModel? Sighting);
@@ -155,7 +156,8 @@ public static partial class FacesApi
                 made = stores.Identities.Unsaved(module.Id, Person, request.Name!.Trim(), user);
             }
             else if (AskBeforeAdd(context, module, stores.Identities, stores.Samples, events, request.IdentityId!, id,
-                request.Resolve == AddFaceSampleRequest.AddAnyway ? request.Resolve : null, request.ConfirmSplit, besides: from) is { } asked)
+                request.Resolve == AddFaceSampleRequest.AddAnyway ? request.Resolve : null, request.ConfirmSplit, request.ConfirmNotPerson, besides: from)
+                is { } asked)
             {
                 if (asked.Refused is not null)
                 {

@@ -25322,6 +25322,10 @@
                   "confirmSplit": {
                     "type": "boolean",
                     "default": false
+                  },
+                  "confirmNotPerson": {
+                    "type": "boolean",
+                    "default": false
                   }
                 }
               }
@@ -27193,6 +27197,10 @@
                     ]
                   },
                   "confirmSplit": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "confirmNotPerson": {
                     "type": "boolean",
                     "default": false
                   }

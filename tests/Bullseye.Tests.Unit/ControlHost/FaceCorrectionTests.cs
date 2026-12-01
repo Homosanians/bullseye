@@ -369,8 +369,9 @@ public sealed class FaceCorrectionTests
         Assert.Equal(2, samples.Samples(b).Count);
         Assert.Equal(1, Negatives(host));
 
-        // Confirmed, the add is done and the negative goes: the manager's later word.
-        await Json(await stale.PostAsJsonAsync($"{People}/{a}/samples", new { sightingId = track, confirmNotPerson = true }), HttpStatusCode.Created);
+        // Confirmed (and added although it is B's face now), the add is done and the negative goes: the manager's later word.
+        await Json(await stale.PostAsJsonAsync($"{People}/{a}/samples", new { sightingId = track, resolve = "addAnyway", confirmNotPerson = true }),
+            HttpStatusCode.Created);
         Assert.Equal(2, samples.Samples(a).Count);
         Assert.Equal(0, Negatives(host));
     }
