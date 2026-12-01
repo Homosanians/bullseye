@@ -15,8 +15,11 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json web/.npmrc ./
 RUN npm ci --ignore-scripts
 COPY web/ ./
+# Where the source of this build is published, for the "Source code" link (AGPL section 13). Empty: the
+# project's repository. A fork that runs a modified server sets it to its own (CONTRIBUTING.md).
+ARG BULLSEYE_SOURCE_URL=
 # The type check and the production bundle, then the check that it holds no mock and no gallery.
-RUN npm run build && npm run build:check
+RUN VITE_SOURCE_URL="$BULLSEYE_SOURCE_URL" npm run build && npm run build:check
 
 # Only the project files of src/, with their directories: lets the restore layer be cached until
 # a project file or a package version changes, whatever projects the two hosts come to use.
