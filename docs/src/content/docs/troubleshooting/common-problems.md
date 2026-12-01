@@ -16,6 +16,15 @@ where each is explained.
   "Bullseye updated") and offers Reload; it pushes the page down rather than covering it. If it stays for minutes, check that the
   server is on and that this device is on its network.
 
+## The app on a phone
+
+- **Pinching does not zoom the app opened from the Home Screen**: on purpose. In the installed app
+  the menus, bars and settings stay where they are, and a double tap or a pinch does not move them.
+  The picture of a camera still zooms with a pinch, and so do the time scale and an event's
+  picture in its preview. Text fields are
+  16 px, so tapping one does not zoom the page either. In a browser tab the page zooms as usual,
+  for anyone who needs larger text.
+
 ## Detection
 
 - **A person was missed**, or something was reported that should not have been: an administrator

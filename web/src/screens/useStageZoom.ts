@@ -57,7 +57,7 @@ type Gesture =
  *
  * Only the box's transform is written while zooming: React does not render per wheel turn.
  */
-export function useStageZoom(
+export function useStageZoom<E extends HTMLElement = HTMLDivElement>(
   enabled: boolean,
   /**
    * While it holds a function, a double-click or double-tap hands the point of the picture (0 to 1) to it
@@ -74,8 +74,8 @@ export function useStageZoom(
   singleClick?: RefObject<boolean>,
 ) {
   const [store] = useState(() => new ZoomStore());
-  const picture = useRef<HTMLDivElement>(null);
-  const layer = useRef<HTMLDivElement>(null);
+  const picture = useRef<E>(null);
+  const layer = useRef<E>(null);
   const mediaOf = useRef(media);
   const fitOf = useRef(fit);
   const placeOf = useRef(place);

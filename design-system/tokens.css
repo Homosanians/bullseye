@@ -278,6 +278,9 @@
   --font-size-helper: var(--font-size-sm);
   --font-size-button: var(--font-size-md);
   --font-size-badge: var(--font-size-sm);
+  /* Typed text in a field, a text area or a select: the body size here, 16 px on a touch screen
+     and at a phone's width, where iOS zooms the page into a smaller field and stays zoomed. */
+  --font-size-input: var(--font-size-md);
 
   /* ---------- Elevation ---------- */
   --shadow-card: none;                                    /* cards are flat: border only */
@@ -452,6 +455,7 @@
   :root {
     --size-rail: 0px;
     --shell-bottom: calc(var(--size-bottom-nav) + var(--inset-bottom-nav));
+    --font-size-input: var(--font-size-lg);
   }
 }
 
@@ -463,6 +467,7 @@
 @media (pointer: coarse) {
   :root {
     --size-control: 44px;
+    --font-size-input: var(--font-size-lg);
     --size-control-sm: 40px;
     --size-row: 44px;
     /* A list of ticks is read as one list: 36 px, the whole row the target. */

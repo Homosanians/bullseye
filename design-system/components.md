@@ -131,9 +131,18 @@ A new or changed screen is in line when:
 - [ ] Loading is a skeleton the shape of the content (first load) or a busy button; failure shows its error and Try again; empty says what is missing in one line.
 - [ ] Saving follows patterns/feedback.md: no lingering "Saved." text.
 - [ ] Works at 360, 768, 1280, 1920 px; touch targets 44 px; no sideways scroll.
+- [ ] Its text fields are 16 px on touch, and it adds no page zoom or bounce of its own (below, Touch: the page does not zoom).
 - [ ] Both themes; text 4.5:1, edges and dots 3:1.
 - [ ] Keyboard, focus ring, Escape; names for icon buttons; motion has a reduced form.
 - [ ] Words follow writing.md.
+
+## Touch: the page does not zoom
+
+On a phone the installed app zoomed and slid by accident: the bottom bar left its place and settings no longer fit. The fix is in the frame and the shared field styles, never per screen.
+
+- **A text field is 16 px on touch.** Every `input`, `textarea` and `select` takes `--font-size-input` from `base.css`: the body's 14 px with a mouse, 16 px on a coarse pointer or below 600 px. iOS zooms the page into a field under 16 px and does not zoom back. No other sheet sets a field's type (`touchZoom.test.ts`); a larger size, such as a case title's 16 px, is allowed; the guard also reads the classes a field carries (its own, or forwarded as SavedText does) and inline styles. **Don't:** `font: inherit` or `font-size: var(--font-size-sm)` on a field in a screen's sheet: it undoes the touch size, and the first tap into that field zooms the whole app.
+- **The page does not zoom.** `html` has `touch-action: manipulation` (no double-tap zoom), so a dialog, a sheet or a preview drawn on `body` (a portal) is held as the frame is; `#root` has `overflow-x: clip` (the last line behind the no-sideways-scroll tests; a screen that is too wide is still that screen's bug). The installed app (display-mode standalone) also takes no pinch (`touch-action: pan-x pan-y` on `html`, and `pinchGuard.ts` for iOS's gesture events, which cancels the page's zoom and never stops the event) and does not bounce (`overscroll-behavior: none` on `html` and `body`, `contain` on the screen area). A picture worth a closer look zooms by itself with `useStageZoom`: the camera's picture, the search player, and the event preview's still (the grid's way: a pinch or Ctrl+wheel, a press still plays); the time scale pinches its range. In a browser tab the page still zooms, bounces and pulls to refresh. **Don't:** `touch-action` on `#root` alone: a portal on `body` escapes it, and a pinch on an open dialog zooms the page and leaves it zoomed. **Don't:** `user-scalable=no` or `maximum-scale` in the viewport: browsers ignore them for accessibility and they break real zoom. **Don't:** a still of its own zoom code: `useStageZoom` with the `grid` place
+- **The keyboard.** The viewport asks for `interactive-widget=resizes-content`: on Android the shell shrinks above the keyboard and the bottom bar stays its last row. iOS ignores it and moves the page under the keyboard instead; with 16 px fields it no longer zooms as well.
 
 ## Added for the filters (E2, 2026-11-06)
 
