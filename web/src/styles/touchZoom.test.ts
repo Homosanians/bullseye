@@ -64,9 +64,9 @@ test('a text field is 16 px on a touch screen and at a phone width, the body siz
   expect(tokenIn(blockBody(tokens, ':root'), '--font-size-input')).toBe('var(--font-size-md)');
   for (const query of ['@media (pointer: coarse)', '@media (max-width: 599px)']) {
     expect(
-      px(tokenIn(blockBody(tokens, query), '--font-size-input')),
+      sixteenOrMore(tokenIn(blockBody(tokens, query), '--font-size-input') ?? ''),
       `${query} sets --font-size-input to 16 px or more`,
-    ).toBeGreaterThanOrEqual(16);
+    ).toBe(true);
   }
 });
 
@@ -122,7 +122,8 @@ test('no style sheet but base.css sets the type of a field: the touch size canno
 });
 
 test('the frame does not zoom on a double tap and does not pan sideways', () => {
-  const root = blockBody(read('./base.css'), '#root {');
+  // The first rule of #root alone, the one outside any @media.
+  const root = rules(read('./base.css')).find((rule) => rule.selector === '#root')?.body;
 
   expect(root).toMatch(/touch-action:\s*manipulation;/);
   expect(root).toMatch(/overflow-x:\s*clip;/);

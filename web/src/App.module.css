@@ -71,6 +71,16 @@
 }
 
 /*
+ * The installed app keeps no pull to refresh (base.css: its page does not bounce), so on a phone
+ * too the screen area keeps its overscroll to itself.
+ */
+@media (display-mode: standalone) {
+  .main {
+    overscroll-behavior: contain;
+  }
+}
+
+/*
  * Phone: no rail; the bottom bar is the shell's last row, so the page above it ends where the
  * bar starts and the bar never covers it. The top bar shows the screen's title.
  */

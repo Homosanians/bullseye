@@ -19,6 +19,7 @@ import { sessionLost } from './api/sessionLost';
 import { App } from './App';
 import { Root } from './Root';
 import { applyThemeChoice, readThemeChoice, watchThemeColor } from './theme';
+import { guardPagePinch } from './pinchGuard';
 import { listenForNotificationClicks } from './push/pushSetup';
 import { SessionGate } from './screens/SessionGate';
 import { StillLoader, StillLoaderContext } from './search/stills';
@@ -30,6 +31,8 @@ import { RecordingsUnavailable, type FetchBytes } from './video/recordedPlayer';
 // The stored theme applies before the first paint of the app, so a dark choice never flashes light.
 applyThemeChoice(readThemeChoice(), false);
 watchThemeColor();
+// The installed app's frame does not zoom under a pinch (pinchGuard.ts); every page, public ones too.
+guardPagePinch();
 
 async function start() {
   // A control plane exists now, and a production build talks to it. Builds made with

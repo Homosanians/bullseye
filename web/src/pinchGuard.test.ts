@@ -8,7 +8,8 @@ function gesture(type: string, target: EventTarget = document.body): Event {
 }
 
 function standalone(matches: boolean) {
-  vi.spyOn(window, 'matchMedia').mockImplementation(
+  vi.stubGlobal(
+    'matchMedia',
     (query: string) =>
       ({
         matches: matches && query === '(display-mode: standalone)',
@@ -24,7 +25,7 @@ let stop: (() => void) | undefined;
 afterEach(() => {
   stop?.();
   stop = undefined;
-  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 test('in the installed app, a pinch on the frame does not zoom the page', () => {

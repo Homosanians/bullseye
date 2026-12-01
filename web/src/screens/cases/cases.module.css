@@ -446,7 +446,6 @@
   border-radius: var(--radius-control);
   background: var(--color-surface-control);
   color: var(--color-text-primary);
-  font: inherit;
 }
 
 .savedText input:not(.titleInput) {
