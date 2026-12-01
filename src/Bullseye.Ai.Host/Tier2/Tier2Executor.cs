@@ -162,45 +162,58 @@ public sealed class Tier2Executor
         }
 
         // A background job starts only when the background pace gives it a turn (no hourly cap; background work runs whenever
-        // the live cameras leave room). It waits holding nothing; then it runs to its end as before. No turn within the wait: it says so, and is
-        // asked again later.
+        // the live cameras leave room). It waits holding nothing; then it runs to its end as before, its pace session open the whole time (PR 558
+        // review), so the live frames it makes skip and the live jobs slowed beside it are heard. No turn within the wait: it says so, and is asked
+        // again later.
         bool live = IsLive(job.Klass);
-        if (!live && Pacing is { } pacing)
+        BackgroundPacing.Session? pace = !live && Pacing is { } pacing ? pacing.Begin(BackgroundWork.Module) : null;
+        bool handedOver = false;
+        try
         {
-            using BackgroundPacing.Session gate = pacing.Begin(BackgroundWork.Module);
-            if (!await gate.NextTurnAsync(() => false, throughPause: true, StartWait(_limits), cancellation).ConfigureAwait(false))
+            if (pace is not null && !await pace.NextTurnAsync(() => false, throughPause: true, StartWait(_limits), cancellation).ConfigureAwait(false))
             {
                 Tier2Reply held = Answer(job, Tier2States.Refused, Tier2Reasons.Yielded);
                 held.PacePaused = true;
                 return held;
             }
-        }
 
-        // A live job may go beside background work, and where there is no place for it the background work gives way at its next step.
-        long asked = _time.GetTimestamp();
-        int allowed = (Capacity?.ParallelJobs(_pool.LimitOf(job.Module), _pool.RunningOf(job.Module)) ?? 1) + (Capacity is not null && live ? 1 : 0);
-        (Tier2ModelPool.Lease? lease, string reason) = _pool.TryTake(job.Module, allowed, background: !live);
-        if (lease is null && live && reason == Tier2Reasons.Busy)
+            // A live job may go beside background work, and where there is no place for it the background work gives way at its next step.
+            long asked = _time.GetTimestamp();
+            bool beside = live && Pacing?.Busy == true;
+            int allowed = (Capacity?.ParallelJobs(_pool.LimitOf(job.Module), _pool.RunningOf(job.Module)) ?? 1) + (Capacity is not null && live ? 1 : 0);
+            (Tier2ModelPool.Lease? lease, string reason) = _pool.TryTake(job.Module, allowed, background: !live);
+            if (lease is null && live && reason == Tier2Reasons.Busy)
+            {
+                lease = await _pool.TakeFromBackgroundAsync(job.Module, allowed, _limits.YieldWait, cancellation).ConfigureAwait(false);
+            }
+
+            if (lease is null)
+            {
+                return Refuse(job, reason);
+            }
+
+            handedOver = true;
+            return await AnswerAsync(job, lease, configuration!, masks, asked, beside, pace, cancellation).ConfigureAwait(false);
+        }
+        finally
         {
-            lease = await _pool.TakeFromBackgroundAsync(job.Module, allowed, _limits.YieldWait, cancellation).ConfigureAwait(false);
+            if (!handedOver)
+            {
+                pace?.Dispose();
+            }
         }
-
-        if (lease is null)
-        {
-            return Refuse(job, reason);
-        }
-
-        return await AnswerAsync(job, lease, configuration!, masks, asked, cancellation).ConfigureAwait(false);
     }
 
     /// <summary>The module job on its lease, to its answer; the lease is given back when its work really ends, which may be after the answer.</summary>
     /// <param name="asked">When a live job asked for its place: its latency, for the background pace, counts from here.</param>
+    /// <param name="beside">A live job that asked while background work ran: its latency counts for the pace whenever it ends.</param>
+    /// <param name="pace">A background job's pace session, from its gate: ended when its work really ends, with its lease.</param>
     private async Task<Tier2Reply> AnswerAsync(Tier2Job job, Tier2ModelPool.Lease lease, AnalysisConfiguration configuration, IReadOnlyList<(float X, float Y)[]> masks,
-        long asked, CancellationToken cancellation)
+        long asked, bool beside, BackgroundPacing.Session? pace, CancellationToken cancellation)
     {
         long started = _time.GetTimestamp();
         var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        var run = new Run(this, job, lease, configuration.HwDecode, masks);
+        var run = new Run(this, job, lease, configuration.HwDecode, masks, pace);
         var settled = new Settled();
         Task<Outcome> work = Task.Run(
             async () =>
@@ -221,6 +234,7 @@ public sealed class Tier2Executor
                 {
                     // The slot is given back when the work really ends, which a stuck native call may delay past the job's answer.
                     lease.Dispose();
+                    pace?.Dispose();
                     stop.Dispose();
                 }
             },
@@ -279,7 +293,7 @@ public sealed class Tier2Executor
         if (IsLive(job.Klass))
         {
             // The live job's own latency, its wait for a place included and its models' load not: over its target, background work slows.
-            Pacing?.LiveJobTook(_time.GetElapsedTime(asked) - run.Progress.Load);
+            Pacing?.LiveJobTook(_time.GetElapsedTime(asked) - run.Progress.Load, beside);
         }
 
         reply.Enrichments.AddRange(outcome.Enrichments);
@@ -735,7 +749,8 @@ public sealed class Tier2Executor
     private sealed record Outcome(string State, string Reason, IReadOnlyList<Enrichment> Enrichments, TimeSpan InModels, bool ModuleFault = false, bool Restart = false);
 
     /// <summary>One job's work, on a pool thread.</summary>
-    private sealed class Run(Tier2Executor owner, Tier2Job job, Tier2ModelPool.Lease lease, string hwDecode, IReadOnlyList<(float X, float Y)[]> masks)
+    private sealed class Run(Tier2Executor owner, Tier2Job job, Tier2ModelPool.Lease lease, string hwDecode, IReadOnlyList<(float X, float Y)[]> masks,
+        BackgroundPacing.Session? pace)
     {
         private readonly List<Tier2Finding> _found = [];
         private readonly List<Enrichment> _enrichments = [];
@@ -880,6 +895,9 @@ public sealed class Tier2Executor
             finally
             {
                 background?.Ended(began);
+
+                // The pace hears each window as the job computes, so what the job does to the live frames slows its next start.
+                pace?.Tick();
                 owner.Computing?.Exit();
             }
         }

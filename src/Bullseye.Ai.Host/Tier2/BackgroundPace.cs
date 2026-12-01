@@ -11,7 +11,8 @@ namespace Bullseye.Ai.Host.Tier2;
 /// cause, are not its business.</item>
 /// <item>Otherwise the rate moves by <see cref="Gain"/> times how far the live frames' wait behind the second look is under <see cref="TargetWait"/>, as a
 /// share of it: up when under, down when over. With no wait at all it goes from 0 to the most in about 30 clean windows.</item>
-/// <item>Below <see cref="FloorFps"/> it pauses; after <see cref="Cooldown"/> it tries again at the floor. It starts at the floor too, never at the most.</item>
+/// <item>Below <see cref="FloorFps"/> it pauses; after <see cref="Cooldown"/> it tries again at the floor. It starts open, at the most: with no harm heard,
+/// background work is not held back at all.</item>
 /// <item>At the most, after a window in which no live frame waited behind it at all, it is <see cref="Unpaced"/>: the gate opens fully and the job runs as
 /// fast as the box takes it, as on a quiet box at night. The first live frame held up closes it again.</item>
 /// </list>
@@ -19,8 +20,11 @@ namespace Bullseye.Ai.Host.Tier2;
 /// </summary>
 public sealed class BackgroundPace
 {
-    /// <summary>The most frames a second while paced; past it, with no live frame held up, it is <see cref="Unpaced"/>.</summary>
-    public const double MaxFps = RecheckRunner.MaxFps;
+    /// <summary>
+    /// The most steps a second while paced (the second look's frames, a background job's starts); past it, with no live frame held up, it is
+    /// <see cref="Unpaced"/>. The pace's own figure: its consumers keep to it, it depends on none of them.
+    /// </summary>
+    public const double MaxFps = 3;
 
     /// <summary>The least rate it runs at; below it, it pauses. One frame every 4 s still moves a job on.</summary>
     public const double FloorFps = 0.25;
@@ -44,14 +48,21 @@ public sealed class BackgroundPace
     public static readonly TimeSpan Cooldown = TimeSpan.FromSeconds(5);
 
     private readonly TimeProvider _time;
-    private double _rate = FloorFps;
+    // A pace that has heard no harm is open (PR 558 review: one that started at its floor spaced idle starts 4 s apart, and climbed for 30 s).
+    private double _rate = MaxFps;
     private bool _paused;
-    private bool _open;
+    private bool _open = true;
     private long? _cooledFrom;
 
-    public BackgroundPace(TimeProvider time)
+    /// <param name="open">Open at the most (a pace that has heard no harm), or false: at the floor, to try gently after a pause.</param>
+    public BackgroundPace(TimeProvider time, bool open = true)
     {
         _time = time ?? throw new ArgumentNullException(nameof(time));
+        if (!open)
+        {
+            _rate = FloorFps;
+            _open = false;
+        }
     }
 
     /// <summary>Frames a second the second look may send now; 0 while paused.</summary>

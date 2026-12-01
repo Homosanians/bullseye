@@ -260,7 +260,7 @@ public sealed class RecheckRunner
             return new RecheckOutcome(Tier2States.Refused, Tier2Reasons.Yielded, [], replay.Inferring, replay.Inferences) { Paced = paced, RanOn = replay.RanOn };
         }
 
-        return Outcome(job, replay, sink, end, stopped || paused, timedOut, hung, offset) with { Paced = paced, RanOn = replay.RanOn };
+        return Outcome(job, replay, sink, end, stopped || paused, timedOut, hung, offset) with { Paced = paced, PacePaused = paused, RanOn = replay.RanOn };
     }
 
     private static RecheckOutcome Outcome(Tier2Job job, ReplayJob replay, FoundTracks sink, ReplayEnd? end, bool stopped, bool timedOut, bool hung, long offset)

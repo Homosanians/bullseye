@@ -32,7 +32,7 @@ public class BackgroundPacingTests
     public void Two_jobs_at_once_share_one_pace_and_one_skip_halves_it_once()
     {
         long skips = 0;
-        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => skips, _time);
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => skips, _time, startAtFloor: true);
         using BackgroundPacing.Session recheck = pacing.Begin();
         using BackgroundPacing.Session module = pacing.Begin(BackgroundWork.Module);
 

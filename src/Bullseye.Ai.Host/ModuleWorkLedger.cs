@@ -36,7 +36,7 @@ public sealed class ModuleWorkLedger
     public void Ended(long began) => Ended(began, System.Diagnostics.Stopwatch.GetTimestamp());
 
     /// <summary>A piece begins at <paramref name="at"/> (Stopwatch ticks).</summary>
-    public void Began(long at)
+    internal void Began(long at)
     {
         lock (_gate)
         {
@@ -46,7 +46,7 @@ public sealed class ModuleWorkLedger
     }
 
     /// <summary>A piece begun at <paramref name="began"/> ends at <paramref name="at"/>.</summary>
-    public void Ended(long began, long at)
+    internal void Ended(long began, long at)
     {
         lock (_gate)
         {
@@ -66,7 +66,7 @@ public sealed class ModuleWorkLedger
     }
 
     /// <summary>The background compute time between <paramref name="offeredAt"/>, when the frame stamped <paramref name="stamp"/> went in, and <paramref name="now"/>.</summary>
-    public long Overlap(long offeredAt, ModuleWorkStamp stamp, long now) => Math.Max(0, Stamp().At(now) - stamp.At(offeredAt));
+    internal long Overlap(long offeredAt, ModuleWorkStamp stamp, long now) => Math.Max(0, Stamp().At(now) - stamp.At(offeredAt));
 
     /// <summary>Whether a frame replaced at <paramref name="now"/> is a skip background work caused: it computed for half the frame's wait or more.</summary>
     public bool Caused(long offeredAt, ModuleWorkStamp stamp, long now)

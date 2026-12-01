@@ -64,11 +64,20 @@ public sealed class BackgroundPacing
     /// <param name="liveWait">The live frames taken and their wait behind the second look, as running totals.</param>
     /// <param name="liveSkips">The live busy skips background work caused, as a running total (it may fall when a camera goes).</param>
     public BackgroundPacing(Func<(long Frames, TimeSpan Waited)> liveWait, Func<long> liveSkips, TimeProvider time)
+        : this(liveWait, liveSkips, time, startAtFloor: false)
+    {
+    }
+
+    /// <param name="startAtFloor">Its first pace at the floor, closed, as one after a pause: what the tests of the control law from the floor use.</param>
+    internal BackgroundPacing(Func<(long Frames, TimeSpan Waited)> liveWait, Func<long> liveSkips, TimeProvider time, bool startAtFloor)
     {
         _liveWait = liveWait ?? throw new ArgumentNullException(nameof(liveWait));
         _liveSkips = liveSkips ?? throw new ArgumentNullException(nameof(liveSkips));
         _time = time ?? throw new ArgumentNullException(nameof(time));
+        _startAtFloor = startAtFloor;
     }
+
+    private readonly bool _startAtFloor;
 
     /// <summary>The second look's totals since the AI host started, for its status: the time its jobs ran, the frames they let in, and the live busy skips meanwhile.</summary>
     public RecheckPacingTotals ToWire()
@@ -81,13 +90,27 @@ public sealed class BackgroundPacing
 
     /// <summary>
     /// A live module job (alert or detection work) was answered after <paramref name="took"/>. Over <see cref="LiveJobTarget"/>, the window it falls in
-    /// counts it as a live skip background work caused: the pace halves, as for a skipped live frame. Heard only while background work runs.
+    /// counts it as a live skip background work caused: the pace halves, as for a skipped live frame. Heard only when background work ran beside
+    /// it: running now, or when it asked (<paramref name="beside"/>, <see cref="Busy"/> then). Heard after the last background job ended, it is
+    /// applied as the next one starts.
     /// </summary>
-    public void LiveJobTook(TimeSpan took)
+    public void LiveJobTook(TimeSpan took, bool beside = false)
     {
         lock (_gate)
         {
-            _slowLiveJobs += _active.Count > 0 && took > LiveJobTarget ? 1 : 0;
+            _slowLiveJobs += (beside || _active.Count > 0) && took > LiveJobTarget ? 1 : 0;
+        }
+    }
+
+    /// <summary>Whether background work is running now: a live job asking now runs beside it.</summary>
+    public bool Busy
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _active.Count > 0;
+            }
         }
     }
 
@@ -100,14 +123,27 @@ public sealed class BackgroundPacing
             if (_active.Count == 0)
             {
                 bool rested = _pace is not null && _time.GetElapsedTime(_endedAt, now) >= FreshAfter;
-                if (_pace is null || (rested && !_pace.Healthy))
+                if (_pace is null)
                 {
-                    _pace = new BackgroundPace(_time);
+                    // Nothing heard yet: open (PR 558 review: a pace that began at its floor spaced idle starts 4 s apart).
+                    _pace = new BackgroundPace(_time, open: !_startAtFloor);
+                }
+                else if (rested && !_pace.Healthy)
+                {
+                    // It was paused or at its floor when the last job ended: it tries again gently, from the floor.
+                    _pace = new BackgroundPace(_time, open: false);
                 }
                 else if (rested)
                 {
-                    // A pace that was healthy keeps its rate, closed until one clean window (PR 551 review: no climb from the floor after every gap).
+                    // A pace that was healthy keeps its rate, closed until one clean window (no climb from the floor after every gap).
                     _pace.Rested();
+                }
+
+                if (_slowLiveJobs > 0)
+                {
+                    // A slow live job heard after the last background job ended, which it ran beside: applied as this one starts.
+                    _pace.Observe(TimeSpan.Zero, _slowLiveJobs);
+                    _slowLiveJobs = 0;
                 }
 
                 _windowFrom = now;

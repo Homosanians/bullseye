@@ -67,16 +67,21 @@ work waits.
   background work altogether if it has to. Pictures the server skips with no background work in the
   way do not slow it. Nothing is counted against an hour, so there is no hour boundary to wait for.
 - **It speeds up again** as soon as the live load falls, step by step, until background work runs
-  as fast as the server takes it. After a pause between jobs a pace that was healthy carries on near
-  where it was, rather than climbing again from its slowest.
+  as fast as the server takes it. A pace that has heard no harm is open from the start, so with no
+  live load background jobs start one after another with no wait. After a pause between jobs a pace
+  that was healthy carries on where it was; one that had stopped tries again from its slowest.
+- **A job is paced for as long as it runs.** What a catch-up or re-analysis job does to the live
+  cameras while it runs, and a live read it slows, hold back the next background start.
 - **The pace is a start gate for a module's work.** A catch-up or re-analysis job starts when the pace
   gives it a turn, waiting up to 15 seconds for one while holding nothing. Once started it runs to
   its end, as before, giving way only to a live read of the same module that needs its place. A job
   that got no turn is asked again a few seconds later; that costs it none of its tries.
 - **Looking again at skipped moments keeps to the pace frame by frame.** It waits for its first turn
   before it opens anything. When the pace pauses it stops, keeping what it saw, and goes on later from
-  where it got to with a two-second overlap. A look that gives way with nothing done waits a minute;
-  every third such time counts as one of its three tries, so after nine it is given up.
+  where it got to with a two-second overlap. A look that gives way with nothing done while its pace
+  was open waits a minute; every third such time counts as one of its three tries, so after nine it is
+  given up. A look held back because the pace stopped never counts: a busy evening never fails a
+  moment for good.
 
 Work that waits has no expiry. A job is dropped and counted when its
 footage was deleted before it could run, or after it failed three times. A skipped moment whose

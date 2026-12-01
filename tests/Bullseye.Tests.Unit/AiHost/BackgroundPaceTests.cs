@@ -25,7 +25,7 @@ public class BackgroundPaceTests
 
     private BackgroundPace AtMost()
     {
-        var pace = new BackgroundPace(_time);
+        var pace = new BackgroundPace(_time, open: false);
         for (int i = 0; i < 30; i++)
         {
             Window(pace);
@@ -38,7 +38,7 @@ public class BackgroundPaceTests
     [Fact]
     public void It_starts_at_the_floor_and_rises_to_the_most_in_about_30_clean_windows()
     {
-        var pace = new BackgroundPace(_time);
+        var pace = new BackgroundPace(_time, open: false);
         Assert.Equal(BackgroundPace.FloorFps, pace.Rate);
 
         for (int i = 0; i < 10; i++)
@@ -109,7 +109,7 @@ public class BackgroundPaceTests
     [Fact]
     public void Below_the_floor_it_pauses_and_after_the_cooldown_tries_again_at_the_floor()
     {
-        var pace = new BackgroundPace(_time);
+        var pace = new BackgroundPace(_time, open: false);
 
         Window(pace, skips: 1);
         Assert.True(pace.Paused);
@@ -133,7 +133,7 @@ public class BackgroundPaceTests
     [Fact]
     public void A_skip_while_paused_starts_the_cooldown_again()
     {
-        var pace = new BackgroundPace(_time);
+        var pace = new BackgroundPace(_time, open: false);
         Window(pace, skips: 1);
         for (int i = 1; i < 4; i++)
         {
@@ -156,7 +156,7 @@ public class BackgroundPaceTests
     {
         long frames = 0, skips = 0;
         TimeSpan waited = TimeSpan.Zero;
-        var pacing = new BackgroundPacing(() => (frames, waited), () => skips, _time);
+        var pacing = new BackgroundPacing(() => (frames, waited), () => skips, _time, startAtFloor: true);
         using BackgroundPacing.Session session = pacing.Begin();
         Assert.Equal(BackgroundPace.FloorFps, session.Rate);
 
@@ -206,7 +206,7 @@ public class BackgroundPaceTests
     [Fact]
     public async Task Unpaced_frames_go_in_back_to_back_far_faster_than_the_most_and_are_counted()
     {
-        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, _time);
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, _time, startAtFloor: true);
         using BackgroundPacing.Session session = pacing.Begin();
         for (int i = 0; i < 30; i++)
         {
@@ -229,7 +229,7 @@ public class BackgroundPaceTests
     [Fact]
     public void The_pace_carries_over_to_the_next_job_unless_the_detector_went_without_one_for_a_while()
     {
-        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, _time);
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, _time, startAtFloor: true);
         using (BackgroundPacing.Session first = pacing.Begin())
         {
             for (int i = 0; i < 10; i++)
@@ -258,7 +258,7 @@ public class BackgroundPaceTests
     public async Task A_frame_goes_in_at_once_then_waits_its_turn_and_none_goes_while_paused()
     {
         long skips = 0;
-        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => skips, _time);
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => skips, _time, startAtFloor: true);
         using BackgroundPacing.Session session = pacing.Begin();
 
         await session.TurnAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
@@ -451,7 +451,7 @@ public class BackgroundPaceTests
         worker.Add(live, (frame, _, _, _) => live.Return(frame));
         worker.Add(recheck, (frame, _, _, _) => recheck.Return(frame), dropped: null, measured: false);
         _ = worker.UseModelAsync("blob-a");
-        var pacing = new BackgroundPacing(() => worker.LiveWait, () => live.ShedByRecheck, _time);
+        var pacing = new BackgroundPacing(() => worker.LiveWait, () => live.ShedByRecheck, _time, startAtFloor: true);
         using BackgroundPacing.Session session = pacing.Begin();
 
         // The box's own skip: two live frames, no second look in the detector. Not the second look's; the pace rises.
@@ -487,7 +487,7 @@ public class BackgroundPaceTests
     [Fact]
     public async Task A_jobs_first_frame_keeps_its_distance_from_the_last_jobs_last()
     {
-        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, _time);
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, _time, startAtFloor: true);
         using (BackgroundPacing.Session first = pacing.Begin())
         {
             await first.TurnAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
@@ -510,7 +510,7 @@ public class BackgroundPaceTests
     [Fact]
     public async Task A_short_jobs_last_part_window_counts_in_the_totals()
     {
-        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, _time);
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, _time, startAtFloor: true);
         using (BackgroundPacing.Session session = pacing.Begin())
         {
             await session.TurnAsync(default).WaitAsync(TimeSpan.FromSeconds(5));
@@ -524,7 +524,7 @@ public class BackgroundPaceTests
     public void A_skip_it_caused_in_a_jobs_last_part_window_still_slows_the_next_job()
     {
         long skips = 0;
-        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => skips, _time);
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => skips, _time, startAtFloor: true);
         using (pacing.Begin())
         {
             _time.Advance(TimeSpan.FromMilliseconds(500));

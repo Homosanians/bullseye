@@ -133,10 +133,10 @@ public sealed class Tier2Dispatcher : BackgroundService
     public static readonly TimeSpan RecheckBackOff = TimeSpan.FromMinutes(1);
 
     /// <summary>
-    /// How many give-ways in a row a second look, or a background job its pace never let start, may answer with nothing done before one counts an attempt
-    /// (2026-11-29). One or two are a burst of live load; three, each 90 s plus the back-off, are minutes in which the pace never let it get anywhere.
-    /// With <see cref="Tier2JobStore.MaxAttempts"/> it is given up, and its span parked as failed, after nine such runs. Kept in memory: a restart
-    /// starts the count again.
+    /// How many give-ways in a row a second look may answer with no progress, its pace open, before one counts an attempt (2026-11-29). With
+    /// <see cref="Tier2JobStore.MaxAttempts"/> it is given up, and its span parked as failed, after nine such runs. A give-way because its pace paused
+    /// (<c>pace_paused</c>: the live cameras left no room) never counts (PR 558 review: a busy evening never fails spans for good), and progress starts
+    /// the count again. Kept in memory: a restart starts the count again.
     /// </summary>
     public const int RanOutInARow = 3;
 
@@ -979,8 +979,16 @@ public sealed class Tier2Dispatcher : BackgroundService
                     _queue.MoveStart(job.Id, DateTimeOffset.FromUnixTimeMilliseconds(reply.ResumeFromUnixMs), reply.Model, reply.ModelVersion);
                 }
 
-                // One rule for every background job (PR 551 re-review): progress goes on at once; no progress waits, and counts every RanOutInARow.
-                GaveWay(job, movedOn, now);
+                // Progress goes on at once; no progress waits, and counts every RanOutInARow, unless the pace paused it: the live cameras' load is
+                // never the span's fault (PR 558 review).
+                if (!movedOn && reply.PacePaused)
+                {
+                    _queue.Retry(job, countAttempt: false, now + RecheckBackOff);
+                }
+                else
+                {
+                    GaveWay(job, movedOn, now);
+                }
                 if (!movedOn)
                 {
                     lock (_gate)
