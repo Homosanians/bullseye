@@ -1,0 +1,229 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createApiClient, type Fetch } from '../api/client';
+import { ApiContext } from '../api/context';
+import { createMockControlPlane } from '../api/mock';
+import { PERMISSIONS, type Me } from '../api/types';
+import { App } from '../App';
+
+/*
+ * Settings and Preferences split: Settings holds only what changes Bullseye for
+ * everyone, an admin's; Preferences, opened from the avatar (More on a phone), holds what follows one
+ * person (Account, saved to the account) and what this browser keeps (This device, applied at once).
+ */
+
+const ADMIN: Me = {
+  id: 'you',
+  name: 'Admin',
+  email: null,
+  level: 'full',
+  permissions: [...PERMISSIONS],
+  isAdmin: true,
+  mustChangePassword: false,
+};
+
+const VIEWER: Me = {
+  ...ADMIN,
+  id: 'ben',
+  name: 'Ben',
+  isAdmin: false,
+  level: 'viewOnly',
+  permissions: ['live', 'playback', 'playbackDownload', 'talk'],
+};
+
+function viewportWidth(width: number) {
+  vi.stubGlobal('matchMedia', (query: string) => {
+    const max = /max-width:\s*(\d+)px/.exec(query);
+    return {
+      matches: max ? width <= Number(max[1]) : false,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+  });
+}
+
+/** Every call the app made, as `METHOD route` with its body. */
+interface Call {
+  route: string;
+  body: unknown;
+}
+
+function counting(fetch: Fetch, calls: Call[]): Fetch {
+  return (input, init) => {
+    const route = `${init?.method ?? 'GET'} ${input.replace(/^api\/v1\//, '').split('?')[0] ?? ''}`;
+    calls.push({
+      route,
+      body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
+    });
+    return fetch(input, init);
+  };
+}
+
+function renderApp(me: Me, fetch: Fetch) {
+  return render(
+    <ApiContext value={createApiClient({ fetch })}>
+      <App session={{ state: 'signedIn', userName: me.name, me }} />
+    </ApiContext>,
+  );
+}
+
+beforeEach(() => {
+  viewportWidth(1440);
+  window.localStorage.clear();
+  document.documentElement.removeAttribute('data-theme');
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.location.hash = '';
+  window.localStorage.clear();
+  document.documentElement.removeAttribute('data-theme');
+});
+
+test('a user who is not an admin has no Settings: the rail has none, and its old address opens Preferences', async () => {
+  window.location.hash = '#/settings/general';
+  renderApp(VIEWER, createMockControlPlane(Date.now(), { as: 'view' }).fetch);
+
+  const rail = screen.getByRole('navigation', { name: 'Main' });
+  expect(within(rail).queryByRole('link', { name: 'Settings' })).toBeNull();
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/preferences');
+  });
+  expect(await screen.findByRole('heading', { name: 'Preferences', level: 2 })).toBeVisible();
+  // Old links to the moved notification cards land there too.
+  act(() => {
+    window.location.hash = '#/settings/notifications';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/preferences');
+  });
+});
+
+test('the avatar menu names the person and their role, then Preferences, Change password and Sign out', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/devices';
+  renderApp(VIEWER, createMockControlPlane(Date.now(), { as: 'view' }).fetch);
+
+  await user.click(screen.getByRole('button', { name: 'Signed in as Ben' }));
+  const menu = screen.getByRole('menu', { name: 'Account' });
+  expect(within(menu).getByText('Ben')).toBeVisible();
+  expect(within(menu).getByText('View only')).toBeVisible();
+  expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+    'Preferences',
+    'Change password',
+    'Sign out',
+  ]);
+  await user.click(within(menu).getByRole('menuitem', { name: 'Preferences' }));
+  expect(window.location.hash).toBe('#/preferences');
+});
+
+test('General keeps the live view, said once to apply to everyone, and no longer has the theme or Talk', async () => {
+  window.location.hash = '#/settings/general';
+  renderApp(ADMIN, createMockControlPlane().fetch);
+
+  const liveView = await screen.findByRole('region', { name: 'Live view' });
+  expect(within(liveView).getByText('Applies to everyone on this server')).toBeVisible();
+  expect(within(liveView).getByText('Dim while catching up')).toBeVisible();
+  expect(within(liveView).getByText('Thumbnails follow playback')).toBeVisible();
+  expect(screen.queryByRole('radiogroup', { name: 'Theme' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Talk' })).toBeNull();
+});
+
+test('Notifications keeps only the server cards: the personal ones are gone from Settings', async () => {
+  window.location.hash = '#/settings/notifications';
+  renderApp(ADMIN, createMockControlPlane().fetch);
+
+  expect(await screen.findByRole('region', { name: 'Mail server' })).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'This device' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Your devices' })).toBeNull();
+  expect(screen.queryByText('E-mail notices go to')).toBeNull();
+  expect(screen.queryByText('E-mail address')).toBeNull();
+  expect(screen.queryByText('Quiet hours')).toBeNull();
+  expect(screen.queryByText('Pause until')).toBeNull();
+});
+
+test('Preferences has every moved row: Account first, then This device', async () => {
+  window.location.hash = '#/preferences';
+  renderApp(VIEWER, createMockControlPlane(Date.now(), { as: 'view' }).fetch);
+
+  const account = await screen.findByRole('region', { name: 'Account' });
+  expect(within(account).getByText('Saved to your account')).toBeVisible();
+  expect(await within(account).findByRole('radiogroup', { name: 'Theme' })).toBeVisible();
+  expect(within(account).getByRole('combobox', { name: 'Language' })).toBeDisabled();
+  expect(await within(account).findByText('Channels')).toBeVisible();
+  expect(within(account).getByRole('textbox', { name: 'E-mail address' })).toBeVisible();
+  expect(within(account).getByText('Quiet hours')).toBeVisible();
+  expect(within(account).getByRole('combobox', { name: 'Pause until' })).toBeVisible();
+  expect(within(account).getByRole('region', { name: 'Your devices' })).toBeVisible();
+
+  const device = screen.getByRole('region', { name: 'This device' });
+  expect(within(device).getByText('Saved on this device only')).toBeVisible();
+  expect(within(device).getByText('Push notifications')).toBeVisible();
+  expect(within(device).getByRole('region', { name: 'Talk' })).toBeVisible();
+  expect(within(device).getByRole('slider', { name: 'Volume' })).toBeVisible();
+  expect(within(device).getByRole('radiogroup', { name: 'Columns' })).toBeVisible();
+  expect(within(device).getByRole('switch', { name: 'Keep streams open' })).toBeVisible();
+  expect(within(device).getByRole('combobox', { name: 'Step size' })).toBeVisible();
+});
+
+test('This device rows apply at once: the page has no Save', async () => {
+  const user = userEvent.setup();
+  window.location.hash = '#/preferences';
+  renderApp(VIEWER, createMockControlPlane(Date.now(), { as: 'view' }).fetch);
+
+  const device = await screen.findByRole('region', { name: 'This device' });
+  await user.click(within(device).getByRole('switch', { name: 'Keep streams open' }));
+  expect(window.localStorage.getItem('bullseye.keepSubOpen')).toBe('1');
+  await user.click(within(device).getByRole('radio', { name: '3' }));
+  expect(window.localStorage.getItem('bullseye.liveColumns')).toBe('3');
+  expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+});
+
+test("the theme moves to the account once: the browser's choice is saved on first load, then the account's wins", async () => {
+  const box = createMockControlPlane(Date.now(), { as: 'view' });
+  const calls: Call[] = [];
+  window.localStorage.setItem('bullseye.theme', 'dark');
+  window.location.hash = '#/devices';
+  const first = renderApp(VIEWER, counting(box.fetch, calls));
+
+  await waitFor(() => {
+    expect(calls.filter((call) => call.route === 'PUT me/preferences')).toHaveLength(1);
+  });
+  expect(calls.find((call) => call.route === 'PUT me/preferences')?.body).toEqual({
+    theme: 'dark',
+  });
+  first.unmount();
+
+  // Another browser of the same person, set to light: the account's dark wins, and nothing is saved.
+  window.localStorage.setItem('bullseye.theme', 'light');
+  calls.length = 0;
+  renderApp(VIEWER, counting(box.fetch, calls));
+  await waitFor(() => {
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+  });
+  expect(calls.filter((call) => call.route === 'PUT me/preferences')).toHaveLength(0);
+});
+
+test('the top bar theme button saves to the account too', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane(Date.now(), { as: 'view' });
+  const calls: Call[] = [];
+  window.location.hash = '#/devices';
+  renderApp(VIEWER, counting(box.fetch, calls));
+  // The first load saves the browser's choice (System) once.
+  await waitFor(() => {
+    expect(calls.filter((call) => call.route === 'PUT me/preferences')).toHaveLength(1);
+  });
+
+  await user.click(screen.getByRole('button', { name: 'Theme: System' }));
+  await user.click(screen.getByRole('menuitemradio', { name: 'Light' }));
+
+  await waitFor(() => {
+    expect(calls.filter((call) => call.route === 'PUT me/preferences').at(-1)?.body).toEqual({
+      theme: 'light',
+    });
+  });
+});
