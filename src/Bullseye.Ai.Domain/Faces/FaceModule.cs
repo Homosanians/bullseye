@@ -90,8 +90,8 @@ public static class FaceModule
     /// <summary>
     /// The largest canvas the normal pass reads a head crop (<see cref="FaceHead"/>) on. A head crop's longer side is
     /// about four faces (a quarter of a person's box height, widened by half its width), so on 480 the face is about 120 px, past the
-    /// embedder's 112: a larger canvas buys no better crop, while the detector's cost grows with the canvas's area (the spike: 21 ms at
-    /// 320, 84 at 640 on 4 threads). A multiple of <see cref="FaceCanvas.Multiple"/>.
+    /// embedder's 112: a larger canvas buys no better crop, while the detector's cost grows with the canvas's area (the 1h spike,
+    /// SCRFD-500M on one thread: 4.6 ms at 320, 19.7 at 640, so about 10 at 480). A multiple of <see cref="FaceCanvas.Multiple"/>.
     /// </summary>
     public const int HeadCanvas = 480;
 

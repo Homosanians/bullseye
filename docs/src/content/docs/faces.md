@@ -31,7 +31,8 @@ it on too.
   they are, so you can name a person once, but a group is worked out when you look at it and is
   never stored as a person (see [The Faces screen](#the-faces-screen)).
 - **A suggestion never counts as a name.** A face a little below the match threshold may suggest
-  someone ("Might be Person A"). The face still says **Unknown**: a suggestion has no word, never
+  someone ("Might be Person A"), and so may a face above it that the track's other faces outvote
+  (see [How a track's faces name a person](#how-a-tracks-faces-name-a-person)). The face still says **Unknown**: a suggestion has no word, never
   notifies, never puts the person on a list, and is not found by the **Person** filter.
 - **The middle tier.** On cameras where faces are often small, the faces of one track can be
   checked against each other with the person's body, within that track only. When at least two
@@ -505,7 +506,7 @@ picture. Bullseye picks faces so that this moment is read.
   close to the camera is cut at the feet while their head is whole. A box cut at the top or a
   side never counts, as the head itself may be cut there.
 - **The head, at its own resolution.** For an upright person (a box at least twice as tall as
-  wide) whose box is more than 320 pixels high, the face detector reads only the top of the box:
+  wide) whose box is more than about 270 pixels high (320 with a tenth added above and below), the face detector reads only the top of the box:
   its top 30%, a tenth of its height above it, and a quarter of its width on each side. That crop
   is read at up to 480 pixels instead of the whole box squeezed into 320, so the detector sees a
   near face about twice as large. A smaller box, or a person lying, bending or cut at the chest, is
