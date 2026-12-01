@@ -266,8 +266,9 @@ public sealed class FaceCorrectionTests
         string[] people = [.. identities.List("faces").Select(person => person.Id).Order(StringComparer.Ordinal)];
         string[] aBefore = [.. samples.Samples(a).Select(sample => sample.Id)];
         string[] bBefore = [.. samples.Samples(b).Select(sample => sample.Id)];
-        string galleryFolder = Path.Combine(host.DataDirectory, "faces");
+        string galleryFolder = Path.Combine(host.DataDirectory, "crops", "faces" + FaceCropStore.GallerySuffix);
         int galleryFiles = Directory.Exists(galleryFolder) ? Directory.GetFiles(galleryFolder, "*", SearchOption.AllDirectories).Length : 0;
+        Assert.True(galleryFiles > 0);
         var before = Kept(host, track);
 
         // A failure after the add (the other database's write refuses), as a full disk or a lost file would.
