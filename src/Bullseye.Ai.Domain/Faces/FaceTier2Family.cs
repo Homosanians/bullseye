@@ -8,8 +8,8 @@ using Bullseye.Ai.Domain.Tier2;
 namespace Bullseye.Ai.Domain.Faces;
 
 /// <summary>
-/// The faces module's tier-2 family (1h Task 4, D3): in each frame the detector looks for faces in the track's box widened by
-/// <see cref="FaceModule.TargetMargin"/>; each face at least <c>faces.min_size</c> high is aligned from the frame's original pixels
+/// The faces module's tier-2 family (1h Task 4, D3): in each frame the detector looks for faces in an upright person's head crop, else in
+/// the track's box widened by <see cref="FaceModule.TargetMargin"/> (<see cref="Region"/>); each face at least <c>faces.min_size</c> high is aligned from the frame's original pixels
 /// (<see cref="FaceAlign"/>) and scored (<see cref="FaceQuality"/>); a detection that is not a face (<see cref="FaceShape"/>: the detector
 /// unsure, or landmarks no face has) is dropped first. Once the job's frames are run, the best
 /// <see cref="FaceModule.BestCrops"/> crops by quality are embedded, each answered with its own unit vector. A face below the least size
@@ -51,13 +51,30 @@ public sealed class FaceTier2Family : ITier2Family
     }
 
     /// <summary>
-    /// Where faces are looked for and on what canvas: the track's box widened by <see cref="FaceModule.TargetMargin"/> on each side, inside
-    /// the frame, on <see cref="FaceModule.DetectorInput"/>; the cut-out when the job has no box. Null when that has no pixels inside the frame.
+    /// Where faces are looked for and on what canvas. An upright person (<see cref="FaceModule.UprightRatio"/>) whose
+    /// widened box would be shrunk onto <see cref="FaceModule.DetectorInput"/>: their head crop (<see cref="FaceHead"/>) on a canvas of its own
+    /// size up to <see cref="FaceModule.HeadCanvas"/>, so a near face keeps its pixels. Otherwise the track's box widened by
+    /// <see cref="FaceModule.TargetMargin"/> on each side, inside the frame, on <see cref="FaceModule.DetectorInput"/>: a box read unshrunk
+    /// anyway, or a person lying, bending or cut at the chest, whose head may lie anywhere in it; the cut-out when the job has no box. The
+    /// faces found are in the frame's pixels either way, and aligned from them. Null when the region has no pixels inside the frame.
     /// </summary>
     public static (PixelRect Region, int Canvas)? Region(Tier2Frame frame)
     {
         ArgumentNullException.ThrowIfNull(frame);
-        return Whole(frame) is { } whole ? (whole, FaceModule.DetectorInput) : null;
+        if (Whole(frame) is not { } whole)
+        {
+            return null;
+        }
+
+        if (frame.Target is { } person
+            && person.Height >= FaceModule.UprightRatio * person.Width
+            && Math.Max(whole.Width, whole.Height) > FaceModule.DetectorInput
+            && FaceHead.Region(person, frame.Frame.Width, frame.Frame.Height) is { } head)
+        {
+            return (head, FaceModule.HeadCanvas);
+        }
+
+        return (whole, FaceModule.DetectorInput);
     }
 
     /// <summary>The track's box widened by <see cref="FaceModule.TargetMargin"/> on each side, inside the frame; the cut-out without a box.</summary>

@@ -244,12 +244,14 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
         // Any of the module's rows a job made from the footage, whatever kind its ingest stores them as (a plate; smart search's
         // attributes); a value made from the track itself (its direction) is no job's answer. A module that pools its frames counts its
         // consensus reads only: its voted read can be sure and wrong, which is what the pooled one is for.
-        if (_enrichments.ForObject(stored.Id, module.Id).Any(read => Tier2Tracks.Settles(tier2, least, read.Source, read.Confidence, read.Value)))
+        // A module that always reads the second pass (faces: a far match never stops the near read) skips this.
+        if (!tier2.AlwaysSecondPass
+            && _enrichments.ForObject(stored.Id, module.Id).Any(read => Tier2Tracks.Settles(tier2, least, read.Source, read.Confidence, read.Value)))
         {
             return;
         }
 
-        IReadOnlyList<DateTimeOffset> best = Tier2Moments.Largest(stored.BoxPath, stored.Start, tier2.Moments, firstWindow);
+        IReadOnlyList<DateTimeOffset> best = Tier2Moments.Largest(stored.BoxPath, stored.Start, tier2.Moments, firstWindow, tier2.BottomCutMoments);
         if (best.Count == 0)
         {
             // No box of the path is wholly inside the picture outside the first pass's window (or no path): the best frames instead.

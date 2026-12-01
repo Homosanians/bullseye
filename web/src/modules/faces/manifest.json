@@ -48,6 +48,8 @@
     "cropCapMiB": 1024,
     "unfittedKey": "small",
     "poolMoments": true,
+    "bottomCutMoments": true,
+    "alwaysSecondPass": true,
     "listCooldown": "faces.list_cooldown"
   },
   "budget": { "memoryMiB": 0, "cpuShare": 0, "gpuSecondsPerHour": 0, "measured": false },
