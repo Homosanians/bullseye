@@ -463,6 +463,109 @@ public sealed class Tier2ExecutorTests : IDisposable
         return decoder;
     }
 
+    [Fact]
+    public async Task Under_a_live_spike_the_start_gate_holds_a_background_job_back_having_taken_nothing()
+    {
+        // Background work starts when the live cameras leave room. A live frame skipped behind background work in every window keeps the
+        // pace paused: the job waits at the gate, holding no place and loading nothing, then says it got no turn and is asked again later.
+        var paceTime = new ManualTimeProvider(_time.GetUtcNow());
+        long skips = 0;
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => Interlocked.Increment(ref skips), paceTime);
+        using (BackgroundPacing.Session other = pacing.Begin(BackgroundWork.Module))
+        {
+            for (int i = 0; i < 5; i++)
+            {
+                paceTime.Advance(BackgroundPace.Window);
+                other.Tick();
+            }
+
+            Assert.Equal(0, other.Rate);
+            Tier2Job job = Job(moments: [1000]);
+            job.Klass = "catchup";
+            Tier2Reply reply = await Drive(Gated(pacing).RunAsync(job, default), paceTime, TimeSpan.FromMinutes(1));
+
+            Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded, true), (reply.State, reply.Reason, reply.PacePaused));
+            Assert.Equal(0, _plates.Runs);
+            Assert.Equal(0, _plates.Loads);
+        }
+    }
+
+    [Fact]
+    public async Task With_no_live_load_a_background_job_starts_at_once_and_runs_to_its_end()
+    {
+        var paceTime = new ManualTimeProvider(_time.GetUtcNow());
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, paceTime);
+        Tier2Job job = Job(moments: [1000, 1500, 2000]);
+        job.Klass = "catchup";
+
+        Tier2Reply reply = await Gated(pacing).RunAsync(job, default);
+
+        Assert.Equal(Tier2States.Done, reply.State);
+        Assert.Equal(3, _plates.Runs);
+    }
+
+    [Fact]
+    public async Task Live_jobs_are_never_gated()
+    {
+        var paceTime = new ManualTimeProvider(_time.GetUtcNow());
+        long skips = 0;
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => Interlocked.Increment(ref skips), paceTime);
+        using BackgroundPacing.Session other = pacing.Begin(BackgroundWork.Module);
+        for (int i = 0; i < 5; i++)
+        {
+            paceTime.Advance(BackgroundPace.Window);
+            other.Tick();
+        }
+
+        Tier2Job job = Job(moments: [1000]);
+        job.Klass = "alert";
+
+        Assert.Equal(Tier2States.Done, (await Gated(pacing).RunAsync(job, default)).State);
+    }
+
+    [Fact]
+    public async Task A_live_jobs_model_load_is_not_its_latency_for_the_pace()
+    {
+        // A slow first load is not background work in the way; a live job slower than its target is.
+        var paceTime = new ManualTimeProvider(_time.GetUtcNow());
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, paceTime);
+        using BackgroundPacing.Session background = pacing.Begin(BackgroundWork.Module);
+        for (int i = 0; i < 31; i++)
+        {
+            paceTime.Advance(BackgroundPace.Window);
+            background.Tick();
+        }
+
+        Assert.True(background.Unpaced);
+        _plates.OnLoad = () => _time.Advance(TimeSpan.FromSeconds(20));
+        Tier2Job job = Job(moments: [1000]);
+        job.Klass = "alert";
+
+        Assert.Equal(Tier2States.Done, (await Gated(pacing).RunAsync(job, default)).State);
+        paceTime.Advance(BackgroundPace.Window);
+        background.Tick();
+        Assert.True(background.Unpaced);
+    }
+
+    private Tier2Executor Gated(BackgroundPacing pacing) =>
+        new(_pool, _recording, _ => Decoder(), new FakeJpeg(), () => _configuration, new Tier2Limits(), _time, NullLogger.Instance) { Pacing = pacing };
+
+    // Moves the pace's own clock on while the job waits at its gate, until it answers: driven by the clock's timers, never by a real one.
+    private static async Task<Tier2Reply> Drive(Task<Tier2Reply> running, ManualTimeProvider paceTime, TimeSpan within)
+    {
+        DateTimeOffset end = paceTime.GetUtcNow() + within;
+        while (!running.IsCompleted && paceTime.GetUtcNow() < end)
+        {
+            await Task.WhenAny(running, paceTime.UntilAsync(t => t.ActiveTimers > 0));
+            if (!running.IsCompleted)
+            {
+                paceTime.Advance(TimeSpan.FromMilliseconds(100));
+            }
+        }
+
+        return await running;
+    }
+
     private static Tier2Job Job(long[] moments, string module = "plates")
     {
         var job = new Tier2Job

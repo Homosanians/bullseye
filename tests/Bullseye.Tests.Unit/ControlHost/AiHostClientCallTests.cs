@@ -29,6 +29,9 @@ public sealed class AiHostClientCallTests
     {
         TimeSpan longest = new Bullseye.Ai.Host.Tier2.Tier2Limits().SlowJobBound;
         Assert.True(AiHostClient.Tier2Timeout > longest);
+
+        // PR 551 re-review: a background job first waits for its turn, half its bound, taking nothing; the call outlasts that too.
+        Assert.True(AiHostClient.Tier2Timeout > longest + (new Bullseye.Ai.Host.Tier2.Tier2Limits().JobBound / 2));
         Assert.True(Bullseye.Control.Host.Tier2.ReadGrants.JobLifetime > AiHostClient.Tier2Timeout);
     }
 

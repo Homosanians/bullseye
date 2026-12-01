@@ -174,10 +174,10 @@ test('shared names the other tier2 modules', async () => {
     const shared = within(panel).getByRole('region', { name: 'Shared' });
     expect(
       within(shared).getByText(
-        'Uses the analysis budget, shared with Face recognition and Smart search.',
+        'Its work on recorded footage runs in the background with Face recognition and Smart search, after live work.',
       ),
     ).toBeInTheDocument();
-    expect(within(shared).getByRole('link', { name: 'Analysis budget' })).toHaveAttribute(
+    expect(within(shared).getByRole('link', { name: 'Background analysis' })).toHaveAttribute(
       'href',
       '#/settings/intelligence/budget',
     );
@@ -194,7 +194,7 @@ test('shared names the other tier2 modules', async () => {
   await waitFor(() => {
     const facesShared = within(faces).getByRole('region', { name: 'Shared' });
     expect(
-      within(facesShared).getByText(/^Uses the analysis budget, shared with /),
+      within(facesShared).getByText(/^Its work on recorded footage runs in the background with /),
     ).toBeInTheDocument();
     expect(within(facesShared).getByText('Its models are on the Models tab.')).toBeInTheDocument();
   });
