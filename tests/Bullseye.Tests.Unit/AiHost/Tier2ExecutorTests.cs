@@ -491,6 +491,76 @@ public sealed class Tier2ExecutorTests : IDisposable
     }
 
     [Fact]
+    public async Task A_catch_up_job_that_makes_live_frames_skip_slows_the_next_start()
+    {
+        // PR 558 review: the job's pace session covers the whole job, not only its gate, so what the job does to the live frames is heard.
+        long skips = 0;
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => Interlocked.Read(ref skips), _time);
+        _plates.OnRun = _ =>
+        {
+            // Each frame it runs a live frame is skipped behind it, and a second goes by.
+            Interlocked.Increment(ref skips);
+            _time.Advance(TimeSpan.FromSeconds(1));
+        };
+        Tier2Job job = Job(moments: [1000, 1500, 2000, 2500, 3000]);
+        job.Klass = "catchup";
+
+        Assert.Equal(Tier2States.Done, (await Gated(pacing).RunAsync(job, default)).State);
+
+        using BackgroundPacing.Session next = pacing.Begin(BackgroundWork.Module);
+        Assert.True(next.Paused);
+    }
+
+    [Fact]
+    public async Task A_slow_live_job_during_a_catch_up_job_slows_the_next_start()
+    {
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, _time);
+        Tier2Executor executor = Gated(pacing);
+        Task<Tier2Reply>? live = null;
+        _plates.OnRun = _ =>
+        {
+            // The catch-up's first frame: a live faces job comes, and takes 10 s.
+            if (live is null)
+            {
+                Tier2Job alert = Job(moments: [1000], module: "faces");
+                alert.JobId = "alert-1";
+                alert.Klass = "alert";
+                live = executor.RunAsync(alert, default);
+            }
+        };
+        _faces.OnRun = _ => _time.Advance(TimeSpan.FromSeconds(10));
+        Tier2Job job = Job(moments: [1000, 1500, 2000]);
+        job.Klass = "catchup";
+
+        Assert.Equal(Tier2States.Done, (await executor.RunAsync(job, default)).State);
+        Assert.Equal(Tier2States.Done, (await live!).State);
+
+        using BackgroundPacing.Session next = pacing.Begin(BackgroundWork.Module);
+        next.Tick();
+        Assert.Equal(BackgroundPace.MaxFps / 2, next.Rate, 6);
+    }
+
+    [Fact]
+    public async Task With_no_live_load_a_hundred_queued_background_jobs_start_back_to_back()
+    {
+        // PR 558 review: a fresh pace spaced starts 4 s apart, and one not yet open about 1 s. With no live load the gate is open from the first.
+        var paceTime = new ManualTimeProvider(_time.GetUtcNow());
+        Tier2Executor executor = Gated(new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, paceTime));
+        for (int i = 0; i < 100; i++)
+        {
+            Tier2Job job = Job(moments: [1000]);
+            job.JobId = $"catch-up-{i}";
+            job.Klass = "catchup";
+            Task<Tier2Reply> run = executor.RunAsync(job, default);
+
+            // A start the gate held would wait on the pace's clock, which never moves here.
+            await Task.WhenAny(run, paceTime.UntilAsync(t => t.ActiveTimers > 0));
+            Assert.True(run.IsCompleted, $"job {i} waited at the gate");
+            Assert.Equal(Tier2States.Done, (await run).State);
+        }
+    }
+
+    [Fact]
     public async Task With_no_live_load_a_background_job_starts_at_once_and_runs_to_its_end()
     {
         var paceTime = new ManualTimeProvider(_time.GetUtcNow());

@@ -688,6 +688,24 @@ public sealed class RecheckTests : IDisposable
     }
 
     [Fact]
+    public async Task A_second_look_held_back_by_a_paused_pace_is_never_given_up()
+    {
+        // PR 558 review: a busy evening (the live cameras leave no room) must never fail spans for good. Only give-ways with the pace open count.
+        QueuedSpan();
+        _runner.Answer = job => new Tier2Reply { JobId = job.JobId, State = "refused", Reason = "yielded", StreamRead = "sub", PacePaused = true };
+
+        for (int run = 0; run < 12; run++)
+        {
+            await DispatchAsync();
+            _logs.Time.Advance(Tier2Dispatcher.RecheckBackOff + TimeSpan.FromSeconds(1));
+        }
+
+        Assert.Equal(1, _jobs.CountOf(Core, Tier2Classes.Recheck));
+        Assert.Equal(12, _runner.Ran.Count(job => job.Klass == Tier2Classes.Recheck));
+        Assert.Equal(0, _store.Status().Failed);
+    }
+
+    [Fact]
     public async Task A_second_look_that_keeps_giving_way_with_no_progress_is_given_up_within_nine_runs()
     {
         // PR 551 re-review: one rule for every background job: give-ways with no progress since the last cursor count, whatever the reason.
