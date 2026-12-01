@@ -109,6 +109,12 @@ public sealed class Tier2Dispatcher : BackgroundService
     public IReadOnlyList<ITier2Results> Results { get; init; } = [];
 
     /// <summary>
+    /// Where the answers of a module's <see cref="Tier2Classes.Measure"/> jobs go, never to <see cref="Results"/>: a measurement only counts
+    /// what could be read and stores nothing. A module with none here (its run gone with a restart) has its measure jobs settled with nothing kept.
+    /// </summary>
+    public IReadOnlyList<ITier2Results> Measures { get; init; } = [];
+
+    /// <summary>
     /// The re-index runs (Task 15): a <c>reindex</c> job goes with its run's audited <c>range</c> or <c>all</c> grant instead of a job
     /// grant, and every job of a run that leaves the queue is counted on its run. None: re-index jobs go with job grants and are not counted.
     /// </summary>

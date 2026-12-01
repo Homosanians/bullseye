@@ -124,6 +124,15 @@ public sealed record Tier2Frame(DecodedFrame Frame, CutOutArea Area, DateTimeOff
     /// </summary>
     public bool Enhanced { get; init; }
 
+    /// <summary>The job class of a measurement (the control host's <c>measure</c>): a family that measures reads, never stores them.</summary>
+    public const string MeasureClass = "measure";
+
+    /// <summary>
+    /// Whether the job is a measurement (<see cref="MeasureClass"/>): an admin's look at what could be read, whose answers the control
+    /// host only counts. A family without a measurement of its own reads as usual.
+    /// </summary>
+    public bool Measure { get; init; }
+
     /// <summary>
     /// Learned places in the frame's pixels where the module's finding is known not to be one (on-screen text such as the camera's clock),
     /// as the job sent them: the family drops a finding on one, and chooses among the rest, unless the finding proves itself (a plate read
