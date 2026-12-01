@@ -17,6 +17,7 @@ import { liveHref } from '../../screens/liveAddress';
 import { useCameraNames } from '../../screens/settings/useCameraNames';
 import { formatDateTime } from '../../time/boxTime';
 import { useFacesAccess } from './access';
+import { FaceActions, sightingNow } from './corrections';
 import { faceClaimWords, FacePicture, sampleRefusalWords } from './parts';
 import { WhoIsThisButton } from './WhoIsThis';
 import styles from './faces.module.css';
@@ -30,7 +31,9 @@ import styles from './faces.module.css';
  * names offered first. A face Bullseye may not keep as a sample (under 80 px, marked small, not
  * sharp or frontal) offers no Identify, whose every answer enrols it: a muted line says why. A face
  * too unclear to recognise reads "Face unclear" in the name's place and offers nothing; its quality
- * and why are in the event's details, never on the row.
+ * and why are in the event's details, never on the row. A named face shows the person's sample its
+ * name matched beside the claim, and a manager's "⋯" offers Not <name> and Move to… (owner,
+ * 2026-11-30) in Identify's place; the row is then put back as Bullseye says it is now.
  */
 function SightingRow({
   sighting,
@@ -41,8 +44,11 @@ function SightingRow({
   sighting: FaceSighting;
   cameraName: string;
   me: Me | null;
-  /** A manager's Identify, and what follows its answer; none for a viewer. */
-  onNamed?: () => void;
+  /**
+   * A manager's Identify, Not and Move, and what follows: the row as it is now (`answer`), or
+   * undefined to ask for it. None for a viewer.
+   */
+  onNamed?: (answer?: FaceSighting | null) => void;
 }) {
   const { t, i18n } = useTranslation('core');
   const atMs = Date.parse(sighting.at);
@@ -63,7 +69,20 @@ function SightingRow({
         />
         <span className={styles.what}>
           <span className={styles.who}>{words.who}</span>
-          {words.claim !== null && <span className={styles.claim}>{words.claim}</span>}
+          {words.claim !== null && (
+            <span className={styles.claimLine}>
+              <span className={styles.claim}>{words.claim}</span>
+              {words.name !== null && sighting.matchedSample !== null && (
+                <span
+                  className={styles.matched}
+                  role="img"
+                  aria-label={t('faces.matchedSampleOf', { name: words.name })}
+                >
+                  <FacePicture url={sighting.matchedSample.cropUrl} who={words.name} when="" />
+                </span>
+              )}
+            </span>
+          )}
           {words.suggestion !== null && <span className={styles.meta}>{words.suggestion}</span>}
           <span className={styles.meta}>{t('faces.where', { camera: cameraName, time })}</span>
         </span>
@@ -78,17 +97,28 @@ function SightingRow({
         </span>
       )}
       {/* An unclear face is never offered to identify; its name already says why. */}
-      {onNamed !== undefined &&
+      {onNamed !== undefined && words.name !== null && sighting.identity !== null ? (
+        <FaceActions
+          id={sighting.id}
+          person={sighting.identity}
+          matched={sighting.matchedSample}
+          blocked={refusal}
+          onChanged={onNamed}
+        />
+      ) : (
+        onNamed !== undefined &&
         !words.unclear &&
         (refusal === null ? (
           <WhoIsThisButton
             target={{ kind: 'sighting', id: sighting.id }}
-            looksLike={words.name === null ? null : sighting.identity}
-            onDone={onNamed}
+            onDone={() => {
+              onNamed();
+            }}
           />
         ) : (
           <span className={styles.meta}>{refusal}</span>
-        ))}
+        ))
+      )}
     </li>
   );
 }
@@ -127,6 +157,26 @@ export function FaceSightings() {
       alive = false;
     };
   }, [api, round]);
+
+  // An edit on a row puts that row back as Bullseye says it is now: the pages read and the place in
+  // the list stay (never reload and jump to the top).
+  const putBack = useCallback(
+    async (sighting: FaceSighting, answer?: FaceSighting | null) => {
+      try {
+        const now = answer === undefined ? await sightingNow(api, sighting) : answer;
+        setSightings(
+          (was) =>
+            was &&
+            (now === null
+              ? was.filter((one) => one.id !== sighting.id)
+              : was.map((one) => (one.id === sighting.id ? now : one))),
+        );
+      } catch (error) {
+        setFailure({ error });
+      }
+    },
+    [api],
+  );
 
   const showMore = useCallback(async () => {
     if (next === null) return;
@@ -179,8 +229,8 @@ export function FaceSightings() {
                 me={me}
                 {...(canManage
                   ? {
-                      onNamed: () => {
-                        setRound((count) => count + 1);
+                      onNamed: (answer?: FaceSighting | null) => {
+                        void putBack(sighting, answer);
                       },
                     }
                   : {})}

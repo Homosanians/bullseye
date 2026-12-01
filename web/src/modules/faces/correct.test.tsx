@@ -95,7 +95,7 @@ async function seenLists(name: string) {
 
 /** Opens a row's or tile's "⋯" and picks a command. */
 async function command(user: User, where: HTMLElement, name: string | RegExp) {
-  await user.click(within(where).getByRole('button', { name: 'Face actions' }));
+  await user.click(within(where).getByRole('button', { name: 'More for this sighting' }));
   await user.click(await screen.findByRole('menuitem', { name }));
 }
 
@@ -162,13 +162,16 @@ test('Not <name> takes a sighting off the person in place, and offers to remove 
     expect(notPerson).toHaveBeenCalledWith('face-1', { identityId: 'person-a' });
   });
   expect(removing).toHaveBeenCalledWith('person-a', 'sample-a1');
+  // Its list had only this face: it goes with it.
   await waitFor(() => {
-    expect(within(fit).queryAllByRole('listitem')).toHaveLength(0);
+    expect(screen.queryByRole('list', { name: 'Can be a sample' })).toBeNull();
   });
-  // Taken off in place: the person's sightings were not read again.
-  expect(reading.mock.calls.slice(reads).filter(([query]) => query?.identity !== undefined)).toHaveLength(
-    0,
-  );
+  // Taken off in place: the person's sightings were not read again (the last 24 hours may be).
+  expect(
+    reading.mock.calls
+      .slice(reads)
+      .filter(([query]) => query?.identity !== undefined && query.from === undefined),
+  ).toHaveLength(0);
 });
 
 test('Move to… opens Identify and moves the sighting through Add to X?', async () => {
@@ -190,8 +193,9 @@ test('Move to… opens Identify and moves the sighting through Add to X?', async
   await waitFor(() => {
     expect(moving).toHaveBeenCalledWith('face-1', { from: 'person-a', identityId: 'person-b' });
   });
+  // Its list had only this face: it goes with it.
   await waitFor(() => {
-    expect(within(fit).queryAllByRole('listitem')).toHaveLength(0);
+    expect(screen.queryByRole('list', { name: 'Can be a sample' })).toBeNull();
   });
 });
 
@@ -244,11 +248,16 @@ test('a face split off from a person asks once before it is added to them', asyn
   await user.click(await within(dialog).findByRole('option', { name: 'Person B' }));
   await user.click(within(dialog).getByRole('button', { name: 'Add' }));
 
-  expect(await within(dialog).findByText('Split off from Person B earlier; add anyway?')).toBeInTheDocument();
+  expect(
+    await within(dialog).findByText('Split off from Person B earlier; add anyway?'),
+  ).toBeInTheDocument();
   await user.click(within(dialog).getByRole('button', { name: 'Add anyway' }));
 
   await waitFor(() => {
-    expect(adding).toHaveBeenLastCalledWith('person-b', { sightingId: 'face-3', confirmSplit: true });
+    expect(adding).toHaveBeenLastCalledWith('person-b', {
+      sightingId: 'face-3',
+      confirmSplit: true,
+    });
   });
   expect(asked).toBe(1);
 });
@@ -260,7 +269,7 @@ test("a group's sighting offers Move to…, which takes it out of the panel in p
   const grid = await screen.findByRole('list', { name: 'Unknown faces' });
   const [tile] = within(grid).getAllByRole('listitem');
   await user.click(within(tile as HTMLElement).getAllByRole('button')[0] as HTMLElement);
-  const panel = await screen.findByRole('complementary');
+  const panel = await screen.findByRole('dialog', { name: /sightings$/ });
   const rows = await within(panel).findAllByRole('listitem');
   const before = rows.length;
 

@@ -20,6 +20,7 @@ import { ConfirmAction } from '../../components/ConfirmDialog';
 import { CountBars } from '../../components/CountBars';
 import { EmptyState } from '../../components/EmptyState';
 import { Icon } from '../../components/Icon';
+import { InfoTip } from '../../components/InfoTip';
 import { LoadFailure } from '../../components/LoadFailure';
 import { MenuButton } from '../../components/MenuButton';
 import { Modal, ModalActions } from '../../components/Modal';
@@ -38,7 +39,15 @@ import { useCameraNames } from '../../screens/settings/useCameraNames';
 import { formatClock, formatDate, formatDateTime } from '../../time/boxTime';
 import { useFacesAccess } from './access';
 import { FacePhotoDialog, FacePhotoPicker } from './FacePhoto';
-import { FacePicture, fieldRefusal, NameDialog, reasonOf, sampleRefusalWords } from './parts';
+import { FaceActions, sightingNow } from './corrections';
+import {
+  FacePicture,
+  fieldRefusal,
+  NameDialog,
+  reasonOf,
+  sampleRefusalWords,
+  unfitWords,
+} from './parts';
 import { useSightingOf } from './sightingsOf';
 import { WhoIsThisButton } from './WhoIsThis';
 import styles from './people.module.css';
@@ -310,24 +319,17 @@ function PeopleList({
 }
 
 /**
- * A manager's Add as sample on one tile of Seen N times: over the face under
- * the pointer or the keyboard, and on touch in the tile's "⋯". No confirm, it is the same person;
- * busy on the button while Bullseye answers, a refusal marked on it in Bullseye's words. A sighting
- * Bullseye would refuse (under the 80 px sample floor, marked small, not sharp or frontal, or a
- * sample already) has the action disabled and a muted line under the tile that says why.
+ * A manager's Add as sample on one tile of "Can be a sample": over the face
+ * under the pointer or the keyboard, and in the tile's "⋯" (`FaceActions`). No confirm, it is the
+ * same person; busy on the button while Bullseye answers, a refusal marked on it in Bullseye's
+ * words. A face that is a sample already has the action disabled and a muted line that says so.
  */
-function AddAsSample({
-  person,
-  sighting,
-  refusal,
-  onAdded,
-}: {
-  person: FaceIdentitySummary;
-  sighting: FaceSighting;
-  /** Why it may not be added, or null. */
-  refusal: string | null;
-  onAdded: () => void;
-}) {
+function useAddAsSample(
+  person: FaceIdentitySummary,
+  sighting: FaceSighting,
+  refusal: string | null,
+  onAdded: () => void,
+) {
   const { t } = useTranslation('core');
   const api = useApi();
   const [busy, setBusy] = useState(false);
@@ -348,60 +350,123 @@ function AddAsSample({
     }
   }
 
-  const failure = failures.of('add');
+  return { add, busy, label, failure: failures.of('add'), announcer: failures.announcer };
+}
+
+/**
+ * One tile of Seen N times: the face, a link that plays its moment, the camera and the time. In
+ * "Can be a sample" a manager's Add as sample sits over the face; in "Too small or unclear" an
+ * (i) says why it cannot be one ("Too small: 70 px", "Turned away", "Face unclear"). A manager's
+ * "⋯" holds Add as sample (where it can be one), Not <name> and Move to….
+ */
+function SightingTile({
+  person,
+  sighting,
+  fit,
+  sampled,
+  onAdded,
+  onChanged,
+}: {
+  person: FaceIdentitySummary;
+  sighting: FaceSighting;
+  /** In "Can be a sample". */
+  fit: boolean;
+  /** Whether it is one of the person's samples already; null while read. */
+  sampled: boolean | null;
+  onAdded: () => void;
+  onChanged: (answer?: FaceSighting | null) => void;
+}) {
+  const { t } = useTranslation('core');
+  const { me } = usePermissions();
+  const { canManage } = useFacesAccess();
+  const names = useCameraNames(true);
+  const atMs = Date.parse(sighting.at);
+  const cameraName = names.get(sighting.camera) ?? sighting.camera;
+  const time = formatDateTime(atMs);
+  const refusal = sampled === true ? t('faces.alreadySample') : null;
+  const adding = useAddAsSample(person, sighting, refusal, onAdded);
+  const why = fit ? null : unfitWords(sighting, t);
   return (
-    <>
-      <span className={styles.tileAction} data-shown={busy || failure !== null || undefined}>
-        <Button
-          busy={busy}
-          disabled={refusal !== null}
-          saveFailure={failure}
-          onClick={() => void add()}
-        >
-          {label}
-        </Button>
-      </span>
-      <span className={styles.tileMenu}>
-        <MenuButton
-          rowAction
-          label={t('faces.tileMenu')}
-          menuLabel={t('faces.tileMenu')}
-          align="end"
-          options={[{ value: 'add', label, disabled: refusal !== null }]}
-          onChoose={() => void add()}
+    <li className={styles.tileItem}>
+      <a className={styles.tile} href={liveHref(sighting.camera, playFromMs(atMs, leadInOf(me)))}>
+        <FacePicture
+          url={sighting.cropUrl}
+          who={t('faces.faceOn', { camera: cameraName })}
+          when={time}
         />
-      </span>
+        <span className={styles.tileWords}>
+          <span className={styles.tileCamera}>{cameraName}</span>
+          <span className={styles.muted}>{lastSeenWords(sighting.at)}</span>
+        </span>
+      </a>
+      {why !== null && (
+        <span className={styles.tileWhy}>
+          <InfoTip about={why} buttonLabel={t('faces.whyNotSample')} align="start">
+            {why}
+          </InfoTip>
+        </span>
+      )}
+      {canManage && fit && sampled !== null && (
+        <span
+          className={styles.tileAction}
+          data-shown={adding.busy || adding.failure !== null || undefined}
+        >
+          <Button
+            busy={adding.busy}
+            disabled={refusal !== null}
+            saveFailure={adding.failure}
+            onClick={() => void adding.add()}
+          >
+            {adding.label}
+          </Button>
+        </span>
+      )}
+      {canManage && (
+        <span className={styles.tileMenu}>
+          <FaceActions
+            id={sighting.id}
+            person={{ id: person.id, name: person.name }}
+            matched={sighting.matchedSample}
+            blocked={sampleRefusalWords(sighting.sample, t)}
+            extra={
+              fit && sampled !== null
+                ? [{ value: 'add', label: adding.label, disabled: refusal !== null }]
+                : []
+            }
+            onExtra={() => void adding.add()}
+            onChanged={onChanged}
+          />
+        </span>
+      )}
       {refusal !== null && <span className={styles.tileReason}>{refusal}</span>}
-      {failures.announcer}
-    </>
+      {adding.announcer}
+    </li>
   );
 }
 
 /**
  * Where a person was seen (owner's mockup): "Seen N times" on the cameras the user may watch, a
- * camera filter, and their sightings as a grid of faces with the camera and the time; a face plays
- * its moment, as a Recent sightings row does. A manager adds a sighting as a sample from its tile
- * (`AddAsSample`).
+ * camera filter, and their sightings as two grids of faces with the camera and the time (owner,
+ * 2026-11-30): **Can be a sample**, the faces that pass the sample rule, each with Add as sample;
+ * and **Too small or unclear**, the rest, each saying why. A face plays its moment, as a Recent
+ * sightings row does. An edit on a tile puts that tile back as Bullseye says it is now, or takes it
+ * away once it no longer names the person: the pages read and the place stay.
  */
 function PersonSightings({
   person,
   seen,
   sampled,
-  round,
   onAdded,
 }: {
   person: FaceIdentitySummary;
   seen: FaceSeen | undefined;
   /** The sightings that are this person's samples already; null while read. */
   sampled: ReadonlySet<string> | null;
-  round: number;
-  /** A sighting became a sample: the card reads its samples again. */
+  /** A sighting became a sample or was corrected: the card reads the person again. */
   onAdded: () => void;
 }) {
   const { t } = useTranslation('core');
   const api = useApi();
-  const { me } = usePermissions();
-  const { canManage } = useFacesAccess();
   const names = useCameraNames(true);
   const [camera, setCamera] = useState('');
   const [found, setFound] = useState<FaceSighting[] | null>(null);
@@ -430,7 +495,7 @@ function PersonSightings({
     return () => {
       alive = false;
     };
-  }, [api, query, round, again]);
+  }, [api, query, again]);
 
   async function showMore() {
     if (next === null) return;
@@ -445,6 +510,47 @@ function PersonSightings({
       setMore(false);
     }
   }
+
+  /** A tile corrected: put back as it is now, or taken away once it no longer names the person. */
+  async function putBack(sighting: FaceSighting, answer?: FaceSighting | null) {
+    try {
+      const now = answer === undefined ? await sightingNow(api, sighting) : answer;
+      setFound(
+        (was) =>
+          was &&
+          (now?.identity?.id === person.id
+            ? was.map((one) => (one.id === sighting.id ? now : one))
+            : was.filter((one) => one.id !== sighting.id)),
+      );
+    } catch (error) {
+      setFailure({ error });
+    }
+    onAdded();
+  }
+
+  const fit = (found ?? []).filter((one) => one.sample.eligible);
+  const rest = (found ?? []).filter((one) => !one.sample.eligible);
+  const grid = (items: FaceSighting[], label: string, eligible: boolean) =>
+    items.length > 0 && (
+      <div className={styles.foundPart}>
+        <h4 className={styles.foundPartTitle} aria-hidden="true">
+          {label}
+        </h4>
+        <ul className={styles.foundGrid} aria-label={label}>
+          {items.map((one) => (
+            <SightingTile
+              key={one.id}
+              person={person}
+              sighting={one}
+              fit={eligible}
+              sampled={sampled === null ? null : sampled.has(one.id)}
+              onAdded={onAdded}
+              onChanged={(answer) => void putBack(one, answer)}
+            />
+          ))}
+        </ul>
+      </div>
+    );
 
   return (
     <section className={styles.found} aria-label={t('faces.sightingsOf', { name: person.name })}>
@@ -488,43 +594,10 @@ function PersonSightings({
             {t('faces.notSeenYet')}
           </EmptyState>
         ) : (
-          <ul className={styles.foundGrid}>
-            {found.map((one) => {
-              const atMs = Date.parse(one.at);
-              const cameraName = names.get(one.camera) ?? one.camera;
-              const time = formatDateTime(atMs);
-              return (
-                <li key={one.id} className={styles.tileItem}>
-                  <a
-                    className={styles.tile}
-                    href={liveHref(one.camera, playFromMs(atMs, leadInOf(me)))}
-                  >
-                    <FacePicture
-                      url={one.cropUrl}
-                      who={t('faces.faceOn', { camera: cameraName })}
-                      when={time}
-                    />
-                    <span className={styles.tileWords}>
-                      <span className={styles.tileCamera}>{cameraName}</span>
-                      <span className={styles.muted}>{lastSeenWords(one.at)}</span>
-                    </span>
-                  </a>
-                  {canManage && sampled !== null && (
-                    <AddAsSample
-                      person={person}
-                      sighting={one}
-                      refusal={
-                        sampled.has(one.id)
-                          ? t('faces.alreadySample')
-                          : sampleRefusalWords(one.sample, t)
-                      }
-                      onAdded={onAdded}
-                    />
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+          <>
+            {grid(fit, t('faces.canBeSample'), true)}
+            {grid(rest, t('faces.tooSmallOrUnclear'), false)}
+          </>
         ))}
       {next !== null && found !== null && (
         <Button busy={more} onClick={() => void showMore()}>
@@ -1136,7 +1209,6 @@ export function FacePeople() {
                 person={current}
                 seen={seen.get(current.id)}
                 sampled={sampled}
-                round={round}
                 onAdded={changed}
               />
             </>

@@ -485,3 +485,34 @@
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
 }
+
+/* A named row's claim and, beside it, the person's sample the name matched. */
+.claimLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.matched {
+  flex: 0 0 auto;
+  width: 24px;
+  border-radius: var(--radius-control);
+}
+
+/* A face's "⋯" with Not <name> and Move to…, and the picker Move opens under it. */
+.faceActions {
+  position: relative;
+  display: inline-flex;
+}
+
+.notForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* The sample the name matched, as large as a sample on a person's card. */
+.notMatched {
+  width: 96px;
+}

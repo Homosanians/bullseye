@@ -391,14 +391,22 @@
   opacity: 1;
 }
 
-/* On touch the tile's "⋯" holds it, at the face's top corner. */
+/*
+ * The tile's "⋯" (Add as sample, Not <name>, Move to…) at the face's top corner: over the face under
+ * the pointer or the keyboard, and always on touch.
+ */
 .tileMenu {
   position: absolute;
   top: var(--space-1);
   right: var(--space-1);
-  display: none;
   border-radius: var(--radius-control);
   background: var(--color-surface-raised);
+  opacity: 0;
+}
+
+.tileItem:hover .tileMenu,
+.tileItem:focus-within .tileMenu {
+  opacity: 1;
 }
 
 @media (hover: none) {
@@ -407,8 +415,31 @@
   }
 
   .tileMenu {
-    display: block;
+    opacity: 1;
   }
+}
+
+/* Why a face of Too small or unclear cannot be a sample: an (i) at the face's top left. */
+.tileWhy {
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+}
+
+/* Can be a sample, and Too small or unclear: each its own grid under a small muted title. */
+.foundPart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.foundPartTitle {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
 }
 
 /* Why the sighting may not be a sample, under its camera and time. */

@@ -17,6 +17,7 @@ const SIGHTING = {
   cropUrl: 'api/v1/faces/sightings/face-1/crop',
   quality: 0.42,
   unclear: null,
+  matchedSample: null,
 };
 
 test('a sighting carries its quality and, when unclear, why', () => {
