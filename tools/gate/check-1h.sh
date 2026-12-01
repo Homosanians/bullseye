@@ -11,7 +11,7 @@
 #   5  Memory and CPU per feature recorded: PASS once faces.json's budget says measured: true, else OWNER (tools/gate/measure-1h.sh day on
 #      the owner's server gives budget.json)
 #
-# Lines 1 and 2 on the owner's real cameras, and the rest of the gate, are the owner's: docs/docs/development/measuring-faces.md.
+# Lines 1 and 2 on the owner's real cameras, and the rest of the gate, are the owner's: docs/src/content/docs/development/measuring-faces.md.
 # It reads and writes nothing outside the build's own output, and talks to no server.
 #
 # usage: tools/gate/check-1h.sh [--no-build]

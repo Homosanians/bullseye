@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs Bullseye on one Linux server with Docker: the compose file and .env of one release, checked, in a folder of their
-# own, then starts it. The Installation page (docs/docs/installation.md) has the one-liner and the "download, read, run" way.
+# own, then starts it. The Installation page (docs/src/content/docs/installation.md) has the one-liner and the "download, read, run" way.
 # show_help below says what it does and takes (install.sh --help; piped, bash -s -- --help). Nothing in the release's files
 # is run; values are read from them with strict patterns.
 #
@@ -142,7 +142,7 @@ check_existing_dir() {
     say "Bullseye ${installed:-(its version is in .env)} is already installed in $dir; nothing was changed."
     say "To update, set BULLSEYE_VERSION in $dir/.env to the new release, then run there:"
     say "  ${as}docker compose pull && ${as}docker compose up --detach"
-    say "The Updating page says more: https://github.com/$repo/blob/main/docs/docs/updating.md"
+    say "The Updating page says more: https://github.com/$repo/blob/main/docs/src/content/docs/updating.md"
     exit 0
   fi
   if [ -e "$dir" ]; then

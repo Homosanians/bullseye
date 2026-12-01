@@ -1,6 +1,6 @@
 name: Publish image
 
-# The tags each ref publishes (docs/docs/installation.md has the same table for users):
+# The tags each ref publishes (docs/src/content/docs/installation.md has the same table for users):
 # - a push to main: "edge", "sha-<short sha>", and "main", an alias of edge kept until 0.2;
 # - a release tag v1.2.3: "1.2.3", "1.2" and "latest"; "1" as well from 1.0 on;
 # - a prerelease tag v1.2.3-rc.1 or v1.2.3-beta.1: that version and "beta". The metadata action's

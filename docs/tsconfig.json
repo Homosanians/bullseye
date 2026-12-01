@@ -1,9 +1,0 @@
-{
-  // For the editor and `npm run typecheck` only; Docusaurus compiles the site itself.
-  "extends": "@docusaurus/tsconfig",
-  "compilerOptions": {
-    // @docusaurus/tsconfig sets baseUrl, which TypeScript 6 reports as deprecated.
-    "ignoreDeprecations": "6.0"
-  },
-  "exclude": [".docusaurus", "build"]
-}
