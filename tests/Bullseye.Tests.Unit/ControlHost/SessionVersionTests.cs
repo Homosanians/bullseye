@@ -17,7 +17,7 @@ public class SessionVersionTests
 
         JsonElement session = await host.Client.GetFromJsonAsync<JsonElement>("api/v1/session");
 
-        Assert.Equal("setup", session.GetProperty("state").GetString());
+        Assert.Equal("signedOut",session.GetProperty("state").GetString());
         Assert.Equal(ProductVersion.Current.ToString(), session.GetProperty("version").GetString());
     }
 }

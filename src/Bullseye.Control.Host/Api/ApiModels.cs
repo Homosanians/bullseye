@@ -6,9 +6,15 @@ namespace Bullseye.Control.Host.Api;
 
 // The shapes of api/v1, as web/src/api/types.ts has them. Property names are camelCase on the wire.
 
-/// <summary><paramref name="State"/> is <c>setup</c>, <c>signedOut</c> or <c>signedIn</c>; <paramref name="UserName"/> and <paramref name="Me"/> are null unless signed in.</summary>
+/// <summary>
+/// <paramref name="State"/> is <c>setup</c>, <c>signedOut</c> or <c>signedIn</c>; <paramref name="UserName"/> and <paramref name="Me"/> are null unless signed in.
+/// <see cref="Version"/> is the running version, <c>X.Y.Z[-pre][+commit]</c>, told before any sign-in: the sign-in page links to the source of that
+/// commit (AGPL section 13).
+/// </summary>
 public sealed record SessionModel(string State, string? UserName, MeModel? Me = null)
 {
+    public string Version { get; init; } = Hosting.ProductVersion.Current.ToString();
+
     public static SessionModel Setup { get; } = new("setup", null);
 
     public static SessionModel SignedOut { get; } = new("signedOut", null);

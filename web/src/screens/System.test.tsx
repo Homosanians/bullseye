@@ -79,7 +79,7 @@ test("the System entry is in the rail's footer for everyone", () => {
   const viewer = { ...ADMIN_ME, isAdmin: false };
   render(
     <ApiContext value={mockClient()}>
-      <App session={{ state: 'signedIn', userName: 'Viewer', me: viewer }} />
+      <App session={{ state: 'signedIn', userName: 'Viewer', me: viewer, version: '0.0.0-dev' }} />
     </ApiContext>,
   );
   const railAgain = screen.getByRole('navigation', { name: 'Main' });
