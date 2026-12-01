@@ -134,6 +134,10 @@ test('each tile says in words what its stream is doing', async () => {
     gate.binary(initSegment());
     gate.binary(keyframe());
   });
+  // Right after its frame: with no frame for STALL_MS (3 s, real time) the stream is rightly
+  // stalled, and on a loaded machine the other two sockets can take that long.
+  expect(within(await tile('Gate')).getByText('Live')).toBeInTheDocument();
+  expect(await tile('Gate')).toHaveAttribute('data-state', 'playing');
   const yard = await socketOf('yard');
   act(() => {
     yard.open();
@@ -145,8 +149,6 @@ test('each tile says in words what its stream is doing', async () => {
     hall.serverCloses(1006);
   });
 
-  expect(within(await tile('Gate')).getByText('Live')).toBeInTheDocument();
-  expect(await tile('Gate')).toHaveAttribute('data-state', 'playing');
   expect(within(await tile('Yard')).getByText('Waiting for camera')).toBeInTheDocument();
   expect(within(await tile('Hall')).getByText('Reconnecting…')).toBeInTheDocument();
   expect(within(await tile('Porch')).getByText('Connecting…')).toBeInTheDocument();
