@@ -10,8 +10,8 @@
 **A self-hosted network video recorder for ONVIF and RTSP cameras of any vendor.**
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/static/img/screenshots/live-dark.png">
-  <img src="docs/static/img/screenshots/live-light.png" alt="Live: seven cameras in the grid, with the timeline of today's detections">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/public/img/screenshots/live-dark.png">
+  <img src="docs/public/img/screenshots/live-light.png" alt="Live: seven cameras in the grid, with the timeline of today's detections">
 </picture>
 
 Bullseye records your cameras on your own server and plays them back in the browser, on a computer or
@@ -36,12 +36,12 @@ search are modules, which you switch on in the same image when the hardware can 
 - Watches every stream and tells you when a camera stops recording what it should.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/static/img/screenshots/storage-dark.png">
-  <img src="docs/static/img/screenshots/storage-light.png" alt="Settings, Storage and Retention: the space used by quality and the space limit">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/public/img/screenshots/storage-dark.png">
+  <img src="docs/public/img/screenshots/storage-light.png" alt="Settings, Storage and Retention: the space used by quality and the space limit">
 </picture>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/static/img/screenshots/camera-settings-dark.png">
-  <img src="docs/static/img/screenshots/camera-settings-light.png" alt="One camera's settings beside its live picture: retention and recording">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/public/img/screenshots/camera-settings-dark.png">
+  <img src="docs/public/img/screenshots/camera-settings-light.png" alt="One camera's settings beside its live picture: retention and recording">
 </picture>
 
 ### Live and playback
@@ -63,12 +63,12 @@ search are modules, which you switch on in the same image when the hardware can 
 - **Cases**: clips about one incident collected with notes, downloaded as one file or shared by link.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/static/img/screenshots/camera-dark.png">
-  <img src="docs/static/img/screenshots/camera-light.png" alt="One camera large, with the timeline and its detections">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/public/img/screenshots/camera-dark.png">
+  <img src="docs/public/img/screenshots/camera-light.png" alt="One camera large, with the timeline and its detections">
 </picture>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/static/img/screenshots/events-dark.png">
-  <img src="docs/static/img/screenshots/events-light.png" alt="Events: detections of people, vehicles and animals, with one playing">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/public/img/screenshots/events-dark.png">
+  <img src="docs/public/img/screenshots/events-light.png" alt="Events: detections of people, vehicles and animals, with one playing">
 </picture>
 
 ### Smart search
@@ -93,12 +93,12 @@ search are modules, which you switch on in the same image when the hardware can 
   certificate authority for that.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/static/img/screenshots/phone-live-dark.png">
-  <img src="docs/static/img/screenshots/phone-live-light.png" alt="Live on a phone" width="300">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/public/img/screenshots/phone-live-dark.png">
+  <img src="docs/public/img/screenshots/phone-live-light.png" alt="Live on a phone" width="300">
 </picture>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/static/img/screenshots/phone-events-dark.png">
-  <img src="docs/static/img/screenshots/phone-events-light.png" alt="Events on a phone" width="300">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/public/img/screenshots/phone-events-dark.png">
+  <img src="docs/public/img/screenshots/phone-events-light.png" alt="Events on a phone" width="300">
 </picture>
 
 ### Privacy and access
@@ -240,5 +240,5 @@ In `web/`: `npm ci`, `npm run lint`, `npm test`, `npm run build`.
 
 ## Licence
 
-Bullseye's licence file is added before the repository opens. The third-party
+Bullseye is under the GNU Affero General Public License, version 3 or later: see [LICENSE](LICENSE). The third-party
 components in the image keep their own licences; their texts are in `/app/licenses` inside the image.

@@ -95,7 +95,7 @@ public sealed class ReplayJob : IDisposable
     /// <param name="priority">Where its frames wait at the worker: below every live camera.</param>
     /// <param name="onDecodingThread">Run once, on the decoding thread, before its first unit.</param>
     /// <param name="computing">Counts its decoding and its own work on each frame as a tier-2 job computing, never its waits: for a second look, which is such a job.</param>
-    /// <param name="turn">Waited for before each frame goes to the detector: a second look's pace (<see cref="Tier2.RecheckPacing"/>). None: at once.</param>
+    /// <param name="turn">Waited for before each frame goes to the detector: a second look's pace (<see cref="Tier2.BackgroundPacing"/>). None: at once.</param>
     public ReplayJob(
         ReplayRequest request, CameraSettings settings, IRecordedReader reader, IDecoder decoder, InferenceWorker worker, int width, RecordedRole role,
         TimeProvider time, ILogger logger, IPipelineSink? watch = null, IPipelineSink? sink = null, DetectionPriority priority = DetectionPriority.Replay,
@@ -180,7 +180,7 @@ public sealed class ReplayJob : IDisposable
         _feed = new RecordedFeed(_reader, window, buffer, _recorder, _to, stop.Token);
         _ = _feed.Completed.ContinueWith(_ => _batches.Writer.TryComplete(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         // An analysis replay has its share of the detector while live cameras keep it busy, and says once that it waits for it; a second
-        // look at skipped frames keeps to its own pace (RecheckPacing) below everything.
+        // look at skipped frames keeps to its own pace (BackgroundPacing) below everything.
         bool replay = _priority == DetectionPriority.Replay;
         _slot = new ReplaySlot(
             _request.Camera.CameraId, _worker, _priority, Detector, share: replay ? Math.Clamp(_request.LiveImpactPercent, 0, 100) : 0, passedOver: replay ? WaitingForDetector : null);

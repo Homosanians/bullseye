@@ -347,7 +347,9 @@ public static class AiComposition
                     services.GetRequiredService<TimeProvider>(),
                     services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host.Tier2"),
                     services.GetRequiredService<ComputingJobs>(),
-                    runtime.RecheckPacing),
+                    runtime.BackgroundPacing),
+                Pacing = services.GetService<AnalysisRuntime>()?.BackgroundPacing,
+                ModuleWork = services.GetService<AnalysisRuntime>()?.Worker.ModuleWork,
                 ReplayRunning =() => services.GetService<Replay.ReplayService>()?.Running == true,
                 Computing = services.GetRequiredService<ComputingJobs>(),
                 Capacity = new Tier2.Tier2Capacity(

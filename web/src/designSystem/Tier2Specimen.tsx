@@ -13,16 +13,16 @@ import { KeyValueList } from '../components/SidePanel';
 import { Switch } from '../components/Switch';
 import { Table } from '../components/Table';
 import { ClockSetting } from '../screens/settings/fields';
-import { BacklogCard, BudgetCard, HourlyBudgetSetting } from '../screens/settings/ModulesBudget';
+import { BacklogCard } from '../screens/settings/ModulesBudget';
 import { ModuleResources, ModuleSwitch } from '../screens/settings/ModuleTab';
 import { ReindexCard, ReindexConfirm, RUNS_PAGE } from '../screens/settings/Reindex';
-import { BUDGET_PATHS } from '../screens/settings/sections';
 import { useSettingsScope, type SettingsScope } from '../screens/settings/useSettingsScope';
+import { english } from '../i18n/generated/english';
 import { DoDont } from './DoDont';
 import styles from './designSystem.module.css';
 
 /*
- * The analysis budget and re-analysis (1f Task 19) on the design-system page: each piece drawn by
+ * Background analysis and re-analysis (1f Task 19) on the design-system page: each piece drawn by
  * its real component on a mock box, beside its counter-example. The module is made up ("Demo
  * module"): the core names no module (ModuleIsolationTests); a module's own hint is its specimen.
  */
@@ -78,14 +78,6 @@ async function demoBox() {
   return api;
 }
 
-/** The tonight's window starts tomorrow at 01:00 in this browser's zone: "Work resumes tomorrow at …". */
-const TOMORROW_ONE = (() => {
-  const at = new Date(NOW);
-  at.setDate(at.getDate() + 1);
-  at.setHours(1, 0, 0, 0);
-  return at.toISOString();
-})();
-
 const BACKLOG: Tier2Backlog = {
   rows: CAMERAS.map((camera, index) => ({
     camera,
@@ -94,35 +86,23 @@ const BACKLOG: Tier2Backlog = {
     oldestAt: new Date(NOW - (25 + index * 10) * 60_000).toISOString(),
     skippedFootageGone: index === 2 ? 1 : 0,
     usedSeconds: 210,
-    capSeconds: index === 1 ? 120 : null,
-    held: { detection: 2 },
   })),
-  hour: { usedSeconds: 640, capSeconds: 600, resumesAt: TOMORROW_ONE },
-  tonight: { from: '01:00', to: '06:00', budgetSeconds: 3600, usedSeconds: 0 },
 };
 
 const STALE: readonly ReindexStale[] = [
   { module: DEMO.id, model: 'demo-v2', modelVersion: '2', hours: 30, cameras: [] },
 ];
 
-/** The global layer and the gate's own layer of the mock box, read as the settings pages read them. */
-function useScopes(): { global: SettingsScope; camera: SettingsScope } {
+/** The global layer of the mock box, read as the settings pages read it. */
+function useGlobalScope(): SettingsScope {
   const api = useApi();
-  const global = useSettingsScope({
+  return useSettingsScope({
     layer: 'global',
     load: () => api.getSettings(),
     update: (request) => api.updateSettings(request),
-    ownPaths: [...BUDGET_PATHS, 'detection.enabled'],
+    ownPaths: ['updates.window', 'detection.enabled'],
     inheritedValue: settingDefault,
   });
-  const camera = useSettingsScope({
-    layer: 'camera',
-    load: () => api.getCameraSettings('gate'),
-    update: (request) => api.updateCameraSettings('gate', request),
-    ownPaths: ['analysis.tier2_hourly_seconds'],
-    inheritedValue: (path) => global.stored(path)?.value,
-  });
-  return { global, camera };
 }
 
 function Sub({ children }: { children: ReactNode }) {
@@ -130,25 +110,28 @@ function Sub({ children }: { children: ReactNode }) {
 }
 
 function Specimens() {
-  const { global, camera } = useScopes();
+  const global = useGlobalScope();
   const [minutes, setMinutes] = useState('10');
-  if (global.settings === null || camera.settings === null) return null;
+  if (global.settings === null) return null;
   return (
     <>
-      <Sub>The analysis budget (BudgetCard)</Sub>
+      <Sub>Background work has no quota</Sub>
       <DoDont
-        stacked
         good={{
-          example: <BudgetCard scope={global} backlog={BACKLOG} readAt={NOW} />,
-          why: 'used and left in the budget’s unit, past it its own segment and the budget’s line, what waits and when it resumes ("tomorrow at"), then the settings.',
+          example: (
+            <SettingGroup title="Backlog">
+              <SettingNote>{english.core.tier2.backlog.info}</SettingNote>
+            </SettingGroup>
+          ),
+          why: 'live work first, older footage whenever the live cameras leave room, slower while they are busy: nothing to set and nothing to wait for.',
         }}
         bad={{
           example: (
             <SettingGroup title="Analysis budget">
-              <SettingNote>Budget exceeded.</SettingNote>
+              <SettingNote>8 jobs wait for the budget. Work resumes at 22:47.</SettingNote>
             </SettingGroup>
           ),
-          why: 'a status line with no figures, no time, and the settings somewhere else.',
+          why: 'an hourly cap that holds work while the detector sits idle (removed by ).',
         }}
       />
 
@@ -161,8 +144,8 @@ function Specimens() {
                 <ClockSetting
                   scope={global}
                   layer="global"
-                  path="analysis.overnight_from"
-                  label="Night starts"
+                  path="updates.window"
+                  label="Window starts at"
                 />
               </CompactRows>
             </SettingGroup>
@@ -173,9 +156,9 @@ function Specimens() {
           example: (
             <SettingGroup>
               <CompactRows value>
-                <SettingRow kind="choice" summary="01:00" label="Night starts">
+                <SettingRow kind="choice" summary="01:00" label="Window starts at">
                   <Select
-                    label="Night starts"
+                    label="Window starts at"
                     hideLabel
                     options={['00:00', '00:30', '01:00', '01:30'].map((value) => ({
                       value,
@@ -192,36 +175,6 @@ function Specimens() {
         }}
       />
 
-      <Sub>A camera’s own hourly budget (HourlyBudgetSetting, camera panel)</Sub>
-      <DoDont
-        good={{
-          example: (
-            <SettingGroup title="Detection">
-              <CompactRows value>
-                <HourlyBudgetSetting scope={camera} layer="camera" />
-              </CompactRows>
-            </SettingGroup>
-          ),
-          why: 'the same row as the global one, on the camera’s layer: its mark and reset say whose value it is; shown while a module of footage is on for this camera.',
-        }}
-        bad={{
-          example: (
-            <SettingGroup title="Detection">
-              <SettingRow label="Camera seconds per hour">
-                <NumberField
-                  label="Camera seconds per hour"
-                  hideLabel
-                  value="3600"
-                  unit="s"
-                  onChange={() => undefined}
-                />
-              </SettingRow>
-            </SettingGroup>
-          ),
-          why: 'a second field of its own words and a fixed unit, with no way back to the global value.',
-        }}
-      />
-
       <Sub>The backlog (BacklogCard)</Sub>
       <DoDont
         stacked
@@ -235,7 +188,7 @@ function Specimens() {
               phone={false}
             />
           ),
-          why: 'a row per camera and module, the full width: waiting, held, the oldest as an age, skipped, the hour against the camera’s own budget; the camera leads to its panel.',
+          why: 'a row per camera and module, the full width: waiting, the oldest as an age, skipped, the hour’s analysis; the camera leads to its panel.',
         }}
         bad={{
           example: <SettingNote>9 jobs are waiting.</SettingNote>,

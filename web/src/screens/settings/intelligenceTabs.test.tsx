@@ -18,7 +18,7 @@ import { Settings } from '../Settings';
 import { intelligenceTabHref, intelligenceTabs } from './intelligenceTabs';
 
 /*
- * Settings › Intelligence's section tabs (module settings tabs, Task 1): Detection, Analysis budget
+ * Settings › Intelligence's section tabs (module settings tabs, Task 1): Detection, Background analysis
  * and Models, then one tab per module, as Storage & Retention has its tabs.
  */
 
@@ -42,7 +42,7 @@ test('lists core tabs then modules', () => {
   const tabs = intelligenceTabs(MODULES, { admin: true });
   expect(tabs.map((tab) => tab.label)).toEqual([
     'Detection',
-    'Analysis budget',
+    'Background analysis',
     'Models',
     'Licence plates',
     'Face recognition',
@@ -71,7 +71,7 @@ test('keeps Detection when detection is reported off: it is where detection is s
   expect(values(tabs).filter((value) => value === 'detection')).toHaveLength(1);
 });
 
-test('hides Analysis budget for a non-admin or with no tier2 module on', () => {
+test('hides Background analysis for a non-admin or with no tier2 module on', () => {
   expect(values(intelligenceTabs(MODULES, { admin: false }))).not.toContain('budget');
   const allOff = MODULES.map((module) =>
     module.id === 'detection' ? module : { ...module, on: false, state: 'off' as const },

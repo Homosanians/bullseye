@@ -12,7 +12,7 @@ import { DoDont } from './DoDont';
 
 const TABS = [
   { value: 'detection', label: 'Detection' },
-  { value: 'budget', label: 'Analysis budget' },
+  { value: 'budget', label: 'Background analysis' },
   { value: 'models', label: 'Models' },
   { value: 'plate-reading', label: 'Licence plates' },
   { value: 'face-recognition', label: 'Face recognition' },

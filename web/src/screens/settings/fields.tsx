@@ -1106,7 +1106,7 @@ export function DurationSetting({
 /**
  * A time of day (`HH:MM`, box-local): typed on the box's clock ("01:00", or "1:00 AM" on a 12-hour
  * clock) in a text field, stored as `HH:MM`. Words that are no time are said under the field and
- * not saved. The night of the analysis budget (`analysis.overnight_from`, `_to`; 1f Task 19).
+ * not saved. The updates window (`updates.window`) uses it.
  */
 export function ClockSetting({ scope, layer, path, label, info, badge, children }: FieldProps) {
   const { t } = useTranslation('core');
