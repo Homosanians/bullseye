@@ -1,0 +1,89 @@
+---
+title: Face coverage
+---
+
+# Face coverage
+
+Face coverage measures where good faces are lost: how often a person walked past a camera close enough for a usable face, and whether
+[face recognition](faces.md) read one. Run it before and after you change a face setting, a camera's placement or its stream, and compare
+the two.
+
+It reports numbers only, per camera. It shows no face, no name and no picture, and it writes nothing to your tracks, their faces or their
+events. Nothing is deleted.
+
+## Starting a measurement
+
+Only admins can start one. Face recognition must be on.
+
+```
+POST /api/v1/faces/coverage
+{ "days": 7, "sample": 50 }
+```
+
+- `days`: how far back to look, 1 to 30. The default is 7.
+- `sample`: how many recent person tracks to read again in detail, 0 to 200. The default is 50, and 0 skips the [dense re-read](#the-dense-re-read).
+
+The answer (202) has the analysis done already. `GET /api/v1/faces/coverage` returns the latest measurement, with the dense re-read's
+counts so far. It returns 404 before the first measurement. While a dense re-read still has work waiting, starting another answers 409.
+
+The latest measurement is shown on the **System** page, in the **Face coverage** card. It is kept in memory only, so a restart forgets it.
+
+## What the analysis counts
+
+The analysis reads the stored person tracks of the window and the faces the normal passes read of them. Per camera:
+
+| Column | What it counts |
+|---|---|
+| **Tracks** | Person tracks that ended in the window. Weak tracks are left out. |
+| **With face** | Tracks with at least one face read. |
+| **Face height** | The median of each track's largest face read, in the main stream's pixels. |
+| **Quality** | The median of each track's best face quality, from 0 to 1. |
+| **Face 80 px** | Tracks with a face read at least 80 px high: the least size of a sample. |
+| **Nearest cut** | Tracks whose largest box touched an edge of the picture. |
+| **Second pass skipped** | Tracks whose first read already matched someone. |
+| **Head estimate** | The median head height at each track's largest box. |
+| **Lost faces** | Tracks whose head estimate was at least 80 px while no face was read that large. |
+
+The answer also holds the spread of face heights (under 40, 40 to 79, 80 to 119, and 120 px or more) and of quality (under 0.3, 0.3 to
+0.55, and 0.55 or more).
+
+Some of these explain how faces get lost:
+
+- **Nearest cut.** The second pass reads a track at the moments its box was largest while wholly inside the picture. A person walking
+  towards a camera is often cut at the bottom of the picture when nearest, so that moment is never read again.
+- **Second pass skipped.** The second pass runs only when no face read so far matched someone. A match made far away stops the near
+  read. The jobs themselves are gone once done, so this is worked out from the faces: every face of the track came from its first job, and
+  one of them matched. A second pass that ran and found no face counts as skipped too.
+- **Head estimate.** A standing person's head is about a seventh (1/7) of their height. The estimate is a seventh of the largest box's
+  height, in the main stream's pixels. A box cut at an edge is shorter than the person, so for such a track the estimate is lower than the
+  real head. It is empty for a camera whose main stream size is not known yet.
+
+A window with more than 20,000 tracks reads the newest 20,000, and the answer says so (`capped`).
+
+## The dense re-read
+
+The dense re-read takes up to `sample` of the window's newest person tracks, each camera in turn, and reads each one again every half
+second, up to 120 moments a track. A longer track's moments are spread over it.
+
+In each frame it looks only at the head: the top 30 % of the person's box, a quarter of its width wider on each side and a tenth of its
+height higher. That crop goes to the face detector at its own size, up to 1,280 px, so a near face keeps its pixels. The normal pass
+shrinks the whole person box to 320 px instead. Per track it keeps the largest face found, its quality, where in the track it was, and
+whether the person's box touched an edge then. It never compares a face with anyone and never stores one.
+
+Per camera, the card shows:
+
+| Column | What it counts |
+|---|---|
+| **Done** | Tracks whose re-read has ended. |
+| **Best face** | The median of each track's largest face the re-read found. |
+| **Normal face** | The median of each track's largest face the normal passes read. |
+| **Best quality** | The median of each track's best quality the re-read found. |
+| **Best 80 px** | Tracks where the re-read found a face of at least 80 px. |
+| **Normal 80 px** | Tracks the normal passes read at that size. |
+| **Gained** | Tracks where the re-read reached 80 px and the normal passes did not. |
+| **Best at** | Where the best face was, as the median share of the track: 0 % its start, 100 % its end. |
+| **Best cut** | Tracks whose best face was in a frame where the person's box touched an edge. |
+
+The re-read is background work. It goes through the same queue as the other background analysis, after every class but the second look at
+skipped frames. It counts against the hourly analysis budget, gives way to live work on the same camera, and waits while the detector is
+busy. It never slows live detection, so on a busy server it can take a while.

@@ -10,7 +10,7 @@ namespace Bullseye.Tests.Unit.Ai;
 
 /// <summary>
 /// The faces family's measurement (a <c>measure</c> job): each frame's head crop, the top of the person's box widened, goes to the
-/// detector on a canvas of its own size, so a near face keeps its pixels; the answer is the face's height, quality and whether the box was
+/// detector on a canvas of its own size, so a near face keeps its pixels; the answer is the face's height, quality and whether the person's box was
 /// cut, never a vector or an embedding. A fake detector records what it was handed. Synthetic frames only.
 /// </summary>
 public sealed class FaceMeasureTests
@@ -27,6 +27,7 @@ public sealed class FaceMeasureTests
     {
         Assert.Equal(Tier2Classes.Measure, Tier2Frame.MeasureClass);
         Assert.Equal(Tier2Moments.EdgeMargin, FaceMeasure.EdgeMargin);
+        Assert.Equal(Bullseye.Control.Host.Faces.FaceCoverageRuns.MeasuredKind, FaceMeasure.Kind);
     }
 
     [Fact]
@@ -39,7 +40,7 @@ public sealed class FaceMeasureTests
         IReadOnlyList<Tier2Finding> found = models.Run(Frame(Person, measure: true), default);
 
         (PixelRect region, int maxSide) = Assert.Single(detector.Calls);
-        // 30 % of the box's height from its top, a tenth of its height above it, a quarter of its width each side.
+        // 30 % of the person box's height from its top, a tenth of its height above it, a quarter of its width each side.
         Assert.Equal(new PixelRect(700, 120, 600, 320), region);
         Assert.Equal(FaceMeasure.HeadRegion(Person, Width, Height), region);
         Assert.Equal(1f, FaceCanvas.For(region.Width, region.Height, maxSide).Scale);

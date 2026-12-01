@@ -1,12 +1,15 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Store;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
 /// The face coverage measurement's API: an admin starts one (<c>POST faces/coverage</c>) and reads the latest
-/// (<c>GET faces/coverage</c>); anyone else is refused both.
+/// (<c>GET faces/coverage</c>); anyone else is refused both. Like every faces route, they answer only with the faces module on.
 /// </summary>
 public sealed class FaceCoverageApiTests
 {
@@ -14,6 +17,7 @@ public sealed class FaceCoverageApiTests
     public async Task An_admin_starts_a_measurement_and_reads_the_latest()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        FacesOn(host);
         await host.SignInAsync();
 
         Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync("api/v1/faces/coverage")).StatusCode);
@@ -29,6 +33,7 @@ public sealed class FaceCoverageApiTests
     public async Task A_measurement_out_of_bounds_is_refused()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        FacesOn(host);
         await host.SignInAsync();
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync("api/v1/faces/coverage", new { days = 0 })).StatusCode);
@@ -40,6 +45,7 @@ public sealed class FaceCoverageApiTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(null, withAdmin: true, https: false);
         MediaLinkTests.AddCamera(host, "gate");
+        FacesOn(host);
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.66"));
         await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
 
@@ -49,4 +55,8 @@ public sealed class FaceCoverageApiTests
         Assert.Equal(HttpStatusCode.Forbidden, start.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, read.StatusCode);
     }
+
+    /// <summary>The faces module on: its routes answer only then.</summary>
+    private static void FacesOn(ControlHostFixture host) =>
+        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer { FaceRecognition = true }).IsSaved);
 }

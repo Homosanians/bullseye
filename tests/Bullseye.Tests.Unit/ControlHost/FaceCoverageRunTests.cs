@@ -128,7 +128,7 @@ public sealed class FaceCoverageRunTests : IDisposable
         Assert.Equal(1, gate.LostNotRead);
         Assert.Equal(0, report.Sampled);
         Assert.False(_jobs.Any());
-        Assert.Same(report, _runs.Latest());
+        Assert.Equal(report.Cameras, _runs.Latest()!.Cameras);
     }
 
     [Fact]
@@ -218,6 +218,25 @@ public sealed class FaceCoverageRunTests : IDisposable
         Assert.Empty(ingest.Accepted);
         Assert.False(_jobs.Any());
         Assert.Equal(before, Snapshot());
+    }
+
+    [Fact]
+    public void The_queue_takes_measure_jobs_once_migrated_and_keeps_the_jobs_from_before()
+    {
+        using var directory = new Storage.TempDirectory();
+        string path = Path.Combine(directory.Path, LogDatabase.FileName);
+        Tier2QueuedJob kept;
+        using (LogDatabase old = LogDatabase.Open(path, _harness.Time, NullLogger.Instance, [.. LogDatabase.Migrations.SkipLast(1)]))
+        {
+            kept = new Tier2JobStore(old, _harness.Time).Enqueue(null, Gate, "faces", Tier2Classes.Catchup, B, B.AddSeconds(1), [B]);
+            Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(() => new Tier2JobStore(old, _harness.Time).Enqueue(null, Gate, "faces", Tier2Classes.Measure, B, B.AddSeconds(1)));
+        }
+
+        using LogDatabase database = LogDatabase.Open(path, _harness.Time, NullLogger.Instance);
+        var jobs = new Tier2JobStore(database, _harness.Time);
+
+        Assert.True(jobs.Exists(kept.Id));
+        Assert.True(jobs.Exists(jobs.Enqueue(null, Gate, "faces", Tier2Classes.Measure, B, B.AddSeconds(1), [B]).Id));
     }
 
     private ReadGrants Grants()

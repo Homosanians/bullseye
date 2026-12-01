@@ -1214,9 +1214,9 @@ public sealed class Tier2Dispatcher : BackgroundService
         }
     }
 
-    /// <summary>The results of the job's module; null for a module with none.</summary>
+    /// <summary>The results of the job's module, its measurement's for a measure job (never its module's); null for a module with none.</summary>
     private ITier2Results? ResultsOf(Tier2QueuedJob job) =>
-        Results.FirstOrDefault(each => string.Equals(each.ModuleId, job.Module, StringComparison.Ordinal));
+        (job.Klass == Tier2Classes.Measure ? Measures : Results).FirstOrDefault(each => string.Equals(each.ModuleId, job.Module, StringComparison.Ordinal));
 
     /// <summary>Hands a done job's answer to its module's results; false when they could not be stored, so the job is tried again.</summary>
     private bool Store(Tier2QueuedJob job, Wire.Tier2Reply reply)

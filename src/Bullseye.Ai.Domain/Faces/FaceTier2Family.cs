@@ -109,6 +109,11 @@ public sealed class FaceTier2Family : ITier2Family
         public IReadOnlyList<Tier2Finding> Run(Tier2Frame frame, CancellationToken cancellation)
         {
             ArgumentNullException.ThrowIfNull(frame);
+            if (frame.Measure)
+            {
+                // A measurement reads the head crop at its own resolution and keeps nothing (FaceMeasure).
+                return frame.Enhanced || FaceMeasure.Read(frame, stages.Detector, cancellation) is not { } measured ? [] : [measured];
+            }
 
             // Never on an enhanced or upscaled picture: refused before the detector sees it.
             if (frame.Enhanced || Region(frame) is not { } region)
@@ -235,6 +240,11 @@ public sealed class FaceTier2Family : ITier2Family
         public IReadOnlyList<Tier2Conclusion> Conclude(IReadOnlyList<Tier2Finding> found, CancellationToken cancellation)
         {
             ArgumentNullException.ThrowIfNull(found);
+            if (found.Any(finding => finding.Kind == FaceMeasure.Kind))
+            {
+                return FaceMeasure.Conclude(found);
+            }
+
             var faces = new List<(int Index, Aligned Face)>();
             for (int i = 0; i < found.Count; i++)
             {

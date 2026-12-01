@@ -244,8 +244,7 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
         // Any of the module's rows a job made from the footage, whatever kind its ingest stores them as (a plate; smart search's
         // attributes); a value made from the track itself (its direction) is no job's answer. A module that pools its frames counts its
         // consensus reads only: its voted read can be sure and wrong, which is what the pooled one is for.
-        if (_enrichments.ForObject(stored.Id, module.Id).Any(read => read.Source == Tier2Tracks.Source && read.Confidence >= least
-            && !tier2.Unfitted(read.Value) && (tier2.ConsensusKey is null || tier2.ConsensusOf(read.Value) > 0)))
+        if (_enrichments.ForObject(stored.Id, module.Id).Any(read => Tier2Tracks.Settles(tier2, least, read.Source, read.Confidence, read.Value)))
         {
             return;
         }
