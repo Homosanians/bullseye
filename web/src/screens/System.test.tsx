@@ -370,3 +370,20 @@ test('while the first answer is on its way the page says neither Live nor Not up
   });
   expect(await screen.findByText('Not updating')).toBeInTheDocument();
 });
+
+test('the Server card links to the source of the running commit, under the version', async () => {
+  const mock = mockClient();
+  renderSystem({
+    getSystemMetrics: async (range, since) => ({
+      ...(await mock.getSystemMetrics(range, since)),
+      version: '0.0.0-lan+cafe1234',
+    }),
+  });
+
+  const server = await screen.findByRole('region', { name: 'Server' });
+  expect(within(server).getByRole('link', { name: 'Source code' })).toHaveAttribute(
+    'href',
+    'https://github.com/Homosanians/bullseye/tree/cafe1234',
+  );
+  expect(within(server).getByText('Licensed under AGPL-3.0')).toBeInTheDocument();
+});

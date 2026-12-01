@@ -1122,3 +1122,41 @@ test('the reason the Create button is off is announced', async () => {
     expect(hint()).toBeEmptyDOMElement();
   });
 });
+
+test('the sign-in page links to the source of the running commit, without a sign-in', async () => {
+  const box = createMockControlPlane();
+  const { fetch } = intercept(box, (method, path) =>
+    method === 'GET' && path === 'session'
+      ? Response.json({
+          state: 'signedOut',
+          userName: null,
+          me: null,
+          version: '0.0.0-lan+deadbee1',
+        })
+      : undefined,
+  );
+  renderGate(box, fetch);
+
+  await screen.findByRole('form', { name: 'Sign in' });
+  expect(screen.getByRole('link', { name: 'Source code' })).toHaveAttribute(
+    'href',
+    'https://github.com/Homosanians/bullseye/tree/deadbee1',
+  );
+  expect(screen.getByText('Licensed under AGPL-3.0')).toBeInTheDocument();
+});
+
+test('the first-run page links to the source too, and a dev build links to main', async () => {
+  const box = createMockControlPlane();
+  const { fetch } = intercept(box, (method, path) =>
+    method === 'GET' && path === 'session'
+      ? Response.json({ state: 'setup', userName: null, me: null, version: '0.0.0-dev' })
+      : undefined,
+  );
+  renderGate(box, fetch);
+
+  expect(await screen.findByRole('heading', { name: 'Create the admin account' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Source code' })).toHaveAttribute(
+    'href',
+    'https://github.com/Homosanians/bullseye/tree/main',
+  );
+});
