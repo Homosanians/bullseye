@@ -10,6 +10,7 @@ import type { Area } from '../../screens/areas';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { stubViewportWidth } from '../../test/viewport';
 import { Faces } from './Faces';
+import { FaceSightings } from './FaceSightings';
 import manifest from './manifest.json';
 
 /*
@@ -122,6 +123,82 @@ test('Identify on a row of Recent sightings names that row in place, keeping the
   expect(within(list).getAllByRole('listitem')).toHaveLength(4);
   expect(pagesRead()).toHaveLength(2);
   expect(screen.queryByRole('status', { name: 'Recent sightings' })).toBeNull();
+});
+
+/** The mock's sightings for any query, one to a page, so Show more has pages to keep. */
+function onePerPage(api: ApiClient): ApiClient {
+  return {
+    ...api,
+    listFaceSightings: async (query: FaceSightingsQuery = {}) => {
+      if (query.objects !== undefined) return api.listFaceSightings(query);
+      const { cursor, ...asked } = query;
+      const all = await api.listFaceSightings(asked);
+      const from = cursor === undefined ? 0 : Number(cursor);
+      const next = from + 1 < all.items.length ? String(from + 1) : null;
+      return { items: all.items.slice(from, from + 1), next };
+    },
+  };
+}
+
+function renderSightings(api: ApiClient, query: FaceSightingsQuery) {
+  const user = userEvent.setup();
+  render(
+    <ApiContext value={api}>
+      <AsAdmin me={ADMIN_ME}>
+        <FaceSightings query={query} />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  return user;
+}
+
+test('a row named under the Unknown filter leaves the list, the other rows and pages kept', async () => {
+  const api = onePerPage(await box());
+  const reading = vi.spyOn(api, 'listFaceSightings');
+  const user = renderSightings(api, { unknown: true });
+  const list = await sightingsList();
+  await user.click(await screen.findByRole('button', { name: 'Show more' }));
+  const row = await within(list).findByTestId('sighting-face-3');
+  const kept = within(list).getByTestId('sighting-face-2');
+  const pagesRead = () => reading.mock.calls.filter(([query]) => query?.objects === undefined);
+  expect(pagesRead()).toHaveLength(2);
+
+  await user.click(within(row).getByRole('button', { name: 'Identify' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Identify' });
+  await user.click(await within(dialog).findByRole('option', { name: 'Person B' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+  // Named now, it is no unknown face: it leaves, never shown with its new name.
+  await waitFor(() => {
+    expect(within(list).queryByTestId('sighting-face-3')).toBeNull();
+  });
+  expect(within(list).queryByText('Person B')).toBeNull();
+  // The row before it is the same row, not drawn again, and no page was read again.
+  expect(within(list).getByTestId('sighting-face-2')).toBe(kept);
+  expect(pagesRead()).toHaveLength(2);
+});
+
+test("a row taken off the person under that person's filter leaves the list, the other rows and pages kept", async () => {
+  const api = onePerPage(await box());
+  const reading = vi.spyOn(api, 'listFaceSightings');
+  const user = renderSightings(api, { identity: 'person-a' });
+  const list = await sightingsList();
+  await user.click(await screen.findByRole('button', { name: 'Show more' }));
+  const row = await within(list).findByTestId('sighting-face-1');
+  const kept = await within(list).findByTestId('sighting-face-4');
+  const pagesRead = () => reading.mock.calls.filter(([query]) => query?.objects === undefined);
+  expect(pagesRead()).toHaveLength(2);
+
+  await command(user, row, 'Not Person A');
+  const dialog = await screen.findByRole('dialog', { name: 'Not Person A' });
+  await user.click(within(dialog).getByRole('button', { name: 'Not Person A' }));
+
+  // Unknown now, it is no longer Person A's: it leaves, never shown as Unknown here.
+  await waitFor(() => {
+    expect(within(list).queryByTestId('sighting-face-1')).toBeNull();
+  });
+  expect(within(list).getByTestId('sighting-face-4')).toBe(kept);
+  expect(pagesRead()).toHaveLength(2);
 });
 
 test("a person's sightings are two lists: those that can be a sample, and those too small or unclear with why", async () => {
