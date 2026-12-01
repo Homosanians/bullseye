@@ -2114,6 +2114,9 @@ export const english = {
     },
     faceCoverage: {
       title: 'Face coverage',
+      none: 'No measurement yet.',
+      run: 'Run',
+      runAgain: 'Run again',
       failed: 'The face coverage could not be loaded. {reason}.',
       planning: 'Reading the person tracks of the window.',
       planFailed: 'The person tracks of the window could not be read. Start the measurement again.',
