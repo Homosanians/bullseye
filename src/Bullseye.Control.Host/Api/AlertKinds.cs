@@ -85,6 +85,8 @@ public static class AlertKinds
     /// under 2 times the usual. AI load, 2026-11-15.
     /// </summary>
     public const string AiModuleOverUsual = "ai-module-over-usual";
+
+    public const string LogsDatabaseRefused = "logs-database-refused";
     /// <summary>
     /// Warning: an open case holds clips, and the recorder is older than the contract that can keep locked footage, so it ignores the
     /// lock and retention may delete the footage of those clips. Update the recorder.

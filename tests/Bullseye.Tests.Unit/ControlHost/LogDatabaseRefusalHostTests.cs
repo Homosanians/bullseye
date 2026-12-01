@@ -1,0 +1,65 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Store;
+using Bullseye.Tests.Unit.Storage;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Bullseye.Tests.Unit.ControlHost;
+
+/// <summary>
+/// The composition root as production builds it, over a <c>logs.sqlite</c> it must refuse: the host starts and stays up, says why in
+/// health, and leaves the file as it found it.
+/// </summary>
+public sealed class LogDatabaseRefusalHostTests
+{
+    [Fact]
+    public async Task A_newer_logs_database_leaves_the_host_up_says_why_in_health_and_keeps_every_byte()
+    {
+        using var directory = new TempDirectory();
+        string path = Path.Combine(directory.Path, LogDatabase.FileName);
+        using (LogDatabase first = LogDatabase.Open(path, TimeProvider.System, NullLogger.Instance))
+        {
+            first.Write((connection, transaction) =>
+            {
+                using SqliteCommand command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = "UPDATE meta SET value = '99' WHERE key = 'schema_version';";
+                return command.ExecuteNonQuery();
+            });
+        }
+
+        byte[] before = File.ReadAllBytes(path);
+        ControlOptions options = ControlHostFixture.OptionsFor(directory.Path, withAdmin: true);
+        await using (WebApplication app = ControlApp.Build(options, ControlHostFixture.UseTestServerWithoutNetwork, TextWriter.Null))
+        {
+            await app.StartAsync();
+            IHostApplicationLifetime lifetime = app.Services.GetRequiredService<IHostApplicationLifetime>();
+            using HttpClient client = app.GetTestClient();
+            client.BaseAddress = new Uri("http://bullseye.test/");
+
+            // The background services run on their own tasks: one that fails at its start stops the host within this time.
+            await Task.Delay(TimeSpan.FromSeconds(3));
+
+            using HttpResponseMessage signedIn = await client.PostAsJsonAsync("api/v1/session", new { username = ControlHostFixture.AdminUser, password = ControlHostFixture.AdminPassword });
+            Assert.Equal(HttpStatusCode.OK, signedIn.StatusCode);
+            using HttpResponseMessage ready = await client.GetAsync("api/v1/health/ready");
+            Assert.Equal(HttpStatusCode.OK, ready.StatusCode);
+            using JsonDocument health = JsonDocument.Parse(await client.GetStringAsync("api/v1/health"));
+            JsonElement alert = Assert.Single(health.RootElement.GetProperty("alerts").EnumerateArray(), each => each.GetProperty("kind").GetString() == AlertKinds.LogsDatabaseRefused);
+            Assert.Equal("error", alert.GetProperty("severity").GetString());
+            Assert.Contains("schema version 99", alert.GetProperty("message").GetString(), StringComparison.Ordinal);
+            Assert.False(lifetime.ApplicationStopping.IsCancellationRequested);
+        }
+
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Equal([LogDatabase.FileName + ".lock"], Directory.GetFiles(directory.Path, LogDatabase.FileName + ".*").Select(Path.GetFileName));
+    }
+}

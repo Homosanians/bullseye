@@ -641,6 +641,13 @@ public sealed class LogDatabase : IDisposable
     /// <exception cref="IOException">The database is already open, here or in another process, or the directory cannot be written.</exception>
     public static LogDatabase Open(string path, TimeProvider time, ILogger logger) => Open(path, time, logger, Migrations);
 
+    public const int BackupsKept = 2;
+
+    public string? Problem { get; private set; }
+
+    internal static LogDatabase Open(string path, TimeProvider time, ILogger logger, IReadOnlyList<string> migrations, Func<string, long> freeBytes) =>
+        Open(path, time, logger, migrations);
+
     internal static LogDatabase Open(string path, TimeProvider time, ILogger logger, IReadOnlyList<string> migrations)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
@@ -865,5 +872,22 @@ public sealed class LogDatabase : IDisposable
         command.Transaction = transaction;
         command.CommandText = sql;
         command.ExecuteNonQuery();
+    }
+}
+
+public sealed class LogDatabaseRefusedException : InvalidOperationException
+{
+    public LogDatabaseRefusedException()
+    {
+    }
+
+    public LogDatabaseRefusedException(string message)
+        : base(message)
+    {
+    }
+
+    public LogDatabaseRefusedException(string message, Exception innerException)
+        : base(message, innerException)
+    {
     }
 }
