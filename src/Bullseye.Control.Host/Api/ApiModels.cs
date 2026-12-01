@@ -8,12 +8,12 @@ namespace Bullseye.Control.Host.Api;
 
 /// <summary>
 /// <paramref name="State"/> is <c>setup</c>, <c>signedOut</c> or <c>signedIn</c>; <paramref name="UserName"/> and <paramref name="Me"/> are null unless signed in.
-/// <see cref="Version"/> is the running version, <c>X.Y.Z[-pre][+commit]</c>, told before any sign-in: the sign-in page links to the source of that
-/// commit (AGPL section 13).
+/// <see cref="Version"/> is the running version, <c>X.Y.Z[-pre][+commit]</c>, for a signed-in user only: the answer anyone can read names
+/// no build, which would tell an attacker which known bugs fit it. Signed in, the app links to the source of that commit (AGPL section 13).
 /// </summary>
 public sealed record SessionModel(string State, string? UserName, MeModel? Me = null)
 {
-    public string Version { get; init; } = Hosting.ProductVersion.Current.ToString();
+    public string? Version { get; init; }
 
     public static SessionModel Setup { get; } = new("setup", null);
 
@@ -26,7 +26,7 @@ public sealed record SessionModel(string State, string? UserName, MeModel? Me = 
     public static SessionModel SignedIn(UserRecord user, TimeSpan eventLeadIn, IReadOnlyList<UserFeature>? features = null)
     {
         ArgumentNullException.ThrowIfNull(user);
-        return new("signedIn", user.Name, MeModel.Of(user, eventLeadIn, features));
+        return new("signedIn", user.Name, MeModel.Of(user, eventLeadIn, features)) { Version = Hosting.ProductVersion.Current.ToString() };
     }
 }
 

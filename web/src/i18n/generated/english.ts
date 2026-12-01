@@ -130,7 +130,7 @@ export const english = {
     },
     sourceCode: {
       link: 'Source code',
-      licence: 'Licensed under AGPL-3.0',
+      licence: 'Licensed under AGPL-3.0-or-later',
       label: 'Open source',
     },
     signIn: {

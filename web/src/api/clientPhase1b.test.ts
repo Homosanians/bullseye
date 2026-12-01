@@ -583,7 +583,6 @@ test('a session answer without me, from a server before Phase 1b, reads as no on
     state: 'signedOut',
     userName: null,
     me: null,
-    version: '',
   });
 });
 

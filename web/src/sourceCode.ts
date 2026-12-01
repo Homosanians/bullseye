@@ -15,7 +15,14 @@ function commitOf(version: string): string | null {
   return /^[0-9a-f]{7,40}$/.test(commit) ? commit : null;
 }
 
-/** The repository at the running commit; at its main branch for a build that has none (a dev build). */
-export function sourceCodeUrl(version: string, base: string = SOURCE_REPOSITORY_URL): string {
-  return `${base.replace(/\/+$/, '')}/tree/${commitOf(version) ?? 'main'}`;
+/**
+ * The repository at the running commit; at its main branch for a build that has none (a dev build).
+ * With no version (before a sign-in, when the server names no build) the repository itself.
+ */
+export function sourceCodeUrl(
+  version: string | null,
+  base: string = SOURCE_REPOSITORY_URL,
+): string {
+  const root = base.replace(/\/+$/, '');
+  return version === null ? root : `${root}/tree/${commitOf(version) ?? 'main'}`;
 }

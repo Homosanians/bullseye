@@ -1137,7 +1137,12 @@ test('the sign-in page never links to a commit, even if the answer names one', a
   const box = createMockControlPlane();
   const { fetch } = intercept(box, (method, path) =>
     method === 'GET' && path === 'session'
-      ? Response.json({ state: 'signedOut', userName: null, me: null, version: '0.0.0-lan+deadbee1' })
+      ? Response.json({
+          state: 'signedOut',
+          userName: null,
+          me: null,
+          version: '0.0.0-lan+deadbee1',
+        })
       : undefined,
   );
   renderGate(box, fetch);

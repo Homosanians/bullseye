@@ -377,8 +377,8 @@ export interface Session {
   userName: string | null;
   /** The signed-in user; null unless signed in. */
   me: Me | null;
-  /** The version the server runs, `X.Y.Z[-pre][+commit]`; told before sign-in, for the link to its source. */
-  version: string;
+  /** The version the server runs, `X.Y.Z[-pre][+commit]`; only for a signed-in user (the open answer names no build). */
+  version?: string;
 }
 
 /** For `POST session`, and with the setup code for `POST setup`. */

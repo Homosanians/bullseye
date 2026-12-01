@@ -211,7 +211,6 @@ export function SessionGate({ children }: SessionGateProps) {
       <SignIn
         key={firstRun ? 'setup' : 'sign-in'}
         firstRun={firstRun}
-        version={state.session.version}
         notice={state.notice}
         onSignedIn={(session) => {
           setState({ kind: 'known', session, notice: null });

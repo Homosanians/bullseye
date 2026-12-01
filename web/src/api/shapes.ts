@@ -495,24 +495,20 @@ function isFieldError(value: unknown): value is FieldError {
 
 /**
  * Accepts an answer without `me`, as a server from before Phase 1b sends: `withMe` (in the
- * client) turns it into null before the UI sees it, as `knownKind` does for a device. The same
- * for `version`: an answer without it reads as an empty version, which links to the main branch.
+ * client) turns it into null before the UI sees it, as `knownKind` does for a device.
  */
 export function isSession(value: unknown): value is Session {
   return (
     isRecord(value) &&
     isOneOf(SESSION_STATES, value.state) &&
     isNullable(isString)(value.userName) &&
-    (value.me === undefined || value.me === null || isMe(value.me)) &&
-    (value.version === undefined || isString(value.version))
+    (value.me === undefined || value.me === null || isMe(value.me))
   );
 }
 
-/** A session answer with `me` and `version` always present. */
-export function withMe(
-  session: Partial<Pick<Session, 'version'>> & Omit<Session, 'version'>,
-): Session {
-  return { ...session, me: session.me ?? null, version: session.version ?? '' };
+/** A session answer with `me` always present. */
+export function withMe(session: Session): Session {
+  return { ...session, me: session.me ?? null };
 }
 
 export function isTimeRange(value: unknown): value is TimeRange {

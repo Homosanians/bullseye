@@ -54,7 +54,7 @@ test('the mock starts signed in, and signed out it answers 401 to everything but
 
   plane.signOut();
 
-  expect(await client.getSession()).toMatchObject({ state: 'signedOut', userName: null, me: null });
+  expect(await client.getSession()).toEqual({ state: 'signedOut', userName: null, me: null });
   expect((await problemOf(client.listDevices())).type).toBe(PROBLEM_SESSION_REQUIRED);
   expect(
     await client.signIn({ username: MOCK_ADMIN_USERNAME, password: MOCK_ADMIN_PASSWORD }),
@@ -78,7 +78,7 @@ test('signing out ends the session, and signing out without one is a 401 like an
 
   await client.signOut();
 
-  expect(await client.getSession()).toMatchObject({ state: 'signedOut', userName: null, me: null });
+  expect(await client.getSession()).toEqual({ state: 'signedOut', userName: null, me: null });
   expect((await problemOf(client.signOut())).type).toBe(PROBLEM_SESSION_REQUIRED);
 });
 

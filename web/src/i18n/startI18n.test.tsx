@@ -15,13 +15,7 @@ function renderSignIn(i18n: ReturnType<typeof startI18n>['i18n']) {
   return render(
     <I18nextProvider i18n={i18n}>
       <ApiContext value={{} as ApiClient}>
-        <SignIn
-          firstRun={false}
-          version="0.0.0-dev"
-          notice={null}
-          onSignedIn={vi.fn()}
-          onSetupDone={vi.fn()}
-        />
+        <SignIn firstRun={false} notice={null} onSignedIn={vi.fn()} onSetupDone={vi.fn()} />
       </ApiContext>
     </I18nextProvider>,
   );

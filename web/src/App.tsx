@@ -131,7 +131,7 @@ function ShellTopBar({
 
 /** The app shell: top bar, icon rail and the current area's screen. */
 export function App({
-  session = { state: 'signedIn', userName: 'Admin', me: FULL_ME, version: '0.0.0-dev' },
+  session = { state: 'signedIn', userName: 'Admin', me: FULL_ME },
   onSignOut = () => undefined,
 }: {
   session?: Session;

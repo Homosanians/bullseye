@@ -157,7 +157,7 @@ Bullseye is under the GNU AGPL, version 3 or later ([LICENSE](LICENSE)); your co
 
 **Forks that run a modified server.** AGPL section 13 obliges you to offer your users the source of what you run. The
 **Source code** link, on the sign-in page and under **System**, points at
-`https://github.com/Homosanians/bullseye/tree/<commit>`, which is not your source. Point it at yours: set
+`https://github.com/Homosanians/bullseye` (under **System**, at `/tree/<commit>`), which is not your source. Point it at yours: set
 `VITE_SOURCE_URL` to your repository's address when you build the web app (`web/src/sourceCode.ts`), or pass
 `--build-arg BULLSEYE_SOURCE_URL=<address>` when you build the image. Your commit must be published there.
 

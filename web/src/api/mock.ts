@@ -1074,10 +1074,9 @@ export function createMockControlPlane(
   };
 
   const session = (): Session => {
-    const version = phase1b.runningVersion();
-    if (!signedIn) return { state: 'signedOut', userName: null, me: null, version };
+    if (!signedIn) return { state: 'signedOut', userName: null, me: null };
     const me = phase1b.me();
-    return { state: 'signedIn', userName: me.name, me, version };
+    return { state: 'signedIn', userName: me.name, me, version: phase1b.runningVersion() };
   };
 
   /** A settings answer of the store as the API's answer. */

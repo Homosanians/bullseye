@@ -22,8 +22,6 @@ import styles from './screens.module.css';
 export interface SignInProps {
   /** A box without an account: the form makes the first one, an admin. */
   firstRun: boolean;
-  /** The version the server runs: the page links to its source (AGPL section 13), signed in or not. */
-  version: string;
   /** Something to tell the user before they type, such as that the session ended. */
   notice: string | null;
   onSignedIn: (session: Session) => void;
@@ -69,7 +67,7 @@ function describeFailure(t: TFunction, error: unknown): string {
  * when the form is sent, and the field is emptied at that moment. It is in no component state.
  * The setup code is uncontrolled too, and stays in its field so a typo can be corrected.
  */
-export function SignIn({ firstRun, version, notice, onSignedIn, onSetupDone }: SignInProps) {
+export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProps) {
   const api = useApi();
   const { t } = useTranslation('core');
   const titleId = useId();
@@ -254,7 +252,7 @@ export function SignIn({ firstRun, version, notice, onSignedIn, onSetupDone }: S
         <ErrorAlert className={styles.signInAlert}>{failure}</ErrorAlert>
       </form>
       <footer className={styles.signInFooter}>
-        <SourceCode version={version} />
+        <SourceCode />
       </footer>
     </div>
   );
