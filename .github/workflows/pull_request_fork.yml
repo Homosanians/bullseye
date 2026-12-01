@@ -96,11 +96,7 @@ jobs:
         name: Install
         working-directory: docs
         run: npm ci --ignore-scripts
-      - if: steps.changed.outputs.docs == 'true'
-        name: Type-check
-        working-directory: docs
-        run: npm run typecheck
-      # docusaurus.config.ts sets onBrokenLinks and onBrokenAnchors to 'throw'.
+      # starlight-links-validator (astro.config.mjs) fails the build on a broken link or anchor.
       - if: steps.changed.outputs.docs == 'true'
         name: Build
         working-directory: docs

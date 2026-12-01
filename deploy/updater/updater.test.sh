@@ -937,11 +937,11 @@ if grep -qE 'docker (run|create)' <<<"$code" && [ "$(grep -cE 'docker (run|creat
   pass "the only container it starts outside compose is its own new image, by digest"
 else fail "docker run" "$(grep -nE 'docker (run|create)' <<<"$code")"; fi
 # The steps a refusal points to are there: Updating, "Update by hand" (#update-by-hand).
-if grep -qx '## Update by hand' "$repo/docs/docs/updating.md" && grep -qF 'updating.md#update-by-hand' "$script"; then
+if grep -qx '## Update by hand' "$repo/docs/src/content/docs/updating.md" && grep -qF 'updating.md#update-by-hand' "$script"; then
   pass "a refusal's steps by hand exist on the Updating page"
 else fail "steps by hand" "no '## Update by hand' in updating.md, or the script does not point to it"; fi
 # Both endings are documented: interrupted (nothing changed) and rolled-back (a switch undone).
-if grep -q '`interrupted`' "$repo/docs/docs/updating.md" && grep -q '`rolled-back`' "$repo/docs/docs/updating.md"; then
+if grep -q '`interrupted`' "$repo/docs/src/content/docs/updating.md" && grep -q '`rolled-back`' "$repo/docs/src/content/docs/updating.md"; then
   pass "interrupted and rolled-back are documented"
 else fail "states documented" "updating.md lacks interrupted or rolled-back"; fi
 # The signature rules are the install script's: the same first signed release and the same signer.
