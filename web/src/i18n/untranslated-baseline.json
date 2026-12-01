@@ -100,7 +100,7 @@
   "screens/settings/NotificationsSection.tsx": 26,
   "screens/settings/PermissionTree.tsx": 2,
   "screens/settings/PtzSettings.tsx": 4,
-  "screens/settings/RetentionAutomatic.tsx": 14,
+  "screens/settings/RetentionAutomatic.tsx": 7,
   "screens/settings/RetentionEvents.tsx": 4,
   "screens/settings/ScopeField.tsx": 5,
   "screens/settings/search/ActionResults.tsx": 1,
