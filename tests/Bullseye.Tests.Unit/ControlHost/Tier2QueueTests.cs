@@ -106,9 +106,10 @@ public sealed class Tier2QueueTests : IDisposable
 
         Assert.Equal(Tier2Classes.InOrder, order);
 
-        // Catch-up is recent work the user notices, so it goes before the second look and a long re-index after both.
+        // Catch-up is recent work the user notices, so it goes before the second look and a long re-index after both;
+        // an admin's face coverage measurement is last of all.
         Assert.Equal(
-            [Tier2Classes.Alert, Tier2Classes.Detection, Tier2Classes.Offset, Tier2Classes.Catchup, Tier2Classes.Recheck, Tier2Classes.Reindex],
+            [Tier2Classes.Alert, Tier2Classes.Detection, Tier2Classes.Offset, Tier2Classes.Catchup, Tier2Classes.Recheck, Tier2Classes.Reindex, Tier2Classes.Measure],
             Tier2Classes.InOrder);
     }
 

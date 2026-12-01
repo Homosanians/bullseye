@@ -128,6 +128,8 @@ export const PROBLEM_CAMERA_UNREACHABLE = 'urn:bullseye:problem:camera-unreachab
 /** 409: a scan for cameras is running already; the box runs one at a time. */
 export const PROBLEM_SCAN_RUNNING = 'urn:bullseye:problem:scan-running';
 export const PROBLEM_PREVIEWS_BUSY = 'urn:bullseye:problem:previews-busy';
+/** 409: a face coverage measurement's dense re-read is still going; a new one waits for it. */
+export const PROBLEM_MEASURE_RUNNING = 'urn:bullseye:problem:measure-running';
 /** 401: there is no session, or it ended. The only 401 the API sends. */
 export const PROBLEM_SESSION_REQUIRED = 'urn:bullseye:problem:session-required';
 /** 422: the user name or password of this site is wrong. Not a 401: there was no session to lose. */
@@ -5064,6 +5066,104 @@ export const FILTERS_ROUTES = [
   'PUT devices/{id}/ptz/follow/rule',
 ] as const satisfies readonly RouteKey[];
 
+// ---------- Face coverage measurement ----------
+
+/** A spread of values: the median (null with none), and the count in each bucket, the lowest first. */
+export interface FaceCoverageSpread {
+  median: number | null;
+  buckets: number[];
+}
+
+/**
+ * What the normal passes read of one camera's person tracks in the window. `height` spreads each
+ * track's largest face (px; buckets under 40, 40 to 79, 80 to 119, 120 and up) and `quality` its
+ * best quality (under 0.3, 0.3 to 0.55, 0.55 and up), over the tracks with a face. The rest are
+ * counts of tracks, but `headMedian`: the head estimated at the largest box (px), null when the
+ * camera's main stream size is unknown.
+ */
+export interface FaceCoverageCamera {
+  cameraId: string;
+  tracks: number;
+  withFace: number;
+  height: FaceCoverageSpread;
+  quality: FaceCoverageSpread;
+  /** With a face read at least `floorPx` high. */
+  face80: number;
+  /** Largest box touched an edge, so the nearest moment was never a second-pass candidate. */
+  cutNearest: number;
+  /** Second pass skipped because the first pass matched. */
+  secondSkipped: number;
+  headMedian: number | null;
+  /** Head estimated at least `floorPx`, no read that high: big enough, not read. */
+  lostNotRead: number;
+}
+
+/** What the dense re-read found on one camera, next to the normal passes' reads of the same tracks. */
+export interface FaceRereadCamera {
+  cameraId: string;
+  tracks: number;
+  /** Tracks whose every job has ended. */
+  settled: number;
+  bestHeightMedian: number | null;
+  bestQualityMedian: number | null;
+  best80: number;
+  normalHeightMedian: number | null;
+  normal80: number;
+  /** Could reach `floorPx`, were not read at it. */
+  gained: number;
+  /** Where the best face was, 0 the track's start to 1 its end. */
+  whereMedian: number | null;
+  bestCut: number;
+  native: number;
+}
+
+export type FaceCoverageState = 'planning' | 'reading' | 'done' | 'failed';
+
+/** The latest face coverage measurement: numbers and camera ids only. */
+export interface FaceCoverageReport {
+  id: string;
+  /** `planning` while the analysis reads the tracks (nothing else filled yet), `reading` while the re-read's work waits or runs, `done`, or `failed`. */
+  state: FaceCoverageState;
+  made: string;
+  from: string;
+  to: string;
+  /** The share of a person's box height taken as the head: 1/7. */
+  headRatio: number;
+  /** The face height every "80" count uses (the enrolment floor). */
+  floorPx: number;
+  /** The window held more tracks than are read; the newest were. */
+  capped: boolean;
+  cameras: FaceCoverageCamera[];
+  sampled: number;
+  jobs: number;
+  pending: number;
+  reread: FaceRereadCamera[];
+}
+
+export interface FaceCoverageRequest {
+  /** 1 to 30; 7 unless said. */
+  days?: number;
+  /** Tracks to re-read densely, 0 to 200; 50 unless said, 0 for none. */
+  sample?: number;
+}
+
+export interface ApiRoutes {
+  /**
+   * Admin, with face recognition on. 202 with the analysis done and the dense re-read queued; 409
+   * `PROBLEM_MEASURE_RUNNING` while the one before still reads; 422 `PROBLEM_VALIDATION` for days or
+   * sample out of bounds.
+   */
+  'POST faces/coverage': Route<FaceCoverageRequest, FaceCoverageReport>;
+  /** Admin. The latest measurement, its re-read so far; 404 before the first. */
+  'GET faces/coverage': Route<undefined, FaceCoverageReport>;
+}
+
+/** The face coverage measurement's routes. */
+export const FACE_COVERAGE_ROUTES = [
+  'POST faces/coverage',
+  'GET faces/coverage',
+] as const satisfies readonly RouteKey[];
+
 export const ROUTES = [
   ...PHASE_1_ROUTES,
   ...PHASE_1B_ROUTES,
@@ -5080,6 +5180,7 @@ export const ROUTES = [
   ...REPLAY_ROUTES,
   ...PHASE_1K_ROUTES,
   ...MODES_ROUTES,
+  ...FACE_COVERAGE_ROUTES,
 ] as const satisfies readonly RouteKey[];
 
 // Fails to compile when a route is in ApiRoutes and not in ROUTES.

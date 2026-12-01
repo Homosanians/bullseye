@@ -64,6 +64,7 @@ export default defineConfig({
             'models',
             'plates',
             'faces',
+            'face-coverage',
             'smart-search',
           ],
         },
