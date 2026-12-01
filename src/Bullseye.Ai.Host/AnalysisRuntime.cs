@@ -108,7 +108,7 @@ public sealed class AnalysisRuntime : IDisposable
         _time = time;
         _logger = logger;
         _worker = new InferenceWorker(factory, detectorMetrics, time, logger, computingJobs, LinuxThreadClock.TryOpen);
-        RecheckPacing = new Tier2.RecheckPacing(() => _worker.LiveWait, () => ShedByRecheckTotal, time);
+        BackgroundPacing = new Tier2.BackgroundPacing(() => _worker.LiveWait, () => ShedByRecheckTotal + ShedByModuleWorkTotal, time);
         _gpu = gpu;
         _hardwareDecode = hardwareDecode;
         _cpu = cpu;
@@ -123,8 +123,8 @@ public sealed class AnalysisRuntime : IDisposable
 
     internal InferenceWorker Worker => _worker;
 
-    /// <summary>The second look's pace: how fast its frames may go to the detector beside the live cameras'.</summary>
-    internal Tier2.RecheckPacing RecheckPacing { get; }
+    /// <summary>The one pace of every background class of tier-2 work: how fast the second look's frames and a module's background steps may go beside the live cameras'.</summary>
+    internal Tier2.BackgroundPacing BackgroundPacing { get; }
 
     /// <summary>The width the cameras decode at now: the model's input width (<see cref="WidthOf"/>).</summary>
     internal int AnalysisWidth
@@ -349,7 +349,7 @@ public sealed class AnalysisRuntime : IDisposable
             ModelLoadMs = worker.LoadMs,
             StartId = StartId,
             DetectorFrames = _worker.Frames.ToWire(),
-            RecheckPacing = RecheckPacing.ToWire(),
+            RecheckPacing = BackgroundPacing.ToWire(),
         };
         GpuReading gpu = _gpu?.Read() ?? new GpuReading(GpuFigures.Unavailable, -1);
         reply.GpuBusy = gpu.Busy;
@@ -769,7 +769,7 @@ public sealed class AnalysisRuntime : IDisposable
         }
     }
 
-    /// <summary>Of <see cref="ShedFramesTotal"/>, the skips the second look caused (<see cref="LatestFrameSlot.ShedByRecheck"/>): what its pace halves at.</summary>
+    /// <summary>Of <see cref="ShedFramesTotal"/>, the skips the second look caused (<see cref="LatestFrameSlot.ShedByRecheck"/>): what the background pace halves at.</summary>
     public long ShedByRecheckTotal
     {
         get
@@ -777,6 +777,21 @@ public sealed class AnalysisRuntime : IDisposable
             lock (_gate)
             {
                 return _runners.Values.Sum(runner => runner.Slot.ShedByRecheck);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Of <see cref="ShedFramesTotal"/>, the skips taken while a module's background work computed (<see cref="LatestFrameSlot.ShedByModuleWork"/>): what the
+    /// background pace halves at beside the second look's own.
+    /// </summary>
+    public long ShedByModuleWorkTotal
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _runners.Values.Sum(runner => runner.Slot.ShedByModuleWork);
             }
         }
     }

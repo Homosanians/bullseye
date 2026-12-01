@@ -332,8 +332,11 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
         }
     }
 
-    /// <summary>How long one tier-2 job may take before the AI host counts as not answering.</summary>
-    public static readonly TimeSpan Tier2Timeout = TimeSpan.FromSeconds(100);
+    /// <summary>
+    /// How long one tier-2 job may take before the AI host counts as not answering: its longest job (90 s) after a background job's wait for its first
+    /// turn, which takes nothing (15 s; PR 551 re-review), and room to spare.
+    /// </summary>
+    public static readonly TimeSpan Tier2Timeout = TimeSpan.FromSeconds(110);
 
     public async Task TriggerAsync(string cameraId, DateTimeOffset until, string source, string kind, CancellationToken cancellation)
     {

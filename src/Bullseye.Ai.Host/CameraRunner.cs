@@ -87,7 +87,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         _time = time;
         _logger = logger;
         _driver = new CameraPipelineDriver(settings, nextTrackNumber, this, trace);
-        _slot = new LatestFrameSlot(settings.CameraId, worker.Rechecks, worker.CausedByRecheck);
+        _slot = new LatestFrameSlot(settings.CameraId, worker.Rechecks, worker.CausedByRecheck, worker.ModuleWork);
         _shedHour = new HourlyCount(time);
         _decoding = new CameraDecoding(feed, decoder, analysisWidth, metrics, time, logger, OnFrame, OnEnded, initialFormat, DecodeFrom, buffer);
     }

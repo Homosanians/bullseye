@@ -3,10 +3,10 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
-import type { Device, ModuleInfo } from '../../api/types';
+import type { Device } from '../../api/types';
 import { cameraContributedPaths } from '../../modules/contributions';
 import { ModuleSettings } from '../../modules/ModuleSettings';
-import { DETECTION, detectionShown } from '../../modules/detection/detection';
+import { detectionShown } from '../../modules/detection/detection';
 import { useModules } from '../../modules/useModules';
 import { filtersLeftWithoutZone, useZoneDraft } from '../zones/zoneDraft';
 import { ZoneEditor } from '../zones/ZoneEditor';
@@ -28,7 +28,6 @@ import { CameraNotifications } from './CameraNotifications';
 import { PtzSettings } from './PtzSettings';
 import { AUTOTRACK_CAMERA_PATHS } from './AutotrackSettings';
 import { ChoiceSetting } from './fields';
-import { HourlyBudgetSetting } from './ModulesBudget';
 import { SaveBar, ScopeLoading, SectionForm, type StagedEdit } from './SectionForm';
 import {
   CAMERA_RETENTION_PATHS,
@@ -81,32 +80,14 @@ export const CAMERA_PANEL_PATHS = [
   'clock.sync',
   ...DETECTION_PATHS,
   'notifications.break_time',
-  // A camera's own share of the analysis budget (1f D6), drawn while a module of footage is on.
-  'analysis.tier2_hourly_seconds',
 ] as const;
 
 export type CameraPanelTab = 'overview' | 'settings' | 'streams' | 'zones' | 'notifications';
-
-/**
- * Whether a module of recorded footage (any but detection) is on for a camera: it lists the camera
- * among those it is on for, or its switch is global only and on, which is on for every camera.
- */
-export function footageOn(modules: readonly ModuleInfo[], cameraId: string): boolean {
-  return modules.some(
-    (module) =>
-      module.id !== DETECTION &&
-      module.state !== 'unavailable' &&
-      (module.onCameras.includes(cameraId) ||
-        (module.on && !module.switchScopes.includes('camera'))),
-  );
-}
 
 /** The camera's detection settings; the row about a PTZ camera away from home only for a PTZ camera. */
 function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: SettingsScope }) {
   const api = useApi();
   const drawn = useDetectionGroupDrawn('camera.detection');
-  // A module of recorded footage on for this camera: its own hourly budget (1f D6).
-  const footage = footageOn(useModules(), deviceId);
   const [ptz, setPtz] = useState(false);
   useEffect(() => {
     let current = true;
@@ -125,7 +106,6 @@ function DetectionGroup({ deviceId, scope }: { deviceId: string; scope: Settings
     <SettingGroup title="Detection">
       <DetectionRows scope={scope} layer="camera" ptz={ptz} />
       <ModuleSettings target="camera.detection" scope={scope} camera={deviceId} />
-      {footage && <HourlyBudgetSetting scope={scope} layer="camera" />}
     </SettingGroup>
   );
 }

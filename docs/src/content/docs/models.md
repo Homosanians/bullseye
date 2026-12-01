@@ -72,8 +72,8 @@ set in use, at the same version. So a switch changes what search can find:
 
 When you choose another set, the dialog offers **Switch and reindex**. It saves the choice and
 starts a re-index of every camera the module is on for, over the hours that hold descriptions of
-another set. The re-index runs in the background within the
-[analysis budget](background-analysis.md#the-budget), after the cameras' own work, so on a busy server it
+another set. The re-index runs in the background at the
+[background pace](background-analysis.md#priorities-and-the-background-pace), after the cameras' own work, so on a busy server it
 takes a while. If it could not start, the card says how many hours of older footage are not read with
 the set in use, with **Retry**. Smart search's automatic catch-up also describes older hours that
 have no description of the set in use, when Bullseye has time to spare.

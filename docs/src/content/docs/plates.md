@@ -143,8 +143,8 @@ camera, the time and how sure the read was, and the plate's crop as its picture.
   counted.
 - **Re-analysed footage never notifies.** Its matches are recorded and found by a search only.
 - **Reads that can notify go first.** On a camera where a list's filter could fire, the reads run
-  at once, ahead of other analysis and whatever the
-  [analysis budget](./modules.md#the-analysis-budget) says. Even so, a notice comes a few seconds
+  at once, ahead of other
+  [background analysis](./modules.md#background-analysis). Even so, a notice comes a few seconds
   after the vehicle: the plate is read from the recording, about one keyframe gap later.
 
 ## How long reads are kept

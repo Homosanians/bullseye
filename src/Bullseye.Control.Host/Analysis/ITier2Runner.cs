@@ -15,7 +15,7 @@ public interface ITier2Runner
 
     /// <summary>
     /// A search sentence as a vector of the asked text model (<c>EmbedText</c>, 1g D11), on the worker. Not a tier-2 job: it is not
-    /// queued and not counted against the hourly cap. One that runs no text model answers refused <c>unavailable</c>.
+    /// queued and not counted as tier-2 work. One that runs no text model answers refused <c>unavailable</c>.
     /// </summary>
     /// <exception cref="AiHostUnavailableException">The AI host is not wanted or not reachable.</exception>
     Task<TextEmbedReply> EmbedTextAsync(TextEmbedRequest request, CancellationToken cancellation) =>
@@ -23,7 +23,7 @@ public interface ITier2Runner
 
     /// <summary>
     /// The faces in one uploaded picture (<c>ReadFacePhoto</c>, 1h Q6), on the worker: how many the detector found and, with exactly one,
-    /// its crop, value and vector. Not a tier-2 job: it is not queued and not counted against the hourly cap. One that runs no faces
+    /// its crop, value and vector. Not a tier-2 job: it is not queued and not counted as tier-2 work. One that runs no faces
     /// module answers refused <c>unavailable</c>.
     /// </summary>
     /// <exception cref="AiHostUnavailableException">The AI host is not wanted or not reachable.</exception>
@@ -52,6 +52,6 @@ public sealed class Tier2MayHaveRunException : Exception
     public Tier2MayHaveRunException(TimeSpan waited, Exception inner)
         : base("The AI host did not answer the tier-2 job.", inner) => Waited = waited;
 
-    /// <summary>How long the call was waited on: charged to the budget as the job's wall time.</summary>
+    /// <summary>How long the call was waited on: counted as the job's wall time.</summary>
     public TimeSpan Waited { get; }
 }

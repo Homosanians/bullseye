@@ -7,17 +7,13 @@ import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import type { ReindexJobsPage, Tier2Backlog } from '../../api/types';
 import { AsAdmin } from '../../test/asAdmin';
-import i18n from 'i18next';
-import { formatClock } from '../../time/boxTime';
-import { resumeWords } from './ModulesBudget';
-import { footageOn } from './CameraPanel';
 import { FACES_MODULE, PLATES_MODULE } from '../../api/mockPhase1f';
 import type { ModuleInfo } from '../../api/types';
 import { reindexModules } from './Reindex';
 import { Settings } from '../Settings';
 
 /*
- * Settings › Intelligence, the tier-2 part (1f Task 19): the modules, the analysis budget and the
+ * Settings › Intelligence, the tier-2 part (1f Task 19): the modules, the background analysis and the
  * backlog, and re-analysing footage.
  */
 
@@ -37,7 +33,7 @@ const route = (input: string) => input.replace(/^api\/v1\//, '').replace(/\?.*$/
 
 /**
  * The page on the mock with plates on (globally, or for `cameras` alone); `read` changes a read's
- * answer by its route, and every write is kept. It opens `tab`, the Analysis budget tab unless said.
+ * answer by its route, and every write is kept. It opens `tab`, the Background analysis tab unless said.
  */
 async function renderPage({
   cameras,
@@ -94,37 +90,18 @@ async function renderPage({
 
 // ---------- The plan's tests (1f Task 19; "plates show needs models" is on the Modules page) ----------
 
-test('a spent cap shows the held count and when work resumes', async () => {
-  const resumes = new Date(Date.now() + 40 * 60_000).toISOString();
-  // The first camera's two waiting jobs are held; the others' are not.
-  await renderPage({
-    read: (target, body) =>
-      target === 'tier2/backlog'
-        ? ({
-            ...(body as Tier2Backlog),
-            rows: (body as Tier2Backlog).rows.map((row, index) => ({
-              ...row,
-              held: { detection: index === 0 ? 2 : 0 },
-            })),
-            hour: { usedSeconds: 640, capSeconds: 600, resumesAt: resumes },
-          } satisfies Tier2Backlog)
-        : undefined,
-  });
-  const budget = await screen.findByRole('region', { name: 'Analysis budget' });
-  // Today at its time, or "tomorrow at" when the forty minutes cross midnight.
-  expect(
-    await within(budget).findByText(
-      new RegExp(
-        `^2 jobs wait for the budget\\. Work resumes (tomorrow )?at ${formatClock(resumes)}\\.$`,
-      ),
-    ),
-  ).toBeInTheDocument();
-  // The meter names what went over the budget: alerts are never held, so use may pass the cap.
-  expect(
-    within(budget).getByRole('button', {
-      name: 'Analysis in the last hour: Used 10 min, Over the budget 40 s, Budget 10 min',
-    }),
-  ).toBeInTheDocument();
+test('background analysis shows the backlog with no budget, no held column and no cap', async () => {
+  // The hourly cap and the night's budget are gone; work waits only behind live work.
+  await renderPage();
+  const backlog = await screen.findByRole('region', { name: 'Backlog' });
+  const table = await within(backlog).findByRole('table', { name: 'Backlog' });
+  const headers = within(table)
+    .getAllByRole('columnheader')
+    .map((cell) => cell.textContent);
+  expect(headers.some((text) => text.startsWith('Waiting'))).toBe(true);
+  expect(headers.some((text) => text.startsWith('Held'))).toBe(false);
+  expect(screen.queryByRole('region', { name: 'Analysis budget' })).toBeNull();
+  expect(screen.queryByText(/wait for the budget/)).toBeNull();
 });
 
 test('the catch-up says in words how much is left and what can no longer be done', async () => {
@@ -365,7 +342,7 @@ test('the runs show the newest first, Load more adds older ones and goes at the 
   expect(within(card).queryByRole('button', { name: 'Load more' })).toBeNull();
 });
 
-test("a camera's panel has its own hourly budget only while a module of footage is on for it", async () => {
+test("a camera's panel has no hourly budget of its own, and plates' rows only where plates run", async () => {
   // Plates on for the gate alone.
   await renderPage({ cameras: ['gate'] });
   const user = userEvent.setup();
@@ -386,8 +363,8 @@ test("a camera's panel has its own hourly budget only while a module of footage 
     });
     return group;
   };
-  expect((await detection('Gate', true)).textContent).toContain('Hourly budget');
-  // Plates' block is only where plates run, and so is the budget.
+  expect((await detection('Gate', true)).textContent).not.toContain('Hourly budget');
+  // Plates' block is only where plates run; the budget row is gone.
   const yard = await detection('Yard', false);
   expect(yard.textContent).not.toContain('Hourly budget');
   expect(yard.textContent).not.toContain('Minimum plate height');
@@ -439,16 +416,6 @@ test('a start that some cameras took before one was refused says which, and asks
   await user.click(within(dialog).getByRole('button', { name: 'Close' }));
   const runs = await within(card).findByRole('table', { name: 'Re-analysis runs' });
   expect(within(runs).getByRole('cell', { name: 'Gate' })).toBeInTheDocument();
-});
-
-test('when held work resumes is said today, tomorrow, or with its date', () => {
-  const t = i18n.getFixedT('en', 'core');
-  const now = Date.parse('2026-11-10T20:00:00Z');
-  expect(resumeWords(t, '2026-11-10T21:30:00Z', now, 'UTC')).toBe(
-    `at ${formatClock(Date.parse('2026-11-10T21:30:00Z'), { timeZone: 'UTC' })}`,
-  );
-  expect(resumeWords(t, '2026-11-11T01:00:00Z', now, 'UTC')).toMatch(/^tomorrow at /);
-  expect(resumeWords(t, '2026-11-12T01:00:00Z', now, 'UTC')).toMatch(/^on .+ at /);
 });
 
 test('a model installed on Intelligence reads the modules again, so Needs models goes without a reload', async () => {
@@ -521,12 +488,4 @@ test('a module switched on before it became unavailable is not offered for re-an
     within(dialog).getByText('Licence plates will read this footage again with its current model.'),
   ).toBeInTheDocument();
   expect(writes.some((write) => write.includes('"module":"faces"'))).toBe(false);
-});
-
-test('a footage module whose switch is global only, on, is on for every camera', () => {
-  const module = { ...PLATES_MODULE, on: true, onCameras: [], state: 'on' as const };
-  // A switch of both levels lists the cameras it is on for; one that is global only lists none.
-  expect(footageOn([module], 'gate')).toBe(false);
-  expect(footageOn([{ ...module, switchScopes: ['global'] }], 'gate')).toBe(true);
-  expect(footageOn([{ ...module, on: false, switchScopes: ['global'] }], 'gate')).toBe(false);
 });
