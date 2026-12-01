@@ -240,5 +240,5 @@ In `web/`: `npm ci`, `npm run lint`, `npm test`, `npm run build`.
 
 ## Licence
 
-Bullseye's licence file is added before the repository opens. The third-party
+Bullseye is under the GNU Affero General Public License, version 3 or later: see [LICENSE](LICENSE). The third-party
 components in the image keep their own licences; their texts are in `/app/licenses` inside the image.
