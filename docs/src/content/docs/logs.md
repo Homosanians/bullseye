@@ -96,6 +96,21 @@ in the log as long as its footage is kept for it, even past **Keep events for** 
 Under Automatic retention with event footage Max allocated and no age limit (the defaults), no age bounds that footage, so
 its events follow **Keep events for**: past it, their footage is kept as continuous footage.
 
-**If `logs.sqlite` is lost**, Bullseye makes a new, empty one and goes on; one it cannot open is
-moved aside as `logs.sqlite.unusable-<milliseconds>`. Either way the event history and the audit
-log are gone, and so is the longer keeping of event footage, which follows the events in it.
+**If `logs.sqlite` is lost**, Bullseye makes a new, empty one and goes on. The event history and the
+audit log are gone, and so is the longer keeping of event footage, which follows the events in it.
+
+`logs.sqlite` also holds the faces Bullseye has seen, the verdicts, the background analysis queue,
+and the face splits and "not this person" marks. So Bullseye never replaces a file that is there.
+It refuses one it must not use, keeps it as it is, and goes on without it:
+- one a newer release wrote (it has a schema version this release does not know);
+- one it cannot read (not a database, or damaged), or whose schema version is not a number;
+- one whose update failed. The update is all or nothing: the file is left as it was, and the copy
+  taken before it stays (see [Backups](./updating.md#backups));
+- one that needs an update when the disk lacks the space for the copy before it: twice the file's size.
+
+Then events, faces, background analysis and the audit log are off, and recording, live view and
+playback go on. System, Health shows the error "Event and audit logs are off" with the reason. Nothing
+is moved, renamed or deleted. To fix it, run the release that wrote the file, or stop Bullseye and
+put back a copy (`logs.sqlite.v<N>.bak`) as [Going back to an earlier release](./updating.md#going-back-to-an-earlier-release)
+says. To start with empty logs instead, stop Bullseye and move `logs.sqlite` (with `logs.sqlite-wal`
+and `logs.sqlite-shm`) out of `/data` yourself: Bullseye makes a new one at the next start.

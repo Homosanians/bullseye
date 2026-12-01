@@ -6,6 +6,7 @@ using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.Storage;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,8 +43,11 @@ public sealed class LogDatabaseRefusalHostTests
         {
             await app.StartAsync();
             IHostApplicationLifetime lifetime = app.Services.GetRequiredService<IHostApplicationLifetime>();
-            using HttpClient client = app.GetTestClient();
-            client.BaseAddress = new Uri("http://bullseye.test/");
+            // A browser: the session's cookie goes with the next request.
+            using HttpClient client = new(new CookieContainerHandler(new CookieContainer()) { InnerHandler = app.GetTestServer().CreateHandler() })
+            {
+                BaseAddress = new Uri("http://bullseye.test/"),
+            };
 
             // The background services run on their own tasks: one that fails at its start stops the host within this time.
             await Task.Delay(TimeSpan.FromSeconds(3));
@@ -60,6 +64,9 @@ public sealed class LogDatabaseRefusalHostTests
         }
 
         Assert.Equal(before, File.ReadAllBytes(path));
-        Assert.Equal([LogDatabase.FileName + ".lock"], Directory.GetFiles(directory.Path, LogDatabase.FileName + ".*").Select(Path.GetFileName));
+        // Nothing set aside, copied or left beside it: the file and its lock only.
+        Assert.Equal(
+            [LogDatabase.FileName, LogDatabase.FileName + ".lock"],
+            Directory.GetFiles(directory.Path).Select(Path.GetFileName).Where(name => name!.StartsWith(LogDatabase.FileName, StringComparison.Ordinal)).Order(StringComparer.Ordinal));
     }
 }

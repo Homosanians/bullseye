@@ -86,6 +86,11 @@ public static class AlertKinds
     /// </summary>
     public const string AiModuleOverUsual = "ai-module-over-usual";
 
+    /// <summary>
+    /// Error: <c>logs.sqlite</c> was refused at the start (a newer release wrote it, it cannot be read, or its migration failed) and is
+    /// kept as it is; events, faces, background analysis and the audit log are off until the next start finds it usable. The message
+    /// has the reason.
+    /// </summary>
     public const string LogsDatabaseRefused = "logs-database-refused";
     /// <summary>
     /// Warning: an open case holds clips, and the recorder is older than the contract that can keep locked footage, so it ignores the
@@ -214,6 +219,6 @@ public static class AlertKinds
         DiskTooSlow, StorageFailing, StreamStopped, FilesystemUnreadable, IndexRebuilt, RetentionPolicyInvalid,
         RetentionLimitNotMet, RetentionLockedExceedsLimit, RetentionLimitUnreachable, RetentionDeleteFailed,
         SavedConfigurationUnreadable, IndexRowInvalid, ConfigurationNotSaved, WriteQueueBudgetTooSmall, IndexIncomplete, AnalysisFeedUnavailable, RetentionShortHistory, CameraClockRateCorrected,
-        RetentionEventTargetNotMet, MailFailing, AiModelRefused, AiModuleStuck, AiModuleOverUsual,
+        RetentionEventTargetNotMet, MailFailing, AiModelRefused, AiModuleStuck, AiModuleOverUsual, LogsDatabaseRefused,
     ];
 }

@@ -1,5 +1,6 @@
 using System.Diagnostics.Metrics;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Microsoft.Data.Sqlite;
@@ -43,7 +44,7 @@ public class MediaLinkTests
                 {
                     Bullseye.Control.Host.Analysis.PtzHomeTracker or Bullseye.Control.Host.Autotrack.AutotrackService
                         or Bullseye.Control.Host.Faces.FaceRetentionSweep or Bullseye.Control.Host.HomeAway.ModeClock
-                        or Bullseye.Control.Host.Tier2.SceneScheduler or Bullseye.Control.Host.Updates.AutoUpdate => new LeftOut(),
+                        or NeedsLogs<Bullseye.Control.Host.Tier2.SceneScheduler> or Bullseye.Control.Host.Updates.AutoUpdate => new LeftOut(),
                     var hosted => (Microsoft.Extensions.Hosting.IHostedService)hosted,
                 });
             }

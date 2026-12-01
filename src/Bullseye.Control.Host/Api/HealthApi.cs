@@ -243,7 +243,7 @@ public static class HealthApi
 /// camera's id or null. An alert's <c>since</c> is when the media core says it began, or else when
 /// this report first saw it; an alert that goes away and comes back starts again.
 /// </summary>
-public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, CaseStore? cases = null, Events.CameraEventPaths? eventPaths = null, CameraStates? states = null, Notifications.MailFailureAlerts? mailFailures = null, AiLoad.AiLoadSampler? aiLoad = null, Events.OpenEvents? openEvents = null)
+public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, CaseStore? cases = null, Events.CameraEventPaths? eventPaths = null, CameraStates? states = null, Notifications.MailFailureAlerts? mailFailures = null, AiLoad.AiLoadSampler? aiLoad = null, Events.OpenEvents? openEvents = null, LogDatabase? logs = null)
 {
     private readonly Lock _gate = new();
     private Dictionary<(string Kind, string? Camera), DateTimeOffset> _seen = [];
@@ -402,6 +402,12 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
                     alerts.Add((AlertKinds.CameraReconnecting, false, $"{camera.Name} stopped sending video. Bullseye keeps trying to reconnect.", camera.Id, null));
                 }
             }
+        }
+
+        // The logs database refused at the start (architecture review, 2026-12-02): kept as it is, and what is built on it is off.
+        if (logs?.Problem is { } refused)
+        {
+            alerts.Add((AlertKinds.LogsDatabaseRefused, true, $"The event and audit log database (logs.sqlite) is not in use: {refused}. It is kept as it is, and nothing in it is deleted. Events, faces, background analysis and the audit log are off; recording, live view and playback go on. Run the release that wrote it, or put back the copy taken before an update, as the documentation on going back to an earlier release says.", null, null));
         }
 
         AddAnalysisAlerts(alerts, analysis, stored, all);

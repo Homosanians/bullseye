@@ -40,6 +40,12 @@ public static class Problems
     public const string RecordingsIndexing = "urn:bullseye:problem:recordings-indexing";
 
     /// <summary>
+    /// 503: <c>logs.sqlite</c> was refused at the start and is kept as it is (<c>Store.LogDatabase.Problem</c>), so what is kept in it
+    /// (events, faces, background analysis, the audit log) cannot be read or changed until it is fixed. Health says why.
+    /// </summary>
+    public const string LogsOff = "urn:bullseye:problem:logs-off";
+
+    /// <summary>
     /// 422: the camera answered ONVIF but did not take the stream settings asked of it (a SOAP fault), gave
     /// them in a form this box cannot read, or has no ONVIF to set them with. The detail is in this box's words.
     /// </summary>

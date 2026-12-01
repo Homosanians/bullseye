@@ -13,7 +13,8 @@ namespace Bullseye.Control.Host.Hosting;
 /// nothing here can tell which do. The type and the stack are what a developer needs to find it.
 /// Because this handler answers, the exception handler middleware writes no line of its own.
 /// A <see cref="BadHttpRequestException"/> is the client's doing, not a failure, and is answered
-/// with its own status instead (<see cref="RefuseAsync"/>).
+/// with its own status instead (<see cref="RefuseAsync"/>). A <see cref="Store.LogDatabaseRefusedException"/> is not a failure of
+/// the request either: the logs database was refused at the start, and the answer is a 503 of type <see cref="Problems.LogsOff"/>.
 /// </summary>
 internal sealed class RequestFailureHandler(ILoggerFactory loggers) : IExceptionHandler
 {
@@ -31,6 +32,16 @@ internal sealed class RequestFailureHandler(ILoggerFactory loggers) : IException
         if (exception is BadHttpRequestException refused)
         {
             return await RefuseAsync(httpContext, route, refused).ConfigureAwait(false);
+        }
+
+        // Not a failure of this request: the logs database was refused at the start, which its own Error line and health already say.
+        if (exception is Store.LogDatabaseRefusedException && !httpContext.Response.HasStarted)
+        {
+            httpContext.Response.Clear();
+            await Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.LogsOff, "The event and audit logs are off", "System, Health says why.")
+                .ExecuteAsync(httpContext)
+                .ConfigureAwait(false);
+            return true;
         }
 
         string trace = Activity.Current?.TraceId.ToString() ?? httpContext.TraceIdentifier;
