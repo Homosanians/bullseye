@@ -354,7 +354,7 @@ test('the View options have the switch, off at first, and it is kept for this br
 
   const keep = within(await screen.findByRole('dialog', { name: 'View options' })).getByRole(
     'switch',
-    { name: 'Keep sub streams of all cameras open' },
+    { name: 'Keep streams open' },
   );
   expect(keep).toHaveAttribute('aria-checked', 'false');
   expect(keep).toHaveAccessibleDescription(

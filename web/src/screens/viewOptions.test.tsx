@@ -187,11 +187,11 @@ test('this browser places the other cameras on the left or the bottom, with help
   // The cost of keeping sub streams is behind an (i), not a paragraph in the panel.
   expect(
     within(browser).getByRole('button', {
-      name: 'More about Keep sub streams of all cameras open',
+      name: 'More about Keep streams open',
     }),
   ).toBeInTheDocument();
   expect(
-    within(browser).getByRole('switch', { name: /Keep sub streams/ }),
+    within(browser).getByRole('switch', { name: 'Keep streams open' }),
   ).toHaveAccessibleDescription(/Costs one low-quality stream/);
 });
 

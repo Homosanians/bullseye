@@ -103,12 +103,14 @@ test('a user who is not an admin has no Settings: the rail has none, and its old
 });
 
 test('the avatar menu names the person and their role, then Preferences, Change password and Sign out', async () => {
-  // The test styles are not scoped: another module's `.end` takes the pointer off the top bar's end.
-  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  const user = userEvent.setup();
   window.location.hash = '#/devices';
   renderApp(VIEWER, createMockControlPlane(Date.now(), { as: 'view' }).fetch);
 
-  await user.click(screen.getByRole('button', { name: 'Signed in as Ben' }));
+  // By keyboard: until PR 561 scopes the test styles, another module's unscoped `.end` sets
+  // pointer-events none on the top bar's end in jsdom (a browser has no such collision).
+  screen.getByRole('button', { name: 'Signed in as Ben' }).focus();
+  await user.keyboard('{Enter}');
   const menu = screen.getByRole('menu', { name: 'Account' });
   expect(within(menu).getByText('Ben')).toBeVisible();
   expect(within(menu).getByText('View only')).toBeVisible();
@@ -117,7 +119,8 @@ test('the avatar menu names the person and their role, then Preferences, Change 
     'Change password',
     'Sign out',
   ]);
-  await user.click(within(menu).getByRole('menuitem', { name: 'Preferences' }));
+  expect(within(menu).getByRole('menuitem', { name: 'Preferences' })).toHaveFocus();
+  await user.keyboard('{Enter}');
   expect(window.location.hash).toBe('#/preferences');
 });
 
@@ -211,7 +214,7 @@ test("the theme moves to the account once: the browser's choice is saved on firs
 });
 
 test('the top bar theme button saves to the account too', async () => {
-  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  const user = userEvent.setup();
   const box = createMockControlPlane(Date.now(), { as: 'view' });
   const calls: Call[] = [];
   window.location.hash = '#/devices';
@@ -221,12 +224,127 @@ test('the top bar theme button saves to the account too', async () => {
     expect(calls.filter((call) => call.route === 'PUT me/preferences')).toHaveLength(1);
   });
 
-  await user.click(screen.getByRole('button', { name: 'Theme: System' }));
-  await user.click(screen.getByRole('menuitemradio', { name: 'Light' }));
+  // By keyboard, for the reason the avatar menu's test gives (PR 561).
+  screen.getByRole('button', { name: 'Theme: System' }).focus();
+  await user.keyboard('{Enter}');
+  await waitFor(() => {
+    expect(screen.getByRole('menuitemradio', { name: 'System' })).toHaveFocus();
+  });
+  await user.keyboard('{ArrowDown}{Enter}');
 
   await waitFor(() => {
     expect(calls.filter((call) => call.route === 'PUT me/preferences').at(-1)?.body).toEqual({
       theme: 'light',
     });
   });
+});
+
+// ---------- Review of PR 569 ----------
+
+test('on a phone, Channels, Talk and Your devices are one row each, opening a sheet, as in the mockup', async () => {
+  viewportWidth(390);
+  const user = userEvent.setup();
+  window.location.hash = '#/preferences';
+  renderApp(VIEWER, createMockControlPlane(Date.now(), { as: 'view' }).fetch);
+
+  const account = await screen.findByRole('region', { name: 'Account' });
+  const channels = await within(account).findByRole('button', { name: /^Channels/ });
+  expect(channels).toHaveTextContent('Push, e-mail');
+  // The grid is in the sheet, not on the page.
+  expect(screen.queryByRole('table', { name: 'Channels' })).toBeNull();
+  expect(within(account).getByRole('button', { name: /^Your devices/ })).toHaveTextContent('0');
+  expect(within(account).queryByText('No device gets push yet')).toBeNull();
+
+  const device = screen.getByRole('region', { name: 'This device' });
+  expect(within(device).getByRole('button', { name: /^Talk/ })).toHaveTextContent(
+    'Noise suppression',
+  );
+  expect(within(device).queryByRole('switch', { name: 'Echo cancellation' })).toBeNull();
+
+  await user.click(channels);
+  expect(await screen.findByRole('table', { name: 'Channels' })).toBeVisible();
+});
+
+test('the levels and what notifies you are said behind an (i), not as lines on the page', async () => {
+  window.location.hash = '#/preferences';
+  renderApp(VIEWER, createMockControlPlane(Date.now(), { as: 'view' }).fetch);
+
+  await screen.findByRole('table', { name: 'Channels' });
+  expect(screen.queryByText('Held back in quiet hours and while paused.')).toBeNull();
+  expect(screen.queryByText(/What notifies you is chosen on the Events page/)).toBeNull();
+});
+
+test('a theme the account refuses is tried again, then marked on the Theme control', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane(Date.now(), { as: 'view' });
+  const calls: Call[] = [];
+  const refusing: Fetch = (input, init) =>
+    (init?.method ?? 'GET') === 'PUT' && input.endsWith('me/preferences')
+      ? Promise.resolve(
+          new Response(JSON.stringify({ status: 500, title: 'Server error' }), {
+            status: 500,
+            headers: { 'content-type': 'application/problem+json' },
+          }),
+        )
+      : box.fetch(input, init);
+  window.location.hash = '#/preferences';
+  renderApp(VIEWER, counting(refusing, calls));
+  const theme = await screen.findByRole('radiogroup', { name: 'Theme' });
+  calls.length = 0;
+
+  await user.click(within(theme).getByRole('radio', { name: 'Light' }));
+
+  await waitFor(
+    () => {
+      expect(
+        calls.filter((call) => call.route === 'PUT me/preferences').length,
+      ).toBeGreaterThanOrEqual(2);
+      expect(theme.closest('[data-save-failed]') ?? theme.querySelector('[data-save-failed]')).not.toBeNull();
+    },
+    { timeout: 5000 },
+  );
+});
+
+test('the account theme in the session applies before the first paint, without waiting for preferences', () => {
+  const never: Fetch = (input, init) =>
+    input.endsWith('me/preferences')
+      ? new Promise<Response>(() => undefined)
+      : createMockControlPlane(Date.now(), { as: 'view' }).fetch(input, init);
+  window.location.hash = '#/devices';
+  renderApp({ ...VIEWER, theme: 'dark' }, never);
+
+  expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+});
+
+test('on a shared browser, the next person does not take the theme of the one before', async () => {
+  window.localStorage.setItem('bullseye.theme', 'dark');
+  window.location.hash = '#/devices';
+  const first = renderApp(VIEWER, createMockControlPlane(Date.now(), { as: 'view' }).fetch);
+  await waitFor(() => {
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+  });
+  first.unmount();
+
+  // Another person, whose account has no theme yet, signs in on the same browser.
+  const calls: Call[] = [];
+  renderApp(ADMIN, counting(createMockControlPlane().fetch, calls));
+  await waitFor(() => {
+    expect(calls.find((call) => call.route === 'PUT me/preferences')?.body).toEqual({
+      theme: 'system',
+    });
+  });
+  expect(document.documentElement.getAttribute('data-theme')).toBeNull();
+});
+
+test('while the signed-in user is not known yet, a Settings address shows no Not found', () => {
+  window.location.hash = '#/settings/general';
+  render(
+    <ApiContext
+      value={createApiClient({ fetch: createMockControlPlane(Date.now(), { as: 'view' }).fetch })}
+    >
+      <App session={{ state: 'signedIn', userName: 'Ben', me: null }} />
+    </ApiContext>,
+  );
+
+  expect(screen.queryByText('Page not found')).toBeNull();
 });

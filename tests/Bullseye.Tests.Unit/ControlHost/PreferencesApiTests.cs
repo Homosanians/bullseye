@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
@@ -111,5 +112,80 @@ public sealed class PreferencesApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, status);
         Assert.Contains("theme", problem.GetRawText(), StringComparison.Ordinal);
         Assert.Contains("language", problem.GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_body_over_the_limit_is_413()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await UsersApiTests.SignInAdminAsync(host);
+        using var body = new StringContent($$"""{"theme":"dark","pad":"{{new string('x', 8 * 1024)}}"}""", System.Text.Encoding.UTF8, "application/json");
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await host.Client.PutAsync(Preferences, body)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Deleting_a_user_deletes_their_row()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await UsersApiTests.SignInAdminAsync(host);
+        JsonElement made = await UsersApiTests.CreateAsync(host.Client, new
+        {
+            name = "Vera",
+            level = "viewOnly",
+            viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() },
+            password = "a-long-enough-password",
+        });
+        string id = made.GetProperty("user").GetProperty("id").GetString()!;
+        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.34"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
+        await vera.PutAsJsonAsync(Preferences, new { theme = "dark" });
+        Assert.Equal(1, Rows(host, id));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"api/v1/users/{id}")).StatusCode);
+
+        Assert.Equal(0, Rows(host, id));
+    }
+
+    [Fact]
+    public async Task The_session_carries_the_account_theme_so_the_first_paint_has_it()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await UsersApiTests.SignInAdminAsync(host);
+        (_, JsonElement before) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/session"));
+        Assert.Equal(JsonValueKind.Null, before.GetProperty("me").GetProperty("theme").ValueKind);
+
+        await host.Client.PutAsJsonAsync(Preferences, new { theme = "dark" });
+
+        (_, JsonElement after) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/session"));
+        Assert.Equal("dark", after.GetProperty("me").GetProperty("theme").GetString());
+    }
+
+    [Fact]
+    public async Task Saves_of_different_fields_at_once_keep_both()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        await UsersApiTests.SignInAdminAsync(host);
+
+        for (int round = 0; round < 10; round++)
+        {
+            string theme = round % 2 == 0 ? "dark" : "light";
+            await Task.WhenAll(
+                host.Client.PutAsJsonAsync(Preferences, new { theme }),
+                host.Client.PutAsJsonAsync(Preferences, new { language = "en" }));
+
+            (_, JsonElement mine) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Preferences));
+            Assert.Equal(theme, mine.GetProperty("theme").GetString());
+            Assert.Equal("en", mine.GetProperty("language").GetString());
+        }
+    }
+
+    private static long Rows(ControlHostFixture host, string userId)
+    {
+        using Microsoft.Data.Sqlite.SqliteConnection connection = host.Services.GetRequiredService<Bullseye.Control.Host.Store.ControlDatabase>().Connect();
+        using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT COUNT(*) FROM user_preferences WHERE user_id = $user;";
+        command.Parameters.AddWithValue("$user", userId);
+        return (long)command.ExecuteScalar()!;
     }
 }
