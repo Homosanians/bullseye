@@ -107,7 +107,7 @@ export function Collapsible({
               {info}
             </InfoTip>
             {/* The row's end, as without the tip: the toggle's press area covers it. */}
-            <span className={styles.end}>{end}</span>
+            <span className={styles.headingEnd}>{end}</span>
           </>
         )}
       </h3>
