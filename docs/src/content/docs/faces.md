@@ -212,16 +212,18 @@ arrow to the list), and where they were seen beside that:
   phone, back to the list). **Cancel** puts back what you changed. **Delete** says what goes before
   it does anything (see [What deleting a person removes and keeps](#what-deleting-a-person-removes-and-keeps)).
 - **Seen N times**, beside the card: the person's sightings on cameras you may watch, newest
-  first, as a grid of faces with the camera and time; **All cameras** narrows it to one camera.
-  A press on a face plays its moment. With Manage, **Add as sample** over a face (on a phone, in
-  the face's **⋯**) adds it to the person's samples at once, with nothing to confirm: it is the
-  same person. A face that cannot be a sample has the action disabled and a muted line under it
-  that says why: **Too small: 70 px, needs 80** (under 80 pixels, or the camera's minimum face
-  size if that is larger), **Not sharp or frontal**, **Marked too small** (the AI host found it
-  too small to compare), **No face kept** (its picture is gone) or **Already a sample**. Bullseye
-  decides this by the same rule it uses when adding, so the screen never offers an add Bullseye
-  refuses. Should a face change between the list and the press, the refusal says the real cause
-  on the button, never a general error.
+  first, as two grids of faces with the camera and time; **All cameras** narrows them to one
+  camera. A press on a face plays its moment.
+  - **Can be a sample**: the faces that pass the sample rule. With Manage, **Add as sample** over a
+    face (on a phone, in the face's **⋯**) adds it to the person's samples at once, with nothing to
+    confirm: it is the same person. A face that is a sample already says **Already a sample**.
+  - **Too small or unclear**: the rest, with no add. The (i) on a face says why: **Too small: 70 px**
+    (under 80 pixels, or the camera's minimum face size if that is larger), **Turned away**,
+    **Blurred**, **Face unclear** or **No face kept** (its picture is gone).
+
+  Bullseye decides which grid a face is in by the same rule it uses when adding, so the screen
+  never offers an add Bullseye refuses. Should a face change between the list and the press, the
+  refusal says the real cause on the button, never a general error.
 
 ### Saying who a face is
 
@@ -263,6 +265,27 @@ no new person.
   names the person from then on and no list notifies for it.
 - **Who may.** Face recognition at Manage, and the recordings of the face's camera. A face, a group
   or a person you are not shown is answered as if it were not there.
+
+### Correcting a face
+
+A named face's **⋯** (Manage) corrects it in place, wherever it is shown: a row of **Recent
+sightings**, a face of **Seen N times**, and a sighting of an opened group (there against the person
+the group looks like). The row changes where it is; the list keeps its place and what it has read.
+
+- **Not Person A** takes the sighting off that person. Bullseye keeps that this track is not them,
+  so no later look at it (a re-index, a catch-up, naming a group it is in) names it as them again.
+  It deletes no face, no sample and no event: the sighting becomes unknown, or names someone else
+  it matches. A merge carries it to the person kept; deleting the person removes it.
+- **The sample it matched.** A named row shows, beside its claim, the person's sample the name
+  rests on. When that sample caused the wrong name, **Not Person A** shows it and offers **Remove
+  that sample too**. A sighting named before Bullseye kept this shows none.
+- **Move to…** opens the Identify picker without the person it is taken off: pick someone else, or
+  a new person. It is **Not Person A** and an add together, by the add's own rules and questions
+  ("Add to Person B?", a face that looks like someone else); refused, nothing changes.
+- **Split off earlier.** A face split off from a person's group (see Split off) asks once before it
+  is added to that person: "Split off from Person A earlier; add anyway?".
+- **Adding it back.** Identify of that face to the same person later is your word over the earlier
+  **Not**, which it clears.
 
 ### Enrolling from a photo
 
