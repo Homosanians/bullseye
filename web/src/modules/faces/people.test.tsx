@@ -495,7 +495,7 @@ test('a face under the 80 px sample floor says why, and its Add as sample is dis
   // It is under Too small or unclear: no Add, and its (i) says why.
   expect(within(small).queryByRole('button', { name: 'Add as sample' })).toBeNull();
   await user.click(within(small).getByRole('button', { name: 'Why not a sample' }));
-  expect(await screen.findByText('Too small: 70 px')).toBeInTheDocument();
+  expect(await screen.findByText('Too small: 70 px, needs 80')).toBeInTheDocument();
   expect(adding).not.toHaveBeenCalled();
 });
 

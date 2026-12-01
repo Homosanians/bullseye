@@ -161,10 +161,13 @@ test('a face that may not be a sample offers no add in Recent sightings, and say
   const small = await sightingOf('face-4');
   const large = await sightingOf('face-3');
 
-  // A named face offers Not and Move in its "⋯", never Identify; Move's adds say why they are off.
+  // A named face offers Not and Move in its "⋯", never Identify; the row says why it cannot be a
+  // sample, as an unnamed one does, and Move's adds are off for the same reason.
   expect(within(small).queryByRole('button', { name: 'Identify' })).toBeNull();
+  expect(within(small).getByText('Too small: 70 px, needs 80')).toBeInTheDocument();
   expect(within(small).getByRole('button', { name: 'More for this sighting' })).toBeEnabled();
   expect(within(large).getByRole('button', { name: 'Identify' })).toBeEnabled();
+  expect(within(large).queryByText(/Too small/)).toBeNull();
 });
 
 test('a face that asks first and is then refused as a sample says the real cause, never a generic error', async () => {

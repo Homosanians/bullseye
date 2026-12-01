@@ -214,7 +214,7 @@ test("a person's sightings are two lists: those that can be a sample, and those 
   expect(within(small as HTMLElement).queryByRole('button', { name: 'Add as sample' })).toBeNull();
 
   await user.click(within(small as HTMLElement).getByRole('button', { name: /^Why/ }));
-  expect(await screen.findByText('Too small: 70 px')).toBeInTheDocument();
+  expect(await screen.findByText('Too small: 70 px, needs 80')).toBeInTheDocument();
 });
 
 test('Not <name> takes a sighting off the person in place, and offers to remove the sample it matched', async () => {
