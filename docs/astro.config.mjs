@@ -33,8 +33,9 @@ export default defineConfig({
       defaultLocale: 'root',
       locales,
       customCss: ['./src/styles/theme.css'],
-      // A broken link or anchor between pages fails the build.
-      plugins: [starlightLinksValidator()],
+      // A broken link or anchor between pages fails the build. A translated page may link to a page not
+      // translated yet: that address is the English text with a notice, and its anchors are the English ones.
+      plugins: [starlightLinksValidator({ errorOnFallbackPages: false })],
       sidebar: [
         {
           label: 'Bullseye',
