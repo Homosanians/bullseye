@@ -9,7 +9,7 @@ import { KeyValueList } from '../../components/SidePanel';
 import type { ReadProps, ReadsModule } from '../searchFilters';
 import { useFacesAccess } from './access';
 import manifest from './manifest.json';
-import { faceClaimWords, reasonOf, sampleRefusalWords } from './parts';
+import { faceClaimWords, faceQualityWords, reasonOf, sampleRefusalWords } from './parts';
 import { useSightingOf } from './sightingsOf';
 import { WhoIsThisButton } from './WhoIsThis';
 import styles from './faces.module.css';
@@ -73,8 +73,9 @@ function Review({ sighting }: { sighting: FaceSighting }) {
  * What the faces module saw of an event's track, where a result, a review item or a feed row
  * shows it (design-system/components.md › Identity claims): the person a face named, in bold, with
  * its claim on the line under it ("face 82%, likely": the method, the whole percent and the word),
- * or **Unknown**, a middle-tier suggestion on its own muted line, never in the name's place. In
- * the event's details it is a list of facts with the lists the person is on, a manager's Who is
+ * or **Unknown** (**Face unclear** for a face under the recognition floor), a middle-tier suggestion
+ * on its own muted line, never in the name's place. In the event's details it is a list of facts
+ * with the face's quality (and why it is unclear), the lists the person is on, a manager's Who is
  * this? (any face, named or not: the one picker, the person it names first) and Right person /
  * Wrong person for a face that names or suggests someone. Only for a user with the faces feature, and only a face Bullseye lets them see (its
  * camera's recordings); nothing for a track with no face.
@@ -87,7 +88,7 @@ function FaceOfObject({ objectId, label, source, kind, place }: ReadProps) {
   if (!sighting) return null;
 
   const words = faceClaimWords(sighting, t, i18n.language);
-  const who = words.name ?? t('faces.unknown');
+  const who = words.who;
   const lists = words.name === null ? [] : sighting.lists;
 
   if (place !== 'details') {
@@ -121,6 +122,11 @@ function FaceOfObject({ objectId, label, source, kind, place }: ReadProps) {
           ...(words.suggestion === null
             ? []
             : [{ key: 'suggestion', label: t('faces.suggestionLabel'), value: words.suggestion }]),
+          {
+            key: 'quality',
+            label: t('faces.qualityLabel'),
+            value: faceQualityWords(sighting, t, i18n.language),
+          },
           ...(lists.length === 0
             ? []
             : [
@@ -140,7 +146,8 @@ function FaceOfObject({ objectId, label, source, kind, place }: ReadProps) {
               ]),
         ]}
       />
-      {canManage && (
+      {/* An unclear face is never offered to identify or review: it names and suggests no one. */}
+      {canManage && !words.unclear && (
         <>
           {reviewable && <Review sighting={sighting} />}
           <span className={styles.rowActions}>

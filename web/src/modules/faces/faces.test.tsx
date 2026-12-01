@@ -247,6 +247,57 @@ test('a name without its score and word, as a link-only crop, is never drawn as 
   expect(within(row).queryByText('Staff')).toBeNull();
 });
 
+test('an unclear face is listed as Face unclear, names no one and offers nothing, its quality kept off the row', async () => {
+  // Names on hats and the backs of heads. Bullseye marks such a face unclear; a
+  // name it still carries (stored before the floor) is never drawn, nor is a suggestion.
+  const api = await box();
+  const unclear: ApiClient = {
+    ...api,
+    listFaceSightings: async (query) => {
+      const page = await api.listFaceSightings(query);
+      return {
+        ...page,
+        items: page.items.map((one) =>
+          one.id === 'face-1' ? { ...one, quality: 0.06, unclear: 'turned' as const } : one,
+        ),
+      };
+    },
+  };
+  renderFaces(unclear, 'sightings');
+  const row = await sightingOf('face-1');
+
+  expect(within(row).getByText('Face unclear')).toBeInTheDocument();
+  expect(within(row).queryByText(/Person A/)).toBeNull();
+  expect(within(row).queryByText(/%/)).toBeNull();
+  expect(within(row).queryByText('Staff')).toBeNull();
+  expect(within(row).queryByRole('button')).toBeNull();
+  expect(within(row).queryByText(/0\.06|turned/)).toBeNull();
+});
+
+test('a sighting whose face is no longer kept says so, never that it is unclear', async () => {
+  // PR 552 review: a face Bullseye no longer keeps has no quality to judge; it names no one either.
+  const api = await box();
+  const gone: ApiClient = {
+    ...api,
+    listFaceSightings: async (query) => {
+      const page = await api.listFaceSightings(query);
+      return {
+        ...page,
+        items: page.items.map((one) =>
+          one.id === 'face-1' ? { ...one, quality: null, unclear: 'gone' as const } : one,
+        ),
+      };
+    },
+  };
+  renderFaces(gone, 'sightings');
+  const row = await sightingOf('face-1');
+
+  expect(within(row).getByText('Face not kept')).toBeInTheDocument();
+  expect(within(row).queryByText('Face unclear')).toBeNull();
+  expect(within(row).queryByText(/Person A/)).toBeNull();
+  expect(within(row).queryByRole('button')).toBeNull();
+});
+
 test('a group that looks like someone says so when it is opened', async () => {
   // PR 532 review: the faces a naming left out come back as a group that looks like the person; the
   // card says so for as long as it is shown, never a status line after the naming.

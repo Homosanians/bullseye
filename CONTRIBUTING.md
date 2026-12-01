@@ -34,7 +34,7 @@ Clean the log before you post it:
 - Remove anything else that names your home, your network or your cameras' serial numbers.
 
 Bullseye masks secrets in its log, but the masking is not a guarantee. It also keeps your cameras' addresses. Read every
-line you paste. [Logging](docs/docs/troubleshooting/logging.md) says what the log holds.
+line you paste. [Logging](docs/src/content/docs/troubleshooting/logging.md) says what the log holds.
 
 ## Ask for a feature
 
@@ -45,7 +45,7 @@ Open an issue that says:
 - how you do it today, if you have a workaround.
 
 Describe the problem before the solution. A feature that is planned may already be on the
-[roadmap](docs/docs/roadmap.md).
+[roadmap](docs/src/content/docs/roadmap.md).
 
 ## Set up a development environment
 
@@ -58,7 +58,7 @@ You need:
 - to build the image: the GitHub CLI (`gh`) signed in, or a GitHub token in `GH_TOKEN`. The detector model files are
   assets of a release that is private for now, and `deploy/fetch-models.sh` downloads them with that sign-in.
 
-[Building and testing](docs/docs/development/index.md) has the full guide. The short form follows.
+[Building and testing](docs/src/content/docs/development/index.md) has the full guide. The short form follows.
 
 ### The server
 
@@ -94,7 +94,7 @@ npm run build
 ```
 
 `npm run dev` starts the app with a mocked API and the component gallery. No server is needed for it.
-[Web app](docs/docs/development/web-app.md) lists the other commands, among them the browser tests.
+[Web app](docs/src/content/docs/development/web-app.md) lists the other commands, among them the browser tests.
 
 ### The whole app
 
@@ -128,7 +128,23 @@ npm start
 npm run build
 ```
 
-A broken link fails the build.
+The site is Starlight on Astro, and its pages are the Markdown files in `docs/src/content/docs/`. A broken link or
+anchor fails the build. Search works in `npm run preview` after a build, not in `npm start`.
+
+### Translating the documentation
+
+English is the source. Every other language is a folder of its own under `docs/src/content/docs/`, named by its code
+and listed under `locales` in `docs/astro.config.mjs`. Russian (`ru`) is set up and has no pages yet.
+
+- To translate a page, copy it to the same path in the language folder, for example `faces.md` to `ru/faces.md`, and
+  translate its title and text. Keep the file name: the address of the page comes from it.
+- Keep links to other pages as links to their files, such as `./models.md`. They lead to the page in the reader's
+  language, whether it is translated or not.
+- A page with no translation shows the English text, with a notice that it is not translated yet.
+- To add a language, add it under `locales` in `docs/astro.config.mjs` with its label and code.
+
+The app's text goes through our own Weblate (see [Text and translations](#text-and-translations)). Connecting the
+documentation to Weblate is planned; until then a translation comes as a pull request.
 
 ## Pull requests
 
@@ -136,6 +152,8 @@ A broken link fails the build.
 
 For anything larger than a small fix, open an issue first and say what you plan. That saves you work on a change that
 does not fit.
+
+Bullseye is under the GNU AGPL, version 3 or later ([LICENSE](LICENSE)); your contribution is under the same licence.
 
 ### The rules
 
@@ -147,7 +165,7 @@ does not fit.
   and build, and the documentation build. They run once the pull request is ready for review, after a maintainer
   approves the run. The simulated cameras, the image and the end-to-end test do not run for a fork, so run what your
   change needs on your own machine, and list in the pull request which checks you ran.
-- **Update the documentation.** A change in behaviour updates its page in `docs/docs/` in the same pull request.
+- **Update the documentation.** A change in behaviour updates its page in `docs/src/content/docs/` in the same pull request.
 - **No secrets and no real addresses.** Never commit a password, token, key, real IP address, host name or camera serial
   number. This holds for code, tests, fixtures, logs, screenshots and commit messages. Use the simulated cameras, and
   the address ranges reserved for documentation (RFC 5737) where an example needs one.
@@ -179,7 +197,7 @@ Every word on screen comes from a catalog in `locales/`. English, in `locales/en
 - Never write English text straight into a component.
 - Follow [design-system/writing.md](design-system/writing.md) for the words themselves.
 
-[Web app](docs/docs/development/web-app.md#ui-text-and-translations) has the details.
+[Web app](docs/src/content/docs/development/web-app.md#ui-text-and-translations) has the details.
 
 ### Review
 

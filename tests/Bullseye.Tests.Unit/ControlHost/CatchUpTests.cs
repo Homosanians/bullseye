@@ -591,15 +591,16 @@ public sealed class CatchUpTests : IDisposable
     }
 
     [Fact]
-    public void The_catch_up_leaves_room_in_the_hour_for_live_work()
+    public void The_catch_up_gives_way_to_live_work_and_goes_before_a_reindex()
     {
-        var budget = new Tier2Budget();
-        var settings = new Tier2BudgetSettings(TimeSpan.FromSeconds(100), _ => TimeSpan.FromSeconds(100), TimeOnly.MinValue, TimeOnly.MinValue, TimeSpan.Zero, TimeZoneInfo.Utc);
-        budget.Record(new Tier2Spend(Now, Camera, _module, TimeSpan.FromSeconds(80), Tier2Allowance.Hourly));
+        // No share of an hourly cap keeps room for live work any more; the order does, and the AI host's pace. Catch-up is recent
+        // work the user notices, so a long re-index never holds it back.
+        var catchUp = new Tier2Candidate("c", Camera, _module, Tier2Classes.Catchup, Now.AddHours(-1));
+        var live = new Tier2Candidate("d", Camera, _module, Tier2Classes.Detection, Now);
+        var reindex = new Tier2Candidate("r", Camera, _module, Tier2Classes.Reindex, Now.AddHours(-2));
 
-        Assert.Equal(Tier2Allowance.Held, budget.Allow(Tier2Classes.Catchup, Camera, Now, settings));
-        Assert.Equal(Tier2Allowance.Hourly, budget.Allow(Tier2Classes.Detection, Camera, Now, settings));
-        Assert.Equal(Tier2Allowance.Hourly, budget.Allow(Tier2Classes.Reindex, Camera, Now, settings));
+        Assert.Equal("d", Tier2Scheduler.Next([catchUp, live], new HashSet<string>(), _ => TimeSpan.Zero)!.Id);
+        Assert.Equal("c", Tier2Scheduler.Next([catchUp, reindex], new HashSet<string>(), _ => TimeSpan.Zero)!.Id);
     }
 
     [Fact]

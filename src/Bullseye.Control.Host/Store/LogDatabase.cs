@@ -595,8 +595,10 @@ public sealed class LogDatabase : IDisposable
         END;
         """,
 
-        // The measure class: an admin's measurement of what a module could read, whose answers are only counted.
+        // The measure class: an admin's measurement of what a module could read, whose answers are only counted. Safe to
+        // run again: a copy left by a stopped run is dropped first, and the rebuild keeps every row and column as it is.
         """
+        DROP TABLE IF EXISTS tier2_jobs_new;
         CREATE TABLE tier2_jobs_new (
             id TEXT PRIMARY KEY,
             object_id TEXT,

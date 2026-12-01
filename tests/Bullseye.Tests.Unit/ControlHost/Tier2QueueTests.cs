@@ -17,7 +17,7 @@ using MediaWire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>1f Task 9: the persistent queue, the scheduler, the budget and the read grants each job is sent with.</summary>
+/// <summary>1f Task 9: the persistent queue, the scheduler and the read grants each job is sent with (no budget since the owner removed it, 2026-11-30).</summary>
 public sealed class Tier2QueueTests : IDisposable
 {
     private static readonly DateTimeOffset Start = LogsHarness.Start; // 08:00 UTC
@@ -68,158 +68,97 @@ public sealed class Tier2QueueTests : IDisposable
     }
 
     [Fact]
-    public async Task A_spent_hourly_cap_holds_detection_jobs_but_not_alert_jobs()
+    public async Task With_no_live_load_background_work_runs_back_to_back_for_two_hours_with_no_quota()
     {
-        Global(new SettingsLayer { TimeZone = "Etc/UTC", Tier2HourlySeconds = 10 });
-        _runner.Wall = 20;
-        Enqueue(Tier2Classes.Detection);
-        await PassAsync();
-        Assert.Single(_runner.Ran);
-
-        Tier2QueuedJob held = Enqueue(Tier2Classes.Detection);
-        Tier2QueuedJob alert = Enqueue(Tier2Classes.Alert);
-        await PassAsync();
-        await PassAsync();
-
-        Assert.Equal(alert.Id, _runner.Ran[^1].JobId);
-        Assert.DoesNotContain(_runner.Ran, job => job.JobId == held.Id);
-        Assert.Equal(1, Assert.Single(_jobs.Backlog()).Held);
-
-        // Alerts are counted against the cap and shown: two jobs of 20 s in the hour.
-        Tier2BacklogModel backlog = Tier2Api.Build(_jobs, _dispatcher, _settings, _logs.Time.GetUtcNow());
-        Assert.Equal(40, backlog.Hour.UsedSeconds);
-        Assert.Equal(10, backlog.Hour.CapSeconds);
-
-        // An hour later the cap has room again.
-        _logs.Time.Advance(TimeSpan.FromHours(1));
-        await PassAsync();
-        Assert.Equal(held.Id, _runner.Ran[^1].JobId);
-    }
-
-    [Fact]
-    public async Task A_spent_cap_says_when_held_work_resumes()
-    {
-        // A cap of 30 s, the night 01:00-06:00 UTC; it is 08:00. Two jobs of 20 s, ten minutes apart, spend the hour.
-        Global(new SettingsLayer { TimeZone = "Etc/UTC", Tier2HourlySeconds = 30, OvernightFrom = "01:00", OvernightTo = "06:00", OvernightSeconds = 3600 });
-        _runner.Wall = 20;
-        Enqueue(Tier2Classes.Detection);
-        await PassAsync();
-        Assert.Null(Tier2Api.Build(_jobs, _dispatcher, _settings, _logs.Time.GetUtcNow()).Hour.ResumesAt);
-
-        _logs.Time.Advance(TimeSpan.FromMinutes(10));
-        Enqueue(Tier2Classes.Detection);
-        await PassAsync();
-        Enqueue(Tier2Classes.Detection);
-        await PassAsync();
-
-        // The first job's 20 s leave the hour at 09:00, and 20 s is under the cap: before the night.
-        Tier2BacklogModel backlog = Tier2Api.Build(_jobs, _dispatcher, _settings, _logs.Time.GetUtcNow());
-        Assert.Equal(1, backlog.Rows.Single().Held[Tier2Classes.Detection]);
-        Assert.Equal(Start.AddHours(1), backlog.Hour.ResumesAt);
-    }
-
-    [Fact]
-    public void With_no_hourly_room_held_work_resumes_at_the_next_night()
-    {
-        var settings = new Tier2BudgetSettings(TimeSpan.Zero, _ => TimeSpan.Zero, new TimeOnly(1, 0), new TimeOnly(6, 0), TimeSpan.FromHours(1), TimeZoneInfo.Utc);
-        var budget = new Tier2Budget();
-        DateTimeOffset now = new(2026, 11, 9, 8, 0, 0, TimeSpan.Zero);
-
-        Assert.Equal(new DateTimeOffset(2026, 11, 10, 1, 0, 0, TimeSpan.Zero), budget.ResumesAt(now, settings));
-        // In the night with its budget left nothing is held; with no night and no cap it never resumes.
-        Assert.Null(budget.ResumesAt(new DateTimeOffset(2026, 11, 9, 2, 0, 0, TimeSpan.Zero), settings));
-        Assert.Null(budget.ResumesAt(now, settings with { NightBudget = TimeSpan.Zero }));
-    }
-
-    [Fact]
-    public void Held_work_resumes_at_the_next_night_in_the_boxs_zone()
-    {
-        // Moscow is UTC+3 with no DST; the night 23:00-06:00 local crosses midnight; no hourly room.
-        TimeZoneInfo zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Moscow");
-        var settings = new Tier2BudgetSettings(TimeSpan.Zero, _ => TimeSpan.Zero, new TimeOnly(23, 0), new TimeOnly(6, 0), TimeSpan.FromHours(1), zone);
-        var budget = new Tier2Budget();
-
-        // 15:00 local: tonight's start, 23:00 local, 20:00 UTC.
-        Assert.Equal(new DateTimeOffset(2026, 11, 9, 20, 0, 0, TimeSpan.Zero), budget.ResumesAt(new DateTimeOffset(2026, 11, 9, 12, 0, 0, TimeSpan.Zero), settings));
-    }
-
-    [Fact]
-    public void Inside_a_night_whose_budget_is_spent_held_work_resumes_at_the_next_nights_start()
-    {
-        TimeZoneInfo zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Moscow");
-        var settings = new Tier2BudgetSettings(TimeSpan.Zero, _ => TimeSpan.Zero, new TimeOnly(23, 0), new TimeOnly(6, 0), TimeSpan.FromHours(1), zone);
-        var budget = new Tier2Budget();
-        // 04:00 local on the 9th, in the night that began at 23:00 on the 8th; its hour is spent.
-        DateTimeOffset now = new(2026, 11, 9, 1, 0, 0, TimeSpan.Zero);
-        budget.Record(new Tier2Spend(now.AddMinutes(-90), "gate", "plates", TimeSpan.FromHours(1), Tier2Allowance.Night));
-
-        Assert.Equal(Tier2Allowance.Held, budget.Allow(Tier2Classes.Catchup, null, now, settings));
-        // Not the night it is in: the next one, 23:00 local on the 9th.
-        Assert.Equal(new DateTimeOffset(2026, 11, 9, 20, 0, 0, TimeSpan.Zero), budget.ResumesAt(now, settings));
-    }
-
-    [Fact]
-    public async Task A_cameras_own_cap_holds_its_work_and_not_another_cameras()
-    {
-        new CameraStore(_control, new SecretBox([.. Enumerable.Range(1, 32).Select(i => (byte)i)], SecretPurposes.CameraCredential), _logs.Time).Add(
-            new CameraRecord("gate", "Gate", "Acme", "Dome", "192.0.2.10", null, null, null, _logs.Time.GetUtcNow()),
-            new CameraSecret(string.Empty, string.Empty, new Uri("rtsp://192.0.2.10/main"), null));
-        Assert.True(_settings.SaveCamera("gate", new SettingsLayer { Tier2HourlySeconds = 5 }).IsSaved);
-        _runner.Wall = 10;
-        Enqueue(Tier2Classes.Detection, camera: "gate");
-        await PassAsync();
-        Tier2QueuedJob gate = Enqueue(Tier2Classes.Detection, camera: "gate");
-        Tier2QueuedJob yard = Enqueue(Tier2Classes.Detection, camera: "yard");
-
-        await PassAsync();
-        await PassAsync();
-
-        Assert.Contains(_runner.Ran, job => job.JobId == yard.Id);
-        Assert.DoesNotContain(_runner.Ran, job => job.JobId == gate.Id);
-        Tier2BacklogModel backlog = Tier2Api.Build(_jobs, _dispatcher, _settings, _logs.Time.GetUtcNow());
-        Tier2BacklogRowModel gateRow = backlog.Rows.Single(row => row.Camera == "gate");
-        Assert.Equal(5, gateRow.CapSeconds);
-        Assert.Equal(1, gateRow.Held[Tier2Classes.Detection]);
-        Assert.Equal(10, gateRow.UsedSeconds);
-    }
-
-    [Fact]
-    public async Task Held_jobs_run_in_the_overnight_window_within_its_budget()
-    {
-        // No hourly room at all; the night is 09:00-10:00 UTC with 30 s; each job takes 20 s.
-        Global(new SettingsLayer { TimeZone = "Etc/UTC", Tier2HourlySeconds = 0, OvernightFrom = "09:00", OvernightTo = "10:00", OvernightSeconds = 30 });
-        _runner.Wall = 20;
-        for (int i = 0; i < 3; i++)
+        // The second look and the catch-up sat idle for half an hour behind the hourly cap while 1,260 moments waited. With no
+        // live load the detector never waits for a quota or an hour boundary: two hours of 30 s catch-up jobs, one after another, with no gap.
+        _runner.Wall = 30;
+        for (int i = 0; i < 240; i++)
         {
-            Enqueue(Tier2Classes.Catchup);
+            Enqueue(Tier2Classes.Catchup, camera: $"cam{i % 4}", from: Start.AddMinutes(-10).AddSeconds(i));
         }
 
-        await PassAsync();
-        Assert.Empty(_runner.Ran);
+        for (int pass = 0; pass < 240; pass++)
+        {
+            int before = _runner.Ran.Count;
+            await PassAsync();
+            Assert.True(_runner.Ran.Count > before, $"no job started at {_logs.Time.GetUtcNow():HH:mm:ss}");
+            _logs.Time.Advance(TimeSpan.FromSeconds(30));
+        }
 
-        _logs.Time.Advance(TimeSpan.FromHours(1) + TimeSpan.FromMinutes(5));
-        await PassAsync();
-        await PassAsync();
-        await PassAsync();
-
-        Assert.Equal(2, _runner.Ran.Count);
-        Assert.Equal(1, Assert.Single(_jobs.Backlog()).Count);
-        Tier2BacklogModel backlog = Tier2Api.Build(_jobs, _dispatcher, _settings, _logs.Time.GetUtcNow());
-        Assert.Equal(40, backlog.Tonight.UsedSeconds);
-        Assert.Equal("09:00", backlog.Tonight.From);
+        Assert.False(_jobs.Any());
     }
 
     [Fact]
-    public void The_night_window_wraps_past_midnight_in_the_boxs_zone()
+    public void A_higher_class_always_runs_before_a_lower_one()
     {
-        TimeZoneInfo zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Moscow"); // UTC+3, no DST
-        var settings = new Tier2BudgetSettings(TimeSpan.Zero, _ => TimeSpan.Zero, new TimeOnly(23, 0), new TimeOnly(6, 0), TimeSpan.FromHours(1), zone);
+        // One job of every class, the lowest the oldest: each pick is the highest class left, whatever the age.
+        var ready = Tier2Classes.InOrder
+            .Select((klass, rank) => new Tier2Candidate($"{rank}", "gate", $"m{rank}", klass, Start.AddMinutes(rank - 60)))
+            .Reverse()
+            .ToList();
+        var order = new List<string>();
+        while (Tier2Scheduler.Next(ready, new HashSet<string>(), _ => TimeSpan.Zero) is { } pick)
+        {
+            order.Add(pick.Klass);
+            ready.Remove(pick);
+        }
 
-        (DateTimeOffset Start, DateTimeOffset End)? night = Tier2Budget.Night(new DateTimeOffset(2026, 11, 9, 1, 0, 0, TimeSpan.Zero), settings);
+        Assert.Equal(Tier2Classes.InOrder, order);
 
-        Assert.Equal(new DateTimeOffset(2026, 11, 8, 20, 0, 0, TimeSpan.Zero), night!.Value.Start);
-        Assert.Equal(new DateTimeOffset(2026, 11, 9, 3, 0, 0, TimeSpan.Zero), night.Value.End);
-        Assert.Null(Tier2Budget.Night(new DateTimeOffset(2026, 11, 9, 12, 0, 0, TimeSpan.Zero), settings));
+        // Catch-up is recent work the user notices, so it goes before the second look and a long re-index after both;
+        // an admin's face coverage measurement is last of all.
+        Assert.Equal(
+            [Tier2Classes.Alert, Tier2Classes.Detection, Tier2Classes.Offset, Tier2Classes.Catchup, Tier2Classes.Recheck, Tier2Classes.Reindex, Tier2Classes.Measure],
+            Tier2Classes.InOrder);
+    }
+
+    [Fact]
+    public async Task Routine_live_skips_and_a_background_queue_leave_no_idle_gap_for_an_hour()
+    {
+        // PR 551 review: a detector busy with its own skips spaced every background start by three times the last job, and the queue sat idle.
+        _runner.Wall = 30;
+        _runner.Reply = job => new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 30, AcceleratorSeconds = 7, DetectorBusy = true };
+        for (int i = 0; i < 120; i++)
+        {
+            Enqueue(Tier2Classes.Catchup, camera: $"cam{i % 4}", from: Start.AddMinutes(-10).AddSeconds(i));
+        }
+
+        for (int pass = 0; pass < 120; pass++)
+        {
+            int before = _runner.Ran.Count;
+            await PassAsync();
+            Assert.True(_runner.Ran.Count > before, $"no job started at {_logs.Time.GetUtcNow():HH:mm:ss}");
+            _logs.Time.Advance(TimeSpan.FromSeconds(30));
+        }
+    }
+
+    [Fact]
+    public async Task A_job_an_older_release_marked_held_runs()
+    {
+        Tier2QueuedJob job = Enqueue(Tier2Classes.Catchup);
+        Run(_logs.Database, $"UPDATE tier2_jobs SET state = 'held' WHERE id = '{job.Id}';");
+
+        await PassAsync();
+
+        Assert.Equal([job.Id], _runner.Ran.Select(each => each.JobId));
+        Assert.Equal(0, _jobs.RequeueRunning());
+    }
+
+    [Fact]
+    public async Task Each_backlog_row_shows_the_hours_use_of_its_camera_and_module_and_alerts_count_too()
+    {
+        _runner.Wall = 20;
+        Enqueue(Tier2Classes.Detection, camera: "gate");
+        Enqueue(Tier2Classes.Alert, camera: "yard");
+        await PassAsync();
+        await PassAsync();
+        Enqueue(Tier2Classes.Catchup, camera: "gate");
+
+        Tier2BacklogModel backlog = Tier2Api.Build(_jobs, _dispatcher, _logs.Time.GetUtcNow());
+
+        Assert.Equal(20, backlog.Rows.Single(row => row.Camera == "gate").UsedSeconds);
+        Assert.Equal(1, backlog.Rows.Single(row => row.Camera == "gate").Queued[Tier2Classes.Catchup]);
     }
 
     [Fact]
@@ -242,7 +181,7 @@ public sealed class Tier2QueueTests : IDisposable
         await PassAsync();
 
         Assert.Empty(_jobs.Backlog());
-        Tier2BacklogModel backlog = Tier2Api.Build(_jobs, _dispatcher, _settings, _logs.Time.GetUtcNow());
+        Tier2BacklogModel backlog = Tier2Api.Build(_jobs, _dispatcher, _logs.Time.GetUtcNow());
         Assert.Equal(2, backlog.Rows.Single(row => row.Module == "plates").SkippedFootageGone);
     }
 
@@ -531,7 +470,7 @@ public sealed class Tier2QueueTests : IDisposable
         Enqueue(Tier2Classes.Catchup, camera: "gate");
         Enqueue(Tier2Classes.Detection, camera: "yard", module: "faces");
 
-        Tier2BacklogModel backlog = Tier2Api.Build(_jobs, _dispatcher, _settings, _logs.Time.GetUtcNow());
+        Tier2BacklogModel backlog = Tier2Api.Build(_jobs, _dispatcher, _logs.Time.GetUtcNow());
 
         Tier2BacklogRowModel gate = backlog.Rows.Single(row => row.Camera == "gate");
         Assert.Equal("plates", gate.Module);
@@ -539,10 +478,7 @@ public sealed class Tier2QueueTests : IDisposable
         Assert.Equal(1, gate.Queued[Tier2Classes.Catchup]);
         Assert.Equal(0, gate.Queued[Tier2Classes.Alert]);
         Assert.Equal(first.Enqueued, gate.OldestAt);
-        Assert.Null(gate.CapSeconds);
         Assert.Equal(1, backlog.Rows.Single(row => row.Camera == "yard").Queued[Tier2Classes.Detection]);
-        Assert.Equal(600, backlog.Hour.CapSeconds);
-        Assert.Equal(3600, backlog.Tonight.BudgetSeconds);
     }
 
     [Fact]
@@ -577,12 +513,12 @@ public sealed class Tier2QueueTests : IDisposable
         await _dispatcher.IdleAsync();
 
         // Pure: with plates having used more of the hour, faces' younger job goes first.
-        var budget = new Tier2Budget();
-        budget.Record(new Tier2Spend(Start, "gate", "plates", TimeSpan.FromSeconds(30), Tier2Allowance.Hourly));
+        var usage = new Tier2Usage();
+        usage.Record(new Tier2Spend(Start, "gate", "plates", TimeSpan.FromSeconds(30)));
         Tier2Candidate older = new("a", "gate", "plates", Tier2Classes.Detection, Start.AddMinutes(-10));
         Tier2Candidate younger = new("b", "gate", "faces", Tier2Classes.Detection, Start.AddMinutes(-1));
-        Tier2Pick? pick = Tier2Scheduler.Next([older, younger], new HashSet<string>(), _ => Tier2Allowance.Hourly, module => budget.ModuleUsedInHour(Start, module));
-        Assert.Equal("b", pick!.Value.Job.Id);
+        Tier2Candidate? pick = Tier2Scheduler.Next([older, younger], new HashSet<string>(), module => usage.ModuleUsedInHour(Start, module));
+        Assert.Equal("b", pick!.Id);
     }
 
     [Fact]
@@ -716,8 +652,9 @@ public sealed class Tier2QueueTests : IDisposable
     }
 
     [Fact]
-    public async Task While_the_detector_is_busy_work_is_spaced_out_background_work_the_most_and_alerts_not_at_all()
+    public async Task While_the_detector_is_busy_live_work_is_spaced_out_alerts_not_at_all_and_background_work_left_to_the_pace()
     {
+        // PR 551 review: background starts are no longer spaced on a busy detector; the AI host's pace slows them, only for skips they cause.
         _runner.Reply = job => new Tier2Reply { JobId = job.JobId, State = "done", WallSeconds = 10, DetectorBusy = true };
         Enqueue(Tier2Classes.Detection);
         await PassAsync();
@@ -726,7 +663,8 @@ public sealed class Tier2QueueTests : IDisposable
         Enqueue(Tier2Classes.Catchup);
         Enqueue(Tier2Classes.Detection, camera: "yard");
         await PassAsync();
-        Assert.Empty(_runner.Ran);
+        Assert.Equal([Tier2Classes.Catchup], _runner.Ran.Select(job => job.Klass));
+        _runner.Ran.Clear();
 
         Enqueue(Tier2Classes.Alert, camera: "door");
         await PassAsync();
@@ -736,11 +674,6 @@ public sealed class Tier2QueueTests : IDisposable
         _logs.Time.Advance(TimeSpan.FromSeconds(11));
         await PassAsync();
         Assert.Equal([Tier2Classes.Detection], _runner.Ran.Select(job => job.Klass));
-        _runner.Ran.Clear();
-
-        _logs.Time.Advance(TimeSpan.FromSeconds(31));
-        await PassAsync();
-        Assert.Equal([Tier2Classes.Catchup], _runner.Ran.Select(job => job.Klass));
     }
 
     [Fact]

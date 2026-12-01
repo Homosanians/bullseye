@@ -7,7 +7,7 @@ using Bullseye.Tests.Unit.Storage;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// What Bullseye and the updater share in the <c>updates</c> volume (release plumbing, Tasks 7 and 8; docs/docs/updating.md, "Its
+/// What Bullseye and the updater share in the <c>updates</c> volume (release plumbing, Tasks 7 and 8; docs/src/content/docs/updating.md, "Its
 /// files"): the updater's heartbeat (<c>updater.json</c>) and status (<c>status.json</c>), read here, and the request
 /// (<c>request.json</c>), written here whole: a new file under another name, then renamed, never over a request still waiting.
 /// </summary>

@@ -307,6 +307,57 @@ public sealed class FaceIngestTests : IDisposable
     }
 
     [Fact]
+    public void A_face_under_the_recognition_floor_names_no_one_and_is_kept_as_unclear()
+    {
+        // A hat or the back of a head matched an enrolled person. Its crop is a perfect match, but too unclear to name.
+        Enrol(Ann, "Ann", onList: true);
+        Tier2QueuedJob job = ConfirmedPerson();
+
+        _faces.Accept(job, Reply(job, Crop(Ann) with { Quality = 0.05 }, Near(Ann, 0.26) with { Quality = 0.04 }));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.False(face.Data.ContainsKey("identityId"));
+        Assert.False(face.Data.ContainsKey("suggestion"));
+        Assert.Equal("[]", face.Data[EnrichmentIngest.ListsData]);
+        Assert.False(face.Data.ContainsKey(FaceIngest.UnknownData));
+        Assert.Equal("true", face.Data[FaceIngest.UnclearData]);
+
+        // Still stored, never deleted: the rows, their crops and their vectors, naming no one.
+        Bullseye.Control.Host.Store.Enrichment[] rows = [.. _enrichments.ForObject(job.ObjectId!, "faces")];
+        Assert.Equal(2, rows.Length);
+        Assert.All(rows, row => Assert.Null(row.SearchKey));
+        Assert.All(rows, row => Assert.Equal(0d, row.Confidence));
+        Assert.Equal(2, _embeddings.ForOwner("object", job.ObjectId!, "face").Count);
+    }
+
+    [Fact]
+    public void A_clear_crop_names_the_track_beside_an_unclear_one()
+    {
+        (string ann, _) = Enrol(Ann, "Ann", onList: false);
+        Tier2QueuedJob job = ConfirmedPerson();
+
+        _faces.Accept(job, Reply(job, Crop(Stranger) with { Quality = 0.05 }, Crop(Ann) with { Quality = FaceClarity.LeastQuality }));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.Equal(ann, face.Data["identityId"]);
+        Assert.False(face.Data.ContainsKey(FaceIngest.UnclearData));
+    }
+
+    [Fact]
+    public void An_unclear_crop_at_the_threshold_does_not_skip_the_second_pass()
+    {
+        Enrol(Ann, "Ann", onList: false);
+        Tier2QueuedJob first = ConfirmedPerson();
+
+        _faces.Accept(first, Reply(first, Crop(Ann) with { Quality = 0.05 }));
+        _jobs.Complete(first.Id);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        Apply(EndedWithPath());
+
+        Assert.Single(Jobs());
+    }
+
+    [Fact]
     public void A_middle_tier_set_on_without_the_reid_model_is_said_once_per_camera()
     {
         Tier2QueuedJob job = ConfirmedPerson();
@@ -519,7 +570,7 @@ public sealed class FaceIngestTests : IDisposable
             var value = new Dictionary<string, object?>
             {
                 ["box"] = new[] { 10, 10, 40, 40 },
-                ["quality"] = 0.7,
+                ["quality"] = crop.Quality,
                 ["size_px"] = crop.Small ? 24 : 60,
                 ["detector"] = "fake-face-detect",
             };
@@ -558,6 +609,8 @@ public sealed class FaceIngestTests : IDisposable
     private sealed record SentCrop(float[] Vector)
     {
         public bool Small { get; init; }
+
+        public double Quality { get; init; } = 0.7;
 
         public double? Body { get; init; }
 

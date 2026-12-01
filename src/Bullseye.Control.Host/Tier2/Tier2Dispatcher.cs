@@ -15,9 +15,9 @@ namespace Bullseye.Control.Host.Tier2;
 /// Hands the queue's jobs to the AI host (1f D5, D6, D6b, D7, D18, Q3). As soon as a job ends, and at least every <see cref="PassInterval"/>,
 /// it asks the scheduler for the next jobs: for each module as many as the worker last said it would take (one until it says more; never two
 /// of one camera at once, and with several the last place is kept for live work), spaced out while the detector is busy
-/// (<see cref="LiveSpacing"/>, <see cref="BackgroundSpacing"/>), within the budget: alert work always,
-/// other classes while the rolling hour has room for the box and the camera, else in the night window within the night's budget; the
-/// classes the box's budget holds are marked held for the backlog. A job's footage that is already gone is dropped and counted. Each job
+/// (<see cref="LiveSpacing"/>; background work is paced on the AI host). A higher class is picked first; nothing waits for a quota (owner,
+/// 2026-11-30: the hourly cap and the overnight budget were removed, and the AI host paces background work by the live load instead, so the
+/// detector never sits idle while work waits). A job's footage that is already gone is dropped and counted. Each job
 /// goes with a <c>job</c> read grant over exactly what it reads. The answer settles the job: done, dropped and counted, or retried (a
 /// failure counts an attempt, a refusal worth asking again does not). The AI host is wanted while the queue holds work and for
 /// <see cref="WantedAfter"/> after the last (D18).
@@ -99,9 +99,6 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// <summary>While the detector is busy, a live job of a module waits this many times the last job's length after it.</summary>
     public const double LiveSpacing = 1;
 
-    /// <summary>While the detector is busy, the module's background work waits this many times the last job's length: a quarter of the time at most.</summary>
-    public const double BackgroundSpacing = 3;
-
     /// <summary>How long a job the AI host called off waits while the control host still has its module on.</summary>
     public static readonly TimeSpan ModuleOffAfter = TimeSpan.FromSeconds(60);
 
@@ -142,10 +139,10 @@ public sealed class Tier2Dispatcher : BackgroundService
     public static readonly TimeSpan RecheckBackOff = TimeSpan.FromMinutes(1);
 
     /// <summary>
-    /// How many give-ways in a row a second look may answer having run out its time under its pace with nothing done before one counts an attempt
-    /// (2026-11-29). One or two are a burst of live load; three, each 90 s plus the back-off, are minutes in which the pace never let it get anywhere.
-    /// With <see cref="Tier2JobStore.MaxAttempts"/> it is given up, and its span parked as failed, after nine such runs. Kept in memory: a restart
-    /// starts the count again.
+    /// How many give-ways in a row a second look may answer with no progress, its pace open, before one counts an attempt (2026-11-29). With
+    /// <see cref="Tier2JobStore.MaxAttempts"/> it is given up, and its span parked as failed, after nine such runs. A give-way because its pace paused
+    /// (<c>pace_paused</c>: the live cameras left no room) never counts (PR 558 review: a busy evening never fails spans for good), and progress starts
+    /// the count again. Kept in memory: a restart starts the count again.
     /// </summary>
     public const int RanOutInARow = 3;
 
@@ -178,11 +175,11 @@ public sealed class Tier2Dispatcher : BackgroundService
     public long DroppedOf(string module) => _droppedByModule.TryGetValue(module, out long count) ? count : 0;
     private readonly ILogger _logger;
     private long _withoutPath;
-    private readonly Tier2Budget _budget = new();
+    private readonly Tier2Usage _usage = new();
     private readonly Lock _gate = new();
     private readonly Dictionary<string, (string Module, string Camera, string Klass, Task Run)> _inFlight = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _parallel = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, (DateTimeOffset Live, DateTimeOffset Background)> _spacing = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTimeOffset> _spacing = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _ended = new(0, 1);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _waitingForGrant = new(StringComparer.Ordinal);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _subAsked = new(StringComparer.Ordinal);
@@ -216,43 +213,26 @@ public sealed class Tier2Dispatcher : BackgroundService
         _marker = marker;
     }
 
-    /// <summary>The budget's accounts: for the backlog answer and for tests.</summary>
-    public Tier2Budget Budget => _budget;
-
-    /// <summary>The budget's settings as they are now.</summary>
-    public Tier2BudgetSettings BudgetSettings()
-    {
-        EffectiveSettings global = _settings.ResolveGlobal().Settings;
-        return new Tier2BudgetSettings(
-            TimeSpan.FromSeconds(global.Tier2HourlySeconds),
-            camera => TimeSpan.FromSeconds(_settings.Resolve(camera).Settings.Tier2HourlySeconds),
-            Tier2BudgetSettings.TimeOfDay(global.OvernightFrom),
-            Tier2BudgetSettings.TimeOfDay(global.OvernightTo),
-            TimeSpan.FromSeconds(global.OvernightSeconds),
-            global.TimeZone);
-    }
+    /// <summary>Wall time one camera's work of one module spent in the hour before <paramref name="now"/>, a second look's pace not counted: the backlog's row.</summary>
+    public TimeSpan UsedInHour(DateTimeOffset now, string cameraId, string module) => _usage.UsedInHour(now, cameraId, module);
 
     /// <summary>
     /// One pass: starts the jobs the scheduler picks, as many per module as the worker takes, and returns once they are started.
     /// <see cref="IdleAsync"/> waits for them.
     /// </summary>
-    public Task PassAsync(CancellationToken cancellation) => PassAsync(markHeld: true, cancellation);
-
-    /// <param name="markHeld">Whether to write what the budget holds, for the backlog: each interval, not at every job's end.</param>
     /// <param name="cancellation">Ends the pass and the jobs it starts.</param>
-    private async Task PassAsync(bool markHeld, CancellationToken cancellation)
+    public async Task PassAsync(CancellationToken cancellation)
     {
         DateTimeOffset now = _time.GetUtcNow();
-        Tier2BudgetSettings settings = BudgetSettings();
         lock (_gate)
         {
             if (!_seeded)
             {
-                Seed(now, settings);
+                Seed(now);
                 _seeded = true;
             }
 
-            _budget.Prune(now, settings);
+            _usage.Prune(now);
         }
 
         bool any = _queue.Any();
@@ -267,48 +247,13 @@ public sealed class Tier2Dispatcher : BackgroundService
             return;
         }
 
-        var cameraCaps = new Dictionary<string, TimeSpan>(StringComparer.Ordinal);
-        Tier2BudgetSettings cached = settings with
-        {
-            CameraHourly = camera => cameraCaps.TryGetValue(camera, out TimeSpan cap) ? cap : cameraCaps[camera] = settings.CameraHourly(camera),
-        };
-
-        // What the backlog shows as held, once per interval however often jobs end: a class the box's cap holds everywhere, then a class a
-        // camera's own cap holds on that camera.
-        IReadOnlyList<Tier2Candidate> ready;
-        if (markHeld)
-        {
-            var boxHeld = new HashSet<string>(StringComparer.Ordinal);
-            foreach (string klass in Tier2Classes.InOrder.Where(Tier2Classes.IsHeldByCap))
-            {
-                bool held = _budget.Allow(klass, null, now, settings) == Tier2Allowance.Held;
-                if (held)
-                {
-                    boxHeld.Add(klass);
-                }
-
-                _queue.SetHeld(klass, null, held);
-            }
-
-            ready = _queue.Ready();
-            foreach ((string camera, string klass) in ready.Select(job => (job.CameraId, job.Klass)).Distinct())
-            {
-                if (Tier2Classes.IsHeldByCap(klass) && !boxHeld.Contains(klass) && _budget.Allow(klass, camera, now, cached) == Tier2Allowance.Held)
-                {
-                    _queue.SetHeld(klass, camera, true);
-                }
-            }
-        }
-        else
-        {
-            ready = _queue.Ready();
-        }
+        IReadOnlyList<Tier2Candidate> ready = _queue.Ready();
 
         var running = new Dictionary<string, int>(StringComparer.Ordinal);
         var background = new Dictionary<string, int>(StringComparer.Ordinal);
         var cameras = new HashSet<(string Module, string Camera)>();
         var liveCameras = new HashSet<(string Module, string Camera)>();
-        var runningClasses = new SortedSet<string>(StringComparer.Ordinal);
+        var coreClasses = new SortedSet<string>(StringComparer.Ordinal);
         lock (_gate)
         {
             foreach ((string id, (string module, string camera, string klass, Task run)) in _inFlight.ToArray())
@@ -321,7 +266,11 @@ public sealed class Tier2Dispatcher : BackgroundService
 
                 running[module] = running.GetValueOrDefault(module) + 1;
                 background[module] = background.GetValueOrDefault(module) + (IsLive(klass) ? 0 : 1);
-                runningClasses.Add(klass);
+                if (module == ModuleTableRules.Core)
+                {
+                    coreClasses.Add(klass);
+                }
+
                 cameras.Add((module, camera));
                 if (IsLive(klass))
                 {
@@ -333,18 +282,16 @@ public sealed class Tier2Dispatcher : BackgroundService
         // Background work on a camera never keeps a live job of that camera waiting.
         var left = ready.Where(job => !(IsLive(job.Klass) ? liveCameras : cameras).Contains((job.Module, job.CameraId))).ToList();
 
-        // The second look comes after everything: only with nothing else waiting or out, and not right after it gave way; one at a time. A job the hourly
-        // cap holds waits for the budget, not the compute, so it does not count (2026-11-29: a held catch-up backlog kept the second look, paid from its own
-        // share, waiting for hours).
+        // The second look is picked after every other class, one at a time and not right after it gave way. It is never stopped because other work waits
+        // or runs: it goes beside it while the core has a place, and the AI host's pace slows it for the live frames and the live jobs.
         lock (_gate)
         {
-            if (running.Count > 0 || now < _recheckAfter
-                || ready.Any(job => job.Klass != Tier2Classes.Recheck && _budget.Allow(job.Klass, job.CameraId, now, cached) != Tier2Allowance.Held))
+            if (now < _recheckAfter || coreClasses.Contains(Tier2Classes.Recheck))
             {
                 left.RemoveAll(job => job.Klass == Tier2Classes.Recheck);
             }
 
-            if (now - _recheckWaitSaid >= RecheckWaitSaidEvery && WhyRecheckWaits(now, ready, runningClasses, cached) is { } why)
+            if (now - _recheckWaitSaid >= RecheckWaitSaidEvery && WhyRecheckWaits(now, ready, coreClasses, running.GetValueOrDefault(ModuleTableRules.Core)) is { } why)
             {
                 _recheckWaitSaid = now;
                 ControlLog.RecheckWaits(_logger, why.Waiting, why.Reason);
@@ -353,7 +300,7 @@ public sealed class Tier2Dispatcher : BackgroundService
 
         while (true)
         {
-            Tier2Pick? pick;
+            Tier2Candidate? pick;
             lock (_gate)
             {
                 // Live work first, whatever background work is out: the worker makes room for it. Then the rest.
@@ -362,13 +309,11 @@ public sealed class Tier2Dispatcher : BackgroundService
                 pick = Tier2Scheduler.Next(
                     left.Where(job => IsLive(job.Klass) && MayStart(job, running.GetValueOrDefault(job.Module), now)),
                     fullForLive,
-                    job => _budget.Allow(job.Klass, job.CameraId, now, cached),
-                    module => _budget.ModuleUsedInHour(now, module))
+                    module => _usage.ModuleUsedInHour(now, module))
                     ?? Tier2Scheduler.Next(
                         left.Where(job => !IsLive(job.Klass) && MayStart(job, running.GetValueOrDefault(job.Module), now)),
                         full,
-                        job => _budget.Allow(job.Klass, job.CameraId, now, cached),
-                        module => _budget.ModuleUsedInHour(now, module));
+                        module => _usage.ModuleUsedInHour(now, module));
             }
 
             if (pick is not { } chosen)
@@ -376,17 +321,17 @@ public sealed class Tier2Dispatcher : BackgroundService
                 return;
             }
 
-            running[chosen.Job.Module] = running.GetValueOrDefault(chosen.Job.Module) + 1;
-            background[chosen.Job.Module] = background.GetValueOrDefault(chosen.Job.Module) + (IsLive(chosen.Job.Klass) ? 0 : 1);
-            left.RemoveAll(job => (job.Module == chosen.Job.Module && job.CameraId == chosen.Job.CameraId) || job.Klass == Tier2Classes.Recheck);
-            if (_queue.Claim(chosen.Job.Id) is not { } job)
+            running[chosen.Module] = running.GetValueOrDefault(chosen.Module) + 1;
+            background[chosen.Module] = background.GetValueOrDefault(chosen.Module) + (IsLive(chosen.Klass) ? 0 : 1);
+            left.RemoveAll(job => (job.Module == chosen.Module && job.CameraId == chosen.CameraId) || (chosen.Klass == Tier2Classes.Recheck && job.Klass == Tier2Classes.Recheck));
+            if (_queue.Claim(chosen.Id) is not { } job)
             {
-                running[chosen.Job.Module]--;
-                background[chosen.Job.Module] -= IsLive(chosen.Job.Klass) ? 0 : 1;
+                running[chosen.Module]--;
+                background[chosen.Module] -= IsLive(chosen.Klass) ? 0 : 1;
                 continue;
             }
 
-            Task run = RunAsync(job, chosen.PaidFrom, cancellation);
+            Task run = RunAsync(job, cancellation);
             lock (_gate)
             {
                 _inFlight[job.Id] = (job.Module, job.CameraId, job.Klass, run);
@@ -402,25 +347,26 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// Under the gate: how many second looks wait and why none goes out now, or null while one runs, none waits, or one is about to go. Said once a minute
     /// (2026-11-29: it sat idle for 40 minutes and nothing said so).
     /// </summary>
-    private (int Waiting, string Reason)? WhyRecheckWaits(DateTimeOffset now, IReadOnlyList<Tier2Candidate> ready, SortedSet<string> runningClasses, Tier2BudgetSettings settings)
+    private (int Waiting, string Reason)? WhyRecheckWaits(DateTimeOffset now, IReadOnlyList<Tier2Candidate> ready, SortedSet<string> coreClasses, int coreRunning)
     {
-        int waiting = runningClasses.Contains(Tier2Classes.Recheck) ? 0 : _queue.CountOf(ModuleTableRules.Core, Tier2Classes.Recheck);
-        return waiting > 0 && RecheckWaitReason(now, ready, runningClasses, settings) is { } reason ? (waiting, reason) : null;
+        int waiting = coreClasses.Contains(Tier2Classes.Recheck) ? 0 : _queue.CountOf(ModuleTableRules.Core, Tier2Classes.Recheck);
+        return waiting > 0 && RecheckWaitReason(now, ready, coreClasses, coreRunning) is { } reason ? (waiting, reason) : null;
     }
 
-    private string? RecheckWaitReason(DateTimeOffset now, IReadOnlyList<Tier2Candidate> ready, SortedSet<string> runningClasses, Tier2BudgetSettings settings)
+    // Never a quota, and never other modules' work: it waits only for the core's own place, a back-off after the pace held it, or a retry.
+    private string? RecheckWaitReason(DateTimeOffset now, IReadOnlyList<Tier2Candidate> ready, SortedSet<string> coreClasses, int coreRunning)
     {
         if (Volatile.Read(ref _aiHostAway))
         {
             return "no AI host answers";
         }
 
-        if (runningClasses.Count > 0)
+        if (coreRunning >= ParallelOf(ModuleTableRules.Core))
         {
-            return $"waiting behind running {string.Join(", ", runningClasses)} work";
+            return $"waiting behind running {string.Join(", ", coreClasses)} work";
         }
 
-        string[] before = [.. ready.Where(job => job.Klass != Tier2Classes.Recheck && _budget.Allow(job.Klass, job.CameraId, now, settings) != Tier2Allowance.Held)
+        string[] before = [.. ready.Where(job => job.Module == ModuleTableRules.Core && job.Klass != Tier2Classes.Recheck)
             .Select(job => job.Klass).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         if (before.Length > 0)
         {
@@ -432,12 +378,7 @@ public sealed class Tier2Dispatcher : BackgroundService
             return $"backing off until {_recheckAfter:HH:mm:ss} UTC because {_recheckGaveWay}";
         }
 
-        if (ready.FirstOrDefault(job => job.Klass == Tier2Classes.Recheck) is not { } next)
-        {
-            return "every waiting job waits out its time before a retry";
-        }
-
-        return _budget.Allow(Tier2Classes.Recheck, next.CameraId, now, settings) == Tier2Allowance.Held ? "its share of the hourly cap is spent" : null;
+        return ready.Any(job => job.Klass == Tier2Classes.Recheck) ? null : "every waiting job waits out its time before a retry";
     }
 
     /// <summary>Under the gate: whether a live job of the module may go out: background work does not count, as it gives way on the worker.</summary>
@@ -447,7 +388,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     private int ParallelOf(string module) => Math.Max(1, _parallel.GetValueOrDefault(module, 1));
 
     /// <summary>
-    /// Under the gate: whether the job may start now. An alert always may. Other work waits out the spacing while the detector is busy, and work
+    /// Under the gate: whether the job may start now. An alert always may. Detection work waits out the spacing while the detector is busy, and work
     /// on old footage leaves the module's last place to live work.
     /// </summary>
     private bool MayStart(Tier2Candidate job, int running, DateTimeOffset now)
@@ -457,14 +398,15 @@ public sealed class Tier2Dispatcher : BackgroundService
             return true;
         }
 
-        (DateTimeOffset live, DateTimeOffset background) = _spacing.GetValueOrDefault(job.Module);
         if (job.Klass == Tier2Classes.Detection)
         {
-            return now >= live;
+            return now >= _spacing.GetValueOrDefault(job.Module);
         }
 
+        // Background starts are not spaced (PR 551 review: a detector busy with its own skips held them by three times the last job): the AI host's
+        // pace slows them, step by step, only for the skips they cause.
         int parallel = ParallelOf(job.Module);
-        return now >= background && (parallel == 1 || running < parallel - 1);
+        return parallel == 1 || running < parallel - 1;
     }
 
     /// <summary>What the worker said with its answer: how much it takes now, and whether the detector needs the room.</summary>
@@ -479,11 +421,11 @@ public sealed class Tier2Dispatcher : BackgroundService
                 _parallel[job.Module] = reply.ParallelJobs;
             }
 
-            // The second look is not held back here, nor does its answer space anything out: the AI host paces it beside the live frames, so a busy
-            // detector is its usual answer, and its time is mostly that pace.
-            if (job.Klass != Tier2Classes.Recheck)
+            // Only live answers space live work out. Background answers space nothing: the AI host paces background work beside the live frames, so a
+            // busy detector is their usual answer, and their time is mostly that pace.
+            if (IsLive(job.Klass))
             {
-                _spacing[job.Module] = reply.DetectorBusy ? (now + (wall * LiveSpacing), now + (wall * BackgroundSpacing)) : default;
+                _spacing[job.Module] = reply.DetectorBusy ? now + (wall * LiveSpacing) : default;
             }
         }
     }
@@ -506,7 +448,6 @@ public sealed class Tier2Dispatcher : BackgroundService
         }
 
         DateTimeOffset nextSweep = DateTimeOffset.MinValue;
-        DateTimeOffset nextHeld = DateTimeOffset.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -518,13 +459,7 @@ public sealed class Tier2Dispatcher : BackgroundService
                     nextSweep = _time.GetUtcNow() + TimeSpan.FromHours(1);
                 }
 
-                bool markHeld = _time.GetUtcNow() >= nextHeld;
-                if (markHeld)
-                {
-                    nextHeld = _time.GetUtcNow() + PassInterval;
-                }
-
-                await PassAsync(markHeld, stoppingToken).ConfigureAwait(false);
+                await PassAsync(stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -722,11 +657,11 @@ public sealed class Tier2Dispatcher : BackgroundService
         ControlLog.Tier2JobWithoutPath(_logger, wire.JobId, wire.Module, wire.CameraId, missing);
     }
 
-    private async Task RunAsync(Tier2QueuedJob job, Tier2Allowance paidFrom, CancellationToken cancellation)
+    private async Task RunAsync(Tier2QueuedJob job, CancellationToken cancellation)
     {
         try
         {
-            await RunJobAsync(job, paidFrom, cancellation).ConfigureAwait(false);
+            await RunJobAsync(job, cancellation).ConfigureAwait(false);
         }
         finally
         {
@@ -734,7 +669,7 @@ public sealed class Tier2Dispatcher : BackgroundService
         }
     }
 
-    private async Task RunJobAsync(Tier2QueuedJob job, Tier2Allowance paidFrom, CancellationToken cancellation)
+    private async Task RunJobAsync(Tier2QueuedJob job, CancellationToken cancellation)
     {
         await Task.Yield();
         try
@@ -763,7 +698,7 @@ public sealed class Tier2Dispatcher : BackgroundService
             {
                 // It went out and no answer came: it may have run, so its time is charged and the attempt counts; a job that hangs
                 // every time is dropped after its retries, never looped on.
-                Charge(job, paidFrom, 0, error.Waited.TotalSeconds);
+                Charge(job, 0, error.Waited.TotalSeconds);
                 Retry(job, countAttempt: true, _time.GetUtcNow() + RetryAfter);
                 return;
             }
@@ -790,8 +725,8 @@ public sealed class Tier2Dispatcher : BackgroundService
                 }
             }
 
-            // A second look's wait for its pace is no cost: only the rest of its time counts against the hour.
-            Charge(job, paidFrom, reply.AcceleratorSeconds, Math.Max(0, reply.WallSeconds - reply.PacedSeconds));
+            // A wait for the background pace is no cost: only the rest of its time is counted (the turn order, the backlog).
+            Charge(job, reply.AcceleratorSeconds, Math.Max(0, reply.WallSeconds - reply.PacedSeconds));
             if (reply.Figures.Count > 0)
             {
                 Figures?.Invoke(job.Module, reply.Figures);
@@ -827,7 +762,7 @@ public sealed class Tier2Dispatcher : BackgroundService
         }
     }
 
-    private void Charge(Tier2QueuedJob job, Tier2Allowance paidFrom, double acceleratorSeconds, double wallSeconds)
+    private void Charge(Tier2QueuedJob job, double acceleratorSeconds, double wallSeconds)
     {
         if (wallSeconds <= 0 && acceleratorSeconds <= 0)
         {
@@ -840,8 +775,9 @@ public sealed class Tier2Dispatcher : BackgroundService
             Interlocked.Add(ref _recheckDetectorMicros, (long)Math.Round(acceleratorSeconds * 1_000_000));
         }
 
-        _budget.Record(new Tier2Spend(_time.GetUtcNow(), job.CameraId, job.Module, TimeSpan.FromSeconds(wallSeconds), paidFrom, recheck));
-        _queue.RecordUsage(job.CameraId, recheck ? Tier2Classes.RecheckUsage : job.Module, acceleratorSeconds, wallSeconds);
+        string usage = recheck ? Tier2Classes.RecheckUsage : job.Module;
+        _usage.Record(new Tier2Spend(_time.GetUtcNow(), job.CameraId, usage, TimeSpan.FromSeconds(wallSeconds)));
+        _queue.RecordUsage(job.CameraId, usage, acceleratorSeconds, wallSeconds);
     }
 
     /// <summary>What the answer does to the job (the reasons of <c>Tier2Reply.reason</c>).</summary>
@@ -923,12 +859,51 @@ public sealed class Tier2Dispatcher : BackgroundService
                 WaitForGrant(job, now);
                 break;
             case ("refused", _):
-                // busy, read_busy, module_failed (its breaker is open), unavailable: worth asking again, and not the job's fault.
+                // busy, read_busy, module_failed (its breaker is open), unavailable, yielded (a live job took its place, or the background pace gave it
+                // no turn to start): worth asking again, and not the job's fault.
                 Retry(job, countAttempt: false, now + RetryAfter);
                 break;
             default:
                 Retry(job, countAttempt: true, now + RetryAfter);
                 break;
+        }
+
+        ForgetRanOutIfGone(job);
+    }
+
+    /// <summary>
+    /// A background job that gave way (module work or the second look): with progress it goes on at once and its no-progress count starts again;
+    /// without, it waits <see cref="RecheckBackOff"/>, and every <see cref="RanOutInARow"/> such give-ways count an attempt, so after nine it is given
+    /// up as failed. A job that keeps progressing, however slowly, never fails (PR 551 re-review).
+    /// </summary>
+    private void GaveWay(Tier2QueuedJob job, bool progressed, DateTimeOffset now)
+    {
+        bool countIt = false;
+        lock (_gate)
+        {
+            if (progressed)
+            {
+                _ranOut.Remove(job.Id);
+            }
+            else
+            {
+                int inARow = _ranOut.GetValueOrDefault(job.Id) + 1;
+                countIt = inARow >= RanOutInARow;
+                _ranOut[job.Id] = countIt ? 0 : inARow;
+            }
+        }
+
+        if (progressed)
+        {
+            _queue.Retry(job, countAttempt: false, now);
+        }
+        else if (countIt)
+        {
+            Retry(job, countAttempt: true, now + RecheckBackOff);
+        }
+        else
+        {
+            _queue.Retry(job, countAttempt: false, now + RecheckBackOff);
         }
     }
 
@@ -939,10 +914,10 @@ public sealed class Tier2Dispatcher : BackgroundService
         ForgetRanOutIfGone(job);
     }
 
-    /// <summary>A second look that left the queue, however it ended, leaves no no-progress count behind.</summary>
+    /// <summary>A job that left the queue, however it ended, leaves no no-progress count behind.</summary>
     private void ForgetRanOutIfGone(Tier2QueuedJob job)
     {
-        if (job.Klass == Tier2Classes.Recheck && !_queue.Exists(job.Id))
+        if (!_queue.Exists(job.Id))
         {
             lock (_gate)
             {
@@ -1010,46 +985,25 @@ public sealed class Tier2Dispatcher : BackgroundService
                     _queue.MoveStart(job.Id, DateTimeOffset.FromUnixTimeMilliseconds(reply.ResumeFromUnixMs), reply.Model, reply.ModelVersion);
                 }
 
-                // A give-way counts no attempt, but one that ran out its time under the pace with nothing done, again and again, would be asked for ever:
-                // every RanOutInARow of them count one. Only progress starts the count again; a give-way with nothing done for another reason (a paused
-                // pace, module work) neither counts nor clears it.
-                bool ranOut = reply.RanOut && !partDone;
-                bool countAttempt = false;
-                lock (_gate)
-                {
-                    if (ranOut)
-                    {
-                        int inARow = _ranOut.GetValueOrDefault(job.Id) + 1;
-                        countAttempt = inARow >= RanOutInARow;
-                        _ranOut[job.Id] = countAttempt ? 0 : inARow;
-                    }
-                    else if (partDone)
-                    {
-                        _ranOut.Remove(job.Id);
-                    }
-                }
-
-                if (movedOn && !reply.PacePaused)
-                {
-                    _queue.Retry(job, countAttempt: false, now);
-                    break;
-                }
-
-                if (countAttempt)
-                {
-                    Retry(job, countAttempt: true, now + RecheckBackOff);
-                }
-                else
+                // Progress goes on at once; no progress waits, and counts every RanOutInARow, unless the pace paused it: the live cameras' load is
+                // never the span's fault (PR 558 review).
+                if (!movedOn && reply.PacePaused)
                 {
                     _queue.Retry(job, countAttempt: false, now + RecheckBackOff);
                 }
-
-                lock (_gate)
+                else
                 {
-                    _recheckAfter = now + RecheckBackOff;
-                    _recheckGaveWay = reply.PacePaused ? "its pace stayed paused: the live cameras left no room"
-                        : ranOut ? "it ran out its time under its pace before it got anywhere"
-                        : partDone ? "it gave way part done" : "the AI host had it give way before it got anywhere (module work or an analysis replay)";
+                    GaveWay(job, movedOn, now);
+                }
+                if (!movedOn)
+                {
+                    lock (_gate)
+                    {
+                        _recheckAfter = now + RecheckBackOff;
+                        _recheckGaveWay = reply.PacePaused ? "slowed by live load: its pace stayed paused, the live cameras left it no turn"
+                            : reply.RanOut ? "slowed by live load: it ran out its time under its pace before it got anywhere"
+                            : partDone ? "it gave way part done" : "the AI host had it give way before it got anywhere (an analysis replay)";
+                    }
                 }
 
                 break;
@@ -1316,17 +1270,13 @@ public sealed class Tier2Dispatcher : BackgroundService
         return stream is not null && job.From < DateTimeOffset.FromUnixTimeMilliseconds(stream.Range.StartUnixMs);
     }
 
-    /// <summary>After a restart: the hours stored count again, conservatively, as spent at their end (and in tonight's budget when in the night).</summary>
-    private void Seed(DateTimeOffset now, Tier2BudgetSettings settings)
+    /// <summary>After a restart: the hours stored count again for the turn order and the backlog, conservatively, as spent at their end.</summary>
+    private void Seed(DateTimeOffset now)
     {
-        DateTimeOffset? nightStart = Tier2Budget.Night(now, settings)?.Start;
-        DateTimeOffset since = nightStart is { } start && start < now - Tier2Budget.Hour ? start : now - Tier2Budget.Hour;
-        foreach (Tier2UsageRow row in _queue.Usage(since))
+        foreach (Tier2UsageRow row in _queue.Usage(now - Tier2Usage.Hour))
         {
-            DateTimeOffset end = row.Hour + Tier2Budget.Hour;
-            DateTimeOffset at = end < now ? end : now;
-            Tier2Allowance paid = nightStart is { } night && at >= night ? Tier2Allowance.Night : Tier2Allowance.Hourly;
-            _budget.Record(new Tier2Spend(at, row.CameraId, row.Module, TimeSpan.FromSeconds(row.WallSeconds), paid, row.Module == Tier2Classes.RecheckUsage));
+            DateTimeOffset end = row.Hour + Tier2Usage.Hour;
+            _usage.Record(new Tier2Spend(end < now ? end : now, row.CameraId, row.Module, TimeSpan.FromSeconds(row.WallSeconds)));
         }
     }
 }

@@ -25,6 +25,8 @@ public sealed class LatestFrameSlot
     private long _shedByRecheck;
     private readonly RecheckLedger? _rechecks;
     private readonly Func<SlotFrame, long, bool>? _causedByRecheck;
+    private readonly ModuleWorkLedger? _moduleWork;
+    private long _shedByModuleWork;
     private long _copies;
     private long _lookbacks;
     private int _buffers;
@@ -34,12 +36,14 @@ public sealed class LatestFrameSlot
     /// none: no frame's wait is the second look's.</param>
     /// <param name="causedByRecheck">Whether a frame replaced at the given time (Stopwatch ticks) is a skip the second look caused
     /// (<see cref="InferenceWorker.CausedByRecheck"/>); none: none is.</param>
-    public LatestFrameSlot(string cameraId, RecheckLedger? rechecks = null, Func<SlotFrame, long, bool>? causedByRecheck = null)
+    /// <param name="moduleWork">A module's background work computing (<see cref="InferenceWorker.ModuleWork"/>); none: no skip is counted as its.</param>
+    public LatestFrameSlot(string cameraId, RecheckLedger? rechecks = null, Func<SlotFrame, long, bool>? causedByRecheck = null, ModuleWorkLedger? moduleWork = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
         CameraId = cameraId;
         _rechecks = rechecks;
         _causedByRecheck = causedByRecheck;
+        _moduleWork = moduleWork;
     }
 
     public string CameraId { get; }
@@ -49,6 +53,12 @@ public sealed class LatestFrameSlot
 
     /// <summary>Of <see cref="Shed"/>, the frames replaced after waiting while a second-look frame was in the detector: the skips the second look caused.</summary>
     public long ShedByRecheck => Interlocked.Read(ref _shedByRecheck);
+
+    /// <summary>
+    /// Of <see cref="Shed"/> less <see cref="ShedByRecheck"/>, the frames replaced that a module's background work caused: it computed for half their wait or more (<see cref="ModuleWorkLedger.Caused"/>):
+    /// what the background pace halves at beside the second look's skips. Never a second look's business.
+    /// </summary>
+    public long ShedByModuleWork => Interlocked.Read(ref _shedByModuleWork);
 
     /// <summary>Whether the frame the last <see cref="Offer(DecodedFrame, DetectionPriority, long)"/> replaced was a skip the second look caused. The camera's thread.</summary>
     public bool LastShedByRecheck { get; private set; }
@@ -132,6 +142,7 @@ public sealed class LatestFrameSlot
         // The copy is outside the lock, so the worker never waits on it.
         buffer.CopyFrom(frame, priority, order, wake);
         buffer.Recheck = _rechecks?.Stamp();
+        buffer.ModuleWork = _moduleWork?.Stamp();
         buffer.OfferedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         Interlocked.Increment(ref _copies);
         SlotFrame? replaced;
@@ -147,6 +158,7 @@ public sealed class LatestFrameSlot
                 _spare.Push(replaced);
                 _shed++;
                 _shedByRecheck += byRecheck ? 1 : 0;
+                _shedByModuleWork += !byRecheck && replaced.OfferedAt != 0 && replaced.ModuleWork is { } work && _moduleWork?.Caused(replaced.OfferedAt, work, System.Diagnostics.Stopwatch.GetTimestamp()) == true ? 1 : 0;
             }
         }
 
@@ -239,6 +251,9 @@ public sealed class SlotFrame
     /// <summary>Where the second look's detector time stood as the copy went into the slot; null from a slot that does not stamp.</summary>
     public RecheckStamp? Recheck { get; internal set; }
 
+    /// <summary>Where background module work stood as the copy went into the slot (<see cref="ModuleWorkLedger.Stamp"/>); null from a slot that does not stamp.</summary>
+    public ModuleWorkStamp? ModuleWork { get; internal set; }
+
     internal void Release()
     {
         Frame = null!;
@@ -255,6 +270,7 @@ public sealed class SlotFrame
         Lent = true;
         OfferedAt = 0;
         Recheck = null;
+        ModuleWork = null;
     }
 
     internal void Detected(IReadOnlyList<Detection> detections, DetectorIdentity model, TimeSpan elapsed)

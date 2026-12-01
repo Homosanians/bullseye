@@ -221,14 +221,46 @@ public sealed class FaceCoverageRunTests : IDisposable
     }
 
     [Fact]
-    public void A_measurement_leaves_the_hour_s_last_fifth_to_live_work_as_the_catch_up_does()
+    public void A_measure_job_is_the_last_background_class_and_never_picked_ahead_of_live_or_catch_up_work()
     {
-        var budget = new Tier2Budget();
-        var settings = new Tier2BudgetSettings(TimeSpan.FromSeconds(100), _ => TimeSpan.FromSeconds(100), TimeOnly.MinValue, TimeOnly.MinValue, TimeSpan.Zero, TimeZoneInfo.Utc);
-        budget.Record(new Tier2Spend(B, Gate, "faces", TimeSpan.FromSeconds(80), Tier2Allowance.Hourly));
+        Assert.Equal(Tier2Classes.Measure, Tier2Classes.InOrder[^1]);
 
-        Assert.Equal(Tier2Allowance.Held, budget.Allow(Tier2Classes.Measure, Gate, B, settings));
-        Assert.Equal(Tier2Allowance.Hourly, budget.Allow(Tier2Classes.Detection, Gate, B, settings));
+        // The measure job waited longest and its module used nothing this hour; the others came later on a busier module.
+        var measure = new Tier2Candidate("m", Gate, "faces", Tier2Classes.Measure, B);
+        Tier2Candidate[] ahead =
+        [
+            new("a", Gate, "plates", Tier2Classes.Alert, B.AddMinutes(1)),
+            new("d", Gate, "plates", Tier2Classes.Detection, B.AddMinutes(1)),
+            new("c", Gate, "plates", Tier2Classes.Catchup, B.AddMinutes(1)),
+            new("r", Gate, "plates", Tier2Classes.Reindex, B.AddMinutes(1)),
+        ];
+        TimeSpan Use(string module) => module == "faces" ? TimeSpan.Zero : TimeSpan.FromMinutes(30);
+
+        Assert.All(ahead, other => Assert.Equal(other.Id, Tier2Scheduler.Next([measure, other], new HashSet<string>(), Use)!.Id));
+    }
+
+    [Fact]
+    public async Task The_dispatcher_starts_a_queued_catch_up_job_before_a_measure_job_queued_earlier()
+    {
+        string id = Person(1, B, 3, new Box(0.3f, 0.2f, 0.7f, 0.8f));
+        _jobs.Enqueue(id, Gate, "faces", Tier2Classes.Measure, B, B.AddSeconds(1), [B]);
+        _harness.Time.Advance(TimeSpan.FromSeconds(1));
+        _jobs.Enqueue(id, Gate, "faces", Tier2Classes.Catchup, B, B.AddSeconds(1), [B]);
+        var started = new List<string>();
+        var runner = new ReplyRunner(wire =>
+        {
+            started.Add(wire.Klass);
+            return new Tier2Reply { JobId = wire.JobId, State = "done", WallSeconds = 1 };
+        });
+        using var dispatcher = new Tier2Dispatcher(_jobs, runner, Grants(), _settings, _harness.Time, NullLogger<Tier2Dispatcher>.Instance)
+        {
+            Measures = [_runs],
+        };
+
+        await dispatcher.PassAsync(CancellationToken.None);
+        await dispatcher.IdleAsync();
+
+        Assert.Equal(Tier2Classes.Catchup, started[0]);
     }
 
     [Fact]

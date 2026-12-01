@@ -316,18 +316,6 @@ public sealed record SettingsLayer
     /// <summary><c>plates.own_formats</c>: the admin's own plate formats, global only; each joins <c>plates.formats</c>' choices.</summary>
     public IReadOnlyList<OwnPlateFormat>? PlateOwnFormats { get; init; }
 
-    /// <summary><c>analysis.tier2_hourly_seconds</c>: seconds of tier-2 work per rolling hour, 0 to 3600.</summary>
-    public int? Tier2HourlySeconds { get; init; }
-
-    /// <summary><c>analysis.overnight_from</c>: HH:MM, box-local. Global only.</summary>
-    public string? OvernightFrom { get; init; }
-
-    /// <summary><c>analysis.overnight_to</c>: HH:MM, box-local. Global only.</summary>
-    public string? OvernightTo { get; init; }
-
-    /// <summary><c>analysis.overnight_seconds</c>: the night's extra seconds, 0 to 86400. Global only.</summary>
-    public int? OvernightSeconds { get; init; }
-
     /// <summary><c>playback.event_lead_in</c>: how far before its start opening an event plays from, for every user, 0 to 30 s. Global only.</summary>
     public TimeSpan? EventLeadIn { get; init; }
 
@@ -680,18 +668,6 @@ public sealed record EffectiveSettings
     /// <summary>The admin's own plate formats; none by default.</summary>
     public IReadOnlyList<OwnPlateFormat> PlateOwnFormats { get; init; } = [];
 
-    /// <summary>Seconds of tier-2 work (whole jobs, wall time) per rolling hour: the box's on the global level, a camera's on its own.</summary>
-    public required int Tier2HourlySeconds { get; init; }
-
-    /// <summary>When the night's budget starts, HH:MM in the box's zone.</summary>
-    public required string OvernightFrom { get; init; }
-
-    /// <summary>When the night's budget ends, HH:MM in the box's zone.</summary>
-    public required string OvernightTo { get; init; }
-
-    /// <summary>The night's extra seconds of tier-2 work.</summary>
-    public required int OvernightSeconds { get; init; }
-
     /// <summary>How far before its start opening an event plays from (<c>playback.event_lead_in</c>); clips and exports keep the pre-roll.</summary>
     public required TimeSpan EventLeadIn { get; init; }
 
@@ -943,10 +919,6 @@ public sealed record EffectiveSettings
         PlateMinHeight = PlateMinHeight,
         PlateFormats = PlateFormats,
         PlateOwnFormats = PlateOwnFormats,
-        Tier2HourlySeconds = Tier2HourlySeconds,
-        OvernightFrom = OvernightFrom,
-        OvernightTo = OvernightTo,
-        OvernightSeconds = OvernightSeconds,
         EventLeadIn = EventLeadIn,
         ReplayMax = ReplayMax,
         ReplayPreroll = ReplayPreroll,
@@ -1127,12 +1099,6 @@ public static class BuiltInDefaults
 
         // The plate formats: Russian first and alone for now; the formats file marks the same as on by default.
         PlateFormats = ["ru-car"],
-
-        // The tier-2 budget (1f Task 1's starting values, owner to confirm on the box).
-        Tier2HourlySeconds = 600,
-        OvernightFrom = "01:00",
-        OvernightTo = "06:00",
-        OvernightSeconds = 3600,
 
         // ("3 s for everyone"), 2 s since 2026-11-18: an event opens 2 s before it starts.
         EventLeadIn = TimeSpan.FromSeconds(2),

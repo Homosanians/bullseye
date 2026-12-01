@@ -10,23 +10,6 @@
   padding: var(--space-1) 0;
 }
 
-/* A budget meter (`BudgetMeter`): its span over the bar, a line of what it holds under the legend. */
-.meter {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-row);
-}
-
-.meterTitle {
-  color: var(--color-text-secondary);
-}
-
-.meterNote {
-  margin: 0;
-  font-size: var(--font-size-helper);
-  color: var(--color-text-secondary);
-}
-
 /* An 8 px rounded bar; segments meet with a 2 px gap of the page colour. */
 .bar {
   position: relative;

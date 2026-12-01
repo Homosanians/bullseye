@@ -1,7 +1,7 @@
 # Bullseye on one machine. Copy this file and .env.example (as .env) into a directory, set the
 # release you run (BULLSEYE_VERSION) and the admin password in .env, and run: docker compose up --detach
-# The install page (docs/docs/installation.md) says what each setting does; the Updating page
-# (docs/docs/updating.md) how to move to another release.
+# The install page (docs/src/content/docs/installation.md) says what each setting does; the Updating page
+# (docs/src/content/docs/updating.md) how to move to another release.
 # This is also the file the project's image smoke test and end-to-end test start, so it is known to work.
 name: bullseye
 # The compose contract: the shape of this file and of .env that a release expects. A release with
@@ -95,7 +95,7 @@ services:
   # rolls back when the new release does not record again. Off unless you turn it on: it starts only
   # with the updater profile (COMPOSE_PROFILES=updater in .env, or docker compose --profile updater
   # up --detach). It is the only service that holds the Docker socket, which is full control of
-  # Docker on this machine: read the Updating page (docs/docs/updating.md) before you turn it on.
+  # Docker on this machine: read the Updating page (docs/src/content/docs/updating.md) before you turn it on.
   bullseye-updater:
     profiles: [updater]
     image: ghcr.io/homosanians/bullseye-updater:${BULLSEYE_VERSION:-unset}

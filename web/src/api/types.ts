@@ -3174,7 +3174,7 @@ export interface ApiRoutes {
    */
   'GET modules/{id}/data': Route<undefined, ModuleDataInfo>;
   'DELETE modules/{id}/data': Route<undefined, undefined>;
-  /** Admin. The tier-2 backlog per camera and module, the hour's use and tonight's budget. */
+  /** Admin. The tier-2 backlog per camera and module. */
   'GET tier2/backlog': Route<undefined, Tier2Backlog>;
   /** `PlateReadsQuery`; only the cameras whose recordings the caller may see. */
   'GET plates/reads': Route<undefined, PlateReadsPage>;
@@ -5395,14 +5395,8 @@ export interface Tier2BacklogRow {
   oldestAt: string | null;
   /** Jobs dropped because their footage would be gone first (1f D7). */
   skippedFootageGone: number;
-  /**
-   * Seconds this camera used in the rolling hour (whole-job wall time, decoding included: what the
-   * cap counts, 1f D6), and its own cap (null: the box's).
-   */
+  /** Seconds this camera and module used in the rolling hour (whole-job wall time, decoding included, 1f D6). */
   usedSeconds: number;
-  capSeconds: number | null;
-  /** Of the waiting jobs, how many the budget holds now (the box's cap, or this camera's own), by class. */
-  held?: Partial<Record<Tier2Class, number>>;
 }
 
 /**
@@ -5432,19 +5426,11 @@ export interface Tier2Recheck {
 }
 
 /**
- * `GET tier2/backlog` (1f Task 9): the backlog per camera and module, the rolling hour's use
- * against the box's cap (`analysis.tier2_hourly_seconds`), and tonight's extra budget.
+ * `GET tier2/backlog` (1f Task 9): the backlog per camera and module. No cap or night budget since
+ * the owner removed them (2026-11-30): background work is paced by the live load.
  */
 export interface Tier2Backlog {
   rows: Tier2BacklogRow[];
-  /**
-   * `resumesAt` (add-only, 1f Task 19): when the work the box's cap holds may run again, the hour
-   * having room or the next night, whichever is first; null when it holds nothing now. Absent from
-   * an older box.
-   */
-  hour: { usedSeconds: number; capSeconds: number; resumesAt?: string | null };
-  /** Box-local times (`analysis.overnight_from`, `analysis.overnight_to`) and the night's seconds. */
-  tonight: { from: string; to: string; budgetSeconds: number; usedSeconds: number };
   /** Each module's catch-up with anything to say. Absent from an older box. */
   catchUp?: Tier2CatchUp[];
   /** The second look at skipped moments; absent while it has nothing to say and from an older box. */
@@ -5755,7 +5741,31 @@ export interface FaceSighting {
   cropUrl: string;
   /** Whether its face may become a person's sample, by the add's own rule. */
   sample: FaceSampleCheck;
+  /**
+   * The quality of the face it is shown by, 0 to 1 (size, sharpness, pose and the detector's score
+   * multiplied); null when that face is no longer kept.
+   */
+  quality: number | null;
+  /**
+   * Why that face is under the recognition floor; null when it is clear. An unclear sighting names
+   * and suggests no one, is no unknown face, and is never offered to identify.
+   */
+  unclear: FaceUnclearReason | null;
 }
+
+/**
+ * Why a face is too unclear to recognise: its weakest part, or `low_quality` when none is known;
+ * `gone` when the face is no longer kept, so nothing is known of its quality.
+ */
+export type FaceUnclearReason = 'small' | 'blurred' | 'turned' | 'unsure' | 'low_quality' | 'gone';
+export const FACE_UNCLEAR_REASONS: readonly FaceUnclearReason[] = [
+  'small',
+  'blurred',
+  'turned',
+  'unsure',
+  'low_quality',
+  'gone',
+];
 
 /**
  * Why a face may not become a sample: shorter than a sample's least height (80 px, or the camera's

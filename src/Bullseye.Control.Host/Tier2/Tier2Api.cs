@@ -1,5 +1,4 @@
 using Bullseye.Control.Domain.Access;
-using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Store;
@@ -7,8 +6,8 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Tier2;
 
 /// <summary>
-/// One camera and module of the backlog: waiting jobs by class and how many of them the budget holds (the box's cap or the camera's
-/// own), the oldest, the jobs dropped for gone footage, and the hour's use of this camera's work of this module.
+/// One camera and module of the backlog: waiting jobs by class, the oldest, the jobs dropped for gone footage, and the rolling hour's use of this
+/// camera's work of this module. Nothing is held for a quota any more (the hourly cap and the overnight budget were removed).
 /// </summary>
 public sealed record Tier2BacklogRowModel(
     string Camera,
@@ -16,18 +15,7 @@ public sealed record Tier2BacklogRowModel(
     IReadOnlyDictionary<string, int> Queued,
     DateTimeOffset? OldestAt,
     int SkippedFootageGone,
-    double UsedSeconds,
-    double? CapSeconds,
-    IReadOnlyDictionary<string, int> Held);
-
-/// <summary>
-/// The rolling hour's use of the box's cap, and when the work it holds may run again (null when it holds nothing now): the hour having
-/// room, or the next night, whichever comes first (add-only, 1f Task 19).
-/// </summary>
-public sealed record Tier2HourModel(double UsedSeconds, double CapSeconds, DateTimeOffset? ResumesAt = null);
-
-/// <summary>Tonight's window (box-local HH:MM) and its extra budget.</summary>
-public sealed record Tier2TonightModel(string From, string To, double BudgetSeconds, double UsedSeconds);
+    double UsedSeconds);
 
 /// <summary>
 /// What is left of a module's catch-up: the tracks and hours its model in use has yet to describe, those neither stream has footage for any
@@ -42,7 +30,7 @@ public sealed record Tier2CatchUpModel(string Module, int Objects, int Hours, in
 public sealed record Tier2RecheckModel(int Waiting, double WaitingSeconds, int Looked, int Found, int FootageGone, int TooMany, int Failed);
 
 /// <summary><c>GET tier2/backlog</c>.</summary>
-public sealed record Tier2BacklogModel(IReadOnlyList<Tier2BacklogRowModel> Rows, Tier2HourModel Hour, Tier2TonightModel Tonight)
+public sealed record Tier2BacklogModel(IReadOnlyList<Tier2BacklogRowModel> Rows)
 {
     /// <summary>Each module's catch-up with anything to say; none when no module has one.</summary>
     public IReadOnlyList<Tier2CatchUpModel> CatchUp { get; init; } = [];
@@ -53,17 +41,16 @@ public sealed record Tier2BacklogModel(IReadOnlyList<Tier2BacklogRowModel> Rows,
 
 /// <summary>
 /// The tier-2 backlog (1f D6, D7; the gate's "the backlog shows in the UI"): per camera and module the jobs waiting by class with the
-/// oldest and how many are held, the jobs dropped because their footage went first, and the rolling hour's wall seconds of that camera
-/// and module beside the camera's own cap; the
-/// box's hour against its cap; tonight's window and budget. Admins only. Seconds are whole-job wall time, the units the cap counts.
+/// oldest, the jobs dropped because their footage went first, and the rolling hour's wall seconds of that camera and module. Admins only.
+/// Seconds are whole-job wall time, a wait for the background pace not counted.
 /// </summary>
 public static class Tier2Api
 {
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
-        api.MapGet("tier2/backlog", (Tier2JobStore jobs, Tier2Dispatcher dispatcher, SettingsStore settings, TimeProvider time) =>
-            Results.Ok(Build(jobs, dispatcher, settings, time.GetUtcNow()) with
+        api.MapGet("tier2/backlog", (Tier2JobStore jobs, Tier2Dispatcher dispatcher, TimeProvider time) =>
+            Results.Ok(Build(jobs, dispatcher, time.GetUtcNow()) with
             {
                 CatchUp = [.. dispatcher.CatchUp?.Status().Select(each => new Tier2CatchUpModel(each.Module, each.Objects, each.Hours, each.NoFootage, each.Failed)) ?? []],
                 Recheck = dispatcher.Recheck?.Status() is { } recheck
@@ -75,12 +62,10 @@ public static class Tier2Api
         .Produces<Tier2BacklogModel>();
     }
 
-    public static Tier2BacklogModel Build(Tier2JobStore jobs, Tier2Dispatcher dispatcher, SettingsStore settings, DateTimeOffset now)
+    public static Tier2BacklogModel Build(Tier2JobStore jobs, Tier2Dispatcher dispatcher, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(jobs);
         ArgumentNullException.ThrowIfNull(dispatcher);
-        ArgumentNullException.ThrowIfNull(settings);
-        Tier2BudgetSettings budget = dispatcher.BudgetSettings();
         var gone = new Dictionary<(string, string), int>();
         foreach (Tier2UsageRow usage in jobs.Usage(now - Tier2JobStore.UsageKept))
         {
@@ -98,32 +83,22 @@ public static class Tier2Api
         foreach ((string camera, string module) in keys.OrderBy(key => key.Camera, StringComparer.Ordinal).ThenBy(key => key.Module, StringComparer.Ordinal))
         {
             var queued = Tier2Classes.InOrder.ToDictionary(klass => klass, _ => 0, StringComparer.Ordinal);
-            var held = Tier2Classes.InOrder.ToDictionary(klass => klass, _ => 0, StringComparer.Ordinal);
             DateTimeOffset? oldest = null;
             foreach (Tier2BacklogRow row in backlog.Where(row => row.CameraId == camera && row.Module == module))
             {
                 queued[row.Klass] = row.Count;
-                held[row.Klass] = row.Held;
                 oldest = oldest is { } before && before <= row.Oldest ? before : row.Oldest;
             }
 
-            ResolvedSettings resolved = settings.Resolve(camera);
-            bool own = resolved.Sources.TryGetValue(SettingPaths.Tier2HourlySeconds, out SettingSource source) && source.Layer == SettingLayer.Camera;
             rows.Add(new Tier2BacklogRowModel(
                 camera,
                 module,
                 queued,
                 oldest,
                 gone.GetValueOrDefault((camera, module)),
-                dispatcher.Budget.UsedInHour(now, camera, module).TotalSeconds,
-                own ? resolved.Settings.Tier2HourlySeconds : null,
-                held));
+                dispatcher.UsedInHour(now, camera, module).TotalSeconds));
         }
 
-        EffectiveSettings global = settings.ResolveGlobal().Settings;
-        return new Tier2BacklogModel(
-            rows,
-            new Tier2HourModel(dispatcher.Budget.UsedInHour(now).TotalSeconds, global.Tier2HourlySeconds, dispatcher.Budget.ResumesAt(now, budget)),
-            new Tier2TonightModel(global.OvernightFrom, global.OvernightTo, global.OvernightSeconds, dispatcher.Budget.UsedTonight(now, budget).TotalSeconds));
+        return new Tier2BacklogModel(rows);
     }
 }

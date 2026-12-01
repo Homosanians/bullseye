@@ -572,14 +572,8 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
   /**
    * The backlog of the demo box: two detection jobs waiting per camera with plates on, the oldest
    * 25 minutes old, and 54 s of the hour used by each; one face job per camera face recognition runs
-   * on, 10 minutes old, 30 s used (1h Task 14). With the cap
-   * (`analysis.tier2_hourly_seconds`) at or under the hour's use, the waiting jobs are held and
-   * resume in 40 minutes, as the box says (1f Task 19).
+   * on, 10 minutes old, 30 s used (1h Task 14).
    */
-  const clock = (path: string, fallback: string) => {
-    const value = env.globalValue(path);
-    return typeof value === 'string' ? value : fallback;
-  };
   const backlog = (): Tier2Backlog => {
     const cameras = env
       .cameraIds()
@@ -587,9 +581,6 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     const faceCameras = runs(moduleOf(FACES_MODULE))
       ? env.cameraIds().filter((camera) => isOn(env.cameraValue(camera, FACES_MODULE.switch)))
       : [];
-    const used = 54 * cameras.length + 30 * faceCameras.length;
-    const cap = Number(env.globalValue('analysis.tier2_hourly_seconds') ?? 600);
-    const spent = used >= cap;
     const faceRows = faceCameras.map((camera) => ({
       camera,
       module: 'faces',
@@ -597,8 +588,6 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       oldestAt: iso(-10 * 60_000),
       skippedFootageGone: 0,
       usedSeconds: 30,
-      capSeconds: null,
-      held: { detection: spent ? 1 : 0 },
     }));
     return {
       rows: [
@@ -609,18 +598,9 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
           oldestAt: iso(-25 * 60_000),
           skippedFootageGone: 1,
           usedSeconds: 54,
-          capSeconds: null,
-          held: { detection: spent ? 2 : 0 },
         })),
         ...faceRows,
       ],
-      hour: { usedSeconds: used, capSeconds: cap, resumesAt: spent ? iso(40 * 60_000) : null },
-      tonight: {
-        from: clock('analysis.overnight_from', '01:00'),
-        to: clock('analysis.overnight_to', '06:00'),
-        budgetSeconds: Number(env.globalValue('analysis.overnight_seconds') ?? 3600),
-        usedSeconds: 0,
-      },
     };
   };
 

@@ -10,7 +10,8 @@ namespace Bullseye.Ai.Domain.Faces;
 /// <summary>
 /// The faces module's tier-2 family (1h Task 4, D3): in each frame the detector looks for faces in the track's box widened by
 /// <see cref="FaceModule.TargetMargin"/>; each face at least <c>faces.min_size</c> high is aligned from the frame's original pixels
-/// (<see cref="FaceAlign"/>) and scored (<see cref="FaceQuality"/>). Once the job's frames are run, the best
+/// (<see cref="FaceAlign"/>) and scored (<see cref="FaceQuality"/>); a detection that is not a face (<see cref="FaceShape"/>: the detector
+/// unsure, or landmarks no face has) is dropped first. Once the job's frames are run, the best
 /// <see cref="FaceModule.BestCrops"/> crops by quality are embedded, each answered with its own unit vector. A face below the least size
 /// is never aligned or embedded, and a picture flagged enhanced is refused before anything looks at it. The vectors carry the embedder's
 /// name and version, so vectors of different embedders are never compared. What loads the two models is given: ONNX Runtime on the
@@ -66,16 +67,25 @@ public sealed class FaceTier2Family : ITier2Family
 
     /// <summary>
     /// A face's value as the module stores it (the contract's <c>value_json</c>): <c>{"box": [x, y, w, h], "landmarks": [[x, y] x 5],
-    /// "quality": q, "size_px": h, "detector": name}</c>, in the main frame's pixels.
+    /// "quality": q, "factors": {"size", "sharpness", "frontal", "detector"}, "size_px": h, "detector": name}</c>, in the main frame's
+    /// pixels. The factors are the quality's parts (<see cref="FaceQualityFactors"/>): the control host says by them why a face is unclear.
     /// </summary>
-    public static string ValueJson(FaceBox face, double quality, string detector)
+    public static string ValueJson(FaceBox face, FaceQualityFactors factors, string detector)
     {
         ArgumentNullException.ThrowIfNull(face);
+        ArgumentNullException.ThrowIfNull(factors);
         var value = new Dictionary<string, object>(StringComparer.Ordinal)
         {
             ["box"] = new[] { face.Rect.X, face.Rect.Y, face.Rect.Width, face.Rect.Height },
             ["landmarks"] = face.Landmarks.Select(point => new[] { Math.Round(point.X, 1), Math.Round(point.Y, 1) }).ToArray(),
-            ["quality"] = Math.Round(quality, 4),
+            ["quality"] = Math.Round(factors.Score, 4),
+            ["factors"] = new Dictionary<string, double>(StringComparer.Ordinal)
+            {
+                ["size"] = Math.Round(factors.Size, 4),
+                ["sharpness"] = Math.Round(factors.Sharpness, 4),
+                ["frontal"] = Math.Round(factors.Frontal, 4),
+                ["detector"] = Math.Round(factors.Detector, 4),
+            },
             ["size_px"] = face.Rect.Height,
             ["detector"] = detector,
         };
@@ -136,13 +146,21 @@ public sealed class FaceTier2Family : ITier2Family
                     continue;
                 }
 
+                // Not a face: the detector unsure, or landmarks no face has (a hat, the back of a head).
+                if (FaceShape.Judge(face) != FaceShapeFault.None)
+                {
+                    continue;
+                }
+
                 cancellation.ThrowIfCancellationRequested();
 
                 // The frame's person crop goes through body re-ID once, at its first face kept.
                 body ??= middle ? new Body(BodyVector(frame, cancellation)) : null;
                 byte[] crop = FaceAlign.Align(frame.Frame.Bgr.Span, frame.Frame.Width, frame.Frame.Height, face.Landmarks);
-                double quality = FaceQuality.Score(face.Rect.Height, FaceQuality.Sharpness(crop, FaceAlign.Size), FaceQuality.Pose(face.Landmarks), face.Score);
-                string value = ValueJson(face, quality, stages.Detector.Model);
+                FaceQualityFactors factors = FaceQuality.Factors(face.Rect.Height, FaceQuality.Sharpness(crop, FaceAlign.Size), FaceQuality.Pose(face.Landmarks),
+                    face.Score);
+                double quality = factors.Score;
+                string value = ValueJson(face, factors, stages.Detector.Model);
                 if (small || missing)
                 {
                     var marked = (JsonObject)JsonNode.Parse(value)!;

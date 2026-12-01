@@ -145,11 +145,8 @@ test('the backlog needs every class counted', () => {
         oldestAt: WHEN,
         skippedFootageGone: 1,
         usedSeconds: 12,
-        capSeconds: null,
       },
     ],
-    hour: { usedSeconds: 12, capSeconds: 600 },
-    tonight: { from: '01:00', to: '06:00', budgetSeconds: 3600, usedSeconds: 0 },
   };
   expect(isTier2Backlog(backlog)).toBe(true);
   const short = { ...backlog, rows: [{ ...backlog.rows[0], queued: { alert: 0 } }] };

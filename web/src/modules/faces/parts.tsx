@@ -7,6 +7,7 @@ import type {
   FaceMethod,
   FaceSampleCheck,
   FaceSighting,
+  FaceUnclearReason,
 } from '../../api/types';
 import { formatPercent } from '../../screens/format';
 import { Button } from '../../components/Button';
@@ -53,8 +54,15 @@ export function sampleRefusalWords(check: FaceSampleCheck, t: TFunction): string
 
 /** What a face says of who it is, in words: the name it gives, or none, and how. */
 export interface FaceClaimWords {
-  /** The person it names, or null: an unknown face. */
+  /** The person it names, or null: an unknown or unclear face. */
   name: string | null;
+  /**
+   * Who it is in the name's place: the name, "Face unclear" for a face under the recognition
+   * floor, or "Unknown".
+   */
+  who: string;
+  /** Whether the face is too unclear to recognise: it is never offered to identify. */
+  unclear: boolean;
   /** How the name was made and how sure: "face 82%, likely". Null when it names no one. */
   claim: string | null;
   /** A middle-tier suggestion, never a name: "Might be Person A, face crops + body 47%". */
@@ -68,15 +76,32 @@ export interface FaceClaimWords {
  * its own words, never the name. Shared by every place a face is shown.
  */
 export function faceClaimWords(
-  sighting: Pick<FaceSighting, 'identity' | 'method' | 'confidence' | 'word' | 'suggestion'>,
+  sighting: Pick<
+    FaceSighting,
+    'identity' | 'method' | 'confidence' | 'word' | 'suggestion' | 'unclear'
+  >,
   t: TFunction,
   language: string,
 ): FaceClaimWords {
   const method = methodWord(sighting.method, t);
+  // Bullseye names no one on an unclear face; a name that comes with one anyway is not drawn.
+  const unclear = sighting.unclear !== null;
   const named =
-    sighting.identity !== null && sighting.confidence !== null && sighting.word !== null;
+    !unclear &&
+    sighting.identity !== null &&
+    sighting.confidence !== null &&
+    sighting.word !== null;
+  const name = named ? (sighting.identity?.name ?? null) : null;
   return {
-    name: named ? (sighting.identity?.name ?? null) : null,
+    name,
+    who:
+      name ??
+      (sighting.unclear === 'gone'
+        ? t('faces.gone')
+        : unclear
+          ? t('faces.unclear')
+          : t('faces.unknown')),
+    unclear,
     claim:
       named && sighting.confidence !== null && sighting.word !== null
         ? t('faces.claim', {
@@ -86,7 +111,7 @@ export function faceClaimWords(
           })
         : null,
     suggestion:
-      !named && sighting.suggestion !== null
+      !named && !unclear && sighting.suggestion !== null
         ? t('faces.suggestion', {
             name: sighting.suggestion.identity.name,
             method,
@@ -94,6 +119,41 @@ export function faceClaimWords(
           })
         : null,
   };
+}
+
+const unclearWord = (reason: FaceUnclearReason, t: TFunction) => {
+  switch (reason) {
+    case 'small':
+      return t('faces.unclearSmall');
+    case 'blurred':
+      return t('faces.unclearBlurred');
+    case 'turned':
+      return t('faces.unclearTurned');
+    case 'unsure':
+      return t('faces.unclearUnsure');
+    default:
+      return t('faces.unclearLowQuality');
+  }
+};
+
+/**
+ * A face's quality for its details (to calibrate the recognition floor): the
+ * number with two decimals, "0.42", and for an unclear face why, "0.06, too unclear to recognise:
+ * turned away". Never on a list row.
+ */
+export function faceQualityWords(
+  sighting: Pick<FaceSighting, 'quality' | 'unclear'>,
+  t: TFunction,
+  language: string,
+): string {
+  if (sighting.quality === null) return t('faces.qualityGone');
+  const quality = new Intl.NumberFormat(language, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(sighting.quality);
+  return sighting.unclear === null
+    ? t('faces.qualityClear', { quality })
+    : t('faces.qualityUnclear', { quality, reason: unclearWord(sighting.unclear, t) });
 }
 
 /** What Bullseye said of one field, or null: a refused name is said under its field. */

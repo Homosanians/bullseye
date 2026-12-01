@@ -1,0 +1,22 @@
+/* The app's colours from design-system/tokens.css where they map simply: the accent blue (links, the
+   current page, notes) and the dark page and bar greys. The rest is Starlight's own scale.
+   Starlight draws dark on :root and light under [data-theme='light']. */
+:root {
+  --sl-color-accent-low: #13253d; /* --color-accent-subtle, dark */
+  --sl-color-accent: #006fff; /* --color-accent, dark */
+  --sl-color-accent-high: #5ea3ff; /* --color-text-accent, dark */
+  --sl-color-blue-low: #13253d;
+  --sl-color-blue: #006fff;
+  --sl-color-blue-high: #5ea3ff;
+  --sl-color-black: #131416; /* --color-surface-page, dark */
+  --sl-color-gray-6: #1c1e21; /* --color-surface-bar, dark */
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #e7effd; /* --color-accent-subtle */
+  --sl-color-accent: #1d62d8; /* --color-accent */
+  --sl-color-accent-high: #1756c4; /* --color-text-accent */
+  --sl-color-blue-low: #e7effd;
+  --sl-color-blue: #1d62d8;
+  --sl-color-blue-high: #1756c4;
+}

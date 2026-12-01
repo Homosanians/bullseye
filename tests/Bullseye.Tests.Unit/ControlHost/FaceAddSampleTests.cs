@@ -155,17 +155,17 @@ public sealed class FaceAddSampleTests
     public async Task A_group_linked_to_someone_else_asks_first_and_a_viewer_cannot_add_it()
     {
         await using ControlHostFixture host = await StartAsync();
-        // As in FaceSightingsApiTests: five alike faces named Person C, and a chain off them whose far end is a group linked to C by the data.
+        // As in FaceSightingsApiTests: five alike faces named Person C, then a group seen later, linked to C by the data.
         foreach (int n in Enumerable.Range(0, 5))
         {
             FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, n * 0.02), quality: 0.9);
         }
 
-        FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, 0.9), quality: 0.4);
-        string far = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, 1.8), quality: 0.35);
         string first = Assert.Single((await host.Client.GetFromJsonAsync<JsonElement>(Groups)).GetProperty("items").EnumerateArray()).GetProperty("id").GetString()!;
         string c = (await Json(await host.Client.PostAsJsonAsync($"{Groups}/{first}/name", new { name = "Person C", listIds = Array.Empty<string>() }),
             HttpStatusCode.Created)).GetProperty("id").GetString()!;
+        FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, 0.9), quality: 0.4);
+        string far = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, 1.5), quality: 0.35);
         string b = await PersonAsync(host, "Person B");
         string group = Assert.Single((await host.Client.GetFromJsonAsync<JsonElement>(Groups)).GetProperty("items").EnumerateArray()).GetProperty("id").GetString()!;
         HttpClient vic = await UserAsync(host, ScopedUser.ViewOnly("vic", "gate", "yard") with { Features = FaceAccessTests.Views }, 73);
@@ -192,11 +192,11 @@ public sealed class FaceAddSampleTests
             FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(1, n * 0.02), quality: 0.9);
         }
 
-        FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(1, 0.9), quality: 0.4);
-        string far = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, 1.8), quality: 0.35);
         string group = Assert.Single((await host.Client.GetFromJsonAsync<JsonElement>(Groups)).GetProperty("items").EnumerateArray()).GetProperty("id").GetString()!;
         string c = (await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", new { name = "Person C", listIds = Array.Empty<string>() }),
             HttpStatusCode.Created)).GetProperty("id").GetString()!;
+        FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(1, 0.9), quality: 0.4);
+        string far = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, 1.8), quality: 0.35);
         // Person B's sample is alike to the leftover: a group's faces are added only to someone they look like (PR 532 review).
         string b = await PersonAsync(host, "Person B", FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, 1.82)));
         HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = FaceAccessTests.Manages }, 74);

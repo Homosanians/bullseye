@@ -304,14 +304,18 @@ public static partial class FacesApi
             .WithName($"Add{name}SightingToList").ManagesFaces(module).TakesJson<AddFaceToListRequest>()
             .Produces<FaceIdentityModel>().Produces<FaceIdentityModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
-        group.MapGet("unknown-groups", (HttpContext context, FaceSightingStore sightings, SettingsStore settings, TimeProvider time, FaceSampleStore samples) =>
+        group.MapGet("unknown-groups", (HttpContext context, FaceSightingStore sightings, SettingsStore settings, TimeProvider time, FaceSampleStore samples,
+                FaceGallery gallery) =>
             {
                 var groups = new UnknownFaceGroups(module, sightings, settings, time, context.RequestServices.GetService<UnknownFaceGroupLimits>(), samples);
-                UnknownGroups found = groups.Groups(context.Principal(), Readers(context, module));
+                FaceReaders readers = Readers(context, module);
+                Principal? who = context.Principal();
+                UnknownGroups found = groups.Groups(who, readers);
                 IdentityStore identities = context.RequestServices.GetRequiredService<IdentityStore>();
-                // Whom a group looks like, only when this manager is shown them: a link to someone they may not see is never told.
+                // Whom a group looks like, by the add's own rule, and only when this manager is shown them: a link to someone they may not
+                // see is never told.
                 return Results.Ok(new UnknownFaceGroupsResponse([.. found.Groups.Select(each => groups.Model(each,
-                    each.NamedAs is { } link && identities.Get(link) is { } person && Visible(context, module, samples, person.Id)
+                    LooksLike(context, module, groups, gallery, samples, readers, who, each) is { } person
                         ? new ModuleNamedRef(person.Id, person.Name ?? string.Empty) : null))], found.Truncated));
             })
             .WithName($"Get{name}UnknownGroups").ReadsFaces(module)
@@ -426,7 +430,7 @@ public static partial class FacesApi
             }
 
             string[] tracks = [.. chosen.Faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal)];
-            Identity? linked = chosen.NamedAs is { } link && identities.Get(link) is { } found && Visible(context, module, samples, found.Id) ? found : null;
+            Identity? linked = LooksLike(context, module, groups, gallery, samples, readers, who, chosen);
             // Asked first; asked again when the person the manager confirmed is no longer the one the group looks like (PR 532 review:
             // a chained group's link can move while the dialog is open, and the faces never go to someone the manager did not confirm).
             if (linked is not null && (request.Resolve is null
@@ -674,6 +678,19 @@ public static partial class FacesApi
     /// The people named on readable cameras are read once per request (<see cref="FaceReaders.NamedOnReadable"/>), so a list of people asks
     /// one query, not one per person.
     /// </summary>
+    /// <summary>
+    /// The person a group looks like to this manager (<see cref="UnknownFaceGroups.LooksLike"/>): shown to them, and one the group's faces
+    /// could be added to by the add's own rule, over the sightings they may read. The one rule behind the group's "Looks like", the question
+    /// asked before naming it and the question asked before adding it to someone else.
+    /// </summary>
+    private static Identity? LooksLike(HttpContext context, ModuleManifest module, UnknownFaceGroups groups, FaceGallery gallery, FaceSampleStore samples,
+        FaceReaders readers, Principal? who, Domain.Faces.UnknownGroup group)
+    {
+        IdentityStore identities = context.RequestServices.GetRequiredService<IdentityStore>();
+        return groups.LooksLike(group, gallery, track => readers.MayReadSighting(who, track),
+            person => identities.Get(person) is not null && Visible(context, module, samples, person)) is { } id ? identities.Get(id) : null;
+    }
+
     private static bool Visible(HttpContext context, ModuleManifest module, FaceSampleStore samples, string identityId)
     {
         FaceReaders readers = Readers(context, module);

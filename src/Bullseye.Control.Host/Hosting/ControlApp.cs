@@ -1040,7 +1040,7 @@ public static class ControlApp
                 services.GetRequiredService<TimeProvider>());
         });
 
-        // 1f Task 9: the persistent tier-2 queue, its dispatcher and budget, and the read grants it sends with each job (key rotated at start).
+        // 1f Task 9: the persistent tier-2 queue, its dispatcher, and the read grants it sends with each job (key rotated at start).
         builder.Services.AddSingleton(services => new Tier2.Tier2JobStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services =>
         {
@@ -2133,7 +2133,7 @@ public static class ControlApp
     /// <summary>
     /// Whether a live filter could fire on a module's read on a camera (1f Q3, 1g D2): the filter of a subscription not paused, or of a rule
     /// that acts now, holds a condition kind the module contributes (its manifest's <c>contributes.filterConditions</c>) and covers the
-    /// camera. Its tier-2 work there is then alert work, never held by the hourly cap. Core code names no module: the kinds are the manifest's.
+    /// camera. Its tier-2 work there is then alert work, first in the queue. Core code names no module: the kinds are the manifest's.
     /// </summary>
     internal static bool RulesOnFor(ModuleRegistry registry, FilterSnapshot snapshot, string camera, string module, DateTimeOffset now)
     {

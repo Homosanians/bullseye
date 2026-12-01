@@ -839,7 +839,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-claim',
     title: "Face recognition: a face's claim on a result",
-    rule: '1h Task 13: wherever a face is shown outside the Faces screen (a search result, a review item in the feed, the event\'s details), the person it names is bold with its claim on the line under it: the method, the whole percent (formatPercent) and the word, "face 82%, likely", from faceClaimWords. A face that names no one is Unknown, a middle-tier suggestion a muted line of its own under it, never in the name\'s place. Only a user with the faces feature sees it, and only a face from a camera whose recordings they may watch. In the details a manager has Right person and Wrong person (two Buttons, each busy on itself while Bullseye saves the review, pressed once saved, a refusal marked on it; a viewer has neither) and Add to list on any face, named or not: the faces naming dialog (a name and the face lists), never AddToListDialog, because a face may be a new person. A face that names someone, or is one of their samples, asks first (409): Add to Person A or Make a new person.',
+    rule: '1h Task 13: wherever a face is shown outside the Faces screen (a search result, a review item in the feed, the event\'s details), the person it names is bold with its claim on the line under it: the method, the whole percent (formatPercent) and the word, "face 82%, likely", from faceClaimWords. A face that names no one is Unknown, a middle-tier suggestion a muted line of its own under it, never in the name\'s place. A face under the recognition floor is Face unclear, with no claim or suggestion; the details add Face quality, "0.42", or "0.06, too unclear to recognise: turned away" (faceQualityWords), and offer an unclear face no Identify and no review. Only a user with the faces feature sees it, and only a face from a camera whose recordings they may watch. In the details a manager has Right person and Wrong person (two Buttons, each busy on itself while Bullseye saves the review, pressed once saved, a refusal marked on it; a viewer has neither) and Add to list on any face, named or not: the faces naming dialog (a name and the face lists), never AddToListDialog, because a face may be a new person. A face that names someone, or is one of their samples, asks first (409): Add to Person A or Make a new person.',
     draw: () => (
       <DoDont
         good={{
@@ -907,7 +907,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-sightings',
     title: 'Face recognition: recent sightings',
-    rule: '1h Task 12: a sighting is a row of a bordered list with hairlines, as a plate read, never a wide Table. The row is a link that plays its moment from Bullseye\'s lead-in. It shows the face (a square StillImage, no time chip), then the person it names in bold, or Unknown. A name always comes with its method, whole percent and word on the line under it ("face 82%, likely", formatPercent). A middle-tier suggestion is a muted line of its own, "Might be Person A, face crops + body 47%", with no word, and never stands in the name\'s place. A person without the score and word that named them (a small face or a body link only links a track) is drawn as Unknown. Then the camera and the time, and the lists of a named person as neutral Badges.',
+    rule: '1h Task 12: a sighting is a row of a bordered list with hairlines, as a plate read, never a wide Table. The row is a link that plays its moment from Bullseye\'s lead-in. It shows the face (a square StillImage, no time chip), then the person it names in bold, or Unknown. A name always comes with its method, whole percent and word on the line under it ("face 82%, likely", formatPercent). A middle-tier suggestion is a muted line of its own, "Might be Person A, face crops + body 47%", with no word, and never stands in the name\'s place. A person without the score and word that named them (a small face or a body link only links a track) is drawn as Unknown. A face under the recognition floor reads Face unclear in the name\'s place, with no claim, no suggestion and no Identify; its quality and why it is unclear are in the event\'s details only, never on the row. Then the camera and the time, and the lists of a named person as neutral Badges.',
     draw: () => (
       <DoDont
         good={{
@@ -916,7 +916,7 @@ export const SPECIMENS: readonly Specimen[] = [
         }}
         bad={{
           example: <SightingsSpecimen broken />,
-          why: 'a suggestion in the name’s place ("Person A?") reads as a name, a word with no method or percent, and a middle dot between them (owner: never a middle dot in UI text).',
+          why: 'a suggestion in the name’s place ("Person A?") reads as a name, a word with no method or percent, and a middle dot between them (owner: never a middle dot in UI text). Nor a name, a suggestion or the quality number on an unclear face’s row: it says Face unclear and nothing more.',
         }}
       />
     ),

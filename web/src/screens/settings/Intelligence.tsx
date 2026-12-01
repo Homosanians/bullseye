@@ -47,7 +47,7 @@ import { modulesOn, useModules } from '../../modules/useModules';
 import { CameraScopesProvider, LayersSaveBar, useCameraScope } from './cameraScopes';
 import { ModuleTab } from './ModuleTab';
 import { ModelLibrarySection } from './ModelLibrary';
-import { BacklogCard, BudgetCard, useTier2 } from './ModulesBudget';
+import { BacklogCard, useTier2 } from './ModulesBudget';
 import { ReindexCard } from './Reindex';
 import { usePermissions } from '../../api/permissions';
 import { SectionForm } from './SectionForm';
@@ -887,7 +887,7 @@ function NothingRuns() {
 /**
  * Settings › Intelligence: what detection runs on and with which model, what it costs per camera,
  * how many cameras the server can analyse, the advice, and the dataset of wrong detections, in
- * section tabs (module settings tabs, Task 1): Detection, Analysis budget, Models, then one tab per
+ * section tabs (module settings tabs, Task 1): Detection, Background analysis, Models, then one tab per
  * module, its one home (Task 2). The status card stays above the panels. The global layer's drafts
  * are the area's and the cameras' are the provider's, drawn around every panel: a draft survives a
  * tab switch, and the one Save bar saves them all. With detection off on every
@@ -985,7 +985,7 @@ export function IntelligenceSection({
   );
   // A module on runs on the AI host with detection off: where it runs stays said.
   const tier2 = [...modulesOn(modules)].some((id) => id !== DETECTION);
-  // 1f Task 19: the modules, the budget, the backlog and the re-analysis are an administrator's.
+  // 1f Task 19: the modules, the backlog and the re-analysis are an administrator's.
   const admin = usePermissions().isAdmin;
   const { backlog, readAt, stale, reloadStale } = useTier2(tier2 && admin);
   const showDetection = tab === 'detection' && detecting;
@@ -1003,14 +1003,13 @@ export function IntelligenceSection({
       <TabPanel idBase={idBase} value={tab} className={styles.page}>
         {/* Nothing runs on the AI host: the Models tab has none to list, and says where to start. */}
         {tab === 'models' && !showModels && <NothingRuns />}
-        {(showDetection || showBudget || showModels) && (
+        {(showDetection || showModels) && (
           <SectionForm scope={scope} name="Intelligence">
             {showModels && (
               <ModelLibrarySection scope={scope} detector={detecting} family={family} />
             )}
             {showDetection && <DetectionCard scope={scope} />}
             {showDetection && admin && <ReplaySettingsCard scope={scope} />}
-            {showBudget && <BudgetCard scope={scope} backlog={backlog} readAt={readAt} />}
           </SectionForm>
         )}
         {showBudget && (

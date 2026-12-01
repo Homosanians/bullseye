@@ -231,6 +231,7 @@ import {
   FACE_CONFIDENCE_WORDS,
   FACE_METHODS,
   FACE_SAMPLE_SOURCES,
+  FACE_UNCLEAR_REASONS,
   type FaceCalibration,
   type PrivacyPreset,
   type PrivacyPresetValue,
@@ -2616,8 +2617,7 @@ function isTier2BacklogRow(value: unknown): value is Tier2BacklogRow {
     TIER2_CLASSES.every((name) => isNumber((value.queued as Record<string, unknown>)[name])) &&
     isNullable(isIso)(value.oldestAt) &&
     isNumber(value.skippedFootageGone) &&
-    isNumber(value.usedSeconds) &&
-    isNullable(isNumber)(value.capSeconds)
+    isNumber(value.usedSeconds)
   );
 }
 
@@ -2646,16 +2646,7 @@ export function isTier2Backlog(value: unknown): value is Tier2Backlog {
     value.rows.every(isTier2BacklogRow) &&
     (value.catchUp === undefined ||
       (Array.isArray(value.catchUp) && value.catchUp.every(isTier2CatchUp))) &&
-    (value.recheck === undefined || value.recheck === null || isTier2Recheck(value.recheck)) &&
-    isRecord(value.hour) &&
-    isNumber(value.hour.usedSeconds) &&
-    isNumber(value.hour.capSeconds) &&
-    (value.hour.resumesAt === undefined || isNullable(isIso)(value.hour.resumesAt)) &&
-    isRecord(value.tonight) &&
-    isString(value.tonight.from) &&
-    isString(value.tonight.to) &&
-    isNumber(value.tonight.budgetSeconds) &&
-    isNumber(value.tonight.usedSeconds)
+    (value.recheck === undefined || value.recheck === null || isTier2Recheck(value.recheck))
   );
 }
 
@@ -2852,7 +2843,9 @@ function isFaceSighting(value: unknown): value is FaceSighting {
       (isRecord(value.suggestion) &&
         isFaceRef(value.suggestion.identity) &&
         isNumber(value.suggestion.confidence))) &&
-    isString(value.cropUrl)
+    isString(value.cropUrl) &&
+    isNullable(isNumber)(value.quality) &&
+    (value.unclear === null || isOneOf(FACE_UNCLEAR_REASONS, value.unclear))
   );
 }
 

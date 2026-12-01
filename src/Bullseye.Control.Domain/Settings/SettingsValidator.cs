@@ -262,12 +262,6 @@ public static class SettingLimits
 
     public const int MaxOwnPlateOptional = 4;
 
-    /// <summary><c>analysis.tier2_hourly_seconds</c>: 0 to the hour's 3600 seconds.</summary>
-    public const int MaxTier2HourlySeconds = 3600;
-
-    /// <summary><c>analysis.overnight_seconds</c>: 0 to a day's 86400 seconds.</summary>
-    public const int MaxOvernightSeconds = 86_400;
-
     /// <summary><c>faces.match_threshold</c>: 0.2 to 0.99 of similarity to an enrolled person's closest sample.</summary>
     public const double MinFaceMatchThreshold = 0.2;
 
@@ -614,14 +608,6 @@ public static class SettingsValidator
         check.FormatIds(SettingPaths.PlateFormats, layer.PlateFormats);
         check.Level(SettingCatalog.PlateOwnFormats, layer.PlateOwnFormats is not null);
         check.OwnPlateFormats(SettingPaths.PlateOwnFormats, layer.PlateOwnFormats);
-        check.Level(SettingCatalog.Tier2HourlySeconds, layer.Tier2HourlySeconds is not null);
-        check.Whole(SettingPaths.Tier2HourlySeconds, layer.Tier2HourlySeconds, 0, SettingLimits.MaxTier2HourlySeconds, " seconds");
-        check.Level(SettingCatalog.OvernightFrom, layer.OvernightFrom is not null);
-        check.TimeOfDay(SettingPaths.OvernightFrom, layer.OvernightFrom);
-        check.Level(SettingCatalog.OvernightTo, layer.OvernightTo is not null);
-        check.TimeOfDay(SettingPaths.OvernightTo, layer.OvernightTo);
-        check.Level(SettingCatalog.OvernightSeconds, layer.OvernightSeconds is not null);
-        check.Whole(SettingPaths.OvernightSeconds, layer.OvernightSeconds, 0, SettingLimits.MaxOvernightSeconds, " seconds");
         check.Level(SettingCatalog.EventLeadIn, layer.EventLeadIn is not null);
         check.Range(SettingPaths.EventLeadIn, layer.EventLeadIn, TimeSpan.Zero, SettingLimits.MaxEventLeadIn);
         check.Level(SettingCatalog.ReplayMaxSeconds, layer.ReplayMax is not null);

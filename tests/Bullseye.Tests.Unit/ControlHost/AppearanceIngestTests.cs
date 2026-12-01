@@ -522,10 +522,9 @@ public sealed class AppearanceIngestTests : IDisposable
     }
 
     [Fact]
-    public void A_track_is_alert_class_where_an_attribute_subscription_could_fire_and_is_never_held_by_the_cap()
+    public void A_track_is_alert_class_where_an_attribute_subscription_could_fire()
     {
         _rulesOn = true;
-        _jobs.SetHeld(Tier2Classes.Detection, Camera, true);
 
         Tier2QueuedJob job = ConfirmedPerson();
 

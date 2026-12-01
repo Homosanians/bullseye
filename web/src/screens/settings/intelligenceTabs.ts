@@ -4,7 +4,7 @@ import { DETECTION } from '../../modules/detection/detection';
 import { modulesOn } from '../../modules/useModules';
 import { areaHref } from '../areas';
 import { MODEL_PATH } from './DetectionSettings';
-import { BUDGET_PATHS, SECTION_PATHS } from './sections';
+import { SECTION_PATHS } from './sections';
 
 /*
  * The section tabs of Settings › Intelligence (module settings tabs, Task 1): the core tabs, then one
@@ -24,7 +24,7 @@ export interface IntelligenceTab {
 }
 
 /**
- * The tabs in order: Detection (detection's home, on or off), Analysis budget (an administrator's,
+ * The tabs in order: Detection (detection's home, on or off), Background analysis (an administrator's,
  * while any module but detection is on, as the page drew its card), Models, then every module but
  * detection in the modules list's order, labelled by its manifest name.
  */
@@ -35,7 +35,7 @@ export function intelligenceTabs(
   const tier2 = [...modulesOn(modules)].some((id) => id !== DETECTION);
   return [
     { value: 'detection', label: 'Detection' },
-    ...(tier2 && admin ? [{ value: 'budget', label: 'Analysis budget' }] : []),
+    ...(tier2 && admin ? [{ value: 'budget', label: 'Background analysis' }] : []),
     { value: 'models', label: 'Models' },
     ...modules
       .filter((module) => module.id !== DETECTION)
@@ -53,14 +53,14 @@ export function intelligenceTabPaths(
   modules: readonly ModuleInfo[],
 ): readonly string[] {
   const own = SECTION_PATHS.intelligence ?? [];
-  const budget: readonly string[] = BUDGET_PATHS;
   if (tab === 'detection') {
     return [
-      ...own.filter((path) => path !== MODEL_PATH && !budget.includes(path)),
+      ...own.filter((path) => path !== MODEL_PATH),
       ...contributedPaths(modules, ['intelligence.detection']),
     ];
   }
-  if (tab === 'budget') return [...budget];
+  // Background analysis draws no setting since the hourly cap and the night's budget were removed.
+  if (tab === 'budget') return [];
   if (tab === 'models') return [MODEL_PATH];
   const module = modules.find((one) => one.id === tab);
   if (!module) return [];

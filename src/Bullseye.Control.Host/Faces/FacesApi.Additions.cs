@@ -121,24 +121,25 @@ public static partial class FacesApi
 
             // Only faces that agree with each other are added, anchored on the person chosen; a group with none fit to add is refused at
             // once, before anyone is asked about a link.
-            HashSet<string> theirs = [.. samples.Samples(identityId).Select(sample => sample.SourceObjectId).OfType<string>()];
-            GroupEnrolment plan = groups.Enrolment(chosen, gallery, track => readers.MayReadSighting(who, track), samples.Samples(identityId), theirs);
+            GroupEnrolment plan = groups.AddTo(chosen, gallery, track => readers.MayReadSighting(who, track), identityId);
             if (plan.Usable == 0)
             {
                 return Problems.Invalid(plan.Theirs > 0 ? AlreadyTheirs() : NoGroupFace("add"));
             }
 
-            if (chosen.NamedAs is { } link && link != identityId && identities.Get(link) is { } linked && Visible(context, module, samples, linked.Id)
-                && request.Resolve is null)
+            // Refused before anyone is asked about a link: "Add to the person chosen anyway" is offered only when it
+            // would add a face.
+            if (plan.Tracks.Count == 0)
+            {
+                return Problems.Invalid(plan.Incomparable ? Incomparable() : NotAlike());
+            }
+
+            // Whom it looks like by the same rule, so "Add to them" would add a face too.
+            if (request.Resolve is null && LooksLike(context, module, groups, gallery, samples, readers, who, chosen) is { } linked && linked.Id != identityId)
             {
                 return Problems.Of(StatusCodes.Status409Conflict, Problems.FaceGroupLinked, "This group looks like someone already enrolled",
                     $"Add its faces to {linked.Name} or to the person chosen anyway.",
                     extensions: new Dictionary<string, object?> { ["linkedPerson"] = new ModuleNamedRef(linked.Id, linked.Name ?? string.Empty) });
-            }
-
-            if (plan.Tracks.Count == 0)
-            {
-                return Problems.Invalid(plan.Incomparable ? Incomparable() : NotAlike());
             }
 
             string[] tracks = [.. chosen.Faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal)];

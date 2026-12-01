@@ -104,9 +104,12 @@ export function ModuleSharedSpecimen() {
       good={{
         example: (
           <SettingGroup title="Shared">
-            <SettingNote>Uses the analysis budget, shared with Smart search.</SettingNote>
-            <ActionLinks label="Analysis budget of Licence plates">
-              <a href="#modules">Analysis budget</a>
+            <SettingNote>
+              Its work on recorded footage runs in the background with Smart search, after live
+              work.
+            </SettingNote>
+            <ActionLinks label="Background analysis of Licence plates">
+              <a href="#modules">Background analysis</a>
             </ActionLinks>
             <SettingNote>Its models are on the Models tab.</SettingNote>
             <ActionLinks label="Models of Licence plates">
@@ -118,19 +121,18 @@ export function ModuleSharedSpecimen() {
       }}
       bad={{
         example: (
-          <SettingGroup title="Analysis budget">
-            <SettingRow label="Hourly budget">
+          <SettingGroup title="Models">
+            <SettingRow label="Plate reader version">
               <NumberField
-                label="Hourly budget"
+                label="Plate reader version"
                 hideLabel
-                value="20"
+                value="2"
                 onChange={() => undefined}
-                unit="min"
               />
             </SettingRow>
           </SettingGroup>
         ),
-        why: "a copy of the budget or the model list on a module's tab: two places to change one setting, and each module's tab says a different thing of what they share.",
+        why: "a copy of the model list on a module's tab: two places to change one setting, and each module's tab says a different thing of what they share.",
       }}
     />
   );

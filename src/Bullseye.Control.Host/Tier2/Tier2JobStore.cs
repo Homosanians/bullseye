@@ -45,8 +45,8 @@ public sealed record Tier2NewJob(
     public int Turn { get; init; }
 }
 
-/// <summary>What waits, per camera, module and class: how many, how many of them held by the budget, and since when the oldest.</summary>
-public sealed record Tier2BacklogRow(string CameraId, string Module, string Klass, int Count, int Held, DateTimeOffset Oldest);
+/// <summary>What waits, per camera, module and class: how many, and since when the oldest.</summary>
+public sealed record Tier2BacklogRow(string CameraId, string Module, string Klass, int Count, DateTimeOffset Oldest);
 
 /// <summary>One hour of one camera's and module's tier-2 work: seconds spent and the jobs skipped, by reason.</summary>
 public sealed record Tier2UsageRow(DateTimeOffset Hour, string CameraId, string Module, double AcceleratorSeconds, double WallSeconds, IReadOnlyDictionary<string, int> Skipped);
@@ -175,12 +175,15 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
     /// <summary>Removes every job of a re-index run, running ones too (a cancel); returns how many.</summary>
     public int DeleteRun(string reindexId) => Execute("DELETE FROM tier2_jobs WHERE reindex_id = $id;", ("$id", reindexId));
 
-    /// <summary>At the start: jobs that were running when the process stopped are queued again, their attempt not counted.</summary>
-    public int RequeueRunning() => Execute("UPDATE tier2_jobs SET state = 'queued' WHERE state = 'running';");
+    /// <summary>
+    /// At the start: jobs that were running when the process stopped are queued again, their attempt not counted; so are jobs an older release marked
+    /// held for the hourly cap, removed with it.
+    /// </summary>
+    public int RequeueRunning() => Execute("UPDATE tier2_jobs SET state = 'queued' WHERE state IN ('running', 'held');");
 
     /// <summary>
     /// The jobs the scheduler may choose from now: per camera, module and class, the one with the earliest enqueue time among those
-    /// queued or held whose not-before has come, and of those the earliest window. The scheduler orders by class,
+    /// queued (or held by an older release) whose not-before has come, and of those the earliest window. The scheduler orders by class,
     /// module use and enqueue time, so within one group it would pick that job first anyway; later jobs of the group are offered once it
     /// has left the queue.
     /// </summary>
@@ -330,30 +333,20 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
             return 0;
         });
 
-    /// <summary>Marks the queued jobs of a class held by the budget, or the held ones queued again: what the backlog shows.</summary>
-    /// <param name="cameraId">One camera's jobs (its own cap holds them); null for every camera's (the box's cap).</param>
-    public void SetHeld(string klass, string? cameraId, bool held) =>
-        Execute(
-            held
-                ? "UPDATE tier2_jobs SET state = 'held' WHERE klass = $klass AND ($camera IS NULL OR camera_id = $camera) AND state = 'queued';"
-                : "UPDATE tier2_jobs SET state = 'queued' WHERE klass = $klass AND ($camera IS NULL OR camera_id = $camera) AND state = 'held';",
-            ("$klass", klass),
-            ("$camera", (object?)cameraId ?? DBNull.Value));
-
-    /// <summary>The backlog: per camera, module and class, how many wait (running ones included), how many are held, and the oldest's enqueue time.</summary>
+    /// <summary>The backlog: per camera, module and class, how many wait (running ones included) and the oldest's enqueue time.</summary>
     public IReadOnlyList<Tier2BacklogRow> Backlog()
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
-            SELECT camera_id, module, klass, count(*), sum(state = 'held'), min(enqueued_ms) FROM tier2_jobs
+            SELECT camera_id, module, klass, count(*), min(enqueued_ms) FROM tier2_jobs
             GROUP BY camera_id, module, klass ORDER BY camera_id, module, klass;
             """;
         using SqliteDataReader reader = command.ExecuteReader();
         var rows = new List<Tier2BacklogRow>();
         while (reader.Read())
         {
-            rows.Add(new Tier2BacklogRow(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3), reader.GetInt32(4), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5))));
+            rows.Add(new Tier2BacklogRow(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(4))));
         }
 
         return rows;
