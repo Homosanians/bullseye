@@ -20,6 +20,8 @@ namespace Bullseye.Control.Host.Faces;
 /// <param name="Jobs">How many measure jobs it queued.</param>
 /// <param name="Pending">How many of them still wait or run.</param>
 public sealed record FaceCoverageReport(
+    string Id,
+    string State,
     DateTimeOffset Made,
     DateTimeOffset From,
     DateTimeOffset To,
@@ -68,7 +70,7 @@ public sealed class FaceCoverageRuns : ITier2Results
     /// <param name="module">The faces module: its manifest declares tier-2 work on person tracks.</param>
     /// <param name="mainSize">A camera's main stream size by id, null when unknown: the head is estimated in its pixels.</param>
     public FaceCoverageRuns(ModuleManifest module, ObjectStore objects, EnrichmentStore enrichments, SettingsStore settings, Tier2JobStore jobs,
-        TimeProvider time, Func<string, (int Width, int Height)?>? mainSize = null)
+        TimeProvider time, Func<string, (int Width, int Height)?>? mainSize = null, Func<Action, Task>? background = null)
     {
         _module = module ?? throw new ArgumentNullException(nameof(module));
         _tier2 = module.Tier2 ?? throw new ArgumentException("The module declares no tier-2 work.", nameof(module));
@@ -189,7 +191,7 @@ public sealed class FaceCoverageRuns : ITier2Results
     {
         IReadOnlyList<RereadCamera> reread = FaceReread.Of(run.Tracks.Values.Select(track =>
             (track.Track, track.Frames, track.Jobs.All(id => run.Answered.Contains(id) || !_jobs.Exists(id)))));
-        return new FaceCoverageReport(run.Made, run.From, run.Made, FaceCoverage.HeadRatio, FaceEnrolment.LeastSizePx, run.Capped, run.Cameras,
+        return new FaceCoverageReport(string.Empty, string.Empty, run.Made, run.From, run.Made, FaceCoverage.HeadRatio, FaceEnrolment.LeastSizePx, run.Capped, run.Cameras,
             run.Tracks.Count, run.Jobs.Count, Pending(run), reread);
     }
 

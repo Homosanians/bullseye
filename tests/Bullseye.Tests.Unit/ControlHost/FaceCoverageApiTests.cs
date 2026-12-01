@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Api;
 using Bullseye.Control.Host.Store;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -54,6 +55,34 @@ public sealed class FaceCoverageApiTests
 
         Assert.Equal(HttpStatusCode.Forbidden, start.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, read.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_measurement_is_refused_while_measure_jobs_from_before_a_restart_are_queued()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        FacesOn(host);
+        host.Services.GetRequiredService<Bullseye.Control.Host.Tier2.Tier2JobStore>().Enqueue(null, "gate", "faces", Bullseye.Control.Domain.Tier2.Tier2Classes.Measure,
+            LogsHarness.Start, LogsHarness.Start.AddSeconds(1), [LogsHarness.Start]);
+        await host.SignInAsync();
+
+        using HttpResponseMessage refused = await host.Client.PostAsJsonAsync("api/v1/faces/coverage", new { days = 7, sample = 0 });
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal(Problems.MeasureRunning, (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public async Task The_host_starts_without_the_faces_manifest_and_has_no_measurement()
+    {
+        var registry = new Bullseye.Control.Host.Modules.ModuleRegistry(
+            [("plates.json", Bullseye.Tests.Unit.Control.ModuleManifestTests.Plates().ToJsonString())],
+            Bullseye.Control.Host.Modules.ManifestSchema.Builtin());
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton(registry));
+        await host.SignInAsync();
+
+        Assert.NotNull(host.Services.GetRequiredService<Bullseye.Control.Host.Tier2.Tier2Dispatcher>());
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync("api/v1/faces/coverage")).StatusCode);
     }
 
     /// <summary>The faces module on: its routes answer only then.</summary>

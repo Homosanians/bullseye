@@ -48,8 +48,18 @@ public sealed class FaceCoverageRunTests : IDisposable
         _objects = new ObjectStore(_harness.Database, _harness.Time);
         _enrichments = new EnrichmentStore(_harness.Database, _harness.Time);
         _jobs = new Tier2JobStore(_harness.Database, _harness.Time);
-        _runs = new FaceCoverageRuns(ModuleRegistry.Builtin().Find("faces")!, _objects, _enrichments, _settings, _jobs, _harness.Time, _ => (1920, 1080));
+        _runs = Runs(Inline);
     }
+
+    /// <summary>Plans a measurement at once, on the caller's thread.</summary>
+    private static Task Inline(Action plan)
+    {
+        plan();
+        return Task.CompletedTask;
+    }
+
+    private FaceCoverageRuns Runs(Func<Action, Task> background) =>
+        new(ModuleRegistry.Builtin().Find("faces")!, _objects, _enrichments, _settings, _jobs, _harness.Time, _ => (1920, 1080), background);
 
     public void Dispose()
     {
@@ -118,7 +128,8 @@ public sealed class FaceCoverageRunTests : IDisposable
         Person(1, B, 3, new Box(0.3f, 0.4f, 0.7f, 1f), (50, 0.2, "j1"));
         Person(2, B.AddMinutes(1), 3, new Box(0.3f, 0.2f, 0.7f, 0.8f), (40, 0.4, "j1"), (90, 0.6, "j2"));
 
-        FaceCoverageReport report = _runs.Start(FaceCoverageRuns.DefaultDays, sample: 0);
+        _runs.Start(FaceCoverageRuns.DefaultDays, sample: 0);
+        FaceCoverageReport report = _runs.Latest()!;
 
         CoverageCamera gate = Assert.Single(report.Cameras);
         Assert.Equal(2, gate.Tracks);
@@ -136,7 +147,8 @@ public sealed class FaceCoverageRunTests : IDisposable
     {
         Person(1, B, 7, new Box(0.3f, 0.4f, 0.7f, 1f), (50, 0.2, "j1"));
 
-        FaceCoverageReport report = _runs.Start(FaceCoverageRuns.DefaultDays, sample: 50);
+        _runs.Start(FaceCoverageRuns.DefaultDays, sample: 50);
+        FaceCoverageReport report = _runs.Latest()!;
 
         Tier2QueuedJob[] jobs = Claimed();
         Assert.Equal(1, report.Sampled);
@@ -261,6 +273,117 @@ public sealed class FaceCoverageRunTests : IDisposable
         await dispatcher.IdleAsync();
 
         Assert.Equal(Tier2Classes.Catchup, started[0]);
+    }
+
+    [Fact]
+    public void A_start_answers_at_once_with_its_run_and_plans_in_the_background()
+    {
+        Person(1, B, 3, new Box(0.3f, 0.2f, 0.7f, 0.8f), (50, 0.2, "j1"));
+        var held = new List<Action>();
+        FaceCoverageRuns runs = Runs(plan =>
+        {
+            held.Add(plan);
+            return Task.CompletedTask;
+        });
+
+        FaceCoverageReport started = runs.Start(FaceCoverageRuns.DefaultDays, sample: 50);
+
+        Assert.Equal("planning", started.State);
+        Assert.NotEmpty(started.Id);
+        Assert.Empty(started.Cameras);
+        Assert.False(_jobs.Any());
+
+        Assert.Single(held)();
+        FaceCoverageReport planned = runs.Latest()!;
+        Assert.Equal(started.Id, planned.Id);
+        Assert.Equal("reading", planned.State);
+        Assert.Equal(1, Assert.Single(planned.Cameras).Tracks);
+        Assert.True(_jobs.Any());
+    }
+
+    [Fact]
+    public void Two_starts_at_once_make_one_run()
+    {
+        Person(1, B, 3, new Box(0.3f, 0.2f, 0.7f, 0.8f), (50, 0.2, "j1"));
+        var held = new System.Collections.Concurrent.ConcurrentBag<Action>();
+        FaceCoverageRuns runs = Runs(plan =>
+        {
+            held.Add(plan);
+            return Task.CompletedTask;
+        });
+        int made = 0, refused = 0;
+
+        Parallel.For(0, 8, _ =>
+        {
+            try
+            {
+                runs.Start(FaceCoverageRuns.DefaultDays, sample: 50);
+                Interlocked.Increment(ref made);
+            }
+            catch (InvalidOperationException)
+            {
+                Interlocked.Increment(ref refused);
+            }
+        });
+        foreach (Action plan in held)
+        {
+            plan();
+        }
+
+        Assert.Equal((1, 7), (made, refused));
+        Assert.Single(Claimed());
+        Assert.Throws<InvalidOperationException>(() => runs.Start(FaceCoverageRuns.DefaultDays, sample: 0));
+    }
+
+    [Fact]
+    public void Measure_jobs_left_queued_from_before_a_restart_block_a_new_run()
+    {
+        string id = Person(1, B, 3, new Box(0.3f, 0.2f, 0.7f, 0.8f));
+        _jobs.Enqueue(id, Gate, "faces", Tier2Classes.Measure, B, B.AddSeconds(1), [B]);
+
+        FaceCoverageRuns afterRestart = Runs(Inline);
+
+        Assert.Throws<InvalidOperationException>(() => afterRestart.Start(FaceCoverageRuns.DefaultDays, sample: 0));
+        Assert.Null(afterRestart.Latest());
+    }
+
+    [Fact]
+    public async Task An_empty_answer_is_counted_and_the_run_is_done_once_every_job_has_answered()
+    {
+        Person(1, B, 3, new Box(0.3f, 0.2f, 0.7f, 0.8f), (50, 0.2, "j1"));
+        _runs.Start(FaceCoverageRuns.DefaultDays, sample: 50);
+        Assert.Equal("reading", _runs.Latest()!.State);
+        var runner = new ReplyRunner(wire => new Tier2Reply { JobId = wire.JobId, State = "done", WallSeconds = 1 });
+        using var dispatcher = new Tier2Dispatcher(_jobs, runner, Grants(), _settings, _harness.Time, NullLogger<Tier2Dispatcher>.Instance)
+        {
+            Measures = [_runs],
+        };
+
+        await dispatcher.PassAsync(CancellationToken.None);
+        await dispatcher.IdleAsync();
+
+        FaceCoverageReport done = _runs.Latest()!;
+        Assert.Equal("done", done.State);
+        Assert.Equal(0, done.Pending);
+        Assert.Equal(1, Assert.Single(done.Reread).Settled);
+    }
+
+    [Fact]
+    public void The_measure_migration_runs_again_over_a_copy_left_by_a_stopped_run_and_keeps_every_job()
+    {
+        string id = Person(1, B, 3, new Box(0.3f, 0.2f, 0.7f, 0.8f));
+        Tier2QueuedJob kept = _jobs.Enqueue(id, Gate, "faces", Tier2Classes.Measure, B, B.AddSeconds(1), [B]);
+        string before = string.Join(";", _harness.Rows("tier2_jobs").Select(row => row.Key + "=" + row.Value));
+        _harness.Database.Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "CREATE TABLE tier2_jobs_new (id TEXT PRIMARY KEY);" + LogDatabase.Migrations[^1];
+            return command.ExecuteNonQuery();
+        });
+
+        Assert.Equal(before, string.Join(";", _harness.Rows("tier2_jobs").Select(row => row.Key + "=" + row.Value)));
+        Assert.True(_jobs.Exists(kept.Id));
     }
 
     [Fact]
