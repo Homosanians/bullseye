@@ -8,7 +8,7 @@ Live detection runs on the sub stream as it arrives. Everything else that analys
 the background, from the recording, after the fact: reading licence plates, describing people,
 vehicles and scenes for smart search, looking again at moments the detector skipped, and
 re-analysing older footage. This work is called tier-2 analysis. This page explains what it is, in
-what order it runs, and what limits it. The settings and screens are also described in
+what order it runs, and how it gives way to live detection. The settings and screens are also described in
 [Modules and analysis](modules.md).
 
 ## The kinds of work
@@ -38,38 +38,47 @@ Work is taken by kind, in this order:
    a filter that acts could fire on its result (such as a plate list's filter).
 2. **Other reads of new footage**: plate reads, object and scene descriptions.
 3. **Stream offset.**
-4. **Re-analyse footage.**
-5. **Catch-up**, whenever nothing above wants the compute.
-6. **Look again at skipped moments**, only when nothing else waits or runs. Work the budget holds
-   does not count as waiting: it wants budget, not compute, and the second look is paid apart. A
-   job a module already answered does not count as running, even while its work winds down.
-   While moments wait and none is looked at, the log says why once a minute.
+4. **Catch-up**: recent footage you notice is missing a description.
+5. **Look again at skipped moments**, one at a time.
+6. **Re-analyse footage**, so a long re-analysis never holds the catch-up or the second look back.
+
+The order only says which job is sent next. It never stops a later kind: that kind runs beside the
+earlier ones while there is room, slowed by the background pace below. While skipped moments wait and
+none is looked at, the log says why once a minute: waiting behind the core's own work (the stream
+offset), or slowed by live load.
 
 Within one kind, the module that used least of the last hour goes first, then the oldest job.
 Background work on a camera never keeps that camera's new-footage work waiting.
 
-## The budget
+## Priorities and the background pace
 
-Background work is limited by time, counted as each job's whole time, decoding of the footage
-included, over the last hour, rolling.
+Background work has no quota: no seconds an hour, no night window, no limit per camera. It runs as
+fast as the server allows while the live cameras leave room, so the detector never sits idle while
+work waits.
 
-- **The hourly budget** (`analysis.tier2_hourly_seconds`, 600 seconds by default, 0 to 3600) is the
-  most background work Bullseye does in any hour, all modules together.
-- **A camera's own budget.** The same setting can be set on a camera. It is then a separate limit
-  for that camera's work: the work stops at it even when Bullseye has room. A camera without its own
-  value is limited by the global value, as its own separate limit.
-- **The night** (`analysis.overnight_from`, 01:00, to `analysis.overnight_to`, 06:00, in the server's
-  time zone). When the hour is full, held work may run in the night window, up to the night budget
-  (`analysis.overnight_seconds`, 3600 seconds by default, 0 to 86400), on top of the hourly one. With
-  both times the same there is no night.
-- **Alert work is never held.** It runs at once, and is still counted, so the meter can show
-  **Over the budget**.
-- **The catch-up fills at most 80 %** of each budget, hourly and night, so new work always has room.
-- **Looking again at skipped moments is paid apart.** Its time is not counted against the other
-  work. It may use up to half of each hourly budget, only from what the other work left in the hour,
-  and never the night budget.
+- **Live work comes first.** Alert work and the other reads of new footage are live work: they are
+  sent first and are not held to the background pace. The kinds after them run beside them.
+- **One pace for all background work.** Every kind after the reads of new footage shares one pace
+  on the analysis worker. It is not a budget: it only says how hard background work may push right
+  now.
+- **It slows within a second, for harm it caused.** When a live picture waits behind background work,
+  is skipped while background work took up half its wait or more, or a live read takes longer than
+  5 seconds (its model's first load not counted), the pace slows down within one second, and stops
+  background work altogether if it has to. Pictures the server skips with no background work in the
+  way do not slow it. Nothing is counted against an hour, so there is no hour boundary to wait for.
+- **It speeds up again** as soon as the live load falls, step by step, until background work runs
+  as fast as the server takes it. After a pause between jobs a pace that was healthy carries on near
+  where it was, rather than climbing again from its slowest.
+- **The pace is a start gate for a module's work.** A catch-up or re-analysis job starts when the pace
+  gives it a turn, waiting up to 15 seconds for one while holding nothing. Once started it runs to
+  its end, as before, giving way only to a live read of the same module that needs its place. A job
+  that got no turn is asked again a few seconds later; that costs it none of its tries.
+- **Looking again at skipped moments keeps to the pace frame by frame.** It waits for its first turn
+  before it opens anything. When the pace pauses it stops, keeping what it saw, and goes on later from
+  where it got to with a two-second overlap. A look that gives way with nothing done waits a minute;
+  every third such time counts as one of its three tries, so after nine it is given up.
 
-Work that does not fit waits, marked held, with no expiry. A job is dropped and counted when its
+Work that waits has no expiry. A job is dropped and counted when its
 footage was deleted before it could run, or after it failed three times. A skipped moment whose
 second look failed three times is not lost: it is kept and counted as failed, but not queued
 again, so a moment that cannot be decoded does not use the detector for ever. A second look that
@@ -112,7 +121,8 @@ its module was switched off for that camera.
   the detector.
 - **Few at once.** The analysis worker runs background jobs on at most half its CPU cores, and never
   more than 3 at once. While the detector is busy (it skipped a picture for lack of time in the last
-  5 seconds), it runs one at a time, and Bullseye waits longer before it sends the next.
+  5 seconds), it runs one at a time. Bullseye waits a little before it sends the next read of new
+  footage; background work is not held back here, only by its pace.
 - **One per module and camera.** Two jobs of one module for the same camera never run at once, and
   when several can run, the last place is kept for new-footage work.
 - **Looking again at skipped moments** runs one job at a time, and also slows itself down picture by
@@ -120,27 +130,21 @@ its module was switched off for that camera.
 
 ## Where you see it
 
-- **Settings › Intelligence**, the **Analysis budget** tab, its **Analysis budget** card: this
-  hour and tonight against the budgets, how many jobs wait for the budget, and when work resumes.
-- **Backlog**, under it: what waits per camera and module (**Waiting**, **Held**, **Oldest**,
-  **Skipped**, **This hour**). Looking again at skipped moments is not in it.
-- **Re-analyse footage**, also on the **Analysis budget** tab: runs and their progress. See
+- **Settings › Intelligence**, the **Background analysis** tab, its **Backlog** card: what waits
+  per camera and module (**Waiting**, **Oldest**, **Skipped**, **This hour**). Looking again at
+  skipped moments is not in it.
+- **Re-analyse footage**, also on the **Background analysis** tab: runs and their progress. See
   [Re-analyse footage](modules.md#re-analyse-footage).
 - **System**, **Look again at skipped moments**: what waits, what was looked at and found later,
   and what was dropped.
-
-## A redesign is planned
-
-Today the budget is counted in seconds of work an hour. A redesign that shares the server's CPU between
-live detection and background work by share instead is planned. Until it ships, the settings on
-this page are the ones that apply.
 
 ## Its settings
 
 | Setting | Key | Default | Range |
 | --- | --- | --- | --- |
-| Hourly budget | `analysis.tier2_hourly_seconds` | 600 seconds | 0 to 3600 seconds, globally and per camera |
-| Night starts | `analysis.overnight_from` | 01:00 | a time of day, globally only |
-| Night ends | `analysis.overnight_to` | 06:00 | a time of day, globally only |
-| Night budget | `analysis.overnight_seconds` | 3600 seconds | 0 to 86400 seconds, globally only |
 | Look again at skipped moments | `detection.recheck_skipped` | Off | on or off, globally and per camera |
+
+The pace has no setting. The hourly budget and the night (`analysis.tier2_hourly_seconds`,
+`analysis.overnight_from`, `analysis.overnight_to`, `analysis.overnight_seconds`) were retired on
+2026-11-30: a server that stored them still loads and saves, the values are ignored, and they are
+dropped at the next save.

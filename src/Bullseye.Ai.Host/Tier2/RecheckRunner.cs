@@ -8,7 +8,7 @@ namespace Bullseye.Ai.Host.Tier2;
 
 /// <summary>What a second look came to: the state and reason of its answer, the tracks it found, the time the detector spent on it and on how many frames.</summary>
 /// <param name="ResumeFromUnixMs">A job stopped early: where the next run goes on from, on the job's timeline; 0 for its start.</param>
-/// <param name="Paced">The time its frames waited for their turn at the pace (<see cref="RecheckPacing"/>).</param>
+/// <param name="Paced">The time its frames waited for their turn at the pace (<see cref="BackgroundPacing"/>).</param>
 /// <param name="PacePaused">It gave way because its pace stayed paused: the live cameras left it no room.</param>
 public sealed record RecheckOutcome(string State, string Reason, IReadOnlyList<TrackChange> Found, TimeSpan InDetector, int Frames = 0, long ResumeFromUnixMs = 0)
 {
@@ -32,7 +32,7 @@ public sealed record RecheckOutcome(string State, string Reason, IReadOnlyList<T
 /// had passed the camera's gate already.</item>
 /// <item>Its frames wait below every live camera and below an analysis replay (<see cref="DetectionPriority.Recheck"/>), and are never counted as the
 /// camera's. Its decoding runs at the lowest priority there is.</item>
-/// <item>It runs beside the live cameras, paced (<see cref="RecheckPacing"/>): its frames go to the detector only as fast as the live frames let them
+/// <item>It runs beside the live cameras, paced (<see cref="BackgroundPacing"/>): its frames go to the detector only as fast as the live frames let them
 /// without being skipped, and a pace that stays paused gives way.</item>
 /// <item>Its reads go in the media core's background lane, so they take no read from anyone.</item>
 /// <item>Asked often whether it must give way (<c>mustYield</c>): it then stops and answers <c>yielded</c> with what it saw and where to go on from. So does a job
@@ -75,7 +75,7 @@ public sealed class RecheckRunner
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly ComputingJobs? _computing;
-    private readonly RecheckPacing? _pacing;
+    private readonly BackgroundPacing? _pacing;
 
     /// <param name="reader">The recorded reads; null when the feed is off (every job is refused <c>unavailable</c>).</param>
     /// <param name="decoders">Makes a decoder for an <c>analysis.hw_decode</c> value; null without FFmpeg (the same).</param>
@@ -85,7 +85,7 @@ public sealed class RecheckRunner
     /// <param name="computing">Counts the moments a second look really computes; none counted without it.</param>
     /// <param name="pacing">The pace its frames go to the detector at; without it, as fast as the detector takes them.</param>
     public RecheckRunner(InferenceWorker worker, IRecordedReader? reader, Func<string, IDecoder>? decoders, Func<BestFrameEncoder?> encoders, Func<int> analysisWidth,
-        Func<string, StreamFormat?> liveFormat, TimeProvider time, ILogger logger, ComputingJobs? computing = null, RecheckPacing? pacing = null)
+        Func<string, StreamFormat?> liveFormat, TimeProvider time, ILogger logger, ComputingJobs? computing = null, BackgroundPacing? pacing = null)
     {
         _computing = computing;
         _pacing = pacing;
@@ -165,21 +165,49 @@ public sealed class RecheckRunner
             Grant = job.ReadGrant,
         };
 
+        // It waits for its first turn before it opens anything (PR 551 re-review: background work never holds a decoder while it waits). No turn
+        // within the wait: it gives way having done nothing, which the control host counts.
+        using BackgroundPacing.Session? pace = _pacing?.Begin();
+        if (pace is not null && !await pace.NextTurnAsync(() => false, throughPause: true, hangAfter / 2, cancellation).ConfigureAwait(false))
+        {
+            return new RecheckOutcome(Tier2States.Refused, Tier2Reasons.Yielded, [], TimeSpan.Zero) { Paced = pace.Paced, PacePaused = true };
+        }
+
+        bool firstTurnTaken = pace is not null;
+        bool paused = false;
         using BestFrameEncoder? encoder = _encoders();
         var sink = new FoundTracks(encoder, $"recheck:{job.JobId}:{job.FromUnixMs}", -offset);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-        using RecheckPacing.Session? pace = _pacing?.Begin();
+
+        // Its frames wait out their turns while the pace runs (PR 551 fourth check); a paused pace is a wait, so it stops there, keeping what it saw, and the
+        // control host asks it again from where it got to (its 2 s overlap).
+        async Task TurnAsync(CancellationToken token)
+        {
+            if (firstTurnTaken)
+            {
+                firstTurnTaken = false;
+                return;
+            }
+
+            if (!await pace!.NextTurnAsync(() => false, throughPause: false, TimeSpan.MaxValue, token).ConfigureAwait(false))
+            {
+                paused = true;
+                await stop.CancelAsync().ConfigureAwait(false);
+                throw new OperationCanceledException(token);
+            }
+        }
+
         using var replay = new ReplayJob(
             request, settings, _reader, _decoders(hwDecode), _worker, width, sub ? RecordedRole.Sub : RecordedRole.Main, _time, _logger,
             sink: sink, priority: DetectionPriority.Recheck, onDecodingThread: () => BackgroundPriority.LowerCurrentThread(), computing: _computing,
-            turn: pace is null ? null : pace.TurnAsync)
+            turn: pace is null ? null : TurnAsync)
         {
             Away = away,
             StopOnModelSwitch = true,
         };
         ReplayEnd? end = null;
         _worker.RecheckStarted();
-        bool stopped = false, timedOut = false, hung = false, starved = false;
+        bool stopped = false, timedOut = false, hung = false;
         try
         {
             Task run = replay.RunAsync(
@@ -206,8 +234,8 @@ public sealed class RecheckRunner
                     // Only a job that hangs (a read or a decoder that never comes back) fails on time: the time its frames waited for their pace, which slows
                     // it on purpose, does not count (2026-11-29: paced jobs that got nowhere failed on time, and after three tries their moments were given up).
                     hung = timedOut && elapsed - (pace?.Paced ?? TimeSpan.Zero) >= hangAfter;
-                    starved = !timedOut && pace?.Starved == true;
-                    stopped = timedOut || sink.Enough || mustYield() || starved;
+
+                    stopped = timedOut || sink.Enough || mustYield();
                     if (stopped)
                     {
                         await stop.CancelAsync().ConfigureAwait(false);
@@ -232,7 +260,7 @@ public sealed class RecheckRunner
             return new RecheckOutcome(Tier2States.Refused, Tier2Reasons.Yielded, [], replay.Inferring, replay.Inferences) { Paced = paced, RanOn = replay.RanOn };
         }
 
-        return Outcome(job, replay, sink, end, stopped, timedOut, hung, offset) with { Paced = paced, PacePaused = starved, RanOn = replay.RanOn };
+        return Outcome(job, replay, sink, end, stopped || paused, timedOut, hung, offset) with { Paced = paced, RanOn = replay.RanOn };
     }
 
     private static RecheckOutcome Outcome(Tier2Job job, ReplayJob replay, FoundTracks sink, ReplayEnd? end, bool stopped, bool timedOut, bool hung, long offset)

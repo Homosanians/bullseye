@@ -51,8 +51,8 @@ are less reliable.
 4. **Check its settings** on the same tab, in its **Settings** card. See
    [Its settings](#its-settings).
 
-Describing the footage is analysis of recorded footage: it shares Bullseye's
-[analysis budget](./modules.md#the-analysis-budget) with the other modules.
+Describing the footage is analysis of recorded footage: it runs as
+[background analysis](./modules.md#background-analysis) with the other modules, after live work.
 
 ## First run: install the text model
 
@@ -190,7 +190,7 @@ Nothing that was removed comes back except through that run.
 
 ## Re-analyse footage
 
-**Re-analyse footage** on the **Analysis budget** tab of **Settings › Intelligence** runs Smart search's current model over recorded
+**Re-analyse footage** on the **Background analysis** tab of **Settings › Intelligence** runs Smart search's current model over recorded
 footage again, such as after a model update, or to describe footage from before the module was on.
 Pick **Smart search** as the module; see [Re-analyse footage](./modules.md#re-analyse-footage) for the
 steps.

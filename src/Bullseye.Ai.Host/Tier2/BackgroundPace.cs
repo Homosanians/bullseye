@@ -1,21 +1,23 @@
 namespace Bullseye.Ai.Host.Tier2;
 
 /// <summary>
-/// How fast the second look at skipped frames may feed the detector while live cameras use it too: a scavenger, after LEDBAT (RFC 6817), that takes
-/// what the live frames leave and gives it back at the first sign of harm. Once a <see cref="Window"/> it hears what the live frames went through, and
-/// sets the rate (<see cref="Rate"/>, frames a second, from 0 to <see cref="MaxFps"/>):
+/// How fast background tier-2 work (the second look at skipped frames, and a module's catch-up, re-index or scene work) may go while live cameras
+/// use the box too: a scavenger, after LEDBAT (RFC 6817), that takes what the live frames leave and gives it back at the first sign of harm. It
+/// replaced the hourly cap and the overnight budget: no quota and no hour boundary, only the live load. Once a
+/// <see cref="Window"/> it hears what the live frames went through, and sets the rate (<see cref="Rate"/>, steps a second, from 0 to <see cref="MaxFps"/>):
 /// <list type="bullet">
-/// <item>A live frame skipped for want of time because it waited behind the second look (a busy skip it caused) halves the rate, and the rate
-/// does not rise again for <see cref="Cooldown"/>. The box's own skips, which it did not cause, are not its business.</item>
+/// <item>A live frame skipped for want of time that background work caused (a busy skip behind the second look's frame, or while a module's
+/// background work computed) halves the rate, and the rate does not rise again for <see cref="Cooldown"/>. The box's own skips, which it did not
+/// cause, are not its business.</item>
 /// <item>Otherwise the rate moves by <see cref="Gain"/> times how far the live frames' wait behind the second look is under <see cref="TargetWait"/>, as a
 /// share of it: up when under, down when over. With no wait at all it goes from 0 to the most in about 30 clean windows.</item>
 /// <item>Below <see cref="FloorFps"/> it pauses; after <see cref="Cooldown"/> it tries again at the floor. It starts at the floor too, never at the most.</item>
 /// <item>At the most, after a window in which no live frame waited behind it at all, it is <see cref="Unpaced"/>: the gate opens fully and the job runs as
-/// fast as the detector takes its frames, as on a quiet box at night. The first live frame held up closes it again.</item>
+/// fast as the box takes it, as on a quiet box at night. The first live frame held up closes it again.</item>
 /// </list>
-/// Not thread-safe: one caller at a time.
+/// Not thread-safe: one caller at a time (<see cref="BackgroundPacing"/> holds its lock around every call).
 /// </summary>
-public sealed class RecheckPace
+public sealed class BackgroundPace
 {
     /// <summary>The most frames a second while paced; past it, with no live frame held up, it is <see cref="Unpaced"/>.</summary>
     public const double MaxFps = RecheckRunner.MaxFps;
@@ -41,20 +43,15 @@ public sealed class RecheckPace
     /// <summary>After a busy skip, no rise for this long; after a pause, the next try. About the time a burst of cameras delivering at once lasts.</summary>
     public static readonly TimeSpan Cooldown = TimeSpan.FromSeconds(5);
 
-    /// <summary>A rate that has not been above the floor for this long gives way: the job stops with what it saw and goes on later.</summary>
-    public static readonly TimeSpan StarvedAfter = TimeSpan.FromSeconds(30);
-
     private readonly TimeProvider _time;
     private double _rate = FloorFps;
     private bool _paused;
     private bool _open;
     private long? _cooledFrom;
-    private long _aboveFloorAt;
 
-    public RecheckPace(TimeProvider time)
+    public BackgroundPace(TimeProvider time)
     {
         _time = time ?? throw new ArgumentNullException(nameof(time));
-        _aboveFloorAt = time.GetTimestamp();
     }
 
     /// <summary>Frames a second the second look may send now; 0 while paused.</summary>
@@ -66,11 +63,16 @@ public sealed class RecheckPace
     /// <summary>Paused: below the floor, until the cooldown ends and it tries again.</summary>
     public bool Paused => _paused;
 
-    /// <summary>The rate has not been above the floor for <see cref="StarvedAfter"/> (tries at the floor that failed count as paused).</summary>
-    public bool Starved => _time.GetElapsedTime(_aboveFloorAt) >= StarvedAfter;
+    /// <summary>Above the floor and not paused: what it learnt is worth keeping over a gap.</summary>
+    public bool Healthy => !_paused && _rate > FloorFps;
 
-    /// <summary>A new job takes the pace over: its starving is counted from now, not from before the gap between the jobs.</summary>
-    public void Resumed() => _aboveFloorAt = _time.GetTimestamp();
+    /// <summary>
+    /// A new job after a long gap takes a healthy pace over: its rate stays, and the gate closes until one clean window.
+    /// </summary>
+    public void Rested()
+    {
+        _open = false;
+    }
 
     /// <summary>One window's figures from the live frames: their mean wait behind the second look (zero with no live frames), and the busy skips it caused.</summary>
     public void Observe(TimeSpan meanLiveWait, long liveSkips)
@@ -84,10 +86,6 @@ public sealed class RecheckPace
             if (_rate < FloorFps)
             {
                 _paused = true;
-            }
-            else if (_rate > FloorFps)
-            {
-                _aboveFloorAt = now;
             }
 
             return;
@@ -119,11 +117,6 @@ public sealed class RecheckPace
             _paused = true;
             _cooledFrom = now;
             return;
-        }
-
-        if (_rate > FloorFps)
-        {
-            _aboveFloorAt = now;
         }
 
         _open = _rate >= MaxFps && meanLiveWait <= TimeSpan.Zero;

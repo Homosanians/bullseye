@@ -46,7 +46,6 @@ public sealed class Tier2Executor
     private readonly Tier2Metrics? _metrics;
     private int _offsetRunning;
     private int _recheckRunning;
-    private int _answering;
 
     /// <param name="reader">The recorded reads; null when the AI host has no feed socket: every job is refused <c>unavailable</c>.</param>
     /// <param name="decoders">A decoder for <c>analysis.hw_decode</c>'s value; null without FFmpeg: every job is refused <c>unavailable</c>.</param>
@@ -82,6 +81,25 @@ public sealed class Tier2Executor
 
     /// <summary>Counts the jobs computing now, for the detector's figures. Without it, none is counted.</summary>
     public ComputingJobs? Computing { get; init; }
+
+    /// <summary>
+    /// The one background pace, here a start gate: a module's background job (catch-up, re-index: not alert or detection) waits
+    /// for a turn before it takes its place, then runs to its end as any job. It also hears each live module job's latency. Without it, background
+    /// jobs start at once.
+    /// </summary>
+    public BackgroundPacing? Pacing { get; init; }
+
+    /// <summary>Where a module's background job marks the pieces it computes, so the live frames' skips they cause slow the pace. Without it, none is marked.</summary>
+    public ModuleWorkLedger? ModuleWork { get; init; }
+
+    /// <summary>
+    /// The longest a background job waits at the start gate, holding nothing, before it answers it got no turn: half the job's bound, well inside the
+    /// control host's call.
+    /// </summary>
+    private static TimeSpan StartWait(Tier2Limits limits) => (limits ?? throw new ArgumentNullException(nameof(limits))).JobBound / 2;
+
+    /// <summary>Alert and detection work: live, never gated.</summary>
+    private static bool IsLive(string klass) => klass is "alert" or "detection";
 
     /// <summary>Runs a job; the answer also says how much work the worker would take now, so the control host paces itself.</summary>
     public async Task<Tier2Reply> RunAsync(Tier2Job job, CancellationToken cancellation)
@@ -143,8 +161,23 @@ public sealed class Tier2Executor
             return Answer(job, Tier2States.Done, Tier2Reasons.SkippedMasked);
         }
 
+        // A background job starts only when the background pace gives it a turn (no hourly cap; background work runs whenever
+        // the live cameras leave room). It waits holding nothing; then it runs to its end as before. No turn within the wait: it says so, and is
+        // asked again later.
+        bool live = IsLive(job.Klass);
+        if (!live && Pacing is { } pacing)
+        {
+            using BackgroundPacing.Session gate = pacing.Begin(BackgroundWork.Module);
+            if (!await gate.NextTurnAsync(() => false, throughPause: true, StartWait(_limits), cancellation).ConfigureAwait(false))
+            {
+                Tier2Reply held = Answer(job, Tier2States.Refused, Tier2Reasons.Yielded);
+                held.PacePaused = true;
+                return held;
+            }
+        }
+
         // A live job may go beside background work, and where there is no place for it the background work gives way at its next step.
-        bool live = job.Klass is "alert" or "detection";
+        long asked = _time.GetTimestamp();
         int allowed = (Capacity?.ParallelJobs(_pool.LimitOf(job.Module), _pool.RunningOf(job.Module)) ?? 1) + (Capacity is not null && live ? 1 : 0);
         (Tier2ModelPool.Lease? lease, string reason) = _pool.TryTake(job.Module, allowed, background: !live);
         if (lease is null && live && reason == Tier2Reasons.Busy)
@@ -157,20 +190,13 @@ public sealed class Tier2Executor
             return Refuse(job, reason);
         }
 
-        Interlocked.Increment(ref _answering);
-        try
-        {
-            return await AnswerAsync(job, lease, configuration!, masks, cancellation).ConfigureAwait(false);
-        }
-        finally
-        {
-            Interlocked.Decrement(ref _answering);
-        }
+        return await AnswerAsync(job, lease, configuration!, masks, asked, cancellation).ConfigureAwait(false);
     }
 
     /// <summary>The module job on its lease, to its answer; the lease is given back when its work really ends, which may be after the answer.</summary>
+    /// <param name="asked">When a live job asked for its place: its latency, for the background pace, counts from here.</param>
     private async Task<Tier2Reply> AnswerAsync(Tier2Job job, Tier2ModelPool.Lease lease, AnalysisConfiguration configuration, IReadOnlyList<(float X, float Y)[]> masks,
-        CancellationToken cancellation)
+        long asked, CancellationToken cancellation)
     {
         long started = _time.GetTimestamp();
         var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -250,6 +276,12 @@ public sealed class Tier2Executor
         lease.Spent(outcome.InModels, wall - outcome.InModels);
         lease.Finished(outcome.State, wall, outcome.InModels, run.Progress.Waited);
         Tier2Reply reply = Answer(job, outcome.State, outcome.Reason);
+        if (IsLive(job.Klass))
+        {
+            // The live job's own latency, its wait for a place included and its models' load not: over its target, background work slows.
+            Pacing?.LiveJobTook(_time.GetElapsedTime(asked) - run.Progress.Load);
+        }
+
         reply.Enrichments.AddRange(outcome.Enrichments);
         reply.IgnoredHits.AddRange(run.IgnoredHits());
         if (outcome.Reason != Tier2Reasons.Timeout)
@@ -480,8 +512,8 @@ public sealed class Tier2Executor
 
     /// <summary>
     /// The core's second look at skipped frames, with the camera's analysis the job brings: one at a time, beside the live cameras at the pace they leave
-    /// room for (<see cref="RecheckPacing"/>), never while a module's job that is still to be answered or an analysis replay runs. It gives way at once when
-    /// one comes, or when its pace stays paused (<c>yielded</c>: asked again later, from where it got to).
+    /// room for (<see cref="BackgroundPacing"/>), beside live module jobs too, never while an analysis replay runs. It gives way at once when
+    /// one comes, or when its pace pauses (<c>yielded</c>: asked again later, from where it got to, with its overlap).
     /// </summary>
     private async Task<Tier2Reply> RunRecheckAsync(Tier2Job job, CancellationToken cancellation)
     {
@@ -500,10 +532,9 @@ public sealed class Tier2Executor
             return Refuse(job, Tier2Reasons.Unavailable);
         }
 
-        // A detector short of time is not a reason: the pace (RecheckPacing) slows the job down for the live frames, and gives way if it stays paused.
-        // Only the module jobs whose caller still waits count, not every slot taken (2026-11-29): a job answered on time-out or while its models load
-        // keeps its slot until its work returns, which a stuck native call puts off until a restart, and the second look gave way to it all that while.
-        bool MustYield() => Volatile.Read(ref _answering) > 0 || ReplayRunning?.Invoke() == true;
+        // Neither a detector short of time nor a live module job is a reason: the pace (BackgroundPacing) slows the job for the live
+        // frames and the live jobs' latency, and it stops, keeping what it saw, when the pace pauses. Only an analysis replay, which someone waits on, stops it.
+        bool MustYield() => ReplayRunning?.Invoke() == true;
         if (MustYield())
         {
             return Busy(Refuse(job, Tier2Reasons.Yielded));
@@ -836,15 +867,19 @@ public sealed class Tier2Executor
         }
 
         // Counted while it really computes: not while it waits for its thread or for footage.
+        // Background work is also marked for the live frames' slots, so a skip it causes slows the background pace.
         private void Counted(Action piece)
         {
             owner.Computing?.Enter();
+            ModuleWorkLedger? background = IsLive(job.Klass) ? null : owner.ModuleWork;
+            long began = background?.Began() ?? 0;
             try
             {
                 piece();
             }
             finally
             {
+                background?.Ended(began);
                 owner.Computing?.Exit();
             }
         }

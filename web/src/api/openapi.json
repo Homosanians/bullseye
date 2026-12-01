@@ -30875,6 +30875,21 @@
           },
           "sample": {
             "$ref": "#/components/schemas/FaceSampleCheckModel"
+          },
+          "quality": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "unclear": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -38130,9 +38145,7 @@
       },
       "Tier2BacklogModel": {
         "required": [
-          "rows",
-          "hour",
-          "tonight"
+          "rows"
         ],
         "type": "object",
         "properties": {
@@ -38141,12 +38154,6 @@
             "items": {
               "$ref": "#/components/schemas/Tier2BacklogRowModel"
             }
-          },
-          "hour": {
-            "$ref": "#/components/schemas/Tier2HourModel"
-          },
-          "tonight": {
-            "$ref": "#/components/schemas/Tier2TonightModel"
           },
           "catchUp": {
             "type": "array",
@@ -38173,9 +38180,7 @@
           "queued",
           "oldestAt",
           "skippedFootageGone",
-          "usedSeconds",
-          "capSeconds",
-          "held"
+          "usedSeconds"
         ],
         "type": "object",
         "properties": {
@@ -38218,26 +38223,6 @@
               "string"
             ],
             "format": "double"
-          },
-          "capSeconds": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
-            "type": [
-              "null",
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "held": {
-            "type": "object",
-            "additionalProperties": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
-              "format": "int32"
-            }
           }
         }
       },
@@ -38285,38 +38270,6 @@
               "string"
             ],
             "format": "int32"
-          }
-        }
-      },
-      "Tier2HourModel": {
-        "required": [
-          "usedSeconds",
-          "capSeconds"
-        ],
-        "type": "object",
-        "properties": {
-          "usedSeconds": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
-            "type": [
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "capSeconds": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
-            "type": [
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "resumesAt": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
           }
         }
       },
@@ -38387,39 +38340,6 @@
               "string"
             ],
             "format": "int32"
-          }
-        }
-      },
-      "Tier2TonightModel": {
-        "required": [
-          "from",
-          "to",
-          "budgetSeconds",
-          "usedSeconds"
-        ],
-        "type": "object",
-        "properties": {
-          "from": {
-            "type": "string"
-          },
-          "to": {
-            "type": "string"
-          },
-          "budgetSeconds": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
-            "type": [
-              "number",
-              "string"
-            ],
-            "format": "double"
-          },
-          "usedSeconds": {
-            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
-            "type": [
-              "number",
-              "string"
-            ],
-            "format": "double"
           }
         }
       },
