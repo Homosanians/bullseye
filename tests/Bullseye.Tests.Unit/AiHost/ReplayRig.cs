@@ -245,6 +245,11 @@ internal sealed class ReplayRig : IDisposable
 
         public DecodedFrame? Decode(in EncodedUnit unit)
         {
+            // A replay decodes on a thread lowered below the detector on purpose. On a busy machine such a thread waits seconds for each slice of CPU,
+            // and these tests check what a replay finds, not how the system schedules it: the rig's decoder puts its thread back to normal. The
+            // lowering of a tier-2 job thread has its own test (Tier2PriorityTests); the replay's decoding thread has none.
+            Thread.CurrentThread.Priority = ThreadPriority.Normal;
+
             TaskCompletionSource told;
             lock (rig.Decoded)
             {
