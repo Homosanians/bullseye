@@ -4,6 +4,8 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { SpeakerButton } from './SpeakerButton';
+import { cssClass } from '../test/cssClass';
+import styles from './SpeakerButton.module.css';
 
 test('the button says what a press does', async () => {
   const user = userEvent.setup();
@@ -38,7 +40,10 @@ test('a camera without sound has no button', () => {
 
 test("the bar's button takes the bar's colour and only the tile's is light over the picture", () => {
   render(<SpeakerButton sound="muted" reason={null} onToggle={() => undefined} size="bar" />);
-  expect(screen.getByRole('button')).toHaveClass('button', 'bar');
+  expect(screen.getByRole('button')).toHaveClass(
+    cssClass(styles, 'button'),
+    cssClass(styles, 'bar'),
+  );
   const css = readFileSync(join(__dirname, 'SpeakerButton.module.css'), 'utf8');
   expect(css).toMatch(/\.button \{[^}]*color: inherit;/);
   expect(css).toMatch(/\.bar \{[^}]*color: inherit;/);
@@ -47,7 +52,7 @@ test("the bar's button takes the bar's colour and only the tile's is light over 
 
 test('the button is at least 44 px on a phone', () => {
   render(<SpeakerButton sound="muted" reason={null} onToggle={() => undefined} />);
-  expect(screen.getByRole('button')).toHaveClass('button');
+  expect(screen.getByRole('button')).toHaveClass(cssClass(styles, 'button'));
   // jsdom lays nothing out: the button is a --size-control square, as the bar's other icon
   // buttons are, and a touch screen makes that 44 px in the tokens.
   const css = readFileSync(join(__dirname, 'SpeakerButton.module.css'), 'utf8');

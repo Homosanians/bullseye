@@ -13,6 +13,8 @@ import { STILL_AT_HEADER, StillLoader, StillLoaderContext } from '../../search/s
 import { AREAS, type Area } from '../areas';
 import { Events } from '../events/Events';
 import { legacyEventsHref } from '../events/eventsAddress';
+import { cssClass } from '../../test/cssClass';
+import searchStyles from './search.module.css';
 
 // The days of the box are the zone's: pinned here, whatever zone the test runs in.
 vi.mock('./searchZone', async (importOriginal) => ({
@@ -1050,7 +1052,7 @@ test('on a wide screen the filters sit beside the cards and each card names its 
     const card = results().find((item) => item.textContent.includes('Person'));
     expect(card).toBeDefined();
     // A visible word beside the glyph, and the same facts in words for a screen reader.
-    const word = (card as HTMLElement).querySelector('.cardKindWord');
+    const word = (card as HTMLElement).querySelector(`.${cssClass(searchStyles, 'cardKindWord')}`);
     expect(word).toHaveTextContent('Person');
     expect((card as HTMLElement).querySelector('.sr-only')).toHaveTextContent(
       /^Gate at [^.]+\. Person\. \d+ s/,

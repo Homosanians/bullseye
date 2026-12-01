@@ -18,6 +18,9 @@ import { AREAS, type Area } from '../areas';
 import { Events } from './Events';
 import { eventHref } from './eventsAddress';
 import { useSelection } from './useSelection';
+import { cssClass } from '../../test/cssClass';
+import filterStyles from '../../filters/filters.module.css';
+import eventsStyles from './events.module.css';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -128,9 +131,11 @@ const columns = () => document.querySelector<HTMLElement>('[data-layout]');
 const filtersNav = () => screen.getByRole('navigation', { name: 'Filters' });
 /** The left column's filters by their names (not their place menus, nor the editor's buttons). */
 const filterNames = () =>
-  [...filtersNav().querySelectorAll('button.filtersListButton .filtersListName')].map(
-    (button) => button.textContent,
-  );
+  [
+    ...filtersNav().querySelectorAll(
+      `button.${cssClass(filterStyles, 'filtersListButton')} .${cssClass(filterStyles, 'filtersListName')}`,
+    ),
+  ].map((button) => button.textContent);
 const current = () => document.querySelector<HTMLElement>('li[aria-current="true"]');
 const rowButton = (id: string) =>
   document.querySelector<HTMLElement>(`li[data-event-id="${id}"] button`);
@@ -155,7 +160,7 @@ test('a wide screen has three columns: the filters and the editor, the results, 
   await userEvent.click(within(filtersNav()).getByRole('button', { name: 'Edit Detections' }));
   const editor = screen.getByRole('region', { name: 'Detections: conditions' });
   expect(within(filtersNav()).queryByRole('region', { name: 'Detections: conditions' })).toBeNull();
-  expect(editor.closest('.eventsResults')).not.toBeNull();
+  expect(editor.closest(`.${cssClass(eventsStyles, 'eventsResults')}`)).not.toBeNull();
   expect(editor).toHaveAttribute('data-wide');
   expect(screen.queryByText(/^[\d,]+\+? results?$/)).toBeNull();
   expect(within(filtersNav()).getByRole('button', { name: 'Edit Detections' })).toHaveAttribute(

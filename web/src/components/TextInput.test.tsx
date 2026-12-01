@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { SearchField } from './SearchField';
 import { TextInput } from './TextInput';
+import { cssClass } from '../test/cssClass';
+import styles from './TextInput.module.css';
 
 test('ties the visible label to the input', async () => {
   const user = userEvent.setup();
@@ -35,17 +37,17 @@ test('reports what is typed', async () => {
 test('renders the filled and the outline variant', () => {
   const { rerender } = render(<TextInput label="Name" />);
   const box = () => screen.getByRole('textbox').parentElement;
-  expect(box()).toHaveClass('input');
-  expect(box()).not.toHaveClass('outline');
+  expect(box()).toHaveClass(cssClass(styles, 'input'));
+  expect(box()).not.toHaveClass(cssClass(styles, 'outline'));
 
   rerender(<TextInput label="Name" variant="outline" />);
-  expect(box()).toHaveClass('outline');
+  expect(box()).toHaveClass(cssClass(styles, 'outline'));
 });
 
 test('uses the compact label gap on request', () => {
   const { container } = render(<TextInput label="Receivers" compact />);
 
-  expect(container.firstChild).toHaveClass('field', 'compact');
+  expect(container.firstChild).toHaveClass(cssClass(styles, 'field'), cssClass(styles, 'compact'));
 });
 
 test('marks the input invalid and describes it with the error', () => {
@@ -54,7 +56,7 @@ test('marks the input invalid and describes it with the error', () => {
   const input = screen.getByRole('textbox', { name: 'Address' });
   expect(input).toBeInvalid();
   expect(input).toHaveAccessibleDescription('Enter a complete address');
-  expect(input.parentElement).toHaveClass('invalid');
+  expect(input.parentElement).toHaveClass(cssClass(styles, 'invalid'));
 });
 
 test('can be marked invalid when the explanation is elsewhere', () => {
@@ -68,7 +70,7 @@ test('can be marked invalid when the explanation is elsewhere', () => {
   const input = screen.getByLabelText('Password');
   expect(input).toBeInvalid();
   expect(input).toHaveAccessibleDescription('The camera refused the login');
-  expect(input.parentElement).toHaveClass('invalid');
+  expect(input.parentElement).toHaveClass(cssClass(styles, 'invalid'));
 });
 
 test('hands out the input element', () => {
@@ -115,7 +117,7 @@ test('the search field is a named search box with a placeholder', async () => {
 
   const search = screen.getByRole('searchbox', { name: 'Search devices' });
   expect(search).toHaveAttribute('placeholder', 'Search');
-  expect(search.parentElement).toHaveClass('input', 'search');
+  expect(search.parentElement).toHaveClass(cssClass(styles, 'input'), cssClass(styles, 'search'));
 
   await user.tab();
   expect(search).toHaveFocus();

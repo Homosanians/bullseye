@@ -8,6 +8,8 @@ import type { DeletedCameraFootage, Me, StorageHealth, StreamEstimate } from '..
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { formatClock, formatDateWords } from '../../time/boxTime';
 import { goToPerCamera, StoragePerCamera } from './StoragePerCamera';
+import { cssClass } from '../../test/cssClass';
+import tableStyles from '../../components/Table.module.css';
 
 const GB = 1e9;
 const DAY_MS = 86_400_000;
@@ -366,9 +368,11 @@ test("a deleted camera's whole name and its Delete footage share the first cell,
   expect(action.textContent).toBe('Delete footage');
   expect(within(row).getAllByRole('cell').at(-1)).not.toContainElement(action);
   // The first column stays in view while the figures scroll sideways under it.
-  expect(bakery).toHaveClass('stickyCell');
-  expect(within(table()).getByRole('columnheader', { name: /^Camera/ })).toHaveClass('stickyCell');
-  expect(within(row).getAllByRole('cell')[1]).not.toHaveClass('stickyCell');
+  expect(bakery).toHaveClass(cssClass(tableStyles, 'stickyCell'));
+  expect(within(table()).getByRole('columnheader', { name: /^Camera/ })).toHaveClass(
+    cssClass(tableStyles, 'stickyCell'),
+  );
+  expect(within(row).getAllByRole('cell')[1]).not.toHaveClass(cssClass(tableStyles, 'stickyCell'));
 });
 
 test('someone who is not an admin gets no Delete footage', async () => {

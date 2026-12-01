@@ -17,6 +17,9 @@ import { stubViewportWidth } from '../../test/viewport';
 import { Settings } from '../Settings';
 import { english } from '../../i18n/generated/english';
 import { cameraEventsWake, wakeOf } from './Intelligence';
+import { cssClass } from '../../test/cssClass';
+import badgeStyles from '../../components/Badge.module.css';
+import libraryStyles from './modelLibrary.module.css';
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -751,8 +754,8 @@ test('a narrow box stacks the rows: the name whole, Not tested yet still a warni
     );
     const row = await modelRow('my-yard');
     expect(within(row).getAllByRole('cell')).toHaveLength(1);
-    expect(within(row).getByText('Not tested yet')).toHaveClass('warning');
-    expect(within(row).getByText('my-yard')).toHaveClass('stackedName');
+    expect(within(row).getByText('Not tested yet')).toHaveClass(cssClass(badgeStyles, 'warning'));
+    expect(within(row).getByText('my-yard')).toHaveClass(cssClass(libraryStyles, 'stackedName'));
   } finally {
     vi.unstubAllGlobals();
   }
