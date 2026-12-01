@@ -250,6 +250,49 @@ public sealed class FaceCorrectionTests
         Assert.Single(samples.Samples(b), sample => sample.SourceObjectId == track);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_move_that_fails_after_the_add_changes_nothing(bool toNew)
+    {
+        await using ControlHostFixture host = await StartAsync();
+        FaceSampleStore samples = host.Services.GetRequiredService<FaceSampleStore>();
+        IdentityStore identities = host.Services.GetRequiredService<IdentityStore>();
+        string track = Track(host, "gate", FaceOf(1, 0.05));
+        string a = await PersonAsync(host, "Person A", Track(host, "gate", FaceOf(1)));
+        await Json(await host.Client.PostAsJsonAsync($"{People}/{a}/samples", new { sightingId = track }), HttpStatusCode.Created);
+        string b = await PersonAsync(host, "Person B", Track(host, "gate", FaceOf(2)));
+        FaceEvent(host, track, Named(a));
+        string[] people = [.. identities.List("faces").Select(person => person.Id).Order(StringComparer.Ordinal)];
+        string[] aBefore = [.. samples.Samples(a).Select(sample => sample.Id)];
+        string[] bBefore = [.. samples.Samples(b).Select(sample => sample.Id)];
+        string galleryFolder = Path.Combine(host.DataDirectory, "faces");
+        int galleryFiles = Directory.Exists(galleryFolder) ? Directory.GetFiles(galleryFolder, "*", SearchOption.AllDirectories).Length : 0;
+        var before = Kept(host, track);
+
+        // A failure after the add (the other database's write refuses), as a full disk or a lost file would.
+        using (SqliteConnection connection = host.Services.GetRequiredService<LogDatabase>().Connect())
+        using (SqliteCommand fail = connection.CreateCommand())
+        {
+            fail.CommandText = "CREATE TRIGGER fail_not_person BEFORE INSERT ON faces_not_person BEGIN SELECT RAISE(ABORT, 'injected'); END;";
+            fail.ExecuteNonQuery();
+        }
+
+        using HttpResponseMessage failed = await host.Client.PostAsJsonAsync($"{SightingsPath}/{track}/move",
+            toNew ? new { from = a, identityId = (string?)null, name = (string?)"Person C" } : new { from = a, identityId = (string?)b, name = (string?)null });
+
+        // All or nothing: no person made, no sample added or taken, no negative, and the event still names A.
+        Assert.False(failed.IsSuccessStatusCode);
+        Assert.Equal(people, identities.List("faces").Select(person => person.Id).Order(StringComparer.Ordinal));
+        Assert.Equal(aBefore, samples.Samples(a).Select(sample => sample.Id));
+        Assert.Equal(bBefore, samples.Samples(b).Select(sample => sample.Id));
+        Assert.Equal(0, Negatives(host));
+        Assert.Equal(before, Kept(host, track));
+        Assert.Equal(a, NamedAs(host, track));
+        Assert.Equal(a, (await SightingAsync(host, track)).GetProperty("identity").GetProperty("id").GetString());
+        Assert.Equal(galleryFiles, Directory.Exists(galleryFolder) ? Directory.GetFiles(galleryFolder, "*", SearchOption.AllDirectories).Length : 0);
+    }
+
     [Fact]
     public async Task Move_to_a_new_person_makes_them_from_the_face()
     {

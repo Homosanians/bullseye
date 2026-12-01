@@ -102,6 +102,7 @@ function SightingRow({
           id={sighting.id}
           person={sighting.identity}
           matched={sighting.matchedSample}
+          heldAsSample={sighting.heldAsSample}
           blocked={refusal}
           onChanged={onNamed}
         />

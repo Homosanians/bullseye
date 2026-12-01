@@ -39,6 +39,8 @@ export interface FaceActionsProps {
   person: FaceIdentityRef | null;
   /** The sample the name matched, shown with Not and offered to remove with it. */
   matched?: FaceMatchedSample | null;
+  /** The face is one of the person's own samples: Move says it leaves them too. */
+  heldAsSample?: boolean;
   /** Why Bullseye would refuse the face as a sample: the picker's adds say it and are disabled. */
   blocked?: string | null;
   /** The host's own commands, before Not and Move (a tile's Add as sample). */
@@ -67,6 +69,7 @@ export function FaceActions({
   id,
   person,
   matched = null,
+  heldAsSample = false,
   blocked = null,
   extra = [],
   onExtra,
@@ -141,7 +144,14 @@ export function FaceActions({
           anchor={anchor}
           id={panelId}
           target={
-            person === null ? { kind: 'sighting', id } : { kind: 'move', id, from: person.id }
+            person === null
+              ? { kind: 'sighting', id }
+              : {
+                  kind: 'move',
+                  id,
+                  from: person.id,
+                  ...(heldAsSample ? { alsoRemovesFrom: person.name } : {}),
+                }
           }
           {...(person === null ? {} : { exclude: person.id })}
           blocked={blocked}

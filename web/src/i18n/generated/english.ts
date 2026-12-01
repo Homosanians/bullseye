@@ -1708,6 +1708,8 @@ export const english = {
       whyTurned: 'Turned away',
       whyBlurred: 'Blurred',
       splitFromAsk: 'Split off from {name} earlier; add anyway?',
+      notPersonAsk: 'You said this is not {name}. Add anyway?',
+      moveAlsoRemoves: "Also removes it from {name}'s samples",
       addAnyway: 'Add anyway',
       rename: 'Rename',
       renameNamed: 'Rename {name}',

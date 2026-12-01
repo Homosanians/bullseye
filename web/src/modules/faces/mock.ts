@@ -1274,6 +1274,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       };
       identities.set(identity.id, identity);
       notPerson(sighting, from.id);
+      // The face leaves the person it is moved off: their samples cut from it go too.
+      from.samples = from.samples.filter((sample) => sample.sightingId !== sighting.id);
       if (!identity.samples.some((sample) => sample.sightingId === sighting.id)) {
         addSample(identity, sighting);
       }

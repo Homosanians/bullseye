@@ -427,6 +427,7 @@ function SightingTile({
             id={sighting.id}
             person={{ id: person.id, name: person.name }}
             matched={sighting.matchedSample}
+            heldAsSample={sighting.heldAsSample}
             blocked={sampleRefusalWords(sighting.sample, t)}
             extra={
               fit && sampled !== null

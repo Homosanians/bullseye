@@ -40,12 +40,14 @@ import styles from './whoIsThis.module.css';
 
 /**
  * What is being named: a group of unknown faces, one face (a sighting, a sample cut from one), or
- * a sighting moved off the person `from` (Move to…).
+ * a sighting moved off the person `from` (Move to…). A move of a face that is one
+ * of `from`'s own samples names them in `alsoRemovesFrom`: the move takes that sample off them too,
+ * and the confirm says so.
  */
 export type FaceTarget =
   | { kind: 'group'; id: string }
   | { kind: 'sighting'; id: string }
-  | { kind: 'move'; id: string; from: string };
+  | { kind: 'move'; id: string; from: string; alsoRemovesFrom?: string };
 
 export interface WhoIsThisProps {
   target: FaceTarget;
@@ -428,6 +430,11 @@ export function WhoIsThis({
     return (
       <div className={styles.picker}>
         <p className={styles.ask}>{t('faces.addToAsk', { name: confirming.name })}</p>
+        {target.kind === 'move' && target.alsoRemovesFrom !== undefined && (
+          <p className={styles.hint}>
+            {t('faces.moveAlsoRemoves', { name: target.alsoRemovesFrom })}
+          </p>
+        )}
         {blocked !== null && <p className={styles.hint}>{blocked}</p>}
         <div className={styles.answers}>
           <Button
