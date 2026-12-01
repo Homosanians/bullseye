@@ -71,9 +71,10 @@ public sealed record MergeFaceIdentityRequest(string? From, string? Confirm);
 
 /// <summary>
 /// Adds a sighting's face to a person (Add to person). <paramref name="Resolve"/> answers a face linked to someone else (409
-/// <see cref="Problems.FaceGroupLinked"/>): <see cref="AddAnyway"/> adds it to the person chosen all the same.
+/// <see cref="Problems.FaceGroupLinked"/>): <see cref="AddAnyway"/> adds it to the person chosen all the same. <paramref name="ConfirmSplit"/>
+/// answers a face split off from that person's group earlier (409 <see cref="Problems.FaceSplitFrom"/>): true adds it all the same.
 /// </summary>
-public sealed record AddFaceSampleRequest(string? SightingId, string? Resolve = null)
+public sealed record AddFaceSampleRequest(string? SightingId, string? Resolve = null, bool ConfirmSplit = false)
 {
     /// <summary>Add the face to the person chosen although it is linked to someone else.</summary>
     public const string AddAnyway = "addAnyway";
@@ -274,7 +275,7 @@ public static partial class FacesApi
         // 1h Task 12: the Faces screen's Recent sightings and Unknown faces.
         group.MapGet("sightings", (string? camera, DateTimeOffset? from, DateTimeOffset? to, string? identity, string? list, bool? unknown, string? cursor,
                 string[]? @object, HttpContext context, FaceSightingStore sightings, IdentityStore identities, ListStore lists, CameraStore cameras,
-                FaceGallery gallery) =>
+                FaceGallery gallery, FaceSampleStore samples) =>
             {
                 // 1h Task 13: the faces of a page of results' tracks, at most a page of them.
                 string[]? objects = @object is { Length: > 0 } asked ? [.. asked.Distinct(StringComparer.Ordinal)] : null;
@@ -283,7 +284,7 @@ public static partial class FacesApi
                     return Problems.Invalid(new FieldError("object", string.Create(CultureInfo.InvariantCulture, $"At most {FaceSightings.PageSize} tracks.")));
                 }
 
-                return Results.Ok(new FaceSightings(module, sightings, identities, lists, cameras, gallery).Page(context.Principal(), Readers(context, module),
+                return Results.Ok(new FaceSightings(module, sightings, identities, lists, cameras, gallery, samples).Page(context.Principal(), Readers(context, module),
                     new FaceSightingsQuery(camera, from, to, identity, list, unknown == true, cursor, objects)));
             })
             .WithName($"Get{name}Sightings").ReadsFaces(module)
@@ -341,6 +342,9 @@ public static partial class FacesApi
 
         // A group of unknown faces opened: its sightings, and Split off.
         MapGroupSightings(group, module, name);
+
+        // Correcting a face in place: Not <name> and Move to….
+        MapCorrections(group, module, name);
     }
 
     /// <summary>
@@ -454,7 +458,9 @@ public static partial class FacesApi
 
             // Only faces that agree with each other are enrolled, anchored on the person added to: a chained group never gives one person
             // another's faces. The rest stay unknown and are counted.
-            GroupEnrolment plan = adding ? groups.Enrolment(chosen, gallery, track => readers.MayReadSighting(who, track), samples.Samples(linked!.Id)) : plain;
+            GroupEnrolment plan = adding
+                ? groups.Enrolment(chosen, gallery, groups.NotSaidOtherwise(track => readers.MayReadSighting(who, track), linked!.Id), samples.Samples(linked.Id))
+                : plain;
             if (plan.Tracks.Count == 0)
             {
                 return Problems.Invalid(plan.Incomparable ? Incomparable() : NotAlike());
@@ -648,18 +654,24 @@ public static partial class FacesApi
     /// The person a face is linked to, when the manager is shown them: the one its event names with their word, else one it is already a
     /// sample of. A suggestion is never a link.
     /// </summary>
+    /// <remarks>
+    /// A person the face was said not to be (Not &lt;name&gt;) is no link, nor is <paramref name="besides"/>, the person a move takes it off.
+    /// </remarks>
     private static Identity? LinkedPerson(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples, EventStore events,
-        string sightingId)
+        string sightingId, string? besides = null)
     {
+        IReadOnlySet<string> not = context.RequestServices.GetRequiredService<FaceSightingStore>().NotPeople(sightingId);
+        bool Links(string person) => person != besides && !not.Contains(person);
         if (events.Find(Tier2.EnrichmentIngest.EventIdOf(module.Id, sightingId)) is { } face
             && face.Data.GetValueOrDefault(FaceIngest.IdentityData) is { Length: > 0 } named && face.Data.GetValueOrDefault(FaceIngest.WordData) is { Length: > 0 }
-            && identities.Get(named) is { Kind: Person } person && person.Module == module.Id && Visible(context, module, samples, person.Id))
+            && Links(named) && identities.Get(named) is { Kind: Person } person && person.Module == module.Id && Visible(context, module, samples, person.Id))
         {
             return person;
         }
 
         return identities.List(module.Id, Person)
-            .FirstOrDefault(person => samples.Samples(person.Id).Any(sample => sample.SourceObjectId == sightingId) && Visible(context, module, samples, person.Id));
+            .FirstOrDefault(person => Links(person.Id) && samples.Samples(person.Id).Any(sample => sample.SourceObjectId == sightingId)
+                && Visible(context, module, samples, person.Id));
     }
 
     private static RouteHandlerBuilder Writes(this RouteHandlerBuilder route) => route
@@ -1197,7 +1209,9 @@ public static partial class FacesApi
     /// of the person's samples answers with that sample (200), added and audited once. A face linked to someone else whom the manager is
     /// shown (its event names them with their word, or it is one of their samples) is never added silently: without <c>resolve</c> it is a
     /// 409 <see cref="Problems.FaceGroupLinked"/> naming them, as Add to list's (PR 469); <see cref="AddFaceSampleRequest.AddAnyway"/>
-    /// adds it to the person chosen all the same. The track is then decided again quietly, so its face names the person from then on.
+    /// adds it to the person chosen all the same. A face split off from the person's group earlier asks too (409
+    /// <see cref="Problems.FaceSplitFrom"/>, until <c>confirmSplit</c>). The track is then decided again quietly, so its face names the
+    /// person from then on (<see cref="AddSightingToPerson"/>).
     /// </summary>
     private static async Task<IResult> AddSample(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples, FaceGallery gallery,
         FacePeople people, EventStore events, FaceGroupNaming naming, string id)
@@ -1238,37 +1252,89 @@ public static partial class FacesApi
         string user = User(context);
         return await naming.AloneAsync(() =>
         {
+            SightingAdd add = AddSightingToPerson(context, module, identities, samples, gallery, events, id, sightingId, request.Resolve, request.ConfirmSplit, user);
+            if (add.Refused is not null)
+            {
+                return add.Refused;
+            }
+
             // Already theirs (a double submit, or a second press): answered with it, nothing added or audited again.
-            if (samples.Samples(id).FirstOrDefault(sample => sample.SourceObjectId == sightingId) is { } held)
+            if (!add.Added)
             {
-                return Results.Ok(SampleModel(module, held));
-            }
-
-            if (LinkedPerson(context, module, identities, samples, events, sightingId) is { } linked && linked.Id != id && request.Resolve is null)
-            {
-                return Problems.Of(StatusCodes.Status409Conflict, Problems.FaceGroupLinked, "This face looks like someone already enrolled",
-                    $"Add it to {linked.Name} or to the person chosen anyway.",
-                    extensions: new Dictionary<string, object?> { ["linkedPerson"] = new ModuleNamedRef(linked.Id, linked.Name ?? string.Empty) });
-            }
-
-            EnrolResult result = gallery.AddFromSighting(id, sightingId, user);
-            switch (result.Outcome)
-            {
-                case EnrolOutcome.NoPerson:
-                    return Problems.Missing("The person");
-                case EnrolOutcome.NoSighting:
-                    return Problems.Invalid(new FieldError("sightingId", "The sighting was not found."));
-                case EnrolOutcome.NoUsableFace:
-                    return Problems.Invalid(UnusableSighting("sightingId", result.Verdict));
-                case EnrolOutcome.NotBetter:
-                    return Problems.Invalid(new FieldError("sightingId", string.Create(CultureInfo.InvariantCulture,
-                        $"This person has {FaceSampleStore.MostPerIdentity} samples, all at least as good as this face.")));
+                return Results.Ok(SampleModel(module, add.Sample!));
             }
 
             RecordPerson(context, AuditActions.IdentityChanged, id, $"{Typed(user)} added a sample to {AuditTargets.Placeholder} of {Typed(module.Name)} from a sighting.");
             Redecide(context, module, [sightingId]);
-            return Results.Created((string?)null, SampleModel(module, result.Sample!));
+            return Results.Created((string?)null, SampleModel(module, add.Sample!));
         }, context.RequestAborted).ConfigureAwait(false);
+    }
+
+    /// <summary>What adding a sighting's face to a person came to: the refusal to answer, or the sample and whether it was added now.</summary>
+    private sealed record SightingAdd(IResult? Refused, FaceSample? Sample, bool Added);
+
+    /// <summary>
+    /// The add's own rule for one face and one person (Add to person, and Move to…'s add): a face already theirs is answered with its sample,
+    /// nothing added; a face linked to someone else whom the manager is shown asks first (409 <see cref="Problems.FaceGroupLinked"/>, until
+    /// <paramref name="resolve"/> is <see cref="AddFaceSampleRequest.AddAnyway"/>); a face split off from the person's group earlier asks
+    /// first too (409 <see cref="Problems.FaceSplitFrom"/>, until <paramref name="confirmSplit"/>); then the gallery takes its best usable
+    /// face or says why not. <paramref name="besides"/> is never a link: the person a move takes the face off. An explicit add is the
+    /// manager's word over an earlier Not &lt;name&gt; for that person, which it clears. Run inside the naming's one-at-a-time.
+    /// </summary>
+    private static SightingAdd AddSightingToPerson(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples,
+        FaceGallery gallery, EventStore events, string identityId, string sightingId, string? resolve, bool confirmSplit, string user, string? besides = null)
+    {
+        if (samples.Samples(identityId).FirstOrDefault(sample => sample.SourceObjectId == sightingId) is { } held)
+        {
+            return new SightingAdd(null, held, false);
+        }
+
+        if (LinkedPerson(context, module, identities, samples, events, sightingId, besides) is { } linked && linked.Id != identityId && resolve is null)
+        {
+            return new SightingAdd(Problems.Of(StatusCodes.Status409Conflict, Problems.FaceGroupLinked, "This face looks like someone already enrolled",
+                $"Add it to {linked.Name} or to the person chosen anyway.",
+                extensions: new Dictionary<string, object?> { ["linkedPerson"] = new ModuleNamedRef(linked.Id, linked.Name ?? string.Empty) }), null, false);
+        }
+
+        FaceSightingStore sightings = context.RequestServices.GetRequiredService<FaceSightingStore>();
+        if (!confirmSplit && SplitFrom(module, sightings, samples, sightingId, identityId) && identities.Get(identityId) is { } split)
+        {
+            return new SightingAdd(Problems.Of(StatusCodes.Status409Conflict, Problems.FaceSplitFrom, "This face was split off from this person earlier",
+                $"It was split off from {split.Name}'s faces. Add it to them anyway?",
+                extensions: new Dictionary<string, object?> { ["splitFrom"] = new ModuleNamedRef(split.Id, split.Name ?? string.Empty) }), null, false);
+        }
+
+        EnrolResult result = gallery.AddFromSighting(identityId, sightingId, user);
+        IResult? refused = result.Outcome switch
+        {
+            EnrolOutcome.NoPerson => Problems.Missing("The person"),
+            EnrolOutcome.NoSighting => Problems.Invalid(new FieldError("sightingId", "The sighting was not found.")),
+            EnrolOutcome.NoUsableFace => Problems.Invalid(UnusableSighting("sightingId", result.Verdict)),
+            EnrolOutcome.NotBetter => Problems.Invalid(new FieldError("sightingId", string.Create(CultureInfo.InvariantCulture,
+                $"This person has {FaceSampleStore.MostPerIdentity} samples, all at least as good as this face."))),
+            _ => null,
+        };
+        if (refused is not null)
+        {
+            return new SightingAdd(refused, null, false);
+        }
+
+        sightings.ClearNotPerson(sightingId, identityId);
+        return new SightingAdd(null, result.Sample, true);
+    }
+
+    /// <summary>
+    /// Whether the track was split off from the person's group earlier (PR 548): a track on the other side of one of its splits names them
+    /// or gave them a sample.
+    /// </summary>
+    private static bool SplitFrom(ModuleManifest module, FaceSightingStore sightings, FaceSampleStore samples, string track, string identityId)
+    {
+        IReadOnlyList<FaceSightingStore.SplitRow> rows = sightings.Splits([track]);
+        HashSet<(string Split, bool Apart)> sides = [.. rows.Where(row => row.ObjectId == track).Select(row => (row.SplitId, row.Apart))];
+        HashSet<string> across = [.. rows.Where(row => row.ObjectId != track && sides.Contains((row.SplitId, !row.Apart))).Select(row => row.ObjectId)];
+        return across.Count > 0
+            && (samples.Samples(identityId).Any(sample => sample.SourceObjectId is { } source && across.Contains(source))
+                || sightings.NamingObjects(identityId, module.Id).Any(across.Contains));
     }
 
     /// <summary>Decides the tracks again quietly, so their faces name whom they are samples of from then on and no list pushes for them.</summary>

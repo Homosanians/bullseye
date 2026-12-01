@@ -178,6 +178,132 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         });
     }
 
+    /// <summary>
+    /// Not &lt;name&gt;: records that the track <paramref name="objectId"/> is not the person <paramref name="identityId"/>,
+    /// in <c>faces_not_person</c>, so no decision names the track as them again, whatever reads its faces again. Only that table is written:
+    /// no face, vector, sample, event or crop is touched. True when the row was added; false when it was there already or the track is gone.
+    /// </summary>
+    public bool AddNotPerson(string objectId, string identityId, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        ArgumentNullException.ThrowIfNull(identityId);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT OR IGNORE INTO faces_not_person (object_id, identity_id, created_ms)
+                SELECT $object, $identity, $at WHERE EXISTS (SELECT 1 FROM objects WHERE id = $object);
+                """;
+            command.Parameters.AddWithValue("$object", objectId);
+            command.Parameters.AddWithValue("$identity", identityId);
+            command.Parameters.AddWithValue("$at", at.ToUnixTimeMilliseconds());
+            return command.ExecuteNonQuery() > 0;
+        });
+    }
+
+    /// <summary>
+    /// The manager added the track to the person after all (an explicit Add, their word over an earlier Not &lt;name&gt;): that one row goes.
+    /// True when there was one.
+    /// </summary>
+    public bool ClearNotPerson(string objectId, string identityId)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        ArgumentNullException.ThrowIfNull(identityId);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "DELETE FROM faces_not_person WHERE object_id = $object AND identity_id = $identity;";
+            command.Parameters.AddWithValue("$object", objectId);
+            command.Parameters.AddWithValue("$identity", identityId);
+            return command.ExecuteNonQuery() > 0;
+        });
+    }
+
+    /// <summary>The people the track was said not to be (<see cref="AddNotPerson"/>).</summary>
+    public IReadOnlySet<string> NotPeople(string objectId)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT identity_id FROM faces_not_person WHERE object_id = $object;";
+        command.Parameters.AddWithValue("$object", objectId);
+        return ReadIds(command).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>The tracks said not to be the person (<see cref="AddNotPerson"/>).</summary>
+    public IReadOnlySet<string> NotTracks(string identityId)
+    {
+        ArgumentNullException.ThrowIfNull(identityId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT object_id FROM faces_not_person WHERE identity_id = $identity;";
+        command.Parameters.AddWithValue("$identity", identityId);
+        return ReadIds(command).ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Keeps the sample a track's name matched (<paramref name="sampleId"/> of <paramref name="identityId"/>), written whenever the track is
+    /// decided; with no name or no sample the track's row goes, so a track names a sample only while its name rests on it.
+    /// </summary>
+    public void SetMatched(string objectId, string? identityId, string? sampleId, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = identityId is null || sampleId is null
+                ? "DELETE FROM faces_matched_samples WHERE object_id = $object;"
+                : """
+                  INSERT INTO faces_matched_samples (object_id, identity_id, sample_id, decided_ms)
+                  SELECT $object, $identity, $sample, $at WHERE EXISTS (SELECT 1 FROM objects WHERE id = $object)
+                  ON CONFLICT (object_id) DO UPDATE SET identity_id = excluded.identity_id, sample_id = excluded.sample_id, decided_ms = excluded.decided_ms;
+                  """;
+            command.Parameters.AddWithValue("$object", objectId);
+            command.Parameters.AddWithValue("$identity", (object?)identityId ?? DBNull.Value);
+            command.Parameters.AddWithValue("$sample", (object?)sampleId ?? DBNull.Value);
+            command.Parameters.AddWithValue("$at", at.ToUnixTimeMilliseconds());
+            return command.ExecuteNonQuery();
+        });
+    }
+
+    /// <summary>
+    /// A person merged into another (1h Task 16b): the tracks said not to be <paramref name="fromId"/> are not <paramref name="intoId"/>, and
+    /// the samples matched keep their person's id. Idempotent.
+    /// </summary>
+    private static void RepointCorrections(SqliteConnection connection, SqliteTransaction transaction, string fromId, string intoId)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            UPDATE OR IGNORE faces_not_person SET identity_id = $into WHERE identity_id = $from;
+            DELETE FROM faces_not_person WHERE identity_id = $from;
+            UPDATE faces_matched_samples SET identity_id = $into WHERE identity_id = $from;
+            """;
+        command.Parameters.AddWithValue("$from", fromId);
+        command.Parameters.AddWithValue("$into", intoId);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>A person deleted (1h D11): every row of the corrections that names them goes. How many went.</summary>
+    public int ForgetPerson(string identityId)
+    {
+        ArgumentNullException.ThrowIfNull(identityId);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                DELETE FROM faces_not_person WHERE identity_id = $identity;
+                DELETE FROM faces_matched_samples WHERE identity_id = $identity;
+                """;
+            command.Parameters.AddWithValue("$identity", identityId);
+            return command.ExecuteNonQuery();
+        });
+    }
+
     /// <summary>One side of a split: a track, and whether it was moved apart (else it stayed in the group it was split from).</summary>
     public sealed record SplitRow(string SplitId, string ObjectId, bool Apart);
 
@@ -270,7 +396,9 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         command.CommandText = """
             SELECT e.id, e.start_ms, e.data,
                 EXISTS (SELECT 1 FROM enrichments n WHERE n.object_id = json_extract(e.data, '$.objectId') AND n.module = $module AND n.kind = 'face'),
-                (SELECT l.value FROM enrichments l WHERE l.id = json_extract(e.data, '$.enrichmentId') AND l.module = $module AND l.kind = 'face')
+                (SELECT l.value FROM enrichments l WHERE l.id = json_extract(e.data, '$.enrichmentId') AND l.module = $module AND l.kind = 'face'),
+                (SELECT m.sample_id FROM faces_matched_samples m WHERE m.object_id = json_extract(e.data, '$.objectId')
+                    AND m.identity_id = json_extract(e.data, '$.identityId'))
             FROM events e INDEXED BY events_by_camera_type
             WHERE e.camera_id = $camera AND e.source = $source AND e.kind = $kind
             AND ($below IS NULL OR e.id < $below) AND ($floor IS NULL OR e.id >= $floor)
@@ -288,7 +416,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         while (reader.Read())
         {
             rows.Add(new FaceEventRow(reader.GetString(0), cameraId, DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(1)), reader.GetString(2),
-                reader.GetInt64(3) != 0, reader.IsDBNull(4) ? null : reader.GetString(4)));
+                reader.GetInt64(3) != 0, reader.IsDBNull(4) ? null : reader.GetString(4), reader.IsDBNull(5) ? null : reader.GetString(5)));
         }
 
         return rows;
@@ -312,7 +440,9 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         command.CommandText = $"""
             SELECT e.id, e.camera_id, e.start_ms, e.data,
                 EXISTS (SELECT 1 FROM enrichments n WHERE n.object_id = json_extract(e.data, '$.objectId') AND n.module = $module AND n.kind = 'face'),
-                (SELECT l.value FROM enrichments l WHERE l.id = json_extract(e.data, '$.enrichmentId') AND l.module = $module AND l.kind = 'face')
+                (SELECT l.value FROM enrichments l WHERE l.id = json_extract(e.data, '$.enrichmentId') AND l.module = $module AND l.kind = 'face'),
+                (SELECT m.sample_id FROM faces_matched_samples m WHERE m.object_id = json_extract(e.data, '$.objectId')
+                    AND m.identity_id = json_extract(e.data, '$.identityId'))
             FROM events e
             WHERE e.id IN ({string.Join(", ", names)}) AND e.source = $source AND e.kind = $kind AND e.camera_id IS NOT NULL
             ORDER BY e.id DESC;
@@ -330,7 +460,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         while (reader.Read())
         {
             rows.Add(new FaceEventRow(reader.GetString(0), reader.GetString(1), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)), reader.GetString(3),
-                reader.GetInt64(4) != 0, reader.IsDBNull(5) ? null : reader.GetString(5)));
+                reader.GetInt64(4) != 0, reader.IsDBNull(5) ? null : reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6)));
         }
 
         return rows;
@@ -446,9 +576,11 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
 
     /// <summary>
     /// One face event (<see cref="Events"/>): its id, camera, start, data as stored, whether its track still has a face, and the stored value
-    /// of the face it leads with (its <c>enrichmentId</c>, the one shown and the one a name rests on); null when that face is gone.
+    /// of the face it leads with (its <c>enrichmentId</c>, the one shown and the one a name rests on); null when that face is gone; and the
+    /// sample its name matched (<see cref="SetMatched"/>), null when it names no one or was decided before the sample was kept.
     /// </summary>
-    public sealed record FaceEventRow(string Id, string CameraId, DateTimeOffset Start, string Data, bool HasFace, string? LeadValue = null);
+    public sealed record FaceEventRow(string Id, string CameraId, DateTimeOffset Start, string Data, bool HasFace, string? LeadValue = null,
+        string? MatchedSampleId = null);
 
     /// <summary>Whether <paramref name="id"/> is a face of <paramref name="module"/> whose track named nobody (an unknown face's picture).</summary>
     public bool IsUnknownFace(string module, string id)
@@ -508,7 +640,9 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
             command.Parameters.AddWithValue("$from", fromId);
             command.Parameters.AddWithValue("$into", intoId);
             command.Parameters.AddWithValue("$module", module);
-            return command.ExecuteNonQuery();
+            int changed = command.ExecuteNonQuery();
+            RepointCorrections(connection, transaction, fromId, intoId);
+            return changed;
         });
     }
 

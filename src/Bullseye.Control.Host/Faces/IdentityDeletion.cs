@@ -200,6 +200,7 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
         lock (_decisions.Lock)
         {
             samples.DeleteIdentity(identityId);
+            sightings.ForgetPerson(identityId);
             IReadOnlyList<FaceSightingStore.ClaimRow> late = Claims(identityId);
             HashSet<string> again = [.. sightings.NamingObjects(identityId, module), .. late.Select(claim => claim.ObjectId).OfType<string>()];
             sightings.DeleteObjects(again, module);

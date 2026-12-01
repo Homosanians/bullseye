@@ -295,6 +295,12 @@ public static class Problems
     public const string FaceGroupLinked = "urn:bullseye:problem:face-group-linked";
 
     /// <summary>
+    /// 409: a face being added to a person was split off from that person's group earlier (PR 548). Its
+    /// <c>splitFrom</c> (<c>id</c>, <c>name</c>) is that person; the caller asks again with <c>confirmSplit</c> to add it all the same.
+    /// </summary>
+    public const string FaceSplitFrom = "urn:bullseye:problem:face-split-from";
+
+    /// <summary>
     /// 409: deleting a module's data while the module is on for any camera. Its data is deleted only while
     /// nothing writes it. The <c>module</c> extension names the module.
     /// </summary>

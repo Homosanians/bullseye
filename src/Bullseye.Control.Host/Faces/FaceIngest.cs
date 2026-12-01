@@ -38,6 +38,9 @@ namespace Bullseye.Control.Host.Faces;
 /// scored for a name or a suggestion; a track whose crops are all under it has <c>unclear</c> in its event's data instead of
 /// <c>unknownFace</c>, so no unknown-face filter fires on a hat or a blob.
 /// Identity deletion (D11, <see cref="IdentityDeletion"/>) finds suggested sightings by the event's <c>suggestion</c> too, not by the search key alone.
+/// A person the track was said not to be (Not &lt;name&gt;, <see cref="FaceSightingStore.AddNotPerson"/>) is left out of the gallery for that
+/// track on every decision, a re-index's and a catch-up's too; and a name keeps the sample it matched
+/// (<see cref="FaceSightingStore.SetMatched"/>), so the screens can show it.
 /// </summary>
 public sealed class FaceIngest : ITier2Results
 {
@@ -146,7 +149,8 @@ public sealed class FaceIngest : ITier2Results
             return;
         }
 
-        IReadOnlyList<GalleryFace> gallery = _index.Gallery();
+        // A person the track was said not to be (Not <name>) is never scored for it: a re-index or a catch-up never names them again.
+        IReadOnlyList<GalleryFace> gallery = Allowed(_index.Gallery(), _sightings.NotPeople(objectId));
         DateTimeOffset now = _time.GetUtcNow();
         var rows = new List<Store.Enrichment>(faces.Length);
         var vectors = new List<Embedding>(faces.Length);
@@ -236,6 +240,8 @@ public sealed class FaceIngest : ITier2Results
 
             FaceCrop[] crops = [.. faces.Select(face => CropOf(face.Id, StoredFace.Of(face.Value), vectors[face.Id].Vector, vectors[face.Id].Model, vectors[face.Id].ModelVersion))];
             double threshold = _settings.Resolve(row.CameraId).Settings.FaceMatchThreshold;
+            // Read under the gate, so a Not <name> said meanwhile is never lost to a decision made from before it.
+            gallery = Allowed(gallery, _sightings.NotPeople(row.Id));
             FaceDecision decision = MiddleTier.Decide(crops, gallery, threshold);
 
             // The gallery was read when the job started: a person deleted since is no one (PR 486 review). Under the gate the delete
@@ -247,6 +253,9 @@ public sealed class FaceIngest : ITier2Results
 
             bool named = decision.Outcome == FaceOutcome.Named;
             _sightings.SetNamed(row.Id, named ? decision.IdentityId : null, named ? decision.Crops : []);
+            // The sample the name rests on, kept with the decision so the screens can show it.
+            GalleryFace? matched = named ? FaceMatcher.BestMember(crops.Where(crop => decision.Crops.Contains(crop.Id)), gallery, decision.IdentityId!) : null;
+            _sightings.SetMatched(row.Id, named ? decision.IdentityId : null, matched?.SampleId, _time.GetUtcNow());
 
             // The crop the event leads with: the one the decision rests on, else the best by quality.
             Store.Enrichment lead = decision.Crops is [{ } first, ..]
@@ -355,6 +364,10 @@ public sealed class FaceIngest : ITier2Results
             _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end }, quiet: correction);
         }
     }
+
+    /// <summary>The gallery without the people a track was said not to be.</summary>
+    private static IReadOnlyList<GalleryFace> Allowed(IReadOnlyList<GalleryFace> gallery, IReadOnlySet<string> notPeople) =>
+        notPeople.Count == 0 ? gallery : [.. gallery.Where(face => !notPeople.Contains(face.IdentityId))];
 
     /// <summary>Whether the id is a person of this module now: one deleted, or another module's identity, is not.</summary>
     private bool IsPerson(string identityId) => _identities.Get(identityId) is { Kind: "person" } person && person.Module == _module.Id;
