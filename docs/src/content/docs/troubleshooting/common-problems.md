@@ -20,7 +20,8 @@ where each is explained.
 
 - **Pinching does not zoom the app opened from the Home Screen**: on purpose. In the installed app
   the menus, bars and settings stay where they are, and a double tap or a pinch does not move them.
-  The picture of a camera still zooms with a pinch, and so does the time scale. Text fields are
+  The picture of a camera still zooms with a pinch, and so do the time scale and an event's
+  picture in its preview. Text fields are
   16 px, so tapping one does not zoom the page either. In a browser tab the page zooms as usual,
   for anyone who needs larger text.
 

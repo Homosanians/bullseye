@@ -25,15 +25,22 @@ body,
   /* The strip under the status bar (the app is drawn under it: index.html). */
   background: var(--color-surface-status);
   /*
-   * No page zoom on the app's frame (on a phone the app zoomed or slid by
-   * accident). A double tap does not zoom; the picture, the time scale and the other places that
-   * zoom do it themselves (`touch-action: none` and their own pinch). Nothing pans sideways: a
-   * screen that is too wide is a bug of that screen (the layout tests find it), and this clip is
-   * the last line behind them. The viewport keeps the browser's zoom (no `user-scalable=no`, no
-   * `maximum-scale`): browsers ignore them for accessibility and they break real zoom.
+   * Nothing pans sideways: a screen that is too wide is a bug of that screen (the layout tests
+   * find it), and this clip is the last line behind them.
    */
-  touch-action: manipulation;
   overflow-x: clip;
+}
+
+/*
+ * No page zoom by accident (on a phone the app zoomed or slid, and stayed so).
+ * A double tap does not zoom. On html, not #root: the dialogs, sheets and previews are drawn on
+ * body (portals), and a touch on them must be held too. The picture, the time scale and the
+ * event preview's still zoom by themselves (`touch-action: none` and their own pinch). The
+ * viewport keeps the browser's zoom (no `user-scalable=no`, no `maximum-scale`): browsers ignore
+ * them for accessibility and they break real zoom.
+ */
+html {
+  touch-action: manipulation;
 }
 
 /*
@@ -48,7 +55,7 @@ body,
     overscroll-behavior: none;
   }
 
-  #root {
+  html {
     touch-action: pan-x pan-y;
   }
 }
