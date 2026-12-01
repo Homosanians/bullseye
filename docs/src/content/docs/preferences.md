@@ -1,0 +1,52 @@
+---
+title: Settings and Preferences
+---
+
+Bullseye keeps two kinds of choices apart:
+
+- **Settings** change Bullseye for everyone on the server: recording, storage, cameras, the live
+  view's look, the mail server. Only admins have Settings. Every card in it is server-wide.
+- **Preferences** are one person's own. Everyone has them, admins too. Open them from the avatar
+  menu at the top right (your name and role, then **Preferences**, **Change password** and
+  **Sign out**). On a phone, open **More**: the same items sit under your name.
+
+A user who is not an admin has no Settings in the menu. An old link to a Settings page opens
+Preferences for them.
+
+## Account
+
+Saved to your account on the server, so every browser and phone you sign in on shows the same.
+
+- **Theme:** System, Light or Dark. The theme button in the top bar (beside your name in More on a
+  phone) is a quick switch to the same choice.
+- **Language:** English only, until translations ship. The row is there and cannot be changed yet.
+- **Notifications:** the channels each level of notice reaches you by, your e-mail address, quiet
+  hours and pause. See [Notifications](./notifications.md#how-notices-reach-you).
+- **Your devices:** every device that gets your push notices.
+
+The first time you open Bullseye after this changed, the theme the browser had is saved to your
+account once. After that the account's theme wins: another browser with another theme takes yours
+when you sign in on it.
+
+Only you can read or change your own preferences. There is no way, for an admin either, to read or
+change another user's.
+
+## This device
+
+Saved in this browser only. Your phone, laptop and desktop each keep their own.
+
+- **Push notifications:** whether this browser gets your push notices.
+- **Talk:** the microphone and voice shaping for **Hold to talk**, the same panel as the one beside
+  the button. Shown to those who may talk. See [Sound](./sound.md).
+- **Volume:** how loud cameras' sound plays here.
+- **Live view:** the grid's **Columns**, where **Other cameras** sit beside one camera shown
+  large, which **Timeline events** the grid's timeline marks, and **Keep streams open**. These are
+  the same as the **This browser** rows of the live view's View options: change either, and both
+  show it. On a phone held upright, **Grid timeline** and **Camera strip** take the place of
+  Columns and Other cameras.
+- **Playback:** the **Step size** of the back and forward buttons.
+
+Every row applies as soon as you change it: Preferences has no Save button.
+
+What Bullseye remembers for you without asking (the last camera you opened, which panels were
+open, the last playback speed) is not listed here.

@@ -3,7 +3,7 @@ title: Notifications
 ---
 
 Bullseye tells you about events by **push** (to a browser or a phone) and by **e-mail**. Each user
-chooses their own under **Settings › Notifications**.
+chooses their own in **Preferences**, opened from the avatar menu (from **More** on a phone).
 
 ## What to notify
 
@@ -98,20 +98,27 @@ mode**, each a link to its editor.
 
 ## How notices reach you
 
-**Settings › Notifications** is how notices reach you; the Events page says what notifies you.
-Each control saves as soon as you change it.
+**Preferences › Account › Notifications** is how notices reach you; the Events page says what
+notifies you. They are saved to your account on the server, so every browser you sign in on shows
+the same. Each control saves as soon as you change it; the page has no Save.
 
-- **Channels for each level:** which of push and e-mail each level (normal, important, critical)
-  uses. A filter's Notify picks the level.
+- **Channels:** which of push and e-mail each level (normal, important, critical) uses. A filter's
+  Notify picks the level.
+- **E-mail address:** where your e-mail notices go.
 - **Quiet hours:** a week of hours. In them normal notices are held back, important ones arrive
   without a sound, and critical ones arrive as usual. Held notices stay in Events.
-- **Pause all:** until a time you pick, only critical notices reach you.
-- **Your devices:** rename a device in place. **Your e-mail address:** where e-mail notices go.
+- **Pause until:** until a time you pick, only critical notices reach you.
+- **Your devices:** every device that gets your push notices. Rename one in place, send it a test,
+  or remove it.
+
+**Push notifications** for the browser you are using sits apart, under **Preferences › This
+device**: it is this browser's alone. **Settings › Notifications** holds only the server's own
+cards (camera pushes, camera health, mail server), for admins.
 
 ## Push notifications
 
 **Push needs HTTPS with a certificate the phone or browser trusts.** Until a device trusts the
-server, **This device** says "Push isn't available in this browser", with why and how to fix it under it. A private or
+server, **Preferences › This device** says "Push isn't available in this browser", with why and how to fix it under it. A private or
 incognito window cannot receive push at all.
 
 There are two ways to get there:
@@ -128,8 +135,8 @@ There are two ways to get there:
 
 Either way, open Bullseye by a name or an address that the certificate holds.
 
-Once the address is trusted, open **Settings › Notifications** on the device and choose **Turn on
-push on this device**, then allow notifications when the browser asks. **Send a test** checks it.
+Once the address is trusted, open **Preferences** on the device and, under **This device**, choose
+**Turn on push on this device**, then allow notifications when the browser asks. **Send a test** checks it.
 **Your devices** lists every device that gets your push notices; remove the ones you no longer use.
 
 ### The server's own certificate authority
@@ -173,7 +180,7 @@ Push on iPhone and iPad needs **iOS or iPadOS 16.4 or later**, and works only fr
    for *Bullseye local CA*. Without this step, Safari still does not trust the server.
 4. Open Bullseye in Safari by the address in the certificate. There should be no warning.
 5. Tap **Share**, then **Add to Home Screen**, then **Add**.
-6. Open Bullseye **from the Home Screen icon**, sign in, and go to **Settings › Notifications ›
+6. Open Bullseye **from the Home Screen icon**, sign in, and go to **Preferences › This device ›
    Turn on push on this device**. Allow notifications when iOS asks.
 
 ### Android
@@ -189,7 +196,7 @@ Push on iPhone and iPad needs **iOS or iPadOS 16.4 or later**, and works only fr
    menu. To check the fingerprint, open
    **Trusted credentials › User** and tap the certificate.
 5. Open Bullseye **in Chrome** by the address in the certificate, and turn on push under
-   **Settings › Notifications**. To keep it like an app, use Chrome's **Add to Home screen**.
+   **Preferences › This device**. To keep it like an app, use Chrome's **Add to Home screen**.
    Other browsers may ignore certificates installed this way.
 
 ### Renewal

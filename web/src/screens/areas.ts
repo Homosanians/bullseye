@@ -7,6 +7,7 @@ import {
   LayoutGrid,
   ListVideo,
   Settings,
+  SlidersHorizontal,
   type LucideIcon,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
@@ -20,6 +21,7 @@ import { Live } from './Live';
 import { Cases } from './Cases';
 import { Logs } from './Logs';
 import { Settings as SettingsScreen } from './Settings';
+import { Preferences } from './preferences/Preferences';
 import { Recordings } from './Recordings';
 import { System } from './System';
 
@@ -36,8 +38,11 @@ export interface Area {
   id: string;
   label: string;
   icon: LucideIcon;
-  /** Where the rail shows it: main areas at the top, settings and logs at the bottom. */
-  group: 'main' | 'footer';
+  /**
+   * Where the rail shows it: main areas at the top, settings and logs at the bottom. `account`: not
+   * in the rail at all; it opens from the avatar menu (More on a phone), as Preferences does.
+   */
+  group: 'main' | 'footer' | 'account';
   screen: ComponentType<ScreenProps>;
   /** What the user must hold to see the area in the rail and open it; `admin` is an administrator. */
   needs?: Permission | 'admin';
@@ -83,7 +88,16 @@ const CORE_AREAS: readonly Area[] = [
     needs: 'playback',
     feature: CASES_FEATURE,
   },
-  { id: 'settings', label: 'Settings', icon: Settings, group: 'footer', screen: SettingsScreen },
+  // Only what changes Bullseye for everyone: an admin's. Anyone else's own
+  // settings are in Preferences.
+  {
+    id: 'settings',
+    label: 'Settings',
+    icon: Settings,
+    group: 'footer',
+    screen: SettingsScreen,
+    needs: 'admin',
+  },
   {
     id: 'logs',
     label: 'Logs',
@@ -98,6 +112,14 @@ const CORE_AREAS: readonly Area[] = [
     icon: Activity,
     group: 'footer',
     screen: System,
+  },
+  // What follows one person (Account) and what this browser keeps (This device), for everyone.
+  {
+    id: 'preferences',
+    label: 'Preferences',
+    icon: SlidersHorizontal,
+    group: 'account',
+    screen: Preferences,
   },
 ];
 
@@ -129,6 +151,7 @@ export const AREAS: readonly Area[] = [
   ...MODULE_AREAS.filter((area) => area.group === 'main'),
   ...CORE_AREAS.filter((area) => area.group === 'footer'),
   ...MODULE_AREAS.filter((area) => area.group === 'footer'),
+  ...CORE_AREAS.filter((area) => area.group === 'account'),
 ];
 
 /**
@@ -143,6 +166,14 @@ export function redirectOf(areaId: string, path: string): string | null {
     return `${renamed}${rest}`;
   }
   return legacyEventsHref(areaId, path);
+}
+
+/**
+ * Settings is an admin's: anyone else's old Settings address (a link to General's theme and Talk, or
+ * to their notification cards) opens Preferences, where those went. Null for an administrator.
+ */
+export function preferencesRedirect(areaId: string, admin: boolean): string | null {
+  return areaId === 'settings' && !admin ? areaHref('preferences') : null;
 }
 
 /** The live grid is the landing area. */

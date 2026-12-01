@@ -69,7 +69,7 @@ On the one-camera live view, **Hold to talk** sends your voice to the camera's s
 
 ### Your microphone and how your voice sounds
 
-**Talk settings**, the sliders button next to **Hold to talk** (in the **⋯** tray on a phone), and the **Talk** card in **Settings › General**, hold the same settings. They are **kept in this browser only**: your phone, laptop and desktop each keep their own, because each has its own microphone.
+**Talk settings**, the sliders button next to **Hold to talk** (in the **⋯** tray on a phone), and the **Talk** card in **Preferences › This device**, hold the same settings. They are **kept in this browser only**: your phone, laptop and desktop each keep their own, because each has its own microphone.
 
 - **Microphone:** which one to use. **Browser default** follows the device's own choice. The names appear once the browser has been allowed the microphone.
 - **Noise suppression, Echo cancellation, Automatic gain:** the browser's own processing, on by default. Noise suppression can take quiet syllables out with the noise; if words lose their ends, try it off with the noise gate on.

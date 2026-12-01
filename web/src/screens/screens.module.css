@@ -4448,15 +4448,14 @@ a.cardStorage:hover {
   padding: 0 var(--space-2);
 }
 
-.moreAccountName {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--color-text-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* Preferences' words take the row, so its chevron sits at the end. */
+.morePreferences {
+  flex: 1;
 }
 
 .moreSignOut {
+  box-sizing: border-box;
+  text-decoration: none;
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -5151,6 +5150,42 @@ a.cardStorage:hover {
   display: inline-flex;
   align-items: center;
   min-height: var(--size-touch);
+}
+
+/* Who is signed in, at the top of the account menu and More's account: the avatar, the name, and
+   the role under it in the muted colour (Preferences split, 2026-12-02). */
+.accountWho {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2) var(--space-2);
+}
+
+.accountWhoText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.accountName {
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-bold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accountRole {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/* An account menu row with its icon first. */
+.accountItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 /* The account menu's rows are targets of 44 px at least on a phone. */

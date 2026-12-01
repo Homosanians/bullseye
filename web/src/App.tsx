@@ -23,8 +23,17 @@ import { TopBar } from './components/TopBar';
 import { TopBarSlotsProvider, useTopBarSlotTargets } from './components/TopBarSlots';
 import { featureLevel } from './api/featureAccess';
 import { MeContext, meets } from './api/permissions';
+import { useApi } from './api/context';
+import { followAccountTheme } from './theme';
 import { PERMISSIONS, type Me, type Session } from './api/types';
-import { AREAS, DEFAULT_AREA_ID, areaHref, redirectOf, type Area } from './screens/areas';
+import {
+  AREAS,
+  DEFAULT_AREA_ID,
+  areaHref,
+  preferencesRedirect,
+  redirectOf,
+  type Area,
+} from './screens/areas';
 import { atIn } from './screens/liveAddress';
 import { NotFound } from './screens/NotFound';
 import { HealthIndicator } from './screens/HealthIndicator';
@@ -105,11 +114,13 @@ function ShellTopBar({
   siteName,
   phone,
   userName,
+  me,
   onSignOut,
 }: {
   siteName: string;
   phone: boolean;
   userName: string;
+  me: Me | null;
   onSignOut: () => void;
 }) {
   const slots = useTopBarSlotTargets();
@@ -118,7 +129,7 @@ function ShellTopBar({
       siteName={siteName}
       className={styles.topbar}
       // The account is the bar's far right end, after the screen's View options and Full screen.
-      account={!phone && <UserMenu userName={userName} onSignOut={onSignOut} />}
+      account={!phone && <UserMenu userName={userName} me={me} onSignOut={onSignOut} />}
       {...slots}
     >
       {/* Home or Away, before the health: a mode, never drawn as a status. */}
@@ -146,7 +157,9 @@ export function App({
   const route = parseRoute(hash);
   // An old address (a renamed area, the Alerts and Search pages Events replaced) opens the new
   // one, and the address says so: the same results, without a new history entry.
-  const redirect = redirectOf(route.areaId, route.path);
+  const me = session.me;
+  const redirect =
+    redirectOf(route.areaId, route.path) ?? preferencesRedirect(route.areaId, me?.isAdmin ?? true);
   const target = redirect === null ? route : parseRoute(redirect);
   const areaId = target.areaId;
   const path = target.path;
@@ -158,7 +171,6 @@ export function App({
   }, [redirect]);
   // The gallery has a route but no rail entry.
   const showGallery = Gallery !== null && areaId === 'gallery';
-  const me = session.me;
   const modules = useModules();
   const on = useMemo(() => modulesOn(modules), [modules]);
   // The rail, the bottom bar and More list only what the user may open.
@@ -196,10 +208,23 @@ export function App({
     document.title = `${title} – Bullseye`;
   }, [title]);
 
-  // Ctrl+K (Cmd+K) anywhere: the settings search, ready to type in. Not over a dialog.
+  // The theme follows the signed-in account; the browser's own choice moves there once.
+  const api = useApi();
+  useEffect(
+    () =>
+      followAccountTheme({
+        read: () => api.getPreferences(),
+        save: (theme) => api.putPreferences({ theme }),
+      }),
+    [api],
+  );
+
+  // Ctrl+K (Cmd+K) anywhere: the settings search, ready to type in. Not over a dialog. Settings is
+  // an admin's, so for anyone else the keys do nothing.
+  const admin = me?.isAdmin ?? false;
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (!isSearchShortcut(event) || event.defaultPrevented) return;
+      if (!admin || !isSearchShortcut(event) || event.defaultPrevented) return;
       if (document.querySelector('[aria-modal="true"]')) return;
       event.preventDefault();
       requestSearch();
@@ -209,7 +234,7 @@ export function App({
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, []);
+  }, [admin]);
 
   return (
     <MeContext value={me}>
@@ -231,6 +256,7 @@ export function App({
             siteName={phone ? title : 'Home'}
             phone={phone}
             userName={session.userName ?? ''}
+            me={me}
             onSignOut={onSignOut}
           />
           {/* While Bullseye cannot be reached (on a phone; wider, the top bar says it), or came back
@@ -267,7 +293,9 @@ export function App({
               items={barItems}
               moreItems={moreItems}
               activeId={activeId}
-              more={<MoreAccount userName={session.userName ?? ''} onSignOut={onSignOut} />}
+              more={
+                <MoreAccount userName={session.userName ?? ''} me={me} onSignOut={onSignOut} />
+              }
             />
           )}
         </div>

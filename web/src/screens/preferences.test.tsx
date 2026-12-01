@@ -103,7 +103,8 @@ test('a user who is not an admin has no Settings: the rail has none, and its old
 });
 
 test('the avatar menu names the person and their role, then Preferences, Change password and Sign out', async () => {
-  const user = userEvent.setup();
+  // The test styles are not scoped: another module's `.end` takes the pointer off the top bar's end.
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
   window.location.hash = '#/devices';
   renderApp(VIEWER, createMockControlPlane(Date.now(), { as: 'view' }).fetch);
 
@@ -126,8 +127,10 @@ test('General keeps the live view, said once to apply to everyone, and no longer
 
   const liveView = await screen.findByRole('region', { name: 'Live view' });
   expect(within(liveView).getByText('Applies to everyone on this server')).toBeVisible();
-  expect(within(liveView).getByText('Dim while catching up')).toBeVisible();
-  expect(within(liveView).getByText('Thumbnails follow playback')).toBeVisible();
+  expect(within(liveView).getByRole('switch', { name: 'Dim while catching up' })).toBeVisible();
+  expect(
+    within(liveView).getByRole('switch', { name: 'Thumbnails follow playback' }),
+  ).toBeVisible();
   expect(screen.queryByRole('radiogroup', { name: 'Theme' })).toBeNull();
   expect(screen.queryByRole('region', { name: 'Talk' })).toBeNull();
 });
@@ -155,7 +158,7 @@ test('Preferences has every moved row: Account first, then This device', async (
   expect(within(account).getByRole('combobox', { name: 'Language' })).toBeDisabled();
   expect(await within(account).findByText('Channels')).toBeVisible();
   expect(within(account).getByRole('textbox', { name: 'E-mail address' })).toBeVisible();
-  expect(within(account).getByText('Quiet hours')).toBeVisible();
+  expect(within(account).getByRole('switch', { name: 'Quiet hours' })).toBeVisible();
   expect(within(account).getByRole('combobox', { name: 'Pause until' })).toBeVisible();
   expect(within(account).getByRole('region', { name: 'Your devices' })).toBeVisible();
 
@@ -208,7 +211,7 @@ test("the theme moves to the account once: the browser's choice is saved on firs
 });
 
 test('the top bar theme button saves to the account too', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
   const box = createMockControlPlane(Date.now(), { as: 'view' });
   const calls: Call[] = [];
   window.location.hash = '#/devices';

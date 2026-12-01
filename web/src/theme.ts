@@ -1,6 +1,9 @@
 import { useSyncExternalStore } from 'react';
 
-/** What the person chose: follow the system, or one theme for this browser. */
+/**
+ * What the person chose: follow the system, or one theme. It is kept with their account (Preferences ›
+ * Account › Theme); this browser keeps a copy, so the first paint has it before the account answers.
+ */
 export type ThemeChoice = 'system' | 'light' | 'dark';
 export type Theme = 'light' | 'dark';
 
@@ -41,6 +44,52 @@ export function applyThemeChoice(choice: ThemeChoice, remember = true) {
     }
   }
   for (const listener of listeners) listener();
+}
+
+/** Where a choice made here is saved besides this browser: the signed-in account, once known. */
+let saveToAccount: ((choice: ThemeChoice) => void) | null = null;
+
+/**
+ * A choice the person made (Preferences, the top bar's theme button, More): applied, kept in this
+ * browser and saved to their account. The one way every control changes the theme.
+ */
+export function chooseTheme(choice: ThemeChoice) {
+  applyThemeChoice(choice);
+  saveToAccount?.(choice);
+}
+
+/** What the account part of the app needs: its saved preferences, and a way to save the theme. */
+export interface ThemeAccount {
+  read: () => Promise<{ theme: ThemeChoice | null }>;
+  save: (choice: ThemeChoice) => Promise<unknown>;
+}
+
+/**
+ * Follows the signed-in account's theme. An account that never saved one takes this browser's
+ * choice, once (the theme moved from the browser to the account); after that the account's wins,
+ * and this browser's copy follows it. Returns the way to stop, for when the person signs out.
+ */
+export function followAccountTheme(account: ThemeAccount): () => void {
+  let current = true;
+  // A choice made before the account answers is the newest: the answer does not undo it.
+  let chosen = false;
+  saveToAccount = (choice) => {
+    chosen = true;
+    void account.save(choice).catch(() => undefined);
+  };
+  account.read().then(
+    ({ theme }) => {
+      if (!current || chosen) return;
+      if (theme === null) void account.save(readThemeChoice()).catch(() => undefined);
+      else applyThemeChoice(theme);
+    },
+    // Not read: this browser's choice stays, and nothing is moved.
+    () => undefined,
+  );
+  return () => {
+    current = false;
+    saveToAccount = null;
+  };
 }
 
 /**

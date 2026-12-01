@@ -8,7 +8,7 @@ import { Badge } from '../../components/Badge';
 import { Button, useConfirmation } from '../../components/Button';
 import { useSaveFailures } from '../../components/saveFailure';
 import { refusalWords } from '../../filters/problems';
-import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
+import { SettingGroup, SettingRow } from '../../components/SettingRow';
 import { Callout } from '../../components/Callout';
 import { EmptyState } from '../../components/EmptyState';
 import { Status } from '../../components/Status';
@@ -24,7 +24,6 @@ import {
 } from '../../push/pushSetup';
 import { describeError, type ErrorMessage } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
-import { DeliveryCards } from './DeliveryCards';
 import { deviceFacts, docsLink, PUSH_DOCS_URL, PUSH_REASONS } from './deliveryText';
 import { DurationSetting, NumberSetting, type Layer } from './fields';
 import { MailServerCard } from './MailServerCard';
@@ -232,12 +231,11 @@ function DeviceRow({
 }
 
 /**
- * "This device" and "Your devices": whether this browser gets push (and, when it cannot, why, in
- * a short line and a callout), the way to turn it on or off and test it, and every device the
- * person has, each named by them.
+ * Push for the signed-in person: whether this browser gets it (and, when it cannot, why), every
+ * device they have, and the ways to turn it on or off and test it. One state for Preferences' two
+ * homes of it: the push row of This device and the list of Your devices (Account).
  */
-export function PushDevicesCard() {
-  const { t } = useTranslation('core');
+export function usePushDevices() {
   const api = useApi();
   const [state, setState] = useState<PushState | null>(null);
   const [devices, setDevices] = useState<PushDevice[] | null>(null);
@@ -327,106 +325,146 @@ export function PushDevicesCard() {
       }
     });
 
+  const retry = () => {
+    setState(null);
+    void pushState().then(setState);
+  };
+
+  return {
+    state,
+    devices,
+    mine,
+    busy,
+    error,
+    result,
+    contactSet,
+    removed,
+    setDevices,
+    setRemoved,
+    turnOn,
+    turnOff,
+    sendTest,
+    retry,
+  };
+}
+
+export type PushDevices = ReturnType<typeof usePushDevices>;
+
+/**
+ * This device's push (Preferences › This device): whether this browser gets it and, when it cannot,
+ * why, in a short line and a callout; the way to turn it on or off and test it.
+ */
+export function PushThisDeviceCard({ push }: { push: PushDevices }) {
+  const { state, mine, busy, contactSet, result, error, turnOn, turnOff, sendTest, retry } = push;
   return (
-    <>
-      <SettingGroup title="This device">
-        {!contactSet && (
-          <Callout tone="warning">
-            iPhones, iPads and Macs get no push until an admin has an e-mail address.
-          </Callout>
-        )}
-        <SettingRow label="Push on this device" labelFor="group">
-          <div className={styles.body} style={{ padding: 0 }}>
-            {/* Nothing while the browser is asked (README rule 24). */}
-            {state !== null && (
-              <PushUnavailable
-                state={state}
-                onRetry={() => {
-                  setState(null);
-                  void pushState().then(setState);
-                }}
-              />
-            )}
-            {(state === 'off' || state === 'on') && (
-              <div className={styles.actions}>
-                {mine !== null && state === 'on' ? (
-                  <>
-                    <Button
-                      variant="link"
-                      className={styles.action}
-                      disabled={busy}
-                      onClick={() => {
-                        void turnOff(mine);
-                      }}
-                    >
-                      Turn off
-                    </Button>
-                    <Button
-                      variant="link"
-                      className={styles.action}
-                      disabled={busy}
-                      onClick={() => {
-                        void sendTest();
-                      }}
-                    >
-                      Send a test
-                    </Button>
-                  </>
-                ) : (
+    <SettingGroup title="Notifications">
+      {!contactSet && (
+        <Callout tone="warning">
+          iPhones, iPads and Macs get no push until an admin has an e-mail address.
+        </Callout>
+      )}
+      <SettingRow label="Push notifications" labelFor="group">
+        <div className={styles.body} style={{ padding: 0 }}>
+          {/* Nothing while the browser is asked (README rule 24). */}
+          {state !== null && <PushUnavailable state={state} onRetry={retry} />}
+          {(state === 'off' || state === 'on') && (
+            <div className={styles.actions}>
+              {mine !== null && state === 'on' ? (
+                <>
                   <Button
                     variant="link"
                     className={styles.action}
                     disabled={busy}
                     onClick={() => {
-                      void turnOn();
+                      void turnOff(mine);
                     }}
                   >
-                    Turn on push on this device
+                    Turn off
                   </Button>
-                )}
-              </div>
-            )}
-            <Status>{result}</Status>
-            <ErrorAlert>{error}</ErrorAlert>
-          </div>
-        </SettingRow>
-      </SettingGroup>
-      <SettingGroup title="Your devices">
-        {devices !== null && devices.length === 0 && (
-          <EmptyState icon={Smartphone}>No device gets push yet</EmptyState>
-        )}
-        {devices !== null && devices.length > 0 && (
-          <ul className={styles.devices}>
-            {devices.map((device) => (
-              <DeviceRow
-                key={device.id}
-                device={device}
-                busy={busy}
-                onRemove={() => {
-                  void turnOff(device);
-                }}
-                onRenamed={(named) => {
-                  setDevices((list) =>
-                    (list ?? []).map((one) => (one.id === named.id ? named : one)),
-                  );
-                }}
-                onTested={(after) => {
-                  // As the box has it now: the warning cleared when it got through, gone when removed.
-                  setRemoved(
-                    after === null ? t('pushDevices.removed', { device: device.label }) : null,
-                  );
-                  setDevices((list) =>
-                    after === null
-                      ? (list ?? []).filter((one) => one.id !== device.id)
-                      : (list ?? []).map((one) => (one.id === after.id ? after : one)),
-                  );
-                }}
-              />
-            ))}
-          </ul>
-        )}
-        <ErrorAlert>{removed}</ErrorAlert>
-      </SettingGroup>
+                  <Button
+                    variant="link"
+                    className={styles.action}
+                    disabled={busy}
+                    onClick={() => {
+                      void sendTest();
+                    }}
+                  >
+                    Send a test
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  variant="link"
+                  className={styles.action}
+                  disabled={busy}
+                  onClick={() => {
+                    void turnOn();
+                  }}
+                >
+                  Turn on push on this device
+                </Button>
+              )}
+            </div>
+          )}
+          <Status>{result}</Status>
+          <ErrorAlert>{error}</ErrorAlert>
+        </div>
+      </SettingRow>
+    </SettingGroup>
+  );
+}
+
+/** Every device the person gets push on (Preferences › Account), each named by them. */
+export function YourDevicesCard({ push }: { push: PushDevices }) {
+  const { t } = useTranslation('core');
+  const { devices, busy, removed, setDevices, setRemoved, turnOff } = push;
+  return (
+    <SettingGroup title="Your devices">
+      {devices !== null && devices.length === 0 && (
+        <EmptyState icon={Smartphone}>No device gets push yet</EmptyState>
+      )}
+      {devices !== null && devices.length > 0 && (
+        <ul className={styles.devices}>
+          {devices.map((device) => (
+            <DeviceRow
+              key={device.id}
+              device={device}
+              busy={busy}
+              onRemove={() => {
+                void turnOff(device);
+              }}
+              onRenamed={(named) => {
+                setDevices((list) =>
+                  (list ?? []).map((one) => (one.id === named.id ? named : one)),
+                );
+              }}
+              onTested={(after) => {
+                // As the box has it now: the warning cleared when it got through, gone when removed.
+                setRemoved(
+                  after === null ? t('pushDevices.removed', { device: device.label }) : null,
+                );
+                setDevices((list) =>
+                  after === null
+                    ? (list ?? []).filter((one) => one.id !== device.id)
+                    : (list ?? []).map((one) => (one.id === after.id ? after : one)),
+                );
+              }}
+            />
+          ))}
+        </ul>
+      )}
+      <ErrorAlert>{removed}</ErrorAlert>
+    </SettingGroup>
+  );
+}
+
+/** Both push cards on one state: this device's push and the list of the person's devices. */
+export function PushDevicesCard() {
+  const push = usePushDevices();
+  return (
+    <>
+      <PushThisDeviceCard push={push} />
+      <YourDevicesCard push={push} />
     </>
   );
 }
@@ -546,11 +584,11 @@ export function BreakTimeCard({ scope }: { scope: SettingsScope }) {
 }
 
 /**
- * Your e-mail address, where e-mail notices go: your own, set here (an administrator can also set
- * it in Users). It saves itself when you leave the field or press Enter; a refused address goes
- * back to the one kept, marked.
+ * My e-mail address, where e-mail notices go: a row of Preferences › Account › Notifications (an
+ * administrator can also set it in Users). It saves itself when you leave the field or press Enter;
+ * a refused address goes back to the one kept, marked.
  */
-export function MyEmailCard() {
+export function MyEmailRow() {
   const api = useApi();
   const { me } = usePermissions();
   const [kept, setKept] = useState<string | null>(me?.email ?? null);
@@ -575,55 +613,44 @@ export function MyEmailCard() {
   };
 
   return (
-    <SettingGroup title="Your e-mail address">
-      <SettingRow label="E-mail notices go to" labelFor="group">
-        {(ids) => (
-          <TextInput
-            label="E-mail notices go to"
-            hideLabel
-            type="email"
-            autoComplete="email"
-            placeholder="name@example.com"
-            value={draft}
-            invalid={refused}
-            aria-describedby={ids.describedBy}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setRefused(false);
-            }}
-            onBlur={() => {
-              void commit();
-            }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') void commit();
-            }}
-          />
-        )}
-      </SettingRow>
-    </SettingGroup>
+    <SettingRow label="E-mail address" labelFor="group">
+      {(ids) => (
+        <TextInput
+          label="E-mail address"
+          hideLabel
+          type="email"
+          autoComplete="email"
+          placeholder="name@example.com"
+          value={draft}
+          invalid={refused}
+          aria-describedby={ids.describedBy}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setRefused(false);
+          }}
+          onBlur={() => {
+            void commit();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') void commit();
+          }}
+        />
+      )}
+    </SettingRow>
   );
 }
 
 /**
- * Settings › Notifications: only how notices reach me (my devices,
- * my e-mail address, the channels each level uses, quiet hours, pause all) and, for an
- * administrator, the box's pushes and mail server. What notifies me
- * is on the Events page: a filter's Notify, and its Notifications tab.
+ * Settings › Notifications: the server's own, an admin's. How notices reach one
+ * person (their devices, e-mail address, channels, quiet hours, pause) is in Preferences; what
+ * notifies them is on the Events page: a filter's Notify, and its Notifications tab.
  */
 export function NotificationsSection({ scope }: { scope: SettingsScope }) {
-  const { isAdmin } = usePermissions();
   return (
     <div className={styles.stack}>
-      <PushDevicesCard />
-      <MyEmailCard />
-      <DeliveryCards />
-      <SettingNote>
-        What notifies you is chosen on the Events page: a filter&apos;s Notify, and{' '}
-        <a href="#/events/notifications">its Notifications tab</a>.
-      </SettingNote>
-      {isAdmin && <BreakTimeCard scope={scope} />}
-      {isAdmin && <HealthThresholdsCard scope={scope} />}
-      {isAdmin && <MailServerCard />}
+      <BreakTimeCard scope={scope} />
+      <HealthThresholdsCard scope={scope} />
+      <MailServerCard />
     </div>
   );
 }
