@@ -158,6 +158,7 @@ import {
   isReplayStarted,
 } from './shapes';
 import { PROBLEM_PASSWORD_CHANGE_REQUIRED, SHARE_HEADER } from './types';
+import { isFaceCoverageReport } from './faceCoverageShape';
 import type {
   Adoption,
   CodecFigures,
@@ -227,6 +228,8 @@ import type {
   ReindexJob,
   ReindexJobsPage,
   ReindexStale,
+  FaceCoverageReport,
+  FaceCoverageRequest,
   SavePlateListRequest,
   SaveVehicleRequest,
   StartReindexRequest,
@@ -950,6 +953,10 @@ export interface ApiClient {
   getReindexStale(): Promise<ReindexStale[]>;
   /** A run per camera over that camera's stale hours of the module: what a set switch asks for. */
   startStaleReindex(module: string): Promise<ReindexJob[]>;
+  /** Admin: measures where good faces are lost (the analysis now, a dense re-read queued). */
+  startFaceCoverage(request: FaceCoverageRequest): Promise<FaceCoverageReport>;
+  /** Admin: the latest face coverage measurement; 404 before the first. */
+  getFaceCoverage(): Promise<FaceCoverageReport>;
 
   // ---------- Phase 1h: face recognition ----------
 
@@ -1309,6 +1316,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST reindex/{id}/cancel': isReindexJob,
   'GET reindex/stale': isReindexStaleResponse,
   'POST reindex/stale': isReindexJobsResponse,
+  'POST faces/coverage': isFaceCoverageReport,
+  'GET faces/coverage': isFaceCoverageReport,
   'GET faces/sightings': isFaceSightingsPage,
   'GET faces/lists': isFaceListsResponse,
   'POST faces/lists': isFaceList,
@@ -2461,6 +2470,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     async startStaleReindex(module) {
       return (await call('POST reindex/stale', null, { module })).items;
+    },
+    startFaceCoverage(request) {
+      return call('POST faces/coverage', null, request);
+    },
+    getFaceCoverage() {
+      return call('GET faces/coverage', null, undefined);
     },
     listFaceSightings(query = {}) {
       const { objects, ...single } = query;

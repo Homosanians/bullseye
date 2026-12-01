@@ -17,6 +17,7 @@
 import detectionManifest from '../modules/detection/manifest.json';
 import facesManifest from '../modules/faces/manifest.json';
 import { createFacesMock, type FacesHandlers } from '../modules/faces/mock';
+import { createMockFaceCoverage, type FaceCoverageHandlers } from '../modules/faces/mockCoverage';
 import smartSearchManifest from '../modules/smart_search/manifest.json';
 import { createSmartSearchMock, type SmartSearchHandlers } from '../modules/smart_search/mock';
 import platesManifest from '../modules/plates/manifest.json';
@@ -127,7 +128,7 @@ export interface Phase1fEnv {
 }
 
 export interface Phase1f {
-  handlers: Phase1fHandlers & FacesHandlers & SmartSearchHandlers;
+  handlers: Phase1fHandlers & FacesHandlers & FaceCoverageHandlers & SmartSearchHandlers;
   /** Search's plate text and lists (1f Task 18): the reads as read events, and their matching; null while plates are off. */
   moduleSearch(): MockModuleSearch | null;
   /** The refusal of a change that switches on a module that is not available yet, as the box words it; null otherwise. */
@@ -410,6 +411,12 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
         ]
       : [];
 
+  // The face coverage measurement: admin only, its numbers made up per camera.
+  const faceCoverage = createMockFaceCoverage({
+    now: () => env.now,
+    cameraIds: () => env.cameraIds(),
+    isAdmin: () => env.isAdmin(),
+  });
   const faces = createFacesMock({
     now: env.now,
     mayPlayBack: (camera) => env.mayPlayBack(camera),
@@ -611,8 +618,9 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     }
   };
 
-  const handlers: Phase1fHandlers & FacesHandlers & SmartSearchHandlers = {
+  const handlers: Phase1fHandlers & FacesHandlers & FaceCoverageHandlers & SmartSearchHandlers = {
     ...faces.handlers,
+    ...faceCoverage.handlers,
     ...smartSearch.handlers,
     'GET modules': () => ok(200, modules()),
 

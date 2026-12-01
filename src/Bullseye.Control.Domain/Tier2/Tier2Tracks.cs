@@ -27,6 +27,17 @@ public static class Tier2Tracks
     /// </summary>
     public static readonly TimeSpan PooledSpan = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// Whether a read of a track settles it, so its second pass is not queued: a module's read made from the footage (not from the track
+    /// itself) at or above <paramref name="least"/>, that fitted (<see cref="ModuleTier2.Unfitted"/>), and for a module that pools its
+    /// frames a consensus read. The enqueuer's rule, and what the faces measurement counts as a skipped second pass.
+    /// </summary>
+    public static bool Settles(ModuleTier2 tier2, double least, string source, double? confidence, string value)
+    {
+        ArgumentNullException.ThrowIfNull(tier2);
+        return source == Source && confidence >= least && !tier2.Unfitted(value) && (tier2.ConsensusKey is null || tier2.ConsensusOf(value) > 0);
+    }
+
     /// <summary>True for a track the module reads: one of its labels, and not weak.</summary>
     public static bool Wanted(ModuleTier2 tier2, string? label, bool weak)
     {

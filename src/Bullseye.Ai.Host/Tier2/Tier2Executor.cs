@@ -1232,6 +1232,7 @@ public sealed class Tier2Executor
                     Reach = reach,
                     Label = job.Label,
                     Scene = IsScene(job),
+                    Measure = job.Klass == Tier2Frame.MeasureClass,
                     Ignored = ignored,
                     IgnoredHit = ignored.Count == 0 ? null : _onHit ??= Hit,
                 };

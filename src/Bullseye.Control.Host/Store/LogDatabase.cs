@@ -594,6 +594,39 @@ public sealed class LogDatabase : IDisposable
             DELETE FROM faces_group_splits WHERE object_id = old.id;
         END;
         """,
+
+        // The measure class: an admin's measurement of what a module could read, whose answers are only counted. Safe to
+        // run again: a copy left by a stopped run is dropped first, and the rebuild keeps every row and column as it is.
+        """
+        DROP TABLE IF EXISTS tier2_jobs_new;
+        CREATE TABLE tier2_jobs_new (
+            id TEXT PRIMARY KEY,
+            object_id TEXT,
+            camera_id TEXT NOT NULL,
+            module TEXT NOT NULL,
+            klass TEXT NOT NULL CHECK (klass IN ('alert', 'detection', 'catchup', 'reindex', 'offset', 'recheck', 'measure')),
+            from_ms INTEGER NOT NULL,
+            to_ms INTEGER NOT NULL,
+            moments TEXT NOT NULL DEFAULT '[]',
+            state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'held')),
+            attempts INTEGER NOT NULL DEFAULT 0,
+            reindex_id TEXT,
+            not_before_ms INTEGER NOT NULL DEFAULT 0,
+            enqueued_ms INTEGER NOT NULL,
+            started_from_ms INTEGER NULL,
+            part_model TEXT NULL,
+            part_model_version TEXT NULL) WITHOUT ROWID;
+        INSERT INTO tier2_jobs_new (id, object_id, camera_id, module, klass, from_ms, to_ms, moments, state, attempts, reindex_id, not_before_ms, enqueued_ms,
+                started_from_ms, part_model, part_model_version)
+            SELECT id, object_id, camera_id, module, klass, from_ms, to_ms, moments, state, attempts, reindex_id, not_before_ms, enqueued_ms,
+                started_from_ms, part_model, part_model_version FROM tier2_jobs;
+        DROP TABLE tier2_jobs;
+        ALTER TABLE tier2_jobs_new RENAME TO tier2_jobs;
+        CREATE INDEX tier2_jobs_next ON tier2_jobs (state, klass, module, enqueued_ms);
+        CREATE INDEX tier2_jobs_by_object ON tier2_jobs (object_id) WHERE object_id IS NOT NULL;
+        CREATE INDEX tier2_jobs_by_reindex ON tier2_jobs (reindex_id) WHERE reindex_id IS NOT NULL;
+        CREATE INDEX tier2_jobs_by_module ON tier2_jobs (module);
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;
