@@ -251,6 +251,35 @@ test('Not <name> takes a sighting off the person in place, and offers to remove 
   ).toHaveLength(0);
 });
 
+test('Not <name> that takes but whose sample removal fails says so, and the row still updates', async () => {
+  const api = await box();
+  const notPerson = vi.spyOn(api, 'notFaceSighting');
+  vi.spyOn(api, 'removeFaceSample').mockRejectedValue(
+    new ApiError({ type: 'about:blank', title: 'The disk is full', status: 500 }),
+  );
+  const user = renderFaces(api, 'sightings');
+  const list = await sightingsList();
+  const row = await within(list).findByTestId('sighting-face-1');
+
+  await command(user, row, 'Not Person A');
+  const dialog = await screen.findByRole('dialog', { name: 'Not Person A' });
+  await user.click(within(dialog).getByRole('checkbox', { name: 'Remove that sample too' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Not Person A' }));
+
+  // The Not took: the dialog says the sample was not removed, and offers to try that again.
+  expect(
+    await within(dialog).findByText('Not Person A is done, but that sample was not removed.'),
+  ).toBeInTheDocument();
+  expect(notPerson).toHaveBeenCalledTimes(1);
+  expect(within(dialog).getByRole('button', { name: 'Remove that sample' })).toBeEnabled();
+
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+  await waitFor(() => {
+    expect(within(list).getByTestId('sighting-face-1')).toHaveTextContent('Unknown');
+  });
+  expect(notPerson).toHaveBeenCalledTimes(1);
+});
+
 test('Move to… opens Identify and moves the sighting through Add to X?', async () => {
   const api = await box();
   const moving = vi.spyOn(api, 'moveFaceSighting');
