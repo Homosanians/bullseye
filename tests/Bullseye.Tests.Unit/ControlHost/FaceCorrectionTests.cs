@@ -214,6 +214,43 @@ public sealed class FaceCorrectionTests
     }
 
     [Fact]
+    public async Task Move_of_a_face_that_is_the_person_s_sample_takes_that_sample_off_them_and_nothing_else()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        FaceSampleStore samples = host.Services.GetRequiredService<FaceSampleStore>();
+        string track = Track(host, "gate", FaceOf(1, 0.05));
+        string a = await PersonAsync(host, "Person A", Track(host, "gate", FaceOf(1)));
+        await Json(await host.Client.PostAsJsonAsync($"{People}/{a}/samples", new { sightingId = track }), HttpStatusCode.Created);
+        string b = await PersonAsync(host, "Person B", Track(host, "gate", FaceOf(2)));
+        string other = await PersonAsync(host, "Person O", Track(host, "gate", FaceOf(5)));
+        FaceEvent(host, track, Named(a));
+        string[] aKept = [.. samples.Samples(a).Where(sample => sample.SourceObjectId != track).Select(sample => sample.Id)];
+        string[] bBefore = [.. samples.Samples(b).Select(sample => sample.Id)];
+        string[] otherBefore = [.. samples.Samples(other).Select(sample => sample.Id)];
+        var before = Kept(host, track);
+
+        // The row says the face is one of A's samples, so the Move's confirm can say it goes from them too.
+        Assert.True((await SightingAsync(host, track)).GetProperty("heldAsSample").GetBoolean());
+
+        await Json(await host.Client.PostAsJsonAsync($"{SightingsPath}/{track}/move", new { from = a, identityId = b }), HttpStatusCode.OK);
+
+        // A keeps no sample cut from the track (A's gallery never holds B's face), B has one, and nothing else is deleted.
+        Assert.DoesNotContain(samples.Samples(a), sample => sample.SourceObjectId == track);
+        Assert.Equal(aKept, samples.Samples(a).Select(sample => sample.Id));
+        Assert.Single(samples.Samples(b), sample => sample.SourceObjectId == track);
+        Assert.Equal(bBefore, samples.Samples(b).Where(sample => sample.SourceObjectId != track).Select(sample => sample.Id));
+        Assert.Equal(otherBefore, samples.Samples(other).Select(sample => sample.Id));
+        Assert.Equal(before, Kept(host, track));
+        Assert.Equal(b, NamedAs(host, track));
+        Assert.True((await SightingAsync(host, track)).GetProperty("heldAsSample").GetBoolean());
+
+        // Again: nothing more goes (id-scoped and idempotent).
+        await Json(await host.Client.PostAsJsonAsync($"{SightingsPath}/{track}/move", new { from = a, identityId = b }), HttpStatusCode.OK);
+        Assert.Equal(aKept, samples.Samples(a).Select(sample => sample.Id));
+        Assert.Single(samples.Samples(b), sample => sample.SourceObjectId == track);
+    }
+
+    [Fact]
     public async Task Move_to_a_new_person_makes_them_from_the_face()
     {
         await using ControlHostFixture host = await StartAsync();
