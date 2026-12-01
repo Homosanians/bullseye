@@ -182,13 +182,24 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     /// Not &lt;name&gt;: records that the track <paramref name="objectId"/> is not the person <paramref name="identityId"/>,
     /// in <c>faces_not_person</c>, so no decision names the track as them again, whatever reads its faces again. Only that table is written:
     /// no face, vector, sample, event or crop is touched. True when the row was added; false when it was there already or the track is gone.
+    /// <paramref name="movedTo"/> (Move to…): the person the track is given instead, whose own row for it goes in the same transaction.
     /// </summary>
-    public bool AddNotPerson(string objectId, string identityId, DateTimeOffset at)
+    public bool AddNotPerson(string objectId, string identityId, DateTimeOffset at, string? movedTo = null)
     {
         ArgumentNullException.ThrowIfNull(objectId);
         ArgumentNullException.ThrowIfNull(identityId);
         return database.Write((connection, transaction) =>
         {
+            if (movedTo is not null)
+            {
+                using SqliteCommand clear = connection.CreateCommand();
+                clear.Transaction = transaction;
+                clear.CommandText = "DELETE FROM faces_not_person WHERE object_id = $object AND identity_id = $identity;";
+                clear.Parameters.AddWithValue("$object", objectId);
+                clear.Parameters.AddWithValue("$identity", movedTo);
+                clear.ExecuteNonQuery();
+            }
+
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """

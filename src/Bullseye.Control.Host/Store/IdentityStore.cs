@@ -29,6 +29,18 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
     /// <exception cref="ArgumentException">The kind is not one of <see cref="Kinds"/>.</exception>
     public Identity Create(string module, string kind, string? name, string createdBy)
     {
+        Identity identity = Unsaved(module, kind, name, createdBy);
+        database.Write((connection, transaction) => Insert(connection, transaction, identity));
+        return identity;
+    }
+
+    /// <summary>
+    /// An identity of <paramref name="kind"/> made but not yet written, for a change that writes it with others in one transaction
+    /// (<see cref="FaceSampleStore.Move"/>); <see cref="Create"/> otherwise.
+    /// </summary>
+    /// <exception cref="ArgumentException">The kind is not one of <see cref="Kinds"/>.</exception>
+    public Identity Unsaved(string module, string kind, string? name, string createdBy)
+    {
         ArgumentException.ThrowIfNullOrEmpty(module);
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(createdBy);
@@ -38,21 +50,22 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
         }
 
         DateTimeOffset now = time.GetUtcNow();
-        var identity = new Identity(GlobalIds.New(now, Random), module, kind, name, now, createdBy, now);
-        database.Write((connection, transaction) =>
-        {
-            using SqliteCommand command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = $"INSERT INTO identities ({IdentityColumns}) VALUES ($id, $module, $kind, $name, $at, $by, $at);";
-            command.Parameters.AddWithValue("$id", identity.Id);
-            command.Parameters.AddWithValue("$module", module);
-            command.Parameters.AddWithValue("$kind", kind);
-            command.Parameters.AddWithValue("$name", (object?)name ?? DBNull.Value);
-            command.Parameters.AddWithValue("$at", now.ToUnixTimeMilliseconds());
-            command.Parameters.AddWithValue("$by", createdBy);
-            return command.ExecuteNonQuery();
-        });
-        return identity;
+        return new Identity(GlobalIds.New(now, Random), module, kind, name, now, createdBy, now);
+    }
+
+    /// <summary>Writes an identity <see cref="Unsaved"/> made, inside the caller's transaction of <c>control.sqlite</c>.</summary>
+    internal static int Insert(SqliteConnection connection, SqliteTransaction transaction, Identity identity)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"INSERT INTO identities ({IdentityColumns}) VALUES ($id, $module, $kind, $name, $at, $by, $at);";
+        command.Parameters.AddWithValue("$id", identity.Id);
+        command.Parameters.AddWithValue("$module", identity.Module);
+        command.Parameters.AddWithValue("$kind", identity.Kind);
+        command.Parameters.AddWithValue("$name", (object?)identity.Name ?? DBNull.Value);
+        command.Parameters.AddWithValue("$at", identity.Created.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$by", identity.CreatedBy);
+        return command.ExecuteNonQuery();
     }
 
     /// <summary>The most identities <see cref="Cached"/> remembers; past it the cache starts again empty. Above the audit's largest page.</summary>

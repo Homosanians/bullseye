@@ -1274,15 +1274,49 @@ public static partial class FacesApi
     private sealed record SightingAdd(IResult? Refused, FaceSample? Sample, bool Added);
 
     /// <summary>
-    /// The add's own rule for one face and one person (Add to person, and Move to…'s add): a face already theirs is answered with its sample,
-    /// nothing added; a face linked to someone else whom the manager is shown asks first (409 <see cref="Problems.FaceGroupLinked"/>, until
-    /// <paramref name="resolve"/> is <see cref="AddFaceSampleRequest.AddAnyway"/>); a face split off from the person's group earlier asks
-    /// first too (409 <see cref="Problems.FaceSplitFrom"/>, until <paramref name="confirmSplit"/>); then the gallery takes its best usable
-    /// face or says why not. <paramref name="besides"/> is never a link: the person a move takes the face off. An explicit add is the
-    /// manager's word over an earlier Not &lt;name&gt; for that person, which it clears. Run inside the naming's one-at-a-time.
+    /// The add's own rule for one face and one person (Add to person; Move to… asks the same, <see cref="AskBeforeAdd"/>): a face already
+    /// theirs is answered with its sample, nothing added; a face linked to someone else whom the manager is shown asks first (409
+    /// <see cref="Problems.FaceGroupLinked"/>, until <paramref name="resolve"/> is <see cref="AddFaceSampleRequest.AddAnyway"/>); a face split
+    /// off from the person's group earlier asks first too (409 <see cref="Problems.FaceSplitFrom"/>, until <paramref name="confirmSplit"/>);
+    /// then the gallery takes its best usable face or says why not. An explicit add is the manager's word over an earlier Not &lt;name&gt;
+    /// for that person, which it clears. Run inside the naming's one-at-a-time.
     /// </summary>
     private static SightingAdd AddSightingToPerson(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples,
-        FaceGallery gallery, EventStore events, string identityId, string sightingId, string? resolve, bool confirmSplit, string user, string? besides = null)
+        FaceGallery gallery, EventStore events, string identityId, string sightingId, string? resolve, bool confirmSplit, string user)
+    {
+        if (AskBeforeAdd(context, module, identities, samples, events, identityId, sightingId, resolve, confirmSplit) is { } asked)
+        {
+            return asked;
+        }
+
+        EnrolResult result = gallery.AddFromSighting(identityId, sightingId, user);
+        if (EnrolRefusal(result, "sightingId") is { } refused)
+        {
+            return new SightingAdd(refused, null, false);
+        }
+
+        context.RequestServices.GetRequiredService<FaceSightingStore>().ClearNotPerson(sightingId, identityId);
+        return new SightingAdd(null, result.Sample, true);
+    }
+
+    /// <summary>The answer to an add the gallery refused, its face's field named <paramref name="field"/>; null when it added.</summary>
+    private static IResult? EnrolRefusal(EnrolResult result, string field) => result.Outcome switch
+    {
+        EnrolOutcome.NoPerson => Problems.Missing("The person"),
+        EnrolOutcome.NoSighting => Problems.Invalid(new FieldError(field, "The sighting was not found.")),
+        EnrolOutcome.NoUsableFace => Problems.Invalid(UnusableSighting(field, result.Verdict)),
+        EnrolOutcome.NotBetter => Problems.Invalid(new FieldError(field, string.Create(CultureInfo.InvariantCulture,
+            $"This person has {FaceSampleStore.MostPerIdentity} samples, all at least as good as this face."))),
+        _ => null,
+    };
+
+    /// <summary>
+    /// What the add's rule says before anything is written: the face already theirs (its sample, nothing to add), or a question or
+    /// refusal to answer with; null when the face may be added. <paramref name="besides"/> is never a link: the person a move takes the
+    /// face off.
+    /// </summary>
+    private static SightingAdd? AskBeforeAdd(HttpContext context, ModuleManifest module, IdentityStore identities, FaceSampleStore samples,
+        EventStore events, string identityId, string sightingId, string? resolve, bool confirmSplit, string? besides = null)
     {
         if (samples.Samples(identityId).FirstOrDefault(sample => sample.SourceObjectId == sightingId) is { } held)
         {
@@ -1304,23 +1338,7 @@ public static partial class FacesApi
                 extensions: new Dictionary<string, object?> { ["splitFrom"] = new ModuleNamedRef(split.Id, split.Name ?? string.Empty) }), null, false);
         }
 
-        EnrolResult result = gallery.AddFromSighting(identityId, sightingId, user);
-        IResult? refused = result.Outcome switch
-        {
-            EnrolOutcome.NoPerson => Problems.Missing("The person"),
-            EnrolOutcome.NoSighting => Problems.Invalid(new FieldError("sightingId", "The sighting was not found.")),
-            EnrolOutcome.NoUsableFace => Problems.Invalid(UnusableSighting("sightingId", result.Verdict)),
-            EnrolOutcome.NotBetter => Problems.Invalid(new FieldError("sightingId", string.Create(CultureInfo.InvariantCulture,
-                $"This person has {FaceSampleStore.MostPerIdentity} samples, all at least as good as this face."))),
-            _ => null,
-        };
-        if (refused is not null)
-        {
-            return new SightingAdd(refused, null, false);
-        }
-
-        sightings.ClearNotPerson(sightingId, identityId);
-        return new SightingAdd(null, result.Sample, true);
+        return null;
     }
 
     /// <summary>

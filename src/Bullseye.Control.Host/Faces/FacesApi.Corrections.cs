@@ -134,7 +134,9 @@ public static partial class FacesApi
         string user = User(context);
         return await naming.AloneAsync(() =>
         {
-            string to;
+            // Every question and refusal first, before anything is written.
+            Identity? made = null;
+            bool held = false;
             if (toNew)
             {
                 // A new person needs a face fit to be a sample, checked before anyone is made; a face that looks like someone else asks first.
@@ -150,36 +152,40 @@ public static partial class FacesApi
                         extensions: new Dictionary<string, object?> { ["linkedPerson"] = new ModuleNamedRef(linked.Id, linked.Name ?? string.Empty) });
                 }
 
-                Identity made = stores.Identities.Create(module.Id, Person, request.Name!.Trim(), user);
-                if (stores.Gallery.AddFromSighting(made.Id, id, user) is { Outcome: not EnrolOutcome.Added } failed)
+                made = stores.Identities.Unsaved(module.Id, Person, request.Name!.Trim(), user);
+            }
+            else if (AskBeforeAdd(context, module, stores.Identities, stores.Samples, events, request.IdentityId!, id,
+                request.Resolve == AddFaceSampleRequest.AddAnyway ? request.Resolve : null, request.ConfirmSplit, besides: from) is { } asked)
+            {
+                if (asked.Refused is not null)
                 {
-                    // Its face went between the check and the copy (retention, a purge): nothing is kept of the person.
-                    stores.Identities.Delete(made.Id);
-                    return Problems.Invalid(UnusableSighting("id", failed.Verdict));
+                    return asked.Refused;
                 }
 
-                to = made.Id;
+                held = true;
+            }
+
+            // Then one change, all or nothing: the person made, the face added to them, the face taken out of the samples of the person it
+            // is moved off (a sample of theirs cut from this track would name it as them again), and the negative; the decision after it.
+            string to = made?.Id ?? request.IdentityId!;
+            bool negated = false;
+            EnrolResult moved = stores.Gallery.MoveFromSighting(from, to, made, id, held, user,
+                () => negated = stores.Sightings.AddNotPerson(id, from, time.GetUtcNow(), movedTo: to));
+            if (EnrolRefusal(moved, toNew ? "id" : "sightingId") is { } refused)
+            {
+                return refused;
+            }
+
+            if (made is not null)
+            {
                 RecordPerson(context, AuditActions.IdentityChanged, to, $"{Typed(user)} enrolled {AuditTargets.Placeholder} of {Typed(module.Name)} from a face.");
             }
-            else
+            else if (!held)
             {
-                to = request.IdentityId!;
-                SightingAdd add = AddSightingToPerson(context, module, stores.Identities, stores.Samples, stores.Gallery, events, to, id,
-                    request.Resolve == AddFaceSampleRequest.AddAnyway ? request.Resolve : null, request.ConfirmSplit, user, besides: from);
-                if (add.Refused is not null)
-                {
-                    return add.Refused;
-                }
-
-                if (add.Added)
-                {
-                    RecordPerson(context, AuditActions.IdentityChanged, to, $"{Typed(user)} added a sample to {AuditTargets.Placeholder} of {Typed(module.Name)} from a sighting.");
-                }
+                RecordPerson(context, AuditActions.IdentityChanged, to, $"{Typed(user)} added a sample to {AuditTargets.Placeholder} of {Typed(module.Name)} from a sighting.");
             }
 
-            // The face leaves the person it is moved off: a sample of theirs cut from this track would name the track as them again.
-            stores.Samples.RemoveCutFrom(from, id);
-            if (stores.Sightings.AddNotPerson(id, from, time.GetUtcNow()))
+            if (negated)
             {
                 RecordPerson(context, AuditActions.IdentityChanged, from, $"{Typed(user)} said a face is not {AuditTargets.Placeholder} of {Typed(module.Name)}.");
             }
