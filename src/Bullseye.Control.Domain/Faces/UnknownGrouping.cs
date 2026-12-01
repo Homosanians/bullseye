@@ -64,9 +64,10 @@ public sealed record FaceSplit(string Id, IReadOnlySet<string> Kept, IReadOnlySe
 /// to junk.</item>
 /// <item><b>Average link.</b> Two groups join only when the mean cosine over every pair of their faces is at or above the match threshold,
 /// so a face alike to its neighbour alone never pulls in a third face unlike the first.</item>
-/// <item><b>Core faces bridge.</b> A face with at least <see cref="CoreNeighbours"/> faces of other tracks alike to it is a core face. Two
-/// groups of several tracks join only through a link between two core faces; a group of one track may join through any face. So one lone
-/// face alike to two groups never merges them.</item>
+/// <item><b>Core faces bridge.</b> A face alike to faces of at least <see cref="CoreNeighbours"/> other tracks (a track counted once,
+/// however many of its crops) is a core face. Two groups of several tracks join only through a link between two core faces; a group of
+/// one track may join through any face. So a face alike to one other sighting alone never merges two groups, and a face alike to both
+/// groups merges them only when the groups are alike on average too.</item>
 /// <item><b>Together and apart.</b> The crops of one track are always together. Faces of two tracks on one camera seen within
 /// <see cref="SameMoment"/> of each other are two people in one picture: never one group.</item>
 /// </list>
@@ -91,9 +92,11 @@ public sealed record FaceSplit(string Id, IReadOnlySet<string> Kept, IReadOnlySe
 public static class UnknownGrouping
 {
     /// <summary>
-    /// How many faces of other tracks alike to a face make it a core face, one that may join two groups (after the
-    /// faces research: a density rule, as clustering with a least number of points uses, with 2 neighbours besides the face itself). A person
-    /// seen three times has core faces; a bridge alike to one face of each of two groups has one neighbour in each and no more.
+    /// How many other tracks a face must be alike to to be a core face, one that may join two groups (after the faces
+    /// research: a density rule, as clustering with a least number of points uses, with 2 neighbours besides the face itself). Tracks, not
+    /// crops: two crops of one sighting are one neighbour (PR 552 review). A person seen three times has core faces; a face alike to one
+    /// other sighting alone, however many of its crops, is none. A face alike to one sighting of each of two groups is core, and there the
+    /// average link decides.
     /// </summary>
     public const int CoreNeighbours = 2;
 
@@ -148,7 +151,8 @@ public static class UnknownGrouping
         // numbered after the unknown faces.
         var links = new List<(double Cosine, int A, int B)>();
         var firstOfTrack = new Dictionary<string, int>(StringComparer.Ordinal);
-        int[] neighbours = new int[n];
+        // The other tracks each face is alike to: a track's several crops count once (PR 552 review).
+        HashSet<string>[] neighbours = [.. Enumerable.Range(0, n).Select(_ => new HashSet<string>(StringComparer.Ordinal))];
         for (int i = 0; i < n; i++)
         {
             if (firstOfTrack.TryGetValue(unknown[i].ObjectId, out int first))
@@ -169,8 +173,8 @@ public static class UnknownGrouping
                 if (!sameTrack && !apart && cosine >= threshold)
                 {
                     links.Add((cosine, j, i));
-                    neighbours[i]++;
-                    neighbours[j]++;
+                    neighbours[i].Add(unknown[j].ObjectId);
+                    neighbours[j].Add(unknown[i].ObjectId);
                 }
             }
 
@@ -185,7 +189,7 @@ public static class UnknownGrouping
 
         for (int i = 0; i < n; i++)
         {
-            core[i] = neighbours[i] >= CoreNeighbours;
+            core[i] = neighbours[i].Count >= CoreNeighbours;
         }
 
         foreach ((double cosine, int a, int b) in links.OrderByDescending(link => link.Cosine).ThenBy(link => link.A).ThenBy(link => link.B))

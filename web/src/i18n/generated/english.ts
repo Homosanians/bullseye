@@ -1791,6 +1791,7 @@ export const english = {
       playSighting: 'Play {camera} at {time}',
       unknown: 'Unknown',
       unclear: 'Face unclear',
+      gone: 'Face not kept',
       methodFace: 'face',
       methodCropsBody: 'face crops + body',
       wordHigh: 'high',

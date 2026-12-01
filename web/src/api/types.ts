@@ -5671,14 +5671,18 @@ export interface FaceSighting {
   unclear: FaceUnclearReason | null;
 }
 
-/** Why a face is too unclear to recognise: its weakest part, or `low_quality` when none is known. */
-export type FaceUnclearReason = 'small' | 'blurred' | 'turned' | 'unsure' | 'low_quality';
+/**
+ * Why a face is too unclear to recognise: its weakest part, or `low_quality` when none is known;
+ * `gone` when the face is no longer kept, so nothing is known of its quality.
+ */
+export type FaceUnclearReason = 'small' | 'blurred' | 'turned' | 'unsure' | 'low_quality' | 'gone';
 export const FACE_UNCLEAR_REASONS: readonly FaceUnclearReason[] = [
   'small',
   'blurred',
   'turned',
   'unsure',
   'low_quality',
+  'gone',
 ];
 
 /**

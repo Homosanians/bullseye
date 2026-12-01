@@ -18,8 +18,8 @@ public sealed record FaceSuggestionModel(ModuleNamedRef Identity, double Confide
 /// <paramref name="Word"/> are all set or all null; <paramref name="Method"/> is <c>face</c> or <c>face_crops_body</c>. Its id is the track's.
 /// <paramref name="Sample"/>: whether its face may become a person's sample, and why not, by the add endpoint's own rule.
 /// <paramref name="Quality"/> is the quality of the face it is shown by (null when that face is gone); <paramref name="Unclear"/> why that
-/// face is under the recognition floor (<c>small</c>, <c>blurred</c>, <c>turned</c>, <c>unsure</c> or <c>low_quality</c>), null when it
-/// is clear. An unclear sighting names and suggests no one.
+/// face is under the recognition floor (<c>small</c>, <c>blurred</c>, <c>turned</c>, <c>unsure</c> or <c>low_quality</c>), or
+/// <c>gone</c> when it is no longer kept; null when it is clear. An unclear sighting names and suggests no one.
 /// </summary>
 public sealed record FaceSightingModel(string Id, string ObjectId, string Camera, DateTimeOffset At, ModuleNamedRef? Identity,
     IReadOnlyList<ModuleNamedRef> Lists, string Method, double? Confidence, string? Word, FaceSuggestionModel? Suggestion, string CropUrl,
@@ -48,7 +48,7 @@ public sealed record FaceSightingsQuery(string? Camera, DateTimeOffset? From, Da
 /// unknown. A suggestion is its own field, never the name, and is dropped once its person is gone.</item>
 /// <item><b>Unclear faces:</b> the face a sighting is shown by is judged against the recognition floor (<see cref="FaceClarity"/>) each
 /// time it is listed; under it, or gone, the sighting names and suggests no one and is not an unknown face either: it is unclear, with its
-/// quality and the reason. So names stored before the floor drop off at once, and nothing is deleted or rewritten.</item>
+/// quality and the reason, or <c>gone</c> with no quality when the face is no longer kept. So names stored before the floor drop off at once, and nothing is deleted or rewritten.</item>
 /// </list>
 /// </summary>
 public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store, IdentityStore identities, ListStore lists, CameraStore cameras,
@@ -158,7 +158,7 @@ public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store
         // The face it is shown by, and a name rests on, judged again whenever it is listed: a name stored before the recognition floor on
         // a face under it is shown as an unclear face, its event and rows left as they are.
         StoredFace? lead = row.LeadValue is null ? null : StoredFace.Of(row.LeadValue);
-        FaceUnclear? unclear = lead is null ? FaceUnclear.LowQuality : lead.Unclear;
+        FaceUnclear? unclear = lead is null ? FaceUnclear.Gone : lead.Unclear;
         string? method = data.GetValueOrDefault(FaceIngest.MethodData);
         ModuleNamedRef? named = null;
         double? confidence = null;

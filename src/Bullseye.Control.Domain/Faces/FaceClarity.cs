@@ -23,6 +23,9 @@ public enum FaceUnclear
 
     /// <summary>The detector was unsure it is a face at all.</summary>
     Unsure,
+
+    /// <summary>The face is no longer kept: nothing is known of its quality, and it names no one.</summary>
+    Gone,
 }
 
 /// <summary>

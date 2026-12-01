@@ -94,7 +94,13 @@ export function faceClaimWords(
   const name = named ? (sighting.identity?.name ?? null) : null;
   return {
     name,
-    who: name ?? (unclear ? t('faces.unclear') : t('faces.unknown')),
+    who:
+      name ??
+      (sighting.unclear === 'gone'
+        ? t('faces.gone')
+        : unclear
+          ? t('faces.unclear')
+          : t('faces.unknown')),
     unclear,
     claim:
       named && sighting.confidence !== null && sighting.word !== null

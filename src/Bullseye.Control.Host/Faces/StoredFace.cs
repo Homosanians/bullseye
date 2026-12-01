@@ -63,6 +63,7 @@ internal sealed record StoredFace(double Quality, bool Small, double? Body, bool
         FaceUnclear.Blurred => "blurred",
         FaceUnclear.Turned => "turned",
         FaceUnclear.Unsure => "unsure",
+        FaceUnclear.Gone => "gone",
         _ => "low_quality",
     };
 
