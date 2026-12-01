@@ -16,6 +16,9 @@ public sealed class Tier2PriorityTests : IDisposable
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 8, 10, 0, 0, TimeSpan.Zero);
 
+    // How long a test may hang before it fails: never a time the code under test is measured against.
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(10);
+
     private readonly ManualTimeProvider _time = new(T0.AddHours(1));
     private readonly Tier2ExecutorTests.FakeRecording _recording = new();
     private readonly List<Tier2ModelPool> _pools = [];
@@ -112,21 +115,26 @@ public sealed class Tier2PriorityTests : IDisposable
     public async Task Jobs_of_a_family_that_allows_it_run_together_on_one_copy_of_the_models()
     {
         using var hold = new ManualResetEventSlim();
-        using var two = new CountdownEvent(2);
-        using var started = new ManualResetEventSlim();
+        var started = Signal();
+        var two = Signal();
+        int running = 0;
         var family = new FakeTier2Family("plates") { ConcurrentJobs = 3 };
         family.OnRun = _ =>
         {
-            started.Set();
-            two.Signal();
+            started.TrySetResult();
+            if (Interlocked.Increment(ref running) == 2)
+            {
+                two.TrySetResult();
+            }
+
             hold.Wait(TimeSpan.FromSeconds(10));
         };
         Tier2Executor executor = Executor(family, jobThreads: true);
 
         Task<Tier2Reply> first = executor.RunAsync(Job("a"), default);
-        Assert.True(started.Wait(TimeSpan.FromSeconds(5))); // its models are loaded, and known to run on the CPU
+        await started.Task.WaitAsync(Guard); // its models are loaded, and known to run on the CPU
         Task<Tier2Reply> second = executor.RunAsync(Job("b"), default);
-        Assert.True(two.Wait(TimeSpan.FromSeconds(10)));
+        await two.Task.WaitAsync(Guard);
         hold.Set();
 
         Assert.Equal(Tier2States.Done, (await first).State);
@@ -138,17 +146,17 @@ public sealed class Tier2PriorityTests : IDisposable
     public async Task A_family_that_takes_one_job_refuses_a_second_whatever_the_box_has_free()
     {
         using var hold = new ManualResetEventSlim();
-        using var started = new ManualResetEventSlim();
+        var started = Signal();
         var family = new FakeTier2Family("plates");
         family.OnRun = _ =>
         {
-            started.Set();
+            started.TrySetResult();
             hold.Wait(TimeSpan.FromSeconds(10));
         };
         Tier2Executor executor = Executor(family, jobThreads: true);
 
         Task<Tier2Reply> first = executor.RunAsync(Job("a"), default);
-        Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+        await started.Task.WaitAsync(Guard);
         Tier2Reply second = await executor.RunAsync(Job("b"), default);
         hold.Set();
         await first;
@@ -161,12 +169,14 @@ public sealed class Tier2PriorityTests : IDisposable
     public async Task A_slow_job_that_gets_on_is_given_time_and_one_that_stopped_is_not()
     {
         using var hold = new ManualResetEventSlim();
+        var second = Signal();
         int runs = 0;
         var family = new FakeTier2Family("plates");
         family.OnRun = _ =>
         {
             if (Interlocked.Increment(ref runs) == 2)
             {
+                second.TrySetResult();
                 hold.Wait(TimeSpan.FromSeconds(20));
             }
         };
@@ -174,42 +184,49 @@ public sealed class Tier2PriorityTests : IDisposable
         Tier2Job job = Job("a");
         job.MomentsUnixMs.Add(T0.AddMilliseconds(2000).ToUnixTimeMilliseconds());
 
-        Task<Tier2Reply> reply = executor.RunAsync(job, default);
-        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref runs) == 2, TimeSpan.FromSeconds(10)));
-        await Task.Delay(100);
+        try
+        {
+            Task<Tier2Reply> reply = executor.RunAsync(job, default);
+            await second.Task.WaitAsync(Guard);
+            await Armed(new Tier2Limits().JobBound);
 
-        // The first moment was run since the start: the job goes on.
-        _time.Advance(new Tier2Limits().JobBound);
-        await Task.Delay(200);
-        Assert.False(reply.IsCompleted);
+            // The first moment was run since the start: the job goes on, to another bound.
+            _time.Advance(new Tier2Limits().JobBound);
+            await Armed(new Tier2Limits().JobBound);
+            Assert.False(reply.IsCompleted);
 
-        // Nothing more since: it is over.
-        _time.Advance(new Tier2Limits().JobBound);
-        Tier2Reply answer = await reply.WaitAsync(TimeSpan.FromSeconds(10));
-        hold.Set();
-        Assert.Equal((Tier2States.Failed, Tier2Reasons.Timeout), (answer.State, answer.Reason));
+            // Nothing more since: it is over.
+            _time.Advance(new Tier2Limits().JobBound);
+            Tier2Reply answer = await reply.WaitAsync(Guard);
+            Assert.Equal((Tier2States.Failed, Tier2Reasons.Timeout), (answer.State, answer.Reason));
+        }
+        finally
+        {
+            hold.Set();
+        }
     }
 
     [Fact]
     public async Task A_slow_model_load_is_not_a_stuck_job()
     {
         using var hold = new ManualResetEventSlim();
-        using var loading = new ManualResetEventSlim();
+        var loading = Signal();
         var family = new FakeTier2Family("plates")
         {
             OnLoad = () =>
             {
-                loading.Set();
+                loading.TrySetResult();
                 hold.Wait(TimeSpan.FromSeconds(20));
             },
         };
         Tier2Executor executor = Executor(family, jobThreads: true);
 
         Task<Tier2Reply> reply = executor.RunAsync(Job("a"), default);
-        Assert.True(loading.Wait(TimeSpan.FromSeconds(10)));
-        await Task.Delay(100);
+        await loading.Task.WaitAsync(Guard);
+        await Armed(new Tier2Limits().LoadWait);
+
+        // Past a job's bound but within the wait for its models: nothing is due.
         _time.Advance(new Tier2Limits().JobBound * 1.5);
-        await Task.Delay(200);
         Assert.False(reply.IsCompleted);
         hold.Set();
 
@@ -221,27 +238,28 @@ public sealed class Tier2PriorityTests : IDisposable
     public async Task A_load_longer_than_a_job_waits_is_answered_and_goes_on_for_the_next_job()
     {
         using var hold = new ManualResetEventSlim();
-        using var loading = new ManualResetEventSlim();
+        var loading = Signal();
         var family = new FakeTier2Family("plates")
         {
             OnLoad = () =>
             {
-                loading.Set();
+                loading.TrySetResult();
                 hold.Wait(TimeSpan.FromSeconds(20));
             },
         };
         Tier2Executor executor = Executor(family, jobThreads: true);
         Task<Tier2Reply> reply = executor.RunAsync(Job("a"), default);
-        Assert.True(loading.Wait(TimeSpan.FromSeconds(10)));
-        await Task.Delay(100);
+        await loading.Task.WaitAsync(Guard);
+        await Armed(new Tier2Limits().LoadWait);
 
         _time.Advance(new Tier2Limits().LoadWait);
-        Tier2Reply answer = await reply.WaitAsync(TimeSpan.FromSeconds(10));
+        Tier2Reply answer = await reply.WaitAsync(Guard);
         Assert.Equal((Tier2States.Refused, Tier2Reasons.Unavailable), (answer.State, answer.Reason));
         Assert.Equal(0, executor.Pool.Status().Single().StuckSinceUnixMs);
 
+        // The load ends and the job's work with it: its place is given back, and the models' idle unload set.
         hold.Set();
-        Assert.True(SpinWait.SpinUntil(() => executor.Pool.RunningOf("plates") == 0, TimeSpan.FromSeconds(10)));
+        await _time.UntilAsync(_ => executor.Pool.RunningOf("plates") == 0);
         Assert.Equal(Tier2States.Done, (await executor.RunAsync(Job("b"), default)).State);
         Assert.Equal(1, family.Loads);
     }
@@ -250,14 +268,14 @@ public sealed class Tier2PriorityTests : IDisposable
     public async Task With_one_place_an_alert_takes_it_from_background_work_at_its_next_step()
     {
         using var hold = new ManualResetEventSlim();
-        using var started = new ManualResetEventSlim();
+        var started = Signal();
         var family = new FakeTier2Family("plates");
         int runs = 0;
         family.OnRun = _ =>
         {
             if (Interlocked.Increment(ref runs) == 1)
             {
-                started.Set();
+                started.TrySetResult();
                 hold.Wait(TimeSpan.FromSeconds(10));
             }
         };
@@ -266,17 +284,18 @@ public sealed class Tier2PriorityTests : IDisposable
         background.Klass = "catchup";
         background.MomentsUnixMs.Add(T0.AddMilliseconds(2000).ToUnixTimeMilliseconds());
         Task<Tier2Reply> first = executor.RunAsync(background, default);
-        Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+        await started.Task.WaitAsync(Guard);
         Tier2Job alert = Job("b");
         alert.Klass = "alert";
 
+        // The alert has asked the background job to give way, and waits for its place.
         Task<Tier2Reply> second = executor.RunAsync(alert, default);
-        await Task.Delay(100);
+        await Armed(new Tier2Limits().YieldWait);
         hold.Set();
 
-        Tier2Reply gaveWay = await first.WaitAsync(TimeSpan.FromSeconds(10));
+        Tier2Reply gaveWay = await first.WaitAsync(Guard);
         Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded), (gaveWay.State, gaveWay.Reason));
-        Assert.Equal(Tier2States.Done, (await second.WaitAsync(TimeSpan.FromSeconds(10))).State);
+        Assert.Equal(Tier2States.Done, (await second.WaitAsync(Guard)).State);
         Assert.Equal(2, Volatile.Read(ref runs)); // its one step, and the alert's: its second moment was left
     }
 
@@ -284,29 +303,36 @@ public sealed class Tier2PriorityTests : IDisposable
     public async Task A_job_out_of_time_cuts_its_module_off_only_if_it_never_comes_back()
     {
         using var hold = new ManualResetEventSlim();
-        using var started = new ManualResetEventSlim();
+        var started = Signal();
         var family = new FakeTier2Family("plates");
         family.OnRun = _ =>
         {
-            started.Set();
+            started.TrySetResult();
             hold.Wait(TimeSpan.FromSeconds(20));
         };
         Tier2Executor executor = Executor(family, jobThreads: true);
-        Task<Tier2Reply> reply = executor.RunAsync(Job("a"), default);
-        Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
-        await Task.Delay(100);
+        try
+        {
+            Task<Tier2Reply> reply = executor.RunAsync(Job("a"), default);
+            await started.Task.WaitAsync(Guard);
+            await Armed(new Tier2Limits().JobBound);
 
-        // The first bound saw it get as far as the models; the second saw nothing more.
-        _time.Advance(new Tier2Limits().JobBound);
-        await Task.Delay(200);
-        _time.Advance(new Tier2Limits().JobBound);
-        Assert.Equal(Tier2Reasons.Timeout, (await reply.WaitAsync(TimeSpan.FromSeconds(10))).Reason);
-        Assert.Equal(0, executor.Pool.Status().Single().StuckSinceUnixMs);
+            // The first bound saw it get as far as the models; the second saw nothing more.
+            _time.Advance(new Tier2Limits().JobBound);
+            await Armed(new Tier2Limits().JobBound);
+            _time.Advance(new Tier2Limits().JobBound);
+            Assert.Equal(Tier2Reasons.Timeout, (await reply.WaitAsync(Guard)).Reason);
+            Assert.Equal(0, executor.Pool.Status().Single().StuckSinceUnixMs);
 
-        await Task.Delay(100);
-        _time.Advance(new Tier2Limits().SlowJobBound);
-        Assert.True(SpinWait.SpinUntil(() => executor.Pool.Status().Single().StuckSinceUnixMs != 0, TimeSpan.FromSeconds(10)));
-        hold.Set();
+            // Still out a slow job's bound later: stuck.
+            await Armed(new Tier2Limits().SlowJobBound);
+            _time.Advance(new Tier2Limits().SlowJobBound);
+            await Eventually(() => executor.Pool.Status().Single().StuckSinceUnixMs != 0);
+        }
+        finally
+        {
+            hold.Set();
+        }
     }
 
     [Fact]
@@ -344,13 +370,18 @@ public sealed class Tier2PriorityTests : IDisposable
     public async Task A_live_job_goes_beside_a_background_job_when_the_detector_holds_the_box_to_one()
     {
         using var hold = new ManualResetEventSlim();
-        using var two = new CountdownEvent(2);
-        using var started = new ManualResetEventSlim();
+        var started = Signal();
+        var two = Signal();
+        int running = 0;
         var family = new FakeTier2Family("plates") { ConcurrentJobs = 2 };
         family.OnRun = _ =>
         {
-            started.Set();
-            two.Signal();
+            started.TrySetResult();
+            if (Interlocked.Increment(ref running) == 2)
+            {
+                two.TrySetResult();
+            }
+
             hold.Wait(TimeSpan.FromSeconds(10));
         };
         Tier2Executor executor = Executor(family, jobThreads: true);
@@ -358,13 +389,13 @@ public sealed class Tier2PriorityTests : IDisposable
         Tier2Job background = Job("a");
         background.Klass = "catchup";
         Task<Tier2Reply> first = executor.RunAsync(background, default);
-        Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+        await started.Task.WaitAsync(Guard);
         Tier2Job alert = Job("b");
         alert.Klass = "alert";
 
         Task<Tier2Reply> second = executor.RunAsync(alert, default);
 
-        Assert.True(two.Wait(TimeSpan.FromSeconds(10)));
+        await two.Task.WaitAsync(Guard);
         hold.Set();
         Assert.Equal(Tier2States.Done, (await second).State);
         await first;
@@ -415,23 +446,47 @@ public sealed class Tier2PriorityTests : IDisposable
         Assert.Equal((1, true), (busy.ParallelJobs, busy.DetectorBusy));
     }
 
+    private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
+    /// Completes once the code under test has set a wait of <paramref name="due"/> on the clock (a bound, a load's wait, a yield's wait): only then
+    /// is moving the clock past it a test of what it does when that time runs out. Each wait set is read once, in order.
+    /// </summary>
+    private async Task Armed(TimeSpan due)
+    {
+        while (await _time.NextDelayAsync() != due)
+        {
+        }
+    }
+
+    // For an outcome the code under test gives no signal of: polled, with only how long the test may hang bounded.
+    private static async Task Eventually(Func<bool> condition)
+    {
+        using var guard = new CancellationTokenSource(Guard);
+        while (!condition())
+        {
+            await Task.Delay(5, guard.Token);
+        }
+    }
+
     private Tier2Capacity Capacity(int processors) => new(() => Volatile.Read(ref _shed), () => _busyPercent, processors, _time);
 
-    private Tier2ModelPool Pool(FakeTier2Family family)
+    private Tier2ModelPool Pool(FakeTier2Family family, TimeProvider? clock = null)
     {
-        var pool = new Tier2ModelPool([family], new Tier2Limits(), _time, NullLogger.Instance, residentBytes: () => 0);
+        var pool = new Tier2ModelPool([family], new Tier2Limits(), clock ?? _time, NullLogger.Instance, residentBytes: () => 0);
         _pools.Add(pool);
         return pool;
     }
 
-    private Tier2Executor Executor(FakeTier2Family family, bool jobThreads)
+    private Tier2Executor Executor(FakeTier2Family family, bool jobThreads, TimeProvider? clock = null)
     {
         AnalysisConfiguration configuration = new()
         {
             HwDecode = "software",
             Cameras = { new CameraAnalysis { CameraId = "gate", Modules = { family.ModuleId } } },
         };
-        return new Tier2Executor(Pool(family), _recording, _ => new FakeDecoder(), new Tier2ExecutorTests.FakeJpeg(), () => configuration, new Tier2Limits(), _time, NullLogger.Instance)
+        return new Tier2Executor(
+            Pool(family, clock), _recording, _ => new FakeDecoder(), new Tier2ExecutorTests.FakeJpeg(), () => configuration, new Tier2Limits(), clock ?? _time, NullLogger.Instance)
         {
             JobThreads = jobThreads ? () => new Tier2JobThread() : null,
             Capacity = Capacity(4),
