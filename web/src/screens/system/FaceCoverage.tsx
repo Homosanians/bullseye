@@ -3,10 +3,13 @@ import { useEffect, useState, type JSX } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
+import { usePermissions } from '../../api/permissions';
 import type { FaceCoverageCamera, FaceCoverageReport, FaceRereadCamera } from '../../api/types';
+import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { CellStack } from '../../components/CellStack';
 import { Table, type TableColumn } from '../../components/Table';
+import { useModuleOn } from '../../modules/useModules';
 import { formatDateTime } from '../../time/boxTime';
 import { describeError } from '../errors';
 import { formatPercent } from '../format';
@@ -22,38 +25,77 @@ type Latest =
   | { state: 'failed'; reason: string }
   | { state: 'shown'; report: FaceCoverageReport };
 
-/** The latest face coverage measurement, asked again while its re-read still reads. */
-function useFaceCoverage(): Latest {
+const running = (report: FaceCoverageReport) =>
+  report.state === 'planning' || report.state === 'reading';
+
+/**
+ * The latest face coverage measurement, asked again while it plans or its re-read still reads, and
+ * the start of a new one. `starting` holds from the click until Bullseye answers; `refusal` is why
+ * it refused (a 409 while one still reads), kept until the next start.
+ */
+function useFaceCoverage(enabled: boolean): {
+  latest: Latest;
+  start: () => void;
+  starting: boolean;
+  refusal: string | null;
+} {
   const api = useApi();
   const [latest, setLatest] = useState<Latest>({ state: 'loading' });
+  const [starting, setStarting] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const polling = latest.state === 'shown' && running(latest.report);
   useEffect(() => {
+    if (!enabled) return;
     let current = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const ask = () => {
-      api.getFaceCoverage().then(
-        (report) => {
-          if (!current) return;
-          setLatest({ state: 'shown', report });
-          if (report.state === 'planning' || report.state === 'reading')
-            timer = setTimeout(ask, FACE_COVERAGE_POLL_MS);
-        },
-        (error: unknown) => {
-          if (!current) return;
-          setLatest(
-            error instanceof ApiError && error.status === 404
-              ? { state: 'none' }
-              : { state: 'failed', reason: describeError(error).title },
-          );
-        },
-      );
-    };
-    ask();
+    api.getFaceCoverage().then(
+      (report) => {
+        if (current) setLatest({ state: 'shown', report });
+      },
+      (error: unknown) => {
+        if (!current) return;
+        setLatest(
+          error instanceof ApiError && error.status === 404
+            ? { state: 'none' }
+            : { state: 'failed', reason: describeError(error).title },
+        );
+      },
+    );
     return () => {
       current = false;
-      if (timer !== undefined) clearTimeout(timer);
     };
-  }, [api]);
-  return latest;
+  }, [api, enabled]);
+  useEffect(() => {
+    if (!polling) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      api.getFaceCoverage().then(
+        (report) => {
+          if (current) setLatest({ state: 'shown', report });
+        },
+        () => undefined,
+      );
+    }, FACE_COVERAGE_POLL_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [api, polling, latest]);
+  const start = () => {
+    setStarting(true);
+    setRefusal(null);
+    api.startFaceCoverage({}).then(
+      (report) => {
+        setLatest({ state: 'shown', report });
+        setStarting(false);
+      },
+      (error: unknown) => {
+        const said = describeError(error);
+        setRefusal(said.detail ?? said.title);
+        setStarting(false);
+      },
+    );
+  };
+  return { latest, start, starting, refusal };
 }
 
 /** A count of tracks as its share of `whole`, the count under it: "30%", "12 of 40". */
@@ -197,9 +239,10 @@ function rereadColumns(
 
 /**
  * The System page's face coverage card: the latest measurement of where good
- * faces are lost, per camera, read only. Numbers alone: no face, name or picture. An admin starts a
- * measurement through the API; the docs' Face coverage page says how. Nothing is drawn before the
- * first measurement (the faces module's UI only once it is used).
+ * faces are lost, per camera, read only. Numbers alone: no face, name or picture. Drawn for an admin
+ * while face recognition is on, with or without a result: before the first it says so and offers
+ * Run; after, Run again. The button carries the wait (busy while Bullseye answers and while the
+ * measurement runs); the server's own days and sample are used.
  */
 export function FaceCoverageView({
   cameras,
@@ -207,13 +250,30 @@ export function FaceCoverageView({
   cameras: readonly { id: string; name: string }[];
 }): JSX.Element | null {
   const { t } = useTranslation('core');
-  const latest = useFaceCoverage();
-  if (latest.state === 'loading' || latest.state === 'none') return null;
+  const { isAdmin } = usePermissions();
+  const on = useModuleOn('faces');
+  const shown = isAdmin && on;
+  const { latest, start, starting, refusal } = useFaceCoverage(shown);
+  if (!shown || latest.state === 'loading') return null;
   const names = new Map(cameras.map((camera) => [camera.id, camera.name]));
   const name = (cameraId: string) => names.get(cameraId) ?? cameraId;
+  const busy = starting || (latest.state === 'shown' && running(latest.report));
   return (
-    <Card title={t('faceCoverage.title')}>
+    <Card
+      title={t('faceCoverage.title')}
+      action={
+        <Button variant="secondary" busy={busy} onClick={start}>
+          {latest.state === 'shown' ? t('faceCoverage.runAgain') : t('faceCoverage.run')}
+        </Button>
+      }
+    >
       <div className={styles.details}>
+        {refusal !== null && (
+          <p role="alert" className={styles.error}>
+            {refusal}
+          </p>
+        )}
+        {latest.state === 'none' && <p className={styles.quiet}>{t('faceCoverage.none')}</p>}
         {latest.state === 'failed' && (
           <p role="alert" className={styles.error}>
             {t('faceCoverage.failed', { reason: latest.reason })}

@@ -1,17 +1,24 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { ApiError, createApiClient, type ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import { PROBLEM_MEASURE_RUNNING, type FaceCoverageReport } from '../../api/types';
+import manifest from '../../modules/faces/manifest.json';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { FaceCoverageView } from './FaceCoverage';
 
 const NOW = Date.UTC(2026, 10, 30, 12, 0);
 
-function mockClient(): ApiClient {
-  return createApiClient({ fetch: createMockControlPlane(NOW).fetch });
+/** A box with face recognition on, as the card needs. */
+async function mockClient(): Promise<ApiClient> {
+  const mock = createMockControlPlane(NOW, { catalogued: manifest.models });
+  const client = createApiClient({ fetch: (input, init) => mock.fetch(input, init) });
+  await client.updateCameraSettings('gate', {
+    values: { 'analysis.face_recognition': true },
+  });
+  return client;
 }
 
 function renderView(client: ApiClient, cameras: { id: string; name: string }[] = []) {
@@ -23,7 +30,7 @@ function renderView(client: ApiClient, cameras: { id: string; name: string }[] =
 }
 
 test('before the first measurement the card says so and offers Run', async () => {
-  renderView(mockClient());
+  renderView(await mockClient());
 
   const card = await screen.findByRole('region', { name: 'Face coverage' });
   expect(within(card).getByText('No measurement yet.')).toBeInTheDocument();
@@ -32,7 +39,7 @@ test('before the first measurement the card says so and offers Run', async () =>
 });
 
 test('Run starts the measurement, busy on the button until it answers, then the table shows', async () => {
-  const client = mockClient();
+  const client = await mockClient();
   let answer: (report: FaceCoverageReport) => void = () => undefined;
   const startFaceCoverage = vi.fn(
     () =>
@@ -56,7 +63,7 @@ test('Run starts the measurement, busy on the button until it answers, then the 
 });
 
 test('while the measurement plans or re-reads, its progress shows and the button is busy', async () => {
-  const client = mockClient();
+  const client = await mockClient();
   await client.startFaceCoverage({ sample: 50 });
   const done = await client.getFaceCoverage();
   const reading: FaceCoverageReport = { ...done, state: 'reading', pending: 12 };
@@ -68,7 +75,7 @@ test('while the measurement plans or re-reads, its progress shows and the button
 });
 
 test('a 409 says its reason on the card', async () => {
-  const client = mockClient();
+  const client = await mockClient();
   const startFaceCoverage = vi.fn(() =>
     Promise.reject(
       new ApiError({
@@ -90,8 +97,8 @@ test('a 409 says its reason on the card', async () => {
 });
 
 test('a non-admin never sees the card, and nothing is asked', async () => {
-  const client = mockClient();
-  const getFaceCoverage = vi.fn(client.getFaceCoverage);
+  const client = await mockClient();
+  const getFaceCoverage = vi.fn(() => client.getFaceCoverage());
   const { container } = render(
     <ApiContext value={{ ...client, getFaceCoverage }}>
       <AsAdmin me={{ ...ADMIN_ME, isAdmin: false }}>
@@ -105,7 +112,7 @@ test('a non-admin never sees the card, and nothing is asked', async () => {
 });
 
 test("the latest measurement is a table of numbers per camera, under the camera's name", async () => {
-  const client = mockClient();
+  const client = await mockClient();
   const [first] = (await client.listDevices()).map((device) => device.id);
   await client.startFaceCoverage({ days: 7, sample: 0 });
 
@@ -121,7 +128,7 @@ test("the latest measurement is a table of numbers per camera, under the camera'
 });
 
 test('a dense re-read is a second table beside the normal reads', async () => {
-  const client = mockClient();
+  const client = await mockClient();
   await client.startFaceCoverage({ sample: 50 });
 
   renderView(client);

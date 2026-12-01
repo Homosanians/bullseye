@@ -11,7 +11,9 @@ events. Nothing is deleted.
 
 ## Starting a measurement
 
-Only admins can start one. Face recognition must be on.
+Only admins can start one. Face recognition must be on. In the app, open **System**, find the **Face coverage** card and press **Run**
+(**Run again** once there is a result). The card uses the default days and sample, shows the progress while it runs, and says why if one
+already runs. Through the API:
 
 ```
 POST /api/v1/faces/coverage
@@ -27,7 +29,7 @@ returns the latest measurement, with the dense re-read's
 counts so far, whether face recognition is on or off. It returns 404 before the first measurement. Only one measurement runs at a time:
 while one is planning, or while any of its re-read work is still queued (also work left from before a restart), starting another answers 409.
 
-The latest measurement is shown on the **System** page, in the **Face coverage** card, which appears once there is one. It is kept in
+The latest measurement is shown on the **System** page, in the **Face coverage** card, which admins see while face recognition is on, with a result or without. It is kept in
 memory only, so a restart forgets it.
 
 ## What the analysis counts
