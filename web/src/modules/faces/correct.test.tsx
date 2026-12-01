@@ -373,6 +373,37 @@ test('a face split off from a person asks once before it is added to them', asyn
   expect(asked).toBe(1);
 });
 
+test('an add to a person the face was said not to be asks first, also when another tab said it', async () => {
+  const api = await box();
+  const adding = vi.spyOn(api, 'addFaceSample');
+  const user = renderFaces(api, 'sightings');
+  const list = await sightingsList();
+  const row = await within(list).findByTestId('sighting-face-3');
+  // Another tab says Not Person A; this one still shows the row as it was.
+  await api.notFaceSighting('face-3', { identityId: 'person-a' });
+
+  await user.click(within(row).getByRole('button', { name: 'Identify' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Identify' });
+  await user.click(await within(dialog).findByRole('option', { name: 'Person A' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+  expect(
+    await within(dialog).findByText('You said this is not Person A. Add anyway?'),
+  ).toBeInTheDocument();
+  expect(adding).toHaveBeenCalledTimes(1);
+  await user.click(within(dialog).getByRole('button', { name: 'Add anyway' }));
+
+  await waitFor(() => {
+    expect(adding).toHaveBeenLastCalledWith('person-a', {
+      sightingId: 'face-3',
+      confirmNotPerson: true,
+    });
+  });
+  await waitFor(() => {
+    expect(within(list).getByTestId('sighting-face-3')).toHaveTextContent('Person A');
+  });
+});
+
 test("a group's sighting offers Move to…, which takes it out of the panel in place", async () => {
   const api = await box();
   const moving = vi.spyOn(api, 'addFaceSample');
