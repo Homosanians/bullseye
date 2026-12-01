@@ -56,6 +56,8 @@ export interface ProblemDetails {
   linkedPerson?: { id: string; name: string };
   /** Extension member of `PROBLEM_FACE_SPLIT_FROM`: the person the face was split off from. */
   splitFrom?: { id: string; name: string };
+  /** Extension member of `PROBLEM_FACE_NOT_PERSON`: the person the face was said not to be. */
+  notPerson?: { id: string; name: string };
   /** Extension member of `PROBLEM_MODULE_DATA_DEPENDENTS`: the other modules' rows that go with the data. */
   dependents?: ModuleDataDependent[];
   /** Extension member of `PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED` and `PROBLEM_CERTIFICATE_NOT_SHOWN`: the certificate the box saw. */
@@ -332,6 +334,12 @@ export const PROBLEM_FACE_GROUP_LINKED = 'urn:bullseye:problem:face-group-linked
  * (`splitFrom`); ask again with `confirmSplit: true` to add it all the same.
  */
 export const PROBLEM_FACE_SPLIT_FROM = 'urn:bullseye:problem:face-split-from';
+/**
+ * 409: a face being added to a person was said not to be them, perhaps in another tab
+ * (`notPerson`); ask again with `confirmNotPerson: true` to add it all the same, which takes back
+ * the Not (2026-12-02).
+ */
+export const PROBLEM_FACE_NOT_PERSON = 'urn:bullseye:problem:face-not-person';
 /** 409: deleting a module's data while it is on for any camera; switch it off first. */
 export const PROBLEM_MODULE_ON = 'urn:bullseye:problem:module-on';
 /** 422: an analysis replay's span is longer than `analysis.replay_max_seconds` (`maxSeconds`). */
@@ -5803,8 +5811,9 @@ export interface NotFacePersonRequest {
 
 /**
  * Move to…: the sighting taken off `from` and added to `identityId`, or made a new person `name`.
- * `resolve` and `confirmSplit` answer the add's questions, as on `AddFaceSampleRequest`; a new
- * person that looks like someone answers with `newPerson`, or `addToExisting` and `identityId`.
+ * `resolve`, `confirmSplit` and `confirmNotPerson` answer the add's questions, as on
+ * `AddFaceSampleRequest`; a new person that looks like someone answers with `newPerson`, or
+ * `addToExisting` and `identityId`.
  */
 export interface MoveFaceSightingRequest {
   from: string;
@@ -5812,6 +5821,7 @@ export interface MoveFaceSightingRequest {
   name?: string;
   resolve?: FaceSampleResolve | FaceGroupResolve;
   confirmSplit?: boolean;
+  confirmNotPerson?: boolean;
 }
 
 /** A sighting as it is after a correction, for its row's place; null when it has no face event. */
@@ -6005,6 +6015,8 @@ export interface AddFaceSampleRequest {
   resolve?: FaceSampleResolve;
   /** Add it although it was split off from this person earlier (409 `PROBLEM_FACE_SPLIT_FROM`). */
   confirmSplit?: boolean;
+  /** Add it although it was said not to be this person (409 `PROBLEM_FACE_NOT_PERSON`). */
+  confirmNotPerson?: boolean;
 }
 
 /** The answer to a face or group linked to someone else, once a 409 has said whom: add it to the person chosen all the same. */

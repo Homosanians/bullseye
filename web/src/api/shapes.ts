@@ -750,6 +750,13 @@ export function toProblem(value: unknown, status: number): ProblemDetails {
   ) {
     problem.linkedPerson = { id: body.linkedPerson.id, name: body.linkedPerson.name };
   }
+  // PROBLEM_FACE_SPLIT_FROM's and PROBLEM_FACE_NOT_PERSON's person, named in the add's question.
+  for (const key of ['splitFrom', 'notPerson'] as const) {
+    const person = body[key];
+    if (isRecord(person) && isString(person.id) && isString(person.name)) {
+      problem[key] = { id: person.id, name: person.name };
+    }
+  }
   if (
     Array.isArray(body.uses) &&
     body.uses.every((use) => isRecord(use) && isString(use.kind) && isString(use.description))

@@ -22,6 +22,7 @@ import {
   PROBLEM_CALIBRATION_NOT_PROPOSED,
   PROBLEM_CALIBRATION_CHANGED,
   PROBLEM_FACE_GROUP_LINKED,
+  PROBLEM_FACE_NOT_PERSON,
   PROBLEM_FORBIDDEN,
   PROBLEM_MODULE_OFF,
   PROBLEM_NOT_FOUND,
@@ -438,6 +439,27 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       sighting.confidence = null;
       sighting.matchedSampleId = null;
     }
+  }
+  /**
+   * An add to a person the sighting was said not to be asks first (409), as the server does; once
+   * confirmed, the Not is taken back.
+   */
+  function askNotPerson(
+    sighting: StoredSighting,
+    identity: StoredIdentity,
+    confirmed: boolean | undefined,
+  ) {
+    const said = notPeople.get(sighting.id);
+    if (said?.has(identity.id) !== true) return undefined;
+    if (confirmed !== true) {
+      return problem(409, 'This face was said not to be this person', {
+        type: PROBLEM_FACE_NOT_PERSON,
+        detail: `You said this is not ${identity.name}. Add anyway?`,
+        notPerson: { id: identity.id, name: identity.name },
+      });
+    }
+    said.delete(identity.id);
+    return undefined;
   }
   /** A group's sighting, made a sighting of its own once it is named (it leaves its group). */
   function groupSighting(id: string): StoredSighting | undefined {
@@ -914,6 +936,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           linkedPerson: { id: linked.id, name: linked.name },
         });
       }
+      const notAsked = askNotPerson(sighting, identity, request.confirmNotPerson);
+      if (notAsked) return notAsked;
       return unusable(sighting, 'sightingId') ?? ok(201, addSample(identity, sighting));
     },
 
@@ -1266,6 +1290,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       }
       const refusedFace = unusable(sighting, toNew ? 'id' : 'sightingId');
       if (refusedFace) return refusedFace;
+      const notAsked = to && askNotPerson(sighting, to, request.confirmNotPerson);
+      if (notAsked) return notAsked;
       const identity: StoredIdentity = to ?? {
         id: newId('person'),
         name: (request.name ?? '').trim(),

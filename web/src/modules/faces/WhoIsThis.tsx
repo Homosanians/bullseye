@@ -13,6 +13,7 @@ import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
 import {
   PROBLEM_FACE_GROUP_LINKED,
+  PROBLEM_FACE_NOT_PERSON,
   PROBLEM_FACE_SPLIT_FROM,
   type FaceIdentityRef,
   type FaceGroupResolve,
@@ -76,6 +77,12 @@ type Row =
 
 const rowKey = (row: Row) => (row.kind === 'new' ? 'new' : row.person.id);
 
+/** The add's questions already answered yes: split off earlier, said not to be them. */
+interface Confirmed {
+  split?: boolean;
+  notPerson?: boolean;
+}
+
 /**
  * The calls each answer makes, byte for byte the old dialogs': a person picked
  * adds the faces to them (a group's agreeing faces, or a face as a sample), and a 409 for a face
@@ -83,10 +90,11 @@ const rowKey = (row: Row) => (row.kind === 'new' ? 'new' : row.person.id);
  */
 function answers(api: ReturnType<typeof useApi>, target: FaceTarget) {
   return {
-    add: (identityId: string, resolve?: FaceSampleResolve, confirmSplit = false) => {
+    add: (identityId: string, resolve?: FaceSampleResolve, confirmed: Confirmed = {}) => {
       const answered = {
         ...(resolve === undefined ? {} : { resolve }),
-        ...(confirmSplit ? { confirmSplit } : {}),
+        ...(confirmed.split === true ? { confirmSplit: true } : {}),
+        ...(confirmed.notPerson === true ? { confirmNotPerson: true } : {}),
       };
       switch (target.kind) {
         case 'group':
@@ -166,11 +174,13 @@ export function WhoIsThis({
   );
   // A new person whose faces look like someone (409): asked to add to them or make a new person.
   const [naming, setNaming] = useState<{ name: string; linked: FaceIdentityRef } | null>(null);
-  // A face split off from the person picked earlier (409): asked once.
+  // A face split off from the person picked earlier (409), or said not to be them
+  // (409, 2026-12-02, perhaps in another tab): asked once, with the answers given so far.
   const [split, setSplit] = useState<{
     asked: FaceIdentityRef;
     resolve: FaceSampleResolve | undefined;
-    from: FaceIdentityRef;
+    question: string;
+    confirmed: Confirmed;
   } | null>(null);
   const failures = useSaveFailures();
   const calls = answers(api, target);
@@ -248,14 +258,14 @@ export function WhoIsThis({
     label: string,
     person: FaceIdentityRef,
     resolve?: FaceSampleResolve,
-    confirmSplit = false,
+    confirmed: Confirmed = {},
   ) {
     if (busy !== null) return;
     setRefusal(null);
     failures.succeed(key);
     setBusy(key);
     try {
-      await calls.add(person.id, resolve, confirmSplit);
+      await calls.add(person.id, resolve, confirmed);
       onDone();
     } catch (refused) {
       setBusy(null);
@@ -268,13 +278,27 @@ export function WhoIsThis({
         setLinked({ asked: person, linked: other });
         return;
       }
-      const splitFrom =
-        refused instanceof ApiError && refused.problem.type === PROBLEM_FACE_SPLIT_FROM
-          ? refused.problem.splitFrom
-          : undefined;
-      if (splitFrom !== undefined && !confirmSplit) {
+      // Asked once each, the answers given before kept: split off earlier, said not to be them.
+      const problem = refused instanceof ApiError ? refused.problem : undefined;
+      const question =
+        problem?.type === PROBLEM_FACE_SPLIT_FROM &&
+        problem.splitFrom !== undefined &&
+        confirmed.split !== true
+          ? {
+              question: t('faces.splitFromAsk', { name: problem.splitFrom.name }),
+              confirmed: { ...confirmed, split: true },
+            }
+          : problem?.type === PROBLEM_FACE_NOT_PERSON &&
+              problem.notPerson !== undefined &&
+              confirmed.notPerson !== true
+            ? {
+                question: t('faces.notPersonAsk', { name: problem.notPerson.name }),
+                confirmed: { ...confirmed, notPerson: true },
+              }
+            : undefined;
+      if (question !== undefined) {
         setLinked(null);
-        setSplit({ asked: person, resolve, from: splitFrom });
+        setSplit({ asked: person, resolve, ...question });
         return;
       }
       const reason =
@@ -343,7 +367,7 @@ export function WhoIsThis({
   if (split !== null) {
     return (
       <div className={styles.picker}>
-        <p className={styles.ask}>{t('faces.splitFromAsk', { name: split.from.name })}</p>
+        <p className={styles.ask}>{split.question}</p>
         {failures.announcer}
         <div className={styles.answers}>
           <Button
@@ -358,7 +382,7 @@ export function WhoIsThis({
             busy={busy === 'split'}
             saveFailure={failures.of('split')}
             onClick={() =>
-              void add('split', t('faces.addAnyway'), split.asked, split.resolve, true)
+              void add('split', t('faces.addAnyway'), split.asked, split.resolve, split.confirmed)
             }
           >
             {t('faces.addAnyway')}
