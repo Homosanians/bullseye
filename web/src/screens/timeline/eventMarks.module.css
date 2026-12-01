@@ -12,7 +12,7 @@
   pointer-events: none;
 }
 
-.eventMark {
+.mark {
   position: absolute;
   right: 0;
   box-sizing: border-box;
@@ -40,7 +40,7 @@
  * open (data-lit) the pill grows (`--scale-hover-grow`) and its border takes the accent; it
  * shrinks back when the pointer or the focus leaves. It never pulses. The focus adds a ring.
  */
-.eventMark:focus-visible {
+.mark:focus-visible {
   outline: none;
 }
 
@@ -62,12 +62,12 @@
     border-color var(--motion-hover-grow) ease;
 }
 
-.eventMark[data-lit] .pill {
+.mark[data-lit] .pill {
   border-color: var(--color-accent);
   transform: scale(var(--scale-hover-grow));
 }
 
-.eventMark:focus-visible .pill {
+.mark:focus-visible .pill {
   box-shadow: 0 0 0 calc(2 * var(--border-width)) var(--color-focus-ring);
 }
 

@@ -221,7 +221,7 @@ export function EventMarks({
               )}
               <button
                 type="button"
-                className={styles.eventMark}
+                className={styles.mark}
                 data-testid="event-mark"
                 data-event-mark=""
                 data-source={single ? first.source : undefined}

@@ -3,7 +3,7 @@
  * the shared busy spinner in the picture's middle. It takes no clicks: the controls under it and
  * the play button keep working.
  */
-.pictureBusy {
+.mark {
   position: absolute;
   inset: 0;
   pointer-events: none;
