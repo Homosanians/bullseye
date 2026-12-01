@@ -15,6 +15,7 @@ import { describeError } from './errors';
 import { LoadFailure } from '../components/LoadFailure';
 import { AiLoadView, useAiLoad } from './system/AiLoad';
 import { CameraFiguresView } from './system/CameraFigures';
+import { FaceCoverageView } from './system/FaceCoverage';
 import { Charts } from './system/Charts';
 import { CodecsCard, Hardware } from './system/Hardware';
 import { HealthProblems } from './system/HealthProblems';
@@ -157,6 +158,7 @@ function SystemPage(): JSX.Element {
             range={range}
             nowMs={aiLoad.data?.nowUnixMs ?? 0}
           />
+          <FaceCoverageView cameras={data.cameras} />
           <Hardware hardware={data.hardware} cameras={data.cameras} version={data.version} />
         </ChartCrosshair>
       )}

@@ -595,28 +595,62 @@ public sealed class LogDatabase : IDisposable
         END;
         """,
 
+        // The measure class: an admin's measurement of what a module could read, whose answers are only counted. Safe to
+        // run again: a copy left by a stopped run is dropped first, and the rebuild keeps every row and column as it is.
+        """
+        DROP TABLE IF EXISTS tier2_jobs_new;
+        CREATE TABLE tier2_jobs_new (
+            id TEXT PRIMARY KEY,
+            object_id TEXT,
+            camera_id TEXT NOT NULL,
+            module TEXT NOT NULL,
+            klass TEXT NOT NULL CHECK (klass IN ('alert', 'detection', 'catchup', 'reindex', 'offset', 'recheck', 'measure')),
+            from_ms INTEGER NOT NULL,
+            to_ms INTEGER NOT NULL,
+            moments TEXT NOT NULL DEFAULT '[]',
+            state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'held')),
+            attempts INTEGER NOT NULL DEFAULT 0,
+            reindex_id TEXT,
+            not_before_ms INTEGER NOT NULL DEFAULT 0,
+            enqueued_ms INTEGER NOT NULL,
+            started_from_ms INTEGER NULL,
+            part_model TEXT NULL,
+            part_model_version TEXT NULL) WITHOUT ROWID;
+        INSERT INTO tier2_jobs_new (id, object_id, camera_id, module, klass, from_ms, to_ms, moments, state, attempts, reindex_id, not_before_ms, enqueued_ms,
+                started_from_ms, part_model, part_model_version)
+            SELECT id, object_id, camera_id, module, klass, from_ms, to_ms, moments, state, attempts, reindex_id, not_before_ms, enqueued_ms,
+                started_from_ms, part_model, part_model_version FROM tier2_jobs;
+        DROP TABLE tier2_jobs;
+        ALTER TABLE tier2_jobs_new RENAME TO tier2_jobs;
+        CREATE INDEX tier2_jobs_next ON tier2_jobs (state, klass, module, enqueued_ms);
+        CREATE INDEX tier2_jobs_by_object ON tier2_jobs (object_id) WHERE object_id IS NOT NULL;
+        CREATE INDEX tier2_jobs_by_reindex ON tier2_jobs (reindex_id) WHERE reindex_id IS NOT NULL;
+        CREATE INDEX tier2_jobs_by_module ON tier2_jobs (module);
+        """,
+
         // Correcting a face in place. Not <name>: a track that is not a person, kept apart from the face rows as the splits
         // are, so a re-index (which writes those again) or a catch-up never names the track as them again. The sample a name matched, kept
         // with the decision (one row a track, written whenever the track is decided): a track decided before has none. Both are the faces
         // module's own tables, and a row goes with its object, whatever deletes it.
+        // Safe to run again: every table, index and trigger is created only if missing.
         """
-        CREATE TABLE faces_not_person (
+        CREATE TABLE IF NOT EXISTS faces_not_person (
             object_id TEXT NOT NULL,
             identity_id TEXT NOT NULL,
             created_ms INTEGER NOT NULL,
             PRIMARY KEY (object_id, identity_id)) WITHOUT ROWID;
-        CREATE INDEX faces_not_person_by_identity ON faces_not_person (identity_id);
-        CREATE TRIGGER faces_not_person_with_objects AFTER DELETE ON objects
+        CREATE INDEX IF NOT EXISTS faces_not_person_by_identity ON faces_not_person (identity_id);
+        CREATE TRIGGER IF NOT EXISTS faces_not_person_with_objects AFTER DELETE ON objects
         BEGIN
             DELETE FROM faces_not_person WHERE object_id = old.id;
         END;
-        CREATE TABLE faces_matched_samples (
+        CREATE TABLE IF NOT EXISTS faces_matched_samples (
             object_id TEXT PRIMARY KEY,
             identity_id TEXT NOT NULL,
             sample_id TEXT NOT NULL,
             decided_ms INTEGER NOT NULL) WITHOUT ROWID;
-        CREATE INDEX faces_matched_samples_by_identity ON faces_matched_samples (identity_id);
-        CREATE TRIGGER faces_matched_samples_with_objects AFTER DELETE ON objects
+        CREATE INDEX IF NOT EXISTS faces_matched_samples_by_identity ON faces_matched_samples (identity_id);
+        CREATE TRIGGER IF NOT EXISTS faces_matched_samples_with_objects AFTER DELETE ON objects
         BEGIN
             DELETE FROM faces_matched_samples WHERE object_id = old.id;
         END;

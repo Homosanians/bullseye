@@ -2127,6 +2127,48 @@ export const english = {
       settingsInfo:
         'Kept in this browser only. The theme button in the top bar (in More on a phone) offers the same three: System, Light and Dark.',
     },
+    faceCoverage: {
+      title: 'Face coverage',
+      failed: 'The face coverage could not be loaded. {reason}.',
+      planning: 'Reading the person tracks of the window.',
+      planFailed: 'The person tracks of the window could not be read. Start the measurement again.',
+      window: 'Person tracks from {from} to {to}.',
+      noTracks: 'No person tracks in this window.',
+      ofTracks: '{part} of {whole}',
+      px: '{value} px',
+      camera: 'Camera',
+      tracks: 'Tracks',
+      withFace: 'With face',
+      faceHeight: 'Face height',
+      quality: 'Quality',
+      face80: 'Face 80 px',
+      nearestCut: 'Nearest cut',
+      nearestCutInfo:
+        'Tracks whose largest box touched an edge of the picture, so the moment the person was nearest was never read again.',
+      secondSkipped: 'Second pass skipped',
+      secondSkippedInfo:
+        'Tracks whose first pass read a face at or above the least confidence, so the near moments were not read.',
+      headSize: 'Head estimate',
+      headSizeInfo:
+        "A seventh of the largest person box, in the main stream's pixels. A box cut at the edge makes it smaller than the real head.",
+      lost: 'Lost faces',
+      lostInfo: 'Tracks whose head estimate was at least 80 px while no face was read that large.',
+      rereadTitle: 'Dense re-read',
+      rereading:
+        'Dense re-read of the newest tracks: {count, plural, one {# job} other {# jobs}} left.',
+      rereadDone: 'Dense re-read of {count, plural, one {# track} other {# tracks}}.',
+      done: 'Done',
+      bestFace: 'Best face',
+      normalFace: 'Normal face',
+      bestQuality: 'Best quality',
+      best80: 'Best 80 px',
+      normal80: 'Normal 80 px',
+      gained: 'Gained',
+      gainedInfo: 'Tracks the head crop read at 80 px or more where the normal passes did not.',
+      bestAt: 'Best at',
+      bestAtInfo: 'Where in the track the best face was: 0% its start, 100% its end.',
+      bestCut: 'Best cut',
+    },
   },
   smart_search: {
     metrics: {

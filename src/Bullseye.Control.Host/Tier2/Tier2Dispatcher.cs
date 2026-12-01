@@ -106,6 +106,12 @@ public sealed class Tier2Dispatcher : BackgroundService
     public IReadOnlyList<ITier2Results> Results { get; init; } = [];
 
     /// <summary>
+    /// Where the answers of a module's <see cref="Tier2Classes.Measure"/> jobs go, never to <see cref="Results"/>: a measurement only counts
+    /// what could be read and stores nothing. A module with none here (its run gone with a restart) has its measure jobs settled with nothing kept.
+    /// </summary>
+    public IReadOnlyList<ITier2Results> Measures { get; init; } = [];
+
+    /// <summary>
     /// The re-index runs (Task 15): a <c>reindex</c> job goes with its run's audited <c>range</c> or <c>all</c> grant instead of a job
     /// grant, and every job of a run that leaves the queue is counted on its run. None: re-index jobs go with job grants and are not counted.
     /// </summary>
@@ -1162,16 +1168,16 @@ public sealed class Tier2Dispatcher : BackgroundService
         }
     }
 
-    /// <summary>The results of the job's module; null for a module with none.</summary>
+    /// <summary>The results of the job's module, its measurement's for a measure job (never its module's); null for a module with none.</summary>
     private ITier2Results? ResultsOf(Tier2QueuedJob job) =>
-        Results.FirstOrDefault(each => string.Equals(each.ModuleId, job.Module, StringComparison.Ordinal));
+        (job.Klass == Tier2Classes.Measure ? Measures : Results).FirstOrDefault(each => string.Equals(each.ModuleId, job.Module, StringComparison.Ordinal));
 
     /// <summary>Hands a done job's answer to its module's results; false when they could not be stored, so the job is tried again.</summary>
     private bool Store(Tier2QueuedJob job, Wire.Tier2Reply reply)
     {
         ITier2Results? results = ResultsOf(job);
         // A re-index's answer is handed over even when empty: a re-index replaces, so what the old model said goes (1g Task 6).
-        if (results is null || (reply.Enrichments.Count == 0 && job.Klass != Tier2Classes.Reindex))
+        if (results is null || (reply.Enrichments.Count == 0 && job.Klass is not (Tier2Classes.Reindex or Tier2Classes.Measure)))
         {
             return true;
         }
