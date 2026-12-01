@@ -51,12 +51,18 @@ public sealed class FaceTier2Family : ITier2Family
     }
 
     /// <summary>
-    /// Where faces are looked for: the track's box widened by <see cref="FaceModule.TargetMargin"/> on each side, inside the frame; the
-    /// cut-out when the job has no box. Null when that has no pixels inside the frame.
+    /// Where faces are looked for and on what canvas: the track's box widened by <see cref="FaceModule.TargetMargin"/> on each side, inside
+    /// the frame, on <see cref="FaceModule.DetectorInput"/>; the cut-out when the job has no box. Null when that has no pixels inside the frame.
     /// </summary>
-    public static PixelRect? Region(Tier2Frame frame)
+    public static (PixelRect Region, int Canvas)? Region(Tier2Frame frame)
     {
         ArgumentNullException.ThrowIfNull(frame);
+        return Whole(frame) is { } whole ? (whole, FaceModule.DetectorInput) : null;
+    }
+
+    /// <summary>The track's box widened by <see cref="FaceModule.TargetMargin"/> on each side, inside the frame; the cut-out without a box.</summary>
+    private static PixelRect? Whole(Tier2Frame frame)
+    {
         PixelRect box = frame.Target ?? frame.Area.Source;
         int x = frame.Target is null ? 0 : (int)Math.Round(box.Width * FaceModule.TargetMargin);
         int y = frame.Target is null ? 0 : (int)Math.Round(box.Height * FaceModule.TargetMargin);
@@ -126,7 +132,7 @@ public sealed class FaceTier2Family : ITier2Family
             }
 
             // Never on an enhanced or upscaled picture: refused before the detector sees it.
-            if (frame.Enhanced || Region(frame) is not { } region)
+            if (frame.Enhanced || Region(frame) is not (var region, var canvas))
             {
                 return [];
             }
@@ -138,7 +144,7 @@ public sealed class FaceTier2Family : ITier2Family
             bool missing = wanted && !middle && FaceModule.MiddleTierForced(frame.Settings);
             var found = new List<Tier2Finding>();
             Body? body = null;
-            foreach (FaceBox face in stages.Detector.Detect(frame.Frame, region, cancellation))
+            foreach (FaceBox face in stages.Detector.Detect(frame.Frame, region, canvas, cancellation))
             {
                 bool small = face.Rect.Height < least;
                 if ((small && !middle) || face.Rect.Width <= 0 || face.Landmarks.Count != FaceAlign.Template.Count)

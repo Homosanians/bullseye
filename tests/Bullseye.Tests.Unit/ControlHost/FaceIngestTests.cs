@@ -159,7 +159,7 @@ public sealed class FaceIngestTests : IDisposable
     }
 
     [Fact]
-    public void A_named_track_skips_the_second_pass()
+    public void A_named_track_still_gets_its_second_pass_so_a_far_match_never_stops_the_near_read()
     {
         Enrol(Ann, "Ann", onList: false);
         Tier2QueuedJob first = ConfirmedPerson();
@@ -169,7 +169,7 @@ public sealed class FaceIngestTests : IDisposable
         _harness.Time.Advance(TimeSpan.FromMinutes(1));
         Apply(EndedWithPath());
 
-        Assert.Empty(Jobs());
+        Assert.Single(Jobs());
     }
 
     [Fact]

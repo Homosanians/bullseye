@@ -86,4 +86,19 @@ public static class FaceModule
     /// margin (<c>faces_bench.py cut_out</c>), so a head at the box's edge is still inside.
     /// </summary>
     public const double TargetMargin = 0.1;
+
+    /// <summary>
+    /// The largest canvas the normal pass reads a head crop (<see cref="FaceHead"/>) on. A head crop's longer side is
+    /// about four faces (a quarter of a person's box height, widened by half its width), so on 480 the face is about 120 px, past the
+    /// embedder's 112: a larger canvas buys no better crop, while the detector's cost grows with the canvas's area (the spike: 21 ms at
+    /// 320, 84 at 640 on 4 threads). A multiple of <see cref="FaceCanvas.Multiple"/>.
+    /// </summary>
+    public const int HeadCanvas = 480;
+
+    /// <summary>
+    /// How many times taller than wide a person's box must be for its faces to be looked for in its head crop: an upright person (a standing
+    /// one is about 3 times, one cut at the knees about 2). A lower box (a person lying, bending or sitting, or a near one cut at the chest)
+    /// may hold the head anywhere, so the whole box is read.
+    /// </summary>
+    public const double UprightRatio = 2.0;
 }

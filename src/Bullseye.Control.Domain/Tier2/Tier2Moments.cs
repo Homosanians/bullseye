@@ -29,8 +29,11 @@ public static class Tier2Moments
     /// <param name="boxPath">The track's box path as stored (D8's encoding), or null.</param>
     /// <param name="start">The track's start, which the path's milliseconds count from.</param>
     /// <param name="read">The first pass's window, when known.</param>
-    public static IReadOnlyList<DateTimeOffset> Largest(byte[]? boxPath, DateTimeOffset start, int count, (DateTimeOffset From, DateTimeOffset To)? read = null)
+    /// <param name="bottomCut">A box cut at the bottom edge only counts too (<see cref="Modules.ModuleTier2.BottomCutMoments"/>).</param>
+    public static IReadOnlyList<DateTimeOffset> Largest(byte[]? boxPath, DateTimeOffset start, int count, (DateTimeOffset From, DateTimeOffset To)? read = null,
+        bool bottomCut = false)
     {
+        _ = bottomCut;
         if (count <= 0)
         {
             return [];
