@@ -185,8 +185,7 @@ licence may gain an exception for app-store distribution. Nothing of this is dec
 - **Open it as a draft** while you are still pushing. Mark it ready for review when it is done: the checks run then.
 - **Describe it**: what changed and why, how you tested it, which checks you ran, and, for a change in the UI,
   screenshots of both themes. Use the simulated cameras for screenshots, never your own cameras.
-- **Labels** group the release notes: `breaking`, `security`, `feature`, `fix`, `docs`, and `chore` for what the notes
-  leave out. A maintainer sets them if you cannot.
+- **Labels** group the release notes, as [.github/release.yml](.github/release.yml) lists them. A maintainer sets them.
 
 ### Changes to the UI
 

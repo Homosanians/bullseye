@@ -3,7 +3,7 @@
 Bullseye records your cameras and holds their passwords. We take reports about its security seriously.
 
 Bullseye is pre-release and has had no independent security review. Do not expose it directly to the internet; put it
-behind a VPN or a reverse proxy you trust, as [Installation](docs/src/content/docs/installation.md#behind-a-reverse-proxy)
+behind a reverse proxy you trust, as [Installation](docs/src/content/docs/installation.md#behind-a-reverse-proxy)
 describes.
 
 ## Supported versions

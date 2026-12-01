@@ -182,7 +182,7 @@ when an admin chooses to.
   that needs steps by hand is never installed by itself.
 
 Images are published to `ghcr.io/homosanians/bullseye` for `linux/amd64` and `linux/arm64`.
-Releases are signed with cosign. [Updating](https://homosanians.github.io/bullseye/updating/) lists
+Every release from 0.1.0, the first public one, on is signed with cosign. [Updating](https://homosanians.github.io/bullseye/updating/) lists
 the tags, the channels and what the version check sends.
 
 ### Build from source
