@@ -1,0 +1,278 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { ScanFace } from 'lucide-react';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { ApiError, createApiClient, type ApiClient } from '../../api/client';
+import { ApiContext } from '../../api/context';
+import { createMockControlPlane } from '../../api/mock';
+import type { FaceSightingsQuery } from '../../api/types';
+import type { Area } from '../../screens/areas';
+import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
+import { stubViewportWidth } from '../../test/viewport';
+import { Faces } from './Faces';
+import manifest from './manifest.json';
+
+/*
+ * Correcting a face in place, at 390 px against the mock (made-up people
+ * "Person A" and "Person B"): an edit on a row updates that row alone, never the whole list; a
+ * person's sightings come in two lists, those that can be a sample and those too small or unclear;
+ * every named sighting offers Not <name> and Move to…, shows the sample it matched, and a face
+ * split off from a person asks before it is added to them.
+ */
+
+const NOW = Date.now();
+
+beforeEach(() => {
+  stubViewportWidth(390);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  window.location.hash = '';
+});
+
+const AREA: Area = {
+  id: 'faces',
+  label: 'Faces',
+  icon: ScanFace,
+  group: 'main',
+  screen: Faces,
+  module: 'faces',
+};
+
+async function box() {
+  const mock = createMockControlPlane(NOW, { catalogued: manifest.models });
+  const api = createApiClient({ fetch: (input, init) => mock.fetch(input, init) });
+  await api.updateCameraSettings('gate', { values: { 'analysis.face_recognition': true } });
+  return api;
+}
+
+/** The mock's sightings, two to a page, so Show more has pages to keep. */
+function paged(api: ApiClient): ApiClient {
+  return {
+    ...api,
+    listFaceSightings: async (query: FaceSightingsQuery = {}) => {
+      if (query.objects !== undefined || query.identity !== undefined)
+        return api.listFaceSightings(query);
+      const all = await api.listFaceSightings({});
+      const from = query.cursor === undefined ? 0 : Number(query.cursor);
+      const next = from + 2 < all.items.length ? String(from + 2) : null;
+      return { items: all.items.slice(from, from + 2), next };
+    },
+  };
+}
+
+function renderFaces(api: ApiClient, path = '') {
+  const user = userEvent.setup();
+  render(
+    <ApiContext value={api}>
+      <AsAdmin me={ADMIN_ME}>
+        <Faces area={AREA} path={path} />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  return user;
+}
+
+type User = ReturnType<typeof userEvent.setup>;
+
+const sightingsList = () => screen.findByRole('list', { name: 'Recent sightings' });
+
+async function openPerson(user: User, name: string) {
+  const list = await screen.findByRole('list', { name: 'People' });
+  await user.click(within(list).getByRole('button', { name: new RegExp(`^${name}`) }));
+  return screen.findByRole('region', { name });
+}
+
+/** The two lists of a person's Seen N times. */
+async function seenLists(name: string) {
+  const seen = await screen.findByRole('region', { name: `Sightings of ${name}` });
+  const fit = await within(seen).findByRole('list', { name: 'Can be a sample' });
+  const rest = await within(seen).findByRole('list', { name: 'Too small or unclear' });
+  return { seen, fit, rest };
+}
+
+/** Opens a row's or tile's "⋯" and picks a command. */
+async function command(user: User, where: HTMLElement, name: string | RegExp) {
+  await user.click(within(where).getByRole('button', { name: 'Face actions' }));
+  await user.click(await screen.findByRole('menuitem', { name }));
+}
+
+test('Identify on a row of Recent sightings names that row in place, keeping the pages read', async () => {
+  const base = await box();
+  const api = paged(base);
+  const reading = vi.spyOn(api, 'listFaceSightings');
+  const user = renderFaces(api, 'sightings');
+  const list = await sightingsList();
+  await user.click(await screen.findByRole('button', { name: 'Show more' }));
+  const row = await within(list).findByTestId('sighting-face-3');
+  const pagesRead = () => reading.mock.calls.filter(([query]) => query?.objects === undefined);
+  expect(pagesRead()).toHaveLength(2);
+
+  await user.click(within(row).getByRole('button', { name: 'Identify' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Identify' });
+  await user.click(await within(dialog).findByRole('option', { name: 'Person B' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+  // The row says Person B; every row read before is still there, and no page was read again.
+  await waitFor(() => {
+    expect(within(list).getByTestId('sighting-face-3')).toHaveTextContent('Person B');
+  });
+  expect(within(list).getAllByRole('listitem')).toHaveLength(4);
+  expect(pagesRead()).toHaveLength(2);
+  expect(screen.queryByRole('status', { name: 'Recent sightings' })).toBeNull();
+});
+
+test("a person's sightings are two lists: those that can be a sample, and those too small or unclear with why", async () => {
+  const api = await box();
+  const user = renderFaces(api);
+  await openPerson(user, 'Person A');
+  const { fit, rest } = await seenLists('Person A');
+
+  // face-1 (120 px) can be a sample; face-4 (70 px) cannot, and offers no add.
+  const [large] = within(fit).getAllByRole('listitem');
+  expect(within(large as HTMLElement).getByRole('button', { name: 'Add as sample' })).toBeEnabled();
+  const [small] = within(rest).getAllByRole('listitem');
+  expect(within(small as HTMLElement).queryByRole('button', { name: 'Add as sample' })).toBeNull();
+
+  await user.click(within(small as HTMLElement).getByRole('button', { name: /^Why/ }));
+  expect(await screen.findByText('Too small: 70 px')).toBeInTheDocument();
+});
+
+test('Not <name> takes a sighting off the person in place, and offers to remove the sample it matched', async () => {
+  const api = await box();
+  const notPerson = vi.spyOn(api, 'notFaceSighting');
+  const removing = vi.spyOn(api, 'removeFaceSample');
+  const reading = vi.spyOn(api, 'listFaceSightings');
+  const user = renderFaces(api);
+  await openPerson(user, 'Person A');
+  const { fit } = await seenLists('Person A');
+  const [tile] = within(fit).getAllByRole('listitem');
+  const reads = reading.mock.calls.length;
+
+  await command(user, tile as HTMLElement, 'Not Person A');
+  const dialog = await screen.findByRole('dialog', { name: 'Not Person A' });
+  // The sample it matched is shown, and can go with it.
+  expect(within(dialog).getByRole('img', { name: /Matched sample/ })).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('checkbox', { name: 'Remove that sample too' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Not Person A' }));
+
+  await waitFor(() => {
+    expect(notPerson).toHaveBeenCalledWith('face-1', { identityId: 'person-a' });
+  });
+  expect(removing).toHaveBeenCalledWith('person-a', 'sample-a1');
+  await waitFor(() => {
+    expect(within(fit).queryAllByRole('listitem')).toHaveLength(0);
+  });
+  // Taken off in place: the person's sightings were not read again.
+  expect(reading.mock.calls.slice(reads).filter(([query]) => query?.identity !== undefined)).toHaveLength(
+    0,
+  );
+});
+
+test('Move to… opens Identify and moves the sighting through Add to X?', async () => {
+  const api = await box();
+  const moving = vi.spyOn(api, 'moveFaceSighting');
+  const user = renderFaces(api);
+  await openPerson(user, 'Person A');
+  const { fit } = await seenLists('Person A');
+  const [tile] = within(fit).getAllByRole('listitem');
+
+  await command(user, tile as HTMLElement, 'Move to…');
+  const dialog = await screen.findByRole('dialog', { name: 'Identify' });
+  // The person it is taken off is not offered.
+  expect(within(dialog).queryByRole('option', { name: 'Person A' })).toBeNull();
+  await user.click(await within(dialog).findByRole('option', { name: 'Person B' }));
+  expect(within(dialog).getByText('Add to Person B?')).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+  await waitFor(() => {
+    expect(moving).toHaveBeenCalledWith('face-1', { from: 'person-a', identityId: 'person-b' });
+  });
+  await waitFor(() => {
+    expect(within(fit).queryAllByRole('listitem')).toHaveLength(0);
+  });
+});
+
+test('Recent sightings offers Not and Move on a named row, and shows the sample it matched', async () => {
+  const api = await box();
+  const notPerson = vi.spyOn(api, 'notFaceSighting');
+  const user = renderFaces(api, 'sightings');
+  const list = await sightingsList();
+  const row = await within(list).findByTestId('sighting-face-1');
+  expect(within(row).getByRole('img', { name: /Matched sample/ })).toBeInTheDocument();
+  // An old row, named before the sample was kept with the decision, shows none.
+  const old = await within(list).findByTestId('sighting-face-4');
+  expect(within(old).queryByRole('img', { name: /Matched sample/ })).toBeNull();
+
+  await command(user, row, 'Not Person A');
+  const dialog = await screen.findByRole('dialog', { name: 'Not Person A' });
+  await user.click(within(dialog).getByRole('button', { name: 'Not Person A' }));
+
+  await waitFor(() => {
+    expect(notPerson).toHaveBeenCalledWith('face-1', { identityId: 'person-a' });
+  });
+  await waitFor(() => {
+    expect(within(list).getByTestId('sighting-face-1')).toHaveTextContent('Unknown');
+  });
+});
+
+test('a face split off from a person asks once before it is added to them', async () => {
+  const api = await box();
+  let asked = 0;
+  const splitting: ApiClient = {
+    ...api,
+    addFaceSample: async (identityId, request) => {
+      if (request.confirmSplit !== true) {
+        asked++;
+        throw new ApiError({
+          type: 'urn:bullseye:problem:face-split-from',
+          title: 'This face was split off from this person earlier',
+          status: 409,
+          splitFrom: { id: identityId, name: 'Person B' },
+        });
+      }
+      return api.addFaceSample(identityId, request);
+    },
+  };
+  const adding = vi.spyOn(splitting, 'addFaceSample');
+  const user = renderFaces(splitting, 'sightings');
+  const row = await within(await sightingsList()).findByTestId('sighting-face-3');
+  await user.click(within(row).getByRole('button', { name: 'Identify' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Identify' });
+  await user.click(await within(dialog).findByRole('option', { name: 'Person B' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+  expect(await within(dialog).findByText('Split off from Person B earlier; add anyway?')).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Add anyway' }));
+
+  await waitFor(() => {
+    expect(adding).toHaveBeenLastCalledWith('person-b', { sightingId: 'face-3', confirmSplit: true });
+  });
+  expect(asked).toBe(1);
+});
+
+test("a group's sighting offers Move to…, which takes it out of the panel in place", async () => {
+  const api = await box();
+  const moving = vi.spyOn(api, 'addFaceSample');
+  const user = renderFaces(api, 'unknown');
+  const grid = await screen.findByRole('list', { name: 'Unknown faces' });
+  const [tile] = within(grid).getAllByRole('listitem');
+  await user.click(within(tile as HTMLElement).getAllByRole('button')[0] as HTMLElement);
+  const panel = await screen.findByRole('complementary');
+  const rows = await within(panel).findAllByRole('listitem');
+  const before = rows.length;
+
+  await command(user, rows[1] as HTMLElement, 'Move to…');
+  const dialog = await screen.findByRole('dialog', { name: 'Identify' });
+  await user.click(await within(dialog).findByRole('option', { name: 'Person B' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+  await waitFor(() => {
+    expect(moving).toHaveBeenCalledTimes(1);
+  });
+  await waitFor(() => {
+    expect(within(panel).getAllByRole('listitem')).toHaveLength(before - 1);
+  });
+});
