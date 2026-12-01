@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { BoxEventModel } from '../../api/types';
 import { EventGlyph } from '../../events/EventGlyph';
@@ -6,12 +6,16 @@ import { kindLook } from '../../events/eventKinds';
 import { StillImage } from '../../search/StillImage';
 import { useEventStill } from '../../search/useStill';
 import { durationWords } from '../search/searchWords';
+import { useStageZoom } from '../useStageZoom';
+import type { Point, Size } from '../../video/zoom';
 import type { ZoneClock } from '../zoneClock';
 import { nameOf, namesEach, type CameraNaming } from './cameraNaming';
 import styles from './eventPictures.module.css';
 
 const EDGE_PX = 8;
 const GAP_PX = 6;
+/** The still zooms by itself; a double tap stays the press that plays (the grid's way). */
+const NO_CENTERING: RefObject<((point: Point) => void) | null> = { current: null };
 
 interface EventPreviewProps {
   id: string;
@@ -52,6 +56,21 @@ function Preview({
   const card = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
   const still = useEventStill(first);
+  // The still pinches to zoom (Ctrl+wheel with a mouse), as a tile of the grid does: in the
+  // installed app the page itself does not zoom (pinchGuard.ts), and a still is worth a closer
+  // look. A press still plays the event; a pinch is not a press.
+  const { picture, layer } = useStageZoom<HTMLSpanElement>(
+    true,
+    NO_CENTERING,
+    (): Size | null => {
+      const image: HTMLImageElement | null | undefined = card.current?.querySelector('img');
+      return image && image.naturalWidth > 0
+        ? { width: image.naturalWidth, height: image.naturalHeight }
+        : null;
+    },
+    'cover',
+    'grid',
+  );
 
   useLayoutEffect(() => {
     const mark = anchor.getBoundingClientRect();
@@ -110,14 +129,18 @@ function Preview({
           onPlay(first);
         }}
       >
-        <StillImage
-          cameraName={name}
-          time={time}
-          still={still}
-          words={(ms) => clock.clock(ms)}
-          minuteWords={(ms) => clock.minute(ms)}
-          className={styles.previewStill}
-        />
+        <span ref={picture} className={styles.previewZoom} data-zoomable="">
+          <span ref={layer} className={styles.previewZoomLayer}>
+            <StillImage
+              cameraName={name}
+              time={time}
+              still={still}
+              words={(ms) => clock.clock(ms)}
+              minuteWords={(ms) => clock.minute(ms)}
+              className={styles.previewStill}
+            />
+          </span>
+        </span>
         <span className={styles.previewKind}>
           <EventGlyph look={look} /> {look.label}
           {more > 0 && <span className={styles.previewMore}> and {more} more</span>}
