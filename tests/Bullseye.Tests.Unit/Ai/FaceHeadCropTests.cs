@@ -69,9 +69,10 @@ public sealed class FaceHeadCropTests
     }
 
     [Fact]
-    public void A_near_person_cut_at_the_chest_is_read_whole_as_the_head_may_reach_below_the_crop()
+    public void A_near_person_cut_at_the_chest_gets_a_head_crop_reaching_down_by_the_box_s_width()
     {
-        // Head and shoulders only, cut at the picture's bottom: 600 px tall, 400 wide. The head is a third of this box, not a seventh.
+        // Head and shoulders only, cut at the picture's bottom: 600 px tall, 400 wide. The head is a third of this box, not a seventh, so
+        // the crop reaches 0.8 of the width (320 px) below the box's top rather than 30 % of its height (180 px).
         var person = new PixelRect(800, 480, 400, 600);
         var detector = new Recorder([]);
         using ITier2Models models = new FaceTier2Family(_ => new FaceStages(detector, new NoEmbedder())).Load(default);
@@ -79,7 +80,38 @@ public sealed class FaceHeadCropTests
         models.Run(Frame(person, measure: false), default);
 
         (PixelRect region, int canvas) = Assert.Single(detector.Calls);
-        Assert.Equal(new PixelRect(760, 420, 480, 660), region);
+        Assert.Equal(new PixelRect(700, 420, 600, 380), region);
+        Assert.Equal(FaceModule.HeadCanvas, canvas);
+    }
+
+    [Fact]
+    public void The_nearest_moment_of_an_approaching_person_cut_at_the_feet_gets_a_head_crop()
+    {
+        // The near-moment fixture's last box: 383 px wide, 680 px of a 1,150 px person showing, cut at the picture's bottom. Under twice
+        // as tall as wide only because the feet are out of the picture.
+        var person = new PixelRect(768, 400, 383, 680);
+        var face = new PixelRect(910, 434, 102, 127);
+        var detector = new Recorder([face]);
+        using ITier2Models models = new FaceTier2Family(_ => new FaceStages(detector, new NoEmbedder())).Load(default);
+
+        Assert.Single(models.Run(Frame(person, measure: false), default));
+
+        (PixelRect region, int canvas) = Assert.Single(detector.Calls);
+        Assert.Equal(FaceHead.Region(person, Width, Height), region);
+        Assert.Equal(FaceModule.HeadCanvas, canvas);
+        Assert.True(region.Height < person.Height / 2);
+    }
+
+    [Fact]
+    public void A_person_lying_at_the_bottom_of_the_picture_is_read_whole()
+    {
+        var person = new PixelRect(500, 780, 800, 300);
+        var detector = new Recorder([]);
+        using ITier2Models models = new FaceTier2Family(_ => new FaceStages(detector, new NoEmbedder())).Load(default);
+
+        models.Run(Frame(person, measure: false), default);
+
+        (_, int canvas) = Assert.Single(detector.Calls);
         Assert.Equal(FaceModule.DetectorInput, canvas);
     }
 

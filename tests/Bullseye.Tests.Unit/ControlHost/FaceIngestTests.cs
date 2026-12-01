@@ -25,7 +25,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 public sealed class FaceIngestTests : IDisposable
 {
     private const string Model = FakeFaceFamily.EmbedModel, Version = "1";
-    private const int Ann = 10, Stranger = 20;
+    private const int Ann = 10, Stranger = 20, Bob = 30;
 
     private static readonly DateTimeOffset B = LogsHarness.Start.AddMinutes(-30);
 
@@ -61,7 +61,11 @@ public sealed class FaceIngestTests : IDisposable
         _embeddings = new EmbeddingStore(_harness.Database, _harness.Time);
         _jobs = new Tier2JobStore(_harness.Database, _harness.Time);
         ModuleRegistry registry = ModuleRegistry.Builtin();
-        _enqueuer = new Tier2Enqueuer(registry.All, _jobs, _enrichments, _objects, _settings, _harness.Time, _harness.Loggers) { RulesOn = (_, _) => _rulesOn };
+        _enqueuer = new Tier2Enqueuer(registry.All, _jobs, _enrichments, _objects, _settings, _harness.Time, _harness.Loggers)
+        {
+            RulesOn = (_, _) => _rulesOn,
+            ModuleSettles = (module, objectId) => module == "faces" ? _faces!.Settles(objectId) : null,
+        };
         _ingest = new AnalysisResultsIngest(_objects, _harness.Open, new BestFrameStore(_harness.Directory.Path, _harness.Loggers), new FakeAiHost(),
             "0123456789abcdef", _harness.Time, _harness.Loggers, settings: _settings)
         {
@@ -170,6 +174,134 @@ public sealed class FaceIngestTests : IDisposable
         Apply(EndedWithPath());
 
         Assert.Single(Jobs());
+    }
+
+    [Fact]
+    public void A_name_resting_on_two_crops_fit_to_be_samples_skips_the_second_pass()
+    {
+        Enrol(Ann, "Ann", onList: false);
+        Tier2QueuedJob first = ConfirmedPerson();
+
+        _faces.Accept(first, Reply(first, Crop(Ann) with { SizePx = 120 }, Crop(Ann) with { SizePx = 100 }));
+        _jobs.Complete(first.Id);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        Apply(EndedWithPath());
+
+        Assert.Empty(Jobs());
+    }
+
+    [Theory]
+    [InlineData(70, 0.7)]
+    [InlineData(120, 0.2)]
+    public void A_name_whose_best_crop_is_under_80_px_or_the_sample_quality_still_gets_its_second_pass(int size, double quality)
+    {
+        // Two agreeing crops, but the best one could not be a sample: the near moment may still bring a better face.
+        Enrol(Ann, "Ann", onList: false);
+        Tier2QueuedJob first = ConfirmedPerson();
+
+        _faces.Accept(first, Reply(first, Crop(Ann) with { SizePx = size, Quality = quality }, Crop(Ann) with { SizePx = size, Quality = quality }));
+        Assert.Equal(FaceOutcome.Named, NamedOf(Assert.Single(FaceEvents())));
+        _jobs.Complete(first.Id);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        Apply(EndedWithPath());
+
+        Assert.Single(Jobs());
+    }
+
+    [Fact]
+    public async Task A_second_pass_that_names_another_person_rewrites_the_name_quietly()
+    {
+        (string ann, _) = Enrol(Ann, "Ann", onList: true);
+        (string bob, _) = Enrol(Bob, "Bob", onList: true);
+        using var seen = new FaceChanges(_harness.Bus);
+        Tier2QueuedJob second = NamedThenSecondPass();
+
+        _faces.Accept(second, Reply(second, Crop(Bob), Crop(Bob), Crop(Bob)));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.Equal(bob, face.Data[FaceIngest.IdentityData]);
+        Assert.Equal("true", face.Data[EnrichmentIngest.ListsQuietData]);
+        EventChange[] changes = await seen.AtLeastAsync(2);
+        Assert.Equal(ann, changes[0].Event.Data[FaceIngest.IdentityData]);
+        Assert.False(changes[0].Quiet);
+        Assert.All(changes[1..], change => Assert.True(change.Quiet));
+    }
+
+    [Fact]
+    public async Task A_second_pass_that_outvotes_the_name_withdraws_it_quietly()
+    {
+        Enrol(Ann, "Ann", onList: true);
+        using var seen = new FaceChanges(_harness.Bus);
+        Tier2QueuedJob second = NamedThenSecondPass();
+
+        _faces.Accept(second, Reply(second, Crop(Stranger), Crop(Stranger), Crop(Stranger)));
+
+        BoxEvent face = Assert.Single(FaceEvents());
+        Assert.False(face.Data.ContainsKey(FaceIngest.IdentityData));
+        EventChange[] changes = await seen.AtLeastAsync(2);
+        Assert.False(changes[0].Quiet);
+        Assert.All(changes[1..], change => Assert.True(change.Quiet));
+    }
+
+    /// <summary>A track whose first pass names Ann on one crop, ended, its second pass queued and claimed.</summary>
+    private Tier2QueuedJob NamedThenSecondPass()
+    {
+        Tier2QueuedJob first = ConfirmedPerson();
+        _faces.Accept(first, Reply(first, Crop(Ann)));
+        Assert.Equal(FaceOutcome.Named, NamedOf(Assert.Single(FaceEvents())));
+        _jobs.Complete(first.Id);
+        _harness.Time.Advance(TimeSpan.FromMinutes(1));
+        Apply(EndedWithPath());
+        return Assert.Single(Jobs());
+    }
+
+    private static FaceOutcome NamedOf(BoxEvent face) => face.Data.ContainsKey(FaceIngest.IdentityData) ? FaceOutcome.Named : FaceOutcome.Unknown;
+
+    /// <summary>The face events' changes the bus carries, in order.</summary>
+    private sealed class FaceChanges : IDisposable
+    {
+        private readonly List<EventChange> _changes = [];
+        private readonly IDisposable _subscription;
+
+        public FaceChanges(Bullseye.Control.Host.Events.EventBus bus)
+        {
+            _subscription = bus.Subscribe("face-changes", (change, _) =>
+            {
+                if (change.Event.Kind == "face")
+                {
+                    lock (_changes)
+                    {
+                        _changes.Add(change);
+                    }
+                }
+
+                return ValueTask.CompletedTask;
+            });
+        }
+
+        public async Task<EventChange[]> AtLeastAsync(int count)
+        {
+            DateTime until = DateTime.UtcNow.AddSeconds(10);
+            while (DateTime.UtcNow < until)
+            {
+                lock (_changes)
+                {
+                    if (_changes.Count >= count)
+                    {
+                        return [.. _changes];
+                    }
+                }
+
+                await Task.Delay(20);
+            }
+
+            lock (_changes)
+            {
+                return [.. _changes];
+            }
+        }
+
+        public void Dispose() => _subscription.Dispose();
     }
 
     [Fact]
@@ -511,7 +643,7 @@ public sealed class FaceIngestTests : IDisposable
             return (person.Id, string.Empty);
         }
 
-        IdentityList list = _lists.Create("faces", "Family")!;
+        IdentityList list = _lists.Create("faces", name + " watch")!;
         Assert.True(_lists.AddMember("faces", list.Id, person.Id, "admin"));
         return (person.Id, list.Id);
     }
@@ -571,7 +703,7 @@ public sealed class FaceIngestTests : IDisposable
             {
                 ["box"] = new[] { 10, 10, 40, 40 },
                 ["quality"] = crop.Quality,
-                ["size_px"] = crop.Small ? 24 : 60,
+                ["size_px"] = crop.Small ? 24 : crop.SizePx,
                 ["detector"] = "fake-face-detect",
             };
             if (crop.Small)
@@ -611,6 +743,8 @@ public sealed class FaceIngestTests : IDisposable
         public bool Small { get; init; }
 
         public double Quality { get; init; } = 0.7;
+
+        public int SizePx { get; init; } = 60;
 
         public double? Body { get; init; }
 

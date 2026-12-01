@@ -44,16 +44,12 @@ public sealed class Tier2MomentsTests
     }
 
     [Fact]
-    public void Faces_read_the_near_moment_and_always_run_the_second_pass_while_plates_keep_today_s_rule()
+    public void Faces_read_the_near_moment_while_plates_keep_today_s_rule()
     {
         var registry = Bullseye.Control.Host.Modules.ModuleRegistry.Builtin();
-        Bullseye.Control.Domain.Modules.ModuleTier2 faces = registry.Find("faces")!.Tier2!;
-        Bullseye.Control.Domain.Modules.ModuleTier2 plates = registry.Find("plates")!.Tier2!;
 
-        Assert.True(faces.BottomCutMoments);
-        Assert.True(faces.AlwaysSecondPass);
-        Assert.False(plates.BottomCutMoments);
-        Assert.False(plates.AlwaysSecondPass);
+        Assert.True(registry.Find("faces")!.Tier2!.BottomCutMoments);
+        Assert.False(registry.Find("plates")!.Tier2!.BottomCutMoments);
     }
 
     [Fact]

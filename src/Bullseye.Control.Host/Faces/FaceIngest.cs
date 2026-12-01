@@ -205,6 +205,13 @@ public sealed class FaceIngest : ITier2Results
         Decide(row, quiet: Tier2Classes.IsBackfill(job.Klass), gallery);
     }
 
+    /// <inheritdoc/>
+    public bool? Settles(string objectId)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        return null;
+    }
+
     /// <summary>
     /// Decides a track again against today's galleries, as a correction of the past: after a group of unknown faces was named, so its
     /// faces name the new person from then on. Its face event is only revised while it is still there, and the revision is quiet

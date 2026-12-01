@@ -207,6 +207,63 @@ public sealed class FaceListNoticeTests
         Assert.Equal(CropOf(face), told.Image);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_name_a_later_look_changes_or_withdraws_is_pushed_once_in_all(bool withdrawn)
+    {
+        // Person A on Staff is pushed. The track's second look then outvotes A: for Person B on Guests, or for no one (an unknown face,
+        // which a Strangers filter follows). The ingest writes that revision as a correction, quiet with its lists quiet: no second push.
+        await using Box box = await StartAsync();
+        IServiceProvider services = box.Walk.Host.Services;
+        DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
+        ListStore lists = services.GetRequiredService<ListStore>();
+        IdentityList guests = lists.Create("faces", "Guests")!;
+        Identity b = services.GetRequiredService<IdentityStore>().Create("faces", "person", "Person B", "admin");
+        Assert.True(lists.AddMember("faces", guests.Id, b.Id, "admin"));
+        FilterStore filters = services.GetRequiredService<FilterStore>();
+        (Filter? onGuests, _) = filters.AddPublic(box.Anna, "Guests", new FilterConditions([new ListMatchCondition([guests.Id])]));
+        (Filter? strangers, _) = filters.AddPublic(box.Anna, "Strangers", new FilterConditions([new UnknownFaceCondition()]));
+        Subscribe(services, box.Anna, onGuests!.Id, now);
+        Subscribe(services, box.Anna, strangers!.Id, now);
+
+        BoxEvent named = await FaceAsync(box);
+        Assert.Single(box.Walk.Push.Calls, call => call.UserId == box.Anna);
+
+        var data = new Dictionary<string, string>(named.Data, StringComparer.Ordinal)
+        {
+            [EnrichmentIngest.EnrichmentData] = GlobalIds.New(now, Random),
+        };
+        if (withdrawn)
+        {
+            foreach (string key in new[] { FaceIngest.IdentityData, FaceIngest.NameData, FaceIngest.MethodData, EnrichmentIngest.ConfidenceData,
+                FaceIngest.WordData, EnrichmentIngest.ListIdentitiesData })
+            {
+                data.Remove(key);
+            }
+
+            data[EnrichmentIngest.ListsData] = "[]";
+            data[UnknownFaceCondition.DataKey] = "true";
+        }
+        else
+        {
+            data[FaceIngest.IdentityData] = b.Id;
+            data[FaceIngest.NameData] = "Person B";
+            data[EnrichmentIngest.ListsData] = JsonSerializer.Serialize(new[] { guests.Id });
+            data[EnrichmentIngest.ListIdentitiesData] = JsonSerializer.Serialize(new Dictionary<string, string> { [guests.Id] = b.Id });
+            data[EnrichmentIngest.ListsQuietData] = "true";
+        }
+
+        BoxEvent revised = named with { Data = data };
+        await box.Walk.HandleAsync(new EventChange(revised, EventPhase.Updated)
+        {
+            NewFacts = [.. data.Keys.Where(key => !named.Data.TryGetValue(key, out string? held) || held != data[key])],
+            Quiet = true,
+        });
+
+        Assert.Single(box.Walk.Push.Calls, call => call.UserId == box.Anna);
+    }
+
     [Fact]
     public async Task A_retry_is_worded_for_its_recipient_as_they_are_now()
     {

@@ -77,6 +77,12 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
     /// <summary>Whether an active rule could fire on a module's read on a camera (Q3: a list match, Task 14), by camera and module id; none without it.</summary>
     public Func<string, string, bool>? RulesOn { get; init; }
 
+    /// <summary>
+    /// A module's own rule of whether a track is settled, by module id and object id (<see cref="ITier2Results.Settles"/>); null, or a null
+    /// answer, for the confidence rule.
+    /// </summary>
+    public Func<string, string, bool?>? ModuleSettles { get; init; }
+
     /// <summary>Takes a stored object for the loop; never blocks and never throws, so the ingest's lock is held no longer for it.</summary>
     public void Stored(ObjectRow stored, string phase)
     {
