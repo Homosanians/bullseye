@@ -1912,6 +1912,8 @@ export interface Me {
   playback?: { eventLeadInSeconds: number };
   /** The user's level of every feature, by id (add-only, permissions layer 1; an older box leaves it out). */
   features?: Record<string, FeatureLevel>;
+  /** Their own theme (add-only; null: never saved), so the first paint after sign-in has it. */
+  theme?: 'system' | 'light' | 'dark' | null;
 }
 
 export const USER_STATUSES = ['active', 'invited', 'disabled'] as const;
@@ -2238,6 +2240,20 @@ export type DeliveryChannels = Record<NoticeLevel, string[]>;
  * box's, `boxTimeZone`). In quiet hours normal is held, important goes silent, critical goes. While
  * `pausedUntil` is ahead only critical goes.
  */
+/**
+ * What follows one person from browser to browser (Preferences › Account). Null is never saved: the
+ * theme is then this browser's own until the app moves it to the account, once.
+ */
+export interface Preferences {
+  theme: 'system' | 'light' | 'dark' | null;
+  language: string | null;
+}
+
+export interface PreferencesRequest {
+  theme?: 'system' | 'light' | 'dark';
+  language?: string;
+}
+
 export interface DeliverySettings {
   channels: DeliveryChannels;
   quietHours: WeekSchedule | null;
@@ -3007,6 +3023,10 @@ export interface ApiRoutes {
   'PUT notifications/email': Route<{ email: string | null }, { email: string | null }>;
   /** An admin's read of another user's delivery. */
   'GET users/{userId}/delivery': Route<undefined, UserDelivery>;
+  /** The signed-in user's own preferences; another user's are never reachable. */
+  'GET me/preferences': Route<undefined, Preferences>;
+  /** What is left out (or null) keeps what is stored; 422 `theme`, `language`. */
+  'PUT me/preferences': Route<PreferencesRequest, Preferences>;
   'GET notifications/mail': Route<undefined, MailServer>;
   'PUT notifications/mail': Route<MailServerRequest, MailServer>;
   'DELETE notifications/mail': Route<undefined, undefined>;
@@ -4347,6 +4367,8 @@ export const PHASE_1B_ROUTES = [
   'PUT notifications/delivery',
   'PUT notifications/email',
   'GET users/{userId}/delivery',
+  'GET me/preferences',
+  'PUT me/preferences',
   'GET notifications/mail',
   'PUT notifications/mail',
   'DELETE notifications/mail',

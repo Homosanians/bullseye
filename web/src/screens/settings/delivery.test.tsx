@@ -11,7 +11,7 @@ import { noticeResultWords } from '../events/NotificationsTab';
 import { DeliveryCards } from './DeliveryCards';
 import type { PushState } from '../../push/pushSetup';
 import { deviceFacts, PUSH_REASONS } from './deliveryText';
-import { MyEmailCard, PushDevicesCard, PushUnavailable } from './NotificationsSection';
+import { MyEmailRow, PushDevicesCard, PushUnavailable } from './NotificationsSection';
 
 /*
  * How notices reach me: my devices (named in place), my address, the channels
@@ -337,9 +337,9 @@ test('a refused rename puts the old name back and marks the field, with no error
 test('my e-mail address saves itself when I leave the field', async () => {
   const harness = setup();
   const user = userEvent.setup();
-  show(<MyEmailCard />, harness);
+  show(<MyEmailRow />, harness);
 
-  const field = screen.getByRole('textbox', { name: 'E-mail notices go to' });
+  const field = screen.getByRole('textbox', { name: 'E-mail address' });
   await user.clear(field);
   await user.type(field, 'me@example.com');
   await user.tab();
@@ -354,8 +354,8 @@ test('my e-mail address saves itself when I leave the field', async () => {
 test('a refused address goes back to the kept one, marked', async () => {
   const harness = setup();
   const user = userEvent.setup();
-  show(<MyEmailCard />, harness);
-  const field = screen.getByRole('textbox', { name: 'E-mail notices go to' });
+  show(<MyEmailRow />, harness);
+  const field = screen.getByRole('textbox', { name: 'E-mail address' });
   const kept = (field as HTMLInputElement).value;
 
   await user.clear(field);
@@ -372,7 +372,7 @@ test('the level by channel grid shows every switch on by default and saves one f
   const user = userEvent.setup();
   show(<DeliveryCards now={() => new Date(NOW)} />, harness);
 
-  const grid = await screen.findByRole('table', { name: 'Channels for each level' });
+  const grid = await screen.findByRole('table', { name: 'Channels' });
   expect(within(grid).getAllByRole('switch')).toHaveLength(6);
   within(grid)
     .getAllByRole('switch')
@@ -482,7 +482,7 @@ test('the grid draws a column for every channel the box has, one added later inc
   });
   show(<DeliveryCards now={() => new Date(NOW)} />, harness);
 
-  const grid = await screen.findByRole('table', { name: 'Channels for each level' });
+  const grid = await screen.findByRole('table', { name: 'Channels' });
   expect(within(grid).getByRole('columnheader', { name: 'App' })).toBeVisible();
   expect(within(grid).getAllByRole('switch')).toHaveLength(9);
 });

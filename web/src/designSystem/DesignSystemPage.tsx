@@ -4587,9 +4587,9 @@ function NotificationsDeliveryPattern() {
     <Block
       id="notifications-delivery"
       title="Notifications: how notices reach me"
-      rule="The Notifications settings page is HOW (devices, my address, channels for each level, quiet hours, pause all); the Events page is WHAT (filters and their Notify). Every control saves itself (patterns/settings.md)."
+      rule="Preferences › Account › Notifications is HOW (channels for each level, my address, quiet hours, pause, my devices); the Events page is WHAT (filters and their Notify). Every control saves itself; what each level does is in the Channels (i), not a line under each level (patterns/settings.md)."
     >
-      <h3 className={styles.sub}>Channels for each level</h3>
+      <h3 className={styles.sub}>Channels</h3>
       <DoDont
         good={{
           example: (
@@ -4599,12 +4599,9 @@ function NotificationsDeliveryPattern() {
                 <span className={notificationStyles.levelHead}>Push</span>
                 <span className={notificationStyles.levelHead}>E-mail</span>
               </div>
-              {levels.map(([level, info]) => (
+              {levels.map(([level]) => (
                 <div key={level} className={notificationStyles.levelRow}>
-                  <span className={notificationStyles.levelName}>
-                    {level}
-                    <span className={notificationStyles.levelInfo}>{info}</span>
-                  </span>
+                  <span className={notificationStyles.levelName}>{level}</span>
                   {['push', 'email'].map((channel) => (
                     <span key={channel} className={notificationStyles.levelCell}>
                       <Switch

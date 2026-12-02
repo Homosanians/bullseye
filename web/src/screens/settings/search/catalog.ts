@@ -1,6 +1,5 @@
 import { areaHref } from '../../areas';
 import { DETECTION, modulesDrawn } from '../../../modules/detection/detection';
-import { TALK_INFO } from '../../../audio/talk/talkWords';
 import { kindLabel } from '../../../events/eventWords';
 import { parseEventRecordPath } from '../../../api/eventRecordPaths';
 import { choiceText, describeValue, LONG_DURATION_UNITS } from '../fields';
@@ -75,8 +74,6 @@ const SESSION_UNIT_WORDS = LONG_DURATION_UNITS.map((unit) => unit.label);
 
 /** The cards the search can show, in the order of the pages. */
 export const CARD_IDS = [
-  'general.theme',
-  'general.talk',
   'general.liveview',
   'general.privacy',
   'recording.main',
@@ -100,9 +97,6 @@ export const CARD_IDS = [
   'system.updates',
   'system.logs',
   'system.sessions',
-  'notifications.device',
-  'notifications.email',
-  'notifications.delivery',
   'notifications.health',
   'notifications.mail',
   'notifications.pushes',
@@ -129,18 +123,6 @@ export interface SearchCard {
 const settings = areaHref('settings');
 
 export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
-  'general.theme': {
-    id: 'general.theme',
-    page: ['General'],
-    title: null,
-    href: `${settings}/general`,
-  },
-  'general.talk': {
-    id: 'general.talk',
-    page: ['General'],
-    title: 'Talk',
-    href: `${settings}/general`,
-  },
   'general.liveview': {
     id: 'general.liveview',
     page: ['General'],
@@ -271,24 +253,6 @@ export const SEARCH_CARDS: Readonly<Record<CardId, SearchCard>> = {
     title: english.core.sessionLimits.title,
     href: `${settings}/system`,
   },
-  'notifications.device': {
-    id: 'notifications.device',
-    page: ['Notifications'],
-    title: 'This device',
-    href: `${settings}/notifications`,
-  },
-  'notifications.email': {
-    id: 'notifications.email',
-    page: ['Notifications'],
-    title: 'Your e-mail address',
-    href: `${settings}/notifications`,
-  },
-  'notifications.delivery': {
-    id: 'notifications.delivery',
-    page: ['Notifications'],
-    title: 'Channels for each level, quiet hours and pause all',
-    href: `${settings}/notifications`,
-  },
   'notifications.health': {
     id: 'notifications.health',
     page: ['Notifications'],
@@ -360,78 +324,8 @@ export interface CatalogEntry {
 export const entryHolds = (entry: CatalogEntry, key: string) =>
   entry.family ? key.startsWith(entry.key.slice(0, -1)) || key === entry.key : entry.key === key;
 
-/** The rows of the Talk card (this browser's microphone settings), by their labels. */
-function talkEntries(): CatalogEntry[] {
-  const talk = ['talk', 'hold to talk', 'intercom'];
-  const row = (
-    label: string,
-    help?: string,
-    keywords: string[] = [],
-    options?: string[],
-  ): CatalogEntry => ({
-    key: `label:${label}`,
-    card: 'general.talk',
-    label,
-    ...(help === undefined ? {} : { help }),
-    ...(options === undefined ? {} : { options }),
-    keywords: [...talk, ...keywords],
-  });
-  const revealing = (entry: CatalogEntry, labels: string[]): CatalogEntry => ({
-    ...entry,
-    revealed: labels,
-    alsoPaths: labels.map((label) => `label:${label}`),
-  });
-  return [
-    row('Microphone', undefined, ['input', 'headset', 'device'], ['Browser default']),
-    row('Noise suppression', TALK_INFO.noiseSuppression, [
-      'noise cancellation',
-      'denoise',
-      'background noise',
-    ]),
-    row('Echo cancellation', TALK_INFO.echoCancellation, ['echo', 'feedback']),
-    row('Automatic gain', TALK_INFO.autoGainControl, ['agc', 'gain', 'level']),
-    // AI noise removal reveals its strength.
-    revealing(
-      row('AI noise removal', TALK_INFO.aiNoiseRemoval, [
-        'noise cancellation',
-        'denoise',
-        'neural',
-        'gtcrn',
-        'background noise',
-        'strength',
-        'loud',
-      ]),
-      ['Strength'],
-    ),
-    // Manual reveals the boost and the compressor (with its own rows); the gate is there in both.
-    revealing(
-      row(
-        'Loudness',
-        TALK_INFO.loudness,
-        ['louder', 'quiet', 'volume', 'agc', 'level'],
-        ['Automatic', 'Manual'],
-      ),
-      ['Boost', 'Compressor', 'Compress above', 'Ratio', 'Compressor gain'],
-    ),
-    // A processor's own rows show only while it is on: they are its switch's, revealed by it.
-    revealing(row('Noise gate', TALK_INFO.gate, ['gate', 'noise', 'threshold']), [
-      'Gate opens above',
-    ]),
-    row('Level', TALK_INFO.level, ['test', 'meter', 'playback']),
-  ];
-}
-
 export const CATALOG: readonly CatalogEntry[] = [
   // ---------- General ----------
-  {
-    key: 'label:Theme',
-    card: 'general.theme',
-    label: 'Theme',
-    help: 'Kept in this browser only. The theme button in the top bar (in More on a phone) offers the same three: System, Light and Dark.',
-    options: ['System', 'Light', 'Dark'],
-    keywords: ['dark mode', 'light mode', 'night mode', 'appearance', 'colours', 'colors', 'look'],
-  },
-  ...talkEntries(),
   {
     key: 'privacy.jurisdiction',
     card: 'general.privacy',
@@ -1538,44 +1432,6 @@ export const CATALOG: readonly CatalogEntry[] = [
   },
   // ---------- Notifications ----------
   {
-    key: 'label:Push on this device',
-    card: 'notifications.device',
-    label: 'Push on this device',
-    keywords: [
-      'push',
-      'notifications',
-      'alerts',
-      'phone',
-      'browser',
-      'web push',
-      'service worker',
-      'home screen',
-      'certificate',
-      'https',
-      'bell',
-      'test',
-    ],
-  },
-  {
-    key: 'label:E-mail notices go to',
-    card: 'notifications.email',
-    label: 'E-mail notices go to',
-    keywords: ['e-mail', 'email', 'address', 'mail', 'my address', 'notifications'],
-  },
-  {
-    key: 'label:Quiet hours',
-    card: 'notifications.delivery',
-    label: 'Quiet hours',
-    keywords: ['quiet', 'night', 'do not disturb', 'dnd', 'silent', 'sleep', 'schedule'],
-  },
-  {
-    key: 'label:Pause until',
-    card: 'notifications.delivery',
-    label: 'Pause until',
-    options: ['Not paused', 'For 1 hour', 'Until tomorrow 08:00', 'For 24 hours', 'For 1 week'],
-    keywords: ['pause', 'mute', 'snooze', 'do not disturb', 'vacation', 'resume'],
-  },
-  {
     key: 'health.stream_down_after',
     card: 'notifications.health',
     label: 'Stream counts as down after',
@@ -1706,8 +1562,6 @@ export const rowKey = (path: string | undefined, label: string) => path ?? `labe
 
 /** The words a catalog entry is drawn with on its page, as `IndexedRow` fields. */
 export interface IndexInputs {
-  /** The theme the browser keeps: the Theme row's value. */
-  themeLabel: string;
   /** Every path the server lists, for the families (`events.record.*`) whose rows are its paths. */
   paths?: readonly string[];
   /** The modules that are on; an entry of another module is not in the index. */
@@ -1752,8 +1606,7 @@ const join = (texts: readonly (string | undefined | null)[]) =>
  * The saved value of a row, as read: "30 days", "Protect low quality". Not the unsaved edit, so a
  * card stays in the results while its value is being typed.
  */
-function valueText(entry: CatalogEntry, scope: SavedSettings, inputs: IndexInputs): string {
-  if (entry.key === 'label:Theme') return inputs.themeLabel;
+function valueText(entry: CatalogEntry, scope: SavedSettings): string {
   if (entry.key.startsWith('label:')) return '';
   const stored = scope.stored(entry.key);
   if (!stored) return '';
@@ -1810,7 +1663,7 @@ export function buildIndex(scope: SavedSettings, inputs: IndexInputs): IndexedRo
           label: join([entry.label]),
           // A row revealed by a choice is not always drawn: its label weighs as an option.
           option: join([...(entry.options ?? []), ...(entry.revealed ?? [])]),
-          value: join([valueText(entry, scope, inputs)]),
+          value: join([valueText(entry, scope)]),
           title: join([card.title]),
           place: join(card.page),
           help: join([entry.help, stored?.description]),

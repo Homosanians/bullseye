@@ -702,10 +702,6 @@ describe('the index covers every row', () => {
       })) {
         await user.click(button);
       }
-      // The delivery settings are read after the page's own: their last row first.
-      if (page === '#/settings/notifications') {
-        await screen.findByRole('combobox', { name: 'Pause until' });
-      }
       const drawn = Array.from(document.querySelectorAll<HTMLElement>('[data-setting-row]'));
       if (!INDEXED.has(listed)) {
         expect(drawn, `${page} draws setting rows the search does not know`).toEqual([]);

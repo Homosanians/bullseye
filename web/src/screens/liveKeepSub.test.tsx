@@ -15,7 +15,7 @@ import { Live } from './Live';
 import { LiveTile } from './LiveTile';
 
 /*
- * "Keep sub streams of all cameras open" (View options, per browser). A tile that scrolls out of
+ * "Keep streams open" (View options, per browser; it keeps the sub streams of all cameras open). A tile that scrolls out of
  * view closes its stream after HIDE_DELAY_MS, as ever; with the option on it stays connected on
  * its sub stream and goes back to the stream it wanted when it is in view again.
  */
@@ -354,7 +354,7 @@ test('the View options have the switch, off at first, and it is kept for this br
 
   const keep = within(await screen.findByRole('dialog', { name: 'View options' })).getByRole(
     'switch',
-    { name: 'Keep sub streams of all cameras open' },
+    { name: 'Keep streams open' },
   );
   expect(keep).toHaveAttribute('aria-checked', 'false');
   expect(keep).toHaveAccessibleDescription(

@@ -35,8 +35,8 @@ export const KEPT_HERE = 'Kept in this browser only: each of your devices has it
 export const DEFAULT_MICROPHONE = 'Browser default';
 export const TEST_MIC = 'Test microphone';
 export const STOP_TEST = 'Stop test';
-export const PLAY_PREVIEW = 'Play as the camera hears it';
-export const RESET_TALK = 'Reset to defaults';
+export const PLAY_PREVIEW = 'Play back';
+export const RESET_TALK = 'Reset';
 export const TEST_REFUSED = 'The browser did not allow the microphone.';
 export const TEST_INSECURE = "Testing needs Bullseye's secure address.";
 export const AI_NOISE_REMOVAL = 'AI noise removal';
@@ -583,10 +583,10 @@ export function TalkSettingsPanel({
     </>
   );
 
+  // As rows, in Preferences › This device: the section's caption already says where it is kept.
   if (rows) {
     return (
       <div className={styles.panel}>
-        <p className={styles.note}>{KEPT_HERE}</p>
         <SettingRow
           kind="choice"
           summary={
