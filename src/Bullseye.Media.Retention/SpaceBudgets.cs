@@ -123,7 +123,7 @@ public static class SpaceBudgets
 
     /// <summary>
     /// A stream that wrote nothing within this is settled: it keeps what it holds. A day, as before the rates moved to a week
-    /// whether a camera is writing is about now, not about its rate, and a camera that went down is not handed a
+    ///: whether a camera is writing is about now, not about its rate, and a camera that went down is not handed a
     /// falling share of the week that would take its footage hour by hour while it is down. Also the window of the event part of a
     /// rate, a ratio that a day measures well enough without reading a week of rows.
     /// </summary>

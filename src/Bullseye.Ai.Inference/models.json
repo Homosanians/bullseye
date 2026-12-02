@@ -434,8 +434,8 @@
       "trainingData": "WIDER FACE (CC BY-NC-ND 4.0 per its Hugging Face dataset card, read 2026-11-24); det_500m.onnx of buffalo_sc.zip, insightface release v0.7, unchanged",
       "runtimes": [ "onnx" ]
     },
-    // The face embedders: one family, two sizes. The first present is the one in use, so MobileFaceNet is the default (
-    // on the server, a 4-vCPU Xeon without AVX2 or GPU, 56 ms per face against 720 for ResNet-50). ResNet-50 is the AI tier's: it holds on
+    // The face embedders: one family, two sizes. The first present is the one in use, so MobileFaceNet is the default
+    // (on the server, a 4-vCPU Xeon without AVX2 or GPU, 56 ms per face against 720 for ResNet-50). ResNet-50 is the AI tier's: it holds on
     // small soft faces (TAR 0.989 at 48 px blurred and noisy, against 0.86 for MobileFaceNet). Vectors carry the embedder's name, so the two
     // are never compared. faces.match_threshold starts at 0.28: the comparison's cosine at a false-match rate of 1 in 10,000 on LFW was
     // 0.284 for MobileFaceNet and 0.259 for ResNet-50, so 0.28 is stricter for ResNet-50. A threshold per model in this catalogue and

@@ -11,7 +11,7 @@ public sealed record PlateDecoded(PlateRead Read, PlateFormat? Format, double Ga
 }
 
 /// <summary>
-/// Format-constrained decoding of a fixed-slot read (the reader comparison of the same day). Not a replacement of characters
+/// Format-constrained decoding of a fixed-slot read, chosen after a comparison of the readers. Not a replacement of characters
 /// after the fact: each enabled format is decoded from the reader's own probabilities.
 /// <list type="bullet">
 /// <item>For each of the format's templates (its fields put together, each optional position in or out) no longer than the slots, each

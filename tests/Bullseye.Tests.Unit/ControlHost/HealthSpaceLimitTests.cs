@@ -11,7 +11,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
 /// <c>retention-limit-unreachable</c> for a fixed size is a health warning only when the size fit the disk when it was saved
-/// a size that was already over when saved is the Settings row's to say. The figures all differ: the disk
+///: a size that was already over when saved is the Settings row's to say. The figures all differ: the disk
 /// holds 508.7 GB when saved, then 450 GB once other data grew; the sizes are 500 and 512 GB.
 /// </summary>
 public sealed class HealthSpaceLimitTests

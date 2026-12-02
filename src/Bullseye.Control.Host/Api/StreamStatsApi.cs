@@ -74,8 +74,8 @@ public sealed record StreamAudioStatsModel(
 public sealed record StreamStatsModel(string Role, string State, DateTimeOffset At, StreamIngestModel Ingest, StreamRelayModel Relay, StreamBoxModel Box, StreamAudioStatsModel? Audio);
 
 /// <summary>
-/// <c>GET devices/{id}/streams/{role}/stats</c>: per-stream measurements for the "stats for nerds" overlay (a project decision:
-/// measure, do not alter). The numbers are counters the media core and the relay already keep; the answer holds no camera address,
+/// <c>GET devices/{id}/streams/{role}/stats</c>: per-stream measurements for the "stats for nerds" overlay (it
+/// measures and never alters). The numbers are counters the media core and the relay already keep; the answer holds no camera address,
 /// no login and nothing the camera said.
 /// </summary>
 public static class StreamStatsApi
