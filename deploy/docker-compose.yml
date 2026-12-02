@@ -18,7 +18,7 @@ services:
     init: true
     # The recorder completes its open segments when asked to stop; give it time.
     stop_grace_period: 30s
-    # Docker keeps the box's output in a file that grows without end unless told otherwise: at most three files of 10 MB.
+    # Docker keeps Bullseye's output in a file that grows without end unless told otherwise: at most three files of 10 MB.
     # The LAN and end-to-end files add to this one and keep it.
     logging:
       driver: json-file
@@ -31,20 +31,20 @@ services:
       # whoever opens it first becomes the admin. Remove the password from .env after the first start.
       BULLSEYE_ADMIN_USER: ${BULLSEYE_ADMIN_USER:-}
       BULLSEYE_ADMIN_PASSWORD: ${BULLSEYE_ADMIN_PASSWORD:-}
-      # Without them the first-run page asks for a one-time setup code, which the box prints to its
+      # Without them the first-run page asks for a one-time setup code, which Bullseye prints to its
       # log at each start until the first account exists (docker logs <container>). Automation that
-      # sets up a fresh box may preset the code here instead; the log then does not print it.
+      # sets up a fresh server may preset the code here instead; the log then does not print it.
       BULLSEYE_SETUP_CODE: ${BULLSEYE_SETUP_CODE:-}
       # The port a browser uses for HTTPS, which the plain-HTTP redirect names: the published one.
       BULLSEYE_PUBLIC_HTTPS_PORT: ${BULLSEYE_HTTPS_PUBLISH:-443}
-      # The names the box is opened by (nvr.lan, a public name), comma-separated; its IP address,
+      # The names Bullseye is opened by (nvr.lan, a public name), comma-separated; its IP address,
       # localhost and one-word or .local names need no listing.
       BULLSEYE_HOSTNAMES: ${BULLSEYE_HOSTNAMES:-}
-      # The machine's LAN address(es), put in the box's own certificate so that it can be trusted
-      # when the box is opened by its address. The container cannot see them itself.
+      # The machine's LAN address(es), put in Bullseye's own certificate so that it can be trusted
+      # when Bullseye is opened by its address. The container cannot see them itself.
       BULLSEYE_CERT_ADDRESSES: ${BULLSEYE_CERT_ADDRESSES:-}
       # Behind a reverse proxy that ends TLS (nginx, Caddy, Traefik): set BULLSEYE_PROXY=1 and
-      # BULLSEYE_TRUSTED_PROXIES to the proxy's own address, remove `ports` below and put the box on
+      # BULLSEYE_TRUSTED_PROXIES to the proxy's own address, remove `ports` below and put Bullseye on
       # the proxy's network instead. Never publish the plain port to the LAN in that mode.
       BULLSEYE_PROXY: ${BULLSEYE_PROXY:-}
       BULLSEYE_TRUSTED_PROXIES: ${BULLSEYE_TRUSTED_PROXIES:-}
@@ -54,7 +54,7 @@ services:
       # The container's own ports (8443 and 8080 unless set).
       BULLSEYE_HTTPS_PORT: ${BULLSEYE_HTTPS_PORT:-}
       BULLSEYE_HTTP_PORT: ${BULLSEYE_HTTP_PORT:-}
-      # A certificate of your own, as paths inside the container (mount them below); unset, the box makes one.
+      # A certificate of your own, as paths inside the container (mount them below); unset, Bullseye makes one.
       BULLSEYE_TLS_CERT: ${BULLSEYE_TLS_CERT:-}
       BULLSEYE_TLS_KEY: ${BULLSEYE_TLS_KEY:-}
       # Where the recorder listens for the control plane on the loopback (127.0.0.1:7443 unless set)
@@ -79,7 +79,7 @@ services:
       # A certificate of your own, read-only (see BULLSEYE_TLS_CERT above):
       # - ./certs:/certs:ro
     # Finding cameras by discovery needs the cameras' LAN (multicast): add `network_mode: host`,
-    # remove `ports`, and set BULLSEYE_HTTPS_PUBLISH=8443 in .env (the box then listens on 8443 and
+    # remove `ports`, and set BULLSEYE_HTTPS_PUBLISH=8443 in .env (Bullseye then listens on 8443 and
     # 8080 itself). Adding a camera by its address, and the wizard's scans of a camera or of a
     # network, work in any network mode.
     # No devices: this image runs the detector on the CPU. An Intel GPU is for a later image tag of its own. For it, pass the

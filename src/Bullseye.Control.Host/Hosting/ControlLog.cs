@@ -36,10 +36,10 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "The first admin account was not made: {Problem}")]
     public static partial void FirstAdminRefused(ILogger logger, string problem);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "This box has no account yet. First-run setup code: {Code}. Type it on the first-run screen to make the admin account; a new code is made at each start until then")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Bullseye has no account yet. First-run setup code: {Code}. Type it on the first-run screen to make the admin account; a new code is made at each start until then")]
     public static partial void SetupCodeMade(ILogger logger, string code);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "This box has no account yet. The first-run setup code is the one {Variable} sets; it is not printed")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Bullseye has no account yet. The first-run setup code is the one {Variable} sets; it is not printed")]
     public static partial void SetupCodePreset(ILogger logger, string variable);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The setup code {Variable} sets is shorter than {Length} letters and digits, so it is easier to guess than one the box makes. It is used all the same; set a longer one, or leave {Variable} unset on a real installation")]

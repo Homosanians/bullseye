@@ -3,7 +3,7 @@ title: Installation
 ---
 
 Bullseye ships as one container image, `ghcr.io/homosanians/bullseye`, for x86-64 and 64-bit ARM
-Linux. The ARM image is built and started under emulation, but not tested on ARM hardware yet. While
+Linux. Each release's ARM image is checked to start on an ARM machine, but not tested on ARM servers yet. While
 the repository is private the package is private too: sign in to the registry with a token that
 may read packages (`docker login ghcr.io`). You need Docker with Compose, and a disk for the
 recordings.

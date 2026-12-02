@@ -37,8 +37,8 @@
 - **Records** each camera's main and sub streams as standard MP4 files, always, on events only, or
   not at all. The video is copied as the camera sends it, never decoded or re-encoded, and any
   player that knows the codec opens the files.
-- **Keeps what matters** and removes the rest by age, by space, or both; event footage can be kept
-  longer. Every stream is watched, and Bullseye tells you when a camera stops recording.
+- **Keeps what matters** and removes the rest after a fixed number of days, or by space with an
+  optional age limit; event footage can be kept longer. Every stream is watched, and Bullseye tells you when a camera stops recording.
 - **Detects** people, vehicles and animals on the server, with zones and masks, beside the cameras'
   own ONVIF events.
 - **Recognises faces and licence plates** as optional modules: off until you switch them on, and
@@ -46,7 +46,7 @@
 - **Finds footage by a sentence**, such as "a man in a red jacket at the gate yesterday", with the
   smart search module. Sentences are read in English and Russian.
 - **Notifies you** by push to browsers and phones, and by e-mail, chosen by each user, with quiet
-  hours and **Home** and **Away** modes.
+  hours. **Home** and **Away** modes change nothing by themselves; a filter can check the mode.
 - **Works on a phone** in its browser: live view, playback, events and settings. There is no app to
   install.
 - **Grows with modules**: each one switched on in Settings, on all cameras or some, and only where
@@ -54,16 +54,18 @@
 
 ## Quick start
 
-You need a Linux server with Docker, Compose 2.17 or newer, and
-[cosign](https://docs.sigstore.dev/cosign/system_config/installation/), which checks the signature
-of each release. The install script checks the server, downloads the release's files, verifies
-them and starts Bullseye:
+You need a Linux server with Docker and Compose 2.17 or newer. The install script also needs
+[cosign](https://docs.sigstore.dev/cosign/system_config/installation/), with which it checks the
+signature of each release. It checks the server, downloads the release's files, verifies them and
+starts Bullseye:
 
 ```bash
 curl -fsSL https://github.com/Homosanians/bullseye/releases/latest/download/install.sh | sudo bash
 ```
 
-Or with Compose yourself:
+Or with Compose yourself. This path does not check any signature; [Checking the
+signature](https://homosanians.github.io/bullseye/updating/#checking-the-signature) shows how to do
+it by hand.
 
 ```bash
 mkdir bullseye && cd bullseye
@@ -88,11 +90,13 @@ under **Devices › Add camera**.
 | You want | You need |
 | --- | --- |
 | Recording only: live view, playback, the cameras' own events | A small Intel mini PC with 4 GB of memory |
-| Detection, faces, plates and smart search | 8 GB of memory or more, and a stronger CPU or an Intel GPU |
+| Detection, faces, plates and smart search | 8 GB of memory or more with an Intel GPU, or a separate machine (both planned) |
 
 These are planned targets, not measurements: nothing has been benchmarked yet. Today detection and
-the modules run on the CPU; images that use an Intel or NVIDIA GPU are planned. The image is built for x86-64 and 64-bit ARM Linux; the ARM image is
-started under emulation only, not yet tested on ARM hardware. See
+the modules run on the CPU; images that use an Intel or NVIDIA GPU are planned. The image is built
+for x86-64 and 64-bit ARM Linux. Each release's ARM image is checked to start and answer its health
+check on an ARM machine; no end-to-end test runs on ARM, and it has not been tested on ARM servers.
+See
 [Hardware](https://homosanians.github.io/bullseye/hardware/).
 
 ## Documentation
@@ -136,9 +140,13 @@ Bug reports from real cameras help most.
 
 - Each camera's main and sub streams are written as fragmented MP4 files: no private container
   format. Recording never decodes video, which is why a small machine can record.
-- Retention removes old footage by age, by space, or automatically by space with an age limit, for
-  all cameras or for one. A reserve of the disk is always kept free.
-- Recording comes first: under load, live view and analysis give way before recording does.
+- Retention removes footage after a fixed number of days, or automatically by space with an
+  optional age limit. The strategy is chosen for the whole server; the days, the age limit and how
+  long event footage is kept can be set for all cameras or per camera. A reserve of the disk is
+  always kept free.
+- Recording comes first: under load, analysis gives way. It runs at a lower priority, and it is
+  the first process stopped when memory runs out. Live view keeps every frame, even when a slow
+  disk makes the recorder drop some.
 
 ### Live view and playback
 
@@ -163,8 +171,8 @@ Bug reports from real cameras help most.
 - No cloud account. Recordings, events and faces stay on your server.
 - Privacy masks black out part of a picture wherever it is shown.
 - Users with levels, permissions and camera scopes, and an audit log of what each one changed.
-- The daily check for new releases sends nothing about your server beyond the running version, and
-  can be turned off.
+- The check for new releases, daily by default, sends nothing about your server beyond the running
+  version, and can be turned off.
 
 ### Updating
 
@@ -178,7 +186,8 @@ when an admin chooses to.
   records again, and rolls back when it does not. It holds the Docker socket; Bullseye itself never
   does.
 - **Automatic:** **Off**, **Notify** (the default: admins are told, nothing is installed) or
-  **Install** (the updater installs a release at night, once it has been out 3 days). A release
+  **Install** (the updater installs a release at night, once it has been out 3 days, both by
+  default). A release
   that needs steps by hand is never installed by itself.
 
 Images are published to `ghcr.io/homosanians/bullseye` for `linux/amd64` and `linux/arm64`.
@@ -203,8 +212,8 @@ simulated cameras and the end-to-end test.
 | --- | --- |
 | `src/` | The server: the recorder (media host), the control plane and the AI host |
 | `web/` | The web app |
-| `tests/` | Unit and component tests |
-| `tools/` | Simulated cameras, a recording gap checker, an ONVIF probe, model export and measuring tools |
+| `tests/` | Unit, component and end-to-end tests, and their fixtures |
+| `tools/` | Simulated cameras, a recording gap checker, an ONVIF probe, a talk probe, model export, plate fixtures, measuring tools, and the CI and review gate scripts |
 | `design-system/` | Design tokens, rules and a specimen page |
 | `locales/` | Translation catalogues |
 | `deploy/` | The compose files, the install script, the updater, and the licence records of the AI models |
@@ -225,6 +234,8 @@ repository's **Security** tab, **Report a vulnerability**. Never in a public iss
 ## Licence
 
 Bullseye is under the GNU Affero General Public License, version 3 or later: see
-[LICENSE](LICENSE). The third-party components in the image keep their own licences; their texts
-are in `/app/licenses` inside the image, and the AI models' licence records are in
-`deploy/licenses`.
+[LICENSE](LICENSE). The third-party components in the image keep their own licences.
+`/app/licenses` inside the image holds the licences of FFmpeg (with the notices of the libraries it
+bundles), ONNX Runtime (with its third-party notices) and FFmpeg.AutoGen, and the built-in AI
+model's licence, card and source; the licences of the other packages are not collected there yet.
+The AI models' licence records are in `deploy/licenses`.

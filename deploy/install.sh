@@ -121,7 +121,7 @@ check_platform() {
   machine="$(uname -m)"
   case "$machine" in
     x86_64 | amd64) ;;
-    aarch64 | arm64) say "Note: the arm64 image is built and started under emulation, but not tested on ARM hardware yet." ;;
+    aarch64 | arm64) say "Note: each release's arm64 image is checked to start on an arm64 machine, but Bullseye is not tested on ARM servers yet." ;;
     *) echo "install.sh: Bullseye's image is for amd64 (x86_64) and arm64; this machine is $machine" >&2; exit 2 ;;
   esac
   local tool

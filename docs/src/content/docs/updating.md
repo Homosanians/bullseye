@@ -87,8 +87,9 @@ Releases come on two channels:
 Images built from every change to `main` are for development, not for a server you rely on.
 
 Every image is published for `linux/amd64` and `linux/arm64` under one name; Docker picks the
-server's architecture. The arm64 image is built, and started under emulation to check that it
-reports its version and answers its health check, but it is not tested on ARM hardware.
+server's architecture. The arm64 image is started to check that it reports its version and answers
+its health check: natively on an arm64 machine for a release, under emulation for `main`. No
+end-to-end test runs on arm64, and it is not tested on ARM servers.
 
 | Published from | Tags | Use it for |
 | --- | --- | --- |
