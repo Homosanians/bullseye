@@ -59,7 +59,7 @@ public static partial class LoginPolicy
     /// answered all the same. Basic is refused then, because the missing challenge may have
     /// been the Digest one.
     /// </summary>
-    public static ChallengeChoice Choose(IReadOnlyList<string> offered, bool fullOfferKnown)
+    public static ChallengeChoice Choose(IReadOnlyList<string> offered, bool fullOfferKnown, bool digestOfferedBefore = false)
     {
         ArgumentNullException.ThrowIfNull(offered);
         string? basic = null;

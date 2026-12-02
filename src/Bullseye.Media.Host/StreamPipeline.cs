@@ -63,6 +63,9 @@ public sealed class StreamPipelineServices
     /// null for any. Serve mode gives the rule the control plane's wizard applies (<see cref="CameraAddresses.MayReach"/>).
     /// </summary>
     public Func<IPAddress, bool>? MayConnectTo { get; init; }
+
+    /// <summary>The cameras that have offered Digest, one record for the media core of the process; null remembers nothing.</summary>
+    public DigestOffers? DigestOffers { get; init; }
 }
 
 /// <summary>
