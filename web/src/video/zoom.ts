@@ -233,8 +233,8 @@ export function wheelFactor(deltaY: number, pinch: boolean): number {
  */
 export const PICTURE_FITS = ['contain', 'cover', 'stretch'] as const;
 export type PictureFit = (typeof PICTURE_FITS)[number];
-/** Fit by default: a stream that is not 16:9 shows whole in its 16:9 tile, nothing distorted. */
-export const DEFAULT_FIT: PictureFit = 'contain';
+/** Stretch by default, as the server's `liveview.fit`: every tile is filled edge to edge, with no bars. */
+export const DEFAULT_FIT: PictureFit = 'stretch';
 
 /** A fit from a settings value; anything unknown is the default. */
 export function asFit(value: unknown): PictureFit {

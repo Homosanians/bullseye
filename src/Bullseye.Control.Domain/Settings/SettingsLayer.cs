@@ -1034,9 +1034,9 @@ public static class BuiltInDefaults
         DimWhenCatchingUp = false,
         // While the large view plays a recording, the thumbnails play the same moment.
         ThumbnailsFollowPlayback = true,
-        // Fit by default, now that the Live grid's cells are any shape (the cells
-        // fill the screen): the whole picture, never distorted. A stored value stays as it is.
-        LiveFit = PictureFit.Contain,
+        // Stretch by default: every tile is filled edge to edge, with no bars, the look a video wall has.
+        // Fit (bars) and Fill (crop) stay a choice. A stored value stays as it is.
+        LiveFit = PictureFit.Stretch,
         // A camera that reports PTZ has its controls, as before the switch; off only for a fixed camera that says it has PTZ.
         PtzEnabled = true,
         PtzReturnHomeAfter = TimeSpan.Zero,
