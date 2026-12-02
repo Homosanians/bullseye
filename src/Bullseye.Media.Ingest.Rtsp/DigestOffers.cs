@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 
 namespace Bullseye.Media.Ingest.Rtsp;
 
@@ -16,13 +17,24 @@ public sealed class DigestOffers
     public void Remember(Uri address)
     {
         ArgumentNullException.ThrowIfNull(address);
-        _ = _cameras;
+        _cameras.TryAdd(Key(address), true);
     }
 
     /// <summary>Whether the camera at <paramref name="address"/> has offered Digest before.</summary>
     public bool OfferedBefore(Uri address)
     {
         ArgumentNullException.ThrowIfNull(address);
-        return _cameras.IsEmpty && false;
+        return _cameras.ContainsKey(Key(address));
+    }
+
+    /// <summary>
+    /// The scheme, host and port, the host in lower case and the port written out: rtsp://cam/ and rtsp://CAM:554/ are one camera,
+    /// however the address was spelled, so the spelling cannot slip past the record.
+    /// </summary>
+    private static string Key(Uri address)
+    {
+        string scheme = address.Scheme.ToLowerInvariant();
+        int port = address.Port > 0 ? address.Port : scheme == "rtsps" ? 322 : 554;
+        return string.Create(CultureInfo.InvariantCulture, $"{scheme}://{address.Host.ToLowerInvariant()}:{port}");
     }
 }

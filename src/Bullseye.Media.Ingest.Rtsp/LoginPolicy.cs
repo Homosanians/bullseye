@@ -35,6 +35,9 @@ public static partial class LoginPolicy
     private const string BasicRefused =
         "Basic was refused because the full offer is unknown: the camera may also have offered Digest, and Basic sends the password in the clear";
 
+    private const string BasicRefusedAfterDigest =
+        "Basic was refused because this camera offered Digest before: an offer of Basic alone now may come from someone between, and Basic sends the password in the clear";
+
     /// <summary>A camera that answers 401 to this many logins in a row is not going to accept one.</summary>
     public const int MaxLoginsInARow = 2;
 
@@ -57,7 +60,8 @@ public static partial class LoginPolicy
     /// <paramref name="fullOfferKnown"/> is false when the challenges come from the library's
     /// single remembered header, or when the sniffer saw one it could not keep. Digest is
     /// answered all the same. Basic is refused then, because the missing challenge may have
-    /// been the Digest one.
+    /// been the Digest one. Basic is refused too when <paramref name="digestOfferedBefore"/>: the same camera offered Digest
+    /// before (<see cref="DigestOffers"/>), so an offer of Basic alone is more likely someone on the path than a changed camera.
     /// </summary>
     public static ChallengeChoice Choose(IReadOnlyList<string> offered, bool fullOfferKnown, bool digestOfferedBefore = false)
     {
@@ -95,8 +99,17 @@ public static partial class LoginPolicy
             return new ChallengeChoice(null, null);
         }
 
+        if (digestOfferedBefore)
+        {
+            return new ChallengeChoice(null, BasicRefusedAfterDigest);
+        }
+
         return fullOfferKnown ? new ChallengeChoice(basic, null) : new ChallengeChoice(null, BasicRefused);
     }
+
+    /// <summary>True when the challenge is a Digest one, answerable or not: the camera speaks Digest.</summary>
+    public static bool IsDigest(string challenge) =>
+        challenge is not null && Parse(challenge).Scheme.Equals("Digest", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>True when the challenge says the nonce of the login just sent had expired.</summary>
     public static bool IsStale(string? challenge) =>
