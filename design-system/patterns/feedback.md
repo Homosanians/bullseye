@@ -40,7 +40,7 @@ Skeletons, and in the design system. A skeleton stands where event data is on it
   - The Logs table and its phone cards.
   - The Events page's results (Search's), as rows or as cards depending on the view.
   - The Detections tab of one camera's time panel: rows of a picture and two lines, as its rows (`DetectionList`).
-  - A result's picture (`StillImage`): the whole 16:9 slot is a skeleton while its picture is on its way, **including while its recording is still being written** (Bullseye's 409, as for a new event from the socket: new events in Search showed nothing, not even a skeleton): the slot asks again every 10 s while on screen (`STILL_NOT_YET_RETRY_MS`) until the picture is there. A slot with no picture to show (no recording, busy, failed) shows the camera and the time instead.
+  - A result's picture (`StillImage`): the whole 16:9 slot is a skeleton while its picture is on its way, **including while its recording is still being written** (Bullseye's 409, as for a new event from the socket; new events in Search showed nothing, not even a skeleton): the slot asks again every 10 s while on screen (`STILL_NOT_YET_RETRY_MS`) until the picture is there. A slot with no picture to show (no recording, busy, failed) shows the camera and the time instead.
   - The timeline's marks: a lane `--size-mark-pill-width` wide (`--size-mark-pill` high on a scale on its side), in the marks' place, over the part of the view whose events have not come yet.
   - Only the first load of a list is a skeleton. A new search keeps the last results dimmed and busy, and "Load more" says so on its button.
 - **Not after a failure.** A failed load shows its error and Try again, never a skeleton that waits for ever.

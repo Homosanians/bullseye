@@ -1121,8 +1121,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   // the picture of a phone held sideways, where the controls over the picture fade while watched.
   const landscape = useMediaQuery(PHONE_LANDSCAPE_QUERY);
   const stacked = useMediaQuery(STACKED_QUERY);
-  // At 1300 px or less the other cameras lie under the picture, whatever View options say (owner,
-  // 2026-11-04: "at 1300px or less other cameras in recording of single cam should be on the bottom").
+  // At 1300 px or less the other cameras lie under the picture, whatever View options say.
   const thumbsBottom = useMediaQuery(THUMBS_BOTTOM_QUERY);
   const phoneUpright = useMediaQuery(PHONE_UPRIGHT_QUERY);
   // View options (this browser) dock the grid's timeline and bring the strip back on a phone; the

@@ -378,7 +378,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'plate-search',
     title: "A module's search filters",
-    rule: "The Events page: a module that is on adds its groups under the core's in the filter column, found by file (searchFilters.tsx), in its own words. Plate asks a plate's text (? one character, * any run, similar characters alike, one character off without a wildcard, from three characters any plate holding it, and from four one character off: said in its (i)); List a read on any of the lists ticked. They are the filter conditions (text_match, list_match) in the search's words. A result shows the read (reads.tsx) in words: the plate, its format, the confidence word; the details add the lists and an administrator's Add to list. Nothing of a module is drawn or asked while it is off.",
+    rule: "The Events page: a module that is on adds its groups under the core's in the filter column, found by file (searchFilters.tsx), in its own words. Plate asks a plate's text (? one character, * any run, similar characters alike, one character off without a wildcard, from three characters any plate holding it, and from four one character off: said in its (i)); List a read on any of the lists ticked. They are a saved filter's conditions (text_match, list_match) in the search's words. A result shows the read (reads.tsx) in words: the plate, its format, the confidence word; the details add the lists and an administrator's Add to list. Nothing of a module is drawn or asked while it is off.",
     draw: () => <SearchSpecimen />,
   },
   {

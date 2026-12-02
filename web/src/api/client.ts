@@ -1460,7 +1460,7 @@ export interface FeedPageQuery {
 }
 
 /**
- * The  one filter as a query: each list a repeatable parameter, its leave-out list the
+ * The one filter of the feed as a query: each list a repeatable parameter, its leave-out list the
  * same name with `not`; a zone by name is `name:<name>`.
  */
 export function feedFilterQuery(filter: FeedFilter): URLSearchParams {

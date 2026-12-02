@@ -9,8 +9,8 @@ import timeStyles from '../settings/time.module.css';
 
 /**
  * How events reach the box, in words (the box says which path it uses and how it is going).
- * A camera the box has not looked at yet is still being checked, never "sends no events" (owner,
- * 2026-10-31): `null`, a wait, which the card shows as a skeleton, never in words (README rule 24).
+ * A camera the box has not looked at yet is still being checked, never "sends no events":
+ * `null`, a wait, which the card shows as a skeleton, never in words (README rule 24).
  */
 export function eventPathText(path: CameraEventPath): string | null {
   if (path.state === 'blocked') return "Can't check for events";

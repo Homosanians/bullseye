@@ -4,7 +4,7 @@ import { isModuleOn } from './useModules';
 import { targetOf, targetsIn, type SettingsTarget } from './targets';
 
 /*
- * The settings contribution point (the amendment): additive. Several modules contribute
+ * The settings contribution point: additive. Several modules contribute
  * side by side at one target, ordered by their `order`, then by module id, and none overwrites
  * another. Only modules that are on contribute; one that is off draws nothing, and its values are
  * kept. Pure functions over `GET modules`, so the slot, the pages' Save bars and the search all

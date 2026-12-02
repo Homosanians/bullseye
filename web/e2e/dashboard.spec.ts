@@ -121,8 +121,8 @@ for (const width of [1440, 1280, 375]) {
     await expectNoSidewaysScroll(page);
     const list = page.getByRole('list', { name: 'Cameras', exact: true });
     if (width === 375) {
-      // On a phone held upright the strip of the other cameras is left out (
-      // 9ed3b11f) unless View options' "Other cameras strip" shows it: with it on, the strip is
+      // On a phone held upright the strip of the other cameras is left out
+      // unless View options' "Other cameras strip" shows it: with it on, the strip is
       // the one thing that scrolls sideways.
       await expect(page.getByRole('button', { name: 'Show Hall large' })).toBeHidden();
       await page.evaluate(() => {

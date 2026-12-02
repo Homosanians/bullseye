@@ -42,8 +42,8 @@ function preloadCameraPanel() {
 }
 
 /**
- * "Camera settings" at the right end of the one-camera view's live bar (admins only, owner
- * 2026-11-03): opens the camera's panel, the same one Devices opens, beside the picture. Pressed
+ * "Camera settings" at the right end of the one-camera view's live bar (admins only):
+ * opens the camera's panel, the same one Devices opens, beside the picture. Pressed
  * again, it closes it.
  */
 export function CameraSettingsButton({ open, onToggle }: { open: boolean; onToggle: () => void }) {

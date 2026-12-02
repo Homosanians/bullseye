@@ -20,11 +20,10 @@ export interface LiveLayoutInput {
 export interface LiveLayout {
   /**
    * The grid's scroller: a column beside the pictures (every screen but a phone held upright), or
-   * out of sight on a phone held upright, where the grid is today's Alerts and the cameras (owner,
-   * 2026-10-28). Out of sight it stays mounted: the grid's Playback reads the footage it loads.
+   * out of sight on a phone held upright, where the grid is today's Alerts and the cameras.
+   * Out of sight it stays mounted: the grid's Playback reads the footage it loads.
    * Where View options ask for it, or while the grid plays a recording, it stands under a compact
-   * block of the cameras, down to the bottom bar: the one-camera view's phone scale (owner,
-   * 2026-10-28: "Bring vertical back").
+   * block of the cameras, down to the bottom bar: the one-camera view's phone scale.
    */
   gridScroller: 'column' | 'hidden' | 'phoneVertical';
   /**
@@ -39,8 +38,8 @@ export interface LiveLayout {
    */
   alertsOverGrid: boolean;
   /**
-   * The one-camera view's strip of the other cameras: on a phone held upright it is left out (owner,
-   * 2026-10-28), the picture alone on top; elsewhere it is where the layout puts it.
+   * The one-camera view's strip of the other cameras: on a phone held upright it is left out,
+   * the picture alone on top; elsewhere it is where the layout puts it.
    */
   stageStrip: boolean;
   /**

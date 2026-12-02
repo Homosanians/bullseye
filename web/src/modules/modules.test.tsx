@@ -10,7 +10,7 @@ import { createMockLiveSocket } from '../video/mockLive';
 import { stubViewportWidth } from '../test/viewport';
 
 /*
- * The  UI rule: a module's screens, menu entries, search filters and settings exist only
+ * A module's screens, menu entries, search filters and settings exist only
  * while it is on. Its switch is a setting, on its tab of Settings › Intelligence; saving it brings
  * the rest at once, with no reload: its menu entry, its search filters on
  * the Events page and its settings on its tab among them.

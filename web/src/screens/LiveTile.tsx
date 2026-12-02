@@ -408,8 +408,8 @@ function describe(
 
 /**
  * Why the picture stays on the stream it is on, in plain words: the tooltip and description of
- * the quality switch, the grid tile's badge, and what the polite region says (
- * never a sentence under the name).
+ * the quality switch, the grid tile's badge, and what the polite region says
+ * (never a sentence under the name).
  */
 export function switchNote(
   wanted: StreamRole,
@@ -1366,8 +1366,7 @@ export function LiveTile({
     'aria-hidden': index === front && !recording ? undefined : true,
   });
   // Said beside the name: why the recording is not what was asked for (footage skipped, or its
-  // end). A live stream that fell back is said on the quality switch or the tile's badge instead
-  //.
+  // end). A live stream that fell back is said on the quality switch or the tile's badge instead.
   const recordingNote =
     stagedRecording && playback.view.state === 'ended'
       ? 'The recording ends here.'

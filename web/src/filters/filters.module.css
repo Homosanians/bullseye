@@ -365,7 +365,7 @@
   font-weight: var(--font-weight-bold);
 }
 
-/* The editor: its head (the name, who sees it, the preview's
+/* The editor ("When… Then…"): its head (the name, who sees it, the preview's
    quiet line), then When and Then as one-line rows, or a row's panel in their place; the foot (the
    actions) held at the bottom. */
 .filtersEditorHead,

@@ -79,7 +79,7 @@ export function CameraSwipe({
 }
 
 /**
- * Where the camera shown is among all of them, at the picture's foot on a phone held upright
+ * Where the camera shown is among all of them, at the picture's foot on a phone held upright:
  * a dot per camera in the grid's order, the current one filled. They show
  * after a swipe or a switch and fade; past nine cameras only a screen reader hears the position.
  */

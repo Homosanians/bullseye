@@ -497,8 +497,7 @@ export function Checklist({
  * (and a refusal) is read out with the control through `describedBy`. `shown` is `caption()`'s.
  * The mark's place is held when it is not shown, so a change never moves the control off the
  * line of its column.
- * It only edits the layer's draft: the screen's Save bar saves it, as every other setting
- *.
+ * It only edits the layer's draft: the screen's Save bar saves it, as every other setting.
  */
 export function SettingCell({
   shown,

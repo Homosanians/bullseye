@@ -5,8 +5,8 @@ import { expectNoSidewaysScroll } from './layout';
 /*
  * The event types table (`CheckboxTree` with `nameHeading`) read as the eye reads it: by what is
  * drawn, not by the boxes of the elements. A label squeezed narrower than its words lets them run
- * under the (i) and the fold chevron beside it while its own box still looks tidy (owner,
- * 2026-11-03, a phone screenshot), so words are measured line by line with a range, and a button
+ * under the (i) and the fold chevron beside it while its own box still looks tidy
+ * (a phone screenshot), so words are measured line by line with a range, and a button
  * by its icon (on touch an (i)'s 44 px button reaches over its neighbours by design).
  *
  * The headers are words only, and the column's help sits on the title's line at its right (one-line headers with icons shifted

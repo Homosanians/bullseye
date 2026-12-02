@@ -244,8 +244,8 @@
 /* ---------- Hardware ---------- */
 
 /*
- * Box, Acceleration and Codecs. The Codecs table must fit its card from 768 px (owner,
- * 2026-11-01): three cards a row only once each is wide enough for its four columns: the table
+ * Box, Acceleration and Codecs. The Codecs table must fit its card from 768 px:
+ * three cards a row only once each is wide enough for its four columns: the table
  * is 380 px (Hardware.tsx), a card 412 px with its padding, three and two gaps 1252 px; from a
  * 1280 px box, a margin over that; below that Box and Acceleration share a row and Codecs takes the next one whole; on a
  * phone one a row, where the table may scroll in its own box.

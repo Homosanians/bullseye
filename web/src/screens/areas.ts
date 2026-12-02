@@ -90,8 +90,8 @@ export interface Area {
  * The core areas: the rail, the routes and the screens
  * all come from this list. An area joins it when its screen is built: an unbuilt one is never
  * shown (on a "Plates: This area is not built yet" page). The modules' screens
- * follow the core's, from their manifests and folders (`modules/screens.ts`); Automations (rules,
- * a project decision) joins later.
+ * follow the core's, from their manifests and folders (`modules/screens.ts`); Automations (rules)
+ * joins later.
  */
 const CORE_AREAS: readonly Area[] = [
   { id: 'live', label: 'Live', icon: LayoutGrid, group: 'main', screen: Live },

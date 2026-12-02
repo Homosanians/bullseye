@@ -30,8 +30,8 @@ export interface SharedBudgets {
 }
 
 /**
- * The space the cameras share (their reported budgets added up) divided again as the recorder divides it (decision
- * 46), for the share, the sharing and the split asked. A camera that takes no part in the sharing (switched off, or
+ * The space the cameras share (their reported budgets added up) divided again as the recorder divides it,
+ * for the share, the sharing and the split asked. A camera that takes no part in the sharing (switched off, or
  * deleted: `leaveOut`) is left out of the pool and of the division. The one helper of `reallocate`
  * (retentionNumbers.ts), so the timeline divides the space as the recorder does.
  */

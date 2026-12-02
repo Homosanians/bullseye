@@ -23,8 +23,8 @@ import { limitOf, type CellNumbers, type KeptNumbers } from './retentionNumbers'
 import styles from './RetentionTimeline.module.css';
 
 /*
- * The retention timeline back by dates (;
- * design-system/components.md, "RetentionTimeline"): read only, a calendar with today at its right end and the
+ * The retention timeline back by dates (design-system/components.md,
+ * "RetentionTimeline"): read only, a calendar with today at its right end and the
  * farthest reach at its left, linear to 60 days and pressed smoothly past them, that part hatched. One lane per
  * quality, named as the rows, its line the rows' numbers by kind (above a full-width bar on a phone). A lane is one run
  * of colours: regular footage from today back, then the events kept apart beyond it; solid as far as footage is kept

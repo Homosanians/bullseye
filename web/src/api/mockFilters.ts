@@ -1,5 +1,5 @@
 /*
- * The filters routes of a project decision (F5a) in the mock: its own in-memory filters. The built-ins, the mock's
+ * The filters routes in the mock: its own in-memory filters. The built-ins, the mock's
  * alert rules as public filters and each user's feed views as their private filters are read as the old
  * routes leave them (the server's sync); filters made here are kept here. Subscriptions, rules and places
  * are the mock's own. The notice log lists, for each subscription, the newest matches of its filter as if
