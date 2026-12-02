@@ -13,7 +13,8 @@ namespace Bullseye.Ai.Domain.Plates;
 /// of an enabled format of another script, when one is loaded (<see cref="PlateReaders"/>). A read that fits none is kept as unknown format, unless it is
 /// junk (<see cref="Plausible"/>: too short, one character over and over, or digits alone, the camera's date and clock, when no
 /// enabled format allows a plate of digits only), at its own confidence: its value's <c>"unfitted": true</c> has the ingest mark it low, so it is
-/// stored and searchable but never alerts. Once the job's frames are run its reads are voted per character (<see cref="PlateVote"/>)
+/// stored and searchable but never alerts. The job keeps it only when its frames back it (<see cref="Supported"/>: two frames read it
+/// alike on boxes the detector is sure of), so lettering read once as a plate is dropped. Once the job's frames are run its reads are voted per character (<see cref="PlateVote"/>)
 /// within one format into the read kept as the job's raw record, carrying the picture of the frame that read it best; and the frames of
 /// the fixed-slot reader are pooled and decoded once (<see cref="PlateConsensus"/>) into the consensus read, marked with how many frames
 /// went into it (<see cref="PlateModule.ConsensusKey"/>), which the track's event, its lists and its alerts follow; it shares the vote's
@@ -76,6 +77,28 @@ public sealed class PlateTier2Family : ITier2Family
     /// </summary>
     public const double IgnoredIoU = 0.8;
 
+    /// <summary>
+    /// The least detector score of a frame's box for that frame to count as evidence for a read that fits no format
+    /// (<see cref="Supported"/>). Of a month of the owner's stored boxes, 121 of 131 on real plates scored 0.6 or more, and 12 of 23 on
+    /// other things less. On the owner's footage 0.5, 0.6 and 0.7 kept and dropped the same reads, though a jacket's print had a second
+    /// frame at 0.50; 0.8 dropped 3 more real plates' reads.
+    /// </summary>
+    public const double UnfittedMinScore = 0.6;
+
+    /// <summary>
+    /// The fewest frames of a job that must agree on a read that fits no format (<see cref="Supported"/>). Of the 47 reads of lettering
+    /// and on-screen text kept in a month of the owner's footage (a taxi's door, a jacket, a van's side, a clock), 2 had two frames on
+    /// boxes scored 0.6 or more; the rest came from one frame of their job or from boxes the detector doubted.
+    /// </summary>
+    public const int UnfittedMinFrames = 2;
+
+    /// <summary>
+    /// How many characters two frames' reads may differ by and still agree (<see cref="Supported"/>): a blurred real plate seldom reads
+    /// the same twice. On the owner's footage, exact agreement dropped 6 real plates' reads and one character's tolerance 2, and both
+    /// dropped the same lettering.
+    /// </summary>
+    public const int UnfittedTolerance = 1;
+
     /// <summary>The fewest characters an unknown-format read must have to be kept (<see cref="Plausible"/>).</summary>
     public const int MinCharacters = 4;
 
@@ -137,10 +160,10 @@ public sealed class PlateTier2Family : ITier2Family
 
     /// <summary>
     /// The junk guard of a read that fits no format: at least <see cref="MinCharacters"/> characters, no one character more than
-    /// <see cref="MaxRepeatedShare"/> of them, and a letter in it unless a format of <paramref name="enabled"/> allows a plate of digits
-    /// only (<see cref="PlateFormat.AllowsDigitsOnly"/>): the camera's date and clock beside a car read as digits alone. A read that fails
-    /// is dropped before the vote and never stored. A read that fits a format is never put to it: the format is the far better test of a
-    /// plate.
+    /// <see cref="MaxRepeatedShare"/> of them, and a letter in it that looks like no digit (<see cref="DigitLike"/>) unless a format of
+    /// <paramref name="enabled"/> allows a plate of digits only (<see cref="PlateFormat.AllowsDigitsOnly"/>): the camera's date and clock
+    /// beside a car read as digits alone, or with a digit misread as its look-alike letter (a clock's 2027-08 read as 2O27OB). A read that fails is
+    /// dropped before the vote and never stored. A read that fits a format is never put to it: the format is the far better test of a plate.
     /// </summary>
     /// <param name="enabled">The formats the job enables.</param>
     public static bool Plausible(string text, IReadOnlyList<PlateFormat> enabled)
@@ -149,7 +172,61 @@ public sealed class PlateTier2Family : ITier2Family
         ArgumentNullException.ThrowIfNull(enabled);
         return text.Length >= MinCharacters
             && text.GroupBy(character => character).Max(group => group.Count()) <= text.Length * MaxRepeatedShare
-            && (text.Any(char.IsLetter) || enabled.Any(format => format.AllowsDigitsOnly));
+            && (text.Any(character => char.IsLetter(character) && !DigitLike.Contains(character)) || enabled.Any(format => format.AllowsDigitsOnly));
+    }
+
+    /// <summary>
+    /// The letters the reader gives for a digit of on-screen text, counted as digits by the junk guard (<see cref="Plausible"/>): B for 8
+    /// and O for 0. Only these two: on the owner's footage they turned the clock's reads into digits only. Folding D, Q, I or L as well
+    /// caught no more on-screen text and made more misread real plates digits only; Z, S, G and T made several real plates digits only
+    /// for each piece of on-screen text they caught.
+    /// </summary>
+    public const string DigitLike = "BO";
+
+    /// <summary>
+    /// Whether a job's frames back a read that fits no format: at least <see cref="UnfittedMinFrames"/> of them read a box the detector
+    /// scored <see cref="UnfittedMinScore"/> or more, as <paramref name="text"/> within <see cref="UnfittedTolerance"/> characters. A plate
+    /// is read again frame after frame; lettering on a car (a taxi's door, a jacket's print) or a sign is read once as a plate and then
+    /// as something else, or by a box the detector doubts. A read that fits a format is never put to it.
+    /// </summary>
+    /// <param name="frames">Each of the job's frames' read and its box's detector score.</param>
+    public static bool Supported(string text, IEnumerable<(string Text, double Score)> frames)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(frames);
+        return frames.Count(frame => frame.Score >= UnfittedMinScore && Distance(frame.Text, text) <= UnfittedTolerance) >= UnfittedMinFrames;
+    }
+
+    /// <summary>
+    /// The levelled read (<see cref="IPlateReader.ReadLevelled"/>) when it is the one to keep: it fits a format and the plain read fits
+    /// none, or both fit and it is the surer; null to keep the plain read. A levelled read that fits no format never replaces the plain
+    /// one. On the owner's month of crops, reading tilted plates levelled too read 3 more plates exactly and fitted 5 more to a format,
+    /// and fitted 2 more wrongly.
+    /// </summary>
+    public static PlateDecoded? Levelled(PlateDecoded plain, PlateDecoded levelled)
+    {
+        ArgumentNullException.ThrowIfNull(plain);
+        ArgumentNullException.ThrowIfNull(levelled);
+        return levelled.Format is not null && (plain.Format is null || levelled.Read.Confidence > plain.Read.Confidence) ? levelled : null;
+    }
+
+    /// <summary>The fewest single-character insertions, deletions and substitutions that turn one text into the other.</summary>
+    private static int Distance(string a, string b)
+    {
+        int[] row = [.. Enumerable.Range(0, b.Length + 1)];
+        for (int i = 1; i <= a.Length; i++)
+        {
+            int diagonal = row[0];
+            row[0] = i;
+            for (int j = 1; j <= b.Length; j++)
+            {
+                int above = row[j];
+                row[j] = Math.Min(Math.Min(row[j] + 1, row[j - 1] + 1), diagonal + (a[i - 1] == b[j - 1] ? 0 : 1));
+                diagonal = above;
+            }
+        }
+
+        return row[b.Length];
     }
 
     /// <summary>
@@ -284,6 +361,16 @@ public sealed class PlateTier2Family : ITier2Family
                 plate = picked;
                 PlateOutput output = stages.Reader.Read(frame.Frame, plate.Rect, cancellation);
                 decoded = PlateDecoder.Decode(output, enabled);
+
+                // A tilted plate is read again levelled (Levelled): the read that fits a format is kept, the surer when both do, and
+                // its slots are the ones the consensus pools.
+                if (stages.Reader.ReadLevelled(frame.Frame, plate.Rect, cancellation) is { } levelled
+                    && Levelled(decoded, PlateDecoder.Decode(levelled, enabled)) is { } better)
+                {
+                    output = levelled;
+                    decoded = better;
+                }
+
                 slot = new SlotRead(output, decoded.Gap, enabled);
                 decider = null;
                 if (decoded.Format is null && stages.SequenceReaders.Count > 0 && Sequenced(frame, plate.Rect, enabled, output.Alphabet, cancellation) is { } other)
@@ -311,7 +398,7 @@ public sealed class PlateTier2Family : ITier2Family
             }
 
             var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format, decider), decoded.Read.Confidence, plate.Rect);
-            _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format), decider, slot));
+            _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format), decider, slot, plate.Score));
             return [finding];
         }
 
@@ -367,8 +454,8 @@ public sealed class PlateTier2Family : ITier2Family
             // different place, vote to digits alone. Such a vote is dropped on its own, so it never becomes the event's read or a Plates
             // row. The consensus is put to its own test (a format, else the junk guard): pooled, the same frames may fit a format, and that
             // plate is kept, alone (the ingest leads with a consensus whenever one is sent). Only when both are junk does the job conclude
-            // nothing.
-            if (format is null && !Plausible(text, group[0].Read.Slot.Formats))
+            // nothing. A vote of no format must also be one the job's frames back (Supported): one frame's read of lettering is dropped.
+            if (format is null && (!Plausible(text, group[0].Read.Slot.Formats) || !Supported(text, Evidence(reads))))
             {
                 return consensus is null ? [] : [consensus];
             }
@@ -395,7 +482,7 @@ public sealed class PlateTier2Family : ITier2Family
             IReadOnlyList<PlateFormat> enabled = reads[^1].Read.Slot.Formats;
             PlateDecoded decoded = PlateDecoder.Decode(pooled.Output, enabled);
             string text = decoded.Read.Text;
-            if (text.Length == 0 || (decoded.Format is null && !Plausible(text, enabled)))
+            if (text.Length == 0 || (decoded.Format is null && (!Plausible(text, enabled) || !Supported(text, Evidence(reads)))))
             {
                 return null;
             }
@@ -455,8 +542,15 @@ public sealed class PlateTier2Family : ITier2Family
             }
         }
 
-        /// <summary>A frame's decoded read, its format's place in the admin's order (unknown last), and its fixed-slot read.</summary>
-        private sealed record Decoded(PlateDecoded Value, int Rank, PlateDecider? Decider, SlotRead Slot);
+        /// <summary>Each frame's read and its box's detector score, for <see cref="Supported"/>.</summary>
+        private static IEnumerable<(string Text, double Score)> Evidence(List<(int Index, Decoded Read)> reads) =>
+            reads.Select(each => (each.Read.Value.Read.Text, each.Read.Score));
+
+        /// <summary>
+        /// A frame's decoded read, its format's place in the admin's order (unknown last), its fixed-slot read, and the detector's score of
+        /// the box it read.
+        /// </summary>
+        private sealed record Decoded(PlateDecoded Value, int Rank, PlateDecider? Decider, SlotRead Slot, double Score);
 
         /// <summary>A frame's fixed-slot output, its gap to the formats, and the formats the job enables.</summary>
         private sealed record SlotRead(PlateOutput Output, double Gap, IReadOnlyList<PlateFormat> Formats);

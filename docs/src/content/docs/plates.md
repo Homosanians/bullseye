@@ -187,6 +187,13 @@ digits. A format may have at most 10 characters with its region, and at most 4 m
 format joins the plate formats list at its end, where it is ranked like any other; one whose letters
 the reader cannot read is kept, but no read is fitted to it.
 
+## How a plate is read
+
+The plate detector draws a box around the plate. The reader then reads what is in that box:
+
+- **The box, a little wider.** 4 % of the box's size is added on each side, so a character at the plate's edge is not cut. Wider crops were measured (8, 12 and 15 %) and read fewer plates right: the reader sees the plate smaller and more of the car around it.
+- **A tilted plate is read twice.** A camera above an entrance sees a car turning in at an angle, so its plate slopes across the box, and the reader sees the characters slanted and the plate's ends cut. When the plate's rows slope by 5 degrees or more, Bullseye measures the slope from the plate's edges and the characters' rows, rotates the plate back to level and reads it again. It keeps the read that fits a format, or the surer one when both fit. When neither fits, it keeps the first read. A plate sloping by less than 5 degrees is read once: reading it levelled changed nothing.
+
 ## Unknown format
 
 A read that no listed format fits, even after the least push, is kept as **Unknown format**:
@@ -195,13 +202,22 @@ A read that no listed format fits, even after the least push, is kept as **Unkno
 - it is always marked **Unsure**, so it never alerts, whatever the confidence setting;
 - it is shown and found by a search like any other read.
 
-A foreign or custom plate is real information, so it is kept rather than dropped. Only an unknown-format read that looks like noise is dropped:
+A foreign or custom plate is real information, so it is kept rather than dropped. But lettering is read as a plate too: a taxi's door, a print on a jacket, a shop sign, a fence. So an unknown-format read needs more evidence than a read that fits a format.
+
+**It must be read in two frames.** Bullseye reads a vehicle's plate in several frames at once (one job). An unknown-format read is kept only when at least 2 of those frames read it:
+
+- each time on a box the plate detector scored at least 0.6 (out of 1);
+- each time as the same text, or as text one character apart (a blurred plate seldom reads the same twice).
+
+Lettering on a moving car is usually read once as a plate and then as something else, or on a box the detector doubts, so it is dropped. A real plate is read again frame after frame. The cost: a plate seen in only one frame of its job, too blurred to fit a format, is no longer kept as unknown format. Such reads were rarely right.
+
+**It must not look like noise.** An unknown-format read is also dropped when it has:
 
 - fewer than 4 characters;
 - one character making up more than 70 % of it (gravel and car paint read as one digit over and over);
-- no letter at all, unless a listed format allows a plate of digits only. A camera's date and clock printed beside a car read as digits alone, such as `20261128`. Russia's car format always has letters, so with it alone every digits-only read is dropped. If your plates can be all digits, add an [own format](#own-formats) that allows that (for example the mask `999999`) and list it, and digits-only reads are kept again.
+- no letter at all, unless a listed format allows a plate of digits only. A camera's date and clock printed beside a car read as digits alone, such as `20261128`. The reader sometimes reads a clock's 8 as B or its 0 as O, as in `2O27OB` for `2027-08`, so B and O count as digits here. Russia's car format always has letters, so with it alone every digits-only read is dropped. If your plates can be all digits, add an [own format](#own-formats) that allows that (for example the mask `999999`) and list it, and digits-only reads are kept again.
 
-A read that fits a format is never put to this test: the format is the far better test of a plate.
+A read that fits a format is never put to these tests: the format is the far better test of a plate.
 
 With no format listed, every read is of unknown format.
 

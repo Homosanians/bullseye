@@ -88,15 +88,28 @@ public sealed class PlateConsensusFamilyTests
         // No clamp: the value's "format": "unknown" has the ingest mark it low, whatever its confidence.
         // A letter in it: a read of digits only is junk under these formats (A_consensus_of_digits_only_is_junk).
         PlateOutput unfit = PlateConsensusTests.Output([('5', 0.9), ('1', 0.9), ('2', 0.9), ('3', 0.9), ('K', 0.9)]);
-        using ITier2Models models = Family([unfit]).Load(default);
-        Tier2Finding finding = Assert.Single(Run(models, 1));
+        // Two frames: a read of no format one frame made is not kept (A_read_of_no_format_one_frame_made_is_not_kept).
+        using ITier2Models models = Family([unfit, unfit]).Load(default);
+        List<Tier2Finding> found = Run(models, 2);
+        Tier2Finding finding = found[0];
 
-        IReadOnlyList<Tier2Conclusion> concluded = models.Conclude([finding]);
+        IReadOnlyList<Tier2Conclusion> concluded = models.Conclude(found);
 
         Assert.Contains("\"format\":\"unknown\"", finding.ValueJson, StringComparison.Ordinal);
         Assert.Equal(0.9, finding.Confidence, 4);
         Assert.Equal(2, concluded.Count);
         Assert.All(concluded, conclusion => Assert.Equal(0.9, conclusion.Confidence, 2));
+    }
+
+    [Fact]
+    public void An_unknown_format_read_one_frame_made_concludes_neither_a_vote_nor_a_consensus()
+    {
+        // The consensus of no format is put to the same test as the vote: one frame backs neither.
+        PlateOutput unfit = PlateConsensusTests.Output([('5', 0.9), ('1', 0.9), ('2', 0.9), ('3', 0.9), ('K', 0.9)]);
+        using ITier2Models models = Family([unfit]).Load(default);
+        Tier2Finding finding = Assert.Single(Run(models, 1));
+
+        Assert.Empty(models.Conclude([finding]));
     }
 
     [Fact]

@@ -29,9 +29,11 @@ public sealed class PlatePipelineTests(ITestOutputHelper output)
     /// What this pair measured with cct-xs-v2 and the renderer's made-up formats decoded (2026-11-10, CPU): 350 of 500 exact, 397 folded
     ///. The figure with cct-xs-v1 and no formats, when the models were chosen, was 348 exact, 409
     /// folded: the formats turn doubtful reads of a wrong shape into reads of unknown format (kept, unsure) rather than near misses. The
-    /// pipeline must stay within a few reads of it.
+    /// pipeline must stay within a few reads of it. Since a read of unknown format needs two frames of its job to agree (2026-12-02), each
+    /// one-frame job here keeps only reads that fit a format, so folded fell to exact: 350 and 350, the 47 unknown-format reads that matched
+    /// folded no longer kept. Reading tilted plates levelled as well changed neither.
     /// </summary>
-    private const int MeasuredFolded = 397, MeasuredExact = 350, Tolerance = 10;
+    private const int MeasuredFolded = 350, MeasuredExact = 350, Tolerance = 10;
 
     [PlateModelsFact]
     public void The_plate_pipeline_reads_rendered_plates_as_well_as_task_1_measured()
@@ -78,6 +80,7 @@ public sealed class PlatePipelineTests(ITestOutputHelper output)
         // cct-xs-v1 without formats (2026-11-10, CPU): 0.50 kept 417 (83 % right), 0.60 kept 395 (86 %), 0.90 kept 330 (91 %).
         // cct-xs-v2 with the made-up formats (2026-11-10, CPU): 0.50 kept 343 (342 right), 0.60 kept 340 (339), 0.70 kept 337 (336),
         // 0.80 kept 330 (all right), 0.90 kept 318 (all), 0.95 kept 308 (all). The default (0.6) is the owner's call.
+        // With tilted plates also read levelled (2026-12-02): the same, but 0.90 kept 319 (all right).
         foreach (double threshold in new[] { 0.50, 0.60, 0.70, 0.80, 0.90, 0.95 })
         {
             (double Confidence, bool Right)[] kept = [.. reads.Where(read => read.Confidence >= threshold)];
