@@ -320,6 +320,9 @@ jobs:
       # The in-memory API mock and the component gallery are for development and e2e only.
       - name: Check that the bundle has no mock and no gallery
         run: npm run build:check
+      # The first load (shell and Live) and every later chunk stay within their gzip budgets.
+      - name: Check the bundle's size budget
+        run: npm run build:size
 
   web-e2e:
     needs: [web-lint, web-test]

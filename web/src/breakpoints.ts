@@ -83,6 +83,9 @@ export const PHONE_LANDSCAPE_QUERY =
 /** A precise pointer (a mouse): the speaker's volume slider, the wheel over a player control. */
 export const FINE_POINTER_QUERY = '(pointer: fine)';
 
+/** A finger on a touch screen: a menu opens in a sheet there (`MenuButton` `sheet`). */
+export const COARSE_POINTER_QUERY = '(pointer: coarse)';
+
 /**
  * Where the one-camera view stacks its parts (picture on top, the time scroller standing under it
  * in the rest of the height, the thumbnails as a strip): on a phone, and on a tablet held upright, where the

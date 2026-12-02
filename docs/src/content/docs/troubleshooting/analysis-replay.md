@@ -113,7 +113,7 @@ Every frame and every detection carries a reason. They follow the steps of the a
   camera always analyses, motion woke it, a camera event woke it, the camera moved, a reported
   object is checked once a second, or the frame is from just before motion woke it.
 - **Not sent: too soon after the last frame for the rate**: the detector was awake, but it looks at
-  no more than **Frames a second, at most**.
+  no more frames a second than **Frame rate limit**.
 - **Not sent: nothing woke the detector**: the detector was asleep. If a person walked through here,
   check **Woken by** and **Motion sensitivity** on the camera.
 
@@ -157,7 +157,7 @@ A track **Ended** when it was no longer seen, **Ended by a camera move** on a PT
 ## Try other values
 
 **Try other values** replays the span with values you type, to see whether they would have caught
-what was missed. It offers the camera's **Motion sensitivity**, **Frames a second, at most**,
+what was missed. It offers the camera's **Motion sensitivity**, **Frame rate limit**,
 **Least score**, **Smallest object**, **Look for** and **Keep weaker detections**. A field you leave
 alone keeps the camera's value. A value outside its range is marked under the field.
 

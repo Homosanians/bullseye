@@ -54,6 +54,10 @@ export interface ProblemDetails {
   usedBy?: string;
   /** Extension member of `PROBLEM_FACE_GROUP_LINKED`: the person the group looks like. */
   linkedPerson?: { id: string; name: string };
+  /** Extension member of `PROBLEM_FACE_SPLIT_FROM`: the person the face was split off from. */
+  splitFrom?: { id: string; name: string };
+  /** Extension member of `PROBLEM_FACE_NOT_PERSON`: the person the face was said not to be. */
+  notPerson?: { id: string; name: string };
   /** Extension member of `PROBLEM_MODULE_DATA_DEPENDENTS`: the other modules' rows that go with the data. */
   dependents?: ModuleDataDependent[];
   /** Extension member of `PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED` and `PROBLEM_CERTIFICATE_NOT_SHOWN`: the certificate the box saw. */
@@ -325,6 +329,17 @@ export const PROBLEM_CALIBRATION_CHANGED = 'urn:bullseye:problem:calibration-cha
  * is shown (`linkedPerson`); ask again with `resolve` (1h Task 12).
  */
 export const PROBLEM_FACE_GROUP_LINKED = 'urn:bullseye:problem:face-group-linked';
+/**
+ * 409: a face being added to a person was split off from that person's group earlier
+ * (`splitFrom`); ask again with `confirmSplit: true` to add it all the same.
+ */
+export const PROBLEM_FACE_SPLIT_FROM = 'urn:bullseye:problem:face-split-from';
+/**
+ * 409: a face being added to a person was said not to be them, perhaps in another tab
+ * (`notPerson`); ask again with `confirmNotPerson: true` to add it all the same, which takes back
+ * the Not (2026-12-02).
+ */
+export const PROBLEM_FACE_NOT_PERSON = 'urn:bullseye:problem:face-not-person';
 /** 409: deleting a module's data while it is on for any camera; switch it off first. */
 export const PROBLEM_MODULE_ON = 'urn:bullseye:problem:module-on';
 /** 422: an analysis replay's span is longer than `analysis.replay_max_seconds` (`maxSeconds`). */
@@ -1912,6 +1927,8 @@ export interface Me {
   playback?: { eventLeadInSeconds: number };
   /** The user's level of every feature, by id (add-only, permissions layer 1; an older box leaves it out). */
   features?: Record<string, FeatureLevel>;
+  /** Their own theme (add-only; null: never saved), so the first paint after sign-in has it. */
+  theme?: 'system' | 'light' | 'dark' | null;
 }
 
 export const USER_STATUSES = ['active', 'invited', 'disabled'] as const;
@@ -2238,6 +2255,20 @@ export type DeliveryChannels = Record<NoticeLevel, string[]>;
  * box's, `boxTimeZone`). In quiet hours normal is held, important goes silent, critical goes. While
  * `pausedUntil` is ahead only critical goes.
  */
+/**
+ * What follows one person from browser to browser (Preferences › Account). Null is never saved: the
+ * theme is then this browser's own until the app moves it to the account, once.
+ */
+export interface Preferences {
+  theme: 'system' | 'light' | 'dark' | null;
+  language: string | null;
+}
+
+export interface PreferencesRequest {
+  theme?: 'system' | 'light' | 'dark';
+  language?: string;
+}
+
 export interface DeliverySettings {
   channels: DeliveryChannels;
   quietHours: WeekSchedule | null;
@@ -3007,6 +3038,10 @@ export interface ApiRoutes {
   'PUT notifications/email': Route<{ email: string | null }, { email: string | null }>;
   /** An admin's read of another user's delivery. */
   'GET users/{userId}/delivery': Route<undefined, UserDelivery>;
+  /** The signed-in user's own preferences; another user's are never reachable. */
+  'GET me/preferences': Route<undefined, Preferences>;
+  /** What is left out (or null) keeps what is stored; 422 `theme`, `language`. */
+  'PUT me/preferences': Route<PreferencesRequest, Preferences>;
   'GET notifications/mail': Route<undefined, MailServer>;
   'PUT notifications/mail': Route<MailServerRequest, MailServer>;
   'DELETE notifications/mail': Route<undefined, undefined>;
@@ -3314,6 +3349,19 @@ export interface ApiRoutes {
    * face the caller is not shown; 422 for a face too small or unclear to enrol.
    */
   'POST faces/sightings/{id}/lists': Route<AddFaceToListRequest, FaceIdentity>;
+  /**
+   * Not <name>, manage and the face's camera, audited once: the track is not
+   * this person. Bullseye keeps that and decides the track again, so no re-index, catch-up or
+   * group's Identify names it as them again; it deletes no face, sample or event. 200 with the
+   * sighting as it is now (null when it has no face event). 404 for a face or a person not shown.
+   */
+  'POST faces/sightings/{id}/not-person': Route<NotFacePersonRequest, FaceSightingAnswer>;
+  /**
+   * Move to…: Not <from>, then the face added to `identityId` by the add's
+   * own rule (its 409s `PROBLEM_FACE_GROUP_LINKED` and `PROBLEM_FACE_SPLIT_FROM`, and its 422s),
+   * or a new person named `name`. Refused, nothing is written. 200 with the sighting as it is now.
+   */
+  'POST faces/sightings/{id}/move': Route<MoveFaceSightingRequest, FaceSightingAnswer>;
   /**
    * Admin. 204; a match or a suggestion, at its own score; a later review of
    * the same one replaces it. 404 for no such sighting; 422 when it names and suggests no one (or a
@@ -4347,6 +4395,8 @@ export const PHASE_1B_ROUTES = [
   'PUT notifications/delivery',
   'PUT notifications/email',
   'GET users/{userId}/delivery',
+  'GET me/preferences',
+  'PUT me/preferences',
   'GET notifications/mail',
   'PUT notifications/mail',
   'DELETE notifications/mail',
@@ -4505,6 +4555,8 @@ export const PHASE_1H_ROUTES = [
   'POST faces/photos/check',
   'POST faces/photos/enrol',
   'POST faces/sightings/{id}/lists',
+  'POST faces/sightings/{id}/not-person',
+  'POST faces/sightings/{id}/move',
   'POST faces/sightings/{id}/verdict',
   'GET faces/calibration',
   'POST faces/calibration/accept',
@@ -5758,6 +5810,47 @@ export interface FaceSighting {
    * and suggests no one, is no unknown face, and is never offered to identify.
    */
   unclear: FaceUnclearReason | null;
+  /**
+   * The person's sample a name matched, kept with the decision; null when it
+   * names no one, was decided before, or the sample is gone or not shown to the user.
+   */
+  matchedSample: FaceMatchedSample | null;
+  /**
+   * The person it names keeps a sample cut from this face (2026-12-02): a Move to someone else
+   * takes that sample off them too, and its confirm says so.
+   */
+  heldAsSample: boolean;
+}
+
+/** The sample a named sighting matched: its id and its picture. */
+export interface FaceMatchedSample {
+  id: string;
+  cropUrl: string;
+}
+
+/** Not <name>: the person a sighting is not. */
+export interface NotFacePersonRequest {
+  identityId: string;
+}
+
+/**
+ * Move to…: the sighting taken off `from` and added to `identityId`, or made a new person `name`.
+ * `resolve`, `confirmSplit` and `confirmNotPerson` answer the add's questions, as on
+ * `AddFaceSampleRequest`; a new person that looks like someone answers with `newPerson`, or
+ * `addToExisting` and `identityId`.
+ */
+export interface MoveFaceSightingRequest {
+  from: string;
+  identityId?: string;
+  name?: string;
+  resolve?: FaceSampleResolve | FaceGroupResolve;
+  confirmSplit?: boolean;
+  confirmNotPerson?: boolean;
+}
+
+/** A sighting as it is after a correction, for its row's place; null when it has no face event. */
+export interface FaceSightingAnswer {
+  sighting: FaceSighting | null;
 }
 
 /**
@@ -5944,6 +6037,10 @@ export interface MergeFaceIdentityRequest {
 export interface AddFaceSampleRequest {
   sightingId: string;
   resolve?: FaceSampleResolve;
+  /** Add it although it was split off from this person earlier (409 `PROBLEM_FACE_SPLIT_FROM`). */
+  confirmSplit?: boolean;
+  /** Add it although it was said not to be this person (409 `PROBLEM_FACE_NOT_PERSON`). */
+  confirmNotPerson?: boolean;
 }
 
 /** The answer to a face or group linked to someone else, once a 409 has said whom: add it to the person chosen all the same. */

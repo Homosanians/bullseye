@@ -19,9 +19,6 @@ import { Severity } from '../../components/Severity';
 import { Switch } from '../../components/Switch';
 import { Table, type TableColumn } from '../../components/Table';
 import { TabPanel } from '../../components/Tabs';
-import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
-import { usePermissions } from '../../api/permissions';
-import { TalkSettingsPanel } from '../../audio/talk/TalkSettingsPanel';
 import { formatLastEvent } from '../format';
 import {
   EVENT_TYPES_TIP,
@@ -1060,28 +1057,15 @@ export const GENERAL_PATHS = [
   'liveview.fit',
 ] as const;
 
-const THEMES: { value: ThemeChoice; label: string }[] = [
-  { value: 'system', label: 'System' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-];
-
 export function GeneralSection({ scope }: SectionProps) {
-  // The live view and privacy are the box's settings, an admin's; anyone else sees this browser's own
-  // cards.
-  const { isAdmin } = usePermissions();
+  // Only what changes Bullseye for everyone, an admin's: the theme and Talk
+  // follow one person and are in Preferences.
   return (
-    <>
-      <ThemeCard />
-      <TalkCard />
-      {isAdmin && (
-        <SectionForm scope={scope} name="General">
-          <LiveViewCard scope={scope} />
-          <GeneralPrivacyCard scope={scope} />
-          <ModuleSettings target="general" scope={scope} />
-        </SectionForm>
-      )}
-    </>
+    <SectionForm scope={scope} name="General">
+      <LiveViewCard scope={scope} />
+      <GeneralPrivacyCard scope={scope} />
+      <ModuleSettings target="general" scope={scope} />
+    </SectionForm>
   );
 }
 
@@ -1098,10 +1082,14 @@ export const LIVE_QUALITY_INFO =
 export const SEAMLESS_TILES_INFO =
   'The live grid has no gaps, rounded corners or padding: the pictures touch, like a video wall. Names and states still sit over each picture.';
 
-/** Settings › General › Live view: how the live grid looks and which stream it plays. */
+/**
+ * Settings › General › Live view: how the live grid looks and which stream it plays, for everyone.
+ * Its one caption says so: every card in Settings is server-wide, this one sits beside a person's
+ * own Live view rows (Preferences › This device), so it says it.
+ */
 export function LiveViewCard({ scope }: SectionProps) {
   return (
-    <SettingGroup title="Live view">
+    <SettingGroup title="Live view" description="Applies to everyone on this server">
       <OnOffSetting
         scope={scope}
         layer="global"
@@ -1129,14 +1117,14 @@ export function LiveViewCard({ scope }: SectionProps) {
         scope={scope}
         layer="global"
         path="liveview.dim_when_catching_up"
-        label="Dim the picture while catching up"
+        label="Dim while catching up"
         info={DIM_INFO}
       />
       <OnOffSetting
         scope={scope}
         layer="global"
         path="liveview.thumbnails_follow_playback"
-        label="Thumbnails follow the playback time"
+        label="Thumbnails follow playback"
         info={FOLLOW_INFO}
       />
       <ChoiceSetting
@@ -1147,46 +1135,6 @@ export function LiveViewCard({ scope }: SectionProps) {
         info={FIT_INFO}
         choices={FIT_CHOICES}
       />
-    </SettingGroup>
-  );
-}
-
-export function ThemeCard() {
-  const { t } = useTranslation('core');
-  const { choice } = useTheme();
-  return (
-    <SettingGroup variant="plain">
-      <SettingRow
-        label="Theme"
-        labelFor="group"
-        info={t('themeMenu.settingsInfo')}
-        kind="choice"
-        summary={THEMES.find((one) => one.value === choice)?.label ?? choice}
-      >
-        <SegmentedControl
-          label="Theme"
-          options={THEMES}
-          value={choice}
-          onChange={(next) => {
-            applyThemeChoice(next);
-          }}
-        />
-      </SettingRow>
-    </SettingGroup>
-  );
-}
-
-/**
- * Settings › General › Talk: this browser's microphone and voice shaping for "Hold to talk", the
- * same panel as the one beside the button. Kept in this browser, as the theme is; shown to those
- * who may talk.
- */
-export function TalkCard() {
-  const permissions = usePermissions();
-  if (!permissions.has('talk')) return null;
-  return (
-    <SettingGroup title="Talk">
-      <TalkSettingsPanel layout="rows" />
     </SettingGroup>
   );
 }

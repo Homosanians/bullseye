@@ -3,7 +3,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
-import type { FaceGroupSplit, UnknownFaceGroup, UnknownFaceGroupSighting } from '../../api/types';
+import type {
+  FaceGroupSplit,
+  FaceIdentityRef,
+  UnknownFaceGroup,
+  UnknownFaceGroupSighting,
+} from '../../api/types';
 import { BottomSheet } from '../../components/BottomSheet';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
@@ -29,6 +34,7 @@ import { ZoneClock } from '../../screens/zoneClock';
 import { formatClock, formatDateTime, formatDateWords, useBoxTime } from '../../time/boxTime';
 import { useFacesAccess } from './access';
 import { FacePicture, reasonOf } from './parts';
+import { FaceActions } from './corrections';
 import { WhoIsThisButton } from './WhoIsThis';
 import styles from './faces.module.css';
 
@@ -124,19 +130,28 @@ function GroupTile({
   );
 }
 
-/** One sighting of an opened group: its tick, then a link that plays its moment. */
+/**
+ * One sighting of an opened group: its tick, then a link that plays its moment, then a manager's
+ * "⋯": Not <name> against the person the group looks like, and Move to…, which
+ * names this one face as Identify does; once named it leaves the panel in place.
+ */
 function SightingRow({
   sighting,
   camera,
   picked,
   canSplit,
+  person,
   onPick,
+  onMoved,
 }: {
   sighting: UnknownFaceGroupSighting;
   camera: string;
   picked: boolean;
   canSplit: boolean;
+  /** Whom the group looks like: Not <name> is against them. */
+  person: FaceIdentityRef | null;
   onPick: (on: boolean) => void;
+  onMoved: () => void;
 }) {
   const { t } = useTranslation('core');
   const { me } = usePermissions();
@@ -171,6 +186,16 @@ function SightingRow({
         </span>
         <Icon icon={Play} size="sm" className={styles.openedPlayIcon} />
       </a>
+      {canSplit && (
+        <FaceActions
+          id={sighting.id}
+          person={person}
+          onChanged={(answer) => {
+            // A move names the face: it leaves the group. Not <name> keeps it here, unknown.
+            if (answer === undefined) onMoved();
+          }}
+        />
+      )}
     </li>
   );
 }
@@ -348,6 +373,14 @@ function GroupPanel({
                 camera={names.get(sighting.camera) ?? sighting.camera}
                 picked={picked.has(sighting.id)}
                 canSplit={canManage}
+                person={group.linkedPerson ?? null}
+                onMoved={() => {
+                  setShown((was) =>
+                    was === null
+                      ? was
+                      : { ...was, items: was.items.filter((one) => one.id !== sighting.id) },
+                  );
+                }}
                 onPick={(on) => {
                   const after = new Set(picked);
                   if (on) after.add(sighting.id);
@@ -431,6 +464,11 @@ export function UnknownFaces() {
   const [openId, setOpenId] = useState<string | null>(null);
   const changed = useCallback(() => {
     setRound((was) => was + 1);
+  }, []);
+  // A group named goes from the grid in place: the place in the grid stays.
+  const named = useCallback((id: string) => {
+    setGroups((was) => was && was.filter((group) => group.id !== id));
+    setOpenId((was) => (was === id ? null : was));
   }, []);
 
   useEffect(() => {
@@ -534,7 +572,9 @@ export function UnknownFaces() {
               onOpen={() => {
                 setOpenId(group.id === openId ? null : group.id);
               }}
-              onNamed={changed}
+              onNamed={() => {
+                named(group.id);
+              }}
             />
           ))}
         </ul>
@@ -553,7 +593,9 @@ export function UnknownFaces() {
             setOpenId(done.groupId);
             changed();
           }}
-          onNamed={changed}
+          onNamed={() => {
+            named(open.id);
+          }}
         />
       )}
     </div>

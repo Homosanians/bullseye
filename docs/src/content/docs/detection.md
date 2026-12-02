@@ -27,7 +27,7 @@ wakes it:
 - **Sound**: the camera's audio alarm.
 - **Always**: it runs all the time, at the full cost.
 
-While it is awake, the detector looks at up to **Frames a second, at most** (`detection.rate_fps`,
+While it is awake, the detector looks at no more frames a second than **Frame rate limit** (`detection.rate_fps`,
 5 by default, 1 to 10). Each picture costs one run of the detector, so a lower number lets the server
 analyse more cameras. While a PTZ camera moves, or while it follows someone, the detector is awake
 too.
@@ -227,7 +227,7 @@ keep the model that found them. See [Model library](models.md).
 | Woken by | `detection.wake` | Motion | Always, or any of Motion, Camera events and Sound |
 | Motion sensitivity | `detection.motion_sensitivity` | 50 | 1 to 100 |
 | Look back on motion | `detection.motion_lookback_seconds` | 1 second | 0 (off) to 3 seconds |
-| Frames a second, at most | `detection.rate_fps` | 5 | 1 to 10 |
+| Frame rate limit | `detection.rate_fps` | 5 | 1 to 10 |
 | Look for | `detection.labels` | person, vehicle, animal | any of them |
 | Least score | `detection.min_score` | 0.5 | 0.3 to 0.85 |
 | Smallest object | `detection.min_box_height` | 3 % | 0 to 30 % |

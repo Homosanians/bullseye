@@ -116,30 +116,74 @@ public sealed class FaceGallery(string module, FacePeople people, FaceSampleStor
             return new EnrolResult(EnrolOutcome.NoPerson, null, null);
         }
 
-        (Enrichment? face, Embedding? vector, EnrolVerdict verdict, bool found) = Pick(sightingId);
-        if (!found)
+        Picked picked = Cut(identityId, sightingId, addedBy);
+        if (picked.Sample is not { } cut)
         {
-            return new EnrolResult(EnrolOutcome.NoSighting, null, verdict);
+            return picked.Refusal;
         }
 
+        FaceSample? sample = samples.Add(cut.IdentityId, cut.CropRef, cut.Source, cut.SourceObjectId, cut.Quality, cut.Model, cut.ModelVersion, cut.Vector,
+            cut.AddedBy, cut.CameraId);
+        return sample is null
+            ? new EnrolResult(people.IsPerson(identityId) ? EnrolOutcome.NotBetter : EnrolOutcome.NoPerson, null, picked.Verdict)
+            : new EnrolResult(EnrolOutcome.Added, sample, picked.Verdict);
+    }
+
+    /// <summary>
+    /// Move to… (2026-12-02): the sighting's face taken off <paramref name="fromId"/> and given to <paramref name="toId"/>, as one change
+    /// (<see cref="FaceSampleStore.Move"/>): <paramref name="newPerson"/> made first when given; the face added by <see cref="AddFromSighting"/>'s
+    /// rule, or none when <paramref name="held"/> (they have it already); <paramref name="fromId"/>'s samples cut from the track removed; and
+    /// <paramref name="alongside"/> run before it commits. A refusal writes nothing.
+    /// </summary>
+    public EnrolResult MoveFromSighting(string fromId, string toId, Identity? newPerson, string sightingId, bool held, string addedBy, Action alongside)
+    {
+        ArgumentNullException.ThrowIfNull(fromId);
+        ArgumentNullException.ThrowIfNull(toId);
+        ArgumentNullException.ThrowIfNull(addedBy);
+        if (newPerson is null && !people.IsPerson(toId))
+        {
+            return new EnrolResult(EnrolOutcome.NoPerson, null, null);
+        }
+
+        Picked? picked = held ? null : Cut(toId, sightingId, addedBy);
+        if (picked is { Sample: null })
+        {
+            return picked.Refusal;
+        }
+
+        return samples.Move(fromId, sightingId, picked?.Sample, newPerson, alongside)
+            ? new EnrolResult(EnrolOutcome.Added, picked?.Sample, picked?.Verdict)
+            : new EnrolResult(newPerson is null && !people.IsPerson(toId) ? EnrolOutcome.NoPerson : EnrolOutcome.NotBetter, null, picked?.Verdict);
+    }
+
+    /// <summary>The sighting's face cut as a sample not yet written, or none and why (<see cref="Refusal"/>), with the sighting's verdict.</summary>
+    private sealed record Picked(FaceSample? Sample, EnrolVerdict Verdict, bool Found)
+    {
+        public EnrolResult Refusal => new(Found ? EnrolOutcome.NoUsableFace : EnrolOutcome.NoSighting, null, Verdict);
+    }
+
+    /// <summary>
+    /// The sighting's best usable face as a sample of the person, not yet written, its crop copied into the gallery as a file of its own;
+    /// none when the sighting has no usable face, its picture is gone, or there is no such sighting.
+    /// </summary>
+    private Picked Cut(string identityId, string sightingId, string addedBy)
+    {
+        (Enrichment? face, Embedding? vector, EnrolVerdict verdict, bool found) = Pick(sightingId);
         if (face is null || vector is null)
         {
-            return new EnrolResult(EnrolOutcome.NoUsableFace, null, verdict);
+            return new Picked(null, verdict, found);
         }
 
         // Its own copy, never the sighting's file: the sighting's crop follows its track, the sample's its person.
         DateTimeOffset now = time.GetUtcNow();
         if (crops.CopyToGallery(face.CropRef!, identityId, GlobalIds.New(now, Random), now) is not { } copy)
         {
-            return new EnrolResult(EnrolOutcome.NoUsableFace, null, verdict with { Block = EnrolBlock.NoFace, SizePx = null });
+            return new Picked(null, verdict with { Block = EnrolBlock.NoFace, SizePx = null }, Found: true);
         }
 
         // The camera it was seen on stays with the sample, so its picture keeps that camera's viewers once retention takes the track.
-        FaceSample? sample = samples.Add(identityId, copy, "sighting", sightingId, Quality(face), vector.Model, vector.ModelVersion, vector.Vector, addedBy,
-            objects.Find(sightingId)?.CameraId);
-        return sample is null
-            ? new EnrolResult(people.IsPerson(identityId) ? EnrolOutcome.NotBetter : EnrolOutcome.NoPerson, null, verdict)
-            : new EnrolResult(EnrolOutcome.Added, sample, verdict);
+        return new Picked(samples.Unsaved(identityId, copy, "sighting", sightingId, Quality(face), vector.Model, vector.ModelVersion, vector.Vector, addedBy,
+            objects.Find(sightingId)?.CameraId), verdict, Found: true);
     }
 
     /// <summary>

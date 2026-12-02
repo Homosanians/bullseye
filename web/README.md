@@ -16,6 +16,7 @@ Node 24. All commands run in `web/`.
 | `npm test`            | Unit and component tests (Vitest, Testing Library)                                                 |
 | `npm run build`       | Type-check and build the production bundle into `dist/`, without the mock and the gallery          |
 | `npm run build:check` | Fail if `dist/` contains the mock or the gallery                                                   |
+| `npm run build:size`  | Fail if the first load or any later chunk of `dist/` is over its gzip budget                       |
 | `npm run e2e:build`   | Type-check and build the bundle with the mocked API and the gallery                                |
 | `npm run e2e`         | Playwright against that build, served by `vite preview` on port 4173                               |
 | `npm run e2e:full`    | Playwright against a running box with CameraSim (`e2e-full/`); start it with `deploy/e2e.sh`       |

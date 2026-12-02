@@ -172,7 +172,7 @@ test('on a phone the bare settings address is the menu page, where nothing is cu
 test('the notifications section is a page, not a promise of one', async () => {
   window.location.hash = '#/settings/notifications';
   renderSettings();
-  expect(await screen.findByRole('heading', { name: 'Your e-mail address' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Mail server' })).toBeInTheDocument();
   expect(screen.queryByText(/come in a later version of Bullseye/)).not.toBeInTheDocument();
 });
 
@@ -1375,16 +1375,12 @@ test('the recording mode is saved as chosen', async () => {
 
 // ---------- General ----------
 
-test('General follows the long list: the theme is kept in this browser, and it draws no module setting', async () => {
-  const user = userEvent.setup();
+test('General holds only the server-wide rows: no theme (in Preferences), and no module setting', async () => {
   window.location.hash = '#/settings/general';
   renderSettings();
-  const theme = await screen.findByRole('radiogroup', { name: 'Theme' });
-
-  await user.click(within(theme).getByRole('radio', { name: 'Dark' }));
-  expect(document.documentElement).toHaveAttribute('data-theme', 'dark');
 
   const form = await general();
+  expect(screen.queryByRole('radiogroup', { name: 'Theme' })).toBeNull();
   const presets = within(form).getByRole('radiogroup', { name: 'Jurisdiction preset' });
   expect(within(presets).getByRole('radio', { name: 'No preset' })).toBeChecked();
   // Face recognition is a module: the core draws none of its rows.

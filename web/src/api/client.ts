@@ -52,6 +52,7 @@ import {
   isNotificationTestResult,
   isDeliverySettings,
   isMyEmail,
+  isPreferences,
   isPushDevice,
   isPushDeviceTest,
   isUserDelivery,
@@ -113,6 +114,7 @@ import {
   isFaceListsResponse,
   isFacePhotoCheck,
   isFaceSample,
+  isFaceSightingAnswer,
   isFaceSightingsPage,
   isUnknownFaceGroupsResponse,
   isUnknownFaceGroupSightingsPage,
@@ -243,6 +245,9 @@ import type {
   FacePhotoCheck,
   FacePhotoPixels,
   AddFaceToListRequest,
+  FaceSightingAnswer,
+  MoveFaceSightingRequest,
+  NotFacePersonRequest,
   CreateFaceIdentityRequest,
   FaceCalibration,
   SmartSearchAnswer,
@@ -280,6 +285,8 @@ import type {
   NotificationTestResult,
   DeliverySettings,
   DeliverySettingsRequest,
+  Preferences,
+  PreferencesRequest,
   PushDevice,
   PushDeviceTest,
   UserDelivery,
@@ -739,6 +746,9 @@ export interface ApiClient {
   putMyEmail(email: string | null): Promise<string | null>;
   /** An admin's read of another user's delivery. */
   getUserDelivery(userId: string): Promise<UserDelivery>;
+  /** My own preferences (theme, language), kept with my account. */
+  getPreferences(): Promise<Preferences>;
+  putPreferences(request: PreferencesRequest): Promise<Preferences>;
   getMailServer(): Promise<MailServer>;
   putMailServer(request: MailServerRequest): Promise<MailServer>;
   deleteMailServer(): Promise<void>;
@@ -1004,6 +1014,13 @@ export interface ApiClient {
   enrolFacePhoto(request: EnrolFacePhotoRequest): Promise<FaceIdentity>;
   /** "Add to list" on one face (1h Task 13); 409 `PROBLEM_FACE_GROUP_LINKED` asks first. */
   addFaceToList(sightingId: string, request: AddFaceToListRequest): Promise<FaceIdentity>;
+  /** Not <name>: the sighting is not this person; answers it as it is now. */
+  notFaceSighting(sightingId: string, request: NotFacePersonRequest): Promise<FaceSightingAnswer>;
+  /** Move to…: Not `from`, then added to someone else by the add's rule, or a new person. */
+  moveFaceSighting(
+    sightingId: string,
+    request: MoveFaceSightingRequest,
+  ): Promise<FaceSightingAnswer>;
   setFaceVerdict(sightingId: string, verdict: FaceVerdict): Promise<void>;
   getFaceCalibration(): Promise<FaceCalibration>;
   /** Accepts the proposal the caller was shown, `threshold`; 409 when another is proposed now. */
@@ -1250,6 +1267,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'PUT notifications/delivery': isDeliverySettings,
   'PUT notifications/email': isMyEmail,
   'GET users/{userId}/delivery': isUserDelivery,
+  'GET me/preferences': isPreferences,
+  'PUT me/preferences': isPreferences,
   'GET notifications/mail': isMailServer,
   'PUT notifications/mail': isMailServer,
   'DELETE notifications/mail': null,
@@ -1344,6 +1363,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST faces/photos/check': isFacePhotoCheck,
   'POST faces/photos/enrol': isFaceIdentity,
   'POST faces/sightings/{id}/lists': isFaceIdentity,
+  'POST faces/sightings/{id}/not-person': isFaceSightingAnswer,
+  'POST faces/sightings/{id}/move': isFaceSightingAnswer,
   'POST faces/sightings/{id}/verdict': null,
   'GET faces/calibration': isFaceCalibration,
   'POST faces/calibration/accept': isFaceCalibration,
@@ -2037,6 +2058,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     getUserDelivery(userId) {
       return call('GET users/{userId}/delivery', userId, undefined);
     },
+    getPreferences() {
+      return call('GET me/preferences', null, undefined);
+    },
+    putPreferences(request) {
+      return call('PUT me/preferences', null, request);
+    },
     getMailServer() {
       return call('GET notifications/mail', null, undefined);
     },
@@ -2577,6 +2604,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     addFaceToList(sightingId, request) {
       return call('POST faces/sightings/{id}/lists', sightingId, request);
+    },
+    notFaceSighting(sightingId, request) {
+      return call('POST faces/sightings/{id}/not-person', sightingId, request);
+    },
+    moveFaceSighting(sightingId, request) {
+      return call('POST faces/sightings/{id}/move', sightingId, request);
     },
     setFaceVerdict(sightingId, verdict) {
       return call('POST faces/sightings/{id}/verdict', sightingId, { verdict });

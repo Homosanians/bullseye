@@ -35,7 +35,7 @@ public sealed class FaceIndex
             version = _version;
         }
 
-        IReadOnlyList<GalleryFace> read = [.. _samples.All().Select(sample => new GalleryFace(sample.IdentityId, sample.Model, sample.ModelVersion, sample.Vector))];
+        IReadOnlyList<GalleryFace> read = [.. _samples.All().Select(sample => new GalleryFace(sample.IdentityId, sample.Model, sample.ModelVersion, sample.Vector) { SampleId = sample.Id })];
         lock (_gate)
         {
             // A change while reading: this read may predate it, so it is used once and not kept.

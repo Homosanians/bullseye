@@ -627,6 +627,34 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX tier2_jobs_by_reindex ON tier2_jobs (reindex_id) WHERE reindex_id IS NOT NULL;
         CREATE INDEX tier2_jobs_by_module ON tier2_jobs (module);
         """,
+
+        // Correcting a face in place. Not <name>: a track that is not a person, kept apart from the face rows as the splits
+        // are, so a re-index (which writes those again) or a catch-up never names the track as them again. The sample a name matched, kept
+        // with the decision (one row a track, written whenever the track is decided): a track decided before has none. Both are the faces
+        // module's own tables, and a row goes with its object, whatever deletes it.
+        // Safe to run again: every table, index and trigger is created only if missing.
+        """
+        CREATE TABLE IF NOT EXISTS faces_not_person (
+            object_id TEXT NOT NULL,
+            identity_id TEXT NOT NULL,
+            created_ms INTEGER NOT NULL,
+            PRIMARY KEY (object_id, identity_id)) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS faces_not_person_by_identity ON faces_not_person (identity_id);
+        CREATE TRIGGER IF NOT EXISTS faces_not_person_with_objects AFTER DELETE ON objects
+        BEGIN
+            DELETE FROM faces_not_person WHERE object_id = old.id;
+        END;
+        CREATE TABLE IF NOT EXISTS faces_matched_samples (
+            object_id TEXT PRIMARY KEY,
+            identity_id TEXT NOT NULL,
+            sample_id TEXT NOT NULL,
+            decided_ms INTEGER NOT NULL) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS faces_matched_samples_by_identity ON faces_matched_samples (identity_id);
+        CREATE TRIGGER IF NOT EXISTS faces_matched_samples_with_objects AFTER DELETE ON objects
+        BEGIN
+            DELETE FROM faces_matched_samples WHERE object_id = old.id;
+        END;
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

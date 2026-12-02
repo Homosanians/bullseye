@@ -87,3 +87,54 @@
 .menuButtonQuiet.menuButtonQuiet:hover:not(:disabled) {
   color: var(--color-text-primary);
 }
+
+/* `sheet` on a phone or a touch screen: the commands as finger-high rows in a BottomSheet. */
+.menuSheetList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.menuSheetRow {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  width: 100%;
+  min-height: var(--size-touch-target);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* As the popover's (ListMenu): a short muted word before the label, and a hairline between groups. */
+.menuSheetLead {
+  flex: 0 0 auto;
+  min-width: 2ch;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.menuSheetDivider {
+  height: var(--border-width);
+  margin: var(--space-1) 0;
+  background: var(--color-border);
+}
+
+.menuSheetRow:hover {
+  background: var(--color-surface-hover);
+}
+
+.menuSheetRow[aria-disabled='true'] {
+  color: var(--color-text-tertiary);
+  cursor: default;
+}
+
+.menuSheetRow[aria-disabled='true']:hover {
+  background: transparent;
+}

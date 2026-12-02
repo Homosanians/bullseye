@@ -900,14 +900,14 @@ test('the user menu signs out, by keyboard, and closes on Escape', async () => {
   expect(avatar).toHaveAttribute('aria-haspopup', 'menu');
   expect(avatar).toHaveAttribute('aria-expanded', 'false');
   await user.click(avatar);
-  await waitFor(() =>
-    expect(screen.getByRole('menuitem', { name: 'Change password' })).toHaveFocus(),
-  );
+  await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Preferences' })).toHaveFocus());
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
   await waitFor(() => expect(avatar).toHaveFocus());
 
   await user.keyboard('{Enter}');
+  // Preferences, Change password, then Sign out.
+  await user.tab();
   await user.tab();
   await user.keyboard('{Enter}');
   expect(signedOut).toBe(1);
@@ -1059,7 +1059,8 @@ test('the account menu closes when the focus leaves it', async () => {
 
   await user.click(screen.getByRole('button', { name: 'Signed in as Admin' }));
   expect(screen.getByRole('menu')).toBeInTheDocument();
-  // Past the two items of the menu.
+  // Past the three items of the menu.
+  await user.tab();
   await user.tab();
   await user.tab();
 

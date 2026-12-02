@@ -157,13 +157,17 @@ test('a sighting opens playback at its moment', async () => {
 test('a face that may not be a sample offers no add in Recent sightings, and says why', async () => {
   const api = await box();
   renderFaces(api, 'sightings');
-  // face-4: 70 px, under the 80 px sample floor; face-1: 120 px.
+  // face-4: 70 px, under the 80 px sample floor, named Person A; face-3: 110 px, unknown.
   const small = await sightingOf('face-4');
-  const large = await sightingOf('face-1');
+  const large = await sightingOf('face-3');
 
-  expect(within(small).queryByRole('button')).toBeNull();
+  // A named face offers Not and Move in its "⋯", never Identify; the row says why it cannot be a
+  // sample, as an unnamed one does, and Move's adds are off for the same reason.
+  expect(within(small).queryByRole('button', { name: 'Identify' })).toBeNull();
   expect(within(small).getByText('Too small: 70 px, needs 80')).toBeInTheDocument();
-  expect(within(large).getByRole('button')).toBeEnabled();
+  expect(within(small).getByRole('button', { name: 'More for this sighting' })).toBeEnabled();
+  expect(within(large).getByRole('button', { name: 'Identify' })).toBeEnabled();
+  expect(within(large).queryByText(/Too small/)).toBeNull();
 });
 
 test('a face that asks first and is then refused as a sample says the real cause, never a generic error', async () => {
@@ -192,7 +196,7 @@ test('a face that asks first and is then refused as a sample says the real cause
     },
   };
   const user = renderFaces(refusing, 'sightings');
-  const row = await sightingOf('face-1');
+  const row = await sightingOf('face-3');
   await user.click(within(row).getByRole('button', { name: /who is this|identify/i }));
   const dialog = await screen.findByRole('dialog');
   await user.click(await within(dialog).findByRole('option', { name: 'Person B' }));

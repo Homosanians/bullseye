@@ -1,6 +1,14 @@
 import { useTranslation } from 'react-i18next';
 import { LayoutGrid, List } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import {
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from 'react';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import {
@@ -37,7 +45,7 @@ import { useZoneClock } from '../useZoneClock';
 import type { ZoneClock } from '../zoneClock';
 import { neighboursOf } from '../search/clipWindow';
 import { TimeMenu, timeOfDayWords } from '../search/TimeMenu';
-import { EventResults, daysOf, type ResultsView } from '../search/EventResults';
+import { EventResults, ResultsSkeleton, daysOf, type ResultsView } from '../search/EventResults';
 import { QuickPlayer } from '../search/QuickPlayer';
 import { SearchFilters } from '../search/SearchFilters';
 import {
@@ -991,17 +999,20 @@ function ResultsColumns({
               </div>
             )}
             {ranked !== null ? (
-              <ranked.Results
-                search={ranked.search}
-                onSearchChange={ranked.onSearchChange}
-                query={ranked.query}
-                view={shownView}
-                cameraName={(id) => cameraName(id)}
-                mayPlay={ranked.mayPlay}
-                selectedId={!paned ? null : linked === null ? selectedId : linkedRowId}
-                onOpen={go}
-                onShown={ranked.onShown}
-              />
+              // A module's results load when first asked (smart search's `ranked.tsx`).
+              <Suspense fallback={<ResultsSkeleton view={shownView} />}>
+                <ranked.Results
+                  search={ranked.search}
+                  onSearchChange={ranked.onSearchChange}
+                  query={ranked.query}
+                  view={shownView}
+                  cameraName={(id) => cameraName(id)}
+                  mayPlay={ranked.mayPlay}
+                  selectedId={!paned ? null : linked === null ? selectedId : linkedRowId}
+                  onOpen={go}
+                  onShown={ranked.onShown}
+                />
+              </Suspense>
             ) : (
               <EventResults
                 search={search}
