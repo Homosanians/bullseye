@@ -16,7 +16,7 @@ namespace Bullseye.Control.Host.Alerts;
 public sealed record FilterCopy(int Rules, int Views, int AlreadyThere, int Places, int Pending);
 
 /// <summary>
-/// A project decision, the filters copy: today's alert rules and feed views become filters, once, at the first start of a release that has filters,
+/// The filters copy: today's alert rules and feed views become filters, once, at the first start of a release that has filters,
 /// after day one (which makes the rules on a box that had none; the copy waits until day one's key is there) and before anything reads filters. In one transaction of the control database:
 /// <list type="bullet">
 /// <item>each <c>alert_rules</c> row becomes a public filter of the same id, revision 1, belonging to the box, its conditions by

@@ -8,7 +8,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Alerts;
 
 /// <summary>
-/// A project decision, the facts backfill: the filters the filters copy made from the alert rules get the facts they lacked, by
+/// The facts backfill: the filters the filters copy made from the alert rules get the facts they lacked, by
 /// id, once, after that copy (it waits for its key): each rule filter whose rule is still there takes the rule's conditions of the moment with
 /// the facts (<see cref="FilterMigrationMap.WithFacts"/>), and its revision goes up by one where they changed. A filter whose rule is gone is
 /// left as it is, for the filters sync. In one transaction of the control database with the <c>meta</c> key <see cref="DoneKey"/>; a failure leaves

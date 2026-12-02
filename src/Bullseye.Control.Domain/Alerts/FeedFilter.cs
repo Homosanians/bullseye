@@ -26,7 +26,7 @@ public sealed record FeedFilter(RuleConditions Conditions, Pick<string> Rules, N
     /// <summary>Everything.</summary>
     public static FeedFilter Any { get; } = new(RuleConditions.Any, Pick.Any<string>(), null);
 
-    /// <summary>The name of the urgency before a project decision (<c>priority</c>, normal or urgent): read for one release, never written.</summary>
+    /// <summary>The urgency's old name (<c>priority</c>, normal or urgent): read for one release, never written.</summary>
     public const string OldUrgencyName = "priority";
 
     /// <summary>
@@ -72,7 +72,7 @@ public sealed record FeedFilter(RuleConditions Conditions, Pick<string> Rules, N
         Pick<string> PickOf(string name) => new(Strings(name), Strings("not" + char.ToUpperInvariant(name[0]) + name[1..]));
         Pick<string> zones = PickOf("zone");
         NoticeLevel? urgency = null;
-        // A cached app of before a project decision still sends priority; the new name wins when both come.
+        // A cached app from before urgency replaced priority still sends priority; the new name wins when both come.
         string urgencyName = values("urgency").Count > 0 ? "urgency" : OldUrgencyName;
         IReadOnlyList<string> urgencies = values(urgencyName);
         if (urgencies.Count > 1)
@@ -174,7 +174,7 @@ public sealed record FeedFilter(RuleConditions Conditions, Pick<string> Rules, N
                 return null;
             }
 
-            // A view kept before a project decision says priority (normal or urgent).
+            // A view kept before urgency replaced priority says priority (normal or urgent).
             string? named = read.Urgency ?? read.Priority;
             NoticeLevel? urgency = named is null ? null : UrgencyOf(named);
             if (named is not null && urgency is null)

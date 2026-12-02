@@ -3,7 +3,7 @@ using Bullseye.Media.Domain;
 namespace Bullseye.Media.Retention;
 
 /// <summary>
-/// The event footage rules of a project decision, in one place for the planner and the executor, so that what the executor reads for a plan
+/// The event footage rules, in one place for the planner and the executor, so that what the executor reads for a plan
 /// and checks before a deletion is what the planner decided by.
 /// <para>
 /// Event footage is the footage of a counted event, with its pre-roll and post-roll. A stream's event footage is <b>covered</b> when the

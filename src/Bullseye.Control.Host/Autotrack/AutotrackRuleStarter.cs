@@ -231,7 +231,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
         }
 
         // Everything matches any object of the camera that was seen moving, wherever it is: no zone, and the moving test is a filter's own Moving condition
-        // with no zone (the track's ground point travelled, as a project decision reads it), so a parked car or a person standing still never starts one. A track
+        // with no zone (the track's ground point travelled, as Enters reads it), so a parked car or a person standing still never starts one. A track
         // followed once is not started again (PR 333: no parked car followed over and over). A weak detection
         // (detection.keep_weak) is none, as a filter finds none unless it asks for one.
         // A filter's zone standing for the whole picture while the camera turned never starts a follow (PR 396): a follow turns the camera, and

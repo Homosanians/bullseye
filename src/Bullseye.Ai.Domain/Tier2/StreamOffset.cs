@@ -29,7 +29,7 @@ public sealed record OffsetMeasurement(TimeSpan Offset, double Score, double Pro
 public static class StreamOffset
 {
     /// <summary>
-    /// The largest offset looked for, either way: a project decision saw 100-500 ms, and the search reaches well past it so that a larger lag
+    /// The largest offset looked for, either way: cameras measured 100-500 ms, and the search reaches well past it so that a larger lag
     /// shows as an edge peak and is refused rather than read as the nearest lag searched.
     /// </summary>
     public static readonly TimeSpan MaxLag = TimeSpan.FromSeconds(3);

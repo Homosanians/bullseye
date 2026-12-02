@@ -165,7 +165,7 @@ public sealed class FeedApiTests
 
         Assert.Equal([urgentNew, urgentOld], Ids(await GetAsync(host.Client, "?urgency=critical")));
 
-        // A cached app of before a project decision still asks priority=urgent for one release.
+        // A cached app from before urgency replaced priority still asks priority=urgent for one release.
         Assert.Equal([urgentNew, urgentOld], Ids(await GetAsync(host.Client, "?priority=urgent")));
         Assert.Equal([normalNew, normalOld], Ids(await GetAsync(host.Client, "?priority=normal")));
     }

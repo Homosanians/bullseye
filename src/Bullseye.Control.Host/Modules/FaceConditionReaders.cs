@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Control.Host.Modules;
 
 /// <summary>
-/// Who reads the face conditions (<c>identity_match</c>, <c>unknown_face</c>: usable in saved filters, notices and the
+/// Who reads the face conditions (<c>identity_match</c>, <c>unknown_face</c>, usable in saved filters, notices and the
 /// feed): the rule of each module that offers them (<see cref="IListReaders"/>), its access feature and the recordings of the
 /// face's camera. Every place that reads a filter for someone reads its face conditions through this, so a reader, or a notice's recipient,
 /// without the access finds no face and is never shown a name, while the rest of the filter reads as ever. The core names no module.

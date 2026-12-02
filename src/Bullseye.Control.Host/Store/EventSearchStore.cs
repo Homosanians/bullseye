@@ -190,7 +190,7 @@ public sealed class EventSearchStore(LogDatabase database)
     }
 
     /// <summary>
-    /// The  one filter beyond the lanes: what is left out, labels, and "In zone" through the event's objects (<c>objects_by_event</c>).
+    /// The one filter beyond the lanes: what is left out, labels, and "In zone" through the event's objects (<c>objects_by_event</c>).
     /// Empty when nothing is asked, so the lanes' plans are as they were. A saved filter is ANDed in as its query form
     /// over the same row (<see cref="FeedStore.SavedFilter"/>). Without one, only what passes the camera's threshold is read, as before weak
     /// detections were kept; a saved filter decides that itself (its label condition may ask for them).

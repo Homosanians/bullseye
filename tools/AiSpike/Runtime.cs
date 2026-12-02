@@ -10,7 +10,7 @@ internal sealed record TensorData(string Name, long[] Shape, float[]? Floats, lo
 
 internal sealed record TensorInfo(string Name, long[] Shape, string ElementType);
 
-/// <summary>A loaded model. Tensors in, tensors out: nothing of the engine shows (the seam).</summary>
+/// <summary>A loaded model. Tensors in, tensors out: nothing of the engine shows.</summary>
 internal interface IInferenceSession : IDisposable
 {
     IReadOnlyList<TensorInfo> Inputs { get; }

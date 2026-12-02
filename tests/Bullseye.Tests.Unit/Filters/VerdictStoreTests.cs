@@ -11,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// A project decision, the switchover (the rules copy's preconditions): the rules' verdict of each event is kept in the log database as it arrives, sticky, across restarts,
+/// The switchover (the rules copy's preconditions): the rules' verdict of each event is kept in the log database as it arrives, sticky, across restarts,
 /// and goes with its event; the footage set reads the kept verdicts once; the filters, subscriptions and rules are read again only when one of
 /// them changed.
 /// </summary>

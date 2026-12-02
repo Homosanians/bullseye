@@ -28,7 +28,7 @@ public sealed record ZoneUserModel(string Id, string Name);
 /// labels. <paramref name="MinBoxHeight"/> is percent of the picture's height, null for the camera's <c>detection.min_box_height</c>;
 /// <paramref name="Color"/> names a colour token. <paramref name="UsedBy"/>: the filters the signed-in user may use (the built-in and
 /// public ones and their own) that refer to it (<see cref="ZoneUses"/>), by name; never anyone else's private filter.
-/// <paramref name="Schedule"/> is always null, kept for one release so that a tab of the web app from before a project decision, which
+/// <paramref name="Schedule"/> is always null, kept for one release so that a tab of the web app from before zones lost their schedule, which
 /// reads it, still loads the zones; remove it in the release after.
 /// </summary>
 public sealed record ZoneModel(
@@ -318,7 +318,7 @@ public static class ZonesApi
     }
 
     /// <summary>
-    /// The zones as answered: a zone and a motion mask with no labels (a zone's from before a project decision are day one's alone), each with
+    /// The zones as answered: a zone and a motion mask with no labels (a zone's from before alert rules are day one's alone), each with
     /// the filters the signed-in user may use that refer to it, in the order the box lists them.
     /// </summary>
     private static List<ZoneModel> Models(string cameraId, IReadOnlyList<Zone> zones, HttpContext context)

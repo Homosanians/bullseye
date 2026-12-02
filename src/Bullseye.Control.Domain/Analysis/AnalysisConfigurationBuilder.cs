@@ -123,8 +123,8 @@ public static class AnalysisConfigurationBuilder
         new(zone.Id, WireKind(zone.Kind), zone.Points, zone.Kind == ZoneKind.ObjectMask ? zone.Labels : [], zone.MinBoxHeight ?? 0);
 
     /// <summary>
-    /// A kind's name on the wire to the AI host: still the names from before a project decision (<c>alert</c> for a zone, <c>exclude</c> for an
-    /// object mask), because the AI host may run on a separate box upgraded later, and one from before a project decision refuses any other
+    /// A kind's name on the wire to the AI host: still the old names (<c>alert</c> for a zone, <c>exclude</c> for an
+    /// object mask), because the AI host may run on a separate box upgraded later, and an older one refuses any other
     /// name. Such a host hides every label in an object mask whatever its labels; this release's reads both names and the labels. Switch
     /// to <see cref="ZoneRules.NameOf"/> once no AI host older than this release is supported.
     /// </summary>

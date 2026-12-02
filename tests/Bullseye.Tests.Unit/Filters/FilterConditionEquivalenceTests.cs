@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// The shared condition table of every condition kind's query form and in-memory form, on the same 40 events of a real log
+/// The shared condition table of the filters: every condition kind's query form and in-memory form, on the same 40 events of a real log
 /// database, must let through the same events. A kind without its rows here does not merge. Each row also lets some events through and
 /// keeps some out, so a form that passes everything or nothing cannot agree by accident.
 /// </summary>

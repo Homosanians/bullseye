@@ -184,7 +184,7 @@ public static class EventsApi
             ? DateTimeOffset.FromUnixTimeMilliseconds(ms)
             : null;
 
-    // The leave-out and zone parameters are the one filter, read from the query as one (FeedApi.QueryFilter); named here so the
+    // The leave-out and zone parameters are the one filter beyond the lanes, read from the query as one (FeedApi.QueryFilter); named here so the
     // document lists them.
     private static IResult ListEvents(
         HttpContext context, EventStore store, CameraStore cameraStore, ZoneStore zones,

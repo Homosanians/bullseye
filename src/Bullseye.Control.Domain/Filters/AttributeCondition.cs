@@ -12,7 +12,7 @@ public sealed record StoredAttributeValue(string Attribute, string Value, double
 /// <see cref="Values"/>, at <see cref="MinConfidence"/> or surer when one is given.
 /// <para>
 /// <b>An enriched event</b> (<see cref="EventEnrichment"/>) names only the best value of each attribute at or above the camera's own least
-/// confidence, so a condition can only raise that bar, never lower it (the rule for a least confidence). The in-memory form reads
+/// confidence, so a condition can only raise that bar, never lower it. The in-memory form reads
 /// the module's part of the event's data. The query form finds the rows the part names in <c>enrichments</c>, of kind <see cref="RowKind"/>,
 /// by their search key <c>&lt;attribute&gt;:&lt;value&gt;</c> and their confidence.
 /// </para>

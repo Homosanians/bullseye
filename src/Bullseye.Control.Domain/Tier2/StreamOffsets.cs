@@ -33,7 +33,7 @@ public static class StreamOffsets
     /// <summary>The least move between two measurements that warns (encoders whose lag wanders, or a camera reconfigured).</summary>
     public static readonly TimeSpan DriftWarning = TimeSpan.FromMilliseconds(200);
 
-    /// <summary>How far an unmeasured camera's job windows and moments are widened either way: a project decision saw 100-500 ms.</summary>
+    /// <summary>How far an unmeasured camera's job windows and moments are widened either way: cameras measured 100-500 ms.</summary>
     public static readonly TimeSpan Unmeasured = TimeSpan.FromMilliseconds(500);
 
     /// <summary>How far the AI host searches either way, so how much wider than the window it reads the main stream (Ai's <c>StreamOffset.MaxLag</c>).</summary>

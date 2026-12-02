@@ -297,7 +297,7 @@ public sealed class AppliedConfigurationFile
     /// A camera's retention as saved. The members added after the first format are nullable: a file that lacks them loads with the
     /// default of the sender that predates them (a split by space, as the wire says), not the default of today's record.
     /// <para>
-    /// A file saved before a project decision has no event mode: its event days, when it has them, become the days mode with both streams'
+    /// A file saved before the event footage mode has no event mode: its event days, when it has them, become the days mode with both streams'
     /// days equal to them, and without them the mode is off, as the control plane's own migration does with the stored setting. Its
     /// alert days and event share are dropped (they are no longer settings). A file of this format writes no event days.
     /// </para>

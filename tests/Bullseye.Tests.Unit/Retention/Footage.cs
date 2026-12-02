@@ -19,7 +19,7 @@ internal static class Footage
         HighQualityDays = 14,
     };
 
-    /// <summary>Event footage kept in both streams for <paramref name="days"/>, the camera's total days when not given (the days mode).</summary>
+    /// <summary>Event footage kept in both streams for <paramref name="days"/>, the camera's total days when not given (the event footage days mode).</summary>
     public static CameraRetention KeepingEvents(CameraRetention camera, double? days = null) =>
         camera with { EventMode = EventFootageMode.Days, EventHighQualityDays = days ?? camera.TotalDays, EventLowQualityDays = days ?? camera.TotalDays };
 

@@ -69,7 +69,7 @@ public sealed record ModuleManifest(int Schema, string Id, string Version, strin
     public ModuleModelChoice? ModelChoice { get; init; }
 
     /// <summary>
-    /// Whether the module's work is not wired yet (schema 2: no switch without a working feature behind it): it reads
+    /// Whether the module's work is not wired yet (schema 2; no switch without a working feature behind it): it reads
     /// unavailable ("Coming later"), cannot be switched on and starts nothing, even with every model of its tasks present. The task that
     /// wires its pipeline removes the field. False for most modules.
     /// </summary>
@@ -540,7 +540,7 @@ public sealed record ModuleBudget(double MemoryMiB, double CpuShare, double GpuS
 /// <summary>The hardware a worker must have to run the module, and the hardware it runs better on: <c>cpu</c>, <c>intel_gpu</c>, <c>nvidia</c>.</summary>
 public sealed record ModulePlacementNeeds(IReadOnlyList<string> Requires, IReadOnlyList<string> Prefers);
 
-/// <summary>A permission the module needs, by name, at one of the levels: <c>normal</c>, <c>sensitive</c> or <c>privileged</c>.</summary>
+/// <summary>A permission the module needs, by name, at one of three levels: <c>normal</c>, <c>sensitive</c> or <c>privileged</c>.</summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "The name is the one the plan's contract gives: a manifest's permissions[] entry.")]
 public sealed record ModulePermission(string Name, string Level);
 

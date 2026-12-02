@@ -31,7 +31,7 @@ public readonly record struct ZonePoint(double X, double Y);
 /// <summary>
 /// A zone as it is kept: checked by <see cref="ZoneRules"/>. <paramref name="Labels"/> are an object mask's (empty: every label).
 /// A <see cref="ZoneKind.Zone"/>'s <paramref name="Labels"/> and <paramref name="Schedule"/> are only ever those of an alert zone from
-/// before a project decision, read by day one (<c>DayOneRules</c>) and never answered. <paramref name="Schedule"/> null means always, and <paramref name="MinBoxHeight"/> is percent of the frame height, null for
+/// before alert rules, read by day one (<c>DayOneRules</c>) and never answered. <paramref name="Schedule"/> null means always, and <paramref name="MinBoxHeight"/> is percent of the frame height, null for
 /// the camera's <c>detection.min_box_height</c>. <paramref name="Color"/> names a colour token of the design system.
 /// </summary>
 public sealed record Zone(
@@ -89,7 +89,7 @@ public static class ZoneRules
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a zone kind."),
     };
 
-    /// <summary>Reads a kind's name. The names from before a project decision are still read, as the kinds they became: <c>alert</c> a zone, <c>exclude</c> an object mask.</summary>
+    /// <summary>Reads a kind's name. The old names are still read, as the kinds they became: <c>alert</c> a zone, <c>exclude</c> an object mask.</summary>
     public static bool TryParseKind(string? name, out ZoneKind kind)
     {
         (bool known, kind) = name switch

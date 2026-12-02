@@ -29,8 +29,8 @@ namespace Bullseye.Control.Host.Analysis;
 /// the object and its event, and links it. An <c>ended</c> whose <c>confirmed</c> was lost makes the whole object; an
 /// <c>updated</c> before any <c>confirmed</c> waits for the <c>ended</c>, which carries everything.</item>
 /// <item>Every change is applied by (camera, track id): one seen twice changes nothing, and none changes an ended object.</item>
-/// <item>Each of our kinds is a switch (<c>events.record.server_motion.motion</c>, <c>events.record.server_analytics.&lt;label&gt;</c>;
-/// a project decision), read per camera as the camera's own event loop reads its kinds (<see cref="CameraEventRecording"/>). A kind that is off
+/// <item>Each of our kinds is a switch (<c>events.record.server_motion.motion</c>, <c>events.record.server_analytics.&lt;label&gt;</c>),
+/// read per camera as the camera's own event loop reads its kinds (<see cref="CameraEventRecording"/>). A kind that is off
 /// makes nothing new: no motion event, and for a track no event, no object, no best frame and so no alert. What is already open ends as
 /// it would. The AI host is told nothing of it: our motion keeps waking the detector there, whatever its event.</item>
 /// <item>A change that enters zones, one seen while a PTZ camera is away, or a track's first, asks the alert rule (<see cref="Alert"/>): the first fire makes

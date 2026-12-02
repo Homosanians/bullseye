@@ -234,8 +234,8 @@ public static class PtzGeometry
     public const double MinCalibrationScale = 0.1;
 
     /// <summary>
-    /// The largest scale of a calibration step: the fine measurement turns by 1.2 (the old middle lands about 30% of the picture away; the old steps moved too little,
-    /// ). Even at a share of 1 a step of 1.5 is 0.375 of the range, which fits on the side with more room.
+    /// The largest scale of a calibration step: the fine measurement turns by 1.2 (the old middle lands about 30% of the picture away; the old steps moved
+    /// too little). Even at a share of 1 a step of 1.5 is 0.375 of the range, which fits on the side with more room.
     /// </summary>
     public const double MaxCalibrationScale = 1.5;
 

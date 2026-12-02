@@ -615,7 +615,7 @@ public sealed class AlertFlowTests
     [Fact]
     public async Task Drawing_a_zone_keeps_the_camera_in_objects_anywhere_and_makes_no_rule_of_its_own()
     {
-        // The "Objects anywhere" lists the camera and keeps it when a zone is drawn later,
+        // "Objects anywhere" lists the camera and keeps it when a zone is drawn later,
         // where PR 27 ended the whole picture's alerts at the first alert zone. Since zones are places the new zone notifies
         // nobody by itself: only a filter that refers to it would.
         await using AlertWalk walk = await AlertWalk.StartAsync(alertZones: false);
@@ -842,7 +842,7 @@ internal sealed class AlertWalk : IAsyncDisposable
     }
 
     /// <summary>
-    /// The camera's rules and their filters as day one makes them for zones from before a project decision (one per alert zone, push on, and
+    /// The camera's rules and their filters as day one makes them for zones from before alert rules (one per alert zone, push on, and
     /// "Objects anywhere" for a camera with no zone): saving zones makes none since zones are places, so the walk makes them as the box's
     /// upgrade would.
     /// </summary>

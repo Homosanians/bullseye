@@ -59,7 +59,7 @@ public sealed record Subscription(
 
     /// <summary>
     /// The user's own nudge of the filter's urgency: 0 follows the filter, +1 one level louder, -1 one level quieter; ±2 only as
-    /// <c>UrgencyMigration</c> kept a level that differed by two. Null: written before a project decision (or by a route of the old rules before
+    /// <c>UrgencyMigration</c> kept a level that differed by two. Null: written before urgency moved to the filter (or by a route of the old rules before
     /// the migration), so <see cref="Level"/> is the level it goes at, as before. Read through <see cref="Urgencies.LevelOf"/>.
     /// </summary>
     public int? Nudge { get; init; }
@@ -141,7 +141,7 @@ public static class Urgencies
     public static NoticeLevel Nudged(NoticeLevel urgency, int nudge) =>
         (NoticeLevel)Math.Clamp((int)urgency + nudge, (int)NoticeLevel.Normal, (int)NoticeLevel.Critical);
 
-    /// <summary>The level a subscription's notice goes at: the filter's urgency with its nudge; its own stored level while it has none (before a project decision).</summary>
+    /// <summary>The level a subscription's notice goes at: the filter's urgency with its nudge; its own stored level while it has none (one written before urgency moved to the filter).</summary>
     public static NoticeLevel LevelOf(Subscription subscription, NoticeLevel urgency)
     {
         ArgumentNullException.ThrowIfNull(subscription);

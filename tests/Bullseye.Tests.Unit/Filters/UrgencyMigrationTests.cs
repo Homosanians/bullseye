@@ -27,7 +27,7 @@ public sealed class UrgencyMigrationTests
     private static async Task<ControlHostFixture> StartAsync()
     {
         ControlHostFixture host = await ControlHostFixture.StartAsync();
-        // The box ran it at start, empty: a box from before a project decision has not.
+        // The box ran it at start, empty: a box from before the urgency move has not.
         Execute(host, $"DELETE FROM meta WHERE key = '{UrgencyMigration.DoneKey}';");
         // Past the old rules' own migrations, which it waits for.
         foreach (string key in new[] { Bullseye.Control.Host.Alerts.FilterRuleMigration.DoneKey, SubscriptionMigration.ResyncKey, Bullseye.Control.Host.Alerts.CameraAlarmsMigration.DoneKey })
@@ -60,7 +60,7 @@ public sealed class UrgencyMigrationTests
     private static string User(ControlHostFixture host, string name) => host.Services.GetRequiredService<AccountStore>()
         .CreateUser(new NewUser(name, null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password")).Id;
 
-    /// <summary>A subscription as one from before a project decision stands: its level, no nudge; following its level, or its own channels.</summary>
+    /// <summary>A subscription as one from before the urgency move stands: its level, no nudge; following its level, or its own channels.</summary>
     private static string Subscribe(ControlHostFixture host, string user, string filter, NoticeLevel level, params string[] channels)
     {
         string id = $"{user}-{filter}";

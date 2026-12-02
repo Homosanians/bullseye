@@ -5,7 +5,7 @@ using Bullseye.Control.Domain.Events;
 namespace Bullseye.Control.Domain.Filters;
 
 /// <summary>
-/// The conditions on the stateful facts of each reads what the box wrote once into the event's data
+/// The conditions on the stateful facts: each reads what the box wrote once into the event's data
 /// (<see cref="EventFacts"/>), never works it out per filter. A schedule given to one is read at the moment of the fact (when the visit came
 /// of age, when the track entered moving, its first confirmed step), not at the event's start: an alert rule's "the schedule at the moment of
 /// the match".

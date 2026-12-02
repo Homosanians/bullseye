@@ -372,7 +372,7 @@ public class SettingsResolverTests
         Assert.Equal(TimeSpan.FromSeconds(60), d.NotificationBreakTime);
         Assert.Equal(TimeSpan.FromSeconds(2), d.EventLeadIn);
         Assert.Equal((0.28, 80, MiddleTierMode.Auto, 14), (d.FaceMatchThreshold, d.FaceMinSize, d.FaceMiddleTier, d.FaceEmbeddingDays));
-        // A face list without a break of its own starts at the break.
+        // A face list without a break of its own starts at the notification break.
         Assert.Equal(d.NotificationBreakTime, d.FaceListCooldown);
         Assert.Equal(0.05, d.FaceHighMargin);
 

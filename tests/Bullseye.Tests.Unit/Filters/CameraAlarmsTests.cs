@@ -359,7 +359,7 @@ public sealed class CameraAlarmsTests
     {
         using SwitchoverBox box = Box();
         var subscriptions = new SubscriptionStore(box.Database, box.Time);
-        // A project decision ran first: Usera's tamper row (a system filter, normal) went at important, a nudge of +1; the built-in is critical.
+        // The urgency move ran first: Usera's tamper row (a system filter, normal) went at important, a nudge of +1; the built-in is critical.
         Assert.NotNull(new Bullseye.Control.Host.Notifications.UrgencyMigration(box.Database, NullLogger.Instance, afterCameraAlarms: false).Run());
         string tamper = subscriptions.Of("usera", SystemFilters.IdOf("onvif_profile_t.tamper"))!.Id;
         box.Execute($"UPDATE subscriptions SET nudge = 1, nudge_kept = 1 WHERE id = '{tamper}';");

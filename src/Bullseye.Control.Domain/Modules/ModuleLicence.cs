@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.Modules;
 
 /// <summary>
-/// The licence flag of ready, not used. Checked by <c>ModuleGate</c> and shown as <c>licensed</c> in
+/// The module licence flag: ready, not used. Checked by <c>ModuleGate</c> and shown as <c>licensed</c> in
 /// <c>GET /api/v1/modules</c>; paid add-ons, SaaS tiers or trials later change only this answer.
 /// </summary>
 public static class ModuleLicence
