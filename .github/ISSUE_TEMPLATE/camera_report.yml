@@ -1,0 +1,55 @@
+name: Camera report
+description: A camera that does not connect, record or send events as it should, or one that works and is not listed yet.
+labels: [camera]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Leave out the camera's address, serial number, user name and password.
+  - type: input
+    id: version
+    attributes:
+      label: Bullseye version
+      description: The output of `--version`, as in the bug report.
+    validations:
+      required: true
+  - type: input
+    id: camera
+    attributes:
+      label: Camera
+      description: Vendor, model and firmware version.
+      placeholder: Vendor Model-123, firmware 5.6.7
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How it connects
+      options:
+        - ONVIF
+        - Plain RTSP
+        - Not sure
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works
+      options:
+        - label: Found by discovery
+        - label: Live view
+        - label: Recording
+        - label: The camera's own events (motion, line crossing and so on)
+        - label: Pan, tilt and zoom
+        - label: Two-way audio
+  - type: textarea
+    id: what
+    attributes:
+      label: What does not work
+      description: What you tried, and what Bullseye showed or said.
+  - type: textarea
+    id: log
+    attributes:
+      label: Log lines
+      description: The lines from `docker compose logs bullseye` about this camera, with addresses and secrets removed.
+      render: text

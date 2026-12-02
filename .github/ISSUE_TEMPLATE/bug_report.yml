@@ -1,0 +1,63 @@
+name: Bug report
+description: Something in Bullseye does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search the open and closed issues first; if yours is there, add what is new to it.
+        A security problem is not a bug report: follow SECURITY.md instead.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: |
+        Run `docker compose exec bullseye dotnet /app/control/Bullseye.Control.Host.dll --version` in the directory of the
+        compose file. It prints `X.Y.Z+<commit>`.
+      placeholder: 0.4.0+1a2b3c4
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed it
+      options:
+        - The install script
+        - The compose file by hand
+        - Other (say how below)
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Hardware
+      description: The CPU, the memory, the disk the recordings go to, and the operating system.
+    validations:
+      required: true
+  - type: input
+    id: cameras
+    attributes:
+      label: Cameras involved
+      description: Vendor and model of each, and whether it connects over ONVIF or plain RTSP. Leave out serial numbers.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Steps that make it happen again help most.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log lines
+      description: |
+        From `docker compose logs bullseye`: the lines around the problem, not the whole log.
+        Before you paste, remove every IP address, host name, camera address, user name, password, token and stream URL.
+      render: text
+  - type: checkboxes
+    id: cleaned
+    attributes:
+      label: Before you send it
+      options:
+        - label: I read every line I pasted and removed addresses, names and secrets.
+          required: true
