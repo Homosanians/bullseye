@@ -38,10 +38,13 @@ The browser tests drive the Chrome installed on the machine. Set `PW_BUNDLED_BRO
 
 The first load is the shell, the sign-in and Live. Every other area is a file of its own, loaded the first time it is opened (`web/src/screens/areas.ts`). Live's camera settings panel, its replay panel and smart search's results also load only when they are first opened. While a screen's file is on its way, nothing shows for the first half second, and then skeleton lines appear. When the page is idle, the next places on the phone bar (Events, Recordings, Devices) are fetched in advance. `scripts/check-bundle-size.mjs` holds the gzip budgets that CI checks.
 
-A tab left open across an update still runs the old build, and the server no longer has that build's files. When such a tab opens a screen it had not loaded, the import fails:
+A screen's code can fail to come for two reasons. A tab may have been left open across an update: it still runs the old build, and the server no longer has that build's files. Or Bullseye may be out of reach: restarting during a deploy, or the phone off its Wi-Fi. The screen's error boundary tells them apart (`web/src/staleBuild.ts`):
 
-1. The screen's error boundary reloads the page once. The new `index.html` brings the new build: the server sends it `no-cache`, and the service worker caches nothing.
-2. That try is remembered for the build in the tab's session storage. If the reloaded page fails the same way, it does not reload again. The screen says it could not be loaded and offers Reload (`web/src/staleBuild.ts`).
+1. It asks the server for `index.html`. The server sends that page `no-cache`, and the service worker caches nothing, so the answer is always fresh.
+2. If the page names another entry script than the one running, a newer build is there, and the page reloads once. The try is remembered for the running build in the tab's session storage, so it never loops.
+3. Otherwise the page does not reload by itself: Bullseye is out of reach, or it is the same build. The shell stays, and the screen says it could not be loaded and offers Reload. This also happens if a reload is asked for but does not happen, for example when a leave question is answered Stay.
+
+Live's camera settings and replay panels have boundaries of their own, so a failed panel leaves the one-camera view in place.
 
 ## Design tokens
 

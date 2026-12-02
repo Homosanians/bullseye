@@ -1,11 +1,17 @@
+import { pageVersionIn } from './api/connection';
+
 /*
- * A tab left open across an update still runs the old build. Each screen but Live is a file of its
- * own, loaded when first opened (screens/areas.ts), and the new build has other files: the old
- * one's import fails. The shell's error boundary takes that failure and reloads the page once, so
- * the server's new index.html (never cached: ControlApp serves it no-cache, and the service worker
- * keeps nothing) brings the new build. The try is remembered for the build the page runs, in the
- * tab's session storage, so a page whose reload did not help (the same build again) never reloads
- * by itself a second time: the screen says it could not be loaded and offers Reload instead.
+ * Each screen but Live is a file of its own, loaded when first opened (screens/areas.ts). Its
+ * import fails for one of two reasons:
+ * - the tab was left open across an update: the server has a new build and no longer the old
+ *   one's files;
+ * - Bullseye is out of reach: restarting during a deploy, or a phone off its Wi-Fi.
+ * Only the first is mended by a reload. So the shell's error boundary asks the server for its
+ * index.html (never cached: ControlApp serves it no-cache, and the service worker keeps nothing).
+ * It reloads only when that page names another entry script than the one running, and only once
+ * per running build, remembered in the tab's session storage so nothing loops. Out of reach, or
+ * the same build, the shell stays and the screen offers Reload: an installed app never reloads
+ * into the browser's offline page.
  */
 
 const TRIED_KEY = 'bullseye:stale-build-reload';
@@ -13,12 +19,22 @@ const TRIED_KEY = 'bullseye:stale-build-reload';
 /** How long a reload may take to happen before the screen says it could not be loaded. */
 export const RELOAD_GRACE_MS = 3_000;
 
-/** The page itself, so a test can stand in for the reload. */
+/** How long the server may take to send its page before it counts as out of reach. */
+const READ_TIMEOUT_MS = 5_000;
+
+/** The page itself, so a test can stand in for the reload and the server's answer. */
 export const page = {
   reload: () => {
     window.location.reload();
   },
-  readEntry: (): Promise<string | null> => Promise.resolve(null),
+  /** The entry script the server's index.html names now; it rejects when the server is out of reach. */
+  readEntry: async (): Promise<string | null> => {
+    const answer = await fetch(window.location.pathname, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+    });
+    return answer.ok ? pageVersionIn(await answer.text()) : null;
+  },
 };
 
 /**
@@ -32,28 +48,38 @@ export function isChunkLoadError(error: unknown): boolean {
   );
 }
 
-/** The build this page runs: its module script's name, which carries the bundle's hash. */
-function buildId(): string {
+/** The build this page runs: its module script, named by the bundle's hash. */
+function runningEntry(): string {
   return document.querySelector('script[type="module"][src]')?.getAttribute('src') ?? '';
 }
 
-/**
- * Whether a reload may still help: none was tried for this build in this tab. False too when the
- * session storage cannot be read, since a reload could then not be told from the next.
- */
-export function mayReload(): boolean {
+/** Whether no reload was tried yet for this build in this tab (false when storage cannot say). */
+function mayReload(): boolean {
   try {
-    return window.sessionStorage.getItem(TRIED_KEY) !== buildId();
+    return window.sessionStorage.getItem(TRIED_KEY) !== runningEntry();
   } catch {
     return false;
   }
 }
 
-/** Reloads the page for the new build, once per build: true when it does. */
-export function reloadOnce(): boolean {
-  if (!mayReload()) return false;
+/** Whether the server sends another build than this page runs; false when it cannot be asked. */
+async function newerBuildServed(): Promise<boolean> {
   try {
-    window.sessionStorage.setItem(TRIED_KEY, buildId());
+    const served = await page.readEntry();
+    return served !== null && served !== runningEntry();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * After a screen's code could not be fetched: reloads the page for the server's newer build, once
+ * per running build. True when it asked for the reload; false when a reload would not help.
+ */
+export async function reloadForNewerBuild(): Promise<boolean> {
+  if (!mayReload() || !(await newerBuildServed())) return false;
+  try {
+    window.sessionStorage.setItem(TRIED_KEY, runningEntry());
   } catch {
     return false;
   }

@@ -17,6 +17,7 @@ import { settingDefault } from '../../api/settingDefaults';
 import type { Device } from '../../api/types';
 import { STACKED_QUERY } from '../../breakpoints';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { Icon } from '../../components/Icon';
 import { useMediaQuery } from '../../components/useMediaQuery';
 import { navigate, parseRoute, setNavigationGuard } from '../../navigation';
@@ -123,21 +124,24 @@ function LivePanel({
     inheritedValue: settingDefault,
   });
   return (
-    <Suspense fallback={<ScreenPending label={CAMERA_SETTINGS} />}>
-      <CameraPanel
-        device={device}
-        names={names}
-        global={global}
-        modal={false}
-        sheet={sheet}
-        tab={tab}
-        onTabChange={onTabChange}
-        onClose={onClose}
-        onSaved={() => undefined}
-        onDirty={onDirty}
-        overview={<CameraFacts device={device} />}
-      />
-    </Suspense>
+    // A panel that fails, its code or its drawing, fails in its own place: the view stays.
+    <ErrorBoundary>
+      <Suspense fallback={<ScreenPending label={CAMERA_SETTINGS} />}>
+        <CameraPanel
+          device={device}
+          names={names}
+          global={global}
+          modal={false}
+          sheet={sheet}
+          tab={tab}
+          onTabChange={onTabChange}
+          onClose={onClose}
+          onSaved={() => undefined}
+          onDirty={onDirty}
+          overview={<CameraFacts device={device} />}
+        />
+      </Suspense>
+    </ErrorBoundary>
   );
 }
 

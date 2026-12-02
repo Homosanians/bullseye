@@ -16,6 +16,7 @@ import { usePermissions } from '../../api/permissions';
 import { settingDefault } from '../../api/settingDefaults';
 import type { Device } from '../../api/types';
 import { STACKED_QUERY } from '../../breakpoints';
+import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { useMediaQuery } from '../../components/useMediaQuery';
 import { usePanelHost } from '../live/LiveCameraSettings';
 import type { PlaybackView } from '../playback';
@@ -227,23 +228,27 @@ export function useLiveReplay({
   const panel =
     shown && host !== null
       ? createPortal(
-          <Suspense fallback={<ScreenPending label={t('analysisReplay.panel.title')} />}>
-            <ReplayPanel
-              key={`${opened.cameraId}:${String(opened.span.fromMs)}:${String(opened.span.toMs)}`}
-              span={opened.span}
-              clock={clock}
-              replay={replay}
-              playerStream={current}
-              spanStream={opened.playerStream}
-              time={playback.time}
-              onSeek={playback.seek}
-              layers={layers}
-              onLayers={setLayers}
-              sheet={stacked}
-              onClose={close}
-              zones={zones?.cameraId === opened.cameraId ? zones.zones : undefined}
-            />
-          </Suspense>,
+          // A replay panel that fails stays in its place: the view stays, and another replay starts clean.
+          <ErrorBoundary
+            key={`${opened.cameraId}:${String(opened.span.fromMs)}:${String(opened.span.toMs)}`}
+          >
+            <Suspense fallback={<ScreenPending label={t('analysisReplay.panel.title')} />}>
+              <ReplayPanel
+                span={opened.span}
+                clock={clock}
+                replay={replay}
+                playerStream={current}
+                spanStream={opened.playerStream}
+                time={playback.time}
+                onSeek={playback.seek}
+                layers={layers}
+                onLayers={setLayers}
+                sheet={stacked}
+                onClose={close}
+                zones={zones?.cameraId === opened.cameraId ? zones.zones : undefined}
+              />
+            </Suspense>
+          </ErrorBoundary>,
           host,
         )
       : null;
