@@ -730,14 +730,14 @@ export const CATALOG: readonly CatalogEntry[] = [
   {
     key: 'liveview.dim_when_catching_up',
     card: 'general.liveview',
-    label: 'Dim the picture while catching up',
+    label: 'Dim while catching up',
     help: DIM_INFO,
     keywords: ['dim', 'brightness', 'frozen frame', 'held frame'],
   },
   {
     key: 'liveview.thumbnails_follow_playback',
     card: 'general.liveview',
-    label: 'Thumbnails follow the playback time',
+    label: 'Thumbnails follow playback',
     help: FOLLOW_INFO,
     keywords: ['thumbnails', 'small pictures', 'playback', 'recording', 'same time', 'live'],
   },
