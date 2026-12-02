@@ -169,7 +169,9 @@ const HAIRLINE_KNOWN = [
 
 test('a hairline is --border-width: no border written as 1px', () => {
   const found = all
-    .filter((d) => /^border(-(top|right|bottom|left|block|inline)(-(start|end))?)?$/.test(d.property))
+    .filter((d) =>
+      /^border(-(top|right|bottom|left|block|inline)(-(start|end))?)?$/.test(d.property),
+    )
     .filter((d) => /(^|\s)1px\s+(solid|dashed|dotted)\b/.test(d.value))
     .map((d) => `${d.file}: ${d.property}: ${d.value}`)
     .filter((line) => !HAIRLINE_KNOWN.includes(line));

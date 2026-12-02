@@ -45,7 +45,7 @@
   min-width: 0;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--color-border);
+  border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-card);
   list-style: none;
 }
@@ -60,7 +60,7 @@
 }
 
 .read + .read {
-  border-top: 1px solid var(--color-border);
+  border-top: var(--border-width) solid var(--color-border);
 }
 
 /* The row's press: the picture, the plate and its facts, the confidence word. */
@@ -186,7 +186,7 @@
 }
 
 .member + .member {
-  border-top: 1px solid var(--color-border);
+  border-top: var(--border-width) solid var(--color-border);
 }
 
 .cardAction {
@@ -279,7 +279,7 @@
 }
 
 .ownItem + .ownItem {
-  border-top: 1px solid var(--color-border);
+  border-top: var(--border-width) solid var(--color-border);
 }
 
 .ownAdd {

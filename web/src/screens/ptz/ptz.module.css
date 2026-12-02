@@ -163,7 +163,7 @@
 }
 
 .ptzButtonPad {
-  --cell: max(44px, var(--size-control));
+  --cell: max(var(--size-touch-target), var(--size-control));
 
   display: flex;
   align-items: center;

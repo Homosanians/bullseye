@@ -208,9 +208,7 @@ test('keeps a draft across tabs', async () => {
   expect(screen.getByText('1 unsaved change')).toBeInTheDocument();
   await user.click(within(await tabs()).getByRole('tab', { name: 'Detection' }));
   const back = await screen.findByRole('tabpanel', { name: 'Detection' });
-  expect(
-    await within(back).findByRole('spinbutton', { name: 'Frame rate limit' }),
-  ).toHaveValue(3);
+  expect(await within(back).findByRole('spinbutton', { name: 'Frame rate limit' })).toHaveValue(3);
 });
 
 test('an unknown tab opens the first', async () => {
