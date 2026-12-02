@@ -863,6 +863,34 @@ public sealed class PlateIngestTests : IDisposable
     }
 
     [Fact]
+    public void An_unsure_read_is_low_at_its_own_confidence_never_alerts_and_never_skips_the_second_pass()
+    {
+        // A plate only its levelled read fitted: it keeps its format, but is low whatever its confidence.
+        Assert.Equal("unsure", ModuleRegistry.Builtin().Find("plates")!.Tier2!.UnsureKey);
+        (string banned, _) = Listed(Plate);
+        Tier2QueuedJob first = ConfirmedCar();
+        Tier2Reply reply = Pooled(first, (Plate, 0.95, 0), (Plate, 0.95, 3));
+        foreach (Bullseye.Contracts.Ai.Enrichment read in reply.Enrichments)
+        {
+            var value = System.Text.Json.Nodes.JsonNode.Parse(read.ValueJson)!.AsObject();
+            value["unsure"] = true;
+            read.ValueJson = value.ToJsonString();
+        }
+
+        _plates.Accept(first, reply);
+
+        Assert.All(_enrichments.ForObject(first.ObjectId!, "plates"), read => Assert.Equal(0.95, read.Confidence));
+        Assert.All(_enrichments.ForObject(first.ObjectId!, "plates"), read => Assert.True(JsonDocument.Parse(read.Value).RootElement.GetProperty("low").GetBoolean()));
+        BoxEvent plate = Assert.Single(PlateEvents());
+        Assert.Equal("true", plate.Data[EnrichmentIngest.LowData]);
+        Assert.Equal([banned], ListMatchCondition.Matched(plate.Data));
+
+        _jobs.Complete(first.Id);
+        Apply(Car("ended", end: B.AddSeconds(8)));
+        Assert.Single(Jobs());
+    }
+
+    [Fact]
     public void A_read_of_no_format_is_low_at_its_own_confidence_never_alerts_and_never_skips_the_second_pass()
     {
         (string banned, _) = Listed(Plate);

@@ -200,7 +200,7 @@ public sealed class PlateTier2Family : ITier2Family
     /// <summary>
     /// The levelled read (<see cref="IPlateReader.ReadLevelled"/>) when it is the one to keep: it fits a format and the plain read fits
     /// none; null to keep the plain read. A plain read that fits always stays, even against a surer levelled fit: a right plain fit lost
-    /// to a wrong levelled one that was surer, and a wrong fitted read can alert. Measured on a month of dune crops (129 tracks), it read 4 more plates exactly and fitted 8 more, 4 of them wrongly.
+    /// to a wrong levelled one that was surer, and a wrong fitted read can alert. Measured on a month of dune crops (129 tracks), it read 4 more plates exactly and fitted 8 more, 4 of them wrongly, so such a read is stored unsure (<see cref="PlateModule.UnsureKey"/>): kept, searchable and shown, never alerting.
     /// </summary>
     public static PlateDecoded? Levelled(PlateDecoded plain, PlateDecoded levelled)
     {
@@ -281,10 +281,11 @@ public sealed class PlateTier2Family : ITier2Family
     /// A read's value as the module stores it: <c>{"text": ..., "format": ..., "country": ...}</c>, the format's id and its country; a read
     /// that fits no format has the format <c>unknown</c> and no country. A read another reader than the job's fixed-slot one decided
     /// (<paramref name="decider"/>) names it (<c>reader</c>, <c>readerVersion</c>), and says <c>"calibrated": false</c> while that reader's
-    /// gate is uncalibrated, so the UI can say so. A consensus read says how many frames were pooled into it (<paramref name="consensus"/>,
-    /// <see cref="PlateModule.ConsensusKey"/>).
+    /// gate is uncalibrated, so the UI can say so. A read some frame of which only its levelled read fitted says <c>"unsure": true</c>
+    /// (<paramref name="unsure"/>, <see cref="PlateModule.UnsureKey"/>). A consensus read says how many frames were pooled into it
+    /// (<paramref name="consensus"/>, <see cref="PlateModule.ConsensusKey"/>).
     /// </summary>
-    public static string ValueJson(string text, PlateFormat? format, PlateDecider? decider = null, int consensus = 0)
+    public static string ValueJson(string text, PlateFormat? format, PlateDecider? decider = null, int consensus = 0, bool unsure = false)
     {
         ArgumentNullException.ThrowIfNull(text);
         var value = new Dictionary<string, object>(StringComparer.Ordinal) { ["text"] = text, ["format"] = format?.Id ?? PlateFormat.Unknown };
@@ -312,6 +313,12 @@ public sealed class PlateTier2Family : ITier2Family
             {
                 value["calibrated"] = false;
             }
+        }
+
+        // Only a levelled read fitted a format: kept, but the ingest holds it low, so it never alerts (Levelled).
+        if (unsure)
+        {
+            value[PlateModule.UnsureKey] = true;
         }
 
         if (consensus > 0)
@@ -349,6 +356,7 @@ public sealed class PlateTier2Family : ITier2Family
             PlateDecoded decoded;
             SlotRead slot;
             PlateDecider? decider;
+            bool unsure;
             while (true)
             {
                 if (Pick(left, frame.Target, frame.Reach) is not { } picked)
@@ -360,6 +368,7 @@ public sealed class PlateTier2Family : ITier2Family
                 plate = picked;
                 PlateOutput output = stages.Reader.Read(frame.Frame, plate.Rect, cancellation);
                 decoded = PlateDecoder.Decode(output, enabled);
+                unsure = false;
 
                 // A plain read that fits no format is read again levelled when the plate is tilted (Levelled); the kept read's slots
                 // are the ones the consensus pools. A plain read that fits is never read again, so a well-read plate costs nothing more.
@@ -369,6 +378,7 @@ public sealed class PlateTier2Family : ITier2Family
                 {
                     output = levelled;
                     decoded = better;
+                    unsure = true;
                 }
 
                 slot = new SlotRead(output, decoded.Gap, enabled);
@@ -397,8 +407,8 @@ public sealed class PlateTier2Family : ITier2Family
                 return [];
             }
 
-            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format, decider), decoded.Read.Confidence, plate.Rect);
-            _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format), decider, slot, plate.Score));
+            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format, decider, unsure: unsure), decoded.Read.Confidence, plate.Rect);
+            _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format), decider, slot, plate.Score, unsure));
             return [finding];
         }
 
@@ -462,7 +472,7 @@ public sealed class PlateTier2Family : ITier2Family
 
             // No consensus (a CTC reader's vote, or a pooled read that is junk): the job answers with its vote alone, as before the consensus,
             // and the ingest takes the vote, which has passed the junk guard above.
-            var raw = new Tier2Conclusion(index, ValueJson(text, format, chosen.Decider), voted.Confidence);
+            var raw = new Tier2Conclusion(index, ValueJson(text, format, chosen.Decider, unsure: group.Any(each => each.Read.Unsure)), voted.Confidence);
             return consensus is null ? [raw] : [raw, consensus];
         }
 
@@ -487,7 +497,7 @@ public sealed class PlateTier2Family : ITier2Family
                 return null;
             }
 
-            return new Tier2Conclusion(picture, ValueJson(text, decoded.Format, consensus: pooled.Frames), decoded.Read.Confidence);
+            return new Tier2Conclusion(picture, ValueJson(text, decoded.Format, consensus: pooled.Frames, unsure: reads.Any(each => each.Read.Unsure)), decoded.Read.Confidence);
         }
 
         /// <summary>
@@ -550,7 +560,7 @@ public sealed class PlateTier2Family : ITier2Family
         /// A frame's decoded read, its format's place in the admin's order (unknown last), its fixed-slot read, and the detector's score of
         /// the box it read.
         /// </summary>
-        private sealed record Decoded(PlateDecoded Value, int Rank, PlateDecider? Decider, SlotRead Slot, double Score);
+        private sealed record Decoded(PlateDecoded Value, int Rank, PlateDecider? Decider, SlotRead Slot, double Score, bool Unsure);
 
         /// <summary>A frame's fixed-slot output, its gap to the formats, and the formats the job enables.</summary>
         private sealed record SlotRead(PlateOutput Output, double Gap, IReadOnlyList<PlateFormat> Formats);

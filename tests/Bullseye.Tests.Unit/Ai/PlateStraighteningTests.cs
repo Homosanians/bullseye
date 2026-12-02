@@ -65,8 +65,29 @@ public sealed class PlateStraighteningTests
 
         Tier2Finding read = Assert.Single(models.Run(Frame(), default));
 
-        Assert.Equal("""{"text":"Q12W","format":"zz-car","country":"ZZ"}""", read.ValueJson);
+        // Marked unsure: half of such fits were wrong on dune crops, so it is kept, searchable and shown, but never alerts.
+        Assert.Equal("""{"text":"Q12W","format":"zz-car","country":"ZZ","unsure":true}""", read.ValueJson);
         Assert.Equal(0.8, read.Confidence, 6);
+    }
+
+    [Fact]
+    public void A_job_with_a_frame_only_its_levelled_read_fitted_concludes_unsure()
+    {
+        using ITier2Models models = Family(plain: ("12W", 0.95), levelled: ("Q12W", 0.99)).Load(default);
+        List<Tier2Finding> found = [.. models.Run(Frame(), default), .. models.Run(Frame(), default)];
+
+        IReadOnlyList<Tier2Conclusion> concluded = models.Conclude(found);
+
+        Assert.Equal(2, concluded.Count);
+        Assert.All(concluded, conclusion => Assert.Contains($"\"{PlateModule.UnsureKey}\":true", conclusion.ValueJson, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_plain_read_that_fits_is_not_marked_unsure()
+    {
+        using ITier2Models models = Family(plain: ("Q12W", 0.9), levelled: ("Q13W", 0.99)).Load(default);
+
+        Assert.DoesNotContain(PlateModule.UnsureKey, Assert.Single(models.Run(Frame(), default)).ValueJson, StringComparison.Ordinal);
     }
 
     [Fact]

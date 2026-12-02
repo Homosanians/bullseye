@@ -419,8 +419,8 @@ public sealed class EnrichmentIngest : ITier2Results
             value["text"] = text;
         }
 
-        // A read that fitted no format is low at its own confidence: it is kept and searchable, and never alerts.
-        low |= _tier2.Unfitted(value);
+        // A read that fitted no format, or one the module is not sure of, is low at its own confidence: it is kept and searchable, and never alerts.
+        low |= _tier2.Unfitted(value) || _tier2.Unsure(value);
         value["low"] = low;
         return (text, value.ToJsonString(), low);
     }

@@ -249,6 +249,7 @@ public sealed partial class ModuleRegistry
                         CalibratedKey = tier2.TryGetProperty("calibratedKey", out JsonElement calibrated) ? calibrated.GetString() : null,
                         ConsensusKey = tier2.TryGetProperty("consensusKey", out JsonElement consensus) ? consensus.GetString() : null,
                         UnfittedKey = tier2.TryGetProperty("unfittedKey", out JsonElement unfitted) ? unfitted.GetString() : null,
+                        UnsureKey = tier2.TryGetProperty("unsureKey", out JsonElement unsure) ? unsure.GetString() : null,
                         CatchUp = tier2.TryGetProperty("catchUp", out JsonElement catchUp) && catchUp.GetBoolean(),
                         KeptDays = tier2.TryGetProperty("keptDays", out JsonElement keptDays) ? keptDays.GetString() : null,
                         ListCooldown = tier2.TryGetProperty("listCooldown", out JsonElement listCooldown) ? listCooldown.GetString() : null,

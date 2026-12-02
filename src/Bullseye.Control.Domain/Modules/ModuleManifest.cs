@@ -332,6 +332,13 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
     public string? UnfittedKey { get; init; }
 
     /// <summary>
+    /// The key of its reads' value that is true for a read the module is not sure of though it stands (optional): a plate that only its
+    /// levelled read fitted to a format. Such a read is kept low (searchable, shown, never alerting) and never skips the second pass.
+    /// Null: no read of the module is held so.
+    /// </summary>
+    public string? UnsureKey { get; init; }
+
+    /// <summary>
     /// The module's results are vectors of a model, so what a track or a scene hour lacks of the model in use can be made up later from the
     /// recordings: the catch-up sweep does it. False: the sweep leaves the module alone.
     /// </summary>
@@ -383,6 +390,23 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
     /// <summary>Whether a read's value says it fitted no format: the module's <see cref="UnfittedKey"/> is true in it; false without the key.</summary>
     public bool Unfitted(System.Text.Json.Nodes.JsonObject value) =>
         UnfittedKey is { } key && value is not null && value[key] is System.Text.Json.Nodes.JsonValue flag && flag.TryGetValue(out bool unfitted) && unfitted;
+
+    /// <summary>Whether a read's value says the module is not sure of it: the module's <see cref="UnsureKey"/> is true in it; false without the key.</summary>
+    public bool Unsure(System.Text.Json.Nodes.JsonObject value) =>
+        UnsureKey is { } key && value is not null && value[key] is System.Text.Json.Nodes.JsonValue flag && flag.TryGetValue(out bool unsure) && unsure;
+
+    /// <summary>Whether the read of <paramref name="value"/> is one the module is not sure of (<see cref="Unsure(System.Text.Json.Nodes.JsonObject)"/>).</summary>
+    public bool Unsure(string? value)
+    {
+        try
+        {
+            return UnsureKey is not null && !string.IsNullOrEmpty(value) && System.Text.Json.Nodes.JsonNode.Parse(value) is System.Text.Json.Nodes.JsonObject read && Unsure(read);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Whether the read of <paramref name="value"/> fitted no format (<see cref="Unfitted(System.Text.Json.Nodes.JsonObject)"/>).</summary>
     public bool Unfitted(string? value)

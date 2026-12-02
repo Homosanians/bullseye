@@ -35,7 +35,7 @@ public static class Tier2Tracks
     public static bool Settles(ModuleTier2 tier2, double least, string source, double? confidence, string value)
     {
         ArgumentNullException.ThrowIfNull(tier2);
-        return source == Source && confidence >= least && !tier2.Unfitted(value) && (tier2.ConsensusKey is null || tier2.ConsensusOf(value) > 0);
+        return source == Source && confidence >= least && !tier2.Unfitted(value) && !tier2.Unsure(value) && (tier2.ConsensusKey is null || tier2.ConsensusOf(value) > 0);
     }
 
     /// <summary>True for a track the module reads: one of its labels, and not weak.</summary>
