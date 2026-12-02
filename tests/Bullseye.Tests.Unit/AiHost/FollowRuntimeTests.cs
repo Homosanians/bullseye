@@ -175,6 +175,9 @@ public class FollowRuntimeTests
         rig.Scenes["gate"] = _ => [.. lefts.Select(PipelineRig.Walker)];
         rig.Runtime.Trigger(new TriggerRequest { CameraId = "gate", UntilUnixMs = RuntimeRig.Start.AddSeconds(2).ToUnixTimeMilliseconds(), Source = "camera", Kind = "motion" });
         rig.Pump("gate", 0, 2);
+
+        // Done with its last unit: a request sent now waits for the next unit, never taken by a frame still in hand.
+        rig.Idle("gate");
     }
 
     private static List<TargetBox> Targets(RuntimeRig rig)
