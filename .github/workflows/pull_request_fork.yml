@@ -67,6 +67,8 @@ jobs:
         run: npm test -- --maxWorkers=3
       - name: Build
         run: npm run build
+      - name: Check the bundle's size budget
+        run: npm run build:size
 
   docs:
     name: Fork - Docs build
