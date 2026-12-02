@@ -131,7 +131,7 @@ function Specimens() {
               <SettingNote>8 jobs wait for the budget. Work resumes at 22:47.</SettingNote>
             </SettingGroup>
           ),
-          why: 'an hourly cap that holds work while the detector sits idle (removed by ).',
+          why: 'an hourly cap that holds work while the detector sits idle (removed).',
         }}
       />
 

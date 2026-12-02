@@ -42,8 +42,8 @@ import styles from './RetentionGridView.module.css';
 /*
  * The retention grid (design-system/components.md, "Added for
  * the retention grid"): the four keep rules of footage, regular and event footage in high and low
- * quality, as four rows under the presets, hairlines between them and no boxes (owner,
- * 2026-11-29: the outlined 2×2 grid read as cheap). `RetentionTimeline` draws the picture above
+ * quality, as four rows under the presets, hairlines between them and no boxes
+ * (the outlined 2×2 grid read as cheap). `RetentionTimeline` draws the picture above
  * it. It draws a `GridState` and hands back the next one; it keeps no state and saves nothing.
  */
 
@@ -106,8 +106,8 @@ export function RetentionGrid({
   const root = useRef<HTMLDivElement>(null);
   const probe = useRef<HTMLDivElement>(null);
   const desktop = useMediaQuery(DESKTOP_QUERY);
-  // On a desktop window a row draws its rules in place when the widest of them fits (owner,
-  // 2026-11-29: "a choice of 1 of 3 would fit without opening on PC"), else it opens a popover by
+  // On a desktop window a row draws its rules in place when the widest of them fits,
+  // else it opens a popover by
   // it; below 1024 px a sheet with Done (as a row's choice). Decided for the whole grid, by measure.
   const inline = useFits(root, probe, desktop);
   // Every number the rows show, each drawn in the probe one over another, so the probe's slot is as

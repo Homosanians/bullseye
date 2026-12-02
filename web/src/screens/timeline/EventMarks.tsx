@@ -417,8 +417,8 @@ function EventsDialogPicture({
   onPlay: () => void;
 }) {
   const still = useEventStill(event);
-  // After a dwell of the pointer, or a long press, the picture loops the event's action (owner,
-  // 2026-11-03). It takes no focus (the button beside it is the Tab stop), so no keyboard preview.
+  // After a dwell of the pointer, or a long press, the picture loops the event's action.
+  // It takes no focus (the button beside it is the Tab stop), so no keyboard preview.
   const preview = useHoverPreview(event);
   const time = clock.clock(Date.parse(event.start));
   return (

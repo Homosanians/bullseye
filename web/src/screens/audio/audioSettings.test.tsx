@@ -9,7 +9,7 @@ import { Settings } from '../Settings';
 
 /*
  * The audio settings rows: "Record audio" with its (i), a global value with a
- * per-camera override. The automatic AAC switch went with a project decision (wanted camera settings).
+ * per-camera override. The automatic AAC switch gave way to wanted camera settings.
  */
 
 function subscribe(onChange: () => void) {

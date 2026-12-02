@@ -73,7 +73,7 @@ test("each alert's picture shows its kind's glyph in a badge at its top left", (
   expect(pictures[0]?.querySelector('svg.lucide-kind-person-walking')).not.toBeNull();
 });
 
-// The Alerts is no fixed list any more. The strip opens on Detections, the app's default.
+// Alerts is no fixed list any more. The strip opens on Detections, the app's default.
 test('the strip lists Detections when no choice is given, and says so', () => {
   render(
     <ApiContext value={createApiClient({ fetch: fetch404 })}>

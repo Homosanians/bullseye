@@ -147,7 +147,7 @@ function ContributedRows({
 }
 
 /**
- * The settings contribution point's one slot (the amendment): what the
+ * The settings contribution point's one slot: what the
  * modules that are on contribute to `target`, after the target's own rows, by order, then module
  * id. At a page it adds a card per contribution, with a link to the module's tab; at a card or a
  * camera-panel group it adds the rows under a subheading; at a module's tab (`module`), whose card

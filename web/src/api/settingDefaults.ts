@@ -113,7 +113,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'plates.formats': ['ru-car'],
   // The admin's own plate formats: none.
   'plates.own_formats': [],
-  // ("3 s for everyone"): an event opens 3 s before it starts.
+  // One lead-in for everyone: an event opens 3 s before it starts.
   'playback.event_lead_in': 2,
   // The analysis replay: the longest span, and how far before it the replay starts.
   'analysis.replay_max_seconds': 120,

@@ -1,7 +1,7 @@
 /*
  * The mock's face recognition routes: sightings, face lists, people and their samples,
  * unknown face groups and calibration. Served from memory: what is saved here stays until the page
- * reloads. Kept in the module's folder (the open/closed rule) and served through the
+ * reloads. Kept in the module's folder (so that the core names no module) and served through the
  * `mockPhase1f`, which owns `GET modules` and so knows whether face recognition is on.
  *
  * While the module is off, every write answers 409 `PROBLEM_MODULE_OFF`; its reads always answer.

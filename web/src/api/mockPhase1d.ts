@@ -98,7 +98,7 @@ export interface Phase1dEnv {
   hasCamera(cameraId: string): boolean;
   /** The demo's camera events: the feed lists them as events, detections and built-in alerts. */
   cameraEvents?: () => readonly BoxEventModel[];
-  /** The filters the signed-in user may use that refer to a zone (the "Used by"); none when not given. */
+  /** The filters the signed-in user may use that refer to a zone (a zone's "Used by"); none when not given. */
   zoneUsers?: (cameraId: string, zone: Pick<Zone, 'id' | 'name'>) => ZoneUser[];
   /** The box's zone, the wall clock of `timeOfDayFrom` and `timeOfDayTo`; UTC when not given. */
   zone?: () => string;

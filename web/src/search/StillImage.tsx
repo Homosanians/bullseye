@@ -25,8 +25,8 @@ export interface StillImageProps {
   words?: (ms: number) => string;
   /**
    * The chip's words on a small picture (narrower than `--size-alert-picture`): the time to the
-   * minute, so that the chip covers less of it; its title and spoken words keep `words` (owner,
-   * 2026-11-05: "ui/layout issues"). The box's clock by default; a caller that names `words`
+   * minute, so that the chip covers less of it; its title and spoken words keep `words`.
+   * The box's clock by default; a caller that names `words`
    * names this too, or its chip keeps `words` at every size.
    */
   minuteWords?: (ms: number) => string;

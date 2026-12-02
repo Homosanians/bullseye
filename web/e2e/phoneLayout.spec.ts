@@ -172,8 +172,8 @@ for (const size of SIZES) {
       expect(Math.round(picture.width)).toBe(size.width);
       expect(row.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
       expect(Math.abs(row.y + row.height / 2 - (speedBox.y + speedBox.height / 2))).toBeLessThan(4);
-      // Full screen is an icon over the picture's bottom right corner, a 44 px target (owner,
-      // 2026-11-20), never in the row.
+      // Full screen is an icon over the picture's bottom right corner, a 44 px target,
+      // never in the row.
       expect(full.y + full.height).toBeLessThanOrEqual(row.y);
       expect(full.y).toBeGreaterThanOrEqual(picture.y);
       expect(full.x + full.width).toBeLessThanOrEqual(size.width);

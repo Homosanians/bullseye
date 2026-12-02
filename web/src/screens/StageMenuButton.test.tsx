@@ -3,8 +3,8 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { HOVER_OPEN_MS, LONG_PRESS_MS, StageMenuButton } from './StageMenuButton';
 
 /*
- * A control-bar button whose press opens its menu (`pressOpens`): the phone's speed (owner,
- * 2026-10-28). A press opens the menu and acts on nothing; resting the pointer on it opens nothing.
+ * A control-bar button whose press opens its menu (`pressOpens`): the phone's speed.
+ * A press opens the menu and acts on nothing; resting the pointer on it opens nothing.
  */
 
 afterEach(() => {

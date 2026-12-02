@@ -44,8 +44,7 @@ test('a picture has its kind badge only where the scale does not show the kind',
       // Same kind, 5 minutes apart: two marks of their own (50 px), one picture: the marks show it.
       event('b', 20),
       event('c', 25),
-      // Same kind, a minute apart: one count pill, which shows a number, not the kind (owner,
-      // 2026-11-05: "Yes, keep badge").
+      // Same kind, a minute apart: one count pill, which shows a number, not the kind.
       event('d', 35),
       event('e', 36),
       // Kinds mixed in one count pill.

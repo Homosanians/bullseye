@@ -12,8 +12,8 @@ export interface TopBarProps {
   /** Extra content of the right group (the mode, the health, the theme), before the screen's end slot. */
   children?: ReactNode;
   /**
-   * The account (the shell's user menu): the bar's far right end, after the screen's end slot
-   *. `userName`'s plain avatar stands in the same place.
+   * The account (the shell's user menu): the bar's far right end, after the screen's end slot.
+   * `userName`'s plain avatar stands in the same place.
    */
   account?: ReactNode;
   /** Where the current screen puts its controls: after the site name, and after the bar's own children, before the account. */

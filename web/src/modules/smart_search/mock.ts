@@ -1,6 +1,6 @@
 /*
  * The mock's Smart search routes: the ranked answer, an object's attributes, a scene
- * and the vocabulary. Kept in the module's folder (the open/closed rule) and served
+ * and the vocabulary. Kept in the module's folder (so that the core names no module) and served
  * through `mockPhase1f`, which owns `GET modules` and so knows where Smart search is on.
  *
  * The seed is made up: a person in a red jacket walks past Gate and then Yard, a white car parks

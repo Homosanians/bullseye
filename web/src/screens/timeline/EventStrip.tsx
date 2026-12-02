@@ -123,7 +123,7 @@ export function EventStrip({
 
 /**
  * The line from a mark to the middle of its picture, straight across the gutter between the scale
- * and the pictures (the picture is always level with its mark: ). A plain line, drawn in a box a stroke's room either side of it: a box with
+ * and the pictures (the picture is always level with its mark). A plain line, drawn in a box a stroke's room either side of it: a box with
  * no height draws nothing.
  */
 function Connector({ thumb, inset }: { thumb: PlacedThumb; inset: number }) {
