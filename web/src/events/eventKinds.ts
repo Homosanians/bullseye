@@ -10,8 +10,8 @@ import { kindLabel, sourceWords } from './eventWords';
  */
 
 /**
- * The pictogram of a kind, drawn by `EventGlyph`: a conventional picture a first time user knows
- *, and the neutral dot for a kind this app has no picture for.
+ * The pictogram of a kind, drawn by `EventGlyph`: a conventional picture a first time user knows,
+ * and the neutral dot for a kind this app has no picture for.
  */
 export type KindIcon =
   | 'dot'

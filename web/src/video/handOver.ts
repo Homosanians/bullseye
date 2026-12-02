@@ -46,8 +46,8 @@
  * - Only a front whose connection is over (a reconnect) and whose buffer ends before the
  *   parked frame, or that has shown nothing new for FROZEN_MS, changes places at once.
  *
- * - A front is held for HOLD_LIMIT_MS in all, at most: a picture standing still is not live
- *  . A long group of pictures decoded beside others can
+ * - A front is held for HOLD_LIMIT_MS in all, at most: a picture standing still is not live.
+ * A long group of pictures decoded beside others can
  *   take seconds. After that the hand-over is overdue (`onOverdue`): the front plays on and is
  *   never held again, the next one is sent ahead by what its seeks have cost so far, without the
  *   cap of MAX_LEAD_MS, and the two change places by the same window as any hand-over, once the

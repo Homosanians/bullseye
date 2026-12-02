@@ -512,8 +512,8 @@ function SightingTile({
 
 /**
  * Where a person was seen (owner's mockup): "Seen N times" on the cameras the user may watch, a
- * camera filter, and their sightings as two grids of faces with the camera and the time (owner,
- * 2026-11-30): **Can be a sample**, the faces that pass the sample rule, each with Add as sample;
+ * camera filter, and their sightings as two grids of faces with the camera and the time:
+ * **Can be a sample**, the faces that pass the sample rule, each with Add as sample;
  * and **Too small or unclear**, the rest, each saying why. A face plays its moment, as a Recent
  * sightings row does. An edit on a tile puts that tile back as Bullseye says it is now, or takes it
  * away once it no longer names the person: the pages read and the place stay.

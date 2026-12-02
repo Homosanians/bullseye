@@ -53,7 +53,7 @@
   outline-offset: -2px;
 }
 
-/* The name under the icon: --font-size-nav, in the small-text colour of a project decision. */
+/* The name under the icon: --font-size-nav, in the small-text colour that passes 4.5:1. */
 .name {
   max-width: 100%;
   overflow: hidden;

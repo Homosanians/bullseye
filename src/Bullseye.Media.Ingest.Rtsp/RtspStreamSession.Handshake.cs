@@ -183,7 +183,14 @@ internal sealed partial class RtspStreamSession
             offered = [.. offered, seen];
         }
 
-        ChallengeChoice choice = LoginPolicy.Choose(offered, fullOfferKnown);
+        // Read before this offer is noted: a camera that offered Digest before and Basic alone now is refused Basic.
+        bool digestBefore = _options.DigestOffers?.OfferedBefore(_address) == true;
+        if (offered.Any(LoginPolicy.IsDigest))
+        {
+            _options.DigestOffers?.Remember(_address);
+        }
+
+        ChallengeChoice choice = LoginPolicy.Choose(offered, fullOfferKnown, digestBefore);
         string? challenge = choice.Challenge;
         bool sentLogin = request?.Headers.ContainsKey(RtspHeaderNames.Authorization) == true;
         LoginDecision decision = LoginPolicy.Decide(_credentials is not null, challenge, sentLogin, isKeepAlive, _loginsInARow, choice.Refusal);

@@ -323,8 +323,8 @@ for (const live of [false, true]) {
       await run(5000);
       worst = Math.max(worst, Date.now() - coverageEnd(onCoverage.mock.lastCall?.[0]));
     }
-    // With frames, or without them from the box's own answer while it records (owner,
-    // 2026-11-05: "Player just plays beyond lines"), the edge keeps up with now.
+    // With frames, or without them from the box's own answer while it records,
+    // the edge keeps up with now.
     expect(worst).toBeLessThanOrEqual(LIVE_EDGE_SHARE_MS + 1000);
     mark.receiving(false);
     resetLiveFrames();

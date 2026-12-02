@@ -235,6 +235,7 @@ public sealed partial class RetentionExecutor : IDisposable
     private long? _lastTotalBytes;
     private bool _volumeUnreadableSaid;
     private bool _spaceSkippedSaid;
+    private bool _configurationUnknownSaid;
 
     /// <summary>The configured limit last said to be capped by what the location can hold; null while it is not capped.</summary>
     private long? _cappedSaid;
@@ -290,7 +291,7 @@ public sealed partial class RetentionExecutor : IDisposable
         _bytesFreed = meter.CreateCounter<long>("bullseye.retention.bytes_freed", unit: "By", description: "Bytes of footage retention deleted, as the index counted them, by camera, stream, reason and class.");
         _segmentsDeleted = meter.CreateCounter<long>("bullseye.retention.segments_deleted", unit: "{segment}", description: "Segments retention deleted, file and row, by camera, stream, reason (expired, space_pressure) and class (regular, event).");
         _deleteFailures = meter.CreateCounter<long>("bullseye.retention.delete_failures", unit: "{segment}", description: "Segments retention was to delete and did not, by camera, stream and cause.");
-        _passes = meter.CreateCounter<long>("bullseye.retention.passes", unit: "{pass}", description: "Retention passes, by outcome: done, policy_invalid, failed.");
+        _passes = meter.CreateCounter<long>("bullseye.retention.passes", unit: "{pass}", description: "Retention passes, by outcome: done, policy_invalid, no_configuration, failed.");
         _passDuration = meter.CreateHistogram<double>("bullseye.retention.pass.duration", unit: "s", description: "How long one retention pass took.");
         meter.CreateObservableGauge("bullseye.retention.last_pass", () => LastReport is { } report ? [new Measurement<double>(report.At.ToUnixTimeMilliseconds() / 1000.0)] : Array.Empty<Measurement<double>>(), unit: "s", description: "When the last retention pass began, in seconds since 1970 (UTC).");
         meter.CreateObservableGauge("bullseye.retention.limit", () => LastReport is { LimitBytes: { } limit } ? [new Measurement<long>(limit)] : Array.Empty<Measurement<long>>(), unit: "By", description: "The limit the last pass kept footage under.");
@@ -364,6 +365,26 @@ public sealed partial class RetentionExecutor : IDisposable
         {
             _lastTotalBytes = read.TotalBytes;
         }
+
+        if (current.Version < 1)
+        {
+            // No configuration yet (none saved, none sent): only it says which cameras there are, their days, their locks and their
+            // events, so nothing goes on the word of the empty one, by age or for space. The control plane never sends a version under 1.
+            if (!_configurationUnknownSaid)
+            {
+                HostLog.RetentionWaitsForConfiguration(_logger);
+                _configurationUnknownSaid = true;
+            }
+
+            IndexTotals waiting = _index.Totals();
+            _passes.Add(1, new KeyValuePair<string, object?>("outcome", "no_configuration"));
+            return new RetentionReport(now, 0, 0, 0, null, waiting.ClosedBytes + waiting.OpenBytes, null, [], figures is null)
+            {
+                CamerasWithFootage = CamerasWithFootage(),
+            };
+        }
+
+        _configurationUnknownSaid = false;
 
         // Fail closed: a policy or limit that makes no sense deletes nothing at all, before anything is read.
         Dictionary<string, CameraRetention> cameras = CamerasOf(current);

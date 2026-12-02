@@ -289,8 +289,7 @@ function russianWord(line: string, path: string): string | null {
  * docstrings included), strings, user-facing refusals and skip messages. A block's task, design decision or question
  * ("1h Task 7", "1k D13", "1f Q4"); a task by its number ("Task 12", "task 88"); a spec's decision ("spec D6"); and a
  * bare decision or question id as an item in parentheses ("(D30)", "(D18, D19)", "(Q2):") or just after a comment's
- * marker ("-- D26", "# Q4", "// D12"). A "decision 76" names
- * a public decision and stays.
+ * marker ("-- D26", "# Q4", "// D12"). A numbered decision is the ruling scan's, below.
  */
 const PLAN_IDS: readonly RegExp[] = [
   /\b\d[a-z] (?:Tasks? \d+|D\d+|Q\d+)/,
@@ -306,6 +305,30 @@ function planId(line: string): string | null {
     if (found !== undefined) return found;
   }
   return null;
+}
+
+/* ---------- Rulings cited by number or date ---------- */
+
+/**
+ * A ruling cited by its number ("decision 54", "Decision 12") or by who made it and when ("(owner, 2026-11-23)",
+ * "owner 2026-11-23"). The rulings are private notes a reader cannot open, so the code states the reason instead.
+ */
+const RULING = /\bdecision \d+|\bowner,? ?20\d{2}-\d{2}-\d{2}/i;
+
+/**
+ * The server's tree, which keeps its citations until the server cleanup pull request rewrites them; that pull
+ * request removes this exemption.
+ */
+function serverTree(path: string): boolean {
+  return (
+    /^(?:src|tests|tools|deploy)\//.test(path) ||
+    path === 'Dockerfile' ||
+    path === 'Directory.Packages.props'
+  );
+}
+
+function ruling(line: string, path: string): string | null {
+  return serverTree(path) ? null : (line.match(RULING)?.[0] ?? null);
 }
 
 /* ---------- Instruction files ---------- */
@@ -333,6 +356,10 @@ describe('the public tree', () => {
 
   test('cites no private plan by its task, decision or question number', () => {
     expect(scan((line) => planId(line))).toBe('');
+  }, 300_000);
+
+  test('cites no ruling by its decision number or by the owner and a date', () => {
+    expect(scan(ruling)).toBe('');
   }, 300_000);
 
   test("has the owner's network in no tracked file, this one and the exempt ones included", () => {
@@ -393,6 +420,21 @@ describe('the scans', () => {
     expect(planId('refuse "no line (the compose contract, spec D6)"')).toBe('spec D6');
     expect(planId('// decision 76: one filter')).toBeNull();
     expect(planId('var task = Task.Delay(10); H.264 (ITU-T H.264, 7.4.2.2); a 3D view')).toBeNull();
+  });
+
+  test('find rulings cited by number or date, and leave the server tree to its own cleanup', () => {
+    const web = 'web/src/x.ts';
+    expect(ruling('// per decision 54: no vendor branch', web)).toBe('decision 54');
+    expect(ruling('/* Decision 12. The grid */', web)).toBe('Decision 12');
+    expect(ruling('the row (owner, 2026-11-23).', web)).toBe('owner, 2026-11-23');
+    expect(ruling('(`heldWords`, owner 2026-11-09)', 'design-system/components.md')).toBe(
+      'owner 2026-11-09',
+    );
+    expect(ruling('ownerUserId: owner,', web)).toBeNull();
+    expect(ruling('FaceDecisionGate decides; the decision is the gate', web)).toBeNull();
+    expect(ruling('stored on 2026-11-23 by its owner', web)).toBeNull();
+    expect(ruling('// decision 54', 'src/Bullseye.Control.Host/X.cs')).toBeNull();
+    expect(ruling('# owner, 2026-11-23', 'Dockerfile')).toBeNull();
   });
 
   test('find Russian words in strings outside the files about Russian text', () => {

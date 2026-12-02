@@ -80,8 +80,8 @@ export const wakeOf = (value: unknown): string[] => {
 
 /**
  * "Woken by" in a table cell: the value in words on a field that opens the settings row's own
- * control in a popover, Always or "When woken by" and the sources ticked under it (owner,
- * 2026-11-09; the checkbox list of 2026-11-02 is the sources' boxes).
+ * control in a popover, Always or "When woken by" and the sources ticked under it
+ * (the checkbox list of 2026-11-02 is the sources' boxes).
  */
 function WakeCell({ row }: { row: CellRow }) {
   const wake = useWake();

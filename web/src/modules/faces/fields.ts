@@ -7,8 +7,8 @@ import { useCalibrationNote } from './calibrationNote';
  * catalogue's (`SettingLimits.MinFaceMatchThreshold`, `MinFaceSize`, face vectors 0 to 3650 days).
  * All of them are on the module's tab, and a camera's own values are its block in the camera's
  * Detection group, as plates' are: the core draws none of them. Middle tier is read by face
- * analysis and face vectors by face retention, so both are drawn (decision
- * 73). `analysis.unknown_face_days` is not drawn.
+ * analysis and face vectors by face retention, so both are drawn.
+ * `analysis.unknown_face_days` is not drawn.
  */
 export const FIELDS: Readonly<Record<string, FieldSpec>> = {
   'analysis.face_recognition': {
@@ -23,8 +23,8 @@ export const FIELDS: Readonly<Record<string, FieldSpec>> = {
     min: 20,
     max: 99,
     scale: 0.01,
-    // "Not calibrated yet" under it on the module's tab until a calibration is accepted (owner,
-    // 2026-11-25); never on a camera's own row, and never in a match's words.
+    // "Not calibrated yet" under it on the module's tab until a calibration is accepted;
+    // never on a camera's own row, and never in a match's words.
     useGlobalNote: useCalibrationNote,
     keywords: ['faces', 'face recognition', 'match', 'similarity', 'threshold', 'confidence'],
   },

@@ -79,7 +79,9 @@ public sealed partial class RetentionExecutor
     /// The id is not a camera id, the configuration that runs has the camera, or a kept range is of another camera or
     /// ends before it starts. Nothing is deleted.
     /// </exception>
-    /// <exception cref="MediaCoreNotReadyException">The index does not yet account for every file on the volume. Nothing is deleted.</exception>
+    /// <exception cref="MediaCoreNotReadyException">
+    /// No configuration is known yet (none saved, none sent), or the index does not yet account for every file on the volume. Nothing is deleted.
+    /// </exception>
     public async Task<CameraFootageDeletion> DeleteCameraFootageAsync(string cameraId, IReadOnlyList<LockedRange> keep, bool dryRun, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(keep);
@@ -105,6 +107,12 @@ public sealed partial class RetentionExecutor
         try
         {
             CoreConfiguration current = _configuration();
+            if (current.Version < 1)
+            {
+                // With no configuration known, every camera would look deleted.
+                throw new MediaCoreNotReadyException("No configuration is known yet.");
+            }
+
             if (current.Cameras.Any(camera => string.Equals(camera.Id, cameraId, StringComparison.Ordinal)))
             {
                 throw new ArgumentException("The camera is configured: only the footage of a deleted camera can be deleted.", nameof(cameraId));

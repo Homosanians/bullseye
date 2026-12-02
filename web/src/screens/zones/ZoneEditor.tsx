@@ -105,8 +105,8 @@ function CameraValues({ scope, ptz }: { scope: SettingsScope; ptz: boolean }) {
           {...caption(scope, 'camera', WAKE_PATH, WAKE_LABEL)}
         >
           {(ids) => (
-            // The track and its value only: the (i) says which way is more sensitive (owner,
-            // 2026-11-03), and the value's words say it to a screen reader.
+            // The track and its value only: the (i) says which way is more sensitive,
+            // and the value's words say it to a screen reader.
             <Slider
               id={ids.controlId}
               label={WAKE_LABEL}

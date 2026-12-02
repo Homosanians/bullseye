@@ -626,8 +626,8 @@ test('The_marks_are_not_inside_the_slider', async () => {
 });
 
 test('The_marks_lie_down_the_scale_from_the_top_never_along_a_side', async () => {
-  // 324 px high, less 12 of room each end: 300 px an hour, so 5 px a minute (
-  // the scale always stands).
+  // 324 px high, less 12 of room each end: 300 px an hour, so 5 px a minute
+  // (the scale always stands).
   scroller({ size: 324 });
   const all = await marks();
   expect(all).toHaveLength(3);

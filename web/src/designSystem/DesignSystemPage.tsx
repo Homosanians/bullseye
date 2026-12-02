@@ -1706,7 +1706,7 @@ function Organisms() {
                 />
               </div>
             ),
-            why: 'the word and its reason joined by a colon after the label’s own break: a sub-label and one long right-aligned sentence.',
+            why: 'the word and its reason joined by a colon after the label’s own break: a sub-label and one long right-aligned sentence ("double colon really?").',
           }}
         />
       </div>
@@ -2731,7 +2731,7 @@ function RetentionGridPattern() {
       <Block
         id="retention-grid"
         title="Retention grid"
-        rule="The four keep rules of footage and nothing else (2026-11-28, 2026-11-29; components.md, Added for the retention grid): continuous and event footage, each in high and low quality, as plain rows with hairlines between them and no boxes (RetentionGrid), under the RetentionTimeline, on the Retention page and a camera's Retention panel. Presets above the rows in space mode only (Standard, Events only, Saver; Custom shown when the grid matches none; pressing it puts back the last Custom grid of the visit, disabled while there is none). Quiet subheadings, Continuous (with Kept at its right end: off, the continuous rows read Not kept (events only)) and Events, over their two rows each; they open nothing. Each cell is a row button: its name left (Continuous, high quality), its rule right (Max allocated, Up to 12 h, Same as continuous) and, under it, in the text colour at the body size, its reach, now of fits (27 of 144 d; one number at the limit; up to N when a cap binds; no figure on Same as continuous; never ≈); no chevron: the whole row is the button, the rule in the accent colour, and it opens in place. On a wide window where the widest row fits, the rules are the row: a SegmentedControl named by the cell at its right end, Up to's amount in place and the number beside them, the inset the same on both sides (A choice that fits is drawn in its row). Otherwise a row opens its rule in a Popover by it on a desktop window and in a BottomSheet with Done below 1024 px: a SegmentedControl of its rules (Same as continuous on event cells only; no Max allocated on a continuous cell in time mode), Up to with a DurationField in hours or days, the problem under it. It keeps no state and saves nothing itself: a screen drives it through useRetentionGridEdit, and the Save bar saves the drafts it reports. Don't: the outlined 2×2 boxes, each estimate repeated with other numbers."
+        rule="The four keep rules of footage and nothing else (components.md, Added for the retention grid): continuous and event footage, each in high and low quality, as plain rows with hairlines between them and no boxes (RetentionGrid), under the RetentionTimeline, on the Retention page and a camera's Retention panel. Presets above the rows in space mode only (Standard, Events only, Saver; Custom shown when the grid matches none; pressing it puts back the last Custom grid of the visit, disabled while there is none). Quiet subheadings, Continuous (with Kept at its right end: off, the continuous rows read Not kept (events only)) and Events, over their two rows each; they open nothing. Each cell is a row button: its name left (Continuous, high quality), its rule right (Max allocated, Up to 12 h, Same as continuous) and, under it, in the text colour at the body size, its reach, now of fits (27 of 144 d; one number at the limit; up to N when a cap binds; no figure on Same as continuous; never ≈); no chevron: the whole row is the button, the rule in the accent colour, and it opens in place. On a wide window where the widest row fits, the rules are the row: a SegmentedControl named by the cell at its right end, Up to's amount in place and the number beside them, the inset the same on both sides (A choice that fits is drawn in its row). Otherwise a row opens its rule in a Popover by it on a desktop window and in a BottomSheet with Done below 1024 px: a SegmentedControl of its rules (Same as continuous on event cells only; no Max allocated on a continuous cell in time mode), Up to with a DurationField in hours or days, the problem under it. It keeps no state and saves nothing itself: a screen drives it through useRetentionGridEdit, and the Save bar saves the drafts it reports. Don't: the outlined 2×2 boxes, each estimate repeated with other numbers."
       >
         <RetentionGridSpecimen />
       </Block>
@@ -3444,7 +3444,7 @@ function FeedPattern() {
                   <p className={styles.caption}>No events yet.</p>
                 </div>
               ),
-              why: 'A bare line: which list, since when, and what now?',
+              why: 'A bare line: which list, since when, and what now?.',
             }}
           />
           <h3 className={styles.sub}>A heading over a list that can be empty</h3>
@@ -4960,7 +4960,7 @@ function FiltersDoDontPattern() {
       />
       <FilterDoDont
         title="One page"
-        why="A short form split into rows that each open a panel with Back and Done, and a Save of its own inside Notify me."
+        why="A short form split into rows that each open a panel with Back and Done, and a Save of its own inside Notify me ('This UI is ugly')."
         good={bad([
           <span key="a">Where: [ Cameras: tree, a quiet choice per camera ]</span>,
           <span key="b">
@@ -5284,7 +5284,7 @@ function FiltersDoDontPattern() {
       />
       <FilterDoDont
         title="Edit list"
-        why="Grips, pin and hide on every row at rest crowd the list."
+        why="Grips, pin and hide on every row at rest crowd the list ('cluttered, needs elegance')."
         good={bad([
           <span key="a">Filters ⇅</span>,
           <span key="b">Edit list: ⠿ Gate 📌 👁, Done</span>,
@@ -5351,7 +5351,7 @@ function FiltersDoDontPattern() {
       />
       <FilterDoDont
         title="Actions and preview"
-        why="A line over the foot, 'No changes', and a red Delete at rest."
+        why="A line over the foot, 'No changes', and a red Delete at rest ('could be more polished')."
         good={bad([
           <span key="a">At rest: 🗑 Delete filter … ⧉ Save as copy [Save] (off)</span>,
           <span key="b">After an edit: 🗑 Delete filter … ⧉ Save as copy [Discard] [Save]</span>,

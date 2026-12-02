@@ -479,7 +479,7 @@ public static class ServeHost
             TimeProvider time = services.GetRequiredService<TimeProvider>();
             ILogger talkLog = services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host");
             MediaCore core = services.GetRequiredService<MediaCore>();
-            return new TalkLines(TalkLines.Senders(() => core.Services().MayConnectTo, time, talkLog), time, talkLog);
+            return new TalkLines(TalkLines.Senders(() => core.Services().MayConnectTo, time, talkLog, core.DigestOffers), time, talkLog);
         });
         builder.Services.AddSingleton(MediaComposition.Retention);
         builder.Services.AddSingleton(services => new PreviewStreams(

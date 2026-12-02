@@ -126,14 +126,14 @@ export const STEP_LEAVE_SECONDS = 0.3;
 export const GENTLE_RATE = 1.25;
 /**
  * Further behind than this, a player let go gently catches up patiently instead (PATIENT_RATE,
- * said as catching up). It used to jump; a jump of seconds while live is what a project decision rules
+ * said as catching up). It used to jump; a jump of seconds while live is ruled
  * out (measured after hand-overs under load).
  */
 export const GENTLE_MAX_SECONDS = 3;
 /**
  * A picture let go patiently (a hand-over that held it as long as a picture may stand still)
- * catches up at this rate, however far behind, and is said to be catching up meanwhile (owner,
- * 2026-10-16: by speed, never by a jump).
+ * catches up at this rate, however far behind, and is said to be catching up meanwhile
+ * (by speed, never by a jump).
  */
 export const PATIENT_RATE = 1.5;
 /**

@@ -3,8 +3,8 @@ import { fitGrowth } from './growFit';
 import grow from './hoverGrowth.module.css';
 
 /*
- * The one rule by which an event's picture grows under the pointer or the focus (owner,
- * 2026-11-03: "I want snapshot to expand like in search"): Search's cards and rows and the
+ * The one rule by which an event's picture grows under the pointer or the focus:
+ * Search's cards and rows and the
  * Detections rows. The style sheet (`hoverGrowth.module.css`) says what grows and when; these
  * handlers fit it to the visible box of the list that scrolls it first (`fitGrowth`), so that a
  * grown picture is never cut off by the list's edges and never makes it scroll.

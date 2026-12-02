@@ -13,7 +13,7 @@ export interface GridTimelineDockProps {
 
 /**
  * Where the Live grid keeps its time scroller. On a wide screen and on an upright tablet it is a
- * standing column beside the pictures (never a row: ). On a phone held upright the
+ * standing column beside the pictures (never a row). On a phone held upright the
  * owner wants the cameras without a timeline (2026-10-28): the scroller stays mounted out of sight
  * and inert, because the grid's Playback reads the footage it loads. Where View options ask for it,
  * and while the grid plays a recording, it stands in the rest of the height under a compact block

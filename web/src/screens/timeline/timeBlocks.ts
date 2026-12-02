@@ -1,7 +1,6 @@
 /*
- * What a time scroller fetches in fixed blocks of time and keeps in the browser (owner,
- * 2026-11-05: "Why not to load bigger chunks as once and keep them in memory… older data is
- * better than nothing right?"). The coverage and the event marks are asked for in blocks aligned
+ * What a time scroller fetches in fixed blocks of time and keeps in the browser
+ * (older data is better than nothing). The coverage and the event marks are asked for in blocks aligned
  * to the clock, the same blocks whatever the view, and each block is kept for the page's life in
  * one store per box (`blockStoreOf`), so scrolling back to it draws it at once. How old a block
  * may be is the owner's rule (`blockAge`).
@@ -14,9 +13,8 @@ const HOUR_MS = 60 * MINUTE_MS;
 /** A block under this old is drawn and not asked for again. */
 export const BLOCK_FRESH_MS = MINUTE_MS;
 /**
- * A block older than this is not drawn: the skeleton shows while it is asked for again (owner,
- * 2026-11-05: "more than 1 min and less than 3 min its shown but refresh requested. more than 3 is
- * not shown"). Between the two it is drawn and asked for again behind it.
+ * A block older than this is not drawn: the skeleton shows while it is asked for again.
+ * Between the two it is drawn and asked for again behind it.
  */
 export const BLOCK_STALE_MS = 3 * MINUTE_MS;
 /**

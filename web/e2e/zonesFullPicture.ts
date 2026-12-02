@@ -2,8 +2,8 @@ import type { Locator, Page } from '@playwright/test';
 import { expect } from './fixtures';
 
 /*
- * Camera settings opened from the one-camera view, with the zones drawn on its big picture (owner,
- * 2026-11-03). Shared by the desktop and the phone runs.
+ * Camera settings opened from the one-camera view, with the zones drawn on its big picture.
+ * Shared by the desktop and the phone runs.
  */
 
 /** Where a handle's centre lies on its picture, as shares of the picture (what the box stores). */

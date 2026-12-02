@@ -112,8 +112,8 @@ function AutotrackAdvanced({
 }
 
 /**
- * The switch, globally and on a camera alike. On a camera whose autotrack is experimental (steps, no position read back, no working home; owner,
- * 2026-11-22) it is marked Experimental and its hint says why: such a camera follows only when it is switched on here, never from the global switch.
+ * The switch, globally and on a camera alike. On a camera whose autotrack is experimental (steps, no position read back, no working home)
+ * it is marked Experimental and its hint says why: such a camera follows only when it is switched on here, never from the global switch.
  */
 function AutotrackSwitch({
   scope,
@@ -432,8 +432,8 @@ function ReturnPresetSetting({
 const EVERYTHING = '*everything';
 
 /**
- * Follow automatically, for an admin: what starts the camera's follows by itself. Off and Everything first (owner,
- * 2026-11-16: any object of the camera, a person first, with no filter), a hairline, then the filters that cover the camera. A
+ * Follow automatically, for an admin: what starts the camera's follows by itself. Off and Everything first
+ * (any object of the camera, a person first, with no filter), a hairline, then the filters that cover the camera. A
  * filter writes the `ptz_autotrack` rule on it (the one source of truth, shown on the filter too); Everything is the camera's
  * `autotrack.follow_everything` and takes the rule's place. Each saves at once, the picker off while it does and a refusal marked
  * on it (README rule 23); the camera's settings are read again after, so the card's Save goes on from their new revision. A link
