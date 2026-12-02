@@ -10,7 +10,6 @@
   "components/Chip.tsx": 1,
   "components/DatePicker.tsx": 9,
   "components/DurationField.tsx": 1,
-  "components/ErrorBoundary.tsx": 2,
   "components/FilterColumn.tsx": 13,
   "components/InfoTip.tsx": 1,
   "components/Modal.tsx": 1,

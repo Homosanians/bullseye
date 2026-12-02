@@ -1652,6 +1652,12 @@ export const english = {
       cameras: 'The cameras could not be loaded',
       tryAgain: 'Try again',
     },
+    screenFailure: {
+      gone: 'This screen could not be loaded.',
+      reload: 'Reload',
+      broken: 'This screen stopped working. The rest of the app is not affected.',
+      tryAgain: 'Try again',
+    },
     faces: {
       access: {
         name: 'Face recognition',
