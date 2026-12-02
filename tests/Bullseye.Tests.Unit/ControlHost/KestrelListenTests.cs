@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Tests.Unit.Delivery;
 using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
 using Microsoft.AspNetCore.Builder;
@@ -19,7 +20,11 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// The control host on a real Kestrel, bound to loopback on ports the system picks: what the
 /// in-memory server cannot show (the TLS handshake, the plain-HTTP redirect, a port that is
 /// taken). Clients accept the box's certificate by its thumbprint; nothing is installed anywhere.
+/// Real sockets, and the health probe gives the box five seconds of wall time (<see cref="HealthProbe.Timeout"/>), as the image's
+/// health check does: they run by themselves, as the tests that measure time do. Beside the parallel classes the thread pool was
+/// starved, the box had not answered <c>health/ready</c> when the five seconds ran out, and the probe said it was down.
 /// </summary>
+[Collection(MeasuredAlone.Name)]
 public sealed class KestrelListenTests : IDisposable
 {
     private readonly TempDirectory _directory = new();
