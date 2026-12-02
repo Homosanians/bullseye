@@ -435,7 +435,7 @@ function SightingTile({
   /** Whether it is one of the person's samples already; null while read. */
   sampled: boolean | null;
   onAdded: () => void;
-  onChanged: (answer?: FaceSighting | null) => void;
+  onChanged: (answer?: FaceSighting | null, failed?: string) => void;
 }) {
   const { t } = useTranslation('core');
   const { me } = usePermissions();
@@ -538,6 +538,7 @@ function PersonSightings({
   const [found, setFound] = useState<FaceSighting[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [more, setMore] = useState(false);
+  const [failedNote, setFailedNote] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   const [again, setAgain] = useState(0);
   const query = useMemo<FaceSightingsQuery>(
@@ -577,8 +578,12 @@ function PersonSightings({
     }
   }
 
-  /** A tile corrected: put back as it is now, or taken away once it no longer names the person. */
-  async function putBack(sighting: FaceSighting, answer?: FaceSighting | null) {
+  /**
+   * A tile corrected: put back as it is now, or taken away once it no longer names the person.
+   * What did not take is said under the title: the tile it was about may have left the grid.
+   */
+  async function putBack(sighting: FaceSighting, answer?: FaceSighting | null, failed?: string) {
+    setFailedNote(failed ?? null);
     try {
       const now = answer === undefined ? await sightingNow(api, sighting) : answer;
       setFound((was) => was && putBackRow(was, sighting, now, query));
@@ -605,7 +610,7 @@ function PersonSightings({
               fit={eligible}
               sampled={sampled === null ? null : sampled.has(one.id)}
               onAdded={onAdded}
-              onChanged={(answer) => void putBack(one, answer)}
+              onChanged={(answer, failed) => void putBack(one, answer, failed)}
             />
           ))}
         </ul>
@@ -631,6 +636,11 @@ function PersonSightings({
           }}
         />
       </div>
+      {failedNote !== null && (
+        <p className={styles.failed} role="alert">
+          {failedNote}
+        </p>
+      )}
       {failure !== null && (
         <LoadFailure
           inline

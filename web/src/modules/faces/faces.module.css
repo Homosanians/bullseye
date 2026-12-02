@@ -103,6 +103,13 @@
   overflow-wrap: anywhere;
 }
 
+/* A part of a row's correction that did not take (a matched sample not removed): said on the row, in the danger colour. */
+.failed {
+  color: var(--color-text-danger);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
 /* Recent sightings (1h Task 12): one row each in a bordered list, hairlines between, as the plate
    reads; never wider than the page. */
 .sightings {

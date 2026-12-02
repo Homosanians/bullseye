@@ -39,16 +39,19 @@ function SightingRow({
   sighting,
   cameraName,
   me,
+  failed = null,
   onNamed,
 }: {
   sighting: FaceSighting;
   cameraName: string;
   me: Me | null;
+  /** A part of the last correction that did not take (a matched sample not removed), in words. */
+  failed?: string | null;
   /**
    * A manager's Identify, Not and Move, and what follows: the row as it is now (`answer`), or
-   * undefined to ask for it. None for a viewer.
+   * undefined to ask for it, and what did not take. None for a viewer.
    */
-  onNamed?: (answer?: FaceSighting | null) => void;
+  onNamed?: (answer?: FaceSighting | null, failed?: string) => void;
 }) {
   const { t, i18n } = useTranslation('core');
   const atMs = Date.parse(sighting.at);
@@ -87,6 +90,11 @@ function SightingRow({
           <span className={styles.meta}>{t('faces.where', { camera: cameraName, time })}</span>
         </span>
       </a>
+      {failed !== null && (
+        <span className={styles.failed} role="alert">
+          {failed}
+        </span>
+      )}
       {lists.length > 0 && (
         <span className={styles.on}>
           {lists.map((list) => (
@@ -147,6 +155,7 @@ export function FaceSightings({ query = NO_FILTER }: { query?: FaceSightingsQuer
   const [more, setMore] = useState(false);
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
   const [round, setRound] = useState(0);
+  const [failedOn, setFailedOn] = useState<Readonly<Record<string, string>>>({});
 
   useEffect(() => {
     let alive = true;
@@ -170,7 +179,12 @@ export function FaceSightings({ query = NO_FILTER }: { query?: FaceSightingsQuer
   // no longer finds it: the pages read and the place in the list stay (never
   // reload and jump to the top).
   const putBack = useCallback(
-    async (sighting: FaceSighting, answer?: FaceSighting | null) => {
+    async (sighting: FaceSighting, answer?: FaceSighting | null, failed?: string) => {
+      // What did not take is said on the row until its next correction.
+      setFailedOn((was) => {
+        const rest = Object.fromEntries(Object.entries(was).filter(([id]) => id !== sighting.id));
+        return failed === undefined ? rest : { ...rest, [sighting.id]: failed };
+      });
       try {
         const now = answer === undefined ? await sightingNow(api, sighting) : answer;
         setSightings((was) => was && putBackRow(was, sighting, now, query));
@@ -230,10 +244,11 @@ export function FaceSightings({ query = NO_FILTER }: { query?: FaceSightingsQuer
                 sighting={sighting}
                 cameraName={names.get(sighting.camera) ?? sighting.camera}
                 me={me}
+                failed={failedOn[sighting.id] ?? null}
                 {...(canManage
                   ? {
-                      onNamed: (answer?: FaceSighting | null) => {
-                        void putBack(sighting, answer);
+                      onNamed: (answer?: FaceSighting | null, failed?: string) => {
+                        void putBack(sighting, answer, failed);
                       },
                     }
                   : {})}

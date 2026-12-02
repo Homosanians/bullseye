@@ -13,7 +13,6 @@ import { Checkbox } from '../../components/Checkbox';
 import type { ListMenuOption } from '../../components/ListMenu';
 import { MenuButton } from '../../components/MenuButton';
 import { Modal, ModalActions } from '../../components/Modal';
-import { ErrorBlock } from '../../components/ErrorBlock';
 import { useSaveFailures, type SaveFailure } from '../../components/saveFailure';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { useDismiss } from '../../screens/useDismiss';
@@ -86,14 +85,14 @@ export interface FaceActionsProps {
   onExtra?: (value: string) => void;
   /**
    * Bullseye took a correction: `answer` is the sighting as it is now, when Bullseye said it;
-   * undefined when the host should ask for it (`sightingNow`).
+   * undefined when the host should ask for it (`sightingNow`). `failed`: a part that did not take
+   * (the matched sample's removal after a Not), in words, for the host to say on the row.
    */
-  onChanged: (answer?: FaceSighting | null) => void;
+  onChanged: (answer?: FaceSighting | null, failed?: string) => void;
 }
 
 const NOT = 'not';
 const MOVE = 'move';
-const REMOVE = 'remove';
 
 /**
  * A face's "⋯", wherever a sighting is shown to a faces manager: **Not
@@ -124,10 +123,6 @@ export function FaceActions({
   const [moving, setMoving] = useState(false);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
-  // A Not that took whose sample removal did not: the row as it is now, and why.
-  const [notDone, setNotDone] = useState<{ answer: FaceSighting | null; reason: string } | null>(
-    null,
-  );
   const failures = useSaveFailures();
   const close = useCallback((byKeyboard: boolean) => {
     setMoving(false);
@@ -143,14 +138,11 @@ export function FaceActions({
     { value: MOVE, label: t('faces.moveTo') },
   ];
 
-  /** The dialog closes and the row is put back as Bullseye said it is now. */
-  function finish(answer: FaceSighting | null) {
-    setBusy(false);
-    setAsking(false);
-    setNotDone(null);
-    onChanged(answer);
-  }
-
+  /**
+   * Not <name>, then the matched sample removed when asked. Once the Not took, the dialog closes
+   * and the row is put back as Bullseye said it is now, at once; a refused removal goes with it as
+   * the row's note (`onChanged`'s `failed`), never holding the row back.
+   */
   async function notPerson(removeMatched: boolean) {
     if (person === null || busy) return;
     failures.succeed(NOT);
@@ -163,26 +155,17 @@ export function FaceActions({
       failures.fail(NOT, t('faces.notPerson', { name: person.name }), reasonOf(refused));
       return;
     }
-    if (removeMatched && matched !== null) await removeSample(answer);
-    else finish(answer);
-  }
-
-  /**
-   * The matched sample removed after a Not that took. A refusal leaves the dialog open saying the
-   * Not is done and the sample is not, with the removal offered again; closing it puts the row back.
-   */
-  async function removeSample(answer: FaceSighting | null) {
-    if (person === null || matched === null) return;
-    failures.succeed(REMOVE);
-    setBusy(true);
-    try {
-      await api.removeFaceSample(person.id, matched.id);
-      finish(answer);
-    } catch (refused) {
-      setBusy(false);
-      setNotDone({ answer, reason: reasonOf(refused) });
-      failures.fail(REMOVE, t('faces.removeMatched'), reasonOf(refused));
+    let failed: string | undefined;
+    if (removeMatched && matched !== null) {
+      try {
+        await api.removeFaceSample(person.id, matched.id);
+      } catch (refused) {
+        failed = `${t('faces.sampleNotRemoved', { name: person.name })} ${reasonOf(refused)}`;
+      }
     }
+    setBusy(false);
+    setAsking(false);
+    onChanged(answer, failed);
   }
 
   return (
@@ -243,13 +226,9 @@ export function FaceActions({
           matched={matched}
           busy={busy}
           failure={failures.of(NOT)}
-          notDone={notDone === null ? null : notDone.reason}
-          removeFailure={failures.of(REMOVE)}
           onNot={(removeMatched) => void notPerson(removeMatched)}
-          onRemoveAgain={() => void removeSample(notDone?.answer ?? null)}
           onClose={() => {
-            if (notDone !== null) finish(notDone.answer);
-            else setAsking(false);
+            setAsking(false);
           }}
         />
       )}
@@ -260,56 +239,26 @@ export function FaceActions({
 /**
  * Not <name> when the name matched one of the person's samples: that sample shown, so a wrong
  * sample can be told, and **Remove that sample too** (off at first). The button is busy on itself
- * and the dialog closes on success. When the Not took but the removal did not (`notDone`, why), it
- * says so and offers **Remove that sample** again; Done (or closing it) puts the row back as it is now.
+ * and the dialog closes once the Not took; a refused removal is then said on the row.
  */
 function NotPersonDialog({
   person,
   matched,
   busy,
   failure,
-  notDone,
-  removeFailure,
   onNot,
-  onRemoveAgain,
   onClose,
 }: {
   person: FaceIdentityRef;
   matched: FaceMatchedSample | null;
   busy: boolean;
   failure: SaveFailure | null;
-  notDone: string | null;
-  removeFailure: SaveFailure | null;
   onNot: (removeMatched: boolean) => void;
-  onRemoveAgain: () => void;
   onClose: () => void;
 }) {
   const { t } = useTranslation('core');
   const [removeToo, setRemoveToo] = useState(false);
   const title = t('faces.notPerson', { name: person.name });
-  if (notDone !== null) {
-    return (
-      <Modal title={title} onClose={onClose} compact>
-        <div className={styles.notForm}>
-          <ErrorBlock title={t('faces.sampleNotRemoved', { name: person.name })} detail={notDone} />
-          <ModalActions>
-            <Button block onClick={onClose}>
-              {t('faces.done')}
-            </Button>
-            <Button
-              block
-              variant="primary"
-              busy={busy}
-              saveFailure={removeFailure}
-              onClick={onRemoveAgain}
-            >
-              {t('faces.removeMatched')}
-            </Button>
-          </ModalActions>
-        </div>
-      </Modal>
-    );
-  }
   return (
     <Modal title={title} onClose={onClose} compact>
       <form
