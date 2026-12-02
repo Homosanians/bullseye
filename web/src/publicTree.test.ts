@@ -315,20 +315,8 @@ function planId(line: string): string | null {
  */
 const RULING = /\bdecision \d+|\bowner,? ?20\d{2}-\d{2}-\d{2}/i;
 
-/**
- * The server's tree, which keeps its citations until the server cleanup pull request rewrites them; that pull
- * request removes this exemption.
- */
-function serverTree(path: string): boolean {
-  return (
-    /^(?:src|tests|tools|deploy)\//.test(path) ||
-    path === 'Dockerfile' ||
-    path === 'Directory.Packages.props'
-  );
-}
-
-function ruling(line: string, path: string): string | null {
-  return serverTree(path) ? null : (line.match(RULING)?.[0] ?? null);
+function ruling(line: string): string | null {
+  return line.match(RULING)?.[0] ?? null;
 }
 
 /* ---------- Instruction files ---------- */
@@ -422,19 +410,15 @@ describe('the scans', () => {
     expect(planId('var task = Task.Delay(10); H.264 (ITU-T H.264, 7.4.2.2); a 3D view')).toBeNull();
   });
 
-  test('find rulings cited by number or date, and leave the server tree to its own cleanup', () => {
-    const web = 'web/src/x.ts';
-    expect(ruling('// per decision 54: no vendor branch', web)).toBe('decision 54');
-    expect(ruling('/* Decision 12. The grid */', web)).toBe('Decision 12');
-    expect(ruling('the row (owner, 2026-11-23).', web)).toBe('owner, 2026-11-23');
-    expect(ruling('(`heldWords`, owner 2026-11-09)', 'design-system/components.md')).toBe(
-      'owner 2026-11-09',
-    );
-    expect(ruling('ownerUserId: owner,', web)).toBeNull();
-    expect(ruling('FaceDecisionGate decides; the decision is the gate', web)).toBeNull();
-    expect(ruling('stored on 2026-11-23 by its owner', web)).toBeNull();
-    expect(ruling('// decision 54', 'src/Bullseye.Control.Host/X.cs')).toBeNull();
-    expect(ruling('# owner, 2026-11-23', 'Dockerfile')).toBeNull();
+  test('find rulings cited by number or date', () => {
+    expect(ruling('// per decision 54: no vendor branch')).toBe('decision 54');
+    expect(ruling('/* Decision 12. The grid */')).toBe('Decision 12');
+    expect(ruling('the row (owner, 2026-11-23).')).toBe('owner, 2026-11-23');
+    expect(ruling('(`heldWords`, owner 2026-11-09)')).toBe('owner 2026-11-09');
+    expect(ruling('# owner, 2026-11-23')).toBe('owner, 2026-11-23');
+    expect(ruling('ownerUserId: owner,')).toBeNull();
+    expect(ruling('FaceDecisionGate decides; the decision is the gate')).toBeNull();
+    expect(ruling('stored on 2026-11-23 by its owner')).toBeNull();
   });
 
   test('find Russian words in strings outside the files about Russian text', () => {
