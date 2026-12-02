@@ -23,7 +23,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/public/img/screenshots/live-dark.png">
-  <img src="docs/public/img/screenshots/live-light.png" alt="Bullseye in the browser: Live, six cameras in a grid beside the timeline of today's detections">
+  <img src="docs/public/img/screenshots/live-light.png" alt="Bullseye in the browser: Live, nine cameras in a grid beside the timeline of today's detections">
 </picture>
 
 > **Pre-release.** Bullseye has no stable version yet. Settings, the API and stored data can still
