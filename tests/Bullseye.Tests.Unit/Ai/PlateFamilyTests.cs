@@ -83,18 +83,100 @@ public sealed class PlateFamilyTests
     [Fact]
     public void A_read_of_no_format_is_kept_as_unknown_at_its_own_confidence()
     {
-        // Invented text with Q, which no Russian plate has, read surely.
+        // Invented text with Q, which no Russian plate has, read surely in two frames.
         var family = new FakePlateFamily { Reads = [("ZZ42QQB", 0.95)] };
         using ITier2Models models = family.Load(default);
 
         Tier2Finding read = Assert.Single(models.Run(Frame(minHeight: "24"), default));
-        Tier2Conclusion conclusion = Voted(models.Conclude([read]));
+        Tier2Finding again = Assert.Single(models.Run(Frame(minHeight: "24"), default));
+        Tier2Conclusion conclusion = Voted(models.Conclude([read, again]));
 
         Assert.Equal("""{"text":"ZZ42QQB","format":"unknown","unfitted":true}""", read.ValueJson);
         // Its own confidence, not held down: the ingest marks it low by its format (unknown), whatever the setting.
         Assert.Equal(0.95, read.Confidence, 6);
         Assert.Equal("""{"text":"ZZ42QQB","format":"unknown","unfitted":true}""", conclusion.ValueJson);
         Assert.Equal(0.95, conclusion.Confidence, 6);
+    }
+
+    [Fact]
+    public void A_read_of_no_format_one_frame_made_is_not_kept()
+    {
+        // Taxi door lettering, a jacket's print, a shop sign: each read in one frame of its job, never again.
+        var family = new FakePlateFamily { Reads = [("ZZ42QQB", 0.95)] };
+        using ITier2Models models = family.Load(default);
+
+        Tier2Finding read = Assert.Single(models.Run(Frame(minHeight: "24"), default));
+
+        Assert.Empty(models.Conclude([read]));
+    }
+
+    [Fact]
+    public void A_read_that_fits_a_format_one_frame_made_is_kept()
+    {
+        var family = new FakePlateFamily { Formats = Invented, Reads = [("Q12W", 0.9)] };
+        using ITier2Models models = family.Load(default);
+
+        Tier2Finding read = Assert.Single(models.Run(Frame(minHeight: "24", formats: """["zz-car"]"""), default));
+
+        Assert.Equal(read.ValueJson, Voted(models.Conclude([read])).ValueJson);
+    }
+
+    [Fact]
+    public void A_read_of_no_format_is_kept_when_two_frames_read_it_within_one_character()
+    {
+        // A blurred plate seldom reads the same twice: one character apart still agrees.
+        var family = new FakePlateFamily { Reads = [("ZZ42QQB", 0.9), ("ZZ42QQ8", 0.8), ("ZZ42QQB", 0.9)] };
+        using ITier2Models models = family.Load(default);
+        List<Tier2Finding> found = [];
+        for (int i = 0; i < 2; i++)
+        {
+            found.AddRange(models.Run(Frame(minHeight: "24"), default));
+        }
+
+        Assert.NotEmpty(models.Conclude(found));
+    }
+
+    [Fact]
+    public void A_read_of_no_format_whose_frames_disagree_is_not_kept()
+    {
+        // Two frames, two different texts: lettering seen at two places of a moving taxi, never one plate.
+        var family = new FakePlateFamily { Reads = [("ZZ42QQB", 0.9), ("KX17PLM", 0.95)] };
+        using ITier2Models models = family.Load(default);
+        List<Tier2Finding> found = [];
+        for (int i = 0; i < 2; i++)
+        {
+            found.AddRange(models.Run(Frame(minHeight: "24"), default));
+        }
+
+        Assert.Equal(2, found.Count);
+        Assert.Empty(models.Conclude(found));
+    }
+
+    [Fact]
+    public void A_read_of_no_format_on_a_box_the_detector_doubts_is_not_kept()
+    {
+        // Two frames agree, but the detector scored the box below the least score each time.
+        var family = new FakePlateFamily { Reads = [("ZZ42QQB", 0.9)], PlateScore = PlateTier2Family.UnfittedMinScore - 0.05 };
+        using ITier2Models models = family.Load(default);
+        List<Tier2Finding> found = [];
+        for (int i = 0; i < 3; i++)
+        {
+            found.AddRange(models.Run(Frame(minHeight: "24"), default));
+        }
+
+        Assert.Equal(3, found.Count);
+        Assert.Empty(models.Conclude(found));
+    }
+
+    [Fact]
+    public void A_read_that_fits_a_format_on_a_box_the_detector_doubts_is_kept()
+    {
+        var family = new FakePlateFamily { Formats = Invented, Reads = [("Q12W", 0.9)], PlateScore = PlateTier2Family.UnfittedMinScore - 0.05 };
+        using ITier2Models models = family.Load(default);
+
+        Tier2Finding read = Assert.Single(models.Run(Frame(minHeight: "24", formats: """["zz-car"]"""), default));
+
+        Assert.NotEmpty(models.Conclude([read]));
     }
 
     [Fact]
@@ -374,16 +456,30 @@ public sealed class PlateFamilyTests
     [InlineData("000000", false)]
     [InlineData("088888", false)]
     // Two thirds one character passes: a prized plate of nine may hold one digit six times.
-    [InlineData("O30000", true)]
+    [InlineData("K30000", true)]
     [InlineData("1Q1Z11K11", true)]
     [InlineData("Q1111111", false)]
     [InlineData("", false)]
     // No letter at all: a camera's date or clock, and Russia's car format allows no plate of digits only.
     [InlineData("20261128", false)]
     [InlineData("1230", false)]
+    // The clock's digits misread as their look-alike letters, B for 8 and O for 0, are still digits only.
+    [InlineData("B027311", false)]
+    [InlineData("2O27B05", false)]
+    // A letter that looks like no digit keeps it a plate's read.
+    [InlineData("K027311", true)]
     public void An_unknown_format_read_must_not_look_like_junk(string text, bool plausible)
     {
         Assert.Equal(plausible, PlateTier2Family.Plausible(text, RuCar));
+    }
+
+    [Fact]
+    public void A_read_of_look_alike_digits_is_kept_when_an_enabled_format_allows_digits_only()
+    {
+        IReadOnlyList<PlateFormat> digits = PlateFormats.Parse(PlateFormatTests.Formats(PlateFormatTests.Format("zz-car", pattern: """["N", "N", "N", "N"]""")));
+        Assert.True(Assert.Single(digits).AllowsDigitsOnly);
+
+        Assert.True(PlateTier2Family.Plausible("B027311", digits));
     }
 
     [Fact]
