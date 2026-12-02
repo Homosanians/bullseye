@@ -52,6 +52,33 @@ export function sampleRefusalWords(check: FaceSampleCheck, t: TFunction): string
   }
 }
 
+/**
+ * Why a face of "Too small or unclear" cannot be a sample, short: "Too small:
+ * 70 px, needs 80", "Turned away", "Face unclear".
+ */
+export function unfitWords(
+  sighting: Pick<FaceSighting, 'sample' | 'unclear'>,
+  t: TFunction,
+): string {
+  switch (sighting.sample.reason) {
+    case 'too_small':
+      return t('faces.notSampleTooSmall', {
+        size: sighting.sample.sizePx ?? 0,
+        needed: sighting.sample.neededPx,
+      });
+    case 'marked_small':
+      return t('faces.whyMarkedSmall');
+    case 'low_quality':
+      return sighting.unclear === 'turned'
+        ? t('faces.whyTurned')
+        : sighting.unclear === 'blurred'
+          ? t('faces.whyBlurred')
+          : t('faces.unclear');
+    default:
+      return t('faces.notSampleNoFace');
+  }
+}
+
 /** What a face says of who it is, in words: the name it gives, or none, and how. */
 export interface FaceClaimWords {
   /** The person it names, or null: an unknown or unclear face. */

@@ -4,7 +4,7 @@ import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { KeyValueList } from '../../components/SidePanel';
 import type { ReadProps, ReadsModule } from '../searchFilters';
-import { regionNames } from './fields';
+import { regionNames } from './regionNames';
 import manifest from './manifest.json';
 import { matchWords, MatchedPlate } from './matchedPlate';
 import { formatWords } from './readWords';

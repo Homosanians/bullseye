@@ -54,7 +54,9 @@ Controls, rows and buttons `--size-control` (32; 44 on touch), compact `--size-c
 
 ## Radii
 
-`--radius-control` (controls, tiles, thumbnails, small cards), `--radius-card` (setting groups, panels, popovers, callouts, capsule tracks), `--radius-round` (pills, dots, avatars). A radius is never bigger than its box's half-height.
+`--radius-control` (controls, tiles, thumbnails, chips), `--radius-card` (everything that groups or floats: setting groups, System cards, panels, modals, toasts, menus, popovers, callouts, sheets, capsule tracks), `--radius-round` (pills, dots, avatars). A radius is never bigger than its box's half-height.
+
+- **One radius per surface kind** (2026-12-02): a surface that groups or floats is `--radius-card` (8 px), a control, tile, thumbnail or chip `--radius-control` (4 px); `designSystem.test.ts` lists the surface classes. **Do:** a modal or a System card with `border-radius: var(--radius-card)`. **Don't:** a card, modal or toast with `var(--radius-control)`.
 
 ## Elevation, blur, effects
 

@@ -447,11 +447,11 @@ test('a sample from a sighting opens Identify for another person', async () => {
 /** The tiles of "Seen N times": the person's sightings, newest first. */
 async function seenTiles(name: string) {
   const seen = await screen.findByRole('region', { name: `Sightings of ${name}` });
-  const grid = await within(seen).findByRole('list');
+  // Can be a sample first, then Too small or unclear.
   await waitFor(() => {
-    expect(within(grid).getAllByRole('listitem').length).toBeGreaterThan(1);
+    expect(within(seen).getAllByRole('listitem').length).toBeGreaterThan(1);
   });
-  return within(grid).getAllByRole('listitem');
+  return within(seen).getAllByRole('listitem');
 }
 
 test('a sighting Bullseye may keep is added as a sample from Seen N times, busy on its button', async () => {
@@ -492,8 +492,10 @@ test('a face under the 80 px sample floor says why, and its Add as sample is dis
   const tiles = await seenTiles('Person A');
   const small = tiles[1] as HTMLElement;
 
-  expect(within(small).getByRole('button', { name: 'Add as sample' })).toBeDisabled();
-  expect(within(small).getByText('Too small: 70 px, needs 80')).toBeInTheDocument();
+  // It is under Too small or unclear: no Add, and its (i) says why.
+  expect(within(small).queryByRole('button', { name: 'Add as sample' })).toBeNull();
+  await user.click(within(small).getByRole('button', { name: 'Why not a sample' }));
+  expect(await screen.findByText('Too small: 70 px, needs 80')).toBeInTheDocument();
   expect(adding).not.toHaveBeenCalled();
 });
 

@@ -250,6 +250,7 @@ import {
   type FacePhotoCheck,
   type FaceSample,
   type FaceSighting,
+  type FaceSightingAnswer,
   type FaceSightingsPage,
   type UnknownFaceGroup,
   type UnknownFaceGroupsResponse,
@@ -749,6 +750,13 @@ export function toProblem(value: unknown, status: number): ProblemDetails {
     isString(body.linkedPerson.name)
   ) {
     problem.linkedPerson = { id: body.linkedPerson.id, name: body.linkedPerson.name };
+  }
+  // PROBLEM_FACE_SPLIT_FROM's and PROBLEM_FACE_NOT_PERSON's person, named in the add's question.
+  for (const key of ['splitFrom', 'notPerson'] as const) {
+    const person = body[key];
+    if (isRecord(person) && isString(person.id) && isString(person.name)) {
+      problem[key] = { id: person.id, name: person.name };
+    }
   }
   if (
     Array.isArray(body.uses) &&
@@ -2862,8 +2870,18 @@ function isFaceSighting(value: unknown): value is FaceSighting {
         isNumber(value.suggestion.confidence))) &&
     isString(value.cropUrl) &&
     isNullable(isNumber)(value.quality) &&
-    (value.unclear === null || isOneOf(FACE_UNCLEAR_REASONS, value.unclear))
+    (value.unclear === null || isOneOf(FACE_UNCLEAR_REASONS, value.unclear)) &&
+    (value.matchedSample === null ||
+      (isRecord(value.matchedSample) &&
+        isString(value.matchedSample.id) &&
+        isString(value.matchedSample.cropUrl))) &&
+    isBoolean(value.heldAsSample)
   );
+}
+
+/** A correction's answer (Not <name>, Move to…): the sighting as it is now, or null. */
+export function isFaceSightingAnswer(value: unknown): value is FaceSightingAnswer {
+  return isRecord(value) && (value.sighting === null || isFaceSighting(value.sighting));
 }
 
 export function isFaceSightingsPage(value: unknown): value is FaceSightingsPage {

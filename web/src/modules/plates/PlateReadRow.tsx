@@ -7,7 +7,7 @@ import { leadInOf, playFromMs } from '../../events/playFrom';
 import { liveHref } from '../../screens/liveAddress';
 import { StillImage } from '../../search/StillImage';
 import { formatDateTime } from '../../time/boxTime';
-import { regionNames } from './fields';
+import { regionNames } from './regionNames';
 import { matchWords, MatchedPlate } from './matchedPlate';
 import { formatWords } from './readWords';
 import styles from './plates.module.css';

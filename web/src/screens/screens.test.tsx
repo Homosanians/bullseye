@@ -11,7 +11,6 @@ import {
 } from '../api/mock';
 import { App, parseRoute } from '../App';
 import { AREAS } from './areas';
-import { Devices } from './Devices';
 import { Live } from './Live';
 import { formatLastEvent } from './format';
 
@@ -120,7 +119,12 @@ test('every area names its screen, so a new screen is one line in the list', () 
     const screen = area.screen as unknown as { $$typeof?: symbol };
     expect(typeof area.screen === 'function' || screen.$$typeof === lazy, area.id).toBe(true);
   }
-  expect(AREAS.find((area) => area.id === 'devices')?.screen).toBe(Devices);
+  // Live is in the first download; every other core area loads when first opened.
+  expect(AREAS.find((area) => area.id === 'live')?.screen).toBe(Live);
+  const devices = AREAS.find((area) => area.id === 'devices')?.screen as unknown as {
+    $$typeof?: symbol;
+  };
+  expect(devices.$$typeof).toBe(lazy);
 });
 
 test('the shell opens on the live grid', async () => {

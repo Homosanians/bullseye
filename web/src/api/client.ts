@@ -114,6 +114,7 @@ import {
   isFaceListsResponse,
   isFacePhotoCheck,
   isFaceSample,
+  isFaceSightingAnswer,
   isFaceSightingsPage,
   isUnknownFaceGroupsResponse,
   isUnknownFaceGroupSightingsPage,
@@ -244,6 +245,9 @@ import type {
   FacePhotoCheck,
   FacePhotoPixels,
   AddFaceToListRequest,
+  FaceSightingAnswer,
+  MoveFaceSightingRequest,
+  NotFacePersonRequest,
   CreateFaceIdentityRequest,
   FaceCalibration,
   SmartSearchAnswer,
@@ -1010,6 +1014,13 @@ export interface ApiClient {
   enrolFacePhoto(request: EnrolFacePhotoRequest): Promise<FaceIdentity>;
   /** "Add to list" on one face (1h Task 13); 409 `PROBLEM_FACE_GROUP_LINKED` asks first. */
   addFaceToList(sightingId: string, request: AddFaceToListRequest): Promise<FaceIdentity>;
+  /** Not <name>: the sighting is not this person; answers it as it is now. */
+  notFaceSighting(sightingId: string, request: NotFacePersonRequest): Promise<FaceSightingAnswer>;
+  /** Move to…: Not `from`, then added to someone else by the add's rule, or a new person. */
+  moveFaceSighting(
+    sightingId: string,
+    request: MoveFaceSightingRequest,
+  ): Promise<FaceSightingAnswer>;
   setFaceVerdict(sightingId: string, verdict: FaceVerdict): Promise<void>;
   getFaceCalibration(): Promise<FaceCalibration>;
   /** Accepts the proposal the caller was shown, `threshold`; 409 when another is proposed now. */
@@ -1352,6 +1363,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'POST faces/photos/check': isFacePhotoCheck,
   'POST faces/photos/enrol': isFaceIdentity,
   'POST faces/sightings/{id}/lists': isFaceIdentity,
+  'POST faces/sightings/{id}/not-person': isFaceSightingAnswer,
+  'POST faces/sightings/{id}/move': isFaceSightingAnswer,
   'POST faces/sightings/{id}/verdict': null,
   'GET faces/calibration': isFaceCalibration,
   'POST faces/calibration/accept': isFaceCalibration,
@@ -2591,6 +2604,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     addFaceToList(sightingId, request) {
       return call('POST faces/sightings/{id}/lists', sightingId, request);
+    },
+    notFaceSighting(sightingId, request) {
+      return call('POST faces/sightings/{id}/not-person', sightingId, request);
+    },
+    moveFaceSighting(sightingId, request) {
+      return call('POST faces/sightings/{id}/move', sightingId, request);
     },
     setFaceVerdict(sightingId, verdict) {
       return call('POST faces/sightings/{id}/verdict', sightingId, { verdict });

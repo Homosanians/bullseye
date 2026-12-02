@@ -10,20 +10,48 @@ import {
   SlidersHorizontal,
   type LucideIcon,
 } from 'lucide-react';
-import type { ComponentType } from 'react';
+import { lazy, type ComponentType } from 'react';
 import { CASES_FEATURE } from '../api/featureAccess';
 import type { Permission } from '../api/types';
 import { MODULE_MANIFESTS, MODULE_SCREENS, moduleAreas } from '../modules/screens';
-import { Devices } from './Devices';
-import { Events } from './events/Events';
 import { legacyEventsHref } from './events/eventsAddress';
 import { Live } from './Live';
-import { Cases } from './Cases';
-import { Logs } from './Logs';
-import { Settings as SettingsScreen } from './Settings';
-import { Preferences } from './preferences/Preferences';
-import { Recordings } from './Recordings';
-import { System } from './System';
+
+/*
+ * Live, the landing area, is in the first download with the shell. Every other area's screen is
+ * a chunk of its own, loaded when it is first opened (the shell's Suspense draws its wait) or
+ * fetched ahead while the page is idle (`preloadScreens`), so a phone's first load is the shell
+ * and Live only.
+ */
+const loadEvents = () => import('./events/Events');
+const loadRecordings = () => import('./Recordings');
+const loadDevices = () => import('./Devices');
+const loadCases = () => import('./Cases');
+const loadSettings = () => import('./Settings');
+const loadLogs = () => import('./Logs');
+const loadSystem = () => import('./System');
+
+const Events = lazy(async () => ({ default: (await loadEvents()).Events }));
+const Recordings = lazy(async () => ({ default: (await loadRecordings()).Recordings }));
+const Devices = lazy(async () => ({ default: (await loadDevices()).Devices }));
+const Cases = lazy(async () => ({ default: (await loadCases()).Cases }));
+const SettingsScreen = lazy(async () => ({ default: (await loadSettings()).Settings }));
+const Logs = lazy(async () => ({ default: (await loadLogs()).Logs }));
+const System = lazy(async () => ({ default: (await loadSystem()).System }));
+const Preferences = lazy(async () => ({
+  default: (await import('./preferences/Preferences')).Preferences,
+}));
+
+/**
+ * Fetches the screens a person most likely opens next, the phone bar's places after Live, while
+ * the page is idle: the chunk is then at hand when they go there. A failure is left for the
+ * screen's own load to meet when it is opened.
+ */
+export function preloadScreens() {
+  for (const load of [loadEvents, loadRecordings, loadDevices]) {
+    load().catch(() => undefined);
+  }
+}
 
 export interface ScreenProps {
   area: Area;

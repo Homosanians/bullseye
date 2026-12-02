@@ -104,16 +104,19 @@ test('a sighting is added to the person picked and the picker closes on success'
   expect((await api.getFaceIdentity('person-b')).samples).toHaveLength(2);
 });
 
-test('the person a face names comes first, under Looks like, and only once', async () => {
+test('a named face moves to anyone but its person, and a suggestion is never a Looks like', async () => {
   const api = await box();
   const user = renderFaces(api, 'sightings');
   const row = await screen.findByTestId('sighting-face-1');
 
-  const dialog = await whoIs(user, row);
-  const looks = await within(dialog).findByRole('group', { name: 'Looks like' });
-  expect(within(looks).getAllByRole('option').map(nameOf)).toEqual(['Person A']);
-  const people = within(dialog).getByRole('group', { name: 'People' });
+  // A named face offers Move to… in its "⋯", never Identify: the person it names is not offered.
+  expect(within(row).queryByRole('button', { name: 'Identify' })).toBeNull();
+  await user.click(within(row).getByRole('button', { name: 'More for this sighting' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Move to…' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Identify' });
+  const people = await within(dialog).findByRole('group', { name: 'People' });
   expect(within(people).getAllByRole('option').map(nameOf)).toEqual(['Person B']);
+  expect(within(dialog).queryByRole('group', { name: 'Looks like' })).toBeNull();
   // A suggestion is never a link: a face that only might be someone offers no Looks like.
   await user.keyboard('{Escape}');
   const suggested = await screen.findByTestId('sighting-face-2');
@@ -141,7 +144,7 @@ test('a face that names someone else asks first, then adds to them or to the per
     },
   };
   const user = renderFaces(linking, 'sightings');
-  const row = await screen.findByTestId('sighting-face-1');
+  const row = await screen.findByTestId('sighting-face-3');
 
   const dialog = await whoIs(user, row);
   await pick(user, dialog, 'Person B');
@@ -449,11 +452,13 @@ test('a face that names someone asks before it is made a new person', async () =
           linkedPerson: { id: 'person-a', name: 'Person A' },
         });
       }
-      return api.addFaceToList(sightingId, request);
+      // As Bullseye would for a face linked to Person A: added to them.
+      await api.addFaceSample('person-a', { sightingId });
+      return api.getFaceIdentity('person-a');
     },
   };
   const user = renderFaces(linking, 'sightings');
-  const dialog = await whoIs(user, await screen.findByTestId('sighting-face-1'));
+  const dialog = await whoIs(user, await screen.findByTestId('sighting-face-3'));
   await user.type(within(dialog).getByRole('combobox', { name: 'Name' }), 'Person C');
   await user.keyboard('{Enter}');
   await user.click(await within(dialog).findByRole('button', { name: 'Add to Person A' }));

@@ -43,6 +43,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Button, useConfirmation } from '../components/Button';
 import { CopyButton } from '../components/CopyButton';
 import { ConnectionBar } from '../components/ConnectionBar';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { Unreachable } from '../components/LoadFailure';
 import { ConnectionContext, createConnection } from '../api/connection';
 import { ErrorAlert } from '../screens/ErrorAlert';
@@ -186,6 +187,7 @@ import { UpdatesSpecimen } from './UpdatesSpecimen';
 import { BeyondPresetSpecimen, JurisdictionSpecimen } from './JurisdictionSpecimen';
 import { LowQualitySpecimen } from './LowQualitySpecimen';
 import { StillFallbackSpecimen } from './StillFallbackSpecimen';
+import { FaceTileSpecimen, RefusedAddSpecimen } from './FaceCorrectionsSpecimen';
 import { TurnedEventSpecimen } from './TurnedEventSpecimen';
 import { AutotrackSpecimen } from './AutotrackSpecimen';
 import { ZonesSpecimen } from './ZonesSpecimen';
@@ -198,6 +200,7 @@ import {
   HairlineSpecimen,
   LabelBudgetSpecimen,
   TitleCountSpecimen,
+  SurfaceRadiusSpecimen,
   TouchTargetSpecimen,
   ZeroCountSpecimen,
 } from './ConsistencySpecimen';
@@ -902,6 +905,7 @@ export function DesignSystemPage() {
         <ZeroCountPattern />
         <LabelBudgetPattern />
         <TitleCountPattern />
+        <SurfaceRadiusPattern />
         <ModeSchedulePattern />
         <ModeAutotrackPattern />
         <ModeCaptionPattern />
@@ -930,6 +934,8 @@ export function DesignSystemPage() {
         <LiveStepPattern />
         <LowQualityPattern />
         <StillFallbackPattern />
+        <FaceTilePattern />
+        <RefusedAddPattern />
         <CameraSwipePattern />
         <CameraPickerPattern />
         <LiveGridFillPattern />
@@ -1837,6 +1843,11 @@ function ExpandableTable() {
       }}
     />
   );
+}
+
+/** A screen whose code could not be fetched; asked, the page's server names no newer build. */
+function CodeGoneSpecimen(): never {
+  throw new TypeError('Failed to fetch dynamically imported module: design-system specimen');
 }
 
 function SectionTabsPattern() {
@@ -3463,7 +3474,7 @@ function FeedPattern() {
         <Block
           id="connection"
           title="Connection"
-          rule="While Bullseye cannot be reached (a restart, a deploy, the network), the app says it once, calmly, and tries again by itself (1, 2, 5, 10 s, then every 10 s). One place says the connection is lost: from 600 px up the top bar's health (Reconnecting), on a phone a muted strip under the top bar with a spinner (ConnectionBar), never both; one hidden live region says losing it and getting it back. The strip is a row of the shell's own: the screen starts under it, so it never covers the page or live video. The data a screen holds kept on screen, and where a screen has none a centred EmptyState (LoadFailure): Can't reach Bullseye, a muted line, a quiet Try now. When Bullseye answers every screen reads again. Back on another version: Bullseye was updated, with Reload, in the same strip (on a phone the one line Bullseye updated); never a reload by itself. A real error (a 4xx, a refused action) keeps its own message."
+          rule="While Bullseye cannot be reached (a restart, a deploy, the network), the app says it once, calmly, and tries again by itself (1, 2, 5, 10 s, then every 10 s). One place says the connection is lost: from 600 px up the top bar's health (Reconnecting), on a phone a muted strip under the top bar with a spinner (ConnectionBar), never both; one hidden live region says losing it and getting it back. The strip is a row of the shell's own: the screen starts under it, so it never covers the page or live video. The data a screen holds kept on screen, and where a screen has none a centred EmptyState (LoadFailure): Can't reach Bullseye, a muted line, a quiet Try now. When Bullseye answers every screen reads again. Back on another version: Bullseye was updated, with Reload, in the same strip (on a phone the one line Bullseye updated); never a reload by itself. The one exception: a screen whose code could not be fetched (a tab left open across an update) reloads the page by itself once, and only when the server sends a newer build; while Bullseye cannot be reached it says This screen could not be loaded, with Reload, and the shell stays. A real error (a 4xx, a refused action) keeps its own message."
         >
           <DoDont
             good={{
@@ -3490,6 +3501,27 @@ function FeedPattern() {
                 </div>
               ),
               why: 'Red "server could not be reached" text on each screen while Bullseye restarts: alarming, said once per screen, and the user must press Try again on each.',
+            }}
+          />
+          <h3 className={styles.sub}>A screen whose code could not be fetched</h3>
+          <DoDont
+            good={{
+              example: (
+                <div className={styles.feedDemoNarrow}>
+                  <ErrorBoundary>
+                    <CodeGoneSpecimen />
+                  </ErrorBoundary>
+                </div>
+              ),
+              why: 'The shell stays and the screen offers Reload. The page reloads by itself only when the server sends a newer build, and only once (staleBuild.ts).',
+            }}
+            bad={{
+              example: (
+                <div className={styles.feedDemoNarrow}>
+                  <p className={styles.caption}>No internet. ERR_INTERNET_DISCONNECTED</p>
+                </div>
+              ),
+              why: "A reload by itself while Bullseye is restarting or the phone is off its Wi-Fi: the installed app lands on the browser's offline page and stays there (PR 572 review, 2026-12-02).",
             }}
           />
           <h3 className={styles.sub}>One place says the connection is lost</h3>
@@ -3980,6 +4012,18 @@ function LabelBudgetPattern() {
   );
 }
 
+function SurfaceRadiusPattern() {
+  return (
+    <Block
+      id="surface-radius"
+      title="One radius per surface kind"
+      rule="What groups or floats (setting group, System card, side panel, modal, toast, menu, popover, callout, sheet) takes --radius-card, 8 px; a control, tile, thumbnail or chip takes --radius-control, 4 px (foundations.md, Radii). designSystem.test.ts lists the surface classes."
+    >
+      <SurfaceRadiusSpecimen />
+    </Block>
+  );
+}
+
 function ThemeMenuPattern() {
   return (
     <Block
@@ -4195,6 +4239,30 @@ function UserFeaturesPattern() {
       rule="A user's panel has a Features group after Level (and Custom's permissions), before the cameras (permissions layer 1). Each feature Bullseye offers, the core's Cases and each module's while it is on, is its name over a SegmentedControl of three, No access, View and Manage, filling the panel's width, and one quiet line under it saying what the chosen level lets them do. Picking a level shows every feature at that level's default, which is what is saved; a level picked for a feature after it stays. An admin's panel says Admins manage every feature. and offers no choice. Don't: a tick per feature, a Select, or features in the camera permission tree: the cameras say whose footage, the features say what they may do with it."
     >
       <UserFeaturesSpecimen />
+    </Block>
+  );
+}
+
+function FaceTilePattern() {
+  return (
+    <Block
+      id="face-tile"
+      title="A face tile's (i) and ⋯"
+      rule="Seen N times is two grids: Can be a sample, and Too small or unclear. A tile is the face, then a words line, the camera and the time. Its InfoTip (Why not a sample: Too small: 70 px, needs 80, Turned away, Blurred, Face unclear or No face kept, the app's own info icon, no box) and a manager's ⋯ (MenuButton rowAction: Add as sample where it can be one, Not <name>, Move to…) end that words line, never over the face, so the tip and the menu open below the tile (2026-12-02). An edited tile is put back in place, or leaves the grid once it no longer names the person; a Recent sightings row likewise leaves a filtered list it no longer matches. Don't: the ⋯ at the face's corner, its menu over the tile, or the (i) as a boxed blue square."
+    >
+      <FaceTileSpecimen />
+    </Block>
+  );
+}
+
+function RefusedAddPattern() {
+  return (
+    <Block
+      id="refused-add"
+      title="An Add Bullseye would refuse"
+      rule="Every Identify, Move to… and Add as sample on one face follows Bullseye's own check of that face (its sample check): where it would refuse, the Add is disabled and the reason is said before any press (Too small: 70 px, needs 80), in the picker's confirm and on the row. Bullseye's questions still come after a press: a face that looks like someone else, one split off from the person earlier, and one said not to be them (You said this is not <name>. Add anyway?), each asked once with Back and Add anyway. A Move of a face that is the person's own sample says Also removes it from <name>'s samples. Don't: an enabled Add that only brings back a refusal."
+    >
+      <RefusedAddSpecimen />
     </Block>
   );
 }

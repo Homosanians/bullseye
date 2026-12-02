@@ -21,9 +21,18 @@ public sealed record FaceSuggestionModel(ModuleNamedRef Identity, double Confide
 /// face is under the recognition floor (<c>small</c>, <c>blurred</c>, <c>turned</c>, <c>unsure</c> or <c>low_quality</c>), or
 /// <c>gone</c> when it is no longer kept; null when it is clear. An unclear sighting names and suggests no one.
 /// </summary>
+/// <remarks>
+/// <paramref name="MatchedSample"/>: the person's sample a name matched, kept with the decision; null for a sighting that
+/// names no one, one decided before the sample was kept, or a sample since removed or one the user may not see. <paramref name="HeldAsSample"/>
+/// (2026-12-02): the person it names keeps a sample cut from this track, which a Move to someone else takes off them.
+/// </remarks>
 public sealed record FaceSightingModel(string Id, string ObjectId, string Camera, DateTimeOffset At, ModuleNamedRef? Identity,
     IReadOnlyList<ModuleNamedRef> Lists, string Method, double? Confidence, string? Word, FaceSuggestionModel? Suggestion, string CropUrl,
-    FaceSampleCheckModel Sample, double? Quality = null, string? Unclear = null);
+    FaceSampleCheckModel Sample, double? Quality = null, string? Unclear = null, FaceMatchedSampleModel? MatchedSample = null,
+    bool HeldAsSample = false);
+
+/// <summary>The sample a named sighting matched: its id and its picture.</summary>
+public sealed record FaceMatchedSampleModel(string Id, string CropUrl);
 
 /// <summary>A page of sightings, newest first, and the cursor of the next page (null at the end).</summary>
 public sealed record FaceSightingsPage(IReadOnlyList<FaceSightingModel> Items, string? Next);
@@ -52,7 +61,7 @@ public sealed record FaceSightingsQuery(string? Camera, DateTimeOffset? From, Da
 /// </list>
 /// </summary>
 public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store, IdentityStore identities, ListStore lists, CameraStore cameras,
-    FaceGallery gallery)
+    FaceGallery gallery, FaceSampleStore? samples = null)
 {
     /// <summary>The most sightings a page holds.</summary>
     public const int PageSize = 50;
@@ -70,13 +79,14 @@ public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store
         ArgumentNullException.ThrowIfNull(readers);
         ArgumentNullException.ThrowIfNull(query);
         (string source, string kind) = module.Tier2!.EventParts;
+        FaceSightingModel? Shown(FaceSightingStore.FaceEventRow row) => Model(row, who, readers);
         if (query.Objects is { } objects)
         {
             // A page of results' tracks (Search, the feed): their face events by id, each on a camera the user may read faces of.
             string[] ids = [.. objects.Distinct(StringComparer.Ordinal).Select(objectId => EnrichmentIngest.EventIdOf(module.Id, objectId))];
             return new FaceSightingsPage([.. store.EventsByIds(ids, source, kind, module.Id)
                 .Where(row => row.HasFace && readers.MayRead(who, row.CameraId) && (query.Camera is null || row.CameraId == query.Camera))
-                .Select(Model).OfType<FaceSightingModel>().Where(model => Wanted(model, query))], null);
+                .Select(Shown).OfType<FaceSightingModel>().Where(model => Wanted(model, query))], null);
         }
 
         string[] watched = [.. cameras.List().Select(camera => camera.Id)
@@ -111,7 +121,7 @@ public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store
             }
 
             last = row.Id;
-            if (row.HasFace && Model(row) is { } model && Wanted(model, query))
+            if (row.HasFace && Shown(row) is { } model && Wanted(model, query))
             {
                 items.Add(model);
             }
@@ -138,7 +148,7 @@ public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store
         && (query.List is null || model.Lists.Any(list => list.Id == query.List))
         && (!query.Unknown || (model.Identity is null && model.Unclear is null));
 
-    private FaceSightingModel? Model(FaceSightingStore.FaceEventRow row)
+    private FaceSightingModel? Model(FaceSightingStore.FaceEventRow row, Principal? who, FaceReaders readers)
     {
         Dictionary<string, string> data;
         try
@@ -175,6 +185,8 @@ public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store
             word = null;
         }
 
+        // The named person's samples, read once: the sample the name matched, and whether one was cut from this track.
+        IReadOnlyList<FaceSample>? theirs = named is null ? null : samples?.Samples(named.Id);
         FaceSuggestionModel? suggestion = named is null && unclear is null ? Suggestion(data.GetValueOrDefault(FaceIngest.SuggestionData), ref method) : null;
         IReadOnlyList<ModuleNamedRef> on = named is null
             ? []
@@ -182,8 +194,16 @@ public sealed class FaceSightings(ModuleManifest module, FaceSightingStore store
         return new FaceSightingModel(objectId, objectId, row.CameraId, row.Start, named, on, WireMethod(named is null && suggestion is null ? null : method),
             confidence, word, suggestion, $"{module.ApiPrefix.TrimStart('/')}/sightings/{Uri.EscapeDataString(objectId)}/crop",
             FaceSampleCheckModel.Of(gallery.Check(objectId)), lead is null ? null : Math.Round(lead.Quality, 4),
-            unclear is { } reason ? StoredFace.Code(reason) : null);
+            unclear is { } reason ? StoredFace.Code(reason) : null, named is null ? null : Matched(theirs, row.MatchedSampleId, who, readers),
+            theirs?.Any(sample => sample.SourceObjectId == objectId) == true);
     }
+
+    /// <summary>The sample a name matched, while it is still that person's and the user may see it; else null.</summary>
+    private FaceMatchedSampleModel? Matched(IReadOnlyList<FaceSample>? theirs, string? sampleId, Principal? who, FaceReaders readers) =>
+        sampleId is not null && theirs?.FirstOrDefault(sample => sample.Id == sampleId) is { } found && readers.MayReadSample(who, found)
+            ? new FaceMatchedSampleModel(found.Id,
+                $"{module.ApiPrefix.TrimStart('/')}/identities/{Uri.EscapeDataString(found.IdentityId)}/samples/{Uri.EscapeDataString(found.Id)}/crop")
+            : null;
 
     /// <summary>The suggestion of an event's data, with its method, when it is whole and its person still enrolled; else null.</summary>
     private FaceSuggestionModel? Suggestion(string? json, ref string? method)

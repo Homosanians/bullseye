@@ -340,7 +340,19 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
         ArgumentNullException.ThrowIfNull(identityId);
         IReadOnlyList<FaceSample> theirs = samples?.Samples(identityId) ?? [];
         HashSet<string> sources = [.. theirs.Select(sample => sample.SourceObjectId).OfType<string>()];
-        return Enrolment(group, gallery, mayRead, theirs, sources);
+        return Enrolment(group, gallery, NotSaidOtherwise(mayRead, identityId), theirs, sources);
+    }
+
+    /// <summary>
+    /// The tracks that may be given to <paramref name="identityId"/>: those <paramref name="mayRead"/> allows that were never said not to be
+    /// them (Not &lt;name&gt;), so a group's Identify never gives such a track to that person.
+    /// </summary>
+    public Func<string, bool> NotSaidOtherwise(Func<string, bool> mayRead, string identityId)
+    {
+        ArgumentNullException.ThrowIfNull(mayRead);
+        ArgumentNullException.ThrowIfNull(identityId);
+        IReadOnlySet<string> not = store.NotTracks(identityId);
+        return not.Count == 0 ? mayRead : track => !not.Contains(track) && mayRead(track);
     }
 }
 
