@@ -19,8 +19,8 @@ public enum KeyframeHeard
 
 /// <summary>
 /// Asks cameras for a keyframe when a browser opens a stream it hands a picture over to (ONVIF
-/// SetSynchronizationPoint; the spec's "the media core asks the camera for a keyframe when a
-/// viewer starts or switches"). The media core then starts that viewer at the new keyframe if it
+/// SetSynchronizationPoint: the media core asks the camera for a keyframe when a
+/// viewer starts or switches). The media core then starts that viewer at the new keyframe if it
 /// comes within a second, so a camera with a long group of pictures does not have to have a whole
 /// group decoded first (<c>LiveStart</c> in the media core).
 /// <para>
@@ -442,7 +442,7 @@ public sealed partial class KeyframeRequests : IDisposable
         }
     }
 
-    /// <summary>A certificate the pin refused (Task 50), or a secure connection that failed, anywhere in the chain.</summary>
+    /// <summary>A certificate the pin refused, or a secure connection that failed, anywhere in the chain.</summary>
     private static bool IsCertificateRefusal(Exception error)
     {
         for (Exception? current = error; current is not null; current = current.InnerException)

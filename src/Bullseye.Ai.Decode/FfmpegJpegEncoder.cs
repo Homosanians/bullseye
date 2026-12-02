@@ -4,7 +4,7 @@ using FFmpeg.AutoGen;
 namespace Bullseye.Ai.Decode;
 
 /// <summary>
-/// Encodes a decoded frame as a JPEG with libavcodec's MJPEG encoder, for a track's best frame (D15, Task 10a). It keeps its
+/// Encodes a decoded frame as a JPEG with libavcodec's MJPEG encoder, for a track's best frame. It keeps its
 /// encoder open while frames keep one size and quality. One per camera's worker; it is not thread-safe.
 /// </summary>
 public sealed unsafe class FfmpegJpegEncoder : IDisposable

@@ -4,7 +4,7 @@ using System.Net;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The model library's download source in a test (1d Task 18b): nothing reaches the network. It counts every request and answers the
+/// The model library's download source in a test: nothing reaches the network. It counts every request and answers the
 /// bytes a test gave for an address, or 404.
 /// </summary>
 internal sealed class ModelSourceStub : HttpMessageHandler

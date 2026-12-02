@@ -27,7 +27,7 @@ public sealed class BackchannelUnavailableException : Exception
 }
 
 /// <summary>
-/// The ONVIF audio backchannel of one camera (Phase 1e, talk; D14): an RTSP session of its own to the stream address that offered it,
+/// The ONVIF audio backchannel of one camera: an RTSP session of its own to the stream address that offered it,
 /// with <c>Require: www.onvif.org/ver20/backchannel</c> on every request. It sets up the camera's <c>sendonly</c> audio track alone,
 /// plays, and sends what it is given as RTP over the RTSP connection, one packet per call. The recording session never sees the header:
 /// this is another connection, opened only while someone talks. The login is the recording session's code (digest, the login policy).

@@ -21,7 +21,7 @@ using WireEnrichment = Bullseye.Contracts.Ai.Enrichment;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1g Task 12 (D18): a re-index of smart search replaces, for both kinds. An object's attribute rows and vectors are read again with the
+/// A re-index of smart search replaces, for both kinds. An object's attribute rows and vectors are read again with the
 /// module's current model; the scenes that start in the range are deleted and the interval moments walked again where footage exists
 /// (<see cref="SceneScheduler.Walk"/>), each new scene read into the vector index. A model change queues nothing by itself; the hours on
 /// an older version are counted from the attribute rows a tier-2 job wrote. On a real log and control database, queue, dispatcher,

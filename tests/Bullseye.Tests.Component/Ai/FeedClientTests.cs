@@ -22,7 +22,7 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Tests.Component.Ai;
 
 /// <summary>
-/// The AI host's feed client (Task 8) on real gRPC. Most tests run against a scripted media core, which can cut a camera, end
+/// The AI host's feed client on real gRPC. Most tests run against a scripted media core, which can cut a camera, end
 /// the call or change a codec when the test says. One runs against the real media host and CameraSim on Linux.
 /// </summary>
 [Collection(SimulatorTestGroup.Name)]

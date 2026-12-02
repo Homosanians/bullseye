@@ -6,7 +6,7 @@ using Google.Protobuf;
 
 namespace Bullseye.Tests.Unit.AiHost;
 
-/// <summary>The AI host's cache of the models the control host sends it (1d Task 18b): its own folder, hash before rename.</summary>
+/// <summary>The AI host's cache of the models the control host sends it: its own folder, hash before rename.</summary>
 public sealed class SentModelsTests : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "bullseye-sent-" + Guid.NewGuid().ToString("N"));

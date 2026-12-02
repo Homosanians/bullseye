@@ -9,7 +9,7 @@ public enum PtzHolderKind
     /// <summary>A rule: a patrol. Later phases.</summary>
     Rule,
 
-    /// <summary>Autotrack following a target on the camera (1k): a person and a rule both take the camera from it; it takes it from the box's move home.</summary>
+    /// <summary>Autotrack following a target on the camera: a person and a rule both take the camera from it; it takes it from the box's move home.</summary>
     Autotrack,
 
     /// <summary>The box itself, for the move home after idle time. It never counts as activity.</summary>
@@ -17,7 +17,7 @@ public enum PtzHolderKind
 }
 
 /// <summary>
-/// Who holds a lease. Two holders are the same when kind, id and client are. <paramref name="Client"/> tells one browser tab of a person from another (PTZ round 2):
+/// Who holds a lease. Two holders are the same when kind, id and client are. <paramref name="Client"/> tells one browser tab of a person from another:
 /// every control of one tab (keys, joystick, buttons, presets, a reconnect) is one holder; the same person in another tab is another, of the same owner.
 /// </summary>
 public readonly record struct PtzHolder(PtzHolderKind Kind, string Id, string? Client = null)
@@ -52,7 +52,7 @@ public sealed record PtzLease(PtzHolder Holder, int Priority, DateTimeOffset Exp
 public readonly record struct PtzLeaseResult(bool Granted, PtzLease? Held, PtzLease? Lease, PtzLease? Replaced = null);
 
 /// <summary>
-/// Who may move a camera's PTZ now (spec, "PTZ lock"). A lease has a holder, a priority and a time to live; a request of a lower
+/// Who may move a camera's PTZ now (the PTZ lock). A lease has a holder, a priority and a time to live; a request of a lower
 /// priority than a live lease of another holder is refused, one of an equal or higher priority takes over. The same holder renews.
 /// In memory: a restart of the box frees every camera, which is the safe way round.
 /// <para>
@@ -69,20 +69,20 @@ public sealed class PtzLeases(TimeProvider time)
     /// <summary>The priority of a rule.</summary>
     public const int RulePriority = 50;
 
-    /// <summary>The priority of autotrack (1k): below a person and a rule, above the box's own move home.</summary>
+    /// <summary>The priority of autotrack: below a person and a rule, above the box's own move home.</summary>
     public const int AutotrackPriority = 30;
 
     /// <summary>The priority of the box's own move home: it gives way to everyone.</summary>
     public const int SystemPriority = 10;
 
     /// <summary>
-    /// How long a manual lease lasts without a command to renew it. Short (PTZ round 2: it was 30 s), since a held control renews it three times a second; longer than
+    /// How long a manual lease lasts without a command to renew it. Short (it was 30 s), since a held control renews it three times a second; longer than
     /// the longest script (10 s), so that a preset travel is not stopped by its own lease.
     /// </summary>
     public static readonly TimeSpan ManualTimeToLive = TimeSpan.FromSeconds(15);
 
     /// <summary>
-    /// How long autotrack's lease lasts without a command to renew it (a constant, 1k D5). Each of its commands renews it; a follow that went away without a
+    /// How long autotrack's lease lasts without a command to renew it. Each of its commands renews it; a follow that went away without a
     /// stop lets the camera go, and is stopped (<see cref="TakeExpired"/>), within this.
     /// </summary>
     public static readonly TimeSpan AutotrackTimeToLive = TimeSpan.FromSeconds(5);

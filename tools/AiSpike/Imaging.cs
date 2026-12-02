@@ -12,7 +12,7 @@ internal enum ResizeMode
     Stretch,
 }
 
-/// <summary>The preprocessing choices tried per family (Step 2.3).</summary>
+/// <summary>The preprocessing choices tried per family.</summary>
 internal sealed record Preprocess(ResizeMode Resize, bool Rgb, float Scale, float[]? Mean, float[]? Std, byte Pad = 114)
 {
     public override string ToString() =>

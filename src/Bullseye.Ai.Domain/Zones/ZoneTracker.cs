@@ -2,11 +2,11 @@ using Bullseye.Ai.Domain.Detection;
 
 namespace Bullseye.Ai.Domain.Zones;
 
-/// <summary>Excluded is true while the ground point is inside an object mask that hides the track's label, with the enter and leave inertia of D10 (D9); Entered lists the zones entered by this step, Left those left.</summary>
+/// <summary>Excluded is true while the ground point is inside an object mask that hides the track's label, with the enter and leave inertia of the zones; Entered lists the zones entered by this step, Left those left.</summary>
 public sealed record ZoneStep(bool Excluded, IReadOnlyList<string> Entered, IReadOnlyList<string> Left);
 
 /// <summary>
-/// Per camera: which zones each track is in, tested on the ground point, with the inertia of D10:
+/// Per camera: which zones each track is in, tested on the ground point, with the zones' inertia:
 /// a track enters a zone after <see cref="EnterAfter"/> consecutive detections inside and leaves after
 /// <see cref="LeaveAfter"/> outside. A track whose first detection is inside an exclude zone is excluded from the start.
 /// A visit's In and Out are the times of the first detection of the run that confirmed it.

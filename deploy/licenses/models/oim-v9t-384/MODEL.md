@@ -1,6 +1,6 @@
 # oim-v9t-384 (the plate module's detector)
 
-As recorded by Phase 1f Task 1 (the 1f spike notes, "Candidates, files, licences") and the entry `oim-v9t-384`
+As recorded when the plate models were chosen, and by the entry `oim-v9t-384`
 of `src/Bullseye.Ai.Inference/models.json`. Not in the image: an admin installs it from the model library.
 
 - **File:** `yolo-v9-t-384-license-plates-end2end.onnx`, 7,771,218 bytes, SHA-256

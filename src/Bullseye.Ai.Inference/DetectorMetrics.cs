@@ -5,7 +5,7 @@ namespace Bullseye.Ai.Inference;
 /// <summary>
 /// The detector's instruments on the AI host's one meter (<c>Bullseye.Ai</c>): <c>bullseye.ai.inference.duration</c> (ms, tagged
 /// camera), <c>bullseye.ai.model.loaded</c> (0 or 1) and <c>bullseye.ai.model.load_duration</c> (ms). <see cref="IDetector"/>
-/// is handed frames without their camera, so the camera's worker (Task 10a) records each inference here with its camera.
+/// is handed frames without their camera, so the camera's worker records each inference here with its camera.
 /// </summary>
 public sealed class DetectorMetrics
 {

@@ -13,7 +13,7 @@ using Microsoft.AspNetCore.Server.Kestrel.Https;
 namespace Bullseye.Media.Host;
 
 /// <summary>
-/// The check on every connection to the analysis feed's socket (D3): the peer's user must be the box's and its process the
+/// The check on every connection to the analysis feed's socket: the peer's user must be the box's and its process the
 /// AI host's, as the kernel reports them (<c>SO_PEERCRED</c>) and as the supervisor's pid file names the AI host, read again
 /// at every connection. It runs as connection middleware, so a peer that fails is closed before HTTP/2 starts. A connection
 /// whose credentials cannot be read is refused, never let through.
@@ -71,7 +71,7 @@ internal sealed class FeedPeerGate(Func<Socket, PeerCredentials> read, Lazy<uint
 }
 
 /// <summary>
-/// Who may call what (D21). On the feed's socket: only <c>OpenAnalysisFeed</c> and <c>ReadRecorded</c> (Phase 1f D4), and
+/// Who may call what. On the feed's socket: only <c>OpenAnalysisFeed</c> and <c>ReadRecorded</c>, and
 /// only with the AI host's token. On the control plane's endpoint (TLS on the loopback): neither of them, and nothing that
 /// presents the AI host's token. The two endpoints are told apart by their address: the socket's connections have no IP address.
 /// </summary>
@@ -142,7 +142,7 @@ internal sealed class FeedHealth
 }
 
 /// <summary>
-/// The AI host's identity as the media core checks it (D21). The key is the AI host's file: the media core never makes it
+/// The AI host's identity as the media core checks it. The key is the AI host's file: the media core never makes it
 /// and never waits on its lock, so nothing about it can stop recording. It is read at the start, and again when a token
 /// is presented that the key read last does not match, at most every <see cref="RetryEvery"/>: so a key that appears, is
 /// replaced (restored from a backup, made again after it was removed) or goes is taken up within seconds, with no restart.
@@ -292,15 +292,15 @@ internal sealed record TicketKey(byte[] Key, string? SetAside)
 }
 
 /// <summary>
-/// The composition root of serve mode: the media core as the control plane's partner (decision D2). It listens on one TLS
-/// endpoint on the loopback, HTTP/1.1 and HTTP/2 (the live WebSocket of Task 24 is HTTP/1.1), where it presents the
+/// The composition root of serve mode: the media core as the control plane's partner. It listens on one TLS
+/// endpoint on the loopback, HTTP/1.1 and HTTP/2 (the live WebSocket is HTTP/1.1), where it presents the
 /// shared identity and accepts only a caller that presents the very same one. It records from its saved configuration at
 /// once; the control plane's push comes when it comes, and what it applies is saved again.
 /// <para>
 /// The container owns and disposes what it makes: the identity (on Windows that removes its private key from the
 /// user's key store again), the index, the core and the previews. A test changes single services in <c>configure</c>,
 /// which runs after the root's own registrations: the clock, <see cref="MediaCoreOptions"/> (stand-in cameras, stop
-/// times) and <see cref="RetentionExecutorOptions"/>. Task 24 maps the video endpoints here.
+/// times) and <see cref="RetentionExecutorOptions"/>. The video endpoints are mapped here.
 /// </para>
 /// </summary>
 public static class ServeHost
@@ -345,7 +345,7 @@ public static class ServeHost
             });
         }));
 
-        // The analysis feed's own endpoint (Phase 1d, D3): a Unix socket in a directory for its owner only, HTTP/2 without TLS,
+        // The analysis feed's own endpoint: a Unix socket in a directory for its owner only, HTTP/2 without TLS,
         // and the kernel's word on the peer before HTTP starts: the box's user, and the AI host's process.
         // Recording comes first: a socket that cannot be made, or an AI key that cannot be used, costs the feed and is said
         // (a line at Error, an alert in the status), never the media core. The AI host's key is read, never made, here.
@@ -465,7 +465,7 @@ public static class ServeHost
         });
         builder.Services.AddSingleton(services => new VideoMetrics(services.GetRequiredService<MediaCore>().Meter));
 
-        // Live audio for the browsers that cannot play the camera's: one Opus transcode per stream, shared (Phase 1e, Task 8).
+        // Live audio for the browsers that cannot play the camera's: one Opus transcode per stream, shared.
         builder.Services.AddSingleton(services => new AudioTranscodes(
             AudioTranscodes.NewOpusEncoder,
             services.GetRequiredService<TimeProvider>(),
@@ -475,7 +475,7 @@ public static class ServeHost
         builder.Services.AddSingleton(new KeyframeAnswers());
         builder.Services.AddSingleton(services =>
         {
-            // Talk (Phase 1e): a camera's speaker is dialled under the rule every stream is.
+            // Talk: a camera's speaker is dialled under the rule every stream is.
             TimeProvider time = services.GetRequiredService<TimeProvider>();
             ILogger talkLog = services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host");
             MediaCore core = services.GetRequiredService<MediaCore>();
@@ -537,7 +537,7 @@ public static class ServeHost
 
         WebApplication app = builder.Build();
 
-        // Who may call what, before any endpoint (D21): on the feed's socket, only the AI host's identity and only the feed;
+        // Who may call what, before any endpoint: on the feed's socket, only the AI host's identity and only the feed;
         // on the control plane's endpoint, never the feed and never the AI host's identity.
         ILogger gateLogger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host");
         if (feedProblem is not null)

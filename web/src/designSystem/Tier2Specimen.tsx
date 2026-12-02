@@ -22,7 +22,7 @@ import { DoDont } from './DoDont';
 import styles from './designSystem.module.css';
 
 /*
- * Background analysis and re-analysis (1f Task 19) on the design-system page: each piece drawn by
+ * Background analysis and re-analysis on the design-system page: each piece drawn by
  * its real component on a mock box, beside its counter-example. The module is made up ("Demo
  * module"): the core names no module (ModuleIsolationTests); a module's own hint is its specimen.
  */

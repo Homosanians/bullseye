@@ -3,8 +3,8 @@ using Bullseye.Ai.Domain.Decode;
 namespace Bullseye.Ai.Domain.Feed;
 
 /// <summary>
-/// D3: one camera's recent packets, in the AI host's own memory. It keeps the packets from the second-newest keyframe on, at
-/// most <see cref="MaxBytes"/>, and answers "from the newest keyframe at or before T" for a trigger seek (Q5).
+/// One camera's recent packets, in the AI host's own memory. It keeps the packets from the second-newest keyframe on, at
+/// most <see cref="MaxBytes"/>, and answers "from the newest keyframe at or before T" for a trigger seek.
 /// </summary>
 /// <remarks>
 /// <para>

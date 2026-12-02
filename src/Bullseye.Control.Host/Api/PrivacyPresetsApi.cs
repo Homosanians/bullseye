@@ -11,7 +11,7 @@ namespace Bullseye.Control.Host.Api;
 /// <summary>One starting value of a preset, as the settings API takes it, and why.</summary>
 public sealed record PresetValueModel(string Path, JsonElement Value, string Reason);
 
-/// <summary>A jurisdiction preset (1h D12). <paramref name="Verified"/> is false until a qualified person has checked it.</summary>
+/// <summary>A jurisdiction preset. <paramref name="Verified"/> is false until a qualified person has checked it.</summary>
 public sealed record PresetModel(
     string Id, string Name, bool Verified, bool HostedSearch, string Summary, IReadOnlyList<PresetValueModel> Values, IReadOnlyList<string> Sources);
 
@@ -19,7 +19,7 @@ public sealed record PresetModel(
 public sealed record PresetsModel(string Notice, IReadOnlyList<PresetModel> Presets);
 
 /// <summary>
-/// The jurisdiction presets (1h Task 10, D12): the list, and what a settings save does with them. The choice is <c>privacy.jurisdiction</c>
+/// The jurisdiction presets: the list, and what a settings save does with them. The choice is <c>privacy.jurisdiction</c>
 /// through the settings API. Choosing a preset sets the values still at their starting value in the same save; a save that takes a value
 /// beyond the chosen preset is refused (409 <see cref="Problems.BeyondPreset"/>) until it is sent with <c>confirmBeyondPreset</c>, then
 /// audited with the user, the setting and both values. Nothing is ever locked.

@@ -8,7 +8,7 @@ namespace Bullseye.Control.Domain.Filters;
 public sealed record StoredAttributeValue(string Attribute, string Value, double Confidence);
 
 /// <summary>
-/// An object's attribute (1g D14): an event about an object whose value of <see cref="Attribute"/> is one of
+/// An object's attribute: an event about an object whose value of <see cref="Attribute"/> is one of
 /// <see cref="Values"/>, at <see cref="MinConfidence"/> or surer when one is given.
 /// <para>
 /// <b>An enriched event</b> (<see cref="EventEnrichment"/>) names only the best value of each attribute at or above the camera's own least
@@ -164,6 +164,6 @@ public sealed record AttributeCondition(string Attribute, IReadOnlyList<string> 
             : null;
     }
 
-    /// <summary>The word of an attribute's probability (D13): strong from <see cref="StrengthWords.AttributeStrong"/>, else good (a value the event names is at the camera's bar).</summary>
+    /// <summary>The word of an attribute's probability: strong from <see cref="StrengthWords.AttributeStrong"/>, else good (a value the event names is at the camera's bar).</summary>
     public static string WordOf(double confidence) => confidence >= StrengthWords.AttributeStrong ? StrengthWords.Strong : StrengthWords.Good;
 }

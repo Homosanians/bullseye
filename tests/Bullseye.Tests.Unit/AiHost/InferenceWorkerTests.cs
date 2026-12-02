@@ -65,7 +65,7 @@ public sealed class InferenceWorkerTests : IDisposable
     [Fact]
     public void DetectionPriority_TierZero_stays_zero()
     {
-        // D3: the replay's priority sits below every live one by an explicit value; the live ones keep theirs.
+        // The replay's priority sits below every live one by an explicit value; the live ones keep theirs.
         Assert.Equal(-1, (int)DetectionPriority.Replay);
         Assert.Equal(0, (int)DetectionPriority.TierZero);
         Assert.Equal(0, (int)default(DetectionPriority));

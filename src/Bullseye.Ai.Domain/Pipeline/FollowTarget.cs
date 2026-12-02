@@ -2,7 +2,7 @@ using Bullseye.Ai.Domain.Detection;
 
 namespace Bullseye.Ai.Domain.Pipeline;
 
-/// <summary>A confirmed track autotrack may follow (1k D2): its number, its label and sub-label, and its last box.</summary>
+/// <summary>A confirmed track autotrack may follow: its number, its label and sub-label, and its last box.</summary>
 public readonly record struct FollowCandidate(long Number, string Label, string? SubLabel, Box Box);
 
 /// <summary>
@@ -11,7 +11,7 @@ public readonly record struct FollowCandidate(long Number, string Label, string?
 /// </summary>
 public sealed record FollowOutcome(long Number, string Label, string? SubLabel, Box Box, string? Refused)
 {
-    /// <summary>The track picked has not passed D23's moved test: it stands where it was confirmed.</summary>
+    /// <summary>The track picked has not passed the moved test: it stands where it was confirmed.</summary>
     public bool Unmoved { get; init; }
 
     /// <summary>When the track picked began (a frame's time); null on a refusal.</summary>
@@ -21,7 +21,7 @@ public sealed record FollowOutcome(long Number, string Label, string? SubLabel, 
 }
 
 /// <summary>
-/// 1k D2: one follow request on its way to the camera's thread, shared by the caller that waits and the thread that takes it. Exactly one
+/// One follow request on its way to the camera's thread, shared by the caller that waits and the thread that takes it. Exactly one
 /// of the two wins: the thread takes it (<see cref="TryTake"/>) and picks, or the caller gives up first (<see cref="TryAbandon"/>) and it is
 /// never picked. A caller that gives up after it was taken ends its follow by <see cref="Token"/> (<see cref="CameraPipeline.UndoFollow"/>).
 /// </summary>
@@ -41,8 +41,8 @@ public sealed class FollowTicket(long token)
 }
 
 /// <summary>
-/// 1k D2: the followed track at one detector step of a followed camera. <see cref="Box"/> is its last matched box, shifted by our own motion
-/// since (D4); <see cref="Vx"/> and <see cref="Vy"/> its tracker's speed, fractions of the frame per second; <see cref="Matched"/> whether
+/// The followed track at one detector step of a followed camera. <see cref="Box"/> is its last matched box, shifted by our own motion
+/// since; <see cref="Vx"/> and <see cref="Vy"/> its tracker's speed, fractions of the frame per second; <see cref="Matched"/> whether
 /// the step's detections fed it; <see cref="Lost"/> that the track ended, which ends the follow (this is then the last one).
 /// </summary>
 /// <param name="Reason">Why a lost box's follow ended: <see cref="FollowTarget.Ended"/>, <see cref="FollowTarget.Replaced"/>,
@@ -50,14 +50,14 @@ public sealed class FollowTicket(long token)
 public readonly record struct TargetReport(string CameraId, long Number, Box Box, float Vx, float Vy, DateTimeOffset At, bool Matched, bool Lost, string? Reason = null);
 
 /// <summary>
-/// 1k D2, the pick by point: among the camera's confirmed tracks of the asked labels, reported or not, the one whose box holds the point
+/// The pick by point: among the camera's confirmed tracks of the asked labels, reported or not, the one whose box holds the point
 /// (of several, the one whose centre is nearest it), else the one whose box is nearest the point, within <see cref="NearWithin"/>. Of
 /// several boxes holding the point, or of several near it, the one whose label comes first in the asked labels wins (a person first,
 /// ); a box holding the point still beats one only near it.
 /// </summary>
 public static class FollowTarget
 {
-    /// <summary>How far from a box, a fraction of the picture, a point still picks it: a click beside a person (a constant, D2).</summary>
+    /// <summary>How far from a box, a fraction of the picture, a point still picks it: a click beside a person.</summary>
     public const float NearWithin = 0.1f;
 
     /// <summary>No track of the asked labels at or near the point.</summary>
@@ -122,7 +122,7 @@ public static class FollowTarget
         return inside >= 0 ? inside : near;
     }
 
-    /// <summary>The index in <paramref name="candidates"/> of the track numbered <paramref name="number"/> if it has one of <paramref name="labels"/>, or -1 (1k Task 11).</summary>
+    /// <summary>The index in <paramref name="candidates"/> of the track numbered <paramref name="number"/> if it has one of <paramref name="labels"/>, or -1.</summary>
     public static int Find(IReadOnlyList<FollowCandidate> candidates, long number, IReadOnlyCollection<string> labels)
     {
         ArgumentNullException.ThrowIfNull(candidates);

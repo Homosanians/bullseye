@@ -32,7 +32,7 @@ public abstract record StillResult
 }
 
 /// <summary>
-/// The still of a moment, in this order (decision D8): ask the media core where the keyframe is (a <c>HEAD</c>, for every still,
+/// The still of a moment, in this order: ask the media core where the keyframe is (a <c>HEAD</c>, for every still,
 /// cached or not, so that a picture never outlives its segment in what is served); serve the cached picture of that keyframe;
 /// otherwise fetch the slice, make the picture with the encoder, cache it and serve it. A picture is made only from a closed
 /// segment: the media core answers 409 for the one being written, and then nothing is encoded or cached.

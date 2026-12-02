@@ -17,7 +17,7 @@ public sealed record ModeToken(string Id, string Name, string CreatedBy, string 
 public sealed record NewModeToken(ModeToken Token, string Secret);
 
 /// <summary>
-/// Home Assistant mode tokens (modes plan, Task 6), in <c>mode_tokens</c>. A token is a named secret that may only read the mode and switch
+/// Home Assistant mode tokens, in <c>mode_tokens</c>. A token is a named secret that may only read the mode and switch
 /// it (<see cref="Api.ModeTokenGate"/>). The secret is 32 random bytes in base64url (43 characters); only its SHA-256 is stored, and a
 /// presented secret is compared with every stored hash in constant time. Nothing is cached: a revoked token is refused at the next request.
 /// A revoked token keeps its row (<c>revoked</c> set), for the audit; it is never listed, matched or counted against a new name again.

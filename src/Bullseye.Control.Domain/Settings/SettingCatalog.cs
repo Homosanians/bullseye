@@ -27,7 +27,7 @@ public static class SettingPaths
     public const string SegmentLength = "recording.segment_length";
     public const string PreRoll = "events.pre_roll";
     public const string PostRoll = "events.post_roll";
-    /// <summary>Retired (F8 item 7): its Alert column became the "Camera alarms" filters and its Keep footage their keep-footage rules.</summary>
+    /// <summary>Retired: its Alert column became the "Camera alarms" filters and its Keep footage their keep-footage rules.</summary>
     public const string CountedEvents = "events.counted";
     public const string HoldWindow = "events.hold_window";
     public const string MaxEventDuration = "events.max_duration";
@@ -180,7 +180,7 @@ public sealed record SettingInfo(string Path, SettingLevels Levels, string Unit,
 /// Every setting the control domain knows. The resolver and the validator both read
 /// levels from here, so a setting's levels are stated once.
 ///
-/// Owner ruling, 2026-10-13, updated 2026-11-23 (modes spec): a mode changes recording, alerts and automatic autotrack; retention never
+/// Modes (updated 2026-11-23): a mode changes recording, alerts and automatic autotrack; retention never
 /// depends on the mode. Alerts follow the mode through a filter's Mode condition, not a setting. So the mode level holds the recording
 /// mode and <c>autotrack.enabled</c>, and nothing else; only automatic follows read the mode's <c>autotrack.enabled</c>.
 /// </summary>
@@ -441,7 +441,7 @@ public static class SettingCatalog
     public static SettingInfo TimeDateFormat { get; } = new(
         SettingPaths.TimeDateFormat, GlobalOnly, "choice", "The order of day, month and year in dates.");
 
-    // The Detection group (1d, D20): global with a per-camera override, except the decoder and the model, which the AI host has one of.
+    // The Detection group: global with a per-camera override, except the decoder and the model, which the AI host has one of.
     public static SettingInfo DetectionEnabled { get; } = new(
         SettingPaths.DetectionEnabled, GlobalAndCamera, "on/off", "Look for people, vehicles and animals in the camera's sub stream; off unless switched on.");
 
@@ -478,7 +478,7 @@ public static class SettingCatalog
     public static SettingInfo NotificationBreakTime { get; } = new(
         SettingPaths.NotificationBreakTime, GlobalAndCamera, "seconds", "After a push about a camera, the next push about it waits this long; what comes in between is counted into it. Tamper, Bullseye's own notices and critical notices are never held. 0 to 3600; 0 is off.");
 
-    // Licence plates (1f, D10): the plates module's switch and the reader's thresholds, global with a per-camera override.
+    // Licence plates: the plates module's switch and the reader's thresholds, global with a per-camera override.
     public static SettingInfo Plates { get; } = new(
         SettingPaths.Plates, GlobalAndCamera, "on/off", "Read the licence plates of vehicles from the camera's recorded main stream; off unless switched on. It reads once its models are installed on Settings › Intelligence.");
 
@@ -494,7 +494,7 @@ public static class SettingCatalog
     public static SettingInfo PlateOwnFormats { get; } = new(
         SettingPaths.PlateOwnFormats, GlobalOnly, "own plate formats", "Plate formats of your own, for plates no listed country has: each a name, its letters in its script and a mask (a set's letter for one of its letters, 9 for a digit, ? after either when it may be left out, spaces and dashes as on the plate). Each joins the plate formats list, where it is switched on and ranked.");
 
-    // The event lead-in ("3 s for everyone"): one value for every user,
+    // The event lead-in (3 s before the event, the same for everyone): one value for every user,
     // given to each in the session, since only admins read the settings.
     public static SettingInfo EventLeadIn { get; } = new(
         SettingPaths.EventLeadIn, GlobalOnly, "seconds", "Opening an event plays from this many seconds before it starts, for everyone: a mark, a detection, a picture, an alert or a search result. A clip or an export keeps the camera's pre-roll. 0 to 30.");
@@ -513,8 +513,8 @@ public static class SettingCatalog
         SettingPaths.ReplayLiveImpactPercent, GlobalOnly, "percent",
         "The most an analysis replay may slow live analysis, 1 to 100 percent of the detector's time. While live cameras keep the detector busy, a replay gets this share of it, never ahead of a camera with a track in an alert zone.");
 
-    // Face recognition (1h, D1 to D5): the matcher's thresholds and the middle tier, global with a per-camera override. The threshold's
-    // starting value is provisional until the 1h spike measures it and calibration on reviewed matches replaces it (1h Q1).
+    // Face recognition: the matcher's thresholds and the middle tier, global with a per-camera override. The threshold's
+    // starting value is provisional until a measurement on real footage and calibration on reviewed matches replaces it.
     public static SettingInfo FaceMatchThreshold { get; } = new(
         SettingPaths.FaceMatchThreshold, GlobalAndCamera, "score", "How close a face must be to an enrolled person to name them, 0.2 to 0.99. Below it the face stays unknown. The starting value is provisional until an administrator accepts one calibrated from reviewed matches.");
 
@@ -524,16 +524,16 @@ public static class SettingCatalog
     public static SettingInfo FaceMiddleTier { get; } = new(
         SettingPaths.FaceMiddleTier, GlobalAndCamera, "mode", "Check the face crops of one track by body re-identification within that track. Small faces only link the track; they never name anyone. Needs the body re-ID model: auto (on for cameras whose main stream is 4 MP or less, when the model is installed), on or off.");
 
-    // Embedding retention (1h Q5): face vectors of people who are not enrolled; an enrolled person's samples stay until they are deleted.
+    // Embedding retention: face vectors of people who are not enrolled; an enrolled person's samples stay until they are deleted.
     public static SettingInfo FaceEmbeddingDays { get; } = new(
         SettingPaths.FaceEmbeddingDays, GlobalAndCamera, "days", "How long face vectors of people who are not enrolled are kept, 0 to 3650 days: 0 keeps them as long as their objects.");
 
-    // A face list's break between pushes about one person on one camera (1h Task 11), for a list without a break of its own.
+    // A face list's break between pushes about one person on one camera, for a list without a break of its own.
     // It starts at the break of a project decision (notifications.break_time's starting value), the one value a project decision had for every list.
     public static SettingInfo FaceListCooldown { get; } = new(
         SettingPaths.FaceListCooldown, GlobalOnly, "seconds", "After a push about a person on a face list, the next push about that person on the same camera waits this long; what comes in between is counted into it. For a list without a break of its own, 0 to a day; 0 is off.");
 
-    // The confidence words of a face name (1h Task 9, D10): high at the camera's match threshold plus this, once an admin has accepted a
+    // The confidence words of a face name: high at the camera's match threshold plus this, once an admin has accepted a
     // calibrated threshold; likely from the threshold up. One value for every camera, so a margin always means the same.
     public static SettingInfo FaceHighMargin { get; } = new(
         SettingPaths.FaceHighMargin, GlobalOnly, "score", "How far above the match threshold a face must score to be called a high-confidence match, 0.01 to 0.3. Below it a name is a likely match. Until the threshold is calibrated from reviewed matches, no match is called high.");
@@ -544,18 +544,19 @@ public static class SettingCatalog
     public static SettingInfo DetectionModel { get; } = new(
         SettingPaths.DetectionModel, GlobalOnly, "model name", "The detector model, by its name in the model registry. A change ends the objects being followed and loads the new model; stored objects keep theirs.");
 
-    // Weaker detections (filters rework F7; owner: "An admin setting; by default only what is most likely really there, as now"): off by default, so only what passes the camera's threshold is kept, as before.
+    // Weaker detections: an admin setting that by default keeps only what is most likely really there, as now;
+    // off by default, so only what passes the camera's threshold is kept, as before.
     public static SettingInfo DetectionKeepWeak { get; } = new(
         SettingPaths.DetectionKeepWeak, GlobalOnly, "on/off", "Also keep detections below a camera's least score (detection.min_score), down to the weak floor, marked weak. Every screen still shows only detections at or above the least score; only a filter whose label condition asks for a lower confidence finds weak ones. The camera's own detections are the same whether this is on or off.");
 
     public static SettingInfo DetectionWeakFloor { get; } = new(
         SettingPaths.DetectionWeakFloor, GlobalOnly, "score", "With weaker detections kept, the least confidence a detection below the least score is kept at, 0.1 to 0.3.");
 
-    // F7: weak detections age out sooner than the event log (like logs.event_days, but their own); they never count toward its row cap.
+    // Weak detections age out sooner than the event log (like logs.event_days, but their own); they never count toward its row cap.
     public static SettingInfo DetectionWeakDays { get; } = new(
         SettingPaths.DetectionWeakDays, GlobalOnly, "days", "How long weak detections are kept, from 1 day to the event log's days (logs.event_days); they never count toward the event log's limit.");
 
-    // Autotrack (1k): a PTZ camera follows a person or a vehicle by itself, driven by its detector's box.
+    // Autotrack: a PTZ camera follows a person or a vehicle by itself, driven by its detector's box.
     public static SettingInfo AutotrackEnabled { get; } = new(
         SettingPaths.AutotrackEnabled, AllLevels, "on/off", "Lets a PTZ camera follow a person or a vehicle by itself, from a click on its live picture or from a filter. It also needs detection on for the camera, and a PTZ that moves by steps or continuously. Off unless switched on. A mode's value acts on automatic follows only; a click on the picture follows in every mode.");
 
@@ -592,7 +593,7 @@ public static class SettingCatalog
     public static SettingInfo AutotrackFollowEverything { get; } = new(
         SettingPaths.AutotrackFollowEverything, CameraOnly, "on/off", "Set per camera only. Follow automatically everything the camera detects, with no filter: any object starts a follow, a person first (autotrack.prefer_people), wherever it is in the picture. Chosen in the camera's Follow automatically, where it takes the place of a filter's rule. Off unless chosen.");
 
-    // Smart search (1g): search by description, one module off by default. Its values wait for the 1g spike (Task 1).
+    // Smart search: search by description, one module off by default. Its values are provisional until measured.
     public static SettingInfo SmartSearch { get; } = new(
         SettingPaths.SmartSearch, GlobalAndCamera, "on/off", "Describe people, vehicles and scenes so they can be found by their colours or by a sentence; off unless switched on.");
 
@@ -615,7 +616,7 @@ public static class SettingCatalog
     public static SettingInfo SmartSearchModel { get; } = new(
         SettingPaths.SmartSearchModel, GlobalOnly, "model name", "The embedding model descriptions are made and searched with, by its name in the model library (its image and text models go together). Empty uses the first one installed in the library's order. Descriptions made with another model are found again only after a re-index.");
 
-    // Global only, like every updates.* setting: the version check is the server's, not a camera's (release plumbing, Task 8).
+    // Global only, like every updates.* setting: the version check is the server's, not a camera's.
     public static SettingInfo UpdatesCheck { get; } = new(
         SettingPaths.UpdatesCheck, GlobalOnly, "on/off", "Ask GitHub now and then whether a newer release is out. It reads the list of releases and the newest one's release.json, and sends nothing about this server but its version. Off: no request leaves the server for this.");
 
@@ -625,7 +626,7 @@ public static class SettingCatalog
     public static SettingInfo UpdatesCheckInterval { get; } = new(
         SettingPaths.UpdatesCheckInterval, GlobalOnly, "seconds", "How often the version check asks, 1 hour to 7 days.");
 
-    // Release plumbing, Task 10: off unless an admin turns it on, and global only, like every updates.* setting.
+    // Automatic updates: off unless an admin turns it on, and global only, like every updates.* setting.
     public static SettingInfo UpdatesAuto { get; } = new(
         SettingPaths.UpdatesAuto, GlobalOnly, "off, notify or install", "What Bullseye does about a new release. Notify (the default): admins are told it is out. Install: also installs it by itself, in the window, through the updater, once it has been out updates.min_age_days: only one Update now could install (same compose file, not breaking), on the chosen channel, never a version rolled back on this server. Off: admins are not told; an update runs only when an admin asks.");
 
@@ -795,12 +796,13 @@ public static class SettingCatalog
 /// <c>/ _ - .</c>, of a bounded length.
 /// </para>
 /// <para>
-/// Only a camera's alarms can be switched off. Its status reports
+/// Only a camera's alarms can be switched off (every camera alarm configurable). Its status reports
 /// (<see cref="Events.EventClasses.Status"/>: processor load, a clock synchronisation, a restart) are diagnostics: they are always
 /// recorded, so a path that names one is no setting, a layer cannot hold it, and the settings never list it.
 /// </para>
 /// <para>
-/// Every detection is a switch, the box's own included: our motion (<c>server_motion.motion</c>) and each label of our detector (<c>server_analytics.&lt;label&gt;</c>, one
+/// Every detection is a switch, the box's own included (every detection can be
+/// switched on or off): our motion (<c>server_motion.motion</c>) and each label of our detector (<c>server_analytics.&lt;label&gt;</c>, one
 /// of <see cref="Analysis.DetectorLabels.All"/>). Off makes no event of it. Our motion still wakes the detector, which the AI host does
 /// whatever the event, so motion can stop being a detection without the detector going blind. Our motion starts off everywhere
 /// (<see cref="DefaultOf(string, bool)"/>).
@@ -822,9 +824,9 @@ public static class EventRecordPaths
         [.. Events.CameraEventSources.All, Analysis.AnalysisSources.ServerMotion, Analysis.AnalysisSources.ServerAnalytics];
 
     /// <summary>
-    /// The kinds of <c>server_analytics</c> that the modules' reads make (1f D11), each a switch like a label: the kind of every built-in
+    /// The kinds of <c>server_analytics</c> that the modules' reads make, each a switch like a label: the kind of every built-in
     /// manifest's <c>tier2.event</c> of that source, read from the manifests this assembly embeds, so no module is named here. A plugin's
-    /// come with Phase 3.
+    /// come later.
     /// </summary>
     public static IReadOnlyList<string> ModuleKinds => ModuleKindsOfManifests.Value;
 
@@ -895,7 +897,7 @@ public static class EventRecordPaths
 
     /// <summary>
     /// The source and kind a path names, when it is a path of the family with a camera source and an alarm kind of the topic map's shape,
-    /// our motion, or a label of our detector or its plate reads (1f D11).
+    /// our motion, or a label of our detector or its plate reads.
     /// </summary>
     public static bool TryParse(string? path, out string source, out string kind) =>
         TryShape(path, out source, out kind) && source switch

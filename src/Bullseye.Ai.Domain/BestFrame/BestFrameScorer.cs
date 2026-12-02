@@ -14,7 +14,7 @@ public static class BestFrameScorer
     /// <summary>The relative sharpness is bounded, so one lucky frame cannot dominate.</summary>
     public const float MaxRelativeSharpness = 2f;
 
-    /// <summary>D15: score × area factor × relative sharpness; × 0.5 when the box touches the frame edge.</summary>
+    /// <summary>Score × area factor × relative sharpness; × 0.5 when the box touches the frame edge.</summary>
     public static float Score(float detectorScore, Box box, float sharpness, float trackMedianSharpness)
     {
         if (!float.IsFinite(box.X1) || !float.IsFinite(box.Y1) || !float.IsFinite(box.X2) || !float.IsFinite(box.Y2)

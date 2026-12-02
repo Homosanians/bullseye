@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Phase 1f gate's per-feature rows on a live box (1f Task 21, in 1d Task 21's shape): what the three processes cost with the
+# The Phase 1f gate's per-feature rows on a live box: what the three processes cost with the
 # plates off, with them on and idle, and with them loaded and busy. Each row runs --runs times (3 by default), --seconds long
 # each (600 by default): the spread of the runs is the noise, measured rather than assumed.
 #
@@ -21,13 +21,13 @@
 # every 10 s). With each run, "tier-2 s": the rolling hour's tier-2 wall seconds at its end less those at its start (GET
 # tier2/backlog), 0 when less; jobs that age out of the hour during the run make it an underestimate, so read it as "was there
 # tier-2 work in this run", not as an exact cost.
-# It prints Markdown rows for the 1f gate notes.
+# It prints Markdown rows for the gate's record.
 #
 # Settings change only through the API (PATCH settings, PATCH devices/<id>/settings) and are put back at the end, also on an
 # error or Ctrl-C: a value the layer held is written back, one it inherited is inherited again. A re-index it started is
 # cancelled. It starts and stops no process and touches no file in the box.
 #
-# Run by the controller or the owner, never by an agent against the live box.
+# Run by hand, never by CI or an automated tool against a live server.
 #
 # usage: tools/gate/measure-1f.sh [--seconds 600] [--runs 3] [--settle 180] [--rows detection,plates-idle,plates-busy]
 #                                 [--reindex <camera id> <hour start, ISO 8601 UTC, such as 2026-11-11T08:00:00Z>] [--drop-backlog]

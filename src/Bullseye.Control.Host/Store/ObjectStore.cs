@@ -10,24 +10,24 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>
-/// An object: from an event of the camera's (Profile M, 1c), or a track of our detector (1d Task 13). The first thirteen columns are
+/// An object: from an event of the camera's (Profile M), or a track of our detector. The first thirteen columns are
 /// those both write; the rest are the detector's, which <see cref="ObjectStore.Upsert(ObjectRow)"/> leaves as they are and only
-/// <see cref="ObjectStore.UpsertDetector"/> writes. The readers of 1c (<see cref="ObjectStore.ByEvent"/>, <see cref="ObjectStore.InItem"/>,
+/// <see cref="ObjectStore.UpsertDetector"/> writes. The camera-object readers (<see cref="ObjectStore.ByEvent"/>, <see cref="ObjectStore.InItem"/>,
 /// <see cref="ObjectStore.StaleOpen"/>) leave them unset; <see cref="ObjectStore.ByTrack"/> and <see cref="ObjectStore.Find"/> read them all.
 /// </summary>
 /// <param name="Source">The source of the event the object comes from, never rewritten: two sources never share a row.</param>
 /// <param name="EndReason"><c>event</c> when its event ended, <c>idle</c> when the idle rule ended it, null while it is open.</param>
 /// <param name="MaxScore">The highest confidence seen, from 0 to 1; null when none was given.</param>
 /// <param name="LastUpdate">When the object last changed (<c>updated_ms</c>): what the idle rule reads.</param>
-/// <param name="BoxPath">D8's box records, as the AI host sends them.</param>
-/// <param name="GroundPointPath">D8's ground-point records, the same way.</param>
-/// <param name="ZonesEntered">The ids of the zones the object was in (D10).</param>
-/// <param name="BestFrameAt">When the best frame was taken, on the unified timeline (D15).</param>
+/// <param name="BoxPath">The box path's records, as the AI host sends them.</param>
+/// <param name="GroundPointPath">The ground-point path's records, the same way.</param>
+/// <param name="ZonesEntered">The ids of the zones the object was in.</param>
+/// <param name="BestFrameAt">When the best frame was taken, on the unified timeline.</param>
 /// <param name="BestFrameRef">The best frame's file, relative to <c>&lt;data&gt;/objects/</c> (<c>BestFrameStore</c>).</param>
 /// <param name="Stream">The stream the detector read: <c>sub</c>.</param>
 /// <param name="Model">The model that made the object, and its version: on every derived value.</param>
-/// <param name="PtzAway">Seen while the PTZ camera was away from its home preset (D26).</param>
-/// <param name="Weak">A weak detection (F7, <c>detection.keep_weak</c>): it never passed the camera's threshold, and has no review item.</param>
+/// <param name="PtzAway">Seen while the PTZ camera was away from its home preset.</param>
+/// <param name="Weak">A weak detection (<c>detection.keep_weak</c>): it never passed the camera's threshold, and has no review item.</param>
 public sealed record ObjectRow(string Id, string CameraId, string Source, string Label, string? SubLabel,
     DateTimeOffset Start, DateTimeOffset? End, string? EndReason, double? MaxScore, string? TrackId,
     string? EventId, string? ReviewItemId, DateTimeOffset LastUpdate,
@@ -43,11 +43,11 @@ public sealed record ObjectRow(string Id, string CameraId, string Source, string
 /// Only a camera's latest item can be open.
 /// </para>
 /// </summary>
-/// <param name="Severity"><c>detection</c> or <c>alert</c>; every item of 1c is a <c>detection</c>.</param>
+/// <param name="Severity"><c>detection</c> or <c>alert</c>; every item of a camera's object is a <c>detection</c>.</param>
 public sealed record ReviewItemRow(string Id, string CameraId, DateTimeOffset Start, DateTimeOffset? End, string Severity);
 
 /// <summary>
-/// <c>objects</c>, <c>review_items</c> and <c>object_links</c> in <c>logs.sqlite</c> (D18, D19). Times are unix
+/// <c>objects</c>, <c>review_items</c> and <c>object_links</c> in <c>logs.sqlite</c>. Times are unix
 /// milliseconds. Objects go with their events, in the events purge (<see cref="EventStore.Purge"/>).
 /// <para>
 /// Grouping lives here so that every source writes through it: <see cref="Place"/>, <see cref="Upsert(ObjectRow)"/> and
@@ -61,7 +61,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
     /// <summary>The severity of a review item that holds no alert: every item starts as one.</summary>
     public const string Detection = "detection";
 
-    /// <summary>The severity of a review item one of whose objects alerted (1d alert rule). An item never goes back from it.</summary>
+    /// <summary>The severity of a review item one of whose objects alerted (an alert rule). An item never goes back from it.</summary>
     public const string Alert = "alert";
 
     /// <summary>The end reason of an object whose event ended.</summary>
@@ -77,7 +77,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
     /// <summary>
-    /// Told of every review item a placed object opened, once its transaction is written (1g D7: a scene at each item's start). Called on
+    /// Told of every review item a placed object opened, once its transaction is written (a scene at each item's start). Called on
     /// the writer's thread, possibly under a caller's lock: it must be quick and must not throw.
     /// </summary>
     public Action<ReviewItemRow>? ItemStarted { get; set; }
@@ -131,7 +131,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
             {
                 if (row.Weak)
                 {
-                    // F7: a weak detection joins no review item, so it makes no span on the timeline and can never be an alert.
+                    // A weak detection joins no review item, so it makes no span on the timeline and can never be an alert.
                     WriteDetector(connection, transaction, row with { ReviewItemId = null });
                     return row with { ReviewItemId = null };
                 }
@@ -245,7 +245,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
     }
 
     /// <summary>
-    /// The object made from the event with its paths and the zones it entered, as a filter reads it (F3: the subscription path); null when
+    /// The object made from the event with its paths and the zones it entered, as a filter reads it (the subscription path); null when
     /// there is none.
     /// </summary>
     public ObjectRow? FullByEvent(string eventId)
@@ -304,7 +304,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
 
     /// <summary>
     /// Our detector's objects that started from <paramref name="from"/> to before <paramref name="to"/>, newest first, at most
-    /// <paramref name="limit"/>, with every column: what the rule preview reads (1d Task 15b). Read by id, which sorts by start (D30).
+    /// <paramref name="limit"/>, with every column: what the rule preview reads. Read by id, which sorts by start.
     /// </summary>
     public IReadOnlyList<ObjectRow> DetectorBetween(DateTimeOffset from, DateTimeOffset to, int limit)
     {
@@ -368,7 +368,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
         return Convert.ToInt32(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    /// <summary>True when the review item is an alert (1f Q3: a track already an alert has its plate read ahead of other work).</summary>
+    /// <summary>True when the review item is an alert (a track already an alert has its plate read ahead of other work).</summary>
     public bool IsAlert(string itemId)
     {
         ArgumentNullException.ThrowIfNull(itemId);
@@ -386,7 +386,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
 
     /// <summary>
     /// The best frames of a camera's objects taken before <paramref name="before"/>: their refs are cleared in one transaction and returned,
-    /// for the caller to delete the files after it (the sweep, D15), and so are those of every object that started before the UTC day of
+    /// for the caller to delete the files after it, and so are those of every object that started before the UTC day of
     /// <paramref name="before"/>, whose day folders the sweep deletes. It reads the camera's objects that started before then, by id.
     /// </summary>
     public IReadOnlyList<string> TakeBestFramesBefore(string cameraId, DateTimeOffset before)
@@ -430,7 +430,7 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
     }
 
     /// <summary>
-    /// D16 from the side of an object that has just ended: links it to each object of the other source (ours and the camera's Profile M)
+    /// Object linking from the side of an object that has just ended: links it to each object of the other source (ours and the camera's Profile M)
     /// on its camera that <see cref="ObjectLinker.Links"/> pairs it with, in one transaction. The candidates are read by id, from those that
     /// started up to the longest a camera event lasts (<see cref="SettingLimits.MaxEventDuration"/>) before it to those that started within
     /// <see cref="ObjectLinker.StartWithin"/> after its end. Neither object changes.

@@ -27,7 +27,7 @@ public enum IdentityMergeOutcome
 }
 
 /// <summary>
-/// Merging one person of the faces module into another (1h Task 16b, the Immich way): duplicates happen, for one when a manager who sees
+/// Merging one person of the faces module into another (the Immich way): duplicates happen, for one when a manager who sees
 /// only the gate makes a second "Person A" with Add to list. The person merged in (B) goes; the one kept (A) keeps its id, name and
 /// enrolment, and everything held for B becomes A's, in steps, each idempotent and found by B's id exactly (never by a pattern):
 /// <list type="number">

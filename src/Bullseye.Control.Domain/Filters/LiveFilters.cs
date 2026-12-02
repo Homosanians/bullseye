@@ -4,23 +4,23 @@ using AlertRule = Bullseye.Control.Domain.Alerts.AlertRule;
 
 namespace Bullseye.Control.Domain.Filters;
 
-/// <summary>A filter checked as events arrive (R7): one that carries a subscription or a rule. Until F3 and F4, the migrated rule filters.</summary>
+/// <summary>A filter checked as events arrive: one that carries a subscription or a rule; until filters carry those, the migrated rule filters.</summary>
 public sealed record LiveFilter(string Id, FilterConditions Conditions);
 
-/// <summary>A dwell the box must write when a track comes of age (F2): in this zone (null: anywhere in the picture), at this many milliseconds.</summary>
+/// <summary>A dwell the box must write when a track comes of age: in this zone (null: anywhere in the picture), at this many milliseconds.</summary>
 public sealed record DwellThreshold(string? ZoneId, long Ms);
 
 /// <summary>
-/// What the live filters ask of the box at event time (R3, R7). The facts are written per zone and track, never per filter: the
+/// What the live filters ask of the box at event time. The facts are written per zone and track, never per filter: the
 /// filters only tell which dwells are worth an event update (<see cref="Thresholds"/>, each distinct one once, however many filters ask for it)
 /// and how long the detector must stay awake (<see cref="WakeUntil"/>). Pure.
 /// </summary>
 public static class LiveFilters
 {
     /// <summary>
-    /// The live filters until F3 and F4 make subscriptions and rules: every enabled alert rule, as the backfill maps it
+    /// The live filters until filters carry subscriptions and rules: every enabled alert rule, as the backfill maps it
     /// (<see cref="FilterMigrationMap.WithFacts"/>), of the rule's id. Mapped from the rules of the moment, never read from the
-    /// <c>filters</c> table, which the old routes leave behind until F5's sync: so today's behaviour holds exactly.
+    /// <c>filters</c> table, which the old routes leave behind until the filters sync: so today's behaviour holds exactly.
     /// </summary>
     public static IReadOnlyList<LiveFilter> FromRules(IReadOnlyList<AlertRule> rules)
     {
@@ -54,11 +54,11 @@ public static class LiveFilters
 
     /// <summary>
     /// Until when the detector must run on the track's camera so that a live filter's dwell can come of age (a person standing
-    /// still is not lost; F2: a zone is kept awake while some live filter has a dwell condition on it): for each AND group with a dwell, when the
+    /// still is not lost; a zone is kept awake while some live filter has a dwell condition on it): for each AND group with a dwell, when the
     /// group's other conditions on the event and its object pass now (the fact conditions and the zones aside), the earliest open visit of the
     /// dwell's zones not left out, its in time, N and <see cref="AlertRules.StaysWakeMargin"/>, if that moment falls within the dwell's hours;
     /// for a dwell anywhere, from the track's start, for a label the detector looks for and while inside no zone left out. Away from home the
-    /// zones pause (D26). Null when nothing asks, or every such moment has passed. Today's <see cref="AlertRules.StaysWakeUntil"/>, re-keyed.
+    /// zones pause. Null when nothing asks, or every such moment has passed. Today's <see cref="AlertRules.StaysWakeUntil"/>, re-keyed.
     /// </summary>
     public static DateTimeOffset? WakeUntil(IReadOnlyList<LiveFilter> filters, FilterEvent e, IReadOnlyList<ZoneStay> inside, bool ptzAway, CameraZones camera,
         FilterContext context, DateTimeOffset at)
@@ -112,7 +112,7 @@ public static class LiveFilters
     }
 
     /// <summary>
-    /// The distinct least scores the live filters' fact conditions ask for (F3): a track's better score is worth an event update only when it
+    /// The distinct least scores the live filters' fact conditions ask for: a track's better score is worth an event update only when it
     /// reaches one of them, so the score facts follow these, never the number of filters or every rise of the score.
     /// </summary>
     public static IReadOnlyList<double> LeastScores(IReadOnlyList<LiveFilter> filters)

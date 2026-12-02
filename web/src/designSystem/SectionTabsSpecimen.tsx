@@ -4,7 +4,7 @@ import { Tabs } from '../components/Tabs';
 import { DoDont } from './DoDont';
 
 /*
- * Section tabs at phone width (module settings tabs, Task 1) on the design-system page: Settings ›
+ * Section tabs at phone width on the design-system page: Settings ›
  * Intelligence's six capsule tabs in a 320 px frame, the track scrolling on its own with the chosen
  * tab in view; beside the counter-example, a Select standing in for the tabs. The tab values are the
  * specimen's own, not module ids: core code never names a module (ModuleIsolationTests).

@@ -5,7 +5,7 @@ import { searchCardOf } from '../screens/settings/search/catalog';
 import { moduleCardId, moduleSearch } from './search';
 
 /*
- * What the settings search finds of a module (module settings tabs, Task 4): its tab is one card,
+ * What the settings search finds of a module: its tab is one card,
  * `module:<id>`, holding its switch and every global row it draws there.
  */
 

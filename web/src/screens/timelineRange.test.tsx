@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { parseRoute } from '../App';
 import { createApiClient } from '../api/client';
@@ -391,7 +393,11 @@ test('the grips are 44 px targets along the scale, outside the span', async () =
   const user = userEvent.setup();
   const bar = await openAt();
   await user.click(within(bar).getByRole('button', { name: 'Clip' }));
-  for (const handle of [startHandle(), endHandle()]) expect(handle).toHaveStyle({ height: '44px' });
+  // jsdom resolves no custom property: the grip is the touch-target token, which the tokens make 44 px.
+  for (const handle of [startHandle(), endHandle()])
+    expect(handle).toHaveStyle({ height: 'var(--size-touch-target)' });
+  const tokens = readFileSync(join(__dirname, '..', 'styles', 'tokens.css'), 'utf8');
+  expect(Number(/--size-touch-target:\s*(\d+)px/.exec(tokens)?.[1])).toBeGreaterThanOrEqual(44);
   // The end's grip reaches up from its line (later), the start's down (earlier).
   expect(endHandle()).toHaveStyle({ bottom: '0px' });
   expect(startHandle()).toHaveStyle({ top: '0px' });

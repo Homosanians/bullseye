@@ -43,7 +43,7 @@ public enum UpdateRequestRefusal
 public sealed record UpdateRequestResult(string? Id, UpdateRequestRefusal Refusal);
 
 /// <summary>
-/// The files Bullseye and the updater share in the <c>updates</c> volume (release plumbing, Task 7 and 8; docs/src/content/docs/updating.md, "Its
+/// The files Bullseye and the updater share in the <c>updates</c> volume (docs/src/content/docs/updating.md, "Its
 /// files"). It reads the updater's <c>updater.json</c> (a heartbeat every 10 s) and <c>status.json</c>, and writes <c>request.json</c>:
 /// <c>{"id", "target", "requestedBy", "at"}</c>, in that order and nothing else, the one shape <c>deploy/updater/updater.sh</c> takes.
 /// <para>
@@ -60,7 +60,7 @@ public sealed partial class UpdaterLink
 
     public const string RequestFile = "request.json";
 
-    /// <summary>The updater's history: how each update ended and who asked, one JSON line each (Task 10).</summary>
+    /// <summary>The updater's history: how each update ended and who asked, one JSON line each.</summary>
     public const string HistoryFile = "history";
 
     // 99 lines and the rolled-back and failed ones, a few hundred bytes each (the updater reads at most 1 MiB of it too).

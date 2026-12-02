@@ -3,7 +3,7 @@ using Bullseye.Control.Domain.Access;
 namespace Bullseye.Control.Host.Modules;
 
 /// <summary>
-/// Who may read one module's lists and the identities on them, beyond its feature level (PR 458 review): a module that decides it in one
+/// Who may read one module's lists and the identities on them, beyond its feature level (PR 458): a module that decides it in one
 /// place of its own (the faces module's <c>FaceReaders</c>) says so here, and the same rule decides its screen, its pictures and its list
 /// notices.
 /// </summary>
@@ -19,7 +19,7 @@ public interface IListReaders
     bool MayRead(Principal? who, string? cameraId);
 
     /// <summary>
-    /// Whether <paramref name="who"/> is shown the module's identity <paramref name="identityId"/> (1h Task 13: Search's Person names only
+    /// Whether <paramref name="who"/> is shown the module's identity <paramref name="identityId"/> (Search's Person names only
     /// people the asker may see); false for an id that is no identity of the module.
     /// </summary>
     bool Shows(Principal? who, string identityId);

@@ -264,7 +264,7 @@ public sealed class SmartSearchSimilarTests
         string atGate = Track(host, "gate", 30, Near(0, 0.92)).Object;
         string hidden = Track(host, "yard", 29, Near(0, 0.99)).Object;
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.71"));
-        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+        await ScopedUser.ViewOnly("userf", "gate").SignInAsync(host, viewer);
 
         JsonElement answer = await SearchAsync(viewer, new { similarTo = source });
         using HttpResponseMessage refused = await viewer.PostAsJsonAsync(Route, new { similarTo = hidden });

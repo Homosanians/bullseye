@@ -4,7 +4,8 @@ import ts from 'typescript';
 import { expect, test } from 'vitest';
 
 /*
- * A setting field's children are rows it reveals. They are drawn after the row, at the card's edge, so a `<SettingNote>` there sits away
+ * A setting field's children are rows it reveals (a note there sat at an odd
+ * indent). They are drawn after the row, at the card's edge, so a `<SettingNote>` there sits away
  * from the control it is about. A line about the control is the field's `note`; a why is its (i) or
  * a choice's `info` (design-system `components.md`, SettingRow).
  */

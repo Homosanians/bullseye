@@ -19,7 +19,7 @@ public sealed record OffsetPeak(TimeSpan Lag, double Score, double Prominence, b
 public sealed record OffsetMeasurement(TimeSpan Offset, double Score, double Prominence, TimeSpan Resolution, int SubSamples, int MainSamples);
 
 /// <summary>
-/// The sub-to-main offset (1f Task 8). Sub and main come from separate encoders, so one shows a moment 100-500 ms before
+/// The sub-to-main offset. Sub and main come from separate encoders, so one shows a moment 100-500 ms before
 /// the other. Both streams of one window are decoded small, each frame's change from the one before is taken as a rate (so the two
 /// frame rates compare), and the lag at which the two change curves agree best is the offset. A scene with nothing moving has no curve
 /// to align: no measurement, and the stored offset is left alone. So is a peak at the edge of the lags searched (the true lag may lie

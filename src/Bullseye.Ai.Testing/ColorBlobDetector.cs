@@ -4,7 +4,7 @@ using Bullseye.Ai.Domain.Detection;
 namespace Bullseye.Ai.Testing;
 
 /// <summary>
-/// The CI fake detector (D19): every connected patch of saturated magenta is class 0 and of saturated cyan class 1, mapped
+/// The CI fake detector: every connected patch of saturated magenta is class 0 and of saturated cyan class 1, mapped
 /// through the entry's label map (person and vehicle in <c>colorblob.models.json</c>). Deterministic, with no model: the e2e
 /// and pipeline tests run on CameraSim's walker camera with it. The frame is read on a grid of every second pixel, so a
 /// block survives the encoder's chroma blur; the box is the patch's extent, the score its fill of the box.

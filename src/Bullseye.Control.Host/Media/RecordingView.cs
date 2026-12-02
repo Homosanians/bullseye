@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 namespace Bullseye.Control.Host.Media;
 
 /// <summary>
-/// One of D19's views of a recorded segment, as the browser asked for it and the media core is asked in turn:
+/// One of the playback views of a recorded segment, as the browser asked for it and the media core is asked in turn:
 /// <c>tracks=all</c> with <see cref="Audio"/> <c>pass</c> or <c>&lt;codec&gt;@&lt;rate&gt;/&lt;channels&gt;</c>, and
 /// <see cref="After"/> only with a format. The default view (no parameters, or <c>tracks=video</c>) is no view at all.
 /// The query sent upstream is built from these fields, never passed on as it came.
@@ -17,7 +17,7 @@ public sealed partial record RecordingView(string Audio, int? After)
         : $"tracks=all&audio={Uri.EscapeDataString(Audio)}";
 
     /// <summary>
-    /// The view the browser's three values say: null with true for the default view; false for a combination D19 does not
+    /// The view the browser's three values say: null with true for the default view; false for a combination the views do not
     /// have, or a value that cannot be one (the media core says which formats it can make).
     /// </summary>
     public static bool TryParse(string? tracks, string? audio, string? after, out RecordingView? view)

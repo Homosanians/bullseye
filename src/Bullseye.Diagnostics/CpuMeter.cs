@@ -12,7 +12,7 @@ public readonly record struct ContainerCpu(long UsageMicroseconds, double Cpus);
 /// The box is the container the process runs in, where Linux gives it a cgroup v2 (<c>/sys/fs/cgroup/cpu.stat</c>): its
 /// CPU time over the CPUs it may use. Inside an LXC or a container, <c>/proc/stat</c> shows the whole host, so it is read
 /// only where there is no cgroup. A reading costs one read of the process's CPU time and a few small files; nothing is
-/// done per frame (task 88).
+/// done per frame.
 /// </para>
 /// </summary>
 public sealed class CpuMeter

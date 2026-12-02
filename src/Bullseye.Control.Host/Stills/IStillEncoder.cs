@@ -23,7 +23,7 @@ public interface IStillEncoder
 }
 
 /// <summary>
-/// The widths a still is made at: 320 px, the 1c default for every still, and 640 px for the zone editor's picture (1d Task 12a).
+/// The widths a still is made at: 320 px, the default for every still, and 640 px for the zone editor's picture.
 /// Each width is its own picture, with its own place in the cache.
 /// </summary>
 public static class StillWidths

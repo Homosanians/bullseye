@@ -12,8 +12,8 @@ namespace Bullseye.Media.Delivery;
 /// then fragments of about 100 ms. Its timeline starts at <see cref="AudioSubscription.From"/>, which is where the
 /// listener's video timeline starts, so the two SourceBuffers line up.
 /// <para>
-/// Gaps (D9): audio more than two frames, or more than 100 ms, behind is filled with the pipe's silence, up to 30 s.
-/// The fill is driven by time, not by the next frame: a hole in the audio SourceBuffer stalls the picture (V2), so while
+/// Gaps: audio more than two frames, or more than 100 ms, behind is filled with the pipe's silence, up to 30 s.
+/// The fill is driven by time, not by the next frame: a hole in the audio SourceBuffer stalls the picture, so while
 /// the camera sends no audio the session fills up to <see cref="FillLag"/> before now (now: the newest frame's time moved on by the session's clock) in
 /// the fragments' cadence. Frames that come back inside time already filled are dropped, so nothing overlaps; a step
 /// the clock did not fill (the backlog, the start) is filled when the next frame shows it. Past 30 s the listener is sent
@@ -36,7 +36,7 @@ public static class AudioSession
     /// <summary>How much audio a fragment holds before it is sent.</summary>
     public static readonly TimeSpan FragmentLength = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>The longest gap filled with silence live (D9); past it the listener is sent <see cref="Gap"/>.</summary>
+    /// <summary>The longest gap filled with silence live; past it the listener is sent <see cref="Gap"/>.</summary>
     public static readonly TimeSpan MaxFill = TimeSpan.FromSeconds(30);
 
     /// <summary>
@@ -46,7 +46,7 @@ public static class AudioSession
     /// </summary>
     public static readonly TimeSpan FillLag = TimeSpan.FromMilliseconds(250);
 
-    /// <summary>A step of more than this, or of more than two frames, is a gap (D9).</summary>
+    /// <summary>A step of more than this, or of more than two frames, is a gap.</summary>
     public static readonly TimeSpan GapAfter = TimeSpan.FromMilliseconds(100);
 
     /// <summary><c>{"type":"audio-gap"}</c>: the audio stopped for longer than is filled; it starts again at the next frame.</summary>
@@ -250,7 +250,7 @@ public static class AudioSession
         /// <summary>How far the clock fills: <see cref="FillLag"/> behind now, so frames that come late or in bursts are not taken for a gap.</summary>
         private MediaTime Behind() => new(Now().Ticks - FillLagTicks);
 
-        /// <summary>The audio is a gap behind when it is more than two frames, or more than 100 ms, behind (D9).</summary>
+        /// <summary>The audio is a gap behind when it is more than two frames, or more than 100 ms, behind.</summary>
         private long Threshold => Math.Min(2 * _frameTicks, GapTicks);
 
         /// <summary>The clock fills once the audio is a gap behind and a whole silent frame fits.</summary>
@@ -269,7 +269,7 @@ public static class AudioSession
         }
 
         /// <summary>
-        /// The camera's audio stopped while time goes on (D9, V2: a hole in the audio SourceBuffer stalls the picture):
+        /// The camera's audio stopped while time goes on (a hole in the audio SourceBuffer stalls the picture):
         /// silence up to now, in whole frames, once the audio sent is a gap behind. Past 30 s of it the listener is told
         /// <see cref="Gap"/> and nothing more is filled until the camera's audio comes back.
         /// </summary>

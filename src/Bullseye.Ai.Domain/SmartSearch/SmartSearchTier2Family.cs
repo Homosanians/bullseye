@@ -3,7 +3,7 @@ using Bullseye.Ai.Domain.Tier2;
 
 namespace Bullseye.Ai.Domain.SmartSearch;
 
-/// <summary>A loaded image tower (1g Task 4): a part of a frame as a vector, and the attributes it can tell from one. Disposing it unloads it.</summary>
+/// <summary>A loaded image tower: a part of a frame as a vector, and the attributes it can tell from one. Disposing it unloads it.</summary>
 public interface IImageTower : IDisposable
 {
     /// <summary>The name its vectors carry, shared with its text tower (the catalogue's <c>embedModel</c>).</summary>
@@ -15,7 +15,7 @@ public interface IImageTower : IDisposable
     /// <summary>What it runs on: "openvino-gpu", "openvino-cpu", "cpu" or "fake".</summary>
     string Device { get; }
 
-    /// <summary>Where its attributes come from (zero-shot since Task 1).</summary>
+    /// <summary>Where its attributes come from (zero-shot today).</summary>
     IAttributeSource Attributes { get; }
 
     /// <summary>Its square input's side in pixels (224 for SigLIP 2, 256 for MobileCLIP2-S0): what a crop's quality is measured against.</summary>
@@ -54,9 +54,9 @@ public sealed class SmartSearchCounters
 }
 
 /// <summary>
-/// The smart search module's tier-2 family (1g Task 4): each frame's track box (the whole frame for a scene job) through the image tower
+/// The smart search module's tier-2 family: each frame's track box (the whole frame for a scene job) through the image tower
 /// into one unit vector, with its label's attributes from that vector; once the job's frames are run, <see cref="TrackVector.Conclude"/>
-/// keeps the best <see cref="SmartSearchModule.BestCrops"/> crops' vectors and each attribute value's best probability (D3). What loads
+/// keeps the best <see cref="SmartSearchModule.BestCrops"/> crops' vectors and each attribute value's best probability. What loads
 /// the tower is given: ONNX Runtime on the model library's files in the product, a fake in tests and e2e.
 /// </summary>
 public sealed class SmartSearchTier2Family : ITier2Family

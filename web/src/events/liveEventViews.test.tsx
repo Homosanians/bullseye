@@ -15,7 +15,7 @@ import { LiveSocketContext } from '../video/context';
 import { fakeSockets } from '../video/fakes';
 
 /**
- * The contract of every event view:
+ * The contract of every event view (so that this can never happen again):
  * an event the server sends while a view is open is in every mounted view without a remount, all
  * of them hear it on one events socket of the API client, and after that socket comes back they
  * read again what came while it was down.

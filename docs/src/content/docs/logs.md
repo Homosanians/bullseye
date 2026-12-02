@@ -15,7 +15,7 @@ and the server's own events (a camera offline, the recorder not answering, a sto
 change of mode). You see the events of the cameras you may watch, and the server events everyone
 sees: the recorder not answering, Bullseye having been down, and **Mode changed**.
 
-**Mode changed** says which mode is now active and why: "Away, switched by Anna, until 18:00",
+**Mode changed** says which mode is now active and why: "Away, switched by Person A, until 18:00",
 "Home, by the schedule" or "Home, the hold ended at 18:00". It is written only when the mode or its
 reason changes. See [Home and Away](./modes.md#what-is-logged).
 

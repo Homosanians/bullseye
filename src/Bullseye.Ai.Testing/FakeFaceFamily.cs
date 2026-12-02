@@ -16,10 +16,10 @@ public sealed record FakeFace(PixelRect Rect, double Score)
 }
 
 /// <summary>
-/// The faces family with no model (1h Task 4), for tests: the real <see cref="FaceTier2Family"/> (least size, alignment, quality, best
+/// The faces family with no model, for tests: the real <see cref="FaceTier2Family"/> (least size, alignment, quality, best
 /// three, unit vectors) over a fake detector that finds <see cref="Faces"/> wherever they lie in the region it is handed, their landmarks the
 /// template's fitted to the box, and a fake embedder whose vector is fixed by a synthetic face id: the aligned crop's mean red, as
-/// <see cref="Paint"/> paints it. With <see cref="WithBody"/>, a fake body re-ID model too (1h Task 6), whose vector is fixed by a synthetic
+/// <see cref="Paint"/> paints it. With <see cref="WithBody"/>, a fake body re-ID model too, whose vector is fixed by a synthetic
 /// body id: the red of the person crop's bottom rows, as <see cref="PaintBody"/> paints it. It carries OSNet x0.25's catalogue name, so its
 /// vectors are linked at that model's T. No real face or person anywhere.
 /// </summary>
@@ -90,7 +90,7 @@ public sealed class FakeFaceFamily : ITier2Family
     /// <summary>The faces in every frame.</summary>
     public IReadOnlyList<FakeFace> Faces { get; init; } = [];
 
-    /// <summary>Faces too small for the detector's own canvas, found only on a larger one (an uploaded photo's count, 1h Q6).</summary>
+    /// <summary>Faces too small for the detector's own canvas, found only on a larger one (an uploaded photo's count).</summary>
     public IReadOnlyList<FakeFace> OnLargerCanvas { get; init; } = [];
 
     /// <summary>How many times the detector ran.</summary>

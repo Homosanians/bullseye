@@ -16,7 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>The Alerts feed (1d Task 15d) against the in-memory host: rows, order, groups, filters, marks, False alarm and Why.</summary>
+/// <summary>The Alerts feed against the in-memory host: rows, order, groups, filters, marks, False alarm and Why.</summary>
 public sealed class FeedApiTests
 {
     private const string Feed = "api/v1/feed";
@@ -62,7 +62,7 @@ public sealed class FeedApiTests
         AlertMatchStore matches = host.Services.GetRequiredService<AlertMatchStore>();
         string id = matches.Add(rule, rule == "r-gate" ? "People at the gate" : "Rule " + rule, urgency, e.CameraId!, e.Id, seen.ObjectId, "i-" + seen.ObjectId, e.StartUtc, MatchTriggers.Enters, zones ?? [])!;
 
-        // F5b: the box has switched, so a row's urgency is its event's kept verdict, as the rules' reader keeps it when a critical rule's filter passes it.
+        // The box has switched, so a row's urgency is its event's kept verdict, as the rules' reader keeps it when a critical rule's filter passes it.
         if (urgency == "critical" && verdict)
         {
             host.Services.GetRequiredService<VerdictStore>().Note(e.Id, new StoredVerdict(new RuleVerdict(NoticeLevel.Critical, false), [rule], [rule]));
@@ -124,7 +124,7 @@ public sealed class FeedApiTests
     [Fact]
     public async Task After_the_switch_a_rows_urgency_is_its_events_verdict_and_one_from_before_keeps_its_matchs()
     {
-        // F5b: the critical lane reads the rules' kept verdict, not alert_matches.urgency. A row from before the switch has no verdict and keeps
+        // After the switch the critical lane reads the rules' kept verdict, not alert_matches.urgency. A row from before the switch has no verdict and keeps
         // the urgency its match was given; a row after it with no verdict is normal (no rule acted on its event).
         await using ControlHostFixture host = await HostAsync();
         string before = Alert(host, Seen(host, "gate", TimeSpan.FromMinutes(-10)), urgency: "critical", verdict: false);
@@ -237,7 +237,7 @@ public sealed class FeedApiTests
     [Fact]
     public async Task An_event_row_names_its_object_so_a_read_folds_into_its_tracks_card()
     {
-        // 1g D4: a track's event is its object's event_id; a module's read names the object in its data. The web folds by it.
+        // A track's event is its object's event_id; a module's read names the object in its data. The web folds by it.
         await using ControlHostFixture host = await HostAsync();
         (string person, string objectId) = Seen(host, "gate", TimeSpan.FromSeconds(1), lasting: TimeSpan.FromSeconds(5));
         DateTimeOffset at = host.Time.GetUtcNow().AddSeconds(2);

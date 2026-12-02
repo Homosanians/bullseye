@@ -1,5 +1,5 @@
 /*
- * The hand-over and keyframes (Task 49): a keyframe of the next stream ahead of the picture on
+ * The hand-over and keyframes: a keyframe of the next stream ahead of the picture on
  * screen is the cheapest place to line it up, and after one slow seek the next picture waits
  * for such a keyframe instead of decoding a long group of pictures again beside the front.
  */

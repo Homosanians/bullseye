@@ -4,7 +4,7 @@
 The plate decoder is calibrated for v2 only, so the AI host refuses this file with "install fpo-cct-xs-v2". Kept as the record of what
 earlier builds shipped.
 
-As recorded by Phase 1f Task 1 (the 1f spike notes, "Candidates, files, licences") and the entry `fpo-cct-xs-v1`
+As recorded when the plate models were chosen, and by the entry `fpo-cct-xs-v1`
 of `src/Bullseye.Ai.Inference/models.json`. Not in the image: an admin installs it from the model library.
 
 - **File:** `cct_xs_v1_global.onnx`, 2,113,942 bytes, SHA-256 `c1ae2ae031b10f8ab7ed6e3cdaf8d9c753477e299dbad3579c8f705a7d882134`.

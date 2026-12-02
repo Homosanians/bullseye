@@ -316,7 +316,7 @@ function Playhead({ at }: { at: number }) {
 }
 
 /**
- * An analysis replay along its span, under the timeline (Analysis replay, 9a): motion against the
+ * An analysis replay along its span, under the timeline (Analysis replay): motion against the
  * wake line, when the detector was woken and by what, a tick for each frame it looked at, the best
  * score against Least score, each track's bar with its confirmed and reported marks, and the
  * stretches with no footage. Only the span asked for is drawn, never the pre-roll. It fills in as

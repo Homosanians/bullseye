@@ -12,7 +12,7 @@ import {
 import { ZoomStore } from './zoomStore';
 
 /*
- * How a picture fills its tile (Task 63): the box is always the whole tile, and the browser
+ * How a picture fills its tile: the box is always the whole tile, and the browser
  * draws the picture into it. So for cover and stretch the picture is all of the box (what cover
  * cropped is never drawn), and the zoom pans within the box; for contain it pans within the
  * letterboxed picture.

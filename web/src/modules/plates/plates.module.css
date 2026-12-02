@@ -1,4 +1,4 @@
-/* The Plates screen (1f Task 17): design-system/components.md › Plate reads. */
+/* The Plates screen: design-system/components.md › Plate reads. */
 
 .page {
   display: flex;
@@ -45,7 +45,7 @@
   min-width: 0;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--color-border);
+  border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-card);
   list-style: none;
 }
@@ -60,7 +60,7 @@
 }
 
 .read + .read {
-  border-top: 1px solid var(--color-border);
+  border-top: var(--border-width) solid var(--color-border);
 }
 
 /* The row's press: the picture, the plate and its facts, the confidence word. */
@@ -186,7 +186,7 @@
 }
 
 .member + .member {
-  border-top: 1px solid var(--color-border);
+  border-top: var(--border-width) solid var(--color-border);
 }
 
 .cardAction {
@@ -207,7 +207,7 @@
   gap: var(--space-1) var(--space-3);
 }
 
-/* ---------- A read where a result or a feed row shows it (1f Task 18) ---------- */
+/* ---------- A read where a result or a feed row shows it ---------- */
 
 /* Words inside the result's own press: the plate as read, then its format and the confidence
    word on a muted line. Under a card's picture it takes the card's width, never more. */
@@ -279,7 +279,7 @@
 }
 
 .ownItem + .ownItem {
-  border-top: 1px solid var(--color-border);
+  border-top: var(--border-width) solid var(--color-border);
 }
 
 .ownAdd {
@@ -346,7 +346,7 @@
   margin-left: auto;
 }
 
-/* On-screen text places (plates precision, Task 5): design-system/components.md › On-screen text
+/* On-screen text places: design-system/components.md › On-screen text
    places. The camera's snapshot, small, at its own shape, with an outline over each learned place;
    hidden until it has loaded, and gone when there is none. */
 .placesPicture {

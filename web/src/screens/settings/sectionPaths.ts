@@ -11,7 +11,7 @@ import { SECTION_PATHS, SETTING_PLACES } from './sections';
  * to its targets; Settings › Modules owns every module's switch. Its Save bar, dirty count and
  * "saved in …" links read these, so a contributed row saves, counts and links like the page's own
  * (the amendment): no page lists a module's paths by hand. Every module's switch is on its
- * tab of Settings › Intelligence (module settings tabs, Task 2).
+ * tab of Settings › Intelligence.
  */
 
 /** The switches of the server's modules: each on its module's tab of Intelligence. */

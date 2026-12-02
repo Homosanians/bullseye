@@ -18,7 +18,7 @@ public sealed class PtzTarget(Uri deviceService, string userName, string passwor
 
     public string? ProfileToken { get; } = profileToken;
 
-    /// <summary>What an earlier opening of this camera found (PTZ round 2): given, the opening asks the camera only its clock, and the first command shows whether the rest still holds.</summary>
+    /// <summary>What an earlier opening of this camera found: given, the opening asks the camera only its clock, and the first command shows whether the rest still holds.</summary>
     public PtzPlan? Reuse { get; init; }
 
     /// <summary>The same target, to be opened from <paramref name="plan"/>.</summary>
@@ -32,7 +32,7 @@ public sealed class PtzTarget(Uri deviceService, string userName, string passwor
 }
 
 /// <summary>
-/// What opening a camera's PTZ found: its PTZ service, the profile and the node (PTZ round 2). Kept per camera so that a
+/// What opening a camera's PTZ found: its PTZ service, the profile and the node. Kept per camera so that a
 /// session opened again after a pause asks the camera only its clock: on a camera that takes a second or more a request, the opening was several seconds.
 /// </summary>
 public sealed record PtzPlan(Uri Service, string ProfileToken, PtzNode Node);
@@ -61,7 +61,7 @@ public sealed class PtzOptions
     /// <summary>The shortest time between two sends of the same move to one camera: ten a second. A move that differs waits only for <see cref="DirectionGap"/>, and a stop for nothing.</summary>
     public TimeSpan MinInterval { get; init; } = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>The shortest time between a send and a different move after it: a change of direction goes out almost at once (Task 89).</summary>
+    /// <summary>The shortest time between a send and a different move after it: a change of direction goes out almost at once.</summary>
     public TimeSpan DirectionGap { get; init; } = TimeSpan.FromMilliseconds(20);
 
     /// <summary>
@@ -78,12 +78,12 @@ public sealed class PtzOptions
     /// </summary>
     public TimeSpan HeldRefresh { get; init; } = TimeSpan.FromSeconds(2);
 
-    /// <summary>How long a session to a camera is kept after its last use. Long, because opening one is five requests (the camera's own time each; a slow camera takes seconds) that a person pressing a PTZ control after a pause would otherwise wait for (Task 89).</summary>
+    /// <summary>How long a session to a camera is kept after its last use. Long, because opening one is five requests (the camera's own time each; a slow camera takes seconds) that a person pressing a PTZ control after a pause would otherwise wait for.</summary>
     public TimeSpan SessionIdle { get; init; } = TimeSpan.FromMinutes(10);
 
     /// <summary>
-    /// How long what a full opening found (the PTZ service, the profile, the node) is used to open the camera again asking it only its clock
-    /// (PTZ round 2). Within it a press after a pause costs the clock and the move, not the opening's several requests. A refused login, no answer or a refusal of the first
+    /// How long what a full opening found (the PTZ service, the profile, the node) is used to open the camera again asking it only its clock.
+    /// Within it a press after a pause costs the clock and the move, not the opening's several requests. A refused login, no answer or a refusal of the first
     /// command drops it at once.
     /// </summary>
     public TimeSpan PlanLife { get; init; } = TimeSpan.FromHours(1);
@@ -98,7 +98,7 @@ public sealed class PtzOptions
 
     /// <summary>
     /// The shortest move a person's tap makes: a press let go of sooner still moves the camera this long from the first send, then stops it. A press held longer
-    /// moves until it is let go. The page keeps the same minimum (<c>MIN_MOVE_MS</c>). It was 400 ms (PTZ round 2, when a slow camera's stop overtook its move;
+    /// moves until it is let go. The page keeps the same minimum (<c>MIN_MOVE_MS</c>). It was 400 ms (when a slow camera's stop overtook its move;
     /// the page's stop now waits for the move's answer). The owner (2026-10-28): a short press is a small step, so 100 ms. A timed nudge keeps
     /// its own length (<see cref="PtzNudge.TimedMilliseconds"/>).
     /// </summary>
@@ -111,7 +111,7 @@ public sealed class PtzOptions
     public TimeSpan CallLimit { get; init; } = TimeSpan.FromSeconds(9);
 
     /// <summary>
-    /// How long opening a camera's PTZ may take: its clock read, the login and the node, which are several calls and slower than one move (2026-11-16 review:
+    /// How long opening a camera's PTZ may take: its clock read, the login and the node, which are several calls and slower than one move (2026-11-16:
     /// kept at the 15 s every call had before). A single move keeps <see cref="CallLimit"/>.
     /// </summary>
     public TimeSpan OpenLimit { get; init; } = TimeSpan.FromSeconds(15);
@@ -209,7 +209,7 @@ public sealed class PtzOptions
     public TimeSpan SelfTestBudget { get; init; } = TimeSpan.FromSeconds(60);
 
     /// <summary>
-    /// How long each speed run of the response measurement (1k D8) reads the camera once it is seen to move: long enough for a speed that cheap cameras ramp up
+    /// How long each speed run of the response measurement reads the camera once it is seen to move: long enough for a speed that cheap cameras ramp up
     /// to, short enough that five runs a way fit in the range. Wall-clock.
     /// </summary>
     public TimeSpan ResponseSample { get; init; } = TimeSpan.FromSeconds(1);
@@ -265,7 +265,7 @@ public sealed class PtzStopAlerts
 public sealed record PtzRoundTrip(string Kind, TimeSpan Took, DateTimeOffset At);
 
 /// <summary>
-/// The last round trip of each camera's PTZ, for the stats (Task 89): a person who says "PTZ is slow" can be shown how long the camera took to answer
+/// The last round trip of each camera's PTZ, for the stats: a person who says "PTZ is slow" can be shown how long the camera took to answer
 /// the last move, apart from anything the box did. Never holds an address or a login.
 /// </summary>
 public sealed class PtzRoundTrips
@@ -323,7 +323,7 @@ public class PtzProblemException : Exception
 }
 
 /// <summary>
-/// A PTZ action that a stop or a newer action of the same person took over before it finished (PTZ round 2). An action route answers it as 200
+/// A PTZ action that a stop or a newer action of the same person took over before it finished. An action route answers it as 200
 /// <c>superseded</c>; any other route as the 409 <c>ptz-stopped</c>.
 /// </summary>
 public sealed class PtzSupersededException : PtzProblemException
@@ -748,13 +748,13 @@ public interface IPtzSessionEnds
 /// <summary>What uses a preset: a patrol, an autotracking return point, a rule, the move home. Each later phase adds its own source.</summary>
 public sealed record PtzPresetUse(string Kind, string Description);
 
-/// <summary>Lists what uses a preset, so that it is not deleted or overwritten unawares (spec rule 6).</summary>
+/// <summary>Lists what uses a preset, so that it is not deleted or overwritten unawares.</summary>
 public interface IPtzPresetUsers
 {
     IReadOnlyList<PtzPresetUse> UsesOf(string cameraId, string presetKey);
 }
 
-/// <summary>The one use there is in Phase 1: the home position, and the move home after idle time that goes to it.</summary>
+/// <summary>The one use there was at first: the home position, and the move home after idle time that goes to it.</summary>
 public sealed class HomePresetUsers(SettingsStore settings) : IPtzPresetUsers
 {
     public IReadOnlyList<PtzPresetUse> UsesOf(string cameraId, string presetKey)

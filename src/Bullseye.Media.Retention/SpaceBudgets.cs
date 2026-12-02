@@ -133,7 +133,7 @@ public static class SpaceBudgets
     public static readonly TimeSpan MinimumData = TimeSpan.FromHours(1);
 
     /// <summary>
-    /// The time a stream's bytes of the window are spread over to give its rate (PR 542 review, owner's decision of 2026-11-29 to
+    /// The time a stream's bytes of the window are spread over to give its rate (PR 542, owner's decision of 2026-11-29 to
     /// measure over a week). A camera that records always writes at its rate whenever it records, so its rate is over the time its
     /// footage covers: a camera that was down part of the week, or keeps an old locked clip or old event footage (share mode keeps
     /// events longer than regular footage), counts that footage's bytes and its time alike, and is neither measured small nor

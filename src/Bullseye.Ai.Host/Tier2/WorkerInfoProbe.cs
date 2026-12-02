@@ -5,9 +5,9 @@ using Bullseye.Contracts.Ai;
 namespace Bullseye.Ai.Host.Tier2;
 
 /// <summary>
-/// What this worker has, for module placement (1f D17): its CPU cores and the memory the process may use (both honour a container's
+/// What this worker has, for module placement: its CPU cores and the memory the process may use (both honour a container's
 /// limits), its accelerators from the DRM render nodes' PCI vendor and device ids, and the inference devices this build can use. Its
-/// modules stay empty until the tier-2 executor names the families it holds (1f Task 7); the core names no module. Read once at start and given in every status reply: files only, no device is opened and no plugin
+/// modules stay empty until the tier-2 executor names the families it holds; the core names no module. Read once at start and given in every status reply: files only, no device is opened and no plugin
 /// is registered, so it costs nothing and never holds up the start.
 /// </summary>
 /// <remarks>

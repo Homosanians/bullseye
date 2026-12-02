@@ -3,8 +3,8 @@ using System.Text.Json;
 namespace Bullseye.Control.Domain.Filters;
 
 /// <summary>
-/// The event is a match of one of the lists (the "plate or face list matches", 1f Q1): its data's <see cref="DataKey"/> is a JSON
-/// array of the ids of the lists its read matched, written by the module's ingest (1f Task 14; empty until then). A list is named by its id, so
+/// The event is a match of one of the lists (the "plate or face list matches"): its data's <see cref="DataKey"/> is a JSON
+/// array of the ids of the lists its read matched, written by the module's ingest (empty until then). A list is named by its id, so
 /// renaming it keeps the filter. A list that is gone matches nothing. Missing or unreadable data is no list.
 /// </summary>
 public sealed record ListMatchCondition(IReadOnlyList<string> Lists) : EventCondition
@@ -16,7 +16,7 @@ public sealed record ListMatchCondition(IReadOnlyList<string> Lists) : EventCond
 
     /// <summary>
     /// The key of <c>events.data</c> that holds, per matched list, the identity whose text matched: a JSON object of list id to identity id. A
-    /// list's cooldown is held per (list, identity, camera) (1f D14).
+    /// list's cooldown is held per (list, identity, camera).
     /// </summary>
     public const string IdentitiesKey = "listIdentities";
 
@@ -27,7 +27,7 @@ public sealed record ListMatchCondition(IReadOnlyList<string> Lists) : EventCond
     public const string QuietKey = "listsQuiet";
 
     /// <summary>
-    /// The keys of <c>events.data</c> that say who a match of a module whose reads have no text is (1h Task 11): the identity's
+    /// The keys of <c>events.data</c> that say who a match of a module whose reads have no text is: the identity's
     /// name, the method that named them ("face", "face crops + body") and the confidence word ("likely", "high"), beside the event's
     /// <c>confidence</c>. A list's notice names the identity by them, so the core names no module.
     /// </summary>

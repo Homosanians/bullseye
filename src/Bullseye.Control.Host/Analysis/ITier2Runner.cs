@@ -3,7 +3,7 @@ using Bullseye.Contracts.Ai;
 namespace Bullseye.Control.Host.Analysis;
 
 /// <summary>
-/// Runs one tier-2 job on the AI host (<c>RunTier2</c>, 1f D5): the queue's dispatcher calls it, one job in flight per module. Kept apart
+/// Runs one tier-2 job on the AI host (<c>RunTier2</c>): the queue's dispatcher calls it, one job in flight per module. Kept apart
 /// from <see cref="IAiHost"/> so the detector's callers and their test doubles do not grow a member they never use.
 /// </summary>
 public interface ITier2Runner
@@ -14,7 +14,7 @@ public interface ITier2Runner
     Task<Tier2Reply> RunTier2Async(Tier2Job job, CancellationToken cancellation);
 
     /// <summary>
-    /// A search sentence as a vector of the asked text model (<c>EmbedText</c>, 1g D11), on the worker. Not a tier-2 job: it is not
+    /// A search sentence as a vector of the asked text model (<c>EmbedText</c>), on the worker. Not a tier-2 job: it is not
     /// queued and not counted as tier-2 work. One that runs no text model answers refused <c>unavailable</c>.
     /// </summary>
     /// <exception cref="AiHostUnavailableException">The AI host is not wanted or not reachable.</exception>
@@ -22,7 +22,7 @@ public interface ITier2Runner
         Task.FromResult(new TextEmbedReply { Refused = "unavailable" });
 
     /// <summary>
-    /// The faces in one uploaded picture (<c>ReadFacePhoto</c>, 1h Q6), on the worker: how many the detector found and, with exactly one,
+    /// The faces in one uploaded picture (<c>ReadFacePhoto</c>), on the worker: how many the detector found and, with exactly one,
     /// its crop, value and vector. Not a tier-2 job: it is not queued and not counted as tier-2 work. One that runs no faces
     /// module answers refused <c>unavailable</c>.
     /// </summary>

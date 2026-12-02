@@ -443,8 +443,8 @@ test('sound on and off are each a new pair handed over to, and a muted tile open
 
 test('a pair with sound is sent to the picture’s moment only once it has its metadata', () => {
   // Chrome drops a seek of an element with no metadata yet and says no `seeked`: with sound the
-  // element has it only once the sound's init is in too, after the video has buffered (Task 13's
-  // e2e: the hand-over waited for ever, and the sound never came on screen).
+  // element has it only once the sound's init is in too, after the video has buffered (an
+  // e2e run: the hand-over waited for ever, and the sound never came on screen).
   const tile = withSound({ audio: undefined });
   tile.player.start();
   const sub = tile.describe(0, 1_000_000);

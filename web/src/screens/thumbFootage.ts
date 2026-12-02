@@ -1,5 +1,5 @@
 /*
- * Which cameras have footage near the moment the large view plays (Task 84), for the thumbnails
+ * Which cameras have footage near the moment the large view plays, for the thumbnails
  * beside it: a thumbnail whose camera has none says "No recording" instead of asking its player
  * to skip ahead and being pulled back. One window of coverage around the last pick is held per
  * camera; outside it the answer is unknown (null) and the player decides.

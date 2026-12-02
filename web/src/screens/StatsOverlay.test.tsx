@@ -10,7 +10,7 @@ import { StatsButton, StatsOverlay, STATS_POLL_MS } from './StatsOverlay';
 import { setStatsOpen, useStatsOpen } from './statsLogic';
 
 /*
- * The stats overlay (Task 88): it asks the box only while it is open, every two seconds, and stops
+ * The stats overlay: it asks the box only while it is open, every two seconds, and stops
  * when it closes or goes; the button and Shift+D turn the one switch; amber marks what needs a look;
  * Copy gives the values as text.
  */

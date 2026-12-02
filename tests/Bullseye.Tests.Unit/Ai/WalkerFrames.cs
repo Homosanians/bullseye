@@ -5,7 +5,7 @@ using Bullseye.Ai.Domain.Frames;
 namespace Bullseye.Tests.Unit.Ai;
 
 /// <summary>
-/// Frames shaped like CameraSim's walker clip (D19), drawn in memory: 640 x 360, a dim busy background, a magenta 40 x 110
+/// Frames shaped like CameraSim's walker clip, drawn in memory: 640 x 360, a dim busy background, a magenta 40 x 110
 /// block walking left to right in 0-12 s and a cyan 160 x 70 block crossing right to left lower down in 15-22 s. Block
 /// pixels carry a little deterministic noise, as an encoder leaves them.
 /// </summary>

@@ -31,7 +31,8 @@ it on too.
   they are, so you can name a person once, but a group is worked out when you look at it and is
   never stored as a person (see [The Faces screen](#the-faces-screen)).
 - **A suggestion never counts as a name.** A face a little below the match threshold may suggest
-  someone ("Might be Person A"). The face still says **Unknown**: a suggestion has no word, never
+  someone ("Might be Person A"), and so may a face above it that the track's other faces outvote
+  (see [How a track's faces name a person](#how-a-tracks-faces-name-a-person)). The face still says **Unknown**: a suggestion has no word, never
   notifies, never puts the person on a list, and is not found by the **Person** filter.
 - **The middle tier.** On cameras where faces are often small, the faces of one track can be
   checked against each other with the person's body, within that track only. When at least two
@@ -65,9 +66,9 @@ placed for them does far better.
   64 to 79 pixels can name someone but never becomes a sample. The screens know this: such a face
   offers no **Add as sample** or **Identify** and says why, such as "Too small: 70 px, needs 80".
 - **Sharp and lit.** Bullseye looks at a person track when it is confirmed, and again when the
-  track ends if none of its faces has yet scored at or above the match threshold, then at up to 5
-  moments where the person was largest and wholly in the picture. Each time it compares the best 3 faces by size, sharpness and how frontal they are. Give
-  the camera light at night and a short enough shutter that a walking face does not smear.
+  track ends unless it is surely named already, at up to 5 moments where the person was largest. Each time it compares the best 3
+  faces by size, sharpness and how frontal they are. Give the camera light at night and a short
+  enough shutter that a walking face does not smear. See [How faces are picked](#how-faces-are-picked).
 
 ## Setting it up
 
@@ -212,16 +213,18 @@ arrow to the list), and where they were seen beside that:
   phone, back to the list). **Cancel** puts back what you changed. **Delete** says what goes before
   it does anything (see [What deleting a person removes and keeps](#what-deleting-a-person-removes-and-keeps)).
 - **Seen N times**, beside the card: the person's sightings on cameras you may watch, newest
-  first, as a grid of faces with the camera and time; **All cameras** narrows it to one camera.
-  A press on a face plays its moment. With Manage, **Add as sample** over a face (on a phone, in
-  the face's **⋯**) adds it to the person's samples at once, with nothing to confirm: it is the
-  same person. A face that cannot be a sample has the action disabled and a muted line under it
-  that says why: **Too small: 70 px, needs 80** (under 80 pixels, or the camera's minimum face
-  size if that is larger), **Not sharp or frontal**, **Marked too small** (the AI host found it
-  too small to compare), **No face kept** (its picture is gone) or **Already a sample**. Bullseye
-  decides this by the same rule it uses when adding, so the screen never offers an add Bullseye
-  refuses. Should a face change between the list and the press, the refusal says the real cause
-  on the button, never a general error.
+  first, as two grids of faces with the camera and time; **All cameras** narrows them to one
+  camera. A press on a face plays its moment.
+  - **Can be a sample**: the faces that pass the sample rule. With Manage, **Add as sample** over a
+    face (on a phone, in the face's **⋯**) adds it to the person's samples at once, with nothing to
+    confirm: it is the same person. A face that is a sample already says **Already a sample**.
+  - **Too small or unclear**: the rest, with no add. The (i) on a face says why: **Too small: 70 px**
+    (under 80 pixels, or the camera's minimum face size if that is larger), **Turned away**,
+    **Blurred**, **Face unclear** or **No face kept** (its picture is gone).
+
+  Bullseye decides which grid a face is in by the same rule it uses when adding, so the screen
+  never offers an add Bullseye refuses. Should a face change between the list and the press, the
+  refusal says the real cause on the button, never a general error.
 
 ### Saying who a face is
 
@@ -234,7 +237,7 @@ an event's details (from Events, Search or the feed), and a person's sample. It 
 - **People** follows: everyone else you are shown, with their face.
 - **Typing** narrows the people by name, and the last row is **New person:** with what you typed.
   What you typed highlights a person only when it is their whole name (in any case); otherwise it
-  highlights **New person**, so typing "Ann" never picks "Anna". The arrow keys move the
+  highlights **New person**, so typing "Person" never picks "Person A". The arrow keys move the
   highlighted row, and Enter picks it.
 
 Picking a person asks once, in the picker: "Add to Person A?", with **Back** and **Add**. **Add**
@@ -263,6 +266,36 @@ no new person.
   names the person from then on and no list notifies for it.
 - **Who may.** Face recognition at Manage, and the recordings of the face's camera. A face, a group
   or a person you are not shown is answered as if it were not there.
+
+### Correcting a face
+
+A named face's **⋯** (Manage) corrects it in place, wherever it is shown: a row of **Recent
+sightings**, a face of **Seen N times**, and a sighting of an opened group (there against the person
+the group looks like). The row changes where it is; the list keeps its place and what it has read.
+
+- **Not Person A** takes the sighting off that person. Bullseye keeps that this track is not them,
+  so no later look at it (a re-index, a catch-up, naming a group it is in) names it as them again.
+  It deletes no face, no sample and no event: the sighting becomes unknown, or names someone else
+  it matches. A merge carries it to the person kept; deleting the person removes it.
+- **The sample it matched.** A named row shows, beside its claim, the person's sample the name
+  rests on. When that sample caused the wrong name, **Not Person A** shows it and offers **Remove
+  that sample too**. If the Not is saved but the sample cannot be removed, the row still changes at
+  once and says, in red, that the sample was not removed and why. A sighting named before Bullseye
+  kept this shows none.
+- **On a phone or a touch screen** the **⋯** opens its commands in a sheet from the bottom edge.
+- **Move to…** opens the Identify picker without the person it is taken off: pick someone else, or
+  a new person. It is **Not Person A** and an add together, by the add's own rules and questions
+  ("Add to Person B?", a face that looks like someone else). When the face is itself one of Person
+  A's samples, the confirm says "Also removes it from Person A's samples": that sample leaves Person
+  A's gallery, so it can never name Person B's face as Person A. A move is one change: the new
+  person, the sample, the removal and the Not are all saved, or none is.
+- **Split off earlier.** A face split off from a person's group (see Split off) asks once before it
+  is added to that person: "Split off from Person A earlier; add anyway?".
+- **Adding it back.** Any add of a face to a person you said it is not asks first: "You said this
+  is not Person A. Add anyway?". This holds when the Not was said in another tab or by someone
+  else. **Add anyway** adds it and takes back the Not.
+- **Filtered lists.** A row you correct leaves a list whose filter no longer finds it (a person's
+  sightings, unknown faces), rather than staying with its new name.
 
 ### Enrolling from a photo
 
@@ -490,6 +523,52 @@ for faces from cameras whose recordings they may watch.
   that is already theirs adds no second sample. The track is then matched again quietly, so its
   face names the person from then on and no list notifies for it. The enrolment and the sample are
   written to the audit log.
+
+## How faces are picked
+
+A person is usually nearest the camera, so their face is largest, just before they leave the
+picture. Bullseye picks faces so that this moment is read.
+
+- **Two looks at a track.** Bullseye reads a person track around the moment it is confirmed,
+  and again when it ends. A name from the first look stops the second only when it is sure: at
+  least 2 faces agree on the person and the best of them could be a sample (80 pixels or more,
+  quality 0.30 or more). A name resting on one face, or on a small or soft one, still gets the
+  near look, and so does every track that names no one. After each look the track is decided again
+  from all its faces, so the second look can confirm a name, change it or take it back.
+- **A changed name never pushes twice.** When the second look changes a name the event already
+  carried, or takes it back, the event is corrected quietly: no push, e-mail or list notice for
+  the new name, and no unknown-face notice for a name taken back. Only a first name (from Unknown
+  or a "Might be") or the same name again may notify.
+- **The near moment counts.** The second look reads up to 5 moments where the person's box was
+  largest, half a second apart at least. A box cut at the bottom of the picture counts: a person
+  close to the camera is cut at the feet while their head is whole. A box cut at the top or a
+  side never counts, as the head itself may be cut there.
+- **The head, at its own resolution.** For an upright person whose box is more than about 270
+  pixels high (320 with a tenth added above and below), the face detector reads only the top of
+  the box: its top 30%, a tenth of its height above it, and a quarter of its width on each side.
+  That crop is read at up to 480 pixels instead of the whole box squeezed into 320, so the
+  detector sees a near face about twice as large. Upright means a box at least twice as tall as
+  wide; a box cut at the bottom of the picture shows only the person's top part, so there it means
+  at least as tall as wide, and the crop reaches at least 0.8 of the box's width down, so a person
+  cut at the knees or the chest keeps their chin in it. A smaller box, or a person lying, bending
+  or sitting, is read whole as before. Either way the face is cut and aligned from the main
+  stream's own pixels.
+
+### How a track's faces name a person
+
+A track's faces vote. Only a face at least **Minimum face height** tall and clear enough to
+recognise (see [Which faces are recognised](#which-faces-are-recognised)) takes part. For each
+enrolled person, each face adds how far its score lies above or below the **Match threshold**,
+times its quality: a sharp face that does not look like the person counts against them, a blurred
+one only a little. Bullseye names the person with the highest total only when:
+
+- the total is zero or more, and higher than anyone else's;
+- at least 2 faces of the track have that person as their closest match, at or above the match
+  threshold. A track with only one face that takes part is named by that face alone, as before.
+
+So one lucky face among faces that disagree names no one. It may still suggest the person
+("Might be"), which never notifies. The score shown with a name is its best agreeing face's. Faces
+are never averaged: each keeps its own vector and score.
 
 ## Which faces are recognised
 

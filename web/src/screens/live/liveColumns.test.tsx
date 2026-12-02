@@ -11,7 +11,7 @@ import { setLivePrefs } from './livePrefs';
 import type { ColumnsChoice } from './layout';
 
 /*
- * The columns All cameras draws (Task 5a): `autoColumns` of the viewport's width class, the
+ * The columns All cameras draws: `autoColumns` of the viewport's width class, the
  * browser's choice, the cameras and the grid's own box. jsdom lays nothing out, so the window's
  * width and the grid's box are given. The mocked box has ten cameras.
  */

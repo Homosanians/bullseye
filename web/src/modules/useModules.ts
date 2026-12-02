@@ -107,7 +107,7 @@ export function useModules(): readonly ModuleInfo[] {
 
 /** Whether the module is on: on globally or for any camera, and licensed. */
 export function isModuleOn(modules: readonly ModuleInfo[], id: string): boolean {
-  // A module on that still needs its models (1f Q7) is on: its screens and its models in the library
+  // A module on that still needs its models is on: its screens and its models in the library
   // show, so they can be downloaded.
   return modules.some(
     (module) =>

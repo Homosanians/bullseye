@@ -8,7 +8,7 @@ using System.Text;
 namespace Bullseye.Security;
 
 /// <summary>
-/// What a read grant allows (spec "Recorded reads by the AI host"): recorded reads of one camera, or of the cameras a
+/// What a read grant allows: recorded reads of one camera, or of the cameras a
 /// re-index names, inside a window of time, until it expires. The control host issues it when it schedules work or a user replays; the
 /// media core serves <c>ReadRecorded</c> only within one. The AI host passes it through and can neither make nor widen one.
 /// </summary>

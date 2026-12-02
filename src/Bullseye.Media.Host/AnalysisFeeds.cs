@@ -31,7 +31,7 @@ internal enum FeedStreamState
 internal readonly record struct FeedStream(FeedStreamState State, LiveHub? Hub = null);
 
 /// <summary>
-/// The analysis feed (Phase 1d, D3): the encoded sub streams of a set of cameras, sent to the AI host on one multiplexed
+/// The analysis feed: the encoded sub streams of a set of cameras, sent to the AI host on one multiplexed
 /// call. The AI host adds and removes cameras at any time, at most <see cref="MaxCameras"/>; one call runs at a time, and
 /// a second ends the first. Only a camera's sub stream is ever fed.
 /// <para>

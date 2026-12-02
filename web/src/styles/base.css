@@ -1,6 +1,5 @@
 /*
  * Base rules shared by every component. Requires tokens.css.
- * Ported from design-system/history/components.css, section "Base".
  */
 *,
 *::before,
@@ -24,6 +23,40 @@ body,
     env(safe-area-inset-left, 0px);
   /* The strip under the status bar (the app is drawn under it: index.html). */
   background: var(--color-surface-status);
+  /*
+   * Nothing pans sideways: a screen that is too wide is a bug of that screen (the layout tests
+   * find it), and this clip is the last line behind them.
+   */
+  overflow-x: clip;
+}
+
+/*
+ * No page zoom by accident (on a phone the app zoomed or slid, and stayed so).
+ * A double tap does not zoom. On html, not #root: the dialogs, sheets and previews are drawn on
+ * body (portals), and a touch on them must be held too. The picture, the time scale and the
+ * event preview's still zoom by themselves (`touch-action: none` and their own pinch). The
+ * viewport keeps the browser's zoom (no `user-scalable=no`, no `maximum-scale`): browsers ignore
+ * them for accessibility and they break real zoom.
+ */
+html {
+  touch-action: manipulation;
+}
+
+/*
+ * The installed app (display-mode standalone) has no address bar and no pull to refresh to keep:
+ * its page does not bounce, and a pinch does not zoom its frame (pinchGuard.ts does it on iOS,
+ * which ignores `touch-action` for a pinch). In a browser tab the page still bounces, pulls to
+ * refresh and zooms (App.module.css keeps the phone's pull to refresh).
+ */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+
+  html {
+    touch-action: pan-x pan-y;
+  }
 }
 
 body {
@@ -46,10 +79,22 @@ textarea,
 
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   letter-spacing: inherit;
   color: inherit;
+}
+
+/*
+ * Typed text is 16 px on a touch screen and at a phone's width (--font-size-input): iOS zooms the
+ * page into a field under 16 px and does not zoom back. Only here: no other sheet sets the type of
+ * a field (touchZoom.test.ts), so no screen can undo it.
+ */
+input,
+select,
+textarea {
+  font-size: var(--font-size-input);
 }
 
 h1,

@@ -146,7 +146,7 @@ public interface IMediaCore
     Task StopPreviewAsync(string previewId, CancellationToken cancellation);
 
     /// <summary>
-    /// Whether a stream address offers an ONVIF audio backchannel (Phase 1e, talk): the media core's own short session, DESCRIBE only.
+    /// Whether a stream address offers an ONVIF audio backchannel (talk): the media core's own short session, DESCRIBE only.
     /// A camera that was not reached is <c>answered</c> false. An older media core throws <see cref="MediaUnavailableException"/>.
     /// </summary>
     Task<Wire.BackchannelProbeReply> ProbeBackchannelAsync(Wire.BackchannelProbeRequest request, CancellationToken cancellation);
@@ -160,7 +160,7 @@ public interface IMediaCore
     Task<WebSocket> OpenLiveAsync(string camera, string stream, string ticket, bool keyframeAsked, CancellationToken cancellation);
 
     /// <summary>
-    /// A connected WebSocket to the live audio of a configured camera's stream (Phase 1e, Task 5): the media core's
+    /// A connected WebSocket to the live audio of a configured camera's stream: the media core's
     /// <c>/live/{camera}/{stream}/audio</c>, ticket use <c>live</c> for the stream with its <c>/audio</c> part. The caller disposes it.
     /// </summary>
     /// <param name="codec"><c>pass</c>, <c>opus</c>, <c>flac</c> or <c>aac</c>.</param>
@@ -169,7 +169,7 @@ public interface IMediaCore
     Task<WebSocket> OpenLiveAudioAsync(string camera, string stream, string codec, decimal fromMs, string ticket, CancellationToken cancellation);
 
     /// <summary>
-    /// A connected WebSocket to the talk socket of a configured camera (Phase 1e, talk): the media core's <c>/talk/{camera}</c>, ticket
+    /// A connected WebSocket to the talk socket of a configured camera (talk): the media core's <c>/talk/{camera}</c>, ticket
     /// use <c>talk</c>. The caller disposes it.
     /// </summary>
     /// <exception cref="MediaStreamRefusedException">The media core answered with a status instead (401: the ticket).</exception>
@@ -187,7 +187,7 @@ public interface IMediaCore
     Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, CancellationToken cancellation);
 
     /// <summary>
-    /// The same in one of D19's views (Phase 1e, Task 7); a null view is the default, the one of
+    /// The same in one of the playback views; a null view is the default, the one of
     /// <see cref="GetSegmentAsync(string, string, long, string, string?, CancellationToken)"/>.
     /// </summary>
     Task<HttpResponseMessage> GetSegmentAsync(string camera, string stream, long startMs, string ticket, string? range, RecordingView? view, CancellationToken cancellation);

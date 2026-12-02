@@ -114,7 +114,7 @@ public sealed class ByteTracker
 
     /// <summary>
     /// Whether the last <see cref="Step"/> took the detection at <paramref name="index"/>: it fed a track or started one. Read only: the
-    /// pipeline hands what was not taken to the weak tracker (F7).
+    /// pipeline hands what was not taken to the weak tracker.
     /// </summary>
     public bool Took(int index) => _taken.Contains(index);
 
@@ -242,7 +242,7 @@ public sealed class ByteTracker
     }
 
     /// <summary>
-    /// Moves every live box, tentative and lost ones too, by the image motion of the camera's own move (1k D4), so the
+    /// Moves every live box, tentative and lost ones too, by the image motion of the camera's own move, so the
     /// next step matches each detection to the track it was. The speeds stay.
     /// </summary>
     public void Shift(float dx, float dy, float scale)
@@ -260,7 +260,7 @@ public sealed class ByteTracker
     }
 
     /// <summary>
-    /// 1k D2: the Kalman estimate of the confirmed track numbered <paramref name="number"/> now (its box predicted to the last step, and
+    /// The Kalman estimate of the confirmed track numbered <paramref name="number"/> now (its box predicted to the last step, and
     /// its centre's speed), or false when no such track is live.
     /// </summary>
     public bool TryEstimate(long number, out Box box, out float vx, out float vy)
@@ -473,7 +473,7 @@ public sealed class ByteTracker
         TimeSpan? LostAfter = null,
         TimeSpan? RemoveAfter = null)
     {
-        /// <summary>D13: High = min_score; NewTrack = min(0.95, min_score + 0.1); Low = 0.1. min_score is 0.3 to 0.85.</summary>
+        /// <summary>High = min_score; NewTrack = min(0.95, min_score + 0.1); Low = 0.1. min_score is 0.3 to 0.85.</summary>
         public static Options FromMinScore(float minScore)
         {
             if (float.IsNaN(minScore) || minScore < MinScoreFloor || minScore > MinScoreCeiling)
@@ -485,7 +485,7 @@ public sealed class ByteTracker
         }
 
         /// <summary>
-        /// F7, <c>detection.keep_weak</c>: the second tracker's, fed only the detections below the camera's threshold that the camera's own
+        /// <c>detection.keep_weak</c>: the second tracker's, fed only the detections below the camera's threshold that the camera's own
         /// tracker (<see cref="FromMinScore"/>, unchanged) did not take. A track starts from the floor (0.1 to 0.3).
         /// </summary>
         public static Options Weak(float floor)

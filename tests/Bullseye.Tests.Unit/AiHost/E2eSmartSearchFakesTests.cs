@@ -13,7 +13,7 @@ using Bullseye.Tests.Unit.Ai;
 namespace Bullseye.Tests.Unit.AiHost;
 
 /// <summary>
-/// 1g Task 17: the e2e image's smart search fakes find what the e2e asks of them, on frames drawn like CameraSim's redwalk clip
+/// The e2e image's smart search fakes find what the e2e asks of them, on frames drawn like CameraSim's redwalk clip
 /// (tools/CameraSim/encode.sh): a red figure in a magenta outline, which colorblob takes for a person and the fake tower reads red, and a
 /// static blue car colorblob does not see, found only as a scene. The scores are worded by the score bands of the catalogue's first
 /// text model, whose name and version the e2e towers carry (AiComposition), so a scene with the car blacked out by a mask matches nothing.

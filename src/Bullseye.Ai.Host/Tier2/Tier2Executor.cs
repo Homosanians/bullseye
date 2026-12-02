@@ -8,16 +8,16 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Ai.Host.Tier2;
 
 /// <summary>
-/// Runs tier-2 jobs (1f Task 7): reads the job's recorded stream (the main stream unless the control host sent it to the sub
+/// Runs tier-2 jobs: reads the job's recorded stream (the main stream unless the control host sent it to the sub
 /// stream, the main being gone for its moments) over the job's window from the media core, decodes it at full resolution, cuts out the search area around the track's box and hands it to the module's models. Never live.
 /// <list type="bullet">
 /// <item>One job at a time per module, or as many as <see cref="Capacity"/> and the module's family allow now, on one copy of its models; one
-/// more is refused <c>busy</c> at once (the control host's queue holds the work, D5).</item>
+/// more is refused <c>busy</c> at once (the control host's queue holds the work).</item>
 /// <item>A job for a module that is not on for the camera in the applied configuration is refused <c>module_off</c>.</item>
 /// <item>With moments, each is read from its GOP's keyframe up to it, and only that frame is run; without, the window is run every
 /// <see cref="Tier2Limits.ScanStep"/>.</item>
-/// <item>1g D17: the camera's privacy masks are filled black on every decoded frame before any family sees it; a track half or more
-/// under them at every moment is answered <c>skipped_masked</c> without a read. A scene job (no object, 1g D7) runs one frame, whole.</item>
+/// <item>The camera's privacy masks are filled black on every decoded frame before any family sees it; a track half or more
+/// under them at every moment is answered <c>skipped_masked</c> without a read. A scene job runs one frame, whole.</item>
 /// <item>Isolation (2026-11-08): every job has a time limit; a module whose models throw is reloaded and counted as
 /// restarted; enough failures in a row cut it off for a while. Media and decoder trouble is the job's, not the module's.</item>
 /// </list>
@@ -155,7 +155,7 @@ public sealed class Tier2Executor
         IReadOnlyList<(float X, float Y)[]> masks = MaskFrame.Polygons(job.PrivacyMasks.Select(mask => (IReadOnlyList<float>)mask.Xy));
         if (UnderMasks(job, masks))
         {
-            // 1g D17: nothing of the track would reach the models, so nothing is read and no model loads.
+            // Nothing of the track would reach the models, so nothing is read and no model loads.
             _pool.SkippedMasked(job.Module);
             _metrics?.Job(job.Module, Tier2States.Done, 0, 0);
             return Answer(job, Tier2States.Done, Tier2Reasons.SkippedMasked);
@@ -328,8 +328,10 @@ public sealed class Tier2Executor
             }
         }
 
+        // The first bound measures from the end of the load, as the job itself recorded it: this watch resumes on the thread pool, and the job's
+        // own thread may have got further before it did, which is progress within that bound all the same.
         long started = _time.GetTimestamp();
-        var seen = run.Progress;
+        var seen = JobThreads is not null ? run.ProgressAtLoad : run.Progress;
         while (true)
         {
             TimeSpan left = _limits.SlowJobBound - _time.GetElapsedTime(started);
@@ -366,7 +368,7 @@ public sealed class Tier2Executor
     }
 
     /// <summary>
-    /// A sentence as a vector (1g D11): refused <c>invalid</c> without text or model, <c>no_model</c> when no text model of that name
+    /// A sentence as a vector: refused <c>invalid</c> without text or model, <c>no_model</c> when no text model of that name
     /// runs here, and <c>module_off</c> while its module is on for no camera, before anything loads. Not a tier-2 job: no slot, no cap.
     /// </summary>
     public async Task<TextEmbedReply> EmbedTextAsync(TextEmbedRequest request, CancellationToken cancellation)
@@ -405,7 +407,7 @@ public sealed class Tier2Executor
     }
 
     /// <summary>
-    /// The faces in one uploaded picture (1h Q6), through the faces module's place in the pool and its loaded models. Refused <c>invalid</c>
+    /// The faces in one uploaded picture, through the faces module's place in the pool and its loaded models. Refused <c>invalid</c>
     /// for a picture over the test size or rows that are not its size, <c>unknown_module</c>, and <c>module_off</c> while the module is on
     /// for no camera, all before anything loads; <c>busy</c> or <c>module_failed</c> as a job would be. Every face the detector finds counts,
     /// whatever its size (the least size is 0 and the middle tier off here), so one large face beside a small one is two faces; only with
@@ -497,11 +499,11 @@ public sealed class Tier2Executor
         return reply;
     }
 
-    /// <summary>A scene job (1g D7): no object, so no track; one moment of the whole frame.</summary>
+    /// <summary>A scene job: no object, so no track; one moment of the whole frame.</summary>
     internal static bool IsScene(Tier2Job job) => job.ObjectId.Length == 0;
 
     /// <summary>
-    /// 1g D17: whether the job's track is at least <see cref="MaskFrame.SkipShare"/> under the masks at every moment it would run (its
+    /// Whether the job's track is at least <see cref="MaskFrame.SkipShare"/> under the masks at every moment it would run (its
     /// moments, or without them its path's records in the window). A job without masks or without a path is never skipped.
     /// </summary>
     private static bool UnderMasks(Tier2Job job, IReadOnlyList<(float X, float Y)[]> masks)
@@ -596,7 +598,7 @@ public sealed class Tier2Executor
     }
 
     /// <summary>
-    /// The core's offset job (1f Task 8): for a camera with some module on, one at a time, within the job's time limit. It takes no
+    /// The core's offset job: for a camera with some module on, one at a time, within the job's time limit. It takes no
     /// module slot and no models, and its failures are never a module's.
     /// </summary>
     private async Task<Tier2Reply> RunOffsetAsync(Tier2Job job, CancellationToken cancellation)
@@ -722,7 +724,7 @@ public sealed class Tier2Executor
         }
     }
 
-    /// <summary>A reply to the job, naming the masks it was sent with (1g Task 11), whatever came of it.</summary>
+    /// <summary>A reply to the job, naming the masks it was sent with, whatever came of it.</summary>
     private static Tier2Reply Answer(Tier2Job job, string state, string reason) =>
         new() { JobId = job.JobId, State = state, Reason = reason, MaskRevision = job.MaskRevision, StreamRead = ReadsSub(job) ? "sub" : "main" };
 
@@ -860,6 +862,9 @@ public sealed class Tier2Executor
         /// <summary>Done when the job's models are there, or it will not need them any more.</summary>
         public Task Loaded => _loaded.Task;
 
+        /// <summary>How far the work had got when its models were loaded: set before <see cref="Loaded"/> completes, read after.</summary>
+        public (TimeSpan Load, TimeSpan Waited, int Decoded, int Run, TimeSpan InModels) ProgressAtLoad { get; private set; }
+
         /// <summary>Between two steps: background work gives its place to a live job that waits for it.</summary>
         private void StopIfAsked()
         {
@@ -920,6 +925,7 @@ public sealed class Tier2Executor
                     CancellationToken forLoad = owner.JobThreads is null ? cancellation : CancellationToken.None;
                     await ComputeAsync(() => _models = lease.Models(forLoad), cancellation).ConfigureAwait(false);
                     AddTicks(ref _loadTicks, owner._time.GetElapsedTime(loading));
+                    ProgressAtLoad = Progress;
                     _loaded.TrySetResult();
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
@@ -945,8 +951,8 @@ public sealed class Tier2Executor
                     {
                         DateTimeOffset at = DateTimeOffset.FromUnixTimeMilliseconds(moment);
 
-                        // An unmeasured camera (Task 8): the moment is a short window, since the main stream's frame for it is not known.
-                        // A scene (1g D7) is the whole picture at one moment, which the offset hardly moves: one frame, never a window.
+                        // An unmeasured camera: the moment is a short window, since the main stream's frame for it is not known.
+                        // A scene is the whole picture at one moment, which the offset hardly moves: one frame, never a window.
                         await (widen > TimeSpan.Zero && !IsScene(job) ? ScanAsync(at - widen, at + widen, cancellation) : MomentAsync(at, cancellation)).ConfigureAwait(false);
                         if (_readReason is "busy" or "not_allowed")
                         {
@@ -1051,7 +1057,7 @@ public sealed class Tier2Executor
                     enrichment.Kind = kind;
                 }
 
-                // 1g D3: a picture's vector goes out unit length, with the models that made it.
+                // A picture's vector goes out unit length, with the models that made it.
                 if (conclusion.Vector is { Length: > 0 } vector)
                 {
                     double length = Math.Sqrt(vector.Sum(value => (double)value * value));
@@ -1206,7 +1212,7 @@ public sealed class Tier2Executor
         {
             _frames++;
 
-            // 1g D17: what is under a privacy mask is black before any family, picture or vector sees the frame.
+            // What is under a privacy mask is black before any family, picture or vector sees the frame.
             MaskFrame.Apply(frame, masks, job.SubWidth, job.SubHeight);
             ITier2Family family = lease.Family;
             Box? tracked = CutOut.At(_path, _pathStart, subMoment);

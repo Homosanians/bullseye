@@ -8,7 +8,7 @@ using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>Every list answer is cut to the signed-in user's cameras on the server (Review Focus 3): no id outside the scope appears in any of them.</summary>
+/// <summary>Every list answer is cut to the signed-in user's cameras on the server: no id outside the scope appears in any of them.</summary>
 public sealed class ListFilteringTests
 {
     /// <summary>The host with <c>gate</c> and <c>yard</c>, and a media core that says something is wrong with each, and with the box.</summary>

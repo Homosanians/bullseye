@@ -113,7 +113,8 @@ export function SettingMark({ shown = true }: { shown?: boolean }) {
 }
 
 /**
- * What a row's control is, which alone decides where it sits:
+ * What a row's control is, which alone decides where it sits (one rule per
+ * control kind, so the same kind never sits beside its label in one row and below it in another):
  *
  * - `compact` (default): a switch, a short number field, two short segments (`shortSegments`), a
  *   button. In the right column at every width.

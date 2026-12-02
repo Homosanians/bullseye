@@ -31,7 +31,7 @@ public enum LiveSubscriptionKind
     Viewer,
 
     /// <summary>
-    /// The analysis feed to the AI host (Phase 1d, D3): outside the viewers' places, under the same cap per subscriber and
+    /// The analysis feed to the AI host: outside the viewers' places, under the same cap per subscriber and
     /// inside the same shared memory budget, where it is cut before any viewer when the budget runs short.
     /// </summary>
     Feed,

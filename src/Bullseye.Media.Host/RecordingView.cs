@@ -4,7 +4,7 @@ using Bullseye.Media.Domain;
 
 namespace Bullseye.Media.Host;
 
-/// <summary>Which of D19's views of a segment a request asks for.</summary>
+/// <summary>Which of the playback views of a segment a request asks for.</summary>
 public enum RecordingViewKind
 {
     /// <summary>No parameters, or <c>tracks=video</c>.</summary>
@@ -18,7 +18,7 @@ public enum RecordingViewKind
 }
 
 /// <summary>
-/// The view of a recorded segment a request asks for (D19): <see cref="Wanted"/> for a format, without a configuration;
+/// The view of a recorded segment a request asks for: <see cref="Wanted"/> for a format, without a configuration;
 /// <see cref="After"/> only with one.
 /// </summary>
 public readonly record struct RecordingView(RecordingViewKind Kind, AudioFormat? Wanted, int? After)
@@ -30,7 +30,7 @@ public readonly record struct RecordingView(RecordingViewKind Kind, AudioFormat?
     private const int OpusRate = 48_000;
 
     /// <summary>
-    /// The view the three query values say; false for any combination D19 does not have. The codec of a format is a
+    /// The view the three query values say; false for any combination the views do not have. The codec of a format is a
     /// browser's query name (<c>aac</c>, <c>opus</c>, <c>flac</c>), or a camera's (<c>PCMA</c>, <c>PCMU</c>, <c>G726-32</c>
     /// …), without regard to case; one that is neither is kept as written, and answered 415 as one nothing produces.
     /// </summary>

@@ -13,7 +13,7 @@ namespace Bullseye.Control.Host.Objects;
 
 /// <summary>
 /// Records an object, and places it in a review item, for each Profile M event of a camera that names an object class (decision
-/// 56; D18, D19). The object keeps its event's source and times: sources are linked, never merged. It writes only <c>objects</c>
+/// 56). The object keeps its event's source and times: sources are linked, never merged. It writes only <c>objects</c>
 /// and <c>review_items</c>, never an event.
 /// <list type="bullet">
 /// <item>From the bus: a start makes the object, an update raises its score, an end sets its end. Each change is applied by the
@@ -148,7 +148,7 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
             {
                 foreach (ObjectRow open in objects.StaleOpen(time.GetUtcNow() - ReviewGrouping.StaleAfter))
                 {
-                    // Our detector's objects end with their tracks, or when the AI host restarts (1d Task 13), never by this rule.
+                    // Our detector's objects end with their tracks, or when the AI host restarts, never by this rule.
                     if (open.Source == AnalysisSources.ServerAnalytics)
                     {
                         continue;
@@ -238,7 +238,7 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
                 e.EndUtc is null ? null : ObjectStore.EndedByEvent, score, null, e.Id, null, Latest(seen, e.StartUtc)));
             if (placed.EndReason == ObjectStore.EndedByEvent)
             {
-                // First seen ended (its start was lost, or the catch-up repairs it): D16's reverse link all the same (1d Task 13).
+                // First seen ended (its start was lost, or the catch-up repairs it): the reverse link all the same.
                 objects.LinkSameMoment(placed);
             }
 
@@ -276,7 +276,7 @@ public sealed class ProfileMObjects(ObjectStore objects, EventStore events, IEve
         objects.Upsert(changed);
         if (changed.EndReason == ObjectStore.EndedByEvent && existing.EndReason != ObjectStore.EndedByEvent)
         {
-            // D16's reverse direction (1d Task 13): the ended object is linked to our detector's of the same moment.
+            // The reverse direction: the ended object is linked to our detector's of the same moment.
             objects.LinkSameMoment(changed);
         }
 

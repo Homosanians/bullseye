@@ -3,7 +3,7 @@ using Bullseye.Ai.Domain.Detection;
 namespace Bullseye.Ai.Domain.Pipeline;
 
 /// <summary>
-/// D23: unreported boxes that have not moved, per camera, so that a parked car found again is not a new object. A box is
+/// Unreported boxes that have not moved, per camera, so that a parked car found again is not a new object. A box is
 /// remembered when a track that never moved ends; a detection that matches one (IoU &gt;= 0.7) is absorbed and never reaches
 /// the tracker. At most <see cref="Capacity"/> boxes, the least recently seen going first; a box unseen for
 /// <see cref="ForgetAfter"/> is forgotten. Allocates nothing after its construction. Not thread-safe; one per camera.
@@ -54,7 +54,7 @@ public sealed class StationaryMemory
         _seen[index] = at;
     }
 
-    /// <summary>On a PTZ move (D26): boxes jump, so none of them is the same place any more.</summary>
+    /// <summary>On a PTZ move: boxes jump, so none of them is the same place any more.</summary>
     public void Clear() => _count = 0;
 
     private int Find(Box box)

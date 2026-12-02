@@ -124,7 +124,7 @@ export const modelTasksOf = (moduleIds: readonly string[]): string[] =>
 /** A download in the mock moves on by this share of the file at each read of the library. */
 const DOWNLOAD_STEP = 0.35;
 
-/** The catalogue as the box ships it (1d Task 18b), and the plate module's two models. */
+/** The catalogue as the box ships it, and the plate module's two models. */
 function catalogue(): ModelCard[] {
   const card = (
     model: Partial<ModelCard> & Pick<ModelCard, 'name' | 'task' | 'family' | 'size'>,
@@ -218,7 +218,7 @@ function catalogue(): ModelCard[] {
       licence: 'Apache-2.0 (JaidedAI/EasyOCR)',
       downloadable: true,
     }),
-    // Smart search's two models of two towers each (1g Task 4), as `models.json` lists them.
+    // Smart search's two models of two towers each, as `models.json` lists them.
     card({
       name: 'siglip2-b16-224-image',
       version: '2026-11-16-6233b0d8',
@@ -280,7 +280,7 @@ export interface MockModelsEnv {
   globalSetting?(path: string): unknown;
 }
 
-/** The model library routes of the mock (1d Task 18b): downloads move on as the page reads the library. */
+/** The model library routes of the mock: downloads move on as the page reads the library. */
 export function createMockModels(env: MockModelsEnv) {
   const models = catalogue();
   const families = ['yolo-e2e', 'yolo', 'detr-post'];
@@ -452,7 +452,7 @@ export function createMockModels(env: MockModelsEnv) {
   };
   /**
    * Whether every task has a model it can use (a complete set of a model choice; an optional model
-   * alone never), as `GET modules` asks for `needs_models` (1f Q7).
+   * alone never), as `GET modules` asks for `needs_models`.
    */
   const present = (tasks: readonly string[]) => {
     usage();

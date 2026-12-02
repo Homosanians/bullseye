@@ -12,7 +12,7 @@ public readonly record struct PixelRect(int X, int Y, int Width, int Height)
 
 /// <summary>
 /// Where a model looks in a main-stream frame: <see cref="Source"/> is a square of the frame's own pixels (the whole
-/// frame for a scene job, 1g D7), and <see cref="Scale"/> what it is scaled by to the model's input, never above 1. The rest of the
+/// frame for a scene job), and <see cref="Scale"/> what it is scaled by to the model's input, never above 1. The rest of the
 /// input is letterboxed.
 /// </summary>
 public readonly record struct CutOutArea(PixelRect Source, float Scale);
@@ -59,7 +59,7 @@ public static class CutOut
     /// <param name="modelInput">The model's square input, in pixels.</param>
     /// <param name="maxSide">
     /// The largest square the model is handed, 0 for none. Above it the square is this size and sits on the box's lower part (where a
-    /// plate is): Task 1 measured the plate detector's recall falling from 0.92 to 0.74 when handed 1280 px instead of about 800.
+    /// plate is): the plate model comparison measured the detector's recall falling from 0.92 to 0.74 when handed 1280 px instead of about 800.
     /// </param>
     public static CutOutArea Around(Box box, int frameWidth, int frameHeight, int modelInput, int maxSide = 0)
     {

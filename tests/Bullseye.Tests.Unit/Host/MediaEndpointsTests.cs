@@ -192,7 +192,7 @@ public sealed class MediaEndpointsTests : IAsyncLifetime, IAsyncDisposable
         var third = await ReceiveAsync(socket);
 
         Assert.Equal(WebSocketMessageType.Text, description.Type);
-        // With where the viewer's time zero is on the server's clock (Task 41).
+        // With where the viewer's time zero is on the server's clock.
         Assert.Equal(Delivery.LiveFragmenterTests.Description(0, backlogTicks: 2 * F), Encoding.UTF8.GetString(description.Payload));
         Assert.Equal("ftyp", Encoding.ASCII.GetString(init.Payload, 4, 4));
         using var file = new MemoryStream([.. init.Payload, .. first.Payload, .. second.Payload, .. third.Payload]);

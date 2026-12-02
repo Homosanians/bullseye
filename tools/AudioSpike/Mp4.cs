@@ -196,7 +196,7 @@ public static class Fmp4
         return w.ToArray();
     }
 
-    /// <summary>D18: a fragment overwritten in place by a free box of the same size, an 8-byte header, free, then zeros.</summary>
+    /// <summary>A fragment overwritten in place by a free box of the same size, an 8-byte header, free, then zeros.</summary>
     public static byte[] FreeOfSize(int size)
     {
         var bytes = new byte[size];

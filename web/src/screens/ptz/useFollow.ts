@@ -1,5 +1,5 @@
 /*
- * Follow on Live (1k D12): the camera shown large follows the person or vehicle clicked, driven by the box. This is the
+ * Follow on Live: the camera shown large follows the person or vehicle clicked, driven by the box. This is the
  * follow's side of the page: the follow read when the view opens, its socket (the target's box at every detector step,
  * and the end), the click that starts one, Stop, and the end said once.
  *

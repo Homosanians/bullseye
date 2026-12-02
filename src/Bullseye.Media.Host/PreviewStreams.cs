@@ -7,7 +7,7 @@ namespace Bullseye.Media.Host;
 public sealed class PreviewLimitException(string message) : Exception(message);
 
 /// <summary>
-/// The streams of cameras that are being adopted (decision D20): received and measured, for live view, never recorded
+/// The streams of cameras that are being adopted: received and measured, for live view, never recorded
 /// and not part of the core's configuration or status. A preview stops when it is told to, when one with its id is
 /// started again, or by itself after its lifetime, so a wizard that was walked away from does not hold a camera
 /// connection for ever. At most <see cref="MaxPreviews"/> run at once, for each holds camera connections and a GOP cache

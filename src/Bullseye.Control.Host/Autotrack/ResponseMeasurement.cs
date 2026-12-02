@@ -14,7 +14,7 @@ namespace Bullseye.Control.Host.Ptz;
 public sealed record PtzResponseReading(PtzResponse Response, PtzResponseSpeeds Speeds);
 
 /// <summary>
-/// The response measurement (1k D8, spec "per-camera command→motion delay at adoption"): how the camera answers its commands, measured on it and kept with its
+/// The response measurement (the command-to-motion delay, at adoption): how the camera answers its commands, measured on it and kept with its
 /// capabilities.
 /// <list type="bullet">
 /// <item><b>A step:</b> a quarter of the view on pan, toward the side of the range with room, by an absolute move (else a relative one). The delay is from the
@@ -36,7 +36,7 @@ public sealed partial class PtzService
     /// <summary>The client of the response measurement's lease: the person's own, apart from each of their tabs, so that a press in any tab takes the camera.</summary>
     public const string ResponseClient = "ptz-response";
 
-    /// <summary>How often the position is read while a step or a speed run is timed (a constant, 1k Task 6). Wall-clock: it is the camera's pace.</summary>
+    /// <summary>How often the position is read while a step or a speed run is timed. Wall-clock: it is the camera's pace.</summary>
     private static readonly TimeSpan ResponsePoll = TimeSpan.FromMilliseconds(50);
 
     /// <summary>The velocities timed on each axis, as shares of the camera's continuous range.</summary>
@@ -419,7 +419,7 @@ public sealed partial class PtzService
     }
 
     /// <summary>
-    /// The zoom run (1k Task 12, for <c>autotrack.zoom</c>): a continuous zoom at <see cref="AutotrackFigures.ZoomVelocity"/>, toward the side of the zoom range
+    /// The zoom run (for <c>autotrack.zoom</c>): a continuous zoom at <see cref="AutotrackFigures.ZoomVelocity"/>, toward the side of the zoom range
     /// with room, read for the sample time after it sets off, then stopped; the turn back puts the zoom back. The speed in shares of the zoom range a second, or
     /// null where the camera takes no continuous zoom, cannot be put back (no absolute move), does not say its zoom, or did not zoom.
     /// </summary>
@@ -506,7 +506,7 @@ public sealed partial class PtzService
         var point = new PtzPoint(start.Pan, start.Tilt, null);
         if (ptz.Node.CanAbsolute)
         {
-            // The zoom too, which the zoom run changed (1k Task 12), where the camera has an absolute zoom.
+            // The zoom too, which the zoom run changed, where the camera has an absolute zoom.
             double? zoom = ptz.Node.AbsoluteZoom is not null ? start.Zoom : null;
             await CallAsync(cameraId, PtzOperation.Move, call => ptz.AbsoluteMoveAsync(new PtzPosition(start.Pan, start.Tilt, zoom), call), token).ConfigureAwait(false);
         }

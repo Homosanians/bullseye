@@ -391,29 +391,61 @@
   opacity: 1;
 }
 
-/* On touch the tile's "⋯" holds it, at the face's top corner. */
-.tileMenu {
-  position: absolute;
-  top: var(--space-1);
-  right: var(--space-1);
-  display: none;
-  border-radius: var(--radius-control);
-  background: var(--color-surface-raised);
-}
-
 @media (hover: none) {
   .tileAction:not([data-shown]) {
     display: none;
   }
+}
 
-  .tileMenu {
-    display: block;
-  }
+/*
+ * The tile's (i) (why a face of Too small or unclear cannot be a sample, the app's own info icon)
+ * and its "⋯" (Add as sample, Not <name>, Move to…): at the end of the words line under the face,
+ * never over it, so the tip and the menu open below the tile. The words keep
+ * clear of them.
+ */
+.tileFoot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.tileItem[data-foot='1'] .tileWords {
+  padding-inline-end: calc(var(--size-chip) + var(--space-1));
+}
+
+/* Both, on a tile a little over 100 px wide: a line of their own under the words, so neither the camera nor the time is cut. */
+.tileItem[data-foot='2'] .tileFoot {
+  position: static;
+  justify-content: flex-end;
+}
+
+/* Can be a sample, and Too small or unclear: each its own grid under a small muted title. */
+.foundPart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.foundPartTitle {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
 }
 
 /* Why the sighting may not be a sample, under its camera and time. */
 .tileReason {
   color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/* A part of a tile's correction that did not take (a matched sample not removed): under the title, in the danger colour. */
+.failed {
+  margin: 0;
+  color: var(--color-text-danger);
   font-size: var(--font-size-sm);
 }
 

@@ -1,5 +1,5 @@
 /*
- * "Hold to talk" (Task 19): an icon button of the bar, the bar's own `.stageButton` (a
+ * "Hold to talk": an icon button of the bar, the bar's own `.stageButton` (a
  * --size-control square, 44 px on a touch screen, its --size-icon glyph centred, its hover and
  * focus ring). Held, it is filled in the accent with the level meter along its foot.
  */

@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>
-/// How a vector is stored (1h Task 3): little-endian float16, two bytes a dimension, in <c>embeddings.vector</c> and
+/// How a vector is stored: little-endian float16, two bytes a dimension, in <c>embeddings.vector</c> and
 /// <c>faces_samples.vector</c>. Half the size of float32, and the precision lost is far below what a face or image match tells apart.
 /// </summary>
 public static class EmbeddingVectors

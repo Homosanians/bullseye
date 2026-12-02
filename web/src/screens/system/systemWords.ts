@@ -1,6 +1,6 @@
 import type { MetricsSeries } from '../../api/types';
 
-/** Unknown or not yet measured: never 0 (spec, "Words on screen"). */
+/** Unknown or not yet measured: never 0. */
 export const NOT_MEASURED = 'Not measured yet';
 
 const GIB = 1024 ** 3;

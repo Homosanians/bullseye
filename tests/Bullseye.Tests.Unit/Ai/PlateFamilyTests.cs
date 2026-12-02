@@ -8,7 +8,7 @@ using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Tests.Unit.Ai;
 
-/// <summary>1f Task 11: the plate module's family, its least height, its vote and the reader's slot decoding. Synthetic texts only.</summary>
+/// <summary>The plate module's family, its least height, its vote and the reader's slot decoding. Synthetic texts only.</summary>
 public sealed class PlateFamilyTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 10, 9, 0, 0, TimeSpan.Zero);

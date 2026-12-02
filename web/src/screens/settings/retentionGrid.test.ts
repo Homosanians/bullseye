@@ -27,7 +27,7 @@ import { cellNumbers, keptEstimates, type FootageAges } from './retentionNumbers
 type Values = Record<string, SettingData | null>;
 
 /**
- * What each row says from the one source (look C, PR 533 review: the grid's own `cellEstimates` is gone): the room
+ * What each row says from the one source (the grid's own `cellEstimates` is gone): the room
  * of each quality, how far its events reach, the age limit; footage 6 h old in high quality, 2 days in low, events 3.
  */
 function estimates(

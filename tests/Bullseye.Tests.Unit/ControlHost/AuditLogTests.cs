@@ -281,7 +281,7 @@ public sealed class AuditLogTests
     public void The_names_of_what_is_audited_are_the_contracts_and_each_is_a_lower_case_word_with_underscores()
     {
         Assert.Equal(47, AuditActions.All.Count);
-        // 1h D11: a person's delete is told as its start and its end, after the identity changes; 1h Task 16b: a merge right after.
+        // A person's delete is told as its start and its end, after the identity changes; then a merge right after.
         Assert.Equal(["identity_changed", "identity_delete_started", "identity_deleted", "identity_merged"], AuditActions.All.SkipWhile(name => name != "identity_changed").Take(4));
         Assert.Equal(AuditActions.All.Count, AuditActions.All.Distinct().Count());
         Assert.All(AuditActions.All, name => Assert.Matches("^[a-z]+(_[a-z]+)*$", name));

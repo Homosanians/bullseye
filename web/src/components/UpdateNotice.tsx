@@ -48,13 +48,13 @@ const attemptOf = (result: NonNullable<Updates['lastResult']>) =>
   JSON.stringify([result.from, result.to, result.error, result.at]);
 
 /**
- * A newer release is out (patterns/system.md, Updates; spec D2-a): "Bullseye 0.2.0 is available."
+ * A newer release is out (patterns/system.md, Updates): "Bullseye 0.2.0 is available."
  * with its release notes on GitHub and Details (Settings, System), in the shell's one strip
  * (`ShellStrip`). Admins only: anyone else never asks `GET updates`, and sees nothing. Hidden per
  * version, for that admin in this browser, so the next release shows again. Nothing while the connection has the
  * strip (`ConnectionBar` comes first), while an update runs, on a development build, or when the
  * last check failed and offers nothing: a failed check is said on the Updates card only.
- * An update that failed, going back included (spec D2-b, step 10.6), comes first: "The update to
+ * An update that failed, going back included (step 10.6), comes first: "The update to
  * Bullseye 0.2.0 failed." with Details, hidden per attempt.
  */
 export function UpdateNotice({

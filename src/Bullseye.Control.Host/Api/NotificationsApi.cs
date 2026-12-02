@@ -51,8 +51,8 @@ public sealed record TestNotificationRequest(string? Channel);
 public sealed record TestNotificationModel(int Sent, int Failed, string? Problem);
 
 /// <summary>
-/// What the signed-in user is told about (D7): their own matrix and camera filter, and a test button. Every route is for the
-/// signed-in user's own settings and nobody else's; none takes a user id. The push routes (Task 17) and the mail server (Task 16)
+/// What the signed-in user is told about: their own matrix and camera filter, and a test button. Every route is for the
+/// signed-in user's own settings and nobody else's; none takes a user id. The push routes and the mail server
 /// are mapped by their own tasks. The system rows are for admins: a non-admin neither sees them nor may save one.
 /// </summary>
 public static class NotificationsApi
@@ -245,7 +245,7 @@ public static class NotificationsApi
         string[] seenIds = [.. VisibleCameras(context)];
         EffectiveSettings[] seen = [.. seenIds.Select(camera => settings?.Resolve(camera).Settings ?? global)];
 
-        // F8 item 7: before the camera alarms conversion a camera's kind alerts where events.counted (as taken) counts it; after, a filter decides.
+        // Before the camera alarms conversion a camera's kind alerts where events.counted (as taken) counts it; after, a filter decides.
         CameraAlarmsState? alarms = context.RequestServices.GetService<CameraAlarmsState>();
         Func<string?, string, string, bool> counted = alarms is null || alarms.ConvertedAt is not null
             ? (_, _, _) => true
@@ -293,7 +293,7 @@ public static class NotificationsApi
         return new Reach(recordedOff == cameras.Length, alertOff == cameras.Length, cameras.Length, recordedOff, alertOff);
     }
 
-    /// <summary>The cameras whose events the signed-in user may see (<see cref="AccessAction.ViewEvents"/>), as the dispatcher's Q3 check allows.</summary>
+    /// <summary>The cameras whose events the signed-in user may see (<see cref="AccessAction.ViewEvents"/>), as the dispatcher's camera check allows.</summary>
     private static IEnumerable<string> VisibleCameras(HttpContext context)
     {
         CameraStore? cameras = context.RequestServices.GetService<CameraStore>();

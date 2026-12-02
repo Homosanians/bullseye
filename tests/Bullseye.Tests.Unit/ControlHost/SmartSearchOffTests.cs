@@ -21,7 +21,7 @@ using AnalysisConfiguration = Bullseye.Contracts.Ai.AnalysisConfiguration;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1g Task 17: off costs nothing on the control host. With smart search off (a new box never switches it on), no tier-2 job of it is
+/// Off costs nothing on the control host. With smart search off (a new box never switches it on), no tier-2 job of it is
 /// queued by any of its paths, the supervisor's marker stays clear for it, and a search answers without asking the worker. Each test
 /// switches it on once as its control, so a pass can only come from the switch: the models are present, and plates run beside it.
 /// <para>

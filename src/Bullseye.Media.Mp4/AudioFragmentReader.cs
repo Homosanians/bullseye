@@ -56,7 +56,7 @@ public static class AudioFragmentReader
 
     /// <summary>
     /// As <see cref="Read"/>, with the units of each whole audio fragment together, beside the offset of its moof in the
-    /// file: what a view that replaces each audio fragment by another reads (Task 8's transcode of recorded audio).
+    /// file: what a view that replaces each audio fragment by another reads (the transcode of recorded audio).
     /// </summary>
     public static (AudioFormat Format, IEnumerable<(long Offset, IReadOnlyList<AudioUnit> Units)> Fragments) ReadByFragment(Stream stream, MediaTime origin)
     {

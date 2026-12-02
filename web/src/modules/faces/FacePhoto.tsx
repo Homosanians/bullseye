@@ -10,7 +10,7 @@ import { photoPixels } from './photoPixels';
 import styles from './faces.module.css';
 
 /**
- * Picks a photo and shows the face Bullseye found in it before anything is saved (1h Q6): Choose a
+ * Picks a photo and shows the face Bullseye found in it before anything is saved: Choose a
  * photo (a `Button` over a hidden file input) is busy while the browser decodes the photo and
  * Bullseye reads its pixels; then the face is shown as the square crop that would be kept, with
  * Choose another photo. A photo Bullseye refuses (no face, two faces, a face too small or blurred)
@@ -76,7 +76,7 @@ export function FacePhotoPicker({
 }
 
 /**
- * Upload a photo on a person's card (1h Q6): a compact dialog with the photo picker, then Save,
+ * Upload a photo on a person's card: a compact dialog with the photo picker, then Save,
  * disabled until a face is shown, busy on itself, which adds that face to the person's samples
  * (the 20-sample cap applies) and closes the dialog; a refusal is marked on Save.
  */

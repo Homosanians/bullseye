@@ -96,7 +96,7 @@ public sealed record FilterPreviewRequest(JsonElement? Conditions);
 public sealed record FilterPreviewModel(int Count, bool Capped, IReadOnlyList<FilterPreviewRowModel> Rows);
 
 /// <summary>
-/// A subscription (R4). <paramref name="Channels"/>: its own, a visible override (<c>push</c>, <c>email</c>, or a channel added
+/// A subscription. <paramref name="Channels"/>: its own, a visible override (<c>push</c>, <c>email</c>, or a channel added
 /// later); empty while <paramref name="FollowsLevel"/>, when the channels the user's Settings give its level apply. <paramref name="Level"/>: <c>normal</c>,
 /// <c>important</c>, <c>critical</c>. <paramref name="BreakSeconds"/> null is the camera's break. <paramref name="QuietHours"/> is deprecated,
 /// kept readable for one release: the quiet hours stored before the delivery settings (<c>notifications/delivery</c>) took them over, read by
@@ -155,7 +155,7 @@ public sealed record CameraFiltersModel(
 }
 
 /// <summary>
-/// One listed filter in <c>GET filters/summary</c> (E2 review, add-only): its rules (the list's badges), whether it notifies me (the bell), and
+/// One listed filter in <c>GET filters/summary</c> (add-only): its rules (the list's badges), whether it notifies me (the bell), and
 /// how many events passed it in the last 24 h, <paramref name="Capped"/> past <c>SummaryCountCap</c>.
 /// </summary>
 public sealed record FilterSummaryModel(string FilterId, int Count, bool Capped, bool NotifiesMe, IReadOnlyList<FilterRuleBadge> Rules)
@@ -192,19 +192,19 @@ public sealed record AdminSubscriptionRequest(
     string? UserId, string? FilterId, IReadOnlyList<string?>? Channels, string? Level, int? BreakSeconds, IReadOnlyList<string?>? QuietHours, string? Policy, int? Nudge = null);
 
 /// <summary>
-/// A rule on a filter (R5). <paramref name="Kind"/>: <c>urgency</c> (params <c>{"level":"normal"|"important"|"critical"}</c>,
+/// A rule on a filter. <paramref name="Kind"/>: <c>urgency</c> (params <c>{"level":"normal"|"important"|"critical"}</c>,
 /// a project decision; an older app's <c>priority</c> with <c>normal</c> or <c>urgent</c> is taken as it) or
-/// <c>keep_footage</c> (no params), <c>ptz_autotrack</c> (params <c>{"camera_id"}</c>, 1k D13: a PTZ camera the filter covers follows what it matches there),
+/// <c>keep_footage</c> (no params), <c>ptz_autotrack</c> (params <c>{"camera_id"}</c>: a PTZ camera the filter covers follows what it matches there),
 /// or a later kind this release keeps and does not act on (params null). <paramref name="On"/>, and off until
 /// <paramref name="OffUntil"/> when given. <paramref name="MadeByUserId"/> null: made by the migration ("System").
 /// </summary>
 public sealed record FilterRuleModel(string Id, string FilterId, string Kind, JsonElement? Params, bool On, DateTimeOffset? OffUntil, string? MadeByUserId, DateTimeOffset Created, DateTimeOffset Updated);
 
-/// <summary>A filter that may start a PTZ camera's follows (1k D13): a public filter covering the camera.</summary>
+/// <summary>A filter that may start a PTZ camera's follows: a public filter covering the camera.</summary>
 public sealed record AutotrackRuleChoice(string FilterId, string Name);
 
 /// <summary>
-/// Which filter starts a PTZ camera's follows (1k D13): its <c>ptz_autotrack</c> rule's filter, id and rule (nulls when none), whether the rule is on, and the
+/// Which filter starts a PTZ camera's follows: its <c>ptz_autotrack</c> rule's filter, id and rule (nulls when none), whether the rule is on, and the
 /// filters that may; or <see cref="Everything"/>, the camera following any object of its own with no filter.
 /// </summary>
 public sealed record CameraFollowRuleModel(string? FilterId, string? FilterName, string? RuleId, bool On, IReadOnlyList<AutotrackRuleChoice> Filters)
@@ -233,7 +233,7 @@ public sealed record FilterRuleRequest(string? Kind, JsonElement? Params);
 /// <summary>A rule changed: params (its kind's), on or off, off until a moment; what is left out is kept, but <paramref name="OffUntil"/>, which ends when left out.</summary>
 public sealed record FilterRuleChangeRequest(JsonElement? Params, bool? On, DateTimeOffset? OffUntil);
 
-/// <summary>One notice by one channel (R6): when, to whom, by which subscription and filter at which revision, about which event, and how it went. <c>delivery</c>: what the user's delivery settings did with it, <c>sent</c>, <c>silent</c> (quiet hours, important), <c>held</c> (quiet hours, normal: not sent) or <c>paused</c> (pause all: not sent).</summary>
+/// <summary>One notice by one channel: when, to whom, by which subscription and filter at which revision, about which event, and how it went. <c>delivery</c>: what the user's delivery settings did with it, <c>sent</c>, <c>silent</c> (quiet hours, important), <c>held</c> (quiet hours, normal: not sent) or <c>paused</c> (pause all: not sent).</summary>
 public sealed record NoticeLogModel(
     string Id, DateTimeOffset At, string UserId, string SubscriptionId, string FilterId, int FilterRevision, string EventId, string Phase, string Trigger,
     string Channel, string Level, string Result, string Delivery);
@@ -242,7 +242,7 @@ public sealed record NoticeLogModel(
 public sealed record NoticeLogPageModel(IReadOnlyList<NoticeLogModel> Items, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Next);
 
 /// <summary>
-/// The filters of a project decision (F5a): one entity for the feed, Search, the timeline and notifications.
+/// The filters of one entity for the feed, Search, the timeline and notifications.
 /// <list type="bullet">
 /// <item><c>filters</c>, <c>filters/{id}</c>, <c>filters/{id}/preview</c>, <c>filters/places</c>, <c>filters/{id}/subscription</c>,
 /// <c>notice-log</c>: anyone signed in, for what they may use. A private filter is its owner's; an admin may read others' (never write them). A
@@ -444,14 +444,14 @@ public static class FiltersApi
 
         api.MapGet("devices/{id}/ptz/follow/rule", CameraFollowRule)
             .WithName("GetDevicePtzFollowRule").WithTags("PTZ")
-            .WithDescription("1k D13, for administrators: which filter starts this PTZ camera's follows (its ptz_autotrack rule; none when no filter does), and the public filters that cover the camera, any of which may.")
+            .WithDescription("For administrators: which filter starts this PTZ camera's follows (its ptz_autotrack rule; none when no filter does), and the public filters that cover the camera, any of which may.")
             .RequireAccess(AccessAction.ChangeSystemSettings)
             .Produces<CameraFollowRuleModel>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         api.MapPut("devices/{id}/ptz/follow/rule", SetCameraFollowRuleAsync)
             .WithName("SetDevicePtzFollowRule").WithTags("PTZ")
-            .WithDescription("1k D13, for administrators: the filter that starts this camera's follows, or null for none. It writes the same ptz_autotrack rule on that filter that filters/{id}/rules does, and removes the camera's rule from any other filter; audited as a rule change. 422 in plain words when the filter does not cover the camera or the camera may not follow; 409 rule-exists when that filter starts another camera's follows.")
+            .WithDescription("For administrators: the filter that starts this camera's follows, or null for none. It writes the same ptz_autotrack rule on that filter that filters/{id}/rules does, and removes the camera's rule from any other filter; audited as a rule change. 422 in plain words when the filter does not cover the camera or the camera may not follow; 409 rule-exists when that filter starts another camera's follows.")
             .RequireAccess(AccessAction.ChangeSystemSettings)
             .TakesJson<CameraFollowRuleRequest>()
             .Produces<CameraFollowRuleModel>()
@@ -705,7 +705,7 @@ public static class FiltersApi
 
         bool textModelMissing = await ReadSentencesAsync(context, body.Value!).ConfigureAwait(false);
         (string? name, FilterVisibility? visibility, FilterConditions? conditions, List<FieldError> errors) = Draft(body.Value!, stored.Visibility, TextReadOf(context), textModelMissing);
-        // Conditions left out keep the stored ones (E2 review, add-only): a rename never turns a filter into every event.
+        // Conditions left out keep the stored ones (add-only): a rename never turns a filter into every event.
         bool keepConditions = body.Value!.Conditions is not { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) };
         if (keepConditions)
         {
@@ -717,7 +717,7 @@ public static class FiltersApi
             return Problems.Of(StatusCodes.Status403Forbidden, Problems.Forbidden, "Only an admin makes a filter public");
         }
 
-        // A condition a module adds is accepted only while the module is on (1f Task 14); the stored ones kept by a rename are not asked.
+        // A condition a module adds is accepted only while the module is on; the stored ones kept by a rename are not asked.
         // A module's conditions need its feature at view (permissions layer 1).
         if (errors.Count == 0 && Modules.ModuleGate.ConditionsFeatureRefusal(context, conditions) is { } notViewed)
         {
@@ -1141,7 +1141,7 @@ public static class FiltersApi
             UserId = user.Id,
             FilterId = filter.Id,
             QuietHours = before?.QuietHours,
-            // A change keeps who set it and its policy (E2 review): an admin never takes over a user's own subscription, nor unlocks a
+            // A change keeps who set it and its policy: an admin never takes over a user's own subscription, nor unlocks a
             // mandatory one. Only a new one is set by the admin, may leave.
             SetBy = before?.SetBy ?? (forOther ? SubscriptionSetBy.Admin : SubscriptionSetBy.Self),
             SetByUserId = before is not null ? before.SetByUserId : forOther ? admin.User.Id : null,
@@ -1306,7 +1306,7 @@ public static class FiltersApi
             return refusedFollow;
         }
 
-        // One filter per camera, checked inside the write: two admins at once never leave two filters starting one camera (1k D13).
+        // One filter per camera, checked inside the write: two admins at once never leave two filters starting one camera.
         OneFilterPerCamera? follow = @params is PtzAutotrackParams followed ? new OneFilterPerCamera(followed.CameraId, id, null) : null;
 
         // An older app's priority rule (normal or urgent) is the filter's urgency, read once more here.
@@ -1395,7 +1395,7 @@ public static class FiltersApi
             return Problems.Invalid(new FieldError("params", "Give the params of the rule's kind."));
         }
 
-        // A follow rule given a new camera, or switched on again, is checked as a new one is (1k D13).
+        // A follow rule given a new camera, or switched on again, is checked as a new one is.
         OneFilterPerCamera? follow = null;
         if ((@params ?? (sent.On == true ? stored.Params : null)) is PtzAutotrackParams target)
         {
@@ -1485,14 +1485,14 @@ public static class FiltersApi
     }
 
     /// <summary>
-    /// Whether the box keeps a vector of a <c>describes</c> sentence (1g D14): a filter written with one never read is refused, since it would
+    /// Whether the box keeps a vector of a <c>describes</c> sentence: a filter written with one never read is refused, since it would
     /// pass nothing. Without a module that reads sentences, none is read.
     /// </summary>
     private static Func<string, bool> TextReadOf(HttpContext context) =>
         SmartSearch.FilterVectors.From(context.RequestServices) is { } vectors ? vectors.IsRead : _ => false;
 
     /// <summary>
-    /// Reads every <c>describes</c> sentence of the conditions sent (1g D11), so a filter is refused only when the worker truly cannot read
+    /// Reads every <c>describes</c> sentence of the conditions sent, so a filter is refused only when the worker truly cannot read
     /// it: kept sentences are not read again, and a worker that is away leaves the check to refuse. Conditions that cannot be read are left
     /// to <see cref="Draft"/>. True when a sentence was not read because no text model is installed (<see cref="SmartSearch.TextNotRead.ModelMissing"/>):
     /// the check then names the model, never the worker.
@@ -1536,7 +1536,7 @@ public static class FiltersApi
     }
 
     /// <summary>
-    /// How long a filter's save waits for its sentences to be read, all of them together (1g D11; a constant, no setting holds it): long
+    /// How long a filter's save waits for its sentences to be read, all of them together (a constant, no setting holds it): long
     /// enough for the worker to load its text model once, short of a request a browser gives up on.
     /// </summary>
     public static readonly TimeSpan SentenceDeadline = TimeSpan.FromSeconds(15);
@@ -1609,8 +1609,8 @@ public static class FiltersApi
         };
 
     /// <summary>
-    /// The live dwell thresholds per zone (the ruling after F2, as PR 137's review shapes it), counting the filters checked as events arrive
-    /// (one with a subscription or a rule, R7):
+    /// The live dwell thresholds per zone (as PR 137 shapes them), counting the filters checked as events arrive
+    /// (one with a subscription or a rule):
     /// <list type="bullet">
     /// <item>public filters hold at most <see cref="FilterLimits.MaxDwellThresholdsPerZone"/> per zone;</item>
     /// <item>each user's own private filters may add at most <see cref="FilterLimits.MaxOwnDwellThresholdsPerZone"/> per zone beyond those.</item>
@@ -1996,7 +1996,7 @@ public static class FiltersApi
         kind is FilterRuleKinds.Urgency or FilterRuleKinds.LegacyPriority or FilterRuleKinds.KeepFootage or FilterRuleKinds.PtzAutotrack;
 
     /// <summary>
-    /// One filter per camera (1k D13), checked inside a rule's write with what that write reads, so two writes at once cannot both pass it. The rule another
+    /// One filter per camera, checked inside a rule's write with what that write reads, so two writes at once cannot both pass it. The rule another
     /// filter has for the camera, found by <see cref="Check"/>, becomes the plain-words 409 of <see cref="Refused"/>.
     /// </summary>
     private sealed class OneFilterPerCamera(string cameraId, string filterId, string? ruleId)
@@ -2024,7 +2024,7 @@ public static class FiltersApi
     }
 
     /// <summary>
-    /// Why a follow rule (1k D13) may not go on <paramref name="filter"/>, in plain words; null when it may. The filter is not a built-in (whose rules card is
+    /// Why a follow rule may not go on <paramref name="filter"/>, in plain words; null when it may. The filter is not a built-in (whose rules card is
     /// not drawn, so the rule could not be seen there); its camera is a camera of the box that the filter covers, and that may follow: autotrack and detection
     /// on, a PTZ that moves, and something that turns it (its steps or pulses, as for a click). One filter per camera is checked inside the write.
     /// </summary>
@@ -2109,7 +2109,7 @@ public static class FiltersApi
     private static string NewId() => Bullseye.Security.GlobalIds.New(DateTimeOffset.UtcNow, Random);
 
     /// <summary>
-    /// R9, until F5b's switch: a filter that is still an alert rule's or a feed view's is written and deleted through its rule or view only (the
+    /// Until the switchover: a filter that is still an alert rule's or a feed view's is written and deleted through its rule or view only (the
     /// old routes sync it), so an edit here is never lost at the rule's next save, and nothing is left half-gone. 409 <c>filter-in-use</c>.
     /// Once switched the new tables are the truth: such a filter is written here like any other, and its delete takes its old row with it
     /// (<see cref="FilterStore.Remove"/>).
@@ -2163,7 +2163,7 @@ public static class FiltersApi
     private static readonly string[] ZoneFields = ["include", "leaveOut", "zones"];
 
     /// <summary>
-    /// The filter as the reader may read it (PR 137's review). The owner's own private filter is theirs, never cut. Elsewhere, cameras the
+    /// The filter as the reader may read it (PR 137). The owner's own private filter is theirs, never cut. Elsewhere, cameras the
     /// reader may not see are left out of the camera conditions, and zone picks by id of zones on those cameras out of the zone, dwell,
     /// moving, count and first-step conditions; each such condition says how many entries it holds that the reader may not see
     /// (<c>hidden</c>), so an include of only hidden cameras never reads as "any camera", and the filter counts the cameras

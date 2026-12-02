@@ -35,7 +35,7 @@ export function withChoice(
 }
 
 /**
- * Settings › Modes, "Automatic autotrack" (modes spec 2026-11-23, card 2): one row per mode, As
+ * Settings › Modes, "Automatic autotrack" (2026-11-23, card 2): one row per mode, As
  * usual, Off or On. Only automatic follows (a filter's, Everything's) read it; a click on a
  * picture follows in every mode, and every other screen shows the stored values. Its Save is its
  * own, as the schedule's: off until an edit, busy while Bullseye answers, a refusal its ring.

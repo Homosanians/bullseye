@@ -24,8 +24,8 @@ using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// F4, the gate: a fixture day goes through today's alert rules and, on a second host set up alike, through the rules on filters
-/// that F4's migration made from them, read as each event arrives (R7). The same segments are kept, camera by camera, in the days mode and the
+/// A project decision, the rules copy's gate: a fixture day goes through today's alert rules and, on a second host set up alike, through the rules on filters
+/// that the rules copy made from them, read as each event arrives. The same segments are kept, camera by camera, in the days mode and the
 /// share mode, and the same events are urgent. Every event whose alert footage differs is listed here with its reason.
 /// </summary>
 public sealed class FilterRuleParityTests(ITestOutputHelper output)
@@ -54,7 +54,7 @@ public sealed class FilterRuleParityTests(ITestOutputHelper output)
             [
                 // Today every object grouped into an alert review item (30 s apart or less) keeps alert footage, one no rule matched too: the
                 // person walking by while the Gate's person came in. On the filters' rules only the events a keeping filter passed do: the
-                // controller's ruling for F5b (only matched events keep alert footage); it changes no kept segment, as below.
+                // rule of the switchover (only matched events keep alert footage); it changes no kept segment, as below.
                 "passer-by beside the gate person (the review item's spread)",
             ];
             string[] differ = [.. today.Alert.Keys.Where(name => today.Alert[name] != rules.Alert[name]).Order(StringComparer.Ordinal)];

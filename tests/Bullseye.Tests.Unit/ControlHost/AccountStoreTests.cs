@@ -804,7 +804,7 @@ public sealed class AccountStoreTests : IDisposable
         }
     }
 
-    // ---- Phase 1b, Task 9: levels, permissions, scopes, e-mail, status, invites ----
+    // ---- Levels, permissions, scopes, e-mail, status, invites ----
 
     private const string UserPassword = "a-long-enough-password";
 
@@ -897,7 +897,7 @@ public sealed class AccountStoreTests : IDisposable
     public void A_row_from_before_phase_1b_with_no_stored_permissions_holds_what_its_role_held()
     {
         UserRecord editor = MakeUser("Eddie", Role.Editor);
-        UserRecord viewer = MakeUser("Vera", Role.Viewer);
+        UserRecord viewer = MakeUser("Userf", Role.Viewer);
         Run("UPDATE users SET permissions = '' WHERE id IN ($editor, $viewer);", ("$editor", editor.Id), ("$viewer", viewer.Id));
 
         UserRecord readEditor = _accounts.FindUser(editor.Id)!;
@@ -913,7 +913,7 @@ public sealed class AccountStoreTests : IDisposable
     [Fact]
     public void A_stored_permission_nobody_knows_holds_nothing()
     {
-        UserRecord viewer = MakeUser("Vera");
+        UserRecord viewer = MakeUser("Userf");
         Run("UPDATE users SET permissions = 'live,teleport';");
 
         Assert.Equal(Permissions.None, _accounts.FindUser(viewer.Id)!.Permissions);
@@ -963,12 +963,12 @@ public sealed class AccountStoreTests : IDisposable
         int raised = 0;
         _accounts.SessionsEnded += () => raised++;
 
-        UserRecord renamed = _accounts.UpdateUser(user.Id, new UserChange(Name: "Anna", Email: "anna@example.com"));
+        UserRecord renamed = _accounts.UpdateUser(user.Id, new UserChange(Name: "Usera", Email: "usera@example.com"));
 
-        Assert.Equal(("Anna", "anna@example.com"), (renamed.Name, renamed.Email));
-        Assert.Equal("Anna", _accounts.FindSession(token)!.Name);
+        Assert.Equal(("Usera", "usera@example.com"), (renamed.Name, renamed.Email));
+        Assert.Equal("Usera", _accounts.FindSession(token)!.Name);
         Assert.Equal(0, raised);
-        Assert.Equal(user.Id, _accounts.Verify("ANNA", UserPassword)!.Id);
+        Assert.Equal(user.Id, _accounts.Verify("USERA", UserPassword)!.Id);
         Assert.Null(_accounts.Verify("Ann", UserPassword));
         Assert.Null(_accounts.UpdateUser(user.Id, new UserChange(ClearEmail: true)).Email);
     }

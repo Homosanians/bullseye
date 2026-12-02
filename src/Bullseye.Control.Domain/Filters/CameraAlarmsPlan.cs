@@ -6,7 +6,7 @@ using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Control.Domain.Filters;
 
-/// <summary>One filter the camera alarms conversion makes (F8 item 7).</summary>
+/// <summary>One filter the camera alarms conversion makes.</summary>
 /// <param name="Name">"Camera alarms" (or our detector's footage filter's name); a filter of one camera's own list, past the limits, names it.</param>
 /// <param name="Alarms">True for a filter of the cameras' own kinds ("Camera alarms"), which carries the notices; false for one of our
 /// detector's kinds, which only keeps their footage.</param>
@@ -15,8 +15,8 @@ namespace Bullseye.Control.Domain.Filters;
 public sealed record PlannedFilter(string Name, bool Alarms, FilterConditions Conditions, bool Global);
 
 /// <summary>
-/// The camera alarms conversion as a plan (F8 item 7, the controller's ruling: one "Camera
-/// alarms"). Pure. <c>events.counted</c> is read by camera: the cameras that followed the global list, and each distinct list of a camera's
+/// The camera alarms conversion as a plan: an ordinary filter, one named "Camera
+/// alarms". Pure. <c>events.counted</c> is read by camera: the cameras that followed the global list, and each distinct list of a camera's
 /// own. The cameras' own kinds (Profile T, Profile M) become one filter, "Camera alarms": its sources and kinds, or, where cameras had lists
 /// of their own, an OR group with a group per list (its cameras, sources and kinds). Past <see cref="FilterLimits.MaxConditions"/> it falls
 /// back to a filter per list, named by its cameras ("Camera alarms, Yard"), never numbered. Our detector's kinds (its Keep footage column)

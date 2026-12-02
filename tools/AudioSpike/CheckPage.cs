@@ -12,7 +12,7 @@ namespace Bullseye.Tools.AudioSpike;
 
 /// <summary>
 /// The check page and what it needs: the segments, a place to POST its results, and a stand-in pair of sockets (video,
-/// audio) that play a clip as if it were live (V3, V5). Same-origin only; the page fetches nothing from anywhere else.
+/// audio) that play a clip as if it were live. Same-origin only; the page fetches nothing from anywhere else.
 /// </summary>
 public static partial class CheckPage
 {

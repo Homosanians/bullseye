@@ -19,12 +19,12 @@ public sealed class LogsApiTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await host.SignInAsync();
-        await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = Password });
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
+        await UsersApiTests.CreateAsync(host.Client, new { name = "Userf", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = Password });
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(userf, "Userf");
 
         using HttpResponseMessage admin = await host.Client.GetAsync("api/v1/logs/audit");
-        using HttpResponseMessage viewer = await vera.GetAsync("api/v1/logs/audit");
+        using HttpResponseMessage viewer = await userf.GetAsync("api/v1/logs/audit");
         using HttpResponseMessage nobody = await host.NewBrowser(IPAddress.Parse("192.0.2.21")).GetAsync("api/v1/logs/audit");
 
         Assert.Equal((HttpStatusCode.OK, HttpStatusCode.Forbidden, HttpStatusCode.Unauthorized), (admin.StatusCode, viewer.StatusCode, nobody.StatusCode));

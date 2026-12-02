@@ -13,7 +13,7 @@ public enum ConditionCheck
 /// <summary>
 /// One condition of a filter as re-checked: its place in the filter, its kind, what the check says, and what the event's object had where the
 /// condition reads it (the label's score, the zones entered by id; an attribute's value, its probability and word; a sentence's best score and
-/// word, 1g D13).
+/// word).
 /// </summary>
 public sealed record ConditionExplained(int Index, string Kind, ConditionCheck State, double? Score = null, IReadOnlyList<string>? ZonesEntered = null,
     string? Value = null, string? Word = null);
@@ -35,7 +35,7 @@ public static class FilterExplain
         ArgumentNullException.ThrowIfNull(conditions);
         ArgumentNullException.ThrowIfNull(e);
         ArgumentNullException.ThrowIfNull(context);
-        // A read event's object stands for its objects where the filter binds it (1g D4).
+        // A read event's object stands for its objects where the filter binds it.
         FilterObject[] objects = [.. FilterGroup.ObjectsOf(conditions.All, e)];
         FilterObject? first = objects.Length > 0 ? objects[0] : null;
         bool inherited = FilterGroup.InheritedBy(conditions.All, bound: false);
@@ -69,7 +69,7 @@ public static class FilterExplain
     private static ConditionCheck One(FilterCondition condition, FilterEvent e, FilterObject[] objects, FilterContext context, bool inherited) => condition switch
     {
         _ when IsStateful(condition) => ConditionCheck.CountedAtTheTime,
-        // Its OR groups inherit only a read the top group holds itself (1g D4).
+        // Its OR groups inherit only a read the top group holds itself.
         AnyOfCondition anyOf => AnyOf(anyOf, e, context, inherited),
         EventCondition onEvent => Of(onEvent.Passes(e, context)),
         ObjectCondition onObject => Of(objects.Any(o => onObject.Passes(o, context))),

@@ -56,7 +56,7 @@ test('face recognition is a module that is off on a new box, and on for one came
     apiPrefix: '/api/v1/faces',
   });
   await api.updateCameraSettings('gate', { values: { 'analysis.face_recognition': true } });
-  // On, catalogued but not downloaded (1f Q7): the box says it needs them.
+  // On, catalogued but not downloaded: the box says it needs them.
   expect(await faces(api)).toMatchObject({ on: true, state: 'needs_models', onCameras: ['gate'] });
 });
 

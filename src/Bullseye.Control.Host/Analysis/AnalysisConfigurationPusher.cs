@@ -9,15 +9,15 @@ using Wire = Bullseye.Contracts.Ai;
 namespace Bullseye.Control.Host.Analysis;
 
 /// <summary>
-/// Keeps the AI host at the box's analysis configuration (1d Task 12b). It wakes only when something it carries may have changed: a
+/// Keeps the AI host at the box's analysis configuration. It wakes only when something it carries may have changed: a
 /// settings save (the configuration holds the <c>detection.</c> and <c>analysis.</c> settings), a camera's zone list, a camera added or
 /// removed, and the AI host reached again. Then it rebuilds the configuration, sets the supervisor's marker from it, and pushes it when it
 /// differs from the last one pushed (a new version) or the AI host is new to it (the same version again). While nothing changes it does
-/// nothing, and while no module has work for it (no camera on the detector, no camera with a module such as plates on, 1f D18) it
+/// nothing, and while no module has work for it (no camera on the detector, no camera with a module such as plates on) it
 /// pushes nothing and the AI host is not dialled.
 /// <para>
 /// It also keeps the one watch of the AI host's results open, which is what notices the AI host coming and going, and hands each result
-/// to <see cref="AnalysisResultsIngest"/> (Task 13): one stream, so no result is read twice and none is missed between two watchers.
+/// to <see cref="AnalysisResultsIngest"/>: one stream, so no result is read twice and none is missed between two watchers.
 /// </para>
 /// </summary>
 public sealed class AnalysisConfigurationPusher : BackgroundService
@@ -35,11 +35,11 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
     private readonly Library.ModelCatalogue? _catalogue;
     private readonly ModuleRegistry? _modules;
 
-    /// <summary>Where a followed target's boxes and the watch's end go (1k): autotrack's loop, which must hear them from this one watch.</summary>
+    /// <summary>Where a followed target's boxes and the watch's end go: autotrack's loop, which must hear them from this one watch.</summary>
     public Autotrack.AutotrackSignals? Autotrack { get; init; }
 
     /// <summary>
-    /// The model library (1d Task 18b): a model of it is named to the AI host only once its file is there, so the AI host never refuses a
+    /// The model library: a model of it is named to the AI host only once its file is there, so the AI host never refuses a
     /// model whose file is still on its way. Without it, the model is named as the settings say.
     /// </summary>
     public Library.ModelLibrary? Models { get; init; }
@@ -91,7 +91,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
     }
 
     /// <summary>
-    /// Sends the configuration again, as after the AI host came back: the model library's sync (1d Task 18b) calls it after it sent a model,
+    /// Sends the configuration again, as after the AI host came back: the model library's sync calls it after it sent a model,
     /// so a model the AI host refused for want of its file loads now.
     /// </summary>
     public void Resend() => Reconnected();
@@ -148,7 +148,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
     }
 
     /// <summary>
-    /// The change to no work for the AI host (for the detector; 1f D18 for modules): one final
+    /// The change to no work for the AI host (for the detector; the same for modules): one final
     /// configuration without cameras, under a new
     /// version, so that an AI host on another machine stops reading the feeds, then the marker goes, which closes the watch and drops the
     /// pooled connection. A local AI host gets the same push before the supervisor stops it: one way for both, and harmless. The final
@@ -269,12 +269,12 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
                     backoff = AiHostClient.FirstBackoff;
                     if (result.ResultCase == Wire.AnalysisResult.ResultOneofCase.Target)
                     {
-                        // A followed target's box (1k D2) is autotrack's, not an event: handed to its camera's loop without waiting.
+                        // A followed target's box is autotrack's, not an event: handed to its camera's loop without waiting.
                         Autotrack?.RaiseTarget(result.Target);
                         continue;
                     }
 
-                    // Stored as events, objects, links and best frames (Task 13), one at a time and in order; a result the log cannot
+                    // Stored as events, objects, links and best frames, one at a time and in order; a result the log cannot
                     // take is logged by the ingest and let go, and the watch goes on.
                     _results.Apply(result);
                 }
@@ -288,7 +288,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
 
             ControlLog.AiWatchFailed(_logger, ended, backoff.TotalSeconds);
 
-            // Without the watch no box comes: every follow ends as the AI host gone (1k D9), and its camera goes back.
+            // Without the watch no box comes: every follow ends as the AI host gone, and its camera goes back.
             Autotrack?.RaiseAiGone();
             await Task.Delay(backoff, _time, cancellation).ConfigureAwait(false);
             backoff = AiHostClient.NextBackoff(backoff);
@@ -352,7 +352,7 @@ public sealed class AnalysisConfigurationPusher : BackgroundService
         }
 
         // A module whose manifest failed, whose licence is not granted, or that is not available yet, is off everywhere: it neither starts
-        // the AI host (1f D18) nor gets tier-2 jobs, which the AI host refuses.
+        // the AI host nor gets tier-2 jobs, which the AI host refuses.
         IReadOnlyList<ModuleManifest> modules = _modules is null ? [] : Working(_modules, _catalogue);
         return AnalysisConfigurationBuilder.Build(_database.SiteId(), global, cameras, modules);
     }

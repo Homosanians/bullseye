@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Decoding in the AI host (block 1d, Task 8; D4): FFmpeg's libavcodec, libavutil and libswscale through FFmpeg.AutoGen,
+    Decoding in the AI host: FFmpeg's libavcodec, libavutil and libswscale through FFmpeg.AutoGen,
     loaded from BULLSEYE_FFMPEG_LIB (/app/ffmpeg/lib in the image). No demuxer, and no ffmpeg process.
   -->
   <PropertyGroup>

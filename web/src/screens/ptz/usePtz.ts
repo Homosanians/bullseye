@@ -107,7 +107,7 @@ export const UNAVAILABLE_NOTICE = 'PTZ unavailable: the server did not answer';
 export const BUSY_NOTICE = 'Another user is controlling this camera';
 
 /**
- * What a 409 `ptz-busy` says, by who holds the camera (PTZ round 2): "another user" only for another person, never for the box's own work,
+ * What a 409 `ptz-busy` says, by who holds the camera: "another user" only for another person, never for the box's own work,
  * a rule, the person's own PTZ test or their own other tab.
  */
 export function busyNotice(heldBy: string | null, sameUser = false): string {
@@ -138,7 +138,7 @@ const BUSY_NOTICES = new Set(
 export interface PtzPrefs {
   pad: 'joystick' | 'buttons';
   buttonSpeed: number;
-  /** The camera may follow (1k): `autotrack.enabled` and `detection.enabled` both on. */
+  /** The camera may follow: `autotrack.enabled` and `detection.enabled` both on. */
   autotrack: boolean;
   /**
    * `autotrack.enabled` is the camera's own value, not the global one: what an experimental camera's autotrack needs. The box counts
@@ -199,16 +199,16 @@ export interface PtzControl {
   nudge: (direction: PtzNudgeRequest) => void;
   /** Click-to-center on a point of the picture (0 to 1 from its top left); `client` is where on the screen, for the target ring. */
   centerAt: (point: { x: number; y: number }, client?: { x: number; y: number }) => void;
-  /** Click to move (PTZ round 2): while on, a single click or tap of the picture centres the camera there. */
+  /** Click to move: while on, a single click or tap of the picture centres the camera there. */
   clickToMove: boolean;
   setClickToMove: (on: boolean) => void;
   /** The ring shown for a moment where the picture was clicked to move the camera (screen coordinates); null when there is none. */
   target: { x: number; y: number; id: number } | null;
   /** Shows the ring at a point of the screen, as a click to move does (a click to follow shows it too). */
   showTarget: (client: { x: number; y: number }) => void;
-  /** The camera may follow (1k): autotrack and detection are on for it. The Follow toggle is offered only then. */
+  /** The camera may follow: autotrack and detection are on for it. The Follow toggle is offered only then. */
   followable: boolean;
-  /** Follow (1k D12): while on, a single click or tap of the picture follows what is there. It turns Click to move off, and back. */
+  /** Follow: while on, a single click or tap of the picture follows what is there. It turns Click to move off, and back. */
   followMode: boolean;
   setFollowMode: (on: boolean) => void;
   /** Sends the camera to its home position; says what came of it, or why not, as a click to center does. */

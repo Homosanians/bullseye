@@ -17,7 +17,7 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// A stand-in for the media core's gRPC server (Task 23), in process, on a real loopback socket
+/// A stand-in for the media core's gRPC server, in process, on a real loopback socket
 /// with real TLS: it presents the identity in the file it is given, asks every client for a
 /// certificate, and accepts only the same identity, as the media core is to. It remembers what it
 /// was sent and the client certificate of every call, and answers what the test sets.

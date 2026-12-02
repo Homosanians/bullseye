@@ -3,14 +3,14 @@ using System.Globalization;
 namespace Bullseye.Control.Host.Analysis;
 
 /// <summary>
-/// How much memory this box has for the Intelligence page's note (1d Q13): the smaller of the container's limit from its cgroup
+/// How much memory this box has for the Intelligence page's note: the smaller of the container's limit from its cgroup
 /// (<c>memory.max</c>) and the machine's <c>MemTotal</c> from <c>/proc/meminfo</c>, or the one that can be read. Inside a container
 /// <c>/proc/meminfo</c> shows the host's memory, so without a limit the figure is approximate. Null where neither can be read (not Linux).
 /// </summary>
 public sealed class BoxMemory(Func<long?> bytes)
 {
     /// <summary>
-    /// The plan's constant (Q13), not a setting: detection needs an Analysis-tier box, about 6 GiB. Below it the page says so; nothing is
+    /// The plan's constant, not a setting: detection needs an Analysis-tier box, about 6 GiB. Below it the page says so; nothing is
     /// blocked.
     /// </summary>
     public const long AnalysisTierBytes = 6L * 1024 * 1024 * 1024;

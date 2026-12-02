@@ -70,7 +70,7 @@ namespace Bullseye.Media.Recording;
 /// <see cref="StreamRecorderOptions.FailureLogInterval"/> of stream time, each with the number left out.
 /// </para>
 /// <para>
-/// Audio (D3, D9): a segment that opens while <see cref="RecordAudio"/> is on and the session has audio
+/// Audio: a segment that opens while <see cref="RecordAudio"/> is on and the session has audio
 /// (<see cref="BeginAudio"/>) gets a second track, the camera's audio in the camera's codec. Its fragments
 /// (<see cref="SegmentAudioMux"/>) are appended between the video's, each just before the video fragment that follows
 /// it in time, and the segment's last ones after its last video fragment. Holes are filled with silent frames before
@@ -189,7 +189,7 @@ public sealed class StreamRecorder
     private long _audioFramesDropped;
 
     // The span the last segment with audio covered, from its start to where its audio was written: a frame of it that arrives
-    // after that segment ended is the camera's audio lost, and counted as dropped (D5).
+    // after that segment ended is the camera's audio lost, and counted as dropped.
     private long _lateFrom;
     private long _lateBefore;
 
@@ -916,7 +916,7 @@ public sealed class StreamRecorder
             StartAudio(mux);
         }
 
-        // The audio before this fragment comes first in the file (D3). The first fragment of a segment has none before it.
+        // The audio before this fragment comes first in the file. The first fragment of a segment has none before it.
         AppendAudioBefore(units[0].Time);
 
         long offset = _segmentBytes;
@@ -1119,7 +1119,7 @@ public sealed class StreamRecorder
     /// <summary>
     /// The audio code failed in a way nobody foresaw: the segment goes on with its video, and with the audio fragments
     /// already written, and records no more of the camera's audio. Its track is filled with silence to the end, in step with
-    /// each video fragment, so the pass view has no hole (D9); the next segment records audio again. The frames it held
+    /// each video fragment, so the pass view has no hole; the next segment records audio again. The frames it held
     /// are counted as dropped, and it is said once. True while the silence goes on; false when the silence failed too, and
     /// the segment's track simply ends.
     /// </summary>

@@ -15,7 +15,7 @@ public static class LiveViewRules
     public const int CycleDefaultSeconds = 10;
     public const int OrderMax = 1000;
 
-    /// <summary>The checks of D8 that need no store: shape, counts, names' length, duplicates. <paramref name="mayWatch"/> says whether a canonical id is a camera the saver may watch live (false for an unknown one too).</summary>
+    /// <summary>The live view checks that need no store: shape, counts, names' length, duplicates. <paramref name="mayWatch"/> says whether a canonical id is a camera the saver may watch live (false for an unknown one too).</summary>
     public static IReadOnlyList<LiveViewFieldError> Check(LiveViewDraft draft, Func<string, bool> mayWatch)
     {
         ArgumentNullException.ThrowIfNull(draft);
@@ -110,7 +110,7 @@ public static class LiveViewRules
         return errors;
     }
 
-    /// <summary>D6 and the scope rule: hidden cameras become null in a fixed view and are left out of an automatic one.</summary>
+    /// <summary>The sharing and scope rules: hidden cameras become null in a fixed view and are left out of an automatic one.</summary>
     public static ViewerLiveView ForViewer(StoredLiveView view, Principal viewer)
     {
         ArgumentNullException.ThrowIfNull(view);
@@ -132,7 +132,7 @@ public static class LiveViewRules
         return new ViewerLiveView(view with { Slots = visible }, visible, mine, MayEdit(view, viewer!));
     }
 
-    /// <summary>D6: the owner for a private view; ChangeSystemSettings for a shared one.</summary>
+    /// <summary>The owner for a private view; ChangeSystemSettings for a shared one.</summary>
     public static bool MayEdit(StoredLiveView view, Principal viewer)
     {
         ArgumentNullException.ThrowIfNull(view);
@@ -151,7 +151,7 @@ public static class LiveViewRules
             && view.Slots.All(camera => camera is null || MayWatch(viewer, camera));
     }
 
-    /// <summary>D6: whether the viewer may read it at all (their own, or shared).</summary>
+    /// <summary>Whether the viewer may read it at all (their own, or shared).</summary>
     public static bool MayRead(StoredLiveView view, Principal viewer)
     {
         ArgumentNullException.ThrowIfNull(view);

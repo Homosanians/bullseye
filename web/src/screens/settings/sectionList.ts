@@ -20,8 +20,9 @@ export interface Section {
   label: string;
   icon: LucideIcon;
   /**
-   * Only an administrator sees and opens the section. Everyone has their own General (the
-   * app's look) and Notifications (their own rules); the rest sets up the box.
+   * Only an administrator sees and opens the section. Every section is one now: Settings holds
+   * only what changes Bullseye for everyone, and what follows one person is in
+   * Preferences. Kept per section, so a later section open to all can still say so.
    */
   adminOnly: boolean;
 }
@@ -29,7 +30,7 @@ export interface Section {
 /** The settings menu, in its groups. */
 export const GROUPS: readonly (readonly Section[])[] = [
   [
-    { id: 'general', label: 'General', icon: SettingsIcon, adminOnly: false },
+    { id: 'general', label: 'General', icon: SettingsIcon, adminOnly: true },
     { id: 'recording', label: 'Recording', icon: Video, adminOnly: true },
     { id: 'storage', label: 'Storage & Retention', icon: HardDrive, adminOnly: true },
     { id: 'cameras', label: 'Cameras', icon: Cctv, adminOnly: true },
@@ -39,7 +40,7 @@ export const GROUPS: readonly (readonly Section[])[] = [
     { id: 'time', label: 'Time', icon: Clock, adminOnly: true },
   ],
   [
-    { id: 'notifications', label: 'Notifications', icon: Bell, adminOnly: false },
+    { id: 'notifications', label: 'Notifications', icon: Bell, adminOnly: true },
     // Home and Away: the weekly schedule, and later the mode values and Home Assistant's tokens.
     { id: 'modes', label: 'Modes', icon: House, adminOnly: true },
     { id: 'users', label: 'Users & Access', icon: UsersRound, adminOnly: true },

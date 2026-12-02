@@ -13,7 +13,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Alerts;
 
 /// <summary>
-/// <c>events.counted</c> as it stood when it was retired (F8 item 7), kept in <c>meta</c> under <see cref="CountedLists.MetaKey"/>. It is taken
+/// <c>events.counted</c> as it stood when it was retired, kept in <c>meta</c> under <see cref="CountedLists.MetaKey"/>. It is taken
 /// once, before anything can drop it: at the start (<see cref="CameraAlarmsMigration"/>, before the server answers) and, should that have failed,
 /// inside the first settings save (whose codec leaves the retired key out of what it writes).
 /// </summary>
@@ -81,7 +81,7 @@ public static class CountedBefore
 }
 
 /// <summary>
-/// Where the box is in the camera alarms conversion (F8 item 7). Before it, the old paths answer as <c>events.counted</c> did, from the lists
+/// Where the box is in the camera alarms conversion. Before it, the old paths answer as <c>events.counted</c> did, from the lists
 /// taken (<see cref="CountedBefore"/>): a camera's own event notifies only when it counted (and the built-in rule was on), and an event's
 /// footage is kept when it counted. After it, the filters decide: a notice is a subscription's, footage is a keep-footage rule's; an event
 /// that started before the conversion keeps its footage as it counted then. Once converted, always converted.
@@ -152,7 +152,7 @@ public sealed record CameraAlarmsCopy(int Filters, int Subscriptions, int Retire
 }
 
 /// <summary>
-/// The camera alarms conversion (F8 item 7): once, in one transaction, after F5b's switch. The built-in rule "Camera events
+/// The camera alarms conversion: once, in one transaction, after the switchover. The built-in rule "Camera events
 /// ticked Alert" and the Alert column become ordinary public filters with explicit conditions (<see cref="CameraAlarmsPlan"/>), named
 /// "Camera alarms"; the first keeps the built-in's id, so its places, subscriptions and rules stay as they are. Each takes the subscriptions of
 /// the notification rows of its kinds (whose system filters go: alerts are filters now), a keep-footage rule, and the built-in's priority rule;

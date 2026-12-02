@@ -10,8 +10,8 @@ using Microsoft.AspNetCore.Http;
 namespace Bullseye.Tests.Unit.Host;
 
 /// <summary>
-/// Who may call what (D21), decided on the request alone, on any platform: the serve tests check the same over a real Unix
-/// socket where one can be had. Recorded reads (Phase 1f D4) are the AI host's, beside the feed, on the feed's socket only.
+/// Who may call what, decided on the request alone, on any platform: the serve tests check the same over a real Unix
+/// socket where one can be had. Recorded reads are the AI host's, beside the feed, on the feed's socket only.
 /// </summary>
 public sealed class FeedCallGateTests : IDisposable
 {

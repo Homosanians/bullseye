@@ -6,8 +6,8 @@
  * It has no picture. There is no encoded video in this repository, and bytes that are not
  * video would only make a real media source fail. So it speaks the socket's control flow:
  * it opens, describes a stream or not, and closes with the server's codes. That a browser
- * shows the media core's real output was measured by the reviewers of Tasks 4 and 14 and is
- * tested against the running stack in Task 37, not here.
+ * shows the media core's real output was measured by hand and is
+ * tested against the running stack in the end-to-end tests, not here.
  *
  * By default every stream closes with 4004, "no stream yet", so a tile says it waits for the
  * camera. One camera, `gate`, describes its stream and then stays silent: its tile sets up a
@@ -93,7 +93,7 @@ function createMockEventsSocket(): WebSocketLike & { readonly label: string } {
     },
   };
   eventSockets.add(socket);
-  // A follow's start and end (1k D12), as the box says them to every viewer of the camera.
+  // A follow's start and end, as the box says them to every viewer of the camera.
   const unlisten = listenToAutotrack((change) => {
     if (eventSockets.has(socket)) {
       socket.onmessage?.({ data: JSON.stringify({ type: 'autotrack', autotrack: change }) });
@@ -114,7 +114,7 @@ function createMockEventsSocket(): WebSocketLike & { readonly label: string } {
 export const MOCK_FOLLOW_STEP_MS = 500;
 
 /**
- * A camera's follow socket (`devices/{id}/ptz/follow/stream`, 1k Task 10): it opens and stays open, says the box of the
+ * A camera's follow socket (`devices/{id}/ptz/follow/stream`): it opens and stays open, says the box of the
  * person followed at every step while a follow runs (swaying a little, as a person standing does), and the follow's
  * end. Nothing while nothing is followed, as on the box.
  */
@@ -229,7 +229,7 @@ export function createMockLiveSocket(
   url: string,
   script?: MockLiveScript,
 ): WebSocketLike & { readonly label: string } {
-  // Before the plain events socket: a replay's socket hears no box events (D11).
+  // Before the plain events socket: a replay's socket hears no box events.
   const replay = /\/events\/stream\?(?:.*&)?replay=([^&]+)/.exec(url);
   if (script === undefined && replay) {
     return createMockReplaySocket(decodeURIComponent(replay[1] ?? ''));

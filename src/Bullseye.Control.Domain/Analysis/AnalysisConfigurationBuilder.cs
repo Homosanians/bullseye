@@ -7,7 +7,7 @@ namespace Bullseye.Control.Domain.Analysis;
 public sealed record AnalysisCameraInput(string CameraId, EffectiveSettings Settings, bool Ptz, IReadOnlyList<Zone> Zones);
 
 /// <summary>
-/// What the AI host is told to do (1d D20): the box's site id, model and decoder, and each camera by its id. It has no field for a
+/// What the AI host is told to do: the box's site id, model and decoder, and each camera by its id. It has no field for a
 /// camera's address, login or name, nor for a path on this box's disk: the AI host may run on another machine and never
 /// connects to a camera.
 /// </summary>
@@ -17,9 +17,9 @@ public sealed record AnalysisPlan(string SiteId, string Model, string HardwareDe
     public bool AnyDetector => Cameras.Any(camera => camera.Detector);
 
     /// <summary>
-    /// True while any module has work for the AI host (1f D18): a camera on the detector, or a camera with a module switched on, such as
+    /// True while any module has work for the AI host: a camera on the detector, or a camera with a module switched on, such as
     /// plates, whose tier-2 jobs the AI host runs with detection off everywhere. Then, and only then, the AI host runs and is dialled
-    ///. The tier-2 queue's jobs and a running re-index join this with the queue (1f Task 9).
+    ///. The tier-2 queue's jobs and a running re-index join this with the queue.
     /// </summary>
     public bool NeedsAiHost => Cameras.Any(camera => camera.Detector || camera.ModulesOn.Count > 0);
 }
@@ -28,7 +28,7 @@ public sealed record AnalysisPlan(string SiteId, string Model, string HardwareDe
 /// One camera's analysis. <paramref name="Wake"/> is <c>detection.wake</c> as stored (<see cref="DetectorWake"/>); <paramref name="MeasureMotion"/>
 /// says the box measures its motion: it wakes the detector, or, under always, its motion events are recorded.
 /// <paramref name="MinBoxHeight"/> is a percent of the picture's height, 0 to 30, as the AI host takes it. <paramref name="WeakFloor"/> is
-/// <c>detection.weak_floor</c> when <c>detection.keep_weak</c> is on, and 0 when it is off: the AI host then keeps nothing weak (F7).
+/// <c>detection.weak_floor</c> when <c>detection.keep_weak</c> is on, and 0 when it is off: the AI host then keeps nothing weak.
 /// <paramref name="MotionLookbackSeconds"/> is <c>detection.motion_lookback_seconds</c>: the seconds before a server-motion wake the
 /// detector also looks at, 0 off. <paramref name="RecheckSkipped"/> is <c>detection.recheck_skipped</c>: the AI host reports what the detector had no time for.
 /// </summary>
@@ -51,7 +51,7 @@ public sealed record CameraAnalysisPlan(
     double MotionLookbackSeconds = 0,
     bool RecheckSkipped = false)
 {
-    /// <summary>The modules switched on for the camera, by manifest id (1f): the AI host runs tier-2 jobs only for these.</summary>
+    /// <summary>The modules switched on for the camera, by manifest id: the AI host runs tier-2 jobs only for these.</summary>
     public IReadOnlyList<string> ModulesOn => Modules ?? [];
 
     /// <summary>The <c>motion_source</c> an AI host from before <c>detection.wake</c> takes (<see cref="DetectorWake.LegacyMotionSource"/>).</summary>

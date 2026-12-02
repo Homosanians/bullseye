@@ -217,12 +217,12 @@ public class SecurityHeadersTests
     public async Task The_openapi_document_is_refused_to_anyone_but_an_admin(Role role)
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
-        host.Services.GetRequiredService<AccountStore>().CreateUser(new NewUser("vera", null, role, PermissionRules.DefaultFor(role), CameraScope.All, CameraScope.None, "a-long-enough-password"));
-        HttpClient vera = host.NewBrowser();
-        using HttpResponseMessage signedIn = await vera.PostAsJsonAsync("api/v1/session", new { username = "vera", password = "a-long-enough-password" });
+        host.Services.GetRequiredService<AccountStore>().CreateUser(new NewUser("userf", null, role, PermissionRules.DefaultFor(role), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        HttpClient userf = host.NewBrowser();
+        using HttpResponseMessage signedIn = await userf.PostAsJsonAsync("api/v1/session", new { username = "userf", password = "a-long-enough-password" });
         signedIn.EnsureSuccessStatusCode();
 
-        using HttpResponseMessage response = await vera.GetAsync("openapi/v1.json");
+        using HttpResponseMessage response = await userf.GetAsync("openapi/v1.json");
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Equal("urn:bullseye:problem:forbidden", JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.GetProperty("type").GetString());

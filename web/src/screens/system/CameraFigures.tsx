@@ -19,7 +19,7 @@ import {
 } from './systemWords';
 import styles from './system.module.css';
 
-/** The words of the Skipped column's (i) tip (spec, "Words on screen"; call 1: the last hour). */
+/** The words of the Skipped column's (i) tip (the last hour). */
 export const SKIPPED_TIP =
   'Frames the detector was handed but did not analyse, over the last hour: it was still working on an earlier frame. Recording is not affected; detection looks at fewer moments.';
 

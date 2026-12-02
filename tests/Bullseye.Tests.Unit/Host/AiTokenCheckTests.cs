@@ -7,7 +7,7 @@ using Bullseye.Tests.Unit.Storage;
 
 namespace Bullseye.Tests.Unit.Host;
 
-/// <summary>The media core's check of the AI host's token (D21): read from the AI host's key file, and read again when it changes.</summary>
+/// <summary>The media core's check of the AI host's token: read from the AI host's key file, and read again when it changes.</summary>
 public sealed class AiTokenCheckTests : IDisposable
 {
     private readonly TempDirectory _keys = new();

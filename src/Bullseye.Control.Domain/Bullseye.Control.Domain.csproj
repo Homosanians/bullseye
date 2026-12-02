@@ -3,11 +3,11 @@
     <ProjectReference Include="..\Bullseye.Media.Domain\Bullseye.Media.Domain.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- 1f Task 12: the first-party module manifests, read for the event kinds their tier-2 work makes (EventRecordPaths.ModuleKinds). -->
+    <!-- The first-party module manifests, read for the event kinds their tier-2 work makes (EventRecordPaths.ModuleKinds). -->
     <EmbeddedResource Include="..\Bullseye.Control.Host\Modules\manifests\*.json" LogicalName="modules/%(Filename)%(Extension)" />
-    <!-- 1g Task 6 (D5): smart search's attribute vocabulary, data and add-only. -->
+    <!-- Smart search's attribute vocabulary, data and add-only. -->
     <EmbeddedResource Include="SmartSearch\attributes.json" LogicalName="SmartSearch/attributes.json" />
-    <!-- 1h Task 10 (D12): the jurisdiction presets, data. -->
+    <!-- The jurisdiction presets, data. -->
     <EmbeddedResource Include="Privacy\presets.json" LogicalName="Privacy/presets.json" />
   </ItemGroup>
 </Project>

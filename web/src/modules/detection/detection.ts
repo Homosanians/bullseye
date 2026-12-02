@@ -2,9 +2,9 @@ import type { ModuleInfo } from '../../api/types';
 import { isReportedOff, useModules } from '../useModules';
 
 /*
- * Object detection (1d) as a module (1f Task 4): its manifest is `manifest.json` here,
+ * Object detection as a module: its manifest is `manifest.json` here,
  * a copy of the server's. Its code is the core's, since it predates modules, so unlike another
- * module its screens are drawn until the box says it is off everywhere (Q8, literal): the zone
+ * module its screens are drawn until the box says it is off everywhere (literal): the zone
  * editor, its settings rows, the Detections source of the filters and the Intelligence page's
  * detector cards. Its switch is on the Detection tab of Settings › Intelligence, its home while it
  * is off; zones already drawn are kept.

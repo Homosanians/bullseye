@@ -1,7 +1,7 @@
 namespace Bullseye.Contracts.Media;
 
 /// <summary>
-/// The sizes both ends of <c>ReadRecorded</c> (Phase 1f D4) agree on. The media core sends no access unit larger than
+/// The sizes both ends of <c>ReadRecorded</c> agree on. The media core sends no access unit larger than
 /// <see cref="MaxUnitBytes"/> (the fragment that holds one is passed over and counted in <c>fragments_skipped</c>), so a
 /// batch is never larger than <see cref="MaxMessageBytes"/>, which the AI host's channel takes as its receive limit.
 /// </summary>

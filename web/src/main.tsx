@@ -19,6 +19,7 @@ import { sessionLost } from './api/sessionLost';
 import { App } from './App';
 import { Root } from './Root';
 import { applyThemeChoice, readThemeChoice, watchThemeColor } from './theme';
+import { guardPagePinch } from './pinchGuard';
 import { listenForNotificationClicks } from './push/pushSetup';
 import { SessionGate } from './screens/SessionGate';
 import { StillLoader, StillLoaderContext } from './search/stills';
@@ -30,6 +31,8 @@ import { RecordingsUnavailable, type FetchBytes } from './video/recordedPlayer';
 // The stored theme applies before the first paint of the app, so a dark choice never flashes light.
 applyThemeChoice(readThemeChoice(), false);
 watchThemeColor();
+// The installed app's frame does not zoom under a pinch (pinchGuard.ts); every page, public ones too.
+guardPagePinch();
 
 async function start() {
   // A control plane exists now, and a production build talks to it. Builds made with
@@ -143,7 +146,7 @@ async function start() {
     const reconnecting = new URLSearchParams(window.location.search).get('reconnecting');
     if (reconnecting) box.raiseCameraAlert(reconnecting, 'camera-reconnecting', 'Reconnecting.');
     else box.raiseCameraAlert('workshop', 'camera-needs-login');
-    // ?autotrack=on starts with autotrack on for every camera (and detection), so Live offers Follow on the PTZ cameras (1k).
+    // ?autotrack=on starts with autotrack on for every camera (and detection), so Live offers Follow on the PTZ cameras.
     if (new URLSearchParams(window.location.search).get('autotrack') === 'on') {
       await box.fetch('api/v1/settings', {
         method: 'PATCH',
@@ -292,7 +295,7 @@ async function start() {
     (window as unknown as { __emitBoxEvent: (event: unknown) => void }).__emitBoxEvent =
       mockLive.emitMockBoxEvent;
     // A browser test ends a camera's follow as the box would for a reason of its own (`window.__mockFollowEnd('yard',
-    // 'lost')`, or `'taken_over', 'Anna'`), and says another viewer's follow on the events socket (`window.__emitAutotrack`).
+    // 'lost')`, or `'taken_over', 'Usera'`), and says another viewer's follow on the events socket (`window.__emitAutotrack`).
     const mockFollow = await import('./api/mockFollow');
     Object.assign(window, {
       __mockFollowEnd: mockFollow.endMockFollow,

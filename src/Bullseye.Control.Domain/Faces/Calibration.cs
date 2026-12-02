@@ -28,7 +28,7 @@ public sealed record CalibrationProposal(double? Threshold, CalibrationRule Rule
 }
 
 /// <summary>
-/// The match threshold proposed from reviewed matches and suggestions (1h D10, Q1; PR 461 review), asymmetric because lowering lets more
+/// The match threshold proposed from reviewed matches and suggestions (PR 461), asymmetric because lowering lets more
 /// strangers be named and raising only loses names:
 /// <list type="bullet">
 /// <item><b>Lowering</b> needs the one-sided 95% Clopper-Pearson upper bound on the wrong share of the reviewed matches at or above the
@@ -42,7 +42,7 @@ public sealed record CalibrationProposal(double? Threshold, CalibrationRule Rule
 /// A whole percent, as the threshold is shown as one. Pure.
 /// </summary>
 /// <remarks>
-/// The numbers are the proposal's criteria (the plan's and the web contract's <c>FACE_CALIBRATION_REVIEWED_MIN</c>,
+/// The numbers are the proposal's criteria (the design's and the web contract's <c>FACE_CALIBRATION_REVIEWED_MIN</c>,
 /// <c>FACE_CALIBRATION_WRONG_MIN</c>) and the bound's confidence, not thresholds a match is held to, so they are not settings.
 /// </remarks>
 public static class Calibration

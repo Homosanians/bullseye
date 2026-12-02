@@ -50,7 +50,7 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'No detections from X yet': "the Feed's EmptyState words (feedEmptyWords)",
     'No events from these cameras yet': "the Feed's EmptyState words (feedEmptyWords)",
   },
-  // The catalog holds the words, used by t() inside the Plates EmptyState (1f Task 17).
+  // The catalog holds the words, used by t() inside the Plates EmptyState.
   'i18n/generated/english.ts': {
     'No plates read yet': "the Plates screen's EmptyState words (plates.noReads)",
     'No filter checks the mode yet':
@@ -59,8 +59,9 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'No faces seen yet': "Recent sightings' EmptyState words (faces.noSightings, FaceSightings)",
     'No people you are shown yet':
       "the Person condition's EmptyState words (faces.conditionNoPeople, PersonCard)",
-    'No one else is enrolled yet':
-      "Identify's EmptyState words (faces.noOneToAddTo, WhoIsThis)",
+    'No one else is enrolled yet': "Identify's EmptyState words (faces.noOneToAddTo, WhoIsThis)",
+    'No measurement yet.':
+      "the Face coverage card's state before its first run, beside Run (faceCoverage.none): a fact, not a list",
   },
   'screens/Logs.tsx': {
     'No events yet': "the Logs EmptyState's words (emptyText)",

@@ -2,12 +2,12 @@ import { appendFileSync } from 'node:fs';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
 /*
- * Phase 1b through a real browser, against the running box and CameraSim
+ * People, events, cases and sharing through a real browser, against the running box and CameraSim
  * (`bash deploy/e2e.sh <image> --browser`):
  *   - a case shared by link opens in a browser with no account and plays its clip; a device past
  *     the link's limit is refused, and a revoked link stops opening on the device that had it;
  *   - camera events from CameraSim's event camera 1 are marks on the one-camera view and rows of
- *     the Logs screen (the API half of that check is tests/Bullseye.Tests.E2E/Phase1bTests.cs).
+ *     the Logs screen (the API half of that check is tests/Bullseye.Tests.E2E/AccessAndNoticesTests.cs).
  * The cameras and the case the tests make are removed again after each, so that the specs after
  * this one (small-recorder expects no camera) find the box as they expect. The share token is a
  * secret of the run: it is written to BULLSEYE_E2E_MARKERS, and deploy/e2e.sh checks that no line of
@@ -145,7 +145,7 @@ test('a case shared by link opens in a browser and stops when revoked', async ({
   baseURL,
 }) => {
   await signIn(page);
-  const id = await adopt(page, CAMERA, 'Phase 1b shared');
+  const id = await adopt(page, CAMERA, 'Walk shared');
 
   // Twelve seconds of footage to put in the clip.
   let from = 0;
@@ -174,7 +174,7 @@ test('a case shared by link opens in a browser and stops when revoked', async ({
     .toBeGreaterThan(15_000);
 
   const made = await expectAnswer<{ id: string }>(
-    api(page, 'POST', 'cases', { title: 'Phase 1b shared' }),
+    api(page, 'POST', 'cases', { title: 'Walk shared' }),
     201,
     'new case',
   );
@@ -207,7 +207,7 @@ test('a case shared by link opens in a browser and stops when revoked', async ({
   try {
     await test.step('a device with no account opens the link: the clip plays', async () => {
       await viewer.goto(link);
-      await expect(viewer.getByRole('heading', { name: 'Phase 1b shared' })).toBeVisible({
+      await expect(viewer.getByRole('heading', { name: 'Walk shared' })).toBeVisible({
         timeout: 30_000,
       });
       await viewer.getByRole('button', { name: 'Play', exact: true }).click();
@@ -226,7 +226,7 @@ test('a case shared by link opens in a browser and stops when revoked', async ({
       // Before the revoke it still opens there (the device is the one the link counted)...
       await viewer.goto('about:blank');
       await viewer.goto(link);
-      await expect(viewer.getByRole('heading', { name: 'Phase 1b shared' })).toBeVisible({
+      await expect(viewer.getByRole('heading', { name: 'Walk shared' })).toBeVisible({
         timeout: 30_000,
       });
       await expectAnswer(
@@ -250,7 +250,7 @@ test('a camera event from the simulator is a mark on the one-camera view and a r
   request,
 }) => {
   await signIn(page);
-  const id = await adopt(page, EVENT_CAMERA, 'Phase 1b events');
+  const id = await adopt(page, EVENT_CAMERA, 'Walk events');
   await expect
     .poll(
       async () =>

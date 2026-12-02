@@ -7,7 +7,7 @@ import { isModuleOn } from './useModules';
 import { useViewedModules } from './ModuleSearchFilters';
 
 /*
- * The filter-condition contribution point (1g Task 14): additive, found by file like
+ * The filter-condition contribution point: additive, found by file like
  * the search filters (`searchFilters.tsx`), so adding a module adds no import to the core and the
  * core names no module.
  *

@@ -11,7 +11,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Modules;
 
 /// <summary>
-/// The filter born with a module's list (1f Q1; Task 14): a public filter whose one condition is <c>list_match</c> on the
+/// The filter born with a module's list: a public filter whose one condition is <c>list_match</c> on the
 /// list, named after it, at the filter's own urgency, kept as the list's <c>rule_id</c>. Every step runs inside the list's own transaction:
 /// made with the list, renamed with it while it still bears the list's old name, deleted with it.
 /// </summary>
@@ -81,7 +81,7 @@ public static class ListFilters
     }
 
     /// <summary>
-    /// Gives every list made before Task 14 (no <c>rule_id</c>) its filter, every active admin subscribed (who made the list is not kept); how
+    /// Gives every list made before lists had filters (no <c>rule_id</c>) its filter, every active admin subscribed (who made the list is not kept); how
     /// many. Idempotent: a list with a filter is left as it is.
     /// </summary>
     public static int Backfill(SqliteConnection connection, SqliteTransaction transaction)
@@ -154,7 +154,7 @@ public static class ListFilters
     private static string Cut(string text) => text.Length <= FilterLimits.MaxNameLength ? text : text[..FilterLimits.MaxNameLength].TrimEnd();
 }
 
-/// <summary>At each start, gives the lists made before 1f Task 14 their filters (<see cref="ListFilters.Backfill"/>); a failure is logged and tried at the next start.</summary>
+/// <summary>At each start, gives the lists made before lists had filters their filters (<see cref="ListFilters.Backfill"/>); a failure is logged and tried at the next start.</summary>
 public sealed class ListFilterBackfill(ControlDatabase database, ILogger logger) : IHostedService
 {
     public Task StartAsync(CancellationToken cancellationToken)

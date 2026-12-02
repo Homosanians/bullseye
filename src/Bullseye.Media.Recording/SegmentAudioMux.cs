@@ -7,7 +7,7 @@ namespace Bullseye.Media.Recording;
 public readonly record struct MuxedAudioFragment(ReadOnlyMemory<byte> Bytes, long StartTicks, long DurationTicks, int Frames);
 
 /// <summary>
-/// The audio track of one segment (D3, D9): it holds the camera's audio frames until the video reaches past them, and makes
+/// The audio track of one segment: it holds the camera's audio frames until the video reaches past them, and makes
 /// them into fragments of track 2, each about a second long, with every hole longer than the fill rule's filled by silent frames
 /// (<see cref="AudioSilenceFill"/>). Its decode times count from the segment's first video frame, as the video's do.
 /// <para>
@@ -19,7 +19,7 @@ public readonly record struct MuxedAudioFragment(ReadOnlyMemory<byte> Bytes, lon
 /// </summary>
 public sealed class SegmentAudioMux
 {
-    /// <summary>The longest audio fragment: about one second of audio (D3).</summary>
+    /// <summary>The longest audio fragment: about one second of audio.</summary>
     public static readonly TimeSpan FragmentLength = TimeSpan.FromSeconds(1);
 
     /// <summary>The most frames held for a segment before the oldest go: far more than a group of pictures of any codec.</summary>
@@ -106,7 +106,7 @@ public sealed class SegmentAudioMux
 
     /// <summary>
     /// After a fault of the audio code: the frames held go, the camera's frames within the segment from here are dropped, and every later
-    /// <see cref="Take"/> writes silence up to its moment, so the track has no hole where the video goes on (D9). What the
+    /// <see cref="Take"/> writes silence up to its moment, so the track has no hole where the video goes on. What the
     /// failed take had counted past the fragments handed out is forgotten. Returns how many frames were held.
     /// </summary>
     public int FillOnly()

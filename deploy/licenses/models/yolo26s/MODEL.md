@@ -1,6 +1,6 @@
 # YOLO26s (an upload-only detector)
 
-The entry `yolo26s` of `src/Bullseye.Ai.Inference/models.json`. Not built
+The entry `yolo26s` of `src/Bullseye.Ai.Inference/models.json`, added on request. Not built
 in and not the default: an admin uploads the file in the model library, then chooses it with `detection.model`.
 
 - **File:** `yolo26s.onnx`, 38,291,209 bytes, SHA-256 `8263eba632f44aaea8f50911015ef82de509d81a566c4bb8e9d54fdda4315543`.

@@ -11,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// A project decision, F5b (F4's preconditions): the rules' verdict of each event is kept in the log database as it arrives, sticky, across restarts,
+/// A project decision, the switchover (the rules copy's preconditions): the rules' verdict of each event is kept in the log database as it arrives, sticky, across restarts,
 /// and goes with its event; the footage set reads the kept verdicts once; the filters, subscriptions and rules are read again only when one of
 /// them changed.
 /// </summary>
@@ -67,7 +67,7 @@ public sealed class VerdictStoreTests
             new("gate", "server_analytics", "person", switched.AddMinutes(1), null, Alert: false, EventId: "e-kept"),
         ]);
 
-        // Before the switch: as today's path left it. After: only a kept verdict keeps (the review item's spread is gone, controller's ruling).
+        // Before the switch: as today's path left it. After: only a kept verdict keeps (the review item's spread is gone).
         Assert.Equal([true, false, true], rows.Select(row => row.Alert));
     }
 

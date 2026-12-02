@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 
 /*
  * The time scroller's gestures with fingers, on the standing scale of the tablet held upright
- * (Task 71; the phone held upright is in phoneLayout.spec.ts): the
+ * (the phone held upright is in phoneLayout.spec.ts): the
  * track dragged pans the window and a flick carries it on, the handle held at the end scrolls
  * it, and two fingers zoom. The touches are the browser's own, sent through the DevTools
  * protocol, so the page sees real pointer events with touch as their type. The mouse is in

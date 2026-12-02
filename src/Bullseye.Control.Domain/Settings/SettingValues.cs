@@ -212,7 +212,7 @@ public enum RetentionEventQuality
     Low,
 }
 
-/// <summary>Which stream of a camera the live view plays (Task 52). It never changes what is recorded.</summary>
+/// <summary>Which stream of a camera the live view plays. It never changes what is recorded.</summary>
 public enum LiveQuality
 {
     /// <summary>The sub stream in the grid and the main stream in the large view, and a tile hovered or pressed opens main out of sight.</summary>
@@ -226,7 +226,7 @@ public enum LiveQuality
 }
 
 /// <summary>
-/// Whose timestamps a camera's footage gets (<c>cameras.timestamps</c>, Task 69). Cheap firmware often runs its media clock at the
+/// Whose timestamps a camera's footage gets (<c>cameras.timestamps</c>). Cheap firmware often runs its media clock at the
 /// wrong rate, which would store a minute of video as half a minute.
 /// </summary>
 public enum CameraTimestamps
@@ -320,7 +320,7 @@ public enum UpdateChannel
     Beta,
 }
 
-/// <summary>When a live tile shows the camera name and its status (Task 63).</summary>
+/// <summary>When a live tile shows the camera name and its status.</summary>
 public enum LiveLabels
 {
     /// <summary>The label shows all the time.</summary>
@@ -333,7 +333,7 @@ public enum LiveLabels
     Off,
 }
 
-/// <summary>The control the PTZ panel shows (Task 89).</summary>
+/// <summary>The control the PTZ panel shows.</summary>
 public enum PtzPad
 {
     /// <summary>Drag a stick to move the camera.</summary>
@@ -343,7 +343,7 @@ public enum PtzPad
     Buttons,
 }
 
-/// <summary>Whether face recognition's middle tier runs on a camera (<see cref="SettingPaths.FaceMiddleTier"/>, 1h D5).</summary>
+/// <summary>Whether face recognition's middle tier runs on a camera (<see cref="SettingPaths.FaceMiddleTier"/>).</summary>
 public enum MiddleTierMode
 {
     /// <summary>On for cameras whose main stream is 4 MP or less.</summary>
@@ -356,7 +356,7 @@ public enum MiddleTierMode
     Off,
 }
 
-/// <summary>How the AI host decodes video (<c>analysis.hw_decode</c>, 1d D4).</summary>
+/// <summary>How the AI host decodes video (<c>analysis.hw_decode</c>).</summary>
 public enum HardwareDecodeMode
 {
     /// <summary>VA-API when it works on the box, else software.</summary>
@@ -370,7 +370,7 @@ public enum HardwareDecodeMode
 }
 
 /// <summary>
-/// How a click on the picture (click to move) and a tap of a pad button move a PTZ camera (PTZ round 2). The joystick and a held
+/// How a click on the picture (click to move) and a tap of a pad button move a PTZ camera. The joystick and a held
 /// button are always a continuous move in the generic velocity space; these are for moves by an amount, which autotracking will use too. The generic mode
 /// (a short velocity move) was removed by the owner on 2026-10-29; a stored <c>generic</c> is read as no value, so the camera is on auto.
 /// </summary>
@@ -390,7 +390,7 @@ public enum PtzMoveMode
 }
 
 /// <summary>
-/// How autotrack moves a PTZ camera (<c>autotrack.move_mode</c>, 1k D6). Set per camera only. Steps go through the camera's own
+/// How autotrack moves a PTZ camera (<c>autotrack.move_mode</c>). Set per camera only. Steps go through the camera's own
 /// <c>ptz.move_mode</c>, as click to move does.
 /// </summary>
 public enum AutotrackMoveMode
@@ -420,7 +420,7 @@ public enum AutotrackAim
     Edges,
 }
 
-/// <summary>How a picture fills a tile whose shape differs from the picture's (Task 63).</summary>
+/// <summary>How a picture fills a tile whose shape differs from the picture's.</summary>
 public enum PictureFit
 {
     /// <summary>The whole picture shows, with bars on two sides.</summary>

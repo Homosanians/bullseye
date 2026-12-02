@@ -190,13 +190,13 @@ export interface PlaybackView {
   /** The files of the run fetched with sound and how many came silent (the stats overlay); null without sound. */
   soundFiles?: () => { silent: number; fetched: number } | null;
   /**
-   * The sound of the footage at the picture (D19): the first audio that can still be heard from
+   * The sound of the footage at the picture: the first audio that can still be heard from
    * the segment under the picture on, null where none is recorded, undefined until a listing has
    * said (the speaker waits for it). For the tile's sound (`useTileAudio`'s `recorded`).
    */
   audio?: SegmentAudio | null;
   /**
-   * The run's sound, or null for none (D6: muted playback fetches no audio). A change is a new
+   * The run's sound, or null for none (muted playback fetches no audio). A change is a new
    * player from the picture's moment, its frame held until the new one has a picture, paused if
    * it was; the same sound again changes nothing.
    */
@@ -221,7 +221,7 @@ export interface RecordedSound {
 
 /**
  * The audio at `timeMs` of the segments listed: from the segment under it, the first that can be
- * heard (D19's run); null where none can; undefined where no listed segment holds the moment.
+ * heard (the run's one format); null where none can; undefined where no listed segment holds the moment.
  */
 export function audioAt(
   segments: readonly RecordedSegment[],
@@ -357,7 +357,7 @@ export function usePlayback({
   const fellBack = useRef<StreamRole | null>(null);
   /**
    * Another camera was picked while the picture was paused: the next camera's first player is
-   * paused too (the viewer's pause goes with them from camera to camera, Task 78).
+   * paused too (the viewer's pause goes with them from camera to camera).
    */
   const carryPause = useRef(false);
   const [fell, setFell] = useState<StreamRole | null>(null);
@@ -659,7 +659,7 @@ export function usePlayback({
             return found;
           },
           nextFootage: nextFootageOf(api, deviceId, forRole, () => latest.current.coverage()),
-          // Muted, today's address; with sound, the view that carries it (D19).
+          // Muted, today's address; with sound, the view that carries it.
           url: (segment, view) =>
             view === undefined
               ? api.segmentUrl(deviceId, forRole, segment.start)

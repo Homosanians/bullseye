@@ -259,19 +259,19 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'appearance-condition',
     title: 'Smart search: Appearance',
-    rule: "Filters (1g Task 14): an Appearance condition is its own card, contributed by Smart search. What is a Select of the attributes Bullseye can tell apart, in words; Values are the attribute's values as toggle chips, any of them; At least is Good or Strong, never a number. Its words come from the module's catalog.",
+    rule: "Filters: an Appearance condition is its own card, contributed by Smart search. What is a Select of the attributes Bullseye can tell apart, in words; Values are the attribute's values as toggle chips, any of them; At least is Good or Strong, never a number. Its words come from the module's catalog.",
     draw: () => <AppearanceSpecimen />,
   },
   {
     id: 'describes-condition',
     title: 'Smart search: Described as',
-    rule: "Filters (1g Task 14): a Described as condition is a sentence and how sure, Good or Strong. A sentence Bullseye cannot read is refused at the field, and the editor's one Save carries the mark: no status line.",
+    rule: "Filters: a Described as condition is a sentence and how sure, Good or Strong. A sentence Bullseye cannot read is refused at the field, and the editor's one Save carries the mark: no status line.",
     draw: () => <DescribesSpecimen />,
   },
   {
     id: 'ranked-results',
     title: 'Ranked results and their reasons',
-    rule: "Search (1g Task 13): while a sentence or a filter's attributes are asked, Smart search's results take the list's place: one result per object as its own event, a sentence's best first (\"Best matches first\", no day headings), each with its surest reason as a word and a score beside its press and the others behind an (i). A scene is a result whose kind word says Scene once, then its span; its player says Scene and the span, never a detector's tag. Attributes are matched through a saved filter's conditions, newest first, each still saying its attribute as a word and a score. Words lifted out of the sentence are removable chips; a sentence that could not be read is a warning Callout, and the other filters' results stay newest first, unranked, never a 0. The spans not searched are named under the list in words.",
+    rule: "Search: while a sentence or a filter's attributes are asked, Smart search's results take the list's place: one result per object as its own event, a sentence's best first (\"Best matches first\", no day headings), each with its surest reason as a word and a score beside its press and the others behind an (i). A scene is a result whose kind word says Scene once, then its span; its player says Scene and the span, never a detector's tag. Attributes are matched through a saved filter's conditions, newest first, each still saying its attribute as a word and a score. Words lifted out of the sentence are removable chips; a sentence that could not be read is a warning Callout, and the other filters' results stay newest first, unranked, never a 0. The spans not searched are named under the list in words.",
     draw: () => <RankedSpecimen />,
   },
   {

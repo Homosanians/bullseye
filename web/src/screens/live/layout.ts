@@ -2,7 +2,7 @@ import { DESKTOP_MIN_PX, TABLET_MIN_PX, WIDE_MIN_PX, XWIDE_MIN_PX } from '../../
 import { MIN_TILE_PX, wallColumns } from '../wallFit';
 
 /**
- * TODO(1j Task 1): switch these to the import from the live-views contract once Task 1 has merged.
+ * TODO: switch these to the import from the live-views contract.
  * Declared locally, with the same literal union, until then.
  */
 export const LIVE_VIEW_PRESETS = [
@@ -28,7 +28,7 @@ export interface LiveViewShape {
 export interface PresetShape {
   columns: number;
   rows: number;
-  /** 1 for a plain grid; the large tile's side, in cells, for a "one large" preset (D3). */
+  /** 1 for a plain grid; the large tile's side, in cells, for a "one large" preset. */
   largeSpan: number;
   slotsPerPage: number;
 }
@@ -52,8 +52,8 @@ export function presetShape(preset: LiveViewPreset): PresetShape {
 }
 
 /**
- * 160 px below 1024 px wide, else MIN_TILE_PX (200). Q6 for a phone; a tablet keeps the 160 px
- * floor its grid had before Task 5a, so that held upright it shows two beside the cards.
+ * 160 px below 1024 px wide, else MIN_TILE_PX (200). A phone and a tablet keep the 160 px
+ * floor, so that held upright it shows two beside the cards.
  */
 export function minTileWidth(viewportWidth: number): number {
   return viewportWidth < DESKTOP_MIN_PX ? 160 : MIN_TILE_PX;
@@ -67,7 +67,7 @@ export interface PlacedSlot {
 }
 
 export interface FixedLayout {
-  /** The columns shown: the preset's, or fewer where it does not fit (D4). */
+  /** The columns shown: the preset's, or fewer where it does not fit. */
   columns: number;
   /** True when columns were dropped, so the grid scrolls. */
   reflowed: boolean;
@@ -117,7 +117,7 @@ export function fixedLayout(input: {
   return { columns, reflowed, placed, fitWidth };
 }
 
-/** The browser's Columns choice for All cameras and automatic views (D5 as amended, L7). */
+/** The browser's Columns choice for All cameras and automatic views. */
 export type ColumnsChoice = 'auto' | 1 | 2 | 3 | 4 | 5 | 6;
 export const COLUMNS_CHOICES: readonly ColumnsChoice[] = ['auto', 1, 2, 3, 4, 5, 6];
 
@@ -127,7 +127,7 @@ export function parseColumnsChoice(raw: string | null): ColumnsChoice {
 }
 
 /**
- * Auto's number by the viewport's width class (D5 as amended): 1 on a phone, 2 on a tablet,
+ * Auto's number by the viewport's width class: 1 on a phone, 2 on a tablet,
  * 3 on a desktop, 4 from 1920 px and 5 from 2560 px. A phone held sideways gets 2 at any width.
  */
 export function autoClassColumns(viewportWidth: number, landscapePhone: boolean): number {
@@ -139,13 +139,13 @@ export function autoClassColumns(viewportWidth: number, landscapePhone: boolean)
   return 5;
 }
 
-/** D4's fit: the most columns of at least `min` px that a box of `width` holds, at least 1. */
+/** The fit: the most columns of at least `min` px that a box of `width` holds, at least 1. */
 function fitColumns(width: number, min: number, gap: number): number {
   return Math.max(1, Math.floor((width + gap) / (min + gap)));
 }
 
 /**
- * D5 as amended: min(choice or Auto's class number, count, fit(gridWidth, minTileWidth(viewportWidth))), at least 1.
+ * min(choice or Auto's class number, count, fit(gridWidth, minTileWidth(viewportWidth))), at least 1.
  *
  * Two widths: the width class that gives Auto its number is the viewport's; the fit is the grid's
  * own box (with the cards and the scroller open, a 1024 px window has a grid of about 510 px, so
@@ -178,10 +178,10 @@ export interface PageFit {
 }
 
 /**
- * The columns a page of an automatic view shows (D5 as amended). Full screen on Auto keeps
- * `wallColumns` (Task 81): the biggest tiles that fit every camera on the screen. Everywhere else,
+ * The columns a page of an automatic view shows. Full screen on Auto keeps
+ * `wallColumns`: the biggest tiles that fit every camera on the screen. Everywhere else,
  * and in full screen with a number chosen, `autoColumns` on the grid's box. Without `fit`, the
- * full-screen wall fit on Auto (Task 4's form).
+ * full-screen wall fit on Auto.
  */
 export function pageColumns(
   count: number,
@@ -229,7 +229,7 @@ export function chosenColumns(input: {
 }
 
 /**
- * Tiles per screen of an automatic view with cycling on (D5 as amended): the columns shown
+ * Tiles per screen of an automatic view with cycling on: the columns shown
  * (`pageColumns`) times the rows that fit without scrolling, at least one full row. `count` is the
  * number of cameras and `screen` the grid's own box. Pass `fit` whenever the page is drawn with
  * the Columns choice; so a page on Auto at 1440 px holds 3 columns by the rows that fit, and never
@@ -250,7 +250,7 @@ export function autoPerPage(
   return shown * Math.max(1, rows);
 }
 
-/** Pages of a fixed view: its `pages`. Pages of an automatic view with cycling on: how many screens its cameras need at the columns shown (D5); 1 otherwise. */
+/** Pages of a fixed view: its `pages`. Pages of an automatic view with cycling on: how many screens its cameras need at the columns shown; 1 otherwise. */
 export function pageCount(
   view: Pick<LiveViewShape, 'layout' | 'slots' | 'cycle'>,
   screen: { width: number; height: number },

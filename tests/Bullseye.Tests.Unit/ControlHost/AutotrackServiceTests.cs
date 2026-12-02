@@ -25,7 +25,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The follow itself (1k Task 8): the whole control host in memory with a fake AI host that picks and streams the target, and a simulated PTZ camera in process
+/// The follow itself: the whole control host in memory with a fake AI host that picks and streams the target, and a simulated PTZ camera in process
 /// (its delay, its one axis at a time, its whole-second timeouts) whose ONVIF calls are recorded.
 /// </summary>
 public class AutotrackServiceTests
@@ -292,7 +292,7 @@ public class AutotrackServiceTests
         await rig.UntilAsync(() => rig.Ai.OwnMoves.Any(state => state.CameraId == "gate" && !state.Moving && state.OwnMove), "the move's end told as our own");
     }
 
-    /// <summary>A follow of the gate with zoom on, on a camera that zooms and says how far (1k Task 12).</summary>
+    /// <summary>A follow of the gate with zoom on, on a camera that zooms and says how far.</summary>
     private static Task<Rig> ZoomingAsync() => FollowingAsync(before: rig =>
     {
         PtzStore store = rig.Host.Services.GetRequiredService<PtzStore>();
@@ -319,7 +319,7 @@ public class AutotrackServiceTests
     [Fact]
     public async Task A_zoom_tells_the_AI_host_its_growth_once_the_camera_took_it_and_while_it_runs()
     {
-        // 1k Task 12: the zoom call returns only once the zoom is over, so its motion goes to the AI host as soon as the camera took the zoom: held at the AI
+        // The zoom call returns only once the zoom is over, so its motion goes to the AI host as soon as the camera took the zoom: held at the AI
         // host, the zoom has reached the camera and has not been stopped yet.
         var gate = new TaskCompletionSource();
         await using Rig rig = await ZoomingAsync();

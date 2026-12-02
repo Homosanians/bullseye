@@ -8,7 +8,7 @@ namespace Bullseye.Control.Host.Store;
 /// <summary>
 /// A named list of identities: "Banned plates", "Family cars". <see cref="Cooldown"/> is the list's own wait
 /// between two pushes about one identity on one camera; null follows <c>notifications.break_time</c>. <see cref="RuleId"/> is the
-/// filter born with the list (Q1, 1f Task 14), deleted with it; null for a list made before Task 14.
+/// filter born with the list, deleted with it; null for a list made before lists had filters.
 /// </summary>
 public sealed record IdentityList(string Id, string Module, string Name, string? RuleId, TimeSpan? Cooldown, DateTimeOffset Created);
 
@@ -16,8 +16,8 @@ public sealed record IdentityList(string Id, string Module, string Name, string?
 public sealed record ListMember(string ListId, string IdentityId, string Module, DateTimeOffset Added, string AddedBy);
 
 /// <summary>
-/// The lists and their members: <c>lists</c> and <c>list_members</c> in <c>control.sqlite</c> (1f Task 10). One schema for every
-/// module (Q2); every row carries its module, and a list holds only identities of its own module. A list's name is unique within its
+/// The lists and their members: <c>lists</c> and <c>list_members</c> in <c>control.sqlite</c>. One schema for every
+/// module; every row carries its module, and a list holds only identities of its own module. A list's name is unique within its
 /// module. Deleting a list deletes its members and cooldowns (ON DELETE CASCADE); the identities stay.
 /// </summary>
 public sealed class ListStore(ControlDatabase database, TimeProvider time)
@@ -29,7 +29,7 @@ public sealed class ListStore(ControlDatabase database, TimeProvider time)
 
     /// <summary>
     /// Makes a list. Null when the module already has a list of that name. <paramref name="born"/>, when given, makes the list's filter in the
-    /// same transaction (1f Q1) and returns its id, kept as the list's <see cref="IdentityList.RuleId"/>.
+    /// same transaction and returns its id, kept as the list's <see cref="IdentityList.RuleId"/>.
     /// </summary>
     public IdentityList? Create(string module, string name, TimeSpan? cooldown = null, Func<SqliteConnection, SqliteTransaction, IdentityList, string>? born = null)
     {
@@ -92,7 +92,7 @@ public sealed class ListStore(ControlDatabase database, TimeProvider time)
 
     /// <summary>
     /// Changes a list's name, cooldown and rule. False when there is no such list or the name is taken in its module. <paramref name="changed"/>,
-    /// when given, runs in the same transaction after the change with the list as it was (1f Task 14: its filter's name follows it).
+    /// when given, runs in the same transaction after the change with the list as it was (its filter's name follows it).
     /// </summary>
     public bool Update(string id, string name, TimeSpan? cooldown, string? ruleId, Action<SqliteConnection, SqliteTransaction, IdentityList>? changed = null)
     {
@@ -124,7 +124,7 @@ public sealed class ListStore(ControlDatabase database, TimeProvider time)
 
     /// <summary>
     /// Deletes a list with its members and cooldowns; its identities stay. False when there was none. <paramref name="gone"/>, when given, runs
-    /// in the same transaction with the list as it was (1f Task 14: its filter goes with it); a failure there keeps the list.
+    /// in the same transaction with the list as it was (its filter goes with it); a failure there keeps the list.
     /// </summary>
     public bool Delete(string id, Action<SqliteConnection, SqliteTransaction, IdentityList>? gone = null)
     {
@@ -228,7 +228,7 @@ public sealed class ListStore(ControlDatabase database, TimeProvider time)
     }
 
     /// <summary>
-    /// Every text an identity on one of the module's lists is known by, with its list (1f Task 14): what a read is matched against. By list,
+    /// Every text an identity on one of the module's lists is known by, with its list: what a read is matched against. By list,
     /// then by when the identity was put on it.
     /// </summary>
     public IReadOnlyList<ListEntry> Entries(string module)

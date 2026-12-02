@@ -106,7 +106,7 @@ public sealed record AudioTrackConfiguration(AudioFormat Format)
 
     private static readonly int[] AacRates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
 
-    /// <summary>An OpusHead (RFC 7845 section 5.1) with the given fields, as Task 2's ingest builds it.</summary>
+    /// <summary>An OpusHead (RFC 7845 section 5.1) with the given fields, as the ingest builds it.</summary>
     internal static byte[] OpusHead(int channels, ushort preSkip, short gain)
     {
         var head = new byte[OpusHeadLength];

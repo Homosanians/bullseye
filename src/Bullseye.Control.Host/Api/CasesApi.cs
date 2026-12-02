@@ -51,7 +51,7 @@ public sealed record NewClipRequest(string? CameraId, string? Stream, DateTimeOf
 public sealed record UpdateClipRequest(string? Note, DateTimeOffset? Start, DateTimeOffset? End);
 
 /// <summary>
-/// Cases (D10, D11): a title, a summary and clips of footage with notes, kept for good while they are in a case, and the case as
+/// Cases: a title, a summary and clips of footage with notes, kept for good while they are in a case, and the case as
 /// one ZIP archive. Every route needs <see cref="AccessAction.ManageCases"/> (Playback and a view scope that holds a camera); the
 /// camera of a clip is checked in the handler, since it is in the body and not in the route.
 /// <para>
@@ -164,7 +164,7 @@ public static class CasesApi
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
-        // Task 19: a case shared by a signed, revocable link (D12, D13). The link is answered once, at its making.
+        // A case shared by a signed, revocable link. The link is answered once, at its making.
         group.MapPost("cases/{caseId}/shares", ShareAsync)
             .RequireAccess(AccessAction.ManageCases)
             .RequireFeature(FeatureRules.Cases, FeatureLevel.View)
@@ -290,7 +290,7 @@ public static class CasesApi
             return Problems.Missing("The case");
         }
 
-        // Deleting a case deletes its clips: every clip's camera must be one the user may play back (review, 2026-11-11), unless they are an admin.
+        // Deleting a case deletes its clips: every clip's camera must be one the user may play back (2026-11-11), unless they are an admin.
         if (!MayDelete(context, found))
         {
             return Forbidden("The case holds clips of cameras you may not see, so only an admin may delete it.");
@@ -480,7 +480,7 @@ public static class CasesApi
             return Problems.Missing("The clip");
         }
 
-        // A clip of a camera the user may not play back is not theirs to take out (review, 2026-11-11), unless they are an admin.
+        // A clip of a camera the user may not play back is not theirs to take out (2026-11-11), unless they are an admin.
         if (!AccessControl.Decide(context.Principal(), AccessAction.ChangeSystemSettings).Allowed && !MayPlay(context.Principal(), clip.CameraId))
         {
             return Forbidden("You may not play back this clip's camera, so you may not remove it.");
@@ -527,7 +527,7 @@ public static class CasesApi
     }
 
     /// <summary>
-    /// Streams the case's ZIP of <paramref name="clips"/> (D11): the owner's download and a share link's (Task 19) are this one path,
+    /// Streams the case's ZIP of <paramref name="clips"/>: the owner's download and a share link's are this one path,
     /// so a shared download is the same archive. The caller has chosen the clips and checked who asks.
     /// </summary>
     /// <param name="leftOut">How many clips of the case were left out, for the README.</param>
@@ -710,7 +710,7 @@ public static class CasesApi
 
     /// <summary>
     /// Whether the caller may delete a case: they reach it (their own, or every case at manage), and every one of its clips is of a camera
-    /// they may play back, or they are an admin (review, 2026-11-11: deleting a case deletes clips, as removing one does).
+    /// they may play back, or they are an admin (2026-11-11: deleting a case deletes clips, as removing one does).
     /// </summary>
     private static bool MayDelete(HttpContext context, CaseRecord found)
     {

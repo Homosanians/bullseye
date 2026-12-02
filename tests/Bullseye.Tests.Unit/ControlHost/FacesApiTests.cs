@@ -17,7 +17,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1h Task 7: the faces module's people, lists and samples on a real host. The module is available in the shipped manifest;
+/// The faces module's people, lists and samples on a real host. The module is available in the shipped manifest;
 /// these tests still run it from a copy with the flag forced off. Faces are synthetic: placeholder JPEG bytes and made-up vectors; no real face or
 /// name.
 /// </summary>
@@ -196,7 +196,7 @@ public sealed class FacesApiTests
         string person = (await Enrol(host, "Person A", sighting)).GetProperty("id").GetString()!;
         string sample = host.Services.GetRequiredService<FaceSampleStore>().Samples(person)[0].Id;
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.71"));
-        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+        await ScopedUser.ViewOnly("userf", "gate").SignInAsync(host, viewer);
 
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync(People, new { name = "Person B", sightingId = sighting })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync($"{People}/{person}/samples", new { sightingId = sighting })).StatusCode);
@@ -217,7 +217,7 @@ public sealed class FacesApiTests
 
         string person = (await Enrol(host, "Person A", Sighting(host, "gate", new Face(120, 0.8)))).GetProperty("id").GetString()!;
 
-        // Enrolling makes no filter and puts the person on no list: only a list's own filter ever alerts for a face (Task 11).
+        // Enrolling makes no filter and puts the person on no list: only a list's own filter ever alerts for a face.
         Assert.Equal(filters, Rows(host, "filters"));
         Assert.Equal(0, Rows(host, "list_members"));
         Assert.Empty((await host.Client.GetFromJsonAsync<JsonElement>($"{People}/{person}")).GetProperty("lists").EnumerateArray());
@@ -307,7 +307,7 @@ public sealed class FacesApiTests
         Assert.NotNull(host.Services.GetRequiredService<ObjectStore>().Find(seen));
         Assert.Equal(events, LogRows(host, "events"));
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
-        // 1h D11: a start row and an end row, each once, and no other row for the delete.
+        // A start row and an end row, each once, and no other row for the delete.
         // Both refer to the person by their id, never by name: the name is read when a row is shown.
         Assert.Single(audit, entry => entry.Action == "identity_delete_started" && entry.Target == AuditTargets.Identity(a));
         Assert.Single(audit, entry => entry.Action == "identity_deleted" && entry.Target == AuditTargets.Identity(a));
@@ -347,7 +347,7 @@ public sealed class FacesApiTests
         await host.SignInAsync();
         (string person, string sample) = Stored(host, "Person A", 1);
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.71"));
-        await ScopedUser.ViewOnly("vera").SignInAsync(host, viewer);
+        await ScopedUser.ViewOnly("userf").SignInAsync(host, viewer);
 
         // Without the faces feature a gallery is never shown, cameras or none.
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync(People)).StatusCode);
@@ -359,7 +359,7 @@ public sealed class FacesApiTests
     [Fact]
     public async Task A_face_push_picture_is_served_to_whoever_may_see_the_cameras_recordings()
     {
-        // 1h Task 11: a face list's push carries the address of its best crop, which the device fetches with the user's session.
+        // A face list's push carries the address of its best crop, which the device fetches with the user's session.
         await using ControlHostFixture host = await StartAsync();
         string sighting = Sighting(host, "gate", new Face(120, 0.8, Seed: 4));
         string crop = Assert.Single(host.Services.GetRequiredService<EnrichmentStore>().ForObject(sighting, "faces")).Id;
@@ -403,7 +403,7 @@ public sealed class FacesApiTests
         Assert.Null(host.Services.GetRequiredService<ListStore>().Get(staff)!.Cooldown);
 
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.74"));
-        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+        await ScopedUser.ViewOnly("userf", "gate").SignInAsync(host, viewer);
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PutAsJsonAsync($"{Lists}/{staff}/cooldown", new { seconds = 60 })).StatusCode);
 
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);

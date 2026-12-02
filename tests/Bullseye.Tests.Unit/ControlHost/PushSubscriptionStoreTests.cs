@@ -17,18 +17,18 @@ public sealed class PushSubscriptionStoreTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         var store = host.Services.GetRequiredService<PushSubscriptionStore>();
-        UserRecord vera = AddUser(host, "Vera");
+        UserRecord userf = AddUser(host, "Userf");
         UserRecord wendy = AddUser(host, "Wendy");
 
-        PushSubscriptionRecord device = store.Add(vera.Id, "https://push.example.com/a", Key, Auth, "Phone");
+        PushSubscriptionRecord device = store.Add(userf.Id, "https://push.example.com/a", Key, Auth, "Phone");
 
-        Assert.Equal([device.Id], store.ForUser(vera.Id).Select(found => found.Id));
+        Assert.Equal([device.Id], store.ForUser(userf.Id).Select(found => found.Id));
         Assert.Empty(store.ForUser(wendy.Id));
         Assert.Equal(Key, device.P256dh);
         Assert.False(store.Remove(wendy.Id, device.Id));
-        Assert.Single(store.ForUser(vera.Id));
-        Assert.True(store.Remove(vera.Id, device.Id));
-        Assert.Empty(store.ForUser(vera.Id));
+        Assert.Single(store.ForUser(userf.Id));
+        Assert.True(store.Remove(userf.Id, device.Id));
+        Assert.Empty(store.ForUser(userf.Id));
     }
 
     [Fact]
@@ -36,9 +36,9 @@ public sealed class PushSubscriptionStoreTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         var store = host.Services.GetRequiredService<PushSubscriptionStore>();
-        UserRecord vera = AddUser(host, "Vera");
+        UserRecord userf = AddUser(host, "Userf");
         UserRecord wendy = AddUser(host, "Wendy");
-        PushSubscriptionRecord first = store.Add(vera.Id, "https://push.example.com/a", Key, Auth, "Phone");
+        PushSubscriptionRecord first = store.Add(userf.Id, "https://push.example.com/a", Key, Auth, "Phone");
         store.Failed(first.Id);
 
         PushSubscriptionRecord moved = store.Add(wendy.Id, "https://push.example.com/a", Key, Auth, "Tablet");
@@ -46,7 +46,7 @@ public sealed class PushSubscriptionStoreTests
         Assert.Equal(first.Id, moved.Id);
         Assert.Equal(wendy.Id, moved.UserId);
         Assert.Equal(0, moved.Failures);
-        Assert.Empty(store.ForUser(vera.Id));
+        Assert.Empty(store.ForUser(userf.Id));
         Assert.Equal(["Tablet"], store.ForUser(wendy.Id).Select(found => found.Label));
     }
 
@@ -55,22 +55,22 @@ public sealed class PushSubscriptionStoreTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         var store = host.Services.GetRequiredService<PushSubscriptionStore>();
-        UserRecord vera = AddUser(host, "Vera");
-        PushSubscriptionRecord device = store.Add(vera.Id, "https://push.example.com/a", Key, Auth, "Phone");
+        UserRecord userf = AddUser(host, "Userf");
+        PushSubscriptionRecord device = store.Add(userf.Id, "https://push.example.com/a", Key, Auth, "Phone");
 
         for (int failure = 0; failure < PushSubscriptionRecord.FailingFrom; failure++)
         {
             store.Failed(device.Id);
         }
 
-        Assert.True(store.ForUser(vera.Id).Single().IsFailing);
+        Assert.True(store.ForUser(userf.Id).Single().IsFailing);
         store.Delivered(device.Id, host.Time.GetUtcNow());
-        PushSubscriptionRecord delivered = store.ForUser(vera.Id).Single();
+        PushSubscriptionRecord delivered = store.ForUser(userf.Id).Single();
         Assert.False(delivered.IsFailing);
         Assert.Equal(host.Time.GetUtcNow(), delivered.LastDeliveredUtc);
 
         store.Gone(device.Id);
-        Assert.Empty(store.ForUser(vera.Id));
+        Assert.Empty(store.ForUser(userf.Id));
         Assert.Null(store.Find(device.Id));
     }
 
@@ -79,10 +79,10 @@ public sealed class PushSubscriptionStoreTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         var store = host.Services.GetRequiredService<PushSubscriptionStore>();
-        UserRecord vera = AddUser(host, "Vera");
-        PushSubscriptionRecord device = store.Add(vera.Id, "https://push.example.com/a", Key, Auth, "Phone");
+        UserRecord userf = AddUser(host, "Userf");
+        PushSubscriptionRecord device = store.Add(userf.Id, "https://push.example.com/a", Key, Auth, "Phone");
 
-        host.Services.GetRequiredService<AccountStore>().DeleteUser(vera.Id);
+        host.Services.GetRequiredService<AccountStore>().DeleteUser(userf.Id);
 
         Assert.Null(store.Find(device.Id));
     }
@@ -91,8 +91,8 @@ public sealed class PushSubscriptionStoreTests
     public async Task A_device_prints_nothing_of_itself()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
-        UserRecord vera = AddUser(host, "Vera");
-        PushSubscriptionRecord device = host.Services.GetRequiredService<PushSubscriptionStore>().Add(vera.Id, "https://push.example.com/secret-endpoint", Key, Auth, "Phone");
+        UserRecord userf = AddUser(host, "Userf");
+        PushSubscriptionRecord device = host.Services.GetRequiredService<PushSubscriptionStore>().Add(userf.Id, "https://push.example.com/secret-endpoint", Key, Auth, "Phone");
 
         Assert.DoesNotContain("secret-endpoint", device.ToString(), StringComparison.Ordinal);
     }

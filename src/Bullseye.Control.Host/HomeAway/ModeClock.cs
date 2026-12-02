@@ -10,7 +10,7 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.HomeAway;
 
 /// <summary>
-/// The active mode, Home or Away (spec 2026-11-23). It holds the <see cref="ActiveMode"/> that <see cref="Modes.Active"/> gives for the stored
+/// The active mode, Home or Away (2026-11-23). It holds the <see cref="ActiveMode"/> that <see cref="Modes.Active"/> gives for the stored
 /// schedule and switch, with "now" on the <c>time.zone</c> clock, and works it out again:
 /// <list type="bullet">
 /// <item>at each hour boundary on that clock (one timer, armed for the next one);</item>
@@ -73,7 +73,7 @@ public sealed class ModeClock : IHostedService, IDisposable
         _current = new Box(Compute());
         eventStore.ActiveMode = () => _current.Mode.Mode;
 
-        // What Bullseye does by itself reads the active mode's layer (an automatic follow; modes spec 2026-11-23); the settings screens never do.
+        // What Bullseye does by itself reads the active mode's layer (an automatic follow; 2026-11-23); the settings screens never do.
         settings.ActiveModeLayer = () => store.Layer(_current.Mode.Mode);
     }
 

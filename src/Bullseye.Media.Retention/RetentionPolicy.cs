@@ -114,7 +114,7 @@ public sealed record CameraRetention
     public DateTimeOffset? EventsOnlySince { get; init; }
 
     /// <summary>
-    /// <c>recording.audio_retention_days</c> (D18): past this many days a segment's audio is overwritten in place and its
+    /// <c>recording.audio_retention_days</c>: past this many days a segment's audio is overwritten in place and its
     /// picture is kept. Null is the video's retention, so audio goes only with its segment. Not required, so that a
     /// configuration saved before the setting existed still loads.
     /// </summary>

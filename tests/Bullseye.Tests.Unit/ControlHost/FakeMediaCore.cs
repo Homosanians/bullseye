@@ -6,7 +6,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
 /// A media core that remembers what it was told and answers what the test set. No process, no socket.
-/// Like the real one (Task 19's model) it refuses a version lower than the one it runs, lists every
+/// Like the real one it refuses a version lower than the one it runs, lists every
 /// camera it was given with the version it runs, and answers with copies, so a test that changes
 /// <see cref="Status"/> later does not change what a caller already holds.
 /// </summary>

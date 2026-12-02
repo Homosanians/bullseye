@@ -17,7 +17,7 @@ public static class SilentFrames
     public const int G726Samples = 160;
 
     /// <summary>
-    /// The samples one silent frame of a codec lasts (D9), the codec named as <see cref="AudioFormat.Codec"/> names it and
+    /// The samples one silent frame of a codec lasts, the codec named as <see cref="AudioFormat.Codec"/> names it and
     /// compared exactly: AAC-LC's <see cref="AacSamples"/>, Opus's <see cref="OpusSamples"/> (20 ms at 48 kHz), 20 ms of
     /// G.711 at <paramref name="sampleRate"/>, G.726's <see cref="G726Samples"/>; 0 for any other codec. A G.726 rate is
     /// read as <see cref="G726Names.Parse"/> reads it.
@@ -32,7 +32,7 @@ public static class SilentFrames
     };
 
     /// <summary>
-    /// The silent frame of a codec at a rate and channel count (D9), as <see cref="SamplesOf"/> names the codec and times
+    /// The silent frame of a codec at a rate and channel count, as <see cref="SamplesOf"/> names the codec and times
     /// the frame: <see cref="AacLc"/>, <see cref="Opus"/>, <see cref="G711"/> or <see cref="G726"/>. Null for a codec
     /// without one. A channel count below 1 counts as 1.
     /// </summary>

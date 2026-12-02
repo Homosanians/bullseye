@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>What the AI host is told about each PTZ camera's home (1d D26), with the AI host in memory.</summary>
+/// <summary>What the AI host is told about each PTZ camera's home, with the AI host in memory.</summary>
 public sealed class PtzHomeTrackerTests
 {
     private static readonly PtzCapabilities Reporting = PtzCapabilities.Untested with { CanReportPosition = true, CanAbsolute = true };

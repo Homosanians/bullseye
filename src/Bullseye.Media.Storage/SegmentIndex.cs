@@ -644,7 +644,7 @@ public sealed class SegmentIndex : IDisposable
 
     /// <summary>
     /// The closed segments of one stream whose audio is still there and that start before <paramref name="before"/>,
-    /// oldest first, at most <paramref name="limit"/>: what an audio expiry (D18) looks at. A segment being written is never
+    /// oldest first, at most <paramref name="limit"/>: what an audio expiry looks at. A segment being written is never
     /// among them. Whether each has ended before its cutoff is for <c>AudioExpiry</c> to say.
     /// </summary>
     public IReadOnlyList<IndexedSegment> AudioToExpire(string cameraId, StreamRole stream, DateTimeOffset before, int limit)
@@ -680,7 +680,7 @@ public sealed class SegmentIndex : IDisposable
     }
 
     /// <summary>
-    /// The segment's audio was overwritten in place and the file made durable (D18): its row says so, from
+    /// The segment's audio was overwritten in place and the file made durable: its row says so, from
     /// <paramref name="at"/>. A row expired already keeps its time; a segment without an audio row is skipped.
     /// </summary>
     /// <returns>True when the row was marked now.</returns>

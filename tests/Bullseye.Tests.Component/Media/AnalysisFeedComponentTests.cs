@@ -19,7 +19,7 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Tests.Component.Media;
 
 /// <summary>
-/// The analysis feed (Phase 1d Task 7) as the media host serves it, with the kernel's own word on the peer: the host in this
+/// The analysis feed as the media host serves it, with the kernel's own word on the peer: the host in this
 /// process on a socket of its own, the AI host's side a gRPC client in this process too, so the peer's user and process are
 /// the test's, named in a pid file as the supervisor names the AI host. The cameras are the simulator's. Linux only: the
 /// peer can be asked of the kernel there alone, and the host refuses every peer elsewhere.
@@ -196,7 +196,7 @@ public sealed class AnalysisFeedComponentTests(ITestOutputHelper results) : IAsy
         await _app!.StopAsync();
 
         // A frame the recording lost is counted where it was lost: none may be. The scan's tolerance is one frame (40 ms at
-        // 25 fps): the simulator's H.265 clips show seams of 5 to 39 ms on the timeline with no feed open at all (review I2:
+        // 25 fps): the simulator's H.265 clips show seams of 5 to 39 ms on the timeline with no feed open at all (measured:
         // 6 runs in 24 without the feed call, 8 in 24 with it, cam2 alone in both), which lose no frame. A stalled recording
         // shows as seconds, and as dropped frames.
         Assert.All(streams, stream => Assert.Equal(0, stream.FramesDropped));

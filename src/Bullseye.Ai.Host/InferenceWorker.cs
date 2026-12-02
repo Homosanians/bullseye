@@ -8,14 +8,14 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Ai.Host;
 
 /// <summary>
-/// D22: the one inference worker. Its own thread, never the thread pool's, takes the next camera's latest-frame slot in D11's
+/// The one inference worker. Its own thread, never the thread pool's, takes the next camera's latest-frame slot in the detection
 /// order (an alert-zone track first, then a confirmed track, then tier 0 alone; the older frame first within one), runs the
 /// detector and hands the detections back to that camera. One worker, not two: <see cref="IDetector"/> serves one call at a time,
-/// and Task 1's V8 gain on two threads needs a second session.
+/// and the measured gain on two threads needs a second session.
 /// <para>
-/// The detector lives on this thread alone (Task 9's review: its <c>Dispose</c> is not synchronised with <c>Detect</c>). It is
-/// loaded when the first frame is due (D11: the first tier-0 trigger), unloaded after <see cref="IdleUnload"/> without a frame,
-/// and switched here when <c>detection.model</c> changes (D2).
+/// The detector lives on this thread alone (its <c>Dispose</c> is not synchronised with <c>Detect</c>). It is
+/// loaded when the first frame is due (the first tier-0 trigger), unloaded after <see cref="IdleUnload"/> without a frame,
+/// and switched here when <c>detection.model</c> changes.
 /// </para>
 /// </summary>
 public sealed class InferenceWorker : IDisposable
@@ -25,7 +25,7 @@ public sealed class InferenceWorker : IDisposable
     private long _liveWaitTicks;
 
 
-    /// <summary>D11: a model idle this long is unloaded.</summary>
+    /// <summary>A model idle this long is unloaded.</summary>
     public static readonly TimeSpan IdleUnload = TimeSpan.FromMinutes(10);
 
     private static readonly TimeSpan FailureLogEvery = TimeSpan.FromMinutes(1);
@@ -117,7 +117,7 @@ public sealed class InferenceWorker : IDisposable
     /// <para>
     /// <paramref name="share"/> (an analysis replay's, <c>analysis.replay_live_impact_percent</c>): the percent of the detector's time,
     /// while the slot has a frame waiting, that it gets even when live cameras always have a frame waiting too. Its frame goes before
-    /// any frame below <see cref="DetectionPriority.AlertZoneTrack"/> while it has had less, and never before an alert zone's. 0: D11's
+    /// any frame below <see cref="DetectionPriority.AlertZoneTrack"/> while it has had less, and never before an alert zone's. 0: the detection
     /// order alone. <paramref name="passedOver"/> is told, on the worker's thread, each time its waiting frame was passed over for another.
     /// </para>
     /// </summary>
@@ -481,7 +481,7 @@ public sealed class InferenceWorker : IDisposable
         }
     }
 
-    // D11's order, with one exception: a slot with a share (an analysis replay, analysis.replay_live_impact_percent) that has had less
+    // The detection order, with one exception: a slot with a share (an analysis replay, analysis.replay_live_impact_percent) that has had less
     // than its share of the detector's time while it wanted it goes first, unless a camera with a track in an alert zone waits. Without
     // it a replay on a box whose live cameras never leave the worker idle waits forever. The worker's thread.
     private Client? Next()

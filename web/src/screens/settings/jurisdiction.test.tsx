@@ -10,7 +10,7 @@ import { AsAdmin } from '../../test/asAdmin';
 import { Settings } from '../Settings';
 
 /*
- * The jurisdiction picker (1h Task 14, D12): each preset, every one unverified until a qualified
+ * The jurisdiction picker: each preset, every one unverified until a qualified
  * person checks it, says what it suggests and what choosing it changes; a save that keeps something
  * longer than the chosen preset suggests asks first, and is saved only when confirmed.
  */

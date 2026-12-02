@@ -223,7 +223,7 @@ internal sealed unsafe class FfDecoder : IDisposable
     }
 }
 
-/// <summary>Step 2.4: what the decoder needs from the CodecConfiguration (V7), decode cost (V3, V10) and the parallel figures.</summary>
+/// <summary>What the decoder needs from the CodecConfiguration, decode cost and the parallel figures.</summary>
 internal static class DecodeBench
 {
     public static int Run(string[] args)
@@ -357,7 +357,7 @@ internal static class DecodeBench
         }
     }
 
-    /// <summary>The parameter sets of the first keyframe, each behind a 4-byte start code (what the plan's annexb_parameter_sets holds).</summary>
+    /// <summary>The parameter sets of the first keyframe, each behind a 4-byte start code (what the feed's annexb_parameter_sets holds).</summary>
     public static byte[] ExtraAnnexB(UnitFile u)
     {
         AccessUnit key = u.Units.First(x => x.IsKeyframe);
@@ -390,7 +390,7 @@ internal static class DecodeBench
         return [.. bytes];
     }
 
-    /// <summary>V7: which form of the parameter sets the decoder takes.</summary>
+    /// <summary>Which form of the parameter sets the decoder takes.</summary>
     private static void ExtradataModes(string file)
     {
         UnitFile u = UnitFile.Read(file);

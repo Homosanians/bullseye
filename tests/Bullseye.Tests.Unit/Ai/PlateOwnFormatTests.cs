@@ -7,7 +7,7 @@ using Bullseye.Ai.Testing;
 namespace Bullseye.Tests.Unit.Ai;
 
 /// <summary>
-/// An admin's own plate formats: the mask's syntax, the letters written in the plate's own
+/// An admin's own plate formats (any format an admin types): the mask's syntax, the letters written in the plate's own
 /// script, and the formats joining the ranked list. Every format and text here is invented.
 /// </summary>
 public sealed class PlateOwnFormatTests

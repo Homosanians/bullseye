@@ -33,7 +33,8 @@ import screenStyles from '../screens.module.css';
 import styles from './intelligence.module.css';
 
 /*
- * Re-analyse footage (1f D15): an administrator picks a module, its cameras and a span of time, reads what will
+ * Re-analyse footage: an administrator picks a module, its cameras and a span
+ * of time, reads what will
  * happen, and starts it. The runs are listed with their progress and state, those still going
  * first, then the finished newest first a page at a time with Load more; a running one can be
  * cancelled. The box takes one camera or all of them per run: some cameras start a run each.

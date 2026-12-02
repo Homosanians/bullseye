@@ -19,7 +19,7 @@ import { fieldRefusal, reasonOf } from './refusals';
 import { usePlatesAccess } from './access';
 import styles from './plates.module.css';
 
-/** The names "New list" suggests (1f Task 17), the ones not taken yet. */
+/** The names "New list" suggests, the ones not taken yet. */
 const SUGGESTED = ['Blacklist', 'VIP', 'Staff'] as const;
 
 /**
@@ -371,7 +371,7 @@ function ListCard({ list, onChanged }: { list: PlateList; onChanged: () => void 
 
 /**
  * The Lists tab (who views plates reads it, who manages them changes it): each list with its
- * vehicles and the filter it was born with, which alerts for it (1f Q1, Task 14); "New list"
+ * vehicles and the filter it was born with, which alerts for it; "New list"
  * suggests Blacklist, VIP and Staff.
  */
 export function PlateLists() {

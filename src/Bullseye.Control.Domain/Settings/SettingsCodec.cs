@@ -341,9 +341,9 @@ public static class SettingsCodec
     /// <list type="bullet">
     /// <item><c>ptz.move_mode</c> <c>generic</c>: the owner removed the generic move mode on 2026-10-29 (absolute does its job on a camera that cannot
     /// move diagonally); the setting is camera-only and inherits auto.</item>
-    /// <item><c>alerts.armed</c> and <c>alerts.arm_schedule</c>: the owner removed Armed on 2026-11-06 (F8 item 1); filters and their rules do its job.
+    /// <item><c>alerts.armed</c> and <c>alerts.arm_schedule</c>: the owner removed Armed on 2026-11-06; filters and their rules do its job.
     /// A box that stored them reads and saves its settings as before, and the next save leaves them out.</item>
-    /// <item><c>alerts.disabled_rules</c>: a mode's list of alert rules to switch off, retired with Home and Away (spec 2026-11-23). A project decision
+    /// <item><c>alerts.disabled_rules</c>: a mode's list of alert rules to switch off, retired with Home and Away (2026-11-23). A project decision
     /// moved those rules onto filters, so the ids named nothing; a filter's Mode condition does the job.</item>
     /// <item><c>analysis.tier2_hourly_seconds</c> (global or a camera's), <c>analysis.overnight_from</c>, <c>analysis.overnight_to</c> and
     /// <c>analysis.overnight_seconds</c>: the owner removed the tier-2 hourly cap and the overnight budget on 2026-11-30 (the detector sat idle for half

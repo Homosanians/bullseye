@@ -70,7 +70,7 @@ export interface TimeMenuProps {
   hideLabel?: boolean;
   /**
    * Offers "Any time" among the quick ranges (default). Off where a range must have two ends: a
-   * re-analysis of footage (1f Task 19).
+   * re-analysis of footage.
    */
   anyTime?: boolean;
   /**

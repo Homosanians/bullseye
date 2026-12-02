@@ -1,7 +1,7 @@
 namespace Bullseye.Media.Domain;
 
 /// <summary>
-/// The way to one camera's speaker (Phase 1e, talk): its ONVIF backchannel or its maker's HTTP audio API. Opened at the first frame of
+/// The way to one camera's speaker (talk): its ONVIF backchannel or its maker's HTTP audio API. Opened at the first frame of
 /// a talk and disposed when it is over; disposing ends the camera's session and never throws for what the camera or the network does.
 /// </summary>
 public interface IBackchannelSender : IAsyncDisposable

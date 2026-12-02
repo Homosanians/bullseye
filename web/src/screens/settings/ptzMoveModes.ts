@@ -1,5 +1,5 @@
 /*
- * The PTZ move modes as a camera's settings offer them (`ptz.move_mode`, PTZ round 2; per camera only). Pure, so that it is tested on its own.
+ * The PTZ move modes as a camera's settings offer them (`ptz.move_mode`; per camera only). Pure, so that it is tested on its own.
  * The owner removed the generic mode on 2026-10-29; an older box that still answers `generic` has it shown as an unknown mode, marked.
  */
 

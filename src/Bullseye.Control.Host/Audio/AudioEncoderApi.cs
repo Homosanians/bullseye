@@ -25,7 +25,7 @@ public sealed record StreamAudioModel(string Role, string State, string? Codec, 
 /// What a camera's streams carry as audio (web <c>CameraAudio</c>). <paramref name="HasInput"/> false: the camera has no audio input, and no
 /// speaker button is shown. <paramref name="ReadAt"/> is when the camera was last asked over ONVIF; null when it never was.
 /// <paramref name="TranscodeTarget"/> is the MSE codec string of what the box transcodes a camera's G.711 or G.726 to for a browser that cannot
-/// play it: <c>opus</c> (Phase 1e, Task 8). <paramref name="Talk"/> is null until the camera's talk has been checked.
+/// play it: <c>opus</c>. <paramref name="Talk"/> is null until the camera's talk has been checked.
 /// </summary>
 public sealed record CameraAudioModel(string DeviceId, bool HasInput, IReadOnlyList<StreamAudioModel> Streams, DateTimeOffset? ReadAt, string? TranscodeTarget, TalkFactsModel? Talk);
 
@@ -105,7 +105,7 @@ public sealed record AudioEncoderModel(string Role, string State, AudioEncoderVa
 public sealed record AudioEncoderAppliedModel(AudioEncoderValuesModel? Applied, IReadOnlyList<EncoderDifferenceModel> Differences);
 
 /// <summary>
-/// A camera's audio (D11): the facts each stream carries (<c>ViewLive</c>), a refresh over ONVIF (<c>EditCamera</c>), and each stream's
+/// A camera's audio: the facts each stream carries (<c>ViewLive</c>), a refresh over ONVIF (<c>EditCamera</c>), and each stream's
 /// audio encoder, read and set with a read-back (<c>TuneStream</c>, as the video encoder). A set on a stream that is off gives its profile
 /// an audio encoder first ("Turn on audio"). The camera's own words and its login never reach an answer or a log.
 /// </summary>
@@ -115,7 +115,7 @@ public static class AudioEncoderApi
     public const int MaxBodyBytes = 1024;
 
     /// <summary>
-    /// What the media core transcodes G.711 and G.726 to, in MSE's spelling: Opus (Task 1's pick). A browser that plays the
+    /// What the media core transcodes G.711 and G.726 to, in MSE's spelling: Opus (the audio comparison's pick). A browser that plays the
     /// camera's own codec (G.711 on an iPhone) is sent that instead.
     /// </summary>
     public const string TranscodeTarget = "opus";

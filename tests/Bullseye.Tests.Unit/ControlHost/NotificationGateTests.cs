@@ -19,10 +19,10 @@ using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The owner's gate for F3 and F5b: "everyone who got a notice still gets the same notice". One fixture stream of events, the box's own
+/// The gate for the subscriptions copy and the switchover: everyone who got a notice still gets the same notice. One fixture stream of events, the box's own
 /// included, goes through today's dispatcher (the matrix, the alert rules) on one box and, on another set up alike, through the switched path:
-/// subscriptions, and priority from the rules on filters. That box is upgraded as the owner's will be: F3's and F4's copies at their updates,
-/// then what the old routes changed since (a Stays rule, a rule with no zone, an admin's mute, matrix rows), then F5b's re-run. The notices must
+/// subscriptions, and priority from the rules on filters. That box is upgraded as a real one will be: the subscriptions and rules copies at their updates,
+/// then what the old routes changed since (a Stays rule, a rule with no zone, an admin's mute, matrix rows), then the switchover's re-run. The notices must
 /// be the same, to the same users, on the same channels, in one order across the channels. Armed was removed: a rule that
 /// pushed only while armed now always goes out on both paths, so on a box that was disarmed these are the one difference; the test lists them.
 /// </summary>
@@ -52,7 +52,7 @@ public sealed partial class NotificationGateTests(ITestOutputHelper output)
         // The subscriptions' channels become each user's channels for each level, every one that differs keeping its own
         // as an override; once, after the re-run, as the box's start runs it. Not one notice changes.
         DeliveryChannelsMove moved = subscribed.Host.Services.GetRequiredService<DeliveryChannelsMigration>().Run()!;
-        // A project decision at the end of the chain (F3/F4 copies, the re-run, the channels): the urgency moves to the filters and every
+        // A project decision at the end of the chain (the two copies, the re-run, the channels): the urgency moves to the filters and every
         // subscription gets the nudge that keeps its level. Still not one notice changes.
         UrgencyMove urgency = new UrgencyMigration(subscribed.Host.Services.GetRequiredService<ControlDatabase>(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
             afterCameraAlarms: false).Run()!;
@@ -71,8 +71,8 @@ public sealed partial class NotificationGateTests(ITestOutputHelper output)
         Assert.Contains(subscribed.Host.Services.GetRequiredService<SubscriptionStore>().All(), subscription => subscription.Level == NoticeLevel.Important);
         Assert.True(WeekSchedule.TryParse([.. Enumerable.Repeat(new string('0', 20) + "1111", 7)], out WeekSchedule? evenings));
         DeliverySettingsStore delivery = subscribed.Host.Services.GetRequiredService<DeliverySettingsStore>();
-        string anna = User(subscribed, "anna").Id;
-        delivery.Save(anna, delivery.Of(anna) with { QuietHours = evenings, PausedUntil = subscribed.Host.Time.GetUtcNow().AddMinutes(-5) });
+        string usera = User(subscribed, "usera").Id;
+        delivery.Save(usera, delivery.Of(usera) with { QuietHours = evenings, PausedUntil = subscribed.Host.Time.GetUtcNow().AddMinutes(-5) });
         foreach (AlertWalk walk in new[] { today, subscribed })
         {
             walk.Push.Outcome = attempt => attempt == 0 ? DeliveryOutcome.Retry : DeliveryOutcome.Sent;
@@ -108,15 +108,15 @@ public sealed partial class NotificationGateTests(ITestOutputHelper output)
             Assert.Contains(before, line => line.Contains(" " + trigger, StringComparison.Ordinal));
         }
 
-        Assert.Contains(before, line => line.StartsWith("anna push alert_rule.Lingering", StringComparison.Ordinal) && !line.Contains("Urgent", StringComparison.Ordinal));
+        Assert.Contains(before, line => line.StartsWith("usera push alert_rule.Lingering", StringComparison.Ordinal) && !line.Contains("Urgent", StringComparison.Ordinal));
         Assert.Contains(before, line => line.StartsWith("admin push alert_rule.the Porch", StringComparison.Ordinal) && line.Contains("| Critical: ", StringComparison.Ordinal));
-        Assert.Contains(before, line => line.StartsWith("vera push alert_rule.Anyone at the gate", StringComparison.Ordinal));
+        Assert.Contains(before, line => line.StartsWith("userf push alert_rule.Anyone at the gate", StringComparison.Ordinal));
         Assert.Contains(before, line => line.StartsWith("admin push alert_rule.", StringComparison.Ordinal));
         Assert.DoesNotContain(before, line => line.StartsWith("admin push alert_rule.the Gate", StringComparison.Ordinal));
-        Assert.Contains(before, line => line.StartsWith("anna push alert_rule.the Gate", StringComparison.Ordinal));
-        Assert.Contains(before, line => line.StartsWith("anna email", StringComparison.Ordinal));
+        Assert.Contains(before, line => line.StartsWith("usera push alert_rule.the Gate", StringComparison.Ordinal));
+        Assert.Contains(before, line => line.StartsWith("usera email", StringComparison.Ordinal));
         Assert.Contains(before, line => line.Contains("more)", StringComparison.Ordinal) || line.Contains("held", StringComparison.Ordinal));
-        Assert.DoesNotContain(before, line => line.StartsWith("olga", StringComparison.Ordinal));
+        Assert.DoesNotContain(before, line => line.StartsWith("userd", StringComparison.Ordinal));
 
         // One order across the channels: push and e-mail interleave as they were sent, and the order is the same on both boxes.
         Assert.Contains(before.Zip(before.Skip(1)), pair => pair.First.Contains(" email ", StringComparison.Ordinal) && pair.Second.Contains(" push ", StringComparison.Ordinal));
@@ -136,12 +136,12 @@ public sealed partial class NotificationGateTests(ITestOutputHelper output)
         Arrange(walk);
         Migrate(walk);
         SubscriptionStore store = walk.Host.Services.GetRequiredService<SubscriptionStore>();
-        string anna = User(walk, "anna").Id;
-        Subscription tamper = store.All().Single(subscription => subscription.UserId == anna && subscription.FilterId == SystemFilters.IdOf("onvif_profile_t.tamper"));
+        string usera = User(walk, "usera").Id;
+        Subscription tamper = store.All().Single(subscription => subscription.UserId == usera && subscription.FilterId == SystemFilters.IdOf("onvif_profile_t.tamper"));
         Execute(walk, $"UPDATE subscriptions SET paused_until_ms = {walk.Host.Time.GetUtcNow().AddMinutes(10).ToUnixTimeMilliseconds()} WHERE id = '{tamper.Id}';");
 
         await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
-        Assert.DoesNotContain(walk.Push.Calls, call => call.UserId == anna);
+        Assert.DoesNotContain(walk.Push.Calls, call => call.UserId == usera);
 
         // Paused no more, but quiet at every hour (her delivery settings' quiet hours; a subscription's own are read no more): still nothing.
         // Then neither: the notice goes.
@@ -150,17 +150,17 @@ public sealed partial class NotificationGateTests(ITestOutputHelper output)
         string stored = System.Text.Json.JsonSerializer.Serialize(always.Days);
         Execute(walk, $"UPDATE subscriptions SET quiet_hours = '{stored}' WHERE id = '{tamper.Id}';");
         await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
-        Assert.Contains(walk.Push.Calls, call => call.UserId == anna);
-        int before = walk.Push.Calls.Count(call => call.UserId == anna);
+        Assert.Contains(walk.Push.Calls, call => call.UserId == usera);
+        int before = walk.Push.Calls.Count(call => call.UserId == usera);
 
         DeliverySettingsStore delivery = walk.Host.Services.GetRequiredService<DeliverySettingsStore>();
-        delivery.Save(anna, DeliverySettings.Default with { QuietHours = always });
+        delivery.Save(usera, DeliverySettings.Default with { QuietHours = always });
         await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
-        Assert.Equal(before, walk.Push.Calls.Count(call => call.UserId == anna));
+        Assert.Equal(before, walk.Push.Calls.Count(call => call.UserId == usera));
 
-        delivery.Save(anna, DeliverySettings.Default);
+        delivery.Save(usera, DeliverySettings.Default);
         await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
-        Assert.Contains(walk.Push.Calls, call => call.UserId == anna && call.Notice.Trigger == "onvif_profile_t.tamper");
+        Assert.Contains(walk.Push.Calls, call => call.UserId == usera && call.Notice.Trigger == "onvif_profile_t.tamper");
     }
 
     [Fact]
@@ -169,21 +169,21 @@ public sealed partial class NotificationGateTests(ITestOutputHelper output)
         await using AlertWalk walk = await AlertWalk.StartAsync(path: NotificationPath.Subscriptions, email: true);
         Arrange(walk);
         Migrate(walk);
-        string anna = User(walk, "anna").Id;
+        string usera = User(walk, "usera").Id;
         bool refusing = true;
         walk.Push.Outcome = _ => refusing ? DeliveryOutcome.Retry : DeliveryOutcome.Sent;
 
         await RaiseAsync(walk, CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
         refusing = false;
         NoticeLogStore log = walk.Host.Services.GetRequiredService<NoticeLogStore>();
-        NoticeLogRow first = Assert.Single(log.Newest(anna, 10), row => row.Channel == "push");
+        NoticeLogRow first = Assert.Single(log.Newest(usera, 10), row => row.Channel == "push");
         Assert.Equal(DeliveryStates.Pending, first.Result);
 
         walk.Host.Time.Advance(NotificationDispatcher.RetryDelays[0]);
         await walk.Host.Services.GetRequiredService<NotificationDispatcher>().DeliverDueAsync(CancellationToken.None);
 
-        Assert.Equal(DeliveryStates.Sent, Assert.Single(log.Newest(anna, 10), row => row.Channel == "push").Result);
-        Assert.Equal(2, walk.Push.Calls.Count(call => call.UserId == anna && call.Notice.Trigger == "onvif_profile_t.tamper"));
+        Assert.Equal(DeliveryStates.Sent, Assert.Single(log.Newest(usera, 10), row => row.Channel == "push").Result);
+        Assert.Equal(2, walk.Push.Calls.Count(call => call.UserId == usera && call.Notice.Trigger == "onvif_profile_t.tamper"));
     }
 
     /// <summary>The same users, matrix, rules, and mutes on each box.</summary>
@@ -191,17 +191,17 @@ public sealed partial class NotificationGateTests(ITestOutputHelper output)
     {
         AccountStore accounts = walk.Host.Services.GetRequiredService<AccountStore>();
         AlertWalk.AddCamera(walk.Host, "yard", "Yard");
-        UserRecord anna = accounts.CreateUser(new NewUser("anna", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
-        UserRecord ivan = accounts.CreateUser(new NewUser("ivan", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
-        accounts.CreateUser(new NewUser("olga", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, null));
-        UserRecord petr = accounts.CreateUser(new NewUser("petr", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        UserRecord usera = accounts.CreateUser(new NewUser("usera", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        UserRecord userb = accounts.CreateUser(new NewUser("userb", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        accounts.CreateUser(new NewUser("userd", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, null));
+        UserRecord usere = accounts.CreateUser(new NewUser("usere", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
 
-        // Anna: tamper and line crossing by push and e-mail, camera offline by e-mail too, motion on, the Gate's rule by e-mail as well.
+        // Usera: tamper and line crossing by push and e-mail, camera offline by e-mail too, motion on, the Gate's rule by e-mail as well.
         NotificationStore notifications = walk.Host.Services.GetRequiredService<NotificationStore>();
         string gateRule = walk.RuleTrigger(AlertWalk.GateZone);
         RuleSetting[] annas =
         [
-            .. notifications.Rules(anna.Id, isAdmin: false).Select(row => row.Trigger switch
+            .. notifications.Rules(usera.Id, isAdmin: false).Select(row => row.Trigger switch
             {
                 "onvif_profile_t.tamper" or "onvif_profile_m.line_cross" => row with { Push = true, Email = true },
                 NotificationTriggers.CameraOffline => row with { Push = true, Email = true },
@@ -211,16 +211,16 @@ public sealed partial class NotificationGateTests(ITestOutputHelper output)
                 _ => row,
             }),
         ];
-        notifications.Save(anna.Id, annas, CameraScope.All);
+        notifications.Save(usera.Id, annas, CameraScope.All);
 
-        // Ivan: only the yard in his own camera filter, so nothing about the gate.
-        notifications.Save(ivan.Id, notifications.Rules(ivan.Id, isAdmin: false), CameraScope.NoneExcept("yard"));
+        // Userb: only the yard in his own camera filter, so nothing about the gate.
+        notifications.Save(userb.Id, notifications.Rules(userb.Id, isAdmin: false), CameraScope.NoneExcept("yard"));
 
-        // The Drive's rule has a break of its own; the Porch's is muted by Anna for an hour; "Night gate" was armed-only, which no longer holds
+        // The Drive's rule has a break of its own; the Porch's is muted by Usera for an hour; "Night gate" was armed-only, which no longer holds
         // anything (its break is its own, so that its notices, which now always go, hold no other). The camera's counted list lets its line crossing and tamper alert.
         walk.EditRule(AlertWalk.DriveZone, rule => rule with { Cooldown = TimeSpan.FromMinutes(10) });
 
-        // F5b: the Porch's rule is urgent. Its notices say "Urgent:"; a notice of another rule about the same event (the Stays rule on the
+        // The Porch's rule is urgent. Its notices say "Urgent:"; a notice of another rule about the same event (the Stays rule on the
         // Porch) does not, as today a match's priority is its own rule's, not the event's.
         walk.EditRule(AlertWalk.PorchZone, rule => rule with { Urgency = NoticeLevel.Critical });
         AlertRuleStore rules = walk.Host.Services.GetRequiredService<AlertRuleStore>();
@@ -231,20 +231,20 @@ public sealed partial class NotificationGateTests(ITestOutputHelper output)
             rules.Insert(connection, transaction, night);
             return 0;
         });
-        notifications.Save(anna.Id, [.. notifications.Rules(anna.Id, isAdmin: false).Select(row => row.Trigger == night.MatrixTrigger ? row with { Push = true } : row)], CameraScope.All);
+        notifications.Save(usera.Id, [.. notifications.Rules(usera.Id, isAdmin: false).Select(row => row.Trigger == night.MatrixTrigger ? row with { Push = true } : row)], CameraScope.All);
 
-        // Petr: only "Night gate" of the Gate's rules; it was armed-only, and with Armed removed it notifies him on both paths.
-        notifications.Save(petr.Id, [.. notifications.Rules(petr.Id, isAdmin: false).Select(row =>
+        // Usere: only "Night gate" of the Gate's rules; it was armed-only, and with Armed removed it notifies him on both paths.
+        notifications.Save(usere.Id, [.. notifications.Rules(usere.Id, isAdmin: false).Select(row =>
             row.Trigger == night.MatrixTrigger ? row with { Push = true } : row.Trigger == gateRule ? row with { Push = false, Email = false } : row)], CameraScope.All);
         Rule porch = rules.List().Single(rule => rule.FromZoneId == AlertWalk.PorchZone);
-        walk.Host.Services.GetRequiredService<RuleMuteStore>().Mute(anna.Id, porch.Id, walk.Host.Time.GetUtcNow().AddHours(1));
+        walk.Host.Services.GetRequiredService<RuleMuteStore>().Mute(usera.Id, porch.Id, walk.Host.Time.GetUtcNow().AddHours(1));
         CountedBox.Set(walk.Host.Services, [new CountedEvent(EventSource.OnvifProfileM), new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Tamper)]);
     }
 
     /// <summary>
-    /// The box as F3's and F4's updates left it: F1's copy and F2's backfill for the rules made since the start, then F3's subscriptions and
-    /// F4's rules copied from the old tables, and not yet switched (the re-run's keys are not written, so the old routes' writes reach only the
-    /// old tables, as on the owner's box until F5b).
+    /// The box as the subscriptions and rules copies left it: the filters copy and the facts backfill for the rules made since the start, then the
+    /// subscriptions and rules copied from the old tables, and not yet switched (the re-run's keys are not written, so the old routes' writes reach only the
+    /// old tables, as on a real box until the switchover).
     /// </summary>
     private static void CopyAsAtTheirUpdates(AlertWalk walk)
     {
@@ -269,7 +269,7 @@ public sealed partial class NotificationGateTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// What the old routes changed after F3's and F4's copies: a Stays rule on the Porch that Anna gets, a rule with no zone that a new user gets, and
+    /// What the old routes changed after the subscriptions and rules copies: a Stays rule on the Porch that Usera gets, a rule with no zone that a new user gets, and
     /// the admin's mute of the Gate's rule (a mute is notifications only: it holds the admin's own notices, nothing else).
     /// </summary>
     private static void ArrangeSince(AlertWalk walk)
@@ -286,20 +286,20 @@ public sealed partial class NotificationGateTests(ITestOutputHelper output)
             return 0;
         });
 
-        // Vera is a user added since the copies: she gets only the rule with no zone.
+        // Userf is a user added since the copies: she gets only the rule with no zone.
         NotificationStore notifications = walk.Host.Services.GetRequiredService<NotificationStore>();
-        string anna = User(walk, "anna").Id;
-        string vera = walk.Host.Services.GetRequiredService<AccountStore>().CreateUser(
-            new NewUser("vera", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password")).Id;
-        notifications.Save(anna, [.. notifications.Rules(anna, isAdmin: false).Select(row => row.Trigger == lingering.MatrixTrigger ? row with { Push = true } : row)], CameraScope.All);
-        notifications.Save(vera, [.. notifications.Rules(vera, isAdmin: false).Select(row => row with { Push = row.Trigger == anyone.MatrixTrigger, Email = false })], CameraScope.All);
+        string usera = User(walk, "usera").Id;
+        string userf = walk.Host.Services.GetRequiredService<AccountStore>().CreateUser(
+            new NewUser("userf", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password")).Id;
+        notifications.Save(usera, [.. notifications.Rules(usera, isAdmin: false).Select(row => row.Trigger == lingering.MatrixTrigger ? row with { Push = true } : row)], CameraScope.All);
+        notifications.Save(userf, [.. notifications.Rules(userf, isAdmin: false).Select(row => row with { Push = row.Trigger == anyone.MatrixTrigger, Email = false })], CameraScope.All);
 
         string admin = walk.Host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin).Id;
         Rule gate = rules.List().Single(rule => rule.FromZoneId == AlertWalk.GateZone);
         walk.Host.Services.GetRequiredService<RuleMuteStore>().Mute(admin, gate.Id, walk.Host.Time.GetUtcNow().AddHours(1));
     }
 
-    /// <summary>F1's copy and F2's backfill for the rules made since the start, then the subscriptions from the matrix, as at an update.</summary>
+    /// <summary>The filters copy and the facts backfill for the rules made since the start, then the subscriptions from the matrix, as at an update.</summary>
     private static void Migrate(AlertWalk walk)
     {
         DateTimeOffset now = walk.Host.Time.GetUtcNow();
@@ -320,7 +320,7 @@ public sealed partial class NotificationGateTests(ITestOutputHelper output)
     /// <summary>The fixture stream: our detector's people and cars, the camera's own events, the box's own notices.</summary>
     private static async Task StreamAsync(AlertWalk walk)
     {
-        // A person into the Gate (the Gate's rule and "Night gate"); a car into the Drive; a person into the Porch (Anna muted it).
+        // A person into the Gate (the Gate's rule and "Night gate"); a car into the Drive; a person into the Porch (Usera muted it).
         await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
         walk.Host.Time.Advance(TimeSpan.FromSeconds(20));
         await walk.WalkAsync(walk.Track("confirmed", 2, label: "vehicle", entered: [AlertWalk.DriveZone]));
@@ -404,7 +404,7 @@ public sealed partial class NotificationGateTests(ITestOutputHelper output)
             }
         }
 
-        // F5b: one list across the channels, in the order they were sent. A rule is named by its name: its id is the box's own. So is an
+        // One list across the channels, in the order they were sent. A rule is named by its name: its id is the box's own. So is an
         // event's id (random on each box) in a notice's link to its preview: named by the order it was first linked, so the two boxes compare
         // and two notices of one event still name the same one.
         var events = new Dictionary<string, string>(StringComparer.Ordinal);

@@ -166,7 +166,7 @@ public sealed class ReplayJob : IDisposable
         _driver = new CameraPipelineDriver(_settings, () => ++numbers, _sink ?? new ReplaySink(_watch), _recorder);
         if (Away)
         {
-            // Frames of a PTZ camera away from home: its zones belong to the home view and are paused (D26).
+            // Frames of a PTZ camera away from home: its zones belong to the home view and are paused.
             _driver.Pipeline.SetPtz(atHome: false, moving: false);
         }
 
@@ -433,7 +433,7 @@ public sealed class ReplayJob : IDisposable
         return true;
     }
 
-    // The decoding thread: a frame's detections, waited for, after its turn when the job is paced. On main_full the frame goes whole and in tiles (Q1),
+    // The decoding thread: a frame's detections, waited for, after its turn when the job is paced. On main_full the frame goes whole and in tiles,
     // merged. The waits are no computing of the job's.
     private (IReadOnlyList<Detection> Found, DetectorIdentity Model) Detect(DecodedFrame frame, CancellationToken stop)
     {

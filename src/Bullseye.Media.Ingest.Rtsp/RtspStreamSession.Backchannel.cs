@@ -4,7 +4,7 @@ using Rtsp.Messages;
 namespace Bullseye.Media.Ingest.Rtsp;
 
 /// <summary>
-/// The backchannel mode (Phase 1e, talk; D14): DESCRIBE, SETUP of the camera's <c>sendonly</c> audio track alone and PLAY, each with
+/// The backchannel mode: DESCRIBE, SETUP of the camera's <c>sendonly</c> audio track alone and PLAY, each with
 /// the backchannel's <c>Require</c> header, then RTP sent on the RTSP connection. The login, the dial rule, the keep-alives and the
 /// goodbye are the recording session's own.
 /// </summary>

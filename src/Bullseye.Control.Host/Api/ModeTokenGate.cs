@@ -7,7 +7,7 @@ using Bullseye.Control.Host.Hosting;
 namespace Bullseye.Control.Host.Api;
 
 /// <summary>
-/// Home Assistant mode tokens at the door (modes plan, Task 6). A request that carries <c>Authorization: Bearer</c> is a mode token's,
+/// Home Assistant mode tokens at the door. A request that carries <c>Authorization: Bearer</c> is a mode token's,
 /// whatever else it carries:
 /// <list type="bullet">
 /// <item>Routed anywhere but a route marked <see cref="AcceptsModeToken"/> (<c>GET modes</c>, <c>PUT</c> and <c>DELETE modes/active</c>), it

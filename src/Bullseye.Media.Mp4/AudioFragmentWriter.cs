@@ -4,8 +4,8 @@ using Bullseye.Media.Domain;
 namespace Bullseye.Media.Mp4;
 
 /// <summary>
-/// Writes one audio track's fragments (D3, D6): each a moof with one traf (default-base-is-moof, a version-1 tfdt)
-/// and its mdat, in the layout Task 1 measured in Chromium, Firefox and ffmpeg. Nothing touches the disk.
+/// Writes one audio track's fragments: each a moof with one traf (default-base-is-moof, a version-1 tfdt)
+/// and its mdat, in the layout measured to play in Chromium, Firefox and ffmpeg. Nothing touches the disk.
 /// <para>
 /// Time: the timescale is the sample rate. A fragment's tfdt is the time of its first unit minus the origin,
 /// converted to the sample rate and rounded to the nearest sample. A muxed segment passes the time of its first
@@ -43,11 +43,11 @@ public sealed class AudioFragmentWriter
     private readonly Func<uint> _nextSequence;
     private readonly long _origin;
 
-    /// <summary>trackId 2 inside a segment, 1 for the live audio socket. sequence: V13's rule.</summary>
+    /// <summary>trackId 2 inside a segment, 1 for the live audio socket. sequence: the fragment sequence rule.</summary>
     /// <param name="configuration">The track's format, as its init segment describes it.</param>
     /// <param name="trackId">2 inside a segment (<see cref="MuxedInitSegment.AudioTrackId"/>), 1 for the live audio socket.</param>
     /// <param name="nextSequence">
-    /// Gives the mfhd sequence number of each fragment written: the audio track's own counter (V13: no reader
+    /// Gives the mfhd sequence number of each fragment written: the audio track's own counter (no reader
     /// cares whether it is shared or per track, or has gaps).
     /// </param>
     /// <param name="origin">

@@ -10,7 +10,7 @@ namespace Bullseye.Control.Domain.Filters;
 public sealed class FilterSqlWriter(string prefix = "$fc")
 {
     /// <summary>
-    /// The SQL function the <c>describes</c> condition calls (1g D14): <c>bullseye_cosine(vector, q)</c> is the cosine of two stored vectors
+    /// The SQL function the <c>describes</c> condition calls: <c>bullseye_cosine(vector, q)</c> is the cosine of two stored vectors
     /// (the <c>embeddings.vector</c> encoding), each brought to unit length, computed as the in-memory form's vector search computes it, so both
     /// forms see the same number; null when either cannot be read or their lengths differ.
     /// </summary>

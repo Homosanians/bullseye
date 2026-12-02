@@ -23,16 +23,17 @@ import { limitOf, type CellNumbers, type KeptNumbers } from './retentionNumbers'
 import styles from './RetentionTimeline.module.css';
 
 /*
- * The retention timeline back by dates (retention grid plan, Task 7: "your first option";
+ * The retention timeline back by dates (;
  * design-system/components.md, "RetentionTimeline"): read only, a calendar with today at its right end and the
  * farthest reach at its left, linear to 60 days and pressed smoothly past them, that part hatched. One lane per
  * quality, named as the rows, its line the rows' numbers by kind (above a full-width bar on a phone). A lane is one run
  * of colours: regular footage from today back, then the events kept apart beyond it; solid as far as footage is kept
  * now, faint as far as more fits; a capped regular run at least 14 px wide, its cap at its end and nothing over it;
  * under Fixed days a dashed track from the bar's end to a dashed target, "30 days set". On the global page each lane
- * also gives its range across cameras where they differ, a line under the bar for the shortest (owner: "Range").
+ * also gives its range across cameras where they differ, a line under the bar for the shortest (owner).
  * The plot is one image whose text says every date; the measuring line (polite) and the legend, of only what is
- * drawn, are outside it. Each drawn thing but the hatching carries a tip, the shared chart tooltip in its one-line form, at the pointer: shown on hover, or on a tap until a tap
+ * drawn, are outside it. Each drawn thing but the hatching carries a tip, the shared
+ * chart tooltip in its one-line form, at the pointer: shown on hover, or on a tap until a tap
  * elsewhere. Nothing in the image takes the
  * keyboard: its text alternative already says every tip's figure.
  */
@@ -155,10 +156,15 @@ function Lane({
       data-lane={quality}
       data-regular-limit={regularLimit === null ? undefined : String(regularLimit)}
     >
-      {/* On a phone the lane draws its own gridlines and hatching: its label sits above it. */}
+      {/*
+        On a phone the lane draws its own gridlines and hatching: its label sits above it. They
+        reach a gap past the lane on purpose, so the lanes' lines join (data-overlay: the sweep
+        knows it).
+      */}
       {span > LINEAR_DAYS && (
         <span
           className={styles.laneCompressed}
+          data-overlay=""
           style={{ left: '0%', width: pct(calendarX(LINEAR_DAYS, span)) }}
         />
       )}
@@ -166,6 +172,7 @@ function Lane({
         <span
           key={tick}
           className={styles.laneGridline}
+          data-overlay=""
           style={{ left: pct(calendarX(tick, span)) }}
         />
       ))}

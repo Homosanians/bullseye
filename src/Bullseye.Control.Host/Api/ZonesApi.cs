@@ -21,7 +21,7 @@ public sealed record ZonePointModel(double X, double Y);
 public sealed record ZoneUserModel(string Id, string Name);
 
 /// <summary>
-/// A zone (1d D9), as the zones routes answer it. <paramref name="Kind"/> is <c>zone</c> (a place: it tags detections, and
+/// A zone, as the zones routes answer it. <paramref name="Kind"/> is <c>zone</c> (a place: it tags detections, and
 /// filters refer to it), <c>object_mask</c> (an object of its <paramref name="Labels"/>, every label when none, is no detection there),
 /// <c>privacy_mask</c> (blacked out wherever the picture is shown; refused on a camera that turns) or
 /// <c>motion_mask</c>. A zone carries no labels or schedule: they live on filters, so a zone and a motion mask answer no
@@ -68,14 +68,14 @@ public sealed record ZoneRequest(
     string? Id = null);
 
 /// <summary>
-/// A camera's zones, and the zone editor's picture (1d Task 12a). A camera the user may not see answers 404, as one that does not
+/// A camera's zones, and the zone editor's picture. A camera the user may not see answers 404, as one that does not
 /// exist; a camera they see with a right missing answers 403 (<see cref="Access.RequireCameraAccess"/>).
 /// <list type="bullet">
 /// <item><c>GET devices/{id}/zones</c> needs <c>ViewEvents</c>.</item>
 /// <item><c>PUT devices/{id}/zones</c> needs <c>EditCamera</c> (the EditDeviceSettings right) and replaces the whole list, checked by
 /// <see cref="ZoneRules"/>: 422 with one field error per problem.</item>
 /// <item><c>GET devices/{id}/snapshot?width=</c> (320, the default, or 640) needs <c>ViewRecordings</c> or <c>EditCamera</c>: it is a
-/// picture of recorded footage, the last keyframe of the newest closed sub-stream segment, made by the stills of 1c. The open segment
+/// picture of recorded footage, the last keyframe of the newest closed sub-stream segment, made by the stills. The open segment
 /// is never asked for.</item>
 /// </list>
 /// </summary>

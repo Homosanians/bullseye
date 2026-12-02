@@ -99,7 +99,7 @@ public readonly record struct RecorderCounters(
     long BytesWritten);
 
 /// <summary>
-/// What a recorder did with audio since it was made (D3, D5, D9). <paramref name="FramesWritten"/>: frames in a file, the
+/// What a recorder did with audio since it was made. <paramref name="FramesWritten"/>: frames in a file, the
 /// silent ones included. <paramref name="FramesFilled"/>: of those, the silent frames written where the camera sent none.
 /// <paramref name="FramesDropped"/>: frames of the camera's the recorder took and wrote to no file (late past what was
 /// written, or refused by the writer); what the write queue refused is the feed's count.

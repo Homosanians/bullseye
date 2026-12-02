@@ -11,7 +11,7 @@ using Xunit.Abstractions;
 namespace Bullseye.Tests.Unit.Delivery;
 
 /// <summary>
-/// V4 again with the real code (Phase 1e, Task 8): the CPU of 1 and 16 live transcodes, each a stream's
+/// The audio spike's cost check again with the real code: the CPU of 1 and 16 live transcodes, each a stream's
 /// <see cref="AudioTranscodes"/> transcode fed 20 ms A-law frames at 8 kHz in real time, with one listener taking the
 /// Opus it makes. The floor is the same run with an encoder that encodes nothing (one constant packet a frame): A-law
 /// decoding, pacing, the hubs and the listener. CPU is the process's processor time from 2 s in to the end, in % of one

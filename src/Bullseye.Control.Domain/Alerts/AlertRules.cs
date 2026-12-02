@@ -10,9 +10,9 @@ public sealed record ZoneEntry(string ZoneId, DateTimeOffset At);
 /// <summary>What the rules are asked about one step of a tracked object.</summary>
 /// <param name="EnteredNow">The zones entered at this step.</param>
 /// <param name="FirstSeen">True on the object's first confirmed step.</param>
-/// <param name="PtzAway">True while a PTZ camera is away from its home view (D26).</param>
-/// <param name="Moving">True once the ground point travelled <see cref="GroundTravel.MovedDistance"/> since the track was confirmed (1d
-/// Task 15c): Enters never matches an object that stands still. True when unknown, as before Task 15c.</param>
+/// <param name="PtzAway">True while a PTZ camera is away from its home view.</param>
+/// <param name="Moving">True once the ground point travelled <see cref="GroundTravel.MovedDistance"/> since the track was confirmed:
+/// Enters never matches an object that stands still. True when unknown, as for tracks reported before the test existed.</param>
 public sealed record ObjectFacts(string CameraId, string Source, string Label, double MaxScore, IReadOnlyList<ZoneEntry> EnteredNow, bool FirstSeen, bool PtzAway, bool Moving = true);
 
 /// <summary>
@@ -27,7 +27,7 @@ public static class MatchTriggers
     /// <summary>The object entered the rule's zones.</summary>
     public const string Enters = "enters";
 
-    /// <summary>The object stayed in the rule's zones (1d Task 15c).</summary>
+    /// <summary>The object stayed in the rule's zones.</summary>
     public const string Stays = "stays";
 
     /// <summary>A camera's own event matched the built-in camera events rule.</summary>
@@ -82,7 +82,7 @@ public static class AlertRules
     }
 
     /// <summary>
-    /// The built-in camera events rule (1d question 6), until the camera alarms conversion (F8 item 7): a camera event of this source and kind
+    /// The built-in camera events rule, until the camera alarms conversion: a camera event of this source and kind
     /// is <paramref name="counted"/> for the camera (the retired <c>events.counted</c>), and our detector's gate lets it alert
     /// (<see cref="CameraEventGate.MayAlert"/>): on a camera with our detector on, the camera's objects and motion do not match.
     /// </summary>
@@ -98,7 +98,7 @@ public static class AlertRules
     {
         RuleConditions conditions = rule.Conditions;
         if (!rule.Enabled || rule.Builtin is not null || rule.Trigger.Kind != RuleTriggerKind.Enters
-            // The Enters is never for standing still (1d Task 15c).
+            // The Enters is never for standing still.
             || !facts.Moving
             || !Passes(conditions.Cameras, facts.CameraId, StringComparer.Ordinal)
             || !Passes(conditions.Labels, facts.Label, StringComparer.Ordinal)
@@ -132,7 +132,7 @@ public static class AlertRules
             return new RuleMatch(rule, MatchTriggers.Enters, [.. inside.Select(visit => visit.Zone)], inside[0].At);
         }
 
-        // D26: away from home the zones pause; with the option on, the whole picture stands for them.
+        // Away from home the zones pause; with the option on, the whole picture stands for them.
         return facts.PtzAway && rule.PtzAwayWholeFrame && IsOn(rule, at, boxZone) ? new RuleMatch(rule, MatchTriggers.WholeFrame, [], at) : null;
     }
 
@@ -141,16 +141,16 @@ public static class AlertRules
     private static bool Passes(Pick<string> pick, string value, StringComparer comparer) =>
         (pick.Include.Count == 0 || pick.Include.Contains(value, comparer)) && !pick.LeaveOut.Contains(value, comparer);
 
-    /// <summary>How long past a Stays rule's N seconds the detector is kept awake for an object inside its zones (1d Task 15c).</summary>
+    /// <summary>How long past a Stays rule's N seconds the detector is kept awake for an object inside its zones.</summary>
     public static readonly TimeSpan StaysWakeMargin = TimeSpan.FromSeconds(10);
 
     /// <summary>
     /// The stays rules this object matches now, in the order to push. A stays rule matches once per visit, when the object has
-    /// been inside its zones N seconds: inside is a zone visit with no out time, so the zones' enter and leave inertia (D10) keeps a short
+    /// been inside its zones N seconds: inside is a zone visit with no out time, so the zones' enter and leave inertia keeps a short
     /// occlusion from restarting the clock. Where the object is inside several of the rule's zones, the visit is the one entered first.
     /// A stays rule with no zone counts from the object's start, for a label the camera's detector looks for. The other conditions are
     /// <see cref="Match"/>'s; the schedule is read at the moment of the match (the visit's in time and N). Away from home the zones pause
-    /// (D26), and the rule's with them. The caller keeps each visit's match once (<c>visit_ms</c>).
+    ///, and the rule's with them. The caller keeps each visit's match once (<c>visit_ms</c>).
     /// </summary>
     public static IReadOnlyList<StayMatch> MatchStays(StayFacts facts, IReadOnlyList<AlertRule> rules, CameraZones zones, DateTimeOffset at, TimeZoneInfo boxZone)
     {
@@ -235,13 +235,13 @@ public static class AlertRules
     }
 }
 
-/// <summary>A zone visit still open (D10): the object's ground point is inside since <paramref name="In"/>.</summary>
+/// <summary>A zone visit still open: the object's ground point is inside since <paramref name="In"/>.</summary>
 public sealed record ZoneStay(string ZoneId, DateTimeOffset In);
 
 /// <summary>What the stays rules are asked about a tracked object that is still open.</summary>
 /// <param name="Start">The object's start: what a stays rule without zones counts from.</param>
 /// <param name="Inside">The zone visits with no out time.</param>
-/// <param name="PtzAway">True while a PTZ camera is away from its home view (D26).</param>
+/// <param name="PtzAway">True while a PTZ camera is away from its home view.</param>
 public sealed record StayFacts(string CameraId, string Source, string Label, double MaxScore, DateTimeOffset Start, IReadOnlyList<ZoneStay> Inside, bool PtzAway);
 
 /// <summary>A stays rule's match, and the in time of the visit it is for: one row per visit (<c>visit_ms</c>).</summary>

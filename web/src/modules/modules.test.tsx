@@ -12,8 +12,8 @@ import { stubViewportWidth } from '../test/viewport';
 /*
  * The  UI rule: a module's screens, menu entries, search filters and settings exist only
  * while it is on. Its switch is a setting, on its tab of Settings › Intelligence; saving it brings
- * the rest at once, with no reload: its menu entry (its screen, 1f Task 17), its search filters on
- * the Events page (1f Task 18) and its settings on its tab among them.
+ * the rest at once, with no reload: its menu entry, its search filters on
+ * the Events page and its settings on its tab among them.
  */
 
 afterEach(() => {

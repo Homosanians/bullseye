@@ -60,7 +60,7 @@ public sealed class CodecConfiguration : IEquatable<CodecConfiguration>
 
     /// <summary>
     /// Every parameter set as an Annex-B NAL unit with its four-byte start code: the VPS (H.265), the SPS, then the picture
-    /// sets by their numbers. This is the form a decoder takes as its extradata for both codecs (Phase 1d Task 1, V7), where
+    /// sets by their numbers. This is the form a decoder takes as its extradata for both codecs, where
     /// the <see cref="ConfigurationRecord"/> serves H.264 only. A new list of new arrays at each call.
     /// </summary>
     public IReadOnlyList<ReadOnlyMemory<byte>> AnnexBParameterSets

@@ -45,7 +45,7 @@ public enum AutoUpdatePass
 }
 
 /// <summary>
-/// Automatic updates (release plumbing, Task 10; spec D2-e). Only with <c>updates.auto</c> set to install (notify, the
+/// Automatic updates. Only with <c>updates.auto</c> set to install (notify, the
 /// default, only tells; off does neither), and only once the release has been out <c>updates.min_age_days</c>. Every
 /// <see cref="Interval"/>, in the window (<see cref="UpdateWindow"/>), it writes the request <b>Update now</b> writes, with
 /// <c>requestedBy: schedule</c>, through <see cref="UpdaterLink.Request"/>: the updater checks the release again (its signature, its

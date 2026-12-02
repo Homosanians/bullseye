@@ -4,6 +4,8 @@ import { Bell, Car, PersonStanding } from 'lucide-react';
 import { useState } from 'react';
 import { expect, test, vi } from 'vitest';
 import { TileTabs } from './TileTabs';
+import { cssClass } from '../test/cssClass';
+import styles from './TileTabs.module.css';
 
 function Triggers({ onPick, small }: { onPick?: (value: string) => void; small?: boolean }) {
   const [value, setValue] = useState('person');
@@ -33,9 +35,9 @@ test('is a named tab list with one selected tile', () => {
   expect(screen.getByRole('tablist', { name: 'Trigger source' })).toBeInTheDocument();
   expect(screen.getAllByRole('tab')).toHaveLength(3);
   expect(tab('Person')).toHaveAttribute('aria-selected', 'true');
-  expect(tab('Person')).toHaveClass('selected');
+  expect(tab('Person')).toHaveClass(cssClass(styles, 'selected'));
   expect(tab('Vehicle')).toHaveAttribute('aria-selected', 'false');
-  expect(tab('Vehicle')).not.toHaveClass('selected');
+  expect(tab('Vehicle')).not.toHaveClass(cssClass(styles, 'selected'));
   expect(tab('Alarm')).toHaveAttribute('aria-controls', 'alarm-panel');
 });
 
@@ -89,5 +91,5 @@ test('arrow keys move the selection and wrap around; Home and End jump', async (
 test('renders the small captions of the Action card', () => {
   render(<Triggers small />);
 
-  expect(tab('Person')).toHaveClass('tile', 'small');
+  expect(tab('Person')).toHaveClass(cssClass(styles, 'tile'), cssClass(styles, 'small'));
 });

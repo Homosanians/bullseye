@@ -15,7 +15,7 @@ public sealed record MaskChangeState(string Revision, IReadOnlyList<IReadOnlyLis
 }
 
 /// <summary>
-/// <c>mask_changes</c> in <c>logs.sqlite</c> (1g Task 11): <see cref="MaskChangeState"/> per module and camera, kept across restarts.
+/// <c>mask_changes</c> in <c>logs.sqlite</c>: <see cref="MaskChangeState"/> per module and camera, kept across restarts.
 /// May be used from several threads at once.
 /// </summary>
 /// <param name="module">The module whose handling this is, by its manifest id (core code never names one).</param>

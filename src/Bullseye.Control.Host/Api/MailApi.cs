@@ -18,7 +18,7 @@ public sealed record MailServerModel(bool Configured, string Host, int Port, str
 public sealed record MailServerRequest(string? Host, int? Port, string? Security, string? UserName, string? Password, string? FromAddress);
 
 /// <summary>
-/// The box's mail server (Task 16): read, set and removed by admins only (<see cref="AccessAction.ChangeSystemSettings"/>), each
+/// The box's mail server: read, set and removed by admins only (<see cref="AccessAction.ChangeSystemSettings"/>), each
 /// change in the audit. The host and port are checked here and again at every connect: an admin names where the box connects.
 /// </summary>
 public static class MailApi

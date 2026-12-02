@@ -4,7 +4,7 @@
 #   - two containers sign in, and the sign-in throttle tells them apart (two sources);
 #   - the box is stopped while a camera records, and must stop in order within the compose file's
 #     stop_grace_period and leave every segment complete.
-# Phase 1b's checks need a mail server with STARTTLS (mailpit, in deploy/docker-compose.e2e.yml)
+# AccessAndNoticesTests need a mail server with STARTTLS (mailpit, in deploy/docker-compose.e2e.yml)
 # and a push listener in the tests: both use certificates of a test CA made here for the run, in
 # its own folder, and removed with it; after the tests no line of the box's log may hold a secret
 # they made (check_markers).
@@ -103,7 +103,7 @@ export BULLSEYE_IMAGE="$image" BULLSEYE_ADMIN_USER=admin BULLSEYE_ADMIN_PASSWORD
 # Not the smoke test's 18443/18080, so that the two can run side by side.
 export BULLSEYE_HTTPS_PUBLISH=28443 BULLSEYE_HTTP_PUBLISH=28080
 export BULLSEYE_E2E_RECORDINGS="$recordings"
-# Phase 1b: the TLS folder above (mounted into the box and mailpit), the port of the tests' push
+# For AccessAndNoticesTests: the TLS folder above (mounted into the box and mailpit), the port of the tests' push
 # listener on this machine (the box reaches it as host.docker.internal), mailpit's API on this machine.
 export BULLSEYE_E2E_TLS="$tls" BULLSEYE_E2E_PUSH_PORT=28444 BULLSEYE_E2E_MAILPIT_PUBLISH=28025
 export BULLSEYE_E2E_MARKERS="$markers" BULLSEYE_E2E_MAILPIT="http://127.0.0.1:$BULLSEYE_E2E_MAILPIT_PUBLISH"
@@ -190,7 +190,7 @@ else
       --post-data '<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body><GetSystemDateAndTime xmlns="http://www.onvif.org/ver10/device/wsdl"/></s:Body></s:Envelope>' \
       http://127.0.0.1:8899/onvif/device_service ||
     fail "the CameraSim that is already running is older than this checkout (no camera on 8899); stop it, or let its run finish"
-  # Nor the redwalk cameras of smart search's check (1g Task 17).
+  # Nor the redwalk cameras of smart search's check.
   sim exec -T camera ffprobe -v error -rw_timeout 15000000 -rtsp_transport tcp -show_entries stream=codec_name -of csv=p=0 rtsp://127.0.0.1:8554/redwalk2/sub >/dev/null ||
     fail "the CameraSim that is already running is older than this checkout (no redwalk cameras); stop it, or let its run finish"
   echo "e2e: using the CameraSim that is already running"
@@ -248,7 +248,7 @@ BULLSEYE_E2E_CAMERA=camera:8581 BULLSEYE_E2E_SINGLE_CAMERA=camera:8583 \
 # No log line of the run holds a marker secret (the API mode makes all three).
 check_markers mail-password share-token push-path
 
-# What the two processes weigh after the run. The 4 GB budget is set from the gate run (Task 38).
+# What the two processes weigh after the run. The 4 GB budget is set from the gate run.
 box exec -T bullseye sh -c 'for f in /tmp/bullseye-*.pid; do p=$(cat "$f"); echo "$f: $(grep VmRSS /proc/$p/status)"; done'
 
 # The sign-in throttle counts wrong passwords per source, the client's address. Two containers on
@@ -287,10 +287,10 @@ echo "e2e: the box stopped in order in $took s"
 # Every segment the stop found open was completed: no file cut short, none left half-named.
 parts="$(find "$recordings" -name '*.part' | head -5)"
 [ -z "$parts" ] || fail "segments left half-named after the stop: $parts"
-# The cameras of the Phase 1b checks were deleted long before the stop, and the offline check's camera has a gap by design:
+# The cameras of AccessAndNoticesTests were deleted long before the stop, and the offline check's camera has a gap by design:
 # their footage is left out.
 skip=()
-for camera in "$recordings"/phase-1b-*/; do
+for camera in "$recordings"/walk-*/; do
   [ -d "$camera" ] && skip+=(--skip-camera "$(basename "$camera")")
 done
 report="$(dotnet run --project "$root/tools/GapCheck" --configuration Release -- "$recordings" ${skip[@]+"${skip[@]}"})" || { echo "$report"; fail "gapcheck found the recordings unclean after the stop"; }

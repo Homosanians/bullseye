@@ -21,9 +21,9 @@ import {
 import styles from './smart_search.module.css';
 
 /*
- * Smart search's two filter conditions in the filter editor (1g D14, Task 14), found by file
+ * Smart search's two filter conditions in the filter editor, found by file
  * (`modules/conditions.ts`): each its own card in What, offered by "Add condition" while the module
- * is on. How sure is a word, Good or Strong, never a number (D13); Strong asks the probability the
+ * is on. How sure is a word, Good or Strong, never a number; Strong asks the probability the
  * box says (`attributeStrong`). A least confidence saved as another number (through the API) is
  * kept and shown as it is until Good or Strong is picked. Saved by the editor's one Save.
  */

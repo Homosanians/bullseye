@@ -12,7 +12,7 @@ import { createMockLiveSocket } from '../../video/mockLive';
 import { reachText } from './ModulesSection';
 
 /*
- * Settings › Modules (module settings tabs, Task 2): a list of the server's modules whose rows go
+ * Settings › Modules: a list of the server's modules whose rows go
  * to each module's tab on Intelligence. Nothing is edited here: no panel, no Save bar, and the
  * Cameras cell says what is saved, as the module's switch does.
  */
@@ -49,7 +49,7 @@ test('the menu has Modules before System, and the table lists the modules the se
   const table = await screen.findByRole('table', { name: 'Modules' });
   expect(within(table).getByRole('button', { name: 'Licence plates' })).toBeInTheDocument();
   expect(within(table).getByRole('button', { name: 'Face recognition' })).toBeInTheDocument();
-  // Detection is a module too (1f Task 4): the demo server detects on its last camera.
+  // Detection is a module too: the demo server detects on its last camera.
   expect(within(table).getByRole('button', { name: 'Object detection' })).toBeInTheDocument();
   expect(within(table).getByRole('button', { name: 'Smart search' })).toBeInTheDocument();
   expect(within(table).getAllByText('Free')).toHaveLength(4);
@@ -107,7 +107,7 @@ test("the Cameras cell agrees with the module's switch: on for some cameras is n
   const table = await screen.findByRole('table', { name: 'Modules' });
   const row = within(table).getByRole('button', { name: 'Licence plates' }).closest('tr');
   if (!row) throw new Error('no plates row');
-  // On, it still needs its models (1f Q7): the state is said where the reach would be.
+  // On, it still needs its models: the state is said where the reach would be.
   expect(await within(row).findByText('Needs models')).toBeInTheDocument();
   expect(within(row).queryByText('Off')).toBeNull();
 });

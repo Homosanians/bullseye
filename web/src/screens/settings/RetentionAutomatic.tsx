@@ -79,7 +79,7 @@ const MAX_DAYS_PATH = 'retention.max_days';
 
 /**
  * "30% high quality": the handle's value, read out. What that keeps is the timeline's above it, previewed from the
- * draft (look C, Task 7): one estimate on the page, never a second one without the event share.
+ * draft: one estimate on the page, never a second one without the event share.
  */
 export function shareText(share: number): string {
   return `${share}% high quality`;
@@ -455,7 +455,7 @@ export function AutomaticRetentionRows({
     scope.savedCount,
   );
   const sharing = useGlobalSharing(scope, layer);
-  // A drafted split moves the budgets before it is saved: the timeline previews it (Task 7). Saved, the budgets the
+  // A drafted split moves the budgets before it is saved: the timeline previews it. Saved, the budgets the
   // recorder reports are the ones, so the rows and the per-camera table say the same.
   const drafted = [SHARE_PATH, SPLIT_PATH, SHARING_PATH].some(
     (path) => scope.draft[path] !== undefined,
@@ -519,7 +519,7 @@ const SPACE_SPLIT_PATHS = [
 ];
 
 /**
- * "Space split" (retention grid plan, Task 6): how the room is divided, under the grid, collapsed with its summary
+ * "Space split": how the room is divided, under the grid, collapsed with its summary
  * ("HQ by time 30%, events 25%"), its (i) one short line for each part. By space has the HQ split, then the
  * event share; By time has the event share alone, while the grid keeps event footage Max allocated.
  */

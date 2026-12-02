@@ -31,7 +31,7 @@ namespace Bullseye.Media.Host;
 /// slow disk: that drop is logged as a configuration problem instead.
 /// </para>
 /// <para>
-/// Audio (D5) goes through the same queue and the same budget, and gives way first: a frame is queued only while the
+/// Audio goes through the same queue and the same budget, and gives way first: a frame is queued only while the
 /// budget is at most half used (<see cref="WriteQueueBudget.TryReserveAudio"/>), so the queues refuse audio well before any
 /// video frame, whatever the priority; and while a drop of video lasts, its audio is dropped with it. Every audio frame
 /// dropped is counted (<see cref="AudioFramesDropped"/>) and the count is logged at most once a minute of stream time.

@@ -6,7 +6,7 @@ namespace Bullseye.Ai.Host;
 public readonly record struct GpuReading(double Busy, long MemoryBytes);
 
 /// <summary>
-/// GPU busy and GPU memory as displayed figures (D11), never a control input. Read from the DRM fdinfo of the AI host's own
+/// GPU busy and GPU memory as displayed figures, never a control input. Read from the DRM fdinfo of the AI host's own
 /// render-node descriptors in <c>/proc/self/fdinfo/</c>: the busy fraction is the change of the busiest <c>drm-engine-*</c> over
 /// the wall time since the last read, and the memory the sum of the <c>drm-memory-*</c> regions (<c>drm-resident-*</c> on newer
 /// kernels). Where the kernel reports none

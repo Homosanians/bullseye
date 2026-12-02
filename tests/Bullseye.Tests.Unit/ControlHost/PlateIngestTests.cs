@@ -17,7 +17,7 @@ using StoredEnrichment = Bullseye.Control.Host.Store.Enrichment;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1f Task 12: a vehicle track's plate jobs are queued as the results ingest stores it, and a done job's reads become enrichments, crops
+/// A vehicle track's plate jobs are queued as the results ingest stores it, and a done job's reads become enrichments, crops
 /// and one plate event per track, on a real log database, event store, bus, settings and crop folder. Plates are synthetic strings in a
 /// made-up format; crops are placeholder bytes.
 /// </summary>

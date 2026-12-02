@@ -23,7 +23,7 @@ public sealed class ObjectStoreTests
         Assert.Equal(row, store.ByEvent("e1"));
         Assert.Null(store.ByEvent("e2"));
 
-        // The columns 1c does not fill are as the table makes them.
+        // The columns the camera's ingest does not fill are as the table makes them.
         using SqliteConnection connection = harness.Database.Connect();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "SELECT zones_entered, box_path, ground_point_path, best_frame_at_ms, best_frame_ref, stream, model, model_version FROM objects WHERE id = 'o1';";
@@ -176,7 +176,7 @@ public sealed class ObjectStoreTests
         var store = new ObjectStore(harness.Database, harness.Time);
         using var ready = new Barrier(2);
 
-        // Two sources (the camera's and, in 1d, our detector) place objects of one camera at the same moment, in any order.
+        // Two sources (the camera's and our detector) place objects of one camera at the same moment, in any order.
         Task Writer(string source, int seed) => Task.Run(() =>
         {
             var random = new Random(seed);

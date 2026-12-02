@@ -14,6 +14,9 @@ import { RadioGroup } from './Radio';
 import { SegmentedControl } from './SegmentedControl';
 import { Select } from './Select';
 import { Severity } from './Severity';
+import { cssClass } from '../test/cssClass';
+import severityStyles from './Severity.module.css';
+import actionStyles from './ActionLinks.module.css';
 import { Slider } from './Slider';
 import { Switch } from './Switch';
 
@@ -413,7 +416,7 @@ test('a collapsible section opens and closes from its heading button', async () 
 test('severity is read out in words and fills its segments up to the level', () => {
   const { container } = render(<Severity level={3} />);
   expect(screen.getByRole('img', { name: 'Severity: Warning, 3 of 4' })).toBeInTheDocument();
-  expect(container.querySelectorAll('.filled')).toHaveLength(3);
+  expect(container.querySelectorAll(`.${cssClass(severityStyles, 'filled')}`)).toHaveLength(3);
 });
 
 test('action links sit in a group with dividers; status words carry their tone', () => {
@@ -427,7 +430,7 @@ test('action links sit in a group with dividers; status words carry their tone',
     </>,
   );
   expect(screen.getByRole('group', { name: 'Cameras' })).toHaveTextContent('Create newManage');
-  expect(screen.getByText('Offline')).toHaveClass('danger');
+  expect(screen.getByText('Offline')).toHaveClass(cssClass(actionStyles, 'danger'));
 });
 
 test('a callout holds its text and an inline action', () => {

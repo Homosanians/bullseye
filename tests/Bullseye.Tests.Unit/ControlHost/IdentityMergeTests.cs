@@ -13,7 +13,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1h Task 16b: merging person B into person A. A keeps its id and name; B's samples (the best <see cref="FaceSampleStore.MostPerIdentity"/>
+/// Merging person B into person A. A keeps its id and name; B's samples (the best <see cref="FaceSampleStore.MostPerIdentity"/>
 /// kept), list rows, cooldowns, reviews, faces, events and saved filters become A's; B goes; one audit row. Interrupted after any step, a
 /// second run finishes it. The never-changed invariants: another person's rows (one whose id starts with B's too), footage and events (the
 /// count), case clips, another module's rows, and the audit log. Names, vectors and crops are synthetic.

@@ -6,7 +6,7 @@ namespace Bullseye.Control.Domain.Alerts;
 public sealed record RuleProblem(string Path, string Message);
 
 /// <summary>
-/// The limits of alert rules (1d question 13): at most <see cref="MaxRules"/> rules, names of 1 to <see cref="MaxNameLength"/>
+/// The limits of alert rules: at most <see cref="MaxRules"/> rules, names of 1 to <see cref="MaxNameLength"/>
 /// characters unique whatever the case, at most <see cref="MaxEntries"/> entries in each include or leave-out list, a Stays trigger of
 /// <see cref="MinStaysSeconds"/> to <see cref="MaxStaysSeconds"/> seconds, a minimum score of 0 to 1 and a cooldown of 0 to a day. Every
 /// problem is reported at once, each on the field it is about. Everything the database refuses is refused here first.

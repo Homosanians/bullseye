@@ -10,7 +10,7 @@ using Google.Protobuf;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>Module placement as the control host does it (1f D17): the AI host's worker info, or the box's own CPU without it.</summary>
+/// <summary>Module placement as the control host does it: the AI host's worker info, or the box's own CPU without it.</summary>
 public class ModuleWorkersTests
 {
     private static readonly StoredSettingsView Defaults =
@@ -31,7 +31,7 @@ public class ModuleWorkersTests
     [Fact]
     public void A_module_on_without_its_models_needs_models_and_one_that_is_off_stays_off()
     {
-        // 1f Q7: the box says it, from the model library; a module that is off is just off.
+        // The box says it, from the model library; a module that is off is just off.
         ModuleModel lacking = Assert.Single(ModulesApi.Build(ModuleRegistry.Builtin(), PlatesOn, ["gate"], _ => true, modelsPresent: _ => false), m => m.Id == "plates");
         Assert.Equal(ModulesApi.StateNeedsModels, lacking.State);
         Assert.True(lacking.On);

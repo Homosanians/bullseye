@@ -2,22 +2,22 @@ using System.Buffers.Binary;
 
 namespace Bullseye.Control.Domain.Alerts;
 
-/// <summary>One record of a ground-point path (D8): its time from the track's start, and the point as fractions of the picture.</summary>
+/// <summary>One record of a ground-point path: its time from the track's start, and the point as fractions of the picture.</summary>
 public readonly record struct GroundPoint(int Ms, float X, float Y);
 
 /// <summary>
 /// Whether a tracked object moves (Enters is never for standing still), read from the ground-point paths the AI host sends
-/// (D8). The control host keeps its own reader: it does not reference the AI host's code. Pure.
+///. The control host keeps its own reader: it does not reference the AI host's code. Pure.
 /// </summary>
 public static class GroundTravel
 {
     /// <summary>
     /// How far the ground point must travel, as a fraction of the picture, to count as moving: the AI host's own distance before it reports
-    /// a track (D23, <c>CameraPipeline.MovedDistance</c>), which a unit test keeps equal.
+    /// a track (<c>CameraPipeline.MovedDistance</c>), which a unit test keeps equal.
     /// </summary>
     public const float MovedDistance = 0.02f;
 
-    /// <summary>D8's version byte.</summary>
+    /// <summary>The path codec's version byte.</summary>
     public const byte Version = 1;
 
     /// <summary>At most this many records are read, as the AI host writes.</summary>

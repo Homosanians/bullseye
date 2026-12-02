@@ -2,25 +2,27 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { Button } from './Button';
+import { cssClass } from '../test/cssClass';
+import styles from './Button.module.css';
 
 test('is a real button that does not submit a form by default', () => {
   render(<Button>Cancel</Button>);
 
   const button = screen.getByRole('button', { name: 'Cancel' });
   expect(button).toHaveAttribute('type', 'button');
-  expect(button).toHaveClass('button', 'secondary');
+  expect(button).toHaveClass(cssClass(styles, 'button'), cssClass(styles, 'secondary'));
 });
 
 test.each(['primary', 'secondary', 'text'] as const)('renders the %s variant', (variant) => {
   render(<Button variant={variant}>Save</Button>);
 
-  expect(screen.getByRole('button', { name: 'Save' })).toHaveClass(variant);
+  expect(screen.getByRole('button', { name: 'Save' })).toHaveClass(cssClass(styles, variant));
 });
 
 test('shares the row width when block', () => {
   render(<Button block>Proceed</Button>);
 
-  expect(screen.getByRole('button')).toHaveClass('block');
+  expect(screen.getByRole('button')).toHaveClass(cssClass(styles, 'block'));
 });
 
 test('is activated by pointer, Enter and Space', async () => {

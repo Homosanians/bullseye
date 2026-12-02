@@ -19,7 +19,7 @@ public sealed record PreviewRow(string CameraId, DateTimeOffset At, string Trigg
 public sealed record PreviewResult(int Count, bool Estimated, IReadOnlyList<PreviewRow> Rows, bool StaysApproximate = false);
 
 /// <summary>
-/// "This rule would have matched 37 times in the last 24 h" (1d Task 15b): a rule as drafted, asked of what is stored, never of
+/// "This rule would have matched 37 times in the last 24 h": a rule as drafted, asked of what is stored, never of
 /// the detector. Our detector's objects of the last <see cref="Window"/> are asked of the alert engine (<see cref="AlertRules.Match"/>) once
 /// each, with the zones they were in, at their start. The built-in camera events rule is asked of the camera events of the window. The rule
 /// is asked as if on.

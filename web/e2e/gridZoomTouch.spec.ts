@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 
 /*
- * A tile of the grid pinches to zoom on a touch screen (Task 76): run by the mobile and the
+ * A tile of the grid pinches to zoom on a touch screen: run by the mobile and the
  * tablet project (playwright.config.ts). The mocked box has no picture, so the zoom is measured
  * on the box that holds the pictures.
  */

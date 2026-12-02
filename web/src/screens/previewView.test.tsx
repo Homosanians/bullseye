@@ -14,7 +14,7 @@ import { PictureHold } from './playback';
 
 /*
  * The preview while the time scroller's handle is dragged, in the one-camera view's Playback
- * (Task 71): the low quality picture seeks to the dragged moment, at most one seek at a time and
+ *: the low quality picture seeks to the dragged moment, at most one seek at a time and
  * one every 120 ms, and the release plays the exact moment in the quality wanted. The player's own
  * seek is in recordedPlayer.test.ts and the throttle in previewSeeker.test.ts.
  */

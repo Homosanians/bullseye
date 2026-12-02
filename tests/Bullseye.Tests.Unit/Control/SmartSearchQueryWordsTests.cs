@@ -3,7 +3,7 @@ using Bullseye.Control.Domain.SmartSearch;
 namespace Bullseye.Tests.Unit.Control;
 
 /// <summary>
-/// 1g Task 10 (D16): camera and zone names and day words are lifted out of a sentence into chips the user sees and can take back; the rest
+/// Camera and zone names and day words are lifted out of a sentence into chips the user sees and can take back; the rest
 /// is what is encoded. English and Russian.
 /// </summary>
 public sealed class SmartSearchQueryWordsTests

@@ -36,13 +36,13 @@ test('nothing is guessed where the rule is not known', () => {
 
 test('beside the badge: the target and who started it, never Following again, nothing when nothing is known', () => {
   expect(followDetailText('person', null, t())).toBe('Person');
-  expect(followDetailText('vehicle', 'Anna', t())).toBe('Vehicle, started by Anna');
+  expect(followDetailText('vehicle', 'Usera', t())).toBe('Vehicle, started by Usera');
   expect(followDetailText('bicycle', null, t())).toBe('bicycle');
-  expect(followDetailText(null, 'Anna', t())).toBe('Started by Anna');
+  expect(followDetailText(null, 'Usera', t())).toBe('Started by Usera');
   expect(followDetailText('', null, t())).toBeNull();
   expect(followDetailText(null, null, t())).toBeNull();
   for (const text of [
-    followDetailText('person', 'Anna', t()),
+    followDetailText('person', 'Usera', t()),
     followDetailText('vehicle', null, t()),
   ]) {
     expect(text).not.toMatch(/Following/);

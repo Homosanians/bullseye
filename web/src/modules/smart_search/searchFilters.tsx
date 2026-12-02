@@ -23,8 +23,8 @@ function withDescribe(value: ModuleSearch, describe: string): ModuleSearch {
 }
 
 /**
- * Search's Description (1g Task 13): "Describe what you are looking for", a sentence ranked by
- * Smart search, its camera, zone and day words lifted into removable chips over the results (D16).
+ * Search's Description: "Describe what you are looking for", a sentence ranked by
+ * Smart search, its camera, zone and day words lifted into removable chips over the results.
  * Asked on Enter or when the field is left; clearing it asks no sentence. At most 200 characters,
  * as the box takes.
  */
@@ -75,7 +75,7 @@ function Describe({ value, onChange }: SearchFilterProps) {
 /*
  * `attribute` is not drawn on Search: the ranked route takes a saved filter's attribute conditions
  * (`filter`), not attribute picks of its own, so attributes are searched through a filter that
- * holds them (the filter editor's condition, Task 14). Choosing such a filter ranks its results.
+ * holds them (the filter editor's condition). Choosing such a filter ranks its results.
  */
 export const SEARCH_FILTERS: SearchFiltersModule['SEARCH_FILTERS'] = {
   describes: { Filter: Describe, fields: ['describe', 'keep', 'similar', 'anyLabel'] },

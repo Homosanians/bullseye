@@ -2,7 +2,7 @@ import { ApiError } from '../../api/client';
 import { PROBLEM_CASE_FULL, PROBLEM_CLIP_TOO_LONG } from '../../api/types';
 import type { ZoneClock } from '../zoneClock';
 
-/** What a case says about footage it holds (Q11). */
+/** What a case says about footage it holds. */
 export const KEPT_LINE =
   'Footage in a case is kept while the case is open: until you close it, remove the clip or delete the case.';
 
@@ -10,7 +10,7 @@ export const KEPT_LINE =
 export const CLOSED_LINE =
   'This case is closed, so its footage ages out like other footage; reopening it keeps what is still there.';
 
-/** Q6: what a share link lets a person do, and what it needs. */
+/** What a share link lets a person do, and what it needs. */
 export function reachSentence(maxViewers: number): string {
   const devices = maxViewers === 1 ? 'device' : 'devices';
   return `Anyone with this link can watch these clips until it expires, on at most ${maxViewers.toString()} ${devices}, if they can reach this server: on your network, over your VPN or through your own proxy.`;

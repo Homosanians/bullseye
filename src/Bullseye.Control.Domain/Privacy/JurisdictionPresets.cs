@@ -9,7 +9,7 @@ namespace Bullseye.Control.Domain.Privacy;
 public sealed record PresetValue(string Path, JsonElement Value, string Reason);
 
 /// <summary>
-/// A jurisdiction preset (1h D12): starting values for the privacy settings, what it rests on, and whether a qualified person has checked
+/// A jurisdiction preset: starting values for the privacy settings, what it rests on, and whether a qualified person has checked
 /// it (<see cref="Verified"/>, false for every preset until someone does). Hosted search is never allowed today; the field says so.
 /// </summary>
 public sealed record JurisdictionPreset(
@@ -26,7 +26,7 @@ public sealed record JurisdictionPreset(
 }
 
 /// <summary>
-/// The jurisdiction presets (1h D12), data in <c>presets.json</c>. A preset suggests and warns and never locks: choosing one sets the values
+/// The jurisdiction presets, data in <c>presets.json</c>. A preset suggests and warns and never locks: choosing one sets the values
 /// still at their starting value (<see cref="Choose"/>), and a save that takes a value past the preset is held for a confirmation
 /// (<see cref="Beyond"/>). <c>privacy.jurisdiction</c> holds the preset's id; <see cref="None"/>, and any id no preset has, is no preset.
 /// </summary>

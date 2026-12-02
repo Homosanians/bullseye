@@ -7,9 +7,9 @@ import { MODEL_PATH } from './DetectionSettings';
 import { SECTION_PATHS } from './sections';
 
 /*
- * The section tabs of Settings › Intelligence (module settings tabs, Task 1): the core tabs, then one
+ * The section tabs of Settings › Intelligence: the core tabs, then one
  * tab per module the server has, as Storage & Retention has its tabs. A module's tab is listed
- * whether the module is on or off: it is where it is switched on (module settings tabs, Task 2), and
+ * whether the module is on or off: it is where it is switched on, and
  * Detection's tab is detection's: listed while detection is off too, where it is switched back on.
  */
 

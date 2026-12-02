@@ -32,7 +32,8 @@ import type { SettingsScope } from './useSettingsScope';
  *
  * - Detect is `events.record.<source>.<kind>`: off makes no event, so no mark and no notification;
  *   the video goes on recording.
- * - What alerts and what keeps footage is the filters' (F8 item 7): the Alert and Keep footage columns became "Camera alarms" on the Events page, with
+ * - What alerts and what keeps footage is the filters': the Alert and Keep footage columns became "Camera alarms"
+ * on the Events page, with
  *   its Notify and Keep footage. One home per concept: no second way to say "alert me" here.
  *
  * Global on Settings › Events, and the same table as a camera's override in its panel's Events
@@ -313,8 +314,8 @@ export const EVENT_KINDS_DESCRIPTION =
   "A camera's status reports (a restart, its processor load) are always recorded and never alert, so they are not listed.";
 
 /**
- * The (i) of the title over the table (the headers are words only, "you can use
- * info section as you did in camera settings"): the column, where alerts are now, then what is not
+ * The (i) of the title over the table (the headers are words only, and the help
+ * may be an info section, as in camera settings): the column, where alerts are now, then what is not
  * listed. One tip, as every group's help is (explanations are tips,
  * never text under a title).
  */

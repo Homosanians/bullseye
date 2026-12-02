@@ -21,7 +21,8 @@ test('a screen that throws leaves the shell working, and another area clears the
     </ApiContext>,
   );
 
-  expect(screen.getByRole('alert')).toHaveTextContent('This screen stopped working');
+  // The screen loads when first opened (screens/areas.ts), then throws.
+  expect(await screen.findByRole('alert')).toHaveTextContent('This screen stopped working');
   expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
   expect(screen.getByRole('banner')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Cases' })).toHaveAttribute('aria-current', 'page');

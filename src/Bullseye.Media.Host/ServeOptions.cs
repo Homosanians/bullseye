@@ -32,7 +32,7 @@ public sealed record ServeOptions
     public LogLevel LogLevel { get; init; } = LogLevel.Information;
 
     /// <summary>
-    /// <c>BULLSEYE_MEDIA_FEED_SOCKET</c>: the Unix socket of the analysis feed (Phase 1d, D3), which the AI host dials. Default
+    /// <c>BULLSEYE_MEDIA_FEED_SOCKET</c>: the Unix socket of the analysis feed, which the AI host dials. Default
     /// <c>&lt;data&gt;/run/media-feed.sock</c> on Linux; elsewhere none unless it is set, since the peer can be checked on Linux
     /// only. <c>off</c> listens on none.
     /// </summary>
@@ -72,7 +72,7 @@ public sealed record ServeOptions
         IPEndPoint listen = defaults.ListenAddress;
         if (Value("BULLSEYE_MEDIA_LISTEN") is { } listenText)
         {
-            // Loopback only, as the control plane's client (D2): the pinned identity is the protection, the loopback its second wall.
+            // Loopback only, as the control plane's client: the pinned identity is the protection, the loopback its second wall.
             if (IPEndPoint.TryParse(listenText, out IPEndPoint? parsed) && IPAddress.IsLoopback(parsed.Address))
             {
                 listen = parsed;

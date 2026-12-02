@@ -8,7 +8,7 @@ using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>The footage days route (Phase 1c, D9): the box's days in its zone, asked of the media core as buckets.</summary>
+/// <summary>The footage days route: the box's days in its zone, asked of the media core as buckets.</summary>
 public sealed class FootageDaysApiTests
 {
     private static readonly System.Net.IPAddress OtherBrowser = System.Net.IPAddress.Parse("192.0.2.32");

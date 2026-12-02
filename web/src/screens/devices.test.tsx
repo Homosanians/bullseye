@@ -202,7 +202,7 @@ test('a camera health names gets an alert badge after its name, and its dot and 
   const workshop = await screen.findByRole('row', { name: /Workshop/ });
   const badge = within(workshop).getByRole('button', { name: '2 warnings on Workshop' });
   expect(badge).toHaveTextContent('2 warnings');
-  // One says "Warning" (a health item is a warning, 1d question 15); a camera health does not name has no badge.
+  // One says "Warning" (a health item is a warning); a camera health does not name has no badge.
   const yard = screen.getByRole('row', { name: /Yard/ });
   expect(within(yard).getByRole('button', { name: 'Warning on Yard' })).toHaveTextContent(
     'Warning',
@@ -1159,7 +1159,7 @@ test('health that cannot be read again keeps the needs-login marks, and says not
   ).toBe(false);
 });
 
-// ---------- Phone: one dense row per camera (variant A) ----------
+// ---------- Phone: one dense row per camera ----------
 
 /** The phone list's row of a camera: the list item around its name's button. */
 function phoneRow(name: string): HTMLElement {

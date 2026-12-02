@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 
 /*
- * What a module says about a camera it runs on (1f Task 19): each module's folder may have a
+ * What a module says about a camera it runs on: each module's folder may have a
  * `cameraHint.ts` exporting `KEYFRAME_CEILING_SECONDS` and `keyframeHint`, when its reads come a
  * keyframe gap late. The core names no module: the Modules page asks here by the module's id (its
  * folder) and finds a hint or none.

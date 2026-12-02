@@ -19,7 +19,7 @@ using WireEnrichment = Bullseye.Contracts.Ai.Enrichment;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1g Task 6: a person or vehicle track's smart search jobs are queued as the results ingest stores it, and a done job's answer (a fake
+/// A person or vehicle track's smart search jobs are queued as the results ingest stores it, and a done job's answer (a fake
 /// family's: one enrichment per crop with its vector and its attribute probabilities) becomes one vector per crop, attribute rows at each
 /// value's best crop, the direction at the track's end, and one appearance event per track, on a real log database, event store and settings.
 /// </summary>
@@ -312,7 +312,7 @@ public sealed class AppearanceIngestTests : IDisposable
 
         Assert.Empty(AttributeRows(job.ObjectId!));
         Assert.Single(_embeddings.ForOwner("object", job.ObjectId!));
-        // Its one kept vector makes an event that names nothing (1g Task 9).
+        // Its one kept vector makes an event that names nothing.
         Assert.Empty(Attributes(Assert.Single(AppearanceEvents())));
     }
 
@@ -372,7 +372,7 @@ public sealed class AppearanceIngestTests : IDisposable
 
         _appearance.Accept(job, Reply(job, Crop(1, Unit(0), Top("red", 0.4))));
 
-        // 1g Task 9: the track's crops are a read a sentence can match, so its event is written though it names no value.
+        // The track's crops are a read a sentence can match, so its event is written though it names no value.
         Assert.Single(AttributeRows(job.ObjectId!));
         Assert.Empty(Attributes(Assert.Single(AppearanceEvents())));
     }

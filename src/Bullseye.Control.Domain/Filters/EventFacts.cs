@@ -4,20 +4,20 @@ using System.Text.Json;
 namespace Bullseye.Control.Domain.Filters;
 
 /// <summary>
-/// One visit of a track in a zone, as the event keeps it (F2, R3): its in time, how long it lasted as far as written (<see cref="DwellMs"/>),
+/// One visit of a track in a zone, as the event keeps it: its in time, how long it lasted as far as written (<see cref="DwellMs"/>),
 /// whether the track entered moving (an alert rule's Enters: an object that stood there never entered), and how many of our objects were
-/// inside the zone when it entered, itself counted. F3: the track's score when it entered moving (<see cref="Score"/>, an Enters rule's least
+/// inside the zone when it entered, itself counted. The track's score when it entered moving (<see cref="Score"/>, an Enters rule's least
 /// score is read there), and the best score it reached while the visit was open (<see cref="Best"/>, a Stays rule's is read at any sweep while
 /// inside); null where not written.
 /// </summary>
 public sealed record ZoneVisitFact(long InMs, long DwellMs, bool Moving, int Count, double? Score = null, double? Best = null);
 
 /// <summary>
-/// The facts of a whole track, as the event keeps them (F2, R3): its start; how long it was seen, as far as written (the dwell of "anywhere in
+/// The facts of a whole track, as the event keeps them: its start; how long it was seen, as far as written (the dwell of "anywhere in
 /// the picture"); its first confirmed step, for a label the detector looked for; when it was first seen moving; when it was first seen moving
-/// while a PTZ camera was away from home (D26). Each moment is kept so that a schedule is read at the moment of the fact.
+/// while a PTZ camera was away from home. Each moment is kept so that a schedule is read at the moment of the fact.
 /// </summary>
-/// <para>F3: the score and the zones it was inside at its first confirmed step (<see cref="FirstScore"/>, <see cref="FirstZones"/>), and its
+/// <para>The score and the zones it was inside at its first confirmed step (<see cref="FirstScore"/>, <see cref="FirstZones"/>), and its
 /// <see cref="Steps"/>: where it was at the moments an alert rule asked about it, so that a least score, a zone left out and the whole picture
 /// while away are read at the moment of the match.</para>
 public sealed record TrackFact(long StartMs, long DwellMs, long? FirstStepMs, long? MovingMs, long? AwayMovingMs, double? FirstScore = null,
@@ -90,17 +90,17 @@ public sealed record TrackFact(long StartMs, long DwellMs, long? FirstStepMs, lo
 }
 
 /// <summary>
-/// A moment of a track as the box keeps it (F3): when, the zones it was inside, whether a PTZ camera was away from home, whether it had moved, and
+/// A moment of a track as the box keeps it: when, the zones it was inside, whether a PTZ camera was away from home, whether it had moved, and
 /// its best score by then. A new one is kept when any of these changes, and, while it moves with the camera away, at each quarter of an hour
 /// (<see cref="EventFacts.StepSlotMs"/>), so that an hourly schedule is asked at a step of each of its hours. It holds until the next one.
 /// </summary>
 public sealed record StepFact(long AtMs, IReadOnlyList<string> Zones, bool Away, bool Moving, double Score);
 
-/// <summary>One crossing of a line: the line's name, whose line it is (<see cref="LineCrossedCondition.FromCamera"/> or ours, F2b), the way it was crossed when known, and when.</summary>
+/// <summary>One crossing of a line: the line's name, whose line it is (<see cref="LineCrossedCondition.FromCamera"/> or ours), the way it was crossed when known, and when.</summary>
 public sealed record LineFact(string Line, string Source, string? Direction, long AtMs);
 
 /// <summary>
-/// The stateful facts of a project decision (R3) as an event's data keeps them: written once per track, zone and line by the box, never per filter,
+/// The stateful facts of a project decision as an event's data keeps them: written once per track, zone and line by the box, never per filter,
 /// and read by both forms of the fact conditions. Each value is JSON text:
 /// <list type="bullet">
 /// <item><c>fact.zone.&lt;zone id&gt;</c>: the visits of the zone, an array of <c>{"in","dwell","moving","count"}</c>, at most
@@ -124,7 +124,7 @@ public static class EventFacts
     /// <summary>The visits of one zone a track keeps at most: a later one replaces the last, so the newest visit is always there.</summary>
     public const int MaxVisits = 32;
 
-    /// <summary>The steps of a track it keeps at most (F3): a later one replaces the last, so the newest is always there.</summary>
+    /// <summary>The steps of a track it keeps at most: a later one replaces the last, so the newest is always there.</summary>
     public const int MaxSteps = 32;
 
     /// <summary>A quarter of an hour: every time zone's hour starts on one, so a step kept per quarter meets each hour of a schedule.</summary>

@@ -265,7 +265,7 @@ test('inside footage, the next recording is the footage after this stretch; ther
   expect(neighboursIn(FOOTAGE, T0 + 25 * MIN).next).toBeNull();
 });
 
-test('a hole of HQ that LQ covers is inside a run: next is the real gap after it, because playback plays the hole from LQ (ruling, 2026-10-25)', () => {
+test('a hole of HQ that LQ covers is inside a run: next is the real gap after it, because playback plays the hole from LQ (2026-10-25)', () => {
   // The box's nvt: main has a hole 13:40:06.386 to 13:40:29.729, sub is whole, and main has a real gap
   // from 14:45:25 to 14:49:24.906 that sub does not cover either.
   const clock = (time: string) => new Date(`2026-10-25T${time}Z`).toISOString();

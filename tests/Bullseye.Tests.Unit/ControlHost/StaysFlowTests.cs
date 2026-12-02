@@ -13,8 +13,8 @@ using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The triggers of a project decision on a real host (1d Task 15c): Enters only for a moving object, and Stays N seconds with the detector kept
-/// awake. The walk's changes carry real ground-point paths (D8) and zone visits with their in and out times (D10), as the AI host sends them.
+/// The triggers of a project decision on a real host: Enters only for a moving object, and Stays N seconds with the detector kept
+/// awake. The walk's changes carry real ground-point paths and zone visits with their in and out times, as the AI host sends them.
 /// </summary>
 public sealed class StaysFlowTests
 {
@@ -65,7 +65,7 @@ public sealed class StaysFlowTests
     [Fact]
     public async Task A_car_confirmed_at_the_zone_edge_fires_enters_at_its_next_step_once_it_moves_on()
     {
-        // The AI host confirms a track only once it moved (D23), so one first seen inside counts from there: the next step that moves on fires.
+        // The AI host confirms a track only once it moved, so one first seen inside counts from there: the next step that moves on fires.
         await using AlertWalk walk = await AlertWalk.StartAsync();
         var car = new Walker(walk, 1, "vehicle");
         DateTimeOffset inAt = walk.Host.Time.GetUtcNow();
@@ -138,7 +138,7 @@ public sealed class StaysFlowTests
     [Fact]
     public async Task A_short_occlusion_does_not_restart_the_clock()
     {
-        // The AI host's leave inertia (D10) keeps the visit open while the person is hidden for a moment: its in time stays.
+        // The AI host's leave inertia keeps the visit open while the person is hidden for a moment: its in time stays.
         await using AlertWalk walk = await AlertWalk.StartAsync();
         MakeStays(walk, AlertWalk.GateZone, 30);
         var person = new Walker(walk, 1);
@@ -306,7 +306,7 @@ public sealed class StaysFlowTests
 
         public TrackChange Confirmed(float x, float y, string[] entered, params Visit[] visits)
         {
-            // The AI host confirms a track once its ground point moved (D23): from 0.05 above to here.
+            // The AI host confirms a track once its ground point moved: from 0.05 above to here.
             _ms = 400;
             return Change("confirmed", entered, visits, [(0, x, y - 0.05f), (_ms, x, y)], x, y);
         }

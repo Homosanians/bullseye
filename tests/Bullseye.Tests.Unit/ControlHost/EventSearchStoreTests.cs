@@ -207,7 +207,7 @@ public sealed class EventSearchStoreTests : IDisposable
     [Fact]
     public async Task A_closed_event_longer_than_the_look_back_is_found_only_by_a_range_holding_its_start()
     {
-        // The documented cost of D20: closed lanes begin 24 h before `from`.
+        // The documented cost of the lanes: closed lanes begin 24 h before `from`.
         BoxEvent longEvent = Add(Now.AddHours(-60), Now.AddHours(-10));
 
         Assert.Empty(await SearchIdsAsync(Now.AddHours(-20), Now.AddHours(-12)));

@@ -1,8 +1,8 @@
 namespace Bullseye.Ai.Domain.SmartSearch;
 
 /// <summary>
-/// Where an object's attributes come from (1g D6): zero-shot from its picture's vector (<see cref="ZeroShotAttributes"/>, the colours
-/// since Task 1) or, later, a dedicated attribute model. Each answers, for a label, each of its attributes' values with a probability.
+/// Where an object's attributes come from: zero-shot from its picture's vector (<see cref="ZeroShotAttributes"/>, the colours
+/// today) or, later, a dedicated attribute model. Each answers, for a label, each of its attributes' values with a probability.
 /// </summary>
 public interface IAttributeSource
 {

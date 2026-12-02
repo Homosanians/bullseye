@@ -6,7 +6,7 @@ using Bullseye.Security;
 namespace Bullseye.Control.Host.Hosting;
 
 /// <summary>
-/// The certificate the box serves HTTPS with when it is reached directly (decision D16). Either the
+/// The certificate the box serves HTTPS with when it is reached directly. Either the
 /// user's own (PEM files, which is also how a certificate from ACME DNS-01 run elsewhere gets in),
 /// or one made here: ECDSA P-256, issued by the server's own CA (<see cref="LocalAuthority"/>) for
 /// the box's host names and addresses, valid for <see cref="Validity"/> and replaced at a start
@@ -81,7 +81,7 @@ public static class TlsSetup
         // What the operator asked for must be in the certificate, when the CA may issue for it; the
         // machine's own name and addresses (in a container, new at every re-creation) are added
         // when it may, but never make it stale.
-        // An IPv4 address written as IPv6 (::ffff:192.168.1.5) is put in as the IPv4 address it is.
+        // An IPv4 address written as IPv6 (::ffff:192.0.2.5) is put in as the IPv4 address it is.
         IPAddress[] listedAddresses = [.. options.CertificateAddresses.Select(Plain)];
         string[] required = [.. options.Hostnames.Where(LocalAuthority.Permits)];
         IPAddress[] requiredAddresses = [.. listedAddresses.Where(LocalAuthority.Permits)];

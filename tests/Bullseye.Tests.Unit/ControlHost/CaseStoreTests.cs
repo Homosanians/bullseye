@@ -18,15 +18,15 @@ public sealed class CaseStoreTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         var store = host.Services.GetRequiredService<CaseStore>();
-        UserRecord vera = AddUser(host, "Vera");
+        UserRecord userf = AddUser(host, "Userf");
         UserRecord wendy = AddUser(host, "Wendy");
 
-        CaseRecord first = store.Create("Broken gate", vera.Id, vera.Name);
+        CaseRecord first = store.Create("Broken gate", userf.Id, userf.Name);
         host.Time.Advance(TimeSpan.FromMinutes(1));
         CaseRecord second = store.Create("Parcel", wendy.Id, wendy.Name);
 
         Assert.Equal(["open", "open"], [first.Status, second.Status]);
-        Assert.Equal([first.Id], store.List(vera.Id).Select(found => found.Id));
+        Assert.Equal([first.Id], store.List(userf.Id).Select(found => found.Id));
         Assert.Equal([second.Id, first.Id], store.List(null).Select(found => found.Id));
         Assert.Equal("Broken gate", store.Find(first.Id)!.Title);
         Assert.Null(store.Find("nothing"));
@@ -37,8 +37,8 @@ public sealed class CaseStoreTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         var store = host.Services.GetRequiredService<CaseStore>();
-        UserRecord vera = AddUser(host, "Vera");
-        CaseRecord made = store.Create("Broken gate", vera.Id, vera.Name);
+        UserRecord userf = AddUser(host, "Userf");
+        CaseRecord made = store.Create("Broken gate", userf.Id, userf.Name);
         host.Time.Advance(TimeSpan.FromMinutes(5));
 
         CaseRecord changed = store.Update(made.Id, null, "Seen at night.", "closed");
@@ -55,13 +55,13 @@ public sealed class CaseStoreTests
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         var store = host.Services.GetRequiredService<CaseStore>();
         var database = host.Services.GetRequiredService<ControlDatabase>();
-        UserRecord vera = AddUser(host, "Vera");
-        CaseRecord made = store.Create("Broken gate", vera.Id, vera.Name);
+        UserRecord userf = AddUser(host, "Userf");
+        CaseRecord made = store.Create("Broken gate", userf.Id, userf.Name);
         int changes = 0;
         store.Changed += () => changes++;
         long version = database.ConfigVersion;
 
-        ClipRecord clip = store.AddClip(made.Id, "gate", "main", Noon, Noon.AddMinutes(5), "First", "Vera");
+        ClipRecord clip = store.AddClip(made.Id, "gate", "main", Noon, Noon.AddMinutes(5), "First", "Userf");
         Assert.Equal((version + 1, 1), (database.ConfigVersion, changes));
 
         // A note alone moves nothing that is kept.
@@ -79,8 +79,8 @@ public sealed class CaseStoreTests
         // A case without clips holds nothing; one with clips lifts their locks when it goes.
         Assert.True(store.Delete(made.Id));
         Assert.Equal((version + 3, 3), (database.ConfigVersion, changes));
-        CaseRecord second = store.Create("Parcel", vera.Id, vera.Name);
-        store.AddClip(second.Id, "gate", "main", Noon, Noon.AddMinutes(5), string.Empty, "Vera");
+        CaseRecord second = store.Create("Parcel", userf.Id, userf.Name);
+        store.AddClip(second.Id, "gate", "main", Noon, Noon.AddMinutes(5), string.Empty, "Userf");
         Assert.Single(store.AllClipSpans());
         Assert.True(store.Delete(second.Id));
         Assert.Empty(store.AllClipSpans());
@@ -93,11 +93,11 @@ public sealed class CaseStoreTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         var store = host.Services.GetRequiredService<CaseStore>();
-        UserRecord vera = AddUser(host, "Vera");
-        CaseRecord gate = store.Create("Broken gate", vera.Id, vera.Name);
-        CaseRecord parcel = store.Create("Parcel", vera.Id, vera.Name);
-        store.AddClip(gate.Id, "gate", "main", Noon, Noon.AddMinutes(5), string.Empty, "Vera");
-        store.AddClip(parcel.Id, "yard", "main", Noon, Noon.AddMinutes(5), string.Empty, "Vera");
+        UserRecord userf = AddUser(host, "Userf");
+        CaseRecord gate = store.Create("Broken gate", userf.Id, userf.Name);
+        CaseRecord parcel = store.Create("Parcel", userf.Id, userf.Name);
+        store.AddClip(gate.Id, "gate", "main", Noon, Noon.AddMinutes(5), string.Empty, "Userf");
+        store.AddClip(parcel.Id, "yard", "main", Noon, Noon.AddMinutes(5), string.Empty, "Userf");
 
         store.Update(gate.Id, null, null, "closed");
         Assert.Equal(["yard"], store.AllClipSpans().Select(span => span.CameraId));
@@ -118,10 +118,10 @@ public sealed class CaseStoreTests
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         var store = host.Services.GetRequiredService<CaseStore>();
         var database = host.Services.GetRequiredService<ControlDatabase>();
-        UserRecord vera = AddUser(host, "Vera");
-        CaseRecord empty = store.Create("Nothing yet", vera.Id, vera.Name);
-        CaseRecord held = store.Create("Broken gate", vera.Id, vera.Name);
-        store.AddClip(held.Id, "gate", "main", Noon, Noon.AddMinutes(5), string.Empty, "Vera");
+        UserRecord userf = AddUser(host, "Userf");
+        CaseRecord empty = store.Create("Nothing yet", userf.Id, userf.Name);
+        CaseRecord held = store.Create("Broken gate", userf.Id, userf.Name);
+        store.AddClip(held.Id, "gate", "main", Noon, Noon.AddMinutes(5), string.Empty, "Userf");
         int changes = 0;
         store.Changed += () => changes++;
         long version = database.ConfigVersion;
@@ -146,15 +146,15 @@ public sealed class CaseStoreTests
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         var store = host.Services.GetRequiredService<CaseStore>();
         var database = host.Services.GetRequiredService<ControlDatabase>();
-        UserRecord vera = AddUser(host, "Vera");
-        CaseRecord made = store.Create("Broken gate", vera.Id, vera.Name);
-        ClipRecord first = store.AddClip(made.Id, "gate", "main", Noon, Noon.AddMinutes(5), string.Empty, "Vera");
+        UserRecord userf = AddUser(host, "Userf");
+        CaseRecord made = store.Create("Broken gate", userf.Id, userf.Name);
+        ClipRecord first = store.AddClip(made.Id, "gate", "main", Noon, Noon.AddMinutes(5), string.Empty, "Userf");
         store.Update(made.Id, null, null, "closed");
         int changes = 0;
         store.Changed += () => changes++;
         long version = database.ConfigVersion;
 
-        ClipRecord second = store.AddClip(made.Id, "yard", "main", Noon, Noon.AddMinutes(5), string.Empty, "Vera");
+        ClipRecord second = store.AddClip(made.Id, "yard", "main", Noon, Noon.AddMinutes(5), string.Empty, "Userf");
         store.UpdateClip(second.Id, null, Noon.AddMinutes(1), null);
         Assert.True(store.RemoveClip(first.Id));
         Assert.True(store.Delete(made.Id));
@@ -167,20 +167,20 @@ public sealed class CaseStoreTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         var store = host.Services.GetRequiredService<CaseStore>();
-        UserRecord vera = AddUser(host, "Vera");
-        CaseRecord made = store.Create("Broken gate", vera.Id, vera.Name);
+        UserRecord userf = AddUser(host, "Userf");
+        CaseRecord made = store.Create("Broken gate", userf.Id, userf.Name);
 
         for (int index = 0; index < CaseRules.MaxClipsPerCase; index++)
         {
-            store.AddClip(made.Id, index % 2 == 0 ? "gate" : "yard", "main", Noon.AddMinutes(index), Noon.AddMinutes(index + 1), string.Empty, "Vera");
+            store.AddClip(made.Id, index % 2 == 0 ? "gate" : "yard", "main", Noon.AddMinutes(index), Noon.AddMinutes(index + 1), string.Empty, "Userf");
         }
 
-        Assert.Throws<CaseLimitException>(() => store.AddClip(made.Id, "gate", "main", Noon, Noon.AddMinutes(1), string.Empty, "Vera"));
+        Assert.Throws<CaseLimitException>(() => store.AddClip(made.Id, "gate", "main", Noon, Noon.AddMinutes(1), string.Empty, "Userf"));
         Assert.Equal(CaseRules.MaxClipsPerCase, store.Clips(made.Id).Count);
         IReadOnlyList<(string Camera, int Clips)> counted = store.Overview()[made.Id];
         Assert.Equal(GateAndYard, counted.Select(entry => entry.Camera));
         Assert.Equal([50, 50], counted.Select(entry => entry.Clips));
-        Assert.Throws<KeyNotFoundException>(() => store.AddClip("nothing", "gate", "main", Noon, Noon.AddMinutes(1), string.Empty, "Vera"));
+        Assert.Throws<KeyNotFoundException>(() => store.AddClip("nothing", "gate", "main", Noon, Noon.AddMinutes(1), string.Empty, "Userf"));
     }
 
     [Fact]
@@ -189,20 +189,20 @@ public sealed class CaseStoreTests
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         var store = host.Services.GetRequiredService<CaseStore>();
         var accounts = host.Services.GetRequiredService<AccountStore>();
-        UserRecord vera = AddUser(host, "Vera");
-        CaseRecord made = store.Create("Broken gate", vera.Id, vera.Name);
-        ClipRecord late = store.AddClip(made.Id, "gate", "main", Noon.AddHours(1), Noon.AddHours(2), string.Empty, "Vera");
-        ClipRecord early = store.AddClip(made.Id, "gate", "sub", Noon, Noon.AddMinutes(1), string.Empty, "Vera");
+        UserRecord userf = AddUser(host, "Userf");
+        CaseRecord made = store.Create("Broken gate", userf.Id, userf.Name);
+        ClipRecord late = store.AddClip(made.Id, "gate", "main", Noon.AddHours(1), Noon.AddHours(2), string.Empty, "Userf");
+        ClipRecord early = store.AddClip(made.Id, "gate", "sub", Noon, Noon.AddMinutes(1), string.Empty, "Userf");
 
         Assert.Equal([early.Id, late.Id], store.Clips(made.Id).Select(clip => clip.Id));
         Assert.Equal(early, store.FindClip(early.Id));
         Assert.Null(store.FindClip("nothing"));
 
-        accounts.DeleteUser(vera.Id);
+        accounts.DeleteUser(userf.Id);
 
         CaseRecord orphan = store.Find(made.Id)!;
         Assert.Null(orphan.OwnerId);
-        Assert.Equal("Vera", orphan.OwnerName);
+        Assert.Equal("Userf", orphan.OwnerName);
         Assert.Equal(2, store.Clips(made.Id).Count);
     }
 
@@ -211,11 +211,11 @@ public sealed class CaseStoreTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         var store = host.Services.GetRequiredService<CaseStore>();
-        UserRecord vera = AddUser(host, "Vera");
-        CaseRecord made = store.Create("Broken gate", vera.Id, vera.Name);
+        UserRecord userf = AddUser(host, "Userf");
+        CaseRecord made = store.Create("Broken gate", userf.Id, userf.Name);
 
-        ClipRecord fromEvent = store.AddClip(made.Id, "gate", "main", Noon, Noon.AddMinutes(1), string.Empty, "Vera", "event-1");
-        ClipRecord fromRange = store.AddClip(made.Id, "gate", "main", Noon.AddMinutes(5), Noon.AddMinutes(6), string.Empty, "Vera");
+        ClipRecord fromEvent = store.AddClip(made.Id, "gate", "main", Noon, Noon.AddMinutes(1), string.Empty, "Userf", "event-1");
+        ClipRecord fromRange = store.AddClip(made.Id, "gate", "main", Noon.AddMinutes(5), Noon.AddMinutes(6), string.Empty, "Userf");
         store.UpdateClip(fromEvent.Id, "Seen.", Noon.AddSeconds(-10), null);
 
         Assert.Equal(("event-1", null), (fromEvent.EventId, fromRange.EventId));
@@ -233,8 +233,8 @@ public sealed class CaseStoreTests
             using Microsoft.Data.Sqlite.SqliteConnection connection = old.Connect();
             using Microsoft.Data.Sqlite.SqliteCommand insert = connection.CreateCommand();
             insert.CommandText = """
-                INSERT INTO cases (id, title, summary, status, owner_id, owner_name, created_ms, updated_ms) VALUES ('c1', 'Old', '', 'closed', NULL, 'Vera', 0, 0);
-                INSERT INTO case_clips (id, case_id, camera_id, stream, start_ms, end_ms, note, added_by, added_ms) VALUES ('k1', 'c1', 'gate', 'main', 0, 5000, '', 'Vera', 0);
+                INSERT INTO cases (id, title, summary, status, owner_id, owner_name, created_ms, updated_ms) VALUES ('c1', 'Old', '', 'closed', NULL, 'Userf', 0, 0);
+                INSERT INTO case_clips (id, case_id, camera_id, stream, start_ms, end_ms, note, added_by, added_ms) VALUES ('k1', 'c1', 'gate', 'main', 0, 5000, '', 'Userf', 0);
                 """;
             insert.ExecuteNonQuery();
         }

@@ -13,6 +13,7 @@ import { Badge } from '../components/Badge';
 import { BottomSheet } from '../components/BottomSheet';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
+import { TitleCount } from '../components/TitleCount';
 import {
   cameraStates,
   formatAge,
@@ -228,7 +229,7 @@ export function SystemCards({
     const onMove = (event: PointerEvent) => {
       const box = column.current?.getBoundingClientRect();
       // The strip is at the grid's edge, which is the column's own edge unless the time
-      // scroller lies between them (Task 78): where the button is, is where the edge is.
+      // scroller lies between them: where the button is, is where the edge is.
       const left = foldButton.current?.getBoundingClientRect().left ?? box?.left ?? 0;
       setAtEdge(
         box !== undefined &&
@@ -289,7 +290,7 @@ export function SystemCards({
         <section className={styles.systemCard} aria-labelledby={`${columnId}-cameras`}>
           <div className={styles.cardTitleLine}>
             <h2 id={`${columnId}-cameras`} className={styles.cardTitle}>
-              Cameras ({devices.length})
+              <TitleCount title="Cameras" count={devices.length} />
             </h2>
             <InfoTip about="Cameras">With warnings also counts cameras listed above.</InfoTip>
           </div>
@@ -302,7 +303,8 @@ export function SystemCards({
                 <a
                   href={hrefs[state]}
                   className={styles.cardState}
-                  data-state={state}
+                  // The state's colour only while a camera is in it: a zero needs no attention.
+                  data-state={states[state] > 0 ? state : undefined}
                   aria-label={`${states[state]} ${STATE_WORDS[state]}`}
                 >
                   <span className={styles.cardStateCount}>{states[state]}</span>

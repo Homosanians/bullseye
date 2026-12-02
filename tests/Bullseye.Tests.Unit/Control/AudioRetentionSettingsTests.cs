@@ -2,7 +2,7 @@ using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Tests.Unit.Control;
 
-/// <summary><c>recording.audio_retention_days</c> (D18): optional, global with a per-camera override, and never longer than the video.</summary>
+/// <summary><c>recording.audio_retention_days</c>: optional, global with a per-camera override, and never longer than the video.</summary>
 public class AudioRetentionSettingsTests
 {
     private static readonly EffectiveSettings Defaults = BuiltInDefaults.Settings;

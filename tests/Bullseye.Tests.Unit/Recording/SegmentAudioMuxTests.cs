@@ -122,7 +122,7 @@ public class SegmentAudioMuxTests
     [Fact]
     public void With_recording_audio_off_a_segment_is_byte_for_byte_as_before()
     {
-        // The fixture was recorded by the recorder as it was before audio could be recorded (Phase 1e, Task 6), and committed apart.
+        // The fixture was recorded by the recorder as it was before audio could be recorded, and committed apart.
         RecorderHarness harness = RecordFixtureStream(new RecorderHarness());
 
         RecordedSegment segment = Assert.Single(harness.Segments);
@@ -154,7 +154,7 @@ public class SegmentAudioMuxTests
         List<(uint Type, uint? Track, byte[] Bytes)> without = Boxes(File.ReadAllBytes(FixturePath));
         List<(uint Type, uint? Track, byte[] Bytes)> with = Boxes(muxed);
 
-        // Every video fragment, mfhd included: the video keeps its own sequence numbers (V13 left it ours to choose).
+        // Every video fragment, mfhd included: the video keeps its own sequence numbers (the audio spike left it ours to choose).
         Assert.Equal(
             without.Where(box => box.Type == TopLevelBoxes.Moof).Select(box => box.Bytes),
             with.Where(box => box.Type == TopLevelBoxes.Moof && box.Track == 1).Select(box => box.Bytes));

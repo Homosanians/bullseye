@@ -25,7 +25,7 @@ public sealed record CatalogueModel(
 }
 
 /// <summary>
-/// The catalogue of the model library (1d Task 18b): <c>src/Bullseye.Ai.Inference/models.json</c>, the same file the AI host's
+/// The catalogue of the model library: <c>src/Bullseye.Ai.Inference/models.json</c>, the same file the AI host's
 /// registry reads, embedded in this assembly. The control host owns the library, so it reads the catalogue itself, never through the AI
 /// host, which may be on another machine. An entry whose name, file, hash, size or address cannot be used safely is left
 /// out: a name is never a path, a file is a plain name, and an address is https.
@@ -85,7 +85,7 @@ public sealed class ModelCatalogue
     public CatalogueModel? Find(string name) => _byName.GetValueOrDefault(name);
 
     /// <summary>
-    /// The score bands of the vectors one embedding model makes (1g D13): those of the entry whose <c>embedModel</c> and <c>version</c> are
+    /// The score bands of the vectors one embedding model makes: those of the entry whose <c>embedModel</c> and <c>version</c> are
     /// the vectors' own and which carries <c>scoreBands</c>. Null when no entry has them: such a score earns no word.
     /// </summary>
     public Domain.SmartSearch.ScoreBands? ScoreBands(string embedModel, string version)
@@ -113,7 +113,7 @@ public sealed class ModelCatalogue
     }
 
     /// <summary>
-    /// The embedding models a sentence can be read with (1g D11): each entry of the text task (<see cref="Domain.Modules.ModuleContributions.TextModelTask"/>)
+    /// The embedding models a sentence can be read with: each entry of the text task (<see cref="Domain.Modules.ModuleContributions.TextModelTask"/>)
     /// by its <c>embedModel</c> (the name the worker is asked for, and the vectors' own) and its version, in the catalogue's order.
     /// </summary>
     public IReadOnlyList<(string Model, string ModelVersion)> TextModels() => TextModels(_ => true);
@@ -127,7 +127,7 @@ public sealed class ModelCatalogue
     }
 
     /// <summary>
-    /// The cosine at or above which a new scene of an image model extends the camera's last one (1g D8, amended): the <c>sceneExtend</c>
+    /// The cosine at or above which a new scene of an image model extends the camera's last one: the <c>sceneExtend</c>
     /// of the entry whose <c>embedModel</c> and version are those a vector carries. Null when no entry gives one: such scenes never extend.
     /// </summary>
     public double? SceneExtendOf(string embedModel, string version)

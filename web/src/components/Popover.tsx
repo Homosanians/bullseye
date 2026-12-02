@@ -38,7 +38,8 @@ const TABBABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
- * The box of a popup that a button opens. Render it only
+ * The box of a popup that a button opens (it never overflows the screen and is
+ * sized to its content). Render it only
  * while open. It is drawn at the page's top level (a portal in `<body>`, or in the element in
  * full screen) and placed against its button by Floating UI, so no panel that clips or scrolls
  * can cut it and no narrow tray can narrow it: it takes the preferred side, flips where there is

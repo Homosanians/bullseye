@@ -6,9 +6,15 @@ namespace Bullseye.Control.Host.Api;
 
 // The shapes of api/v1, as web/src/api/types.ts has them. Property names are camelCase on the wire.
 
-/// <summary><paramref name="State"/> is <c>setup</c>, <c>signedOut</c> or <c>signedIn</c>; <paramref name="UserName"/> and <paramref name="Me"/> are null unless signed in.</summary>
+/// <summary>
+/// <paramref name="State"/> is <c>setup</c>, <c>signedOut</c> or <c>signedIn</c>; <paramref name="UserName"/> and <paramref name="Me"/> are null unless signed in.
+/// <see cref="Version"/> is the running version, <c>X.Y.Z[-pre][+commit]</c>, for a signed-in user only: the answer anyone can read names
+/// no build, which would tell an attacker which known bugs fit it. Signed in, the app links to the source of that commit (AGPL section 13).
+/// </summary>
 public sealed record SessionModel(string State, string? UserName, MeModel? Me = null)
 {
+    public string? Version { get; init; }
+
     public static SessionModel Setup { get; } = new("setup", null);
 
     public static SessionModel SignedOut { get; } = new("signedOut", null);
@@ -17,10 +23,10 @@ public sealed record SessionModel(string State, string? UserName, MeModel? Me = 
     /// The session of <paramref name="user"/>, with the box's playback values every user follows (<paramref name="eventLeadIn"/>) and their
     /// level of each of <paramref name="features"/> (the core's when null).
     /// </summary>
-    public static SessionModel SignedIn(UserRecord user, TimeSpan eventLeadIn, IReadOnlyList<UserFeature>? features = null)
+    public static SessionModel SignedIn(UserRecord user, TimeSpan eventLeadIn, IReadOnlyList<UserFeature>? features = null, string? theme = null)
     {
         ArgumentNullException.ThrowIfNull(user);
-        return new("signedIn", user.Name, MeModel.Of(user, eventLeadIn, features));
+        return new("signedIn", user.Name, MeModel.Of(user, eventLeadIn, features) with { Theme = theme }) { Version = Hosting.ProductVersion.Current.ToString() };
     }
 }
 
@@ -29,8 +35,10 @@ public sealed record SessionModel(string State, string? UserName, MeModel? Me = 
 /// <paramref name="Playback"/> (add-only) carries the global playback values every user follows, since only admins may read the settings.
 /// <paramref name="Features"/> (add-only, permissions layer 1): the user's level of every feature the box declares, by feature id
 /// (<c>none</c>, <c>view</c>, <c>manage</c>), so the app shows what the box will allow.
+/// <paramref name="Theme"/> (add-only): the user's own theme (<c>system</c>, <c>light</c>, <c>dark</c>; null: never saved), so the app's first
+/// paint after sign-in has it without waiting for <c>me/preferences</c>.
 /// </summary>
-public sealed record MeModel(string Id, string Name, string? Email, string Level, IReadOnlyList<string> Permissions, bool IsAdmin, bool MustChangePassword, MePlaybackModel? Playback = null, IReadOnlyDictionary<string, string>? Features = null)
+public sealed record MeModel(string Id, string Name, string? Email, string Level, IReadOnlyList<string> Permissions, bool IsAdmin, bool MustChangePassword, MePlaybackModel? Playback = null, IReadOnlyDictionary<string, string>? Features = null, string? Theme = null)
 {
     public static MeModel Of(UserRecord user, TimeSpan eventLeadIn, IReadOnlyList<UserFeature>? features = null)
     {
@@ -246,8 +254,8 @@ public sealed record DeviceStreamModel(string Role, string State, string? Codec,
 /// <c>needs-attention</c> (a refused login or a changed certificate; <paramref name="StatusReason"/> says
 /// which, in the alerts' words), <c>disabled</c> (recording mode Never) or <c>unknown</c> (the media core
 /// does not answer). A reader that meets another value shows it grey. <paramref name="Kind"/> is <c>camera</c>.
-/// <paramref name="LinkQuality"/> and <paramref name="LastEventAt"/> are always null in Phase 1; they
-/// are in the contract so the table's columns exist (decision D23).
+/// <paramref name="LinkQuality"/> and <paramref name="LastEventAt"/> are always null today; they
+/// are in the contract so the table's columns exist.
 /// <paramref name="Certificate"/> is the HTTPS certificate trusted for the camera's ONVIF service,
 /// null when there is none; <paramref name="OfferedCertificate"/> is one the camera presented instead,
 /// which is not used until a user trusts it (<c>POST devices/{id}/certificate</c>).
@@ -294,7 +302,7 @@ public sealed record StorageHealthModel(long LimitBytes, long UsedBytes, long? F
     public IReadOnlyList<DeletedCameraModel> DeletedCameras { get; init; } = [];
 
     /// <summary>
-    /// Whether expiring audio (D18) frees disk space here: false when the filesystem refuses hole punching, so expired audio
+    /// Whether expiring audio frees disk space here: false when the filesystem refuses hole punching, so expired audio
     /// keeps its space until its footage goes. Null while no audio has been expired since the media core started.
     /// </summary>
     public bool? AudioSpaceFreed { get; init; }
@@ -365,7 +373,7 @@ public sealed record DeviceLoginModel(string? Username, string? Password, string
     public override string ToString() => nameof(DeviceLoginModel);
 }
 
-// The adoption wizard (Task 26). No answer holds a login or a stream address; no request prints its members.
+// The adoption wizard. No answer holds a login or a stream address; no request prints its members.
 
 /// <summary>
 /// A camera that is not adopted yet. <paramref name="Address"/> is the host it is reached on,
@@ -509,7 +517,7 @@ public sealed record UpdateSettingsModel(Dictionary<string, System.Text.Json.Jso
 }
 
 /// <summary>
-/// A mode's own values (<c>GET</c>/<c>PUT settings/modes/{modeId}</c>, modes spec 2026-11-23): <paramref name="Values"/> holds only the settings the mode
+/// A mode's own values (<c>GET</c>/<c>PUT settings/modes/{modeId}</c>, 2026-11-23): <paramref name="Values"/> holds only the settings the mode
 /// sets, by path; a setting it leaves out is as without a mode. Only <c>autotrack.enabled</c> varies by mode, read by automatic follows alone.
 /// </summary>
 public sealed record ModeSettingsModel(string Mode, IReadOnlyDictionary<string, object?> Values);
@@ -518,7 +526,7 @@ public sealed record ModeSettingsModel(string Mode, IReadOnlyDictionary<string, 
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record ModeSettingsRequest(Dictionary<string, System.Text.Json.JsonElement>? Values);
 
-// Coverage and the segment list (Task 28). Times are UTC with milliseconds: 2026-10-13T08:00:00.250Z.
+// Coverage and the segment list. Times are UTC with milliseconds: 2026-10-13T08:00:00.250Z.
 
 /// <summary>A stretch of time: <paramref name="Start"/> is its first millisecond, <paramref name="End"/> the millisecond after its last.</summary>
 public sealed record TimeRangeModel(DateTimeOffset Start, DateTimeOffset End);
@@ -552,7 +560,7 @@ public sealed record FootageExtentModel(IReadOnlyList<StreamExtentModel> Streams
 /// fragment, and grow. The file is <c>devices/{id}/recordings/{stream}/{start in Unix ms}.mp4</c>.
 /// </summary>
 /// <remarks>
-/// <paramref name="Audio"/>: the segment's recorded audio (Phase 1e, D3), or null when it has none. A share link's
+/// <paramref name="Audio"/>: the segment's recorded audio, or null when it has none. A share link's
 /// listing says null for every segment: a share serves the video only.
 /// </remarks>
 public sealed record RecordedSegmentModel(DateTimeOffset Start, long DurationMs, long SizeBytes, bool Open, SegmentAudioModel? Audio);
@@ -566,6 +574,6 @@ public sealed record SegmentListModel(IReadOnlyList<RecordedSegmentModel> Items,
 /// <summary>
 /// The audio a segment recorded: the codec as the camera sent it (<c>PCMA</c>, <c>PCMU</c>, <c>AAC</c>, <c>OPUS</c>,
 /// <c>G726-32</c> …), its rate in hertz and channels. <paramref name="Expired"/>: the audio was removed by its own
-/// retention (D18) and the segment plays without sound.
+/// retention and the segment plays without sound.
 /// </summary>
 public sealed record SegmentAudioModel(string Codec, int SampleRate, int Channels, bool Expired);

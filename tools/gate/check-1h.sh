@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Phase 1h gate's dry check (1h Task 17): every gate line that needs no real camera, run on this machine against the fake face family
+# The Phase 1h gate's dry check: every gate line that needs no real camera, run on this machine against the fake face family
 # (Bullseye.Ai.Testing's FakeFaceFamily: the real face pipeline over a fake detector, embedder and body re-ID model, no real face) and the
 # control host's stores, and a PASS or FAIL per line. The unit tests are built once, then each of a line's tests runs on its own with
 # --no-build; a line fails when any of its names matches no test, so a renamed test cannot pass a line silently.

@@ -58,7 +58,7 @@ test('a zoned group carries the object condition, so the object in the zone is t
     {
       kind: 'any_of',
       groups: [
-        // The whole picture binds no object: no copy (only a least confidence needs one, F7).
+        // The whole picture binds no object: no copy (only a least confidence needs one).
         [{ kind: 'camera', include: ['fence'], leaveOut: [] }],
         [
           { kind: 'camera', include: ['drive'], leaveOut: [] },

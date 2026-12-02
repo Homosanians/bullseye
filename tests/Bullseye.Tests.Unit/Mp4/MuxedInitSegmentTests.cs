@@ -136,8 +136,8 @@ public class MuxedInitSegmentTests
     }
 
     /// <summary>
-    /// V11 through our own writer: two seconds of ffmpeg's test picture and a synthetic AAC tone, laid out as D3
-    /// says, read by ffmpeg, decoded, and copied to a plain MP4 with both tracks.
+    /// The muxed segment through our own writer: two seconds of ffmpeg's test picture and a synthetic AAC tone, laid out as the
+    /// segment layout says, read by ffmpeg, decoded, and copied to a plain MP4 with both tracks.
     /// </summary>
     [MediaToolsFact]
     public void Ffmpeg_reads_a_muxed_segment_and_copies_both_tracks()

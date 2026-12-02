@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.Faces;
 
 /// <summary>
-/// One face crop of a track as the matcher sees it (1h D3 to D5): its unit vector with the embedder's name and version, and its quality.
+/// One face crop of a track as the matcher sees it: its unit vector with the embedder's name and version, and its quality.
 /// </summary>
 public sealed record FaceCrop(string Id, IReadOnlyList<float> Vector, string Model, string ModelVersion, double Quality)
 {
@@ -25,13 +25,17 @@ public sealed record FaceCrop(string Id, IReadOnlyList<float> Vector, string Mod
 }
 
 /// <summary>One gallery vector of an enrolled person: a sample of <c>faces_samples</c>, with the model and version that made it.</summary>
-public sealed record GalleryFace(string IdentityId, string Model, string ModelVersion, IReadOnlyList<float> Vector);
+public sealed record GalleryFace(string IdentityId, string Model, string ModelVersion, IReadOnlyList<float> Vector)
+{
+    /// <summary>The sample's id, so a name can say which sample it matched; null where none is known.</summary>
+    public string? SampleId { get; init; }
+}
 
 /// <summary>An enrolled person's score for one crop: the cosine to their best gallery member.</summary>
 public sealed record IdentityScore(string IdentityId, double Score);
 
 /// <summary>
-/// Matching only against enrolled people (1h D4): a crop's cosine to each person's gallery vectors, each person scored by their best member,
+/// Matching only against enrolled people: a crop's cosine to each person's gallery vectors, each person scored by their best member,
 /// never by a mean of the members (owner rule: averaging loses brief moments). Vectors of another model or version are never compared.
 /// Brute force: the galleries are small (at most 20 samples a person). Pure.
 /// </summary>
@@ -63,6 +67,39 @@ public static class FaceMatcher
             .Select(each => new IdentityScore(each.Key, each.Value))
             .OrderByDescending(each => each.Score)
             .ThenBy(each => each.IdentityId, StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// The person's gallery member most alike to any of <paramref name="crops"/> (a named sighting shows the sample it
+    /// matched): the one a name on those crops rests on. Null when none of their members can be compared with them.
+    /// </summary>
+    public static GalleryFace? BestMember(IEnumerable<FaceCrop> crops, IReadOnlyList<GalleryFace> gallery, string identityId)
+    {
+        ArgumentNullException.ThrowIfNull(crops);
+        ArgumentNullException.ThrowIfNull(gallery);
+        GalleryFace? best = null;
+        double held = double.NegativeInfinity;
+        foreach (FaceCrop crop in crops)
+        {
+            foreach (GalleryFace member in gallery)
+            {
+                if (!string.Equals(member.IdentityId, identityId, StringComparison.Ordinal)
+                    || !string.Equals(member.Model, crop.Model, StringComparison.Ordinal)
+                    || !string.Equals(member.ModelVersion, crop.ModelVersion, StringComparison.Ordinal)
+                    || member.Vector.Count != crop.Vector.Count)
+                {
+                    continue;
+                }
+
+                double score = Cosine(crop.Vector, member.Vector);
+                if (double.IsFinite(score) && score > held)
+                {
+                    (best, held) = (member, score);
+                }
+            }
+        }
+
+        return best;
     }
 
     /// <summary>The dot product of two unit vectors of one length: their cosine.</summary>

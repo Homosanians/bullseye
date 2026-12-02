@@ -6,7 +6,7 @@ namespace Bullseye.Control.Host.Tier2;
 public sealed record SceneOrigin(string Trigger, string? EventId);
 
 /// <summary>
-/// What made each queued scene job, by job id, from the <see cref="SceneScheduler"/> to the ingest that stores the scene (1g D7: nothing
+/// What made each queued scene job, by job id, from the <see cref="SceneScheduler"/> to the ingest that stores the scene (nothing
 /// about a scene is held in the queue, so its trigger is held here). In memory only: a job that outlives a restart of the control host is
 /// stored as an interval scene with no event. Holds at most <see cref="Cap"/> jobs, the oldest let go first. May be used from several
 /// threads at once.

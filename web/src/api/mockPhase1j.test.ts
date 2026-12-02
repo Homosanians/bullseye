@@ -211,7 +211,7 @@ test('an admin who stops sharing a view makes it their own private view', async 
   expect(made).toMatchObject({ shared: false, mine: true, ownerName: null });
 });
 
-/** The Phase 1j mock on its own, with a made-up signed-in user, for the user the box cannot sign in as. */
+/** The live views mock on its own, with a made-up signed-in user, for the user the box cannot sign in as. */
 function createMockPhase1jFor(userId: 'ann') {
   const cameras = ['cellar', 'dune', 'gantry', 'gate', 'hall', 'orchard', 'porch', 'yard'];
   const plane = createMockPhase1j({

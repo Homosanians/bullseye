@@ -10,7 +10,8 @@ import { KeyframeSourceContext } from '../../video/keyframeSource';
 import { SCRUB_AHEAD, SCRUB_EVERY_MS, SCRUB_KEYFRAME_EVERY_MS, useGridScrub } from './gridScrub';
 
 /*
- * The grid's scrub preview where this browser decodes the keyframes: the recording's own keyframes instead of the box's stills, about ten
+ * The grid's scrub preview where this browser decodes the keyframes: the recording's own
+ * keyframes instead of the box's stills, about ten
  * moments a second, the next ones fetched ahead in the drag's direction, the ask before left on its
  * way, and the stills for a camera whose codec cannot be decoded here.
  */

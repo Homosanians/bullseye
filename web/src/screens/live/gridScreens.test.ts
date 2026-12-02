@@ -269,7 +269,7 @@ describe('gridScreens', () => {
   });
 });
 
-describe('grid scroll stops (owner: "snap like 1/2 of single tile height")', () => {
+describe('grid scroll stops at half a tile height', () => {
   it('a step moves one stop from the nearest stop and stays in the grid', () => {
     // Half rows of a 489 px row pitch.
     expect(stepFrom(0, 244.5, 1500, 1)).toBe(244.5);

@@ -3,7 +3,7 @@ using Bullseye.Control.Domain.Tier2;
 namespace Bullseye.Tests.Unit.Control;
 
 /// <summary>
-/// Plates precision, Task 4: the pure rules of the static places a module learns per camera (the camera's clock, a sign): when a place is
+/// The pure rules of the static places a module learns per camera (the camera's clock, a sign): when a place is
 /// learned, which reads teach it, which block it, and when it is forgotten.
 /// </summary>
 public sealed class StaticPlacesTests

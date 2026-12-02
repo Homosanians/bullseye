@@ -30,7 +30,7 @@ public sealed record StreamStatus(
     /// <summary>What is done about the camera's media clock: none, its timestamps scaled by a measured rate, or frames stamped by arrival.</summary>
     public ClockCorrection ClockCorrection { get; init; } = ClockCorrection.None;
 
-    /// <summary>How many frames the camera sent since the stream was started (task 88, stats overlay).</summary>
+    /// <summary>How many frames the camera sent since the stream was started (the stats overlay).</summary>
     public long FramesReceived { get; init; }
 
     /// <summary>How many frames reached a segment file since the stream was started.</summary>
@@ -72,7 +72,7 @@ public sealed record StreamStatus(
     /// <summary>The audio's bits per second over the last seconds; null until two audio frames of the session were received.</summary>
     public double? AudioBitsPerSecond { get; init; }
 
-    /// <summary>Silent frames the recorder wrote where the camera sent no audio (D9).</summary>
+    /// <summary>Silent frames the recorder wrote where the camera sent no audio.</summary>
     public long AudioFramesFilled { get; init; }
 
     /// <summary>The segment being written has an audio track.</summary>

@@ -13,10 +13,10 @@ using Xunit.Abstractions;
 namespace Bullseye.Tests.Component.Ai;
 
 /// <summary>
-/// 1f Task 11: the plate family end to end on the picks' real files (oim-v9t-384 into fpo-cct-xs-v2) over Task 1's synthetic set, rendered
+/// The plate family end to end on the picks' real files (oim-v9t-384 into fpo-cct-xs-v2) over the synthetic set the models were chosen on, rendered
 /// here from the same seed (<c>tools/PlateFixtures</c>: seed 1, 500 vehicle pictures of 640 x 480, plates 10 to 60 px). The files are not
 /// in git: set <c>BULLSEYE_PLATE_MODELS</c> to a folder holding them (searched below it), for example
-/// <c>BULLSEYE_PLATE_MODELS=.superpowers/models-1f-task1 dotnet test tests/Bullseye.Tests.Component --filter PlatePipelineTests</c>.
+/// <c>BULLSEYE_PLATE_MODELS=&lt;folder&gt; dotnet test tests/Bullseye.Tests.Component --filter PlatePipelineTests</c>.
 /// No real plate is involved.
 /// </summary>
 public sealed class PlatePipelineTests(ITestOutputHelper output)
@@ -27,7 +27,7 @@ public sealed class PlatePipelineTests(ITestOutputHelper output)
 
     /// <summary>
     /// What this pair measured with cct-xs-v2 and the renderer's made-up formats decoded (2026-11-10, CPU): 350 of 500 exact, 397 folded
-    /// (Q4). Task 1's figure with cct-xs-v1 and no formats (the 1f spike notes, "End to end") was 348 exact, 409
+    ///. The figure with cct-xs-v1 and no formats, when the models were chosen, was 348 exact, 409
     /// folded: the formats turn doubtful reads of a wrong shape into reads of unknown format (kept, unsure) rather than near misses. The
     /// pipeline must stay within a few reads of it.
     /// </summary>
@@ -56,7 +56,7 @@ public sealed class PlatePipelineTests(ITestOutputHelper output)
             PlateSample sample = PlateRenderer.RenderVehicle(1, i, Width, Height, plateHeight);
             DecodedFrame frame = Bgr(sample.Image);
 
-            // Task 1 handed the whole picture to the detector and read every plate, whatever its height.
+            // The first measurement handed the whole picture to the detector and read every plate, whatever its height.
             var area = new CutOutArea(new PixelRect(0, 0, Width, Height), PlateModule.DetectorInput / (float)Width);
             IReadOnlyList<Tier2Finding> found = models.Run(new Tier2Frame(frame, area, frame.At), default);
             IReadOnlyList<Tier2Conclusion> concluded = models.Conclude(found);

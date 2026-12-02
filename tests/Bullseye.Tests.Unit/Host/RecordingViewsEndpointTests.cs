@@ -20,7 +20,7 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Tests.Unit.Host;
 
 /// <summary>
-/// The recording route's views (Phase 1e, Task 7, D19) over the test server, on segments the recorder wrote and the index
+/// The recording route's views over the test server, on segments the recorder wrote and the index
 /// lists as the recorder reported them: <c>tracks</c>, <c>audio</c> and <c>after</c>, and what each answers.
 /// </summary>
 public sealed class RecordingViewsEndpointTests : IAsyncLifetime, IAsyncDisposable
@@ -257,7 +257,7 @@ public sealed class RecordingViewsEndpointTests : IAsyncLifetime, IAsyncDisposab
         Assert.Equal(VideoOnly(file), await pass.Content.ReadAsByteArrayAsync());
         Assert.Equal(VideoOnly(file), await plain.Content.ReadAsByteArrayAsync());
 
-        // Asked for a format, the run is given silence there instead (D19).
+        // Asked for a format, the run is given silence there instead.
         Assert.Equal(HttpStatusCode.OK, silent.StatusCode);
         Assert.Equal((await SegmentViewsTests.BothAsync(expired, new AudioFormat("AAC", 16000, 1, ReadOnlyMemory<byte>.Empty), expired: true)).Bytes, await silent.Content.ReadAsByteArrayAsync());
     }

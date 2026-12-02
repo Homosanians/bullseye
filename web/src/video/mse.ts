@@ -76,11 +76,11 @@ import type { DeliveryLead } from './deliveryLead';
 
 /**
  * How far behind the newest frame a live player sits. 0.3 s played a loopback stream in
- * Chrome 154 for 20 s with no dropped frame and no stall (the Task 14 review's measurement);
+ * Chrome 154 for 20 s with no dropped frame and no stall (measured);
  * 0.2 s more is added here for a real network and for sub streams of few frames per second.
  */
 export const LIVE_EDGE_SECONDS = 0.5;
-/** How long the newest frame stays behind real time before a silent catch-up is said (Task 73). */
+/** How long the newest frame stays behind real time before a silent catch-up is said. */
 export const BEHIND_SAY_MS = 1000;
 /** A live player with more than this buffered ahead jumps to the edge. */
 export const LIVE_LAG_LIMIT_SECONDS = LIVE_EDGE_SECONDS + 0.5;
@@ -127,13 +127,13 @@ export const GENTLE_RATE = 1.25;
 /**
  * Further behind than this, a player let go gently catches up patiently instead (PATIENT_RATE,
  * said as catching up). It used to jump; a jump of seconds while live is what a project decision rules
- * out (Task 49, measured after hand-overs under load).
+ * out (measured after hand-overs under load).
  */
 export const GENTLE_MAX_SECONDS = 3;
 /**
  * A picture let go patiently (a hand-over that held it as long as a picture may stand still)
- * catches up at this rate, however far behind, and is said to be catching up meanwhile (owner
- * ruling 2026-10-16: by speed, never by a jump).
+ * catches up at this rate, however far behind, and is said to be catching up meanwhile (owner,
+ * 2026-10-16: by speed, never by a jump).
  */
 export const PATIENT_RATE = 1.5;
 /**
@@ -249,7 +249,7 @@ export interface MsePlayerOptions {
   onCatchingUp?: () => void;
   /**
    * For a live player: when it is given, catching up by speed is said (`onCatchingUp`) only while the newest buffered
-   * frame is behind real time by more than the lag limit (Task 73). A playhead that is behind frames which are
+   * frame is behind real time by more than the lag limit. A playhead that is behind frames which are
    * current (a burst after a gap) is caught up by speed all the same, silently. Without it, any catch-up is said.
    */
   deliveryLead?: DeliveryLead;
@@ -633,7 +633,7 @@ export class MsePlayer {
       // The init segment adds nothing, and is no frame.
       if (grown > 0) {
         // A still is judged against the shortest of the last frames, not only the one before it: a camera whose
-        // timeline stepped (a re-anchor after a burst) can put two long frames side by side (Task 73).
+        // timeline stepped (a re-anchor after a burst) can put two long frames side by side.
         const ordinary =
           this.recentGrowths.length === 0 ? undefined : Math.min(...this.recentGrowths);
         if (
@@ -1061,7 +1061,7 @@ export class MsePlayer {
       ) {
         // Let go gently (a hand-over, a first picture) but further behind than that catches up
         // by, or kept patient and too far behind: by speed, said as catching up, never a jump
-        // while said to be live (owner ruling 2026-10-16).
+        // while said to be live.
         this.beginPatient();
       } else {
         if (this.gentle) {

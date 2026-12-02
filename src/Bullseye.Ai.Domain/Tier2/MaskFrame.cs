@@ -5,7 +5,7 @@ using Bullseye.Ai.Domain.Detection;
 namespace Bullseye.Ai.Domain.Tier2;
 
 /// <summary>
-/// A camera's privacy masks on a tier-2 frame (1g D17): every pixel a mask touches is made black on the decoded frame, its BGR and its
+/// A camera's privacy masks on a tier-2 frame: every pixel a mask touches is made black on the decoded frame, its BGR and its
 /// grey plane both, before any family sees it, so nothing under a mask reaches a model, a picture or a vector. The fill is the control
 /// host's (<c>PrivacyMaskPicture</c>): pixels whose centre is inside, and every pixel an edge passes through.
 /// <para>
@@ -15,7 +15,7 @@ namespace Bullseye.Ai.Domain.Tier2;
 /// </summary>
 public static class MaskFrame
 {
-    /// <summary>D17: a track at least this share under the masks at every moment is skipped.</summary>
+    /// <summary>A track at least this share under the masks at every moment is skipped.</summary>
     public const double SkipShare = 0.5;
 
     /// <summary>The samples per side of a box when its share under the masks is measured.</summary>

@@ -10,12 +10,12 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Tier2;
 
 /// <summary>
-/// Puts the tier-2 jobs of our tracks in the queue (1f D8, Q3), for each module whose manifest declares tier-2 work
-/// (<see cref="ModuleTier2"/>; licence plates in 1f), so the core names no module. A track gets a module's jobs when it is one of the
+/// Puts the tier-2 jobs of our tracks in the queue, for each module whose manifest declares tier-2 work
+/// (<see cref="ModuleTier2"/>; licence plates first), so the core names no module. A track gets a module's jobs when it is one of the
 /// module's labels, not weak (<see cref="Tier2Tracks.Wanted"/>), on a camera where the module is on (<see cref="ModuleOn"/>):
 /// <list type="bullet">
 /// <item>At <c>confirmed</c>, once per track: a window of [start - 0.5 s, now + 1 s], so its read comes about one keyframe gap after the
-/// frame (D8, Task 1: accepted) and an alert can come seconds late.</item>
+/// frame (accepted) and an alert can come seconds late.</item>
 /// <item>At <c>ended</c>, when none of the track's reads is at or above the module's confidence setting yet: up to its
 /// <see cref="ModuleTier2.Moments"/> moments where the track's box was largest while wholly inside the picture (<see cref="Tier2Moments"/>:
 /// the vehicle nearest, its plate most legible). Without such a box, the best-frame times the track held over its life (each one a new
@@ -27,8 +27,8 @@ namespace Bullseye.Control.Host.Tier2;
 /// </list>
 /// The ingest only hands the stored object over (<see cref="Stored"/>, under its lock); the queue is written here, off that lock, in the
 /// order the changes came (<see cref="ProcessPending"/>, run by the service loop).
-/// The class is <c>alert</c> when the track is already an alert, or an active rule could fire on its read (<see cref="RulesOn"/>, Task
-/// 14's list matches; for faces, 1h D2, a face rule once 1h Task 11 contributes its condition); else <c>detection</c>. This is the one place
+/// The class is <c>alert</c> when the track is already an alert, or an active rule could fire on its read (<see cref="RulesOn"/>:
+/// list matches; for faces, a face rule once faces contribute its condition); else <c>detection</c>. This is the one place
 /// a job's priority class is chosen: the analysis budget's redesign changes it here. A queue that cannot be written is logged; the track's next pass asks again.
 /// </summary>
 public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
@@ -74,8 +74,14 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
     /// </summary>
     public Func<ModuleManifest, bool>? ModelsPresent { get; init; }
 
-    /// <summary>Whether an active rule could fire on a module's read on a camera (Q3: a list match, Task 14), by camera and module id; none without it.</summary>
+    /// <summary>Whether an active rule could fire on a module's read on a camera (a list match), by camera and module id; none without it.</summary>
     public Func<string, string, bool>? RulesOn { get; init; }
+
+    /// <summary>
+    /// A module's own rule of whether a track is settled, by module id and object id (<see cref="ITier2Results.Settles"/>); null, or a null
+    /// answer, for the confidence rule.
+    /// </summary>
+    public Func<string, string, bool?>? ModuleSettles { get; init; }
 
     /// <summary>Takes a stored object for the loop; never blocks and never throws, so the ingest's lock is held no longer for it.</summary>
     public void Stored(ObjectRow stored, string phase)
@@ -244,12 +250,15 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
         // Any of the module's rows a job made from the footage, whatever kind its ingest stores them as (a plate; smart search's
         // attributes); a value made from the track itself (its direction) is no job's answer. A module that pools its frames counts its
         // consensus reads only: its voted read can be sure and wrong, which is what the pooled one is for.
-        if (_enrichments.ForObject(stored.Id, module.Id).Any(read => Tier2Tracks.Settles(tier2, least, read.Source, read.Confidence, read.Value)))
+        // A module with a rule of its own (faces: a far match never stops the near read unless the name is sure) answers instead.
+        bool settled = ModuleSettles?.Invoke(module.Id, stored.Id)
+            ?? _enrichments.ForObject(stored.Id, module.Id).Any(read => Tier2Tracks.Settles(tier2, least, read.Source, read.Confidence, read.Value));
+        if (settled)
         {
             return;
         }
 
-        IReadOnlyList<DateTimeOffset> best = Tier2Moments.Largest(stored.BoxPath, stored.Start, tier2.Moments, firstWindow);
+        IReadOnlyList<DateTimeOffset> best = Tier2Moments.Largest(stored.BoxPath, stored.Start, tier2.Moments, firstWindow, tier2.BottomCutMoments);
         if (best.Count == 0)
         {
             // No box of the path is wholly inside the picture outside the first pass's window (or no path): the best frames instead.

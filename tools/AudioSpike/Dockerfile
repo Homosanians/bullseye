@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
-# Block 1e, Task 1: the audio spike's image (the check page, its sockets and the bench). Build machine only.
+# The audio spike's image (the check page, its sockets and the bench). Build machine only.
 #   docker compose -p bullseye-dev -f tools/AudioSpike/compose.yaml build audiospike
-# The same SDK and aspnet bases (digests) as the 1d spike, and the same checked BtbN FFmpeg 9.0 for the AAC row of V4.
+# The same SDK and aspnet bases (digests) as AiSpike, and the same checked BtbN FFmpeg 9.0 for the AAC row of V4.
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0.401@sha256:e70cdb7f80b0348f5cb85f19a8f670fca061f033d57eed12fa003d58b0e06317 AS build
 WORKDIR /src
@@ -9,7 +9,7 @@ COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
 COPY tools/AudioSpike/ tools/AudioSpike/
 RUN dotnet publish tools/AudioSpike/AudioSpike.csproj --configuration Release --runtime linux-x64 --no-self-contained --output /out/app
 
-# BtbN's LGPL shared FFmpeg 9.0 (the release of 1c D21 and the 1d spike): the libraries and the ffmpeg binary.
+# BtbN's LGPL shared FFmpeg 9.0 (the product image's release, as in AiSpike): the libraries and the ffmpeg binary.
 FROM mcr.microsoft.com/dotnet/sdk:10.0.401@sha256:e70cdb7f80b0348f5cb85f19a8f670fca061f033d57eed12fa003d58b0e06317 AS ffmpeg
 ARG FFMPEG_TAR=ffmpeg-n9.0.2-17-g2a571b6068-linux64-lgpl-shared-9.0.tar.xz
 ARG FFMPEG_SHA256=7a1ba2af36e5beeb98151e766a903b1d115f2206a86571f17f873cd7292c424f

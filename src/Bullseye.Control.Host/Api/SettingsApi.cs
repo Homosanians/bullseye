@@ -90,7 +90,7 @@ public static class SettingsApi
     }
 
     /// <summary>
-    /// The settings that vary by mode (modes spec 2026-11-23): <c>autotrack.enabled</c> alone, read by automatic follows. The catalog
+    /// The settings that vary by mode (2026-11-23): <c>autotrack.enabled</c> alone, read by automatic follows. The catalog
     /// lets <c>recording.mode</c> take the mode level too, but nothing resolves recording with a mode ("recording as usual"), so a mode may not store it.
     /// </summary>
     public static IReadOnlyList<string> ModePaths { get; } = [SettingPaths.AutotrackEnabled];
@@ -216,7 +216,7 @@ public static class SettingsApi
 
     /// <summary>
     /// Our own kinds, each a switch of its own: our motion, one per label the scope's detector looks for (<c>detection.labels</c>), and the
-    /// event of each module with tier-2 work that is on in the scope (1f D11).
+    /// event of each module with tier-2 work that is on in the scope.
     /// </summary>
     private static IEnumerable<string> OurKinds(EffectiveSettings settings, IEnumerable<ModuleManifest>? modules) =>
         settings.DetectionLabels
@@ -330,7 +330,7 @@ public static class SettingsApi
             return Problems.Invalid(unavailable);
         }
 
-        // The jurisdiction preset (1h D12), worked out on what is stored now: a preset chosen adds its starting values, and a value taken beyond
+        // The jurisdiction preset, worked out on what is stored now: a preset chosen adds its starting values, and a value taken beyond
         // the preset waits for a confirmation. Either is saved only onto the layer it was worked out on, so a save meanwhile makes it stale.
         StoredSettings snapshot = settings.Snapshot();
         PresetPlan plan = PrivacyPresetsApi.Plan(snapshot, cameraId, values, request.Inherit);
@@ -396,7 +396,7 @@ public static class SettingsApi
     }
 
     /// <summary>
-    /// <c>detection.model</c> names only a model the library offers (1d Task 18b): a detector whose file is here and verified, or the image's
+    /// <c>detection.model</c> names only a model the library offers: a detector whose file is here and verified, or the image's
     /// own, and a custom one only after its confirmation. Nothing waits for the AI host, which may be away: the library is this host's.
     /// </summary>
     internal static FieldError? NotInstalled(Dictionary<string, JsonElement> values, Library.ModelLibrary? library) =>
@@ -411,7 +411,7 @@ public static class SettingsApi
     /// <summary>
     /// A fixed space limit bigger than the recordings location can hold beside its other data and the reserve, as the media core
     /// last measured it, as the field's error; null when it fits, is not being set, or the figure is not known
-    /// (the spec: the configured number is then used alone). The media core caps a limit over its figure (<c>limit_capped</c>), so
+    /// (the configured number is then used alone). The media core caps a limit over its figure (<c>limit_capped</c>), so
     /// a size at most that figure is never capped. The most is said rounded down to a whole GB, so the figure said is taken.
     /// </summary>
     private static FieldError? OverTheDisk(Dictionary<string, JsonElement> values, MediaLink link)

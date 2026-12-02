@@ -3,7 +3,7 @@ using System.Diagnostics.Metrics;
 namespace Bullseye.Ai.Host.Tier2;
 
 /// <summary>
-/// The tier-2 executor's instruments on the AI host's meter (1f Task 7), per module: jobs by state, the seconds inside the models and in
+/// The tier-2 executor's instruments on the AI host's meter, per module: jobs by state, the seconds inside the models and in
 /// the whole job, and model loads and unloads. Tags: <c>module</c>, and <c>state</c> on jobs.
 /// </summary>
 public sealed class Tier2Metrics

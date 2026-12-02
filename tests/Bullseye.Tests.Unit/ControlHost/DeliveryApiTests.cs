@@ -31,7 +31,7 @@ public sealed class DeliveryApiTests
     private static readonly string[] Sms = ["sms"];
     private static readonly string[] OneHour = ["1"];
 
-    private static async Task<(HttpClient Client, string Id)> VeraAsync(ControlHostFixture host, string name = "Vera", string address = "192.0.2.20")
+    private static async Task<(HttpClient Client, string Id)> VeraAsync(ControlHostFixture host, string name = "Userf", string address = "192.0.2.20")
     {
         JsonElement made = await UsersApiTests.CreateAsync(host.Client, new
         {
@@ -51,9 +51,9 @@ public sealed class DeliveryApiTests
         await using ControlHostFixture host = await StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
         await UsersApiTests.SignInAdminAsync(host);
-        (HttpClient vera, _) = await VeraAsync(host);
+        (HttpClient userf, _) = await VeraAsync(host);
 
-        (HttpStatusCode status, JsonElement mine) = await UsersApiTests.ReadAsync(await vera.GetAsync(Delivery));
+        (HttpStatusCode status, JsonElement mine) = await UsersApiTests.ReadAsync(await userf.GetAsync(Delivery));
 
         Assert.Equal(HttpStatusCode.OK, status);
         foreach (string level in new[] { "normal", "important", "critical" })
@@ -74,10 +74,10 @@ public sealed class DeliveryApiTests
         await using ControlHostFixture host = await StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
         await UsersApiTests.SignInAdminAsync(host);
-        (HttpClient vera, string veraId) = await VeraAsync(host);
+        (HttpClient userf, string veraId) = await VeraAsync(host);
         DateTimeOffset until = host.Time.GetUtcNow().AddHours(2);
 
-        (HttpStatusCode status, JsonElement saved) = await UsersApiTests.ReadAsync(await vera.PutAsJsonAsync(Delivery, new
+        (HttpStatusCode status, JsonElement saved) = await UsersApiTests.ReadAsync(await userf.PutAsJsonAsync(Delivery, new
         {
             channels = new { normal = PushOnly, important = Both, critical = Both },
             quietHours = AllQuiet,
@@ -91,14 +91,14 @@ public sealed class DeliveryApiTests
         Assert.Equal("Europe/Berlin", saved.GetProperty("timeZone").GetString());
         Assert.Equal(until.ToUnixTimeMilliseconds(), saved.GetProperty("pausedUntil").GetDateTimeOffset().ToUnixTimeMilliseconds());
 
-        // Stored for Vera alone; the admin's are still the defaults.
+        // Stored for Userf alone; the admin's are still the defaults.
         Assert.False(host.Services.GetRequiredService<DeliverySettingsStore>().Of(veraId).Delivers(Bullseye.Control.Domain.Notifications.NoticeLevel.Normal, "email"));
         (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Delivery));
         Assert.Equal(JsonValueKind.Null, admins.GetProperty("quietHours").ValueKind);
 
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
         StoredAudit entry = Assert.Single(audit, row => row.Action == AuditActions.DeliveryChanged);
-        Assert.Equal("Vera changed how notices reach them: channels, quiet hours, pause.", entry.Description);
+        Assert.Equal("Userf changed how notices reach them: channels, quiet hours, pause.", entry.Description);
         Assert.DoesNotContain("Berlin", entry.Description, StringComparison.Ordinal);
     }
 
@@ -108,9 +108,9 @@ public sealed class DeliveryApiTests
         await using ControlHostFixture host = await StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
         await UsersApiTests.SignInAdminAsync(host);
-        (HttpClient vera, _) = await VeraAsync(host);
+        (HttpClient userf, _) = await VeraAsync(host);
 
-        (_, JsonElement saved) = await UsersApiTests.ReadAsync(await vera.PutAsJsonAsync(Delivery, new { pausedUntil = host.Time.GetUtcNow().AddMinutes(-1) }));
+        (_, JsonElement saved) = await UsersApiTests.ReadAsync(await userf.PutAsJsonAsync(Delivery, new { pausedUntil = host.Time.GetUtcNow().AddMinutes(-1) }));
 
         Assert.Equal(JsonValueKind.Null, saved.GetProperty("pausedUntil").ValueKind);
         Assert.DoesNotContain(await AuditHooksTests.FlushAuditAsync(host), row => row.Action == AuditActions.DeliveryChanged);
@@ -187,26 +187,26 @@ public sealed class DeliveryApiTests
         await using ControlHostFixture host = await StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
         await UsersApiTests.SignInAdminAsync(host);
-        (HttpClient vera, string veraId) = await VeraAsync(host);
-        (HttpClient ivan, _) = await VeraAsync(host, "Ivan", "192.0.2.21");
+        (HttpClient userf, string veraId) = await VeraAsync(host);
+        (HttpClient userb, _) = await VeraAsync(host, "Userb", "192.0.2.21");
 
-        (HttpStatusCode set, JsonElement mine) = await UsersApiTests.ReadAsync(await vera.PutAsJsonAsync(Email, new { email = " vera@example.com " }));
+        (HttpStatusCode set, JsonElement mine) = await UsersApiTests.ReadAsync(await userf.PutAsJsonAsync(Email, new { email = " userf@example.com " }));
         Assert.Equal(HttpStatusCode.OK, set);
-        Assert.Equal("vera@example.com", mine.GetProperty("email").GetString());
-        Assert.Equal("vera@example.com", host.Services.GetRequiredService<AccountStore>().FindUser(veraId)!.Email);
+        Assert.Equal("userf@example.com", mine.GetProperty("email").GetString());
+        Assert.Equal("userf@example.com", host.Services.GetRequiredService<AccountStore>().FindUser(veraId)!.Email);
 
         // Not an address, and another user's: the same 422s as Users.
-        (HttpStatusCode bad, _) = await UsersApiTests.ReadAsync(await ivan.PutAsJsonAsync(Email, new { email = "not an address" }));
+        (HttpStatusCode bad, _) = await UsersApiTests.ReadAsync(await userb.PutAsJsonAsync(Email, new { email = "not an address" }));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, bad);
-        (HttpStatusCode taken, JsonElement problem) = await UsersApiTests.ReadAsync(await ivan.PutAsJsonAsync(Email, new { email = "VERA@example.com" }));
+        (HttpStatusCode taken, JsonElement problem) = await UsersApiTests.ReadAsync(await userb.PutAsJsonAsync(Email, new { email = "USERF@example.com" }));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, taken);
         Assert.Contains("used by another user", problem.GetRawText(), StringComparison.Ordinal);
 
-        (_, JsonElement cleared) = await UsersApiTests.ReadAsync(await vera.PutAsJsonAsync(Email, new { email = (string?)null }));
+        (_, JsonElement cleared) = await UsersApiTests.ReadAsync(await userf.PutAsJsonAsync(Email, new { email = (string?)null }));
         Assert.Equal(JsonValueKind.Null, cleared.GetProperty("email").ValueKind);
 
         IReadOnlyList<StoredAudit> audit = await AuditHooksTests.FlushAuditAsync(host);
-        Assert.Equal(2, audit.Count(row => row.Action == AuditActions.UserChanged && row.Description == "Vera changed Vera: email." && row.Target == "Vera"));
+        Assert.Equal(2, audit.Count(row => row.Action == AuditActions.UserChanged && row.Description == "Userf changed Userf: email." && row.Target == "Userf"));
         Assert.DoesNotContain(audit, row => row.Action == AuditActions.DeliveryChanged);
         Assert.DoesNotContain(audit, row => row.Description.Contains("example.com", StringComparison.Ordinal));
     }
@@ -217,27 +217,27 @@ public sealed class DeliveryApiTests
         await using ControlHostFixture host = await StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
         await UsersApiTests.SignInAdminAsync(host);
-        (HttpClient vera, _) = await VeraAsync(host);
+        (HttpClient userf, _) = await VeraAsync(host);
         using var phone = new PushTestDevice();
-        object body = new { endpoint = "https://web.push.apple.com/vera", keys = new { p256dh = phone.P256dhText, auth = phone.AuthText }, label = "Safari on iPhone" };
-        (_, JsonElement device) = await UsersApiTests.ReadAsync(await vera.PostAsJsonAsync(Devices, body));
+        object body = new { endpoint = "https://web.push.apple.com/userf", keys = new { p256dh = phone.P256dhText, auth = phone.AuthText }, label = "Safari on iPhone" };
+        (_, JsonElement device) = await UsersApiTests.ReadAsync(await userf.PostAsJsonAsync(Devices, body));
         string id = device.GetProperty("id").GetString()!;
 
-        (HttpStatusCode renamed, JsonElement named) = await UsersApiTests.ReadAsync(await vera.PatchAsJsonAsync($"{Devices}/{id}", new { label = " Kitchen iPad " }));
+        (HttpStatusCode renamed, JsonElement named) = await UsersApiTests.ReadAsync(await userf.PatchAsJsonAsync($"{Devices}/{id}", new { label = " Kitchen iPad " }));
         Assert.Equal(HttpStatusCode.OK, renamed);
         Assert.Equal("Kitchen iPad", named.GetProperty("label").GetString());
 
         // The browser subscribes again with its own label: the user's name stays.
-        (_, JsonElement again) = await UsersApiTests.ReadAsync(await vera.PostAsJsonAsync(Devices, body));
+        (_, JsonElement again) = await UsersApiTests.ReadAsync(await userf.PostAsJsonAsync(Devices, body));
         Assert.Equal("Kitchen iPad", again.GetProperty("label").GetString());
 
-        // Not Vera's to name for the admin: as if it were not there. An empty name is 422.
+        // Not Userf's to name for the admin: as if it were not there. An empty name is 422.
         (HttpStatusCode others, _) = await UsersApiTests.ReadAsync(await host.Client.PatchAsJsonAsync($"{Devices}/{id}", new { label = "Mine now" }));
         Assert.Equal(HttpStatusCode.NotFound, others);
-        (HttpStatusCode empty, _) = await UsersApiTests.ReadAsync(await vera.PatchAsJsonAsync($"{Devices}/{id}", new { label = "  " }));
+        (HttpStatusCode empty, _) = await UsersApiTests.ReadAsync(await userf.PatchAsJsonAsync($"{Devices}/{id}", new { label = "  " }));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, empty);
 
-        Assert.Single(await AuditHooksTests.FlushAuditAsync(host), row => row.Action == AuditActions.DeliveryChanged && row.Description == "Vera renamed a push device.");
+        Assert.Single(await AuditHooksTests.FlushAuditAsync(host), row => row.Action == AuditActions.DeliveryChanged && row.Description == "Userf renamed a push device.");
     }
 
     [Fact]
@@ -263,17 +263,17 @@ public sealed class DeliveryApiTests
         await using ControlHostFixture host = await StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
         await UsersApiTests.SignInAdminAsync(host);
-        (HttpClient vera, string veraId) = await VeraAsync(host);
-        await vera.PutAsJsonAsync(Delivery, new { quietHours = AllQuiet });
-        await vera.PutAsJsonAsync(Email, new { email = "vera@example.com" });
+        (HttpClient userf, string veraId) = await VeraAsync(host);
+        await userf.PutAsJsonAsync(Delivery, new { quietHours = AllQuiet });
+        await userf.PutAsJsonAsync(Email, new { email = "userf@example.com" });
 
         (HttpStatusCode status, JsonElement read) = await UsersApiTests.ReadAsync(await host.Client.GetAsync($"api/v1/users/{veraId}/delivery"));
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal(AllQuiet, read.GetProperty("delivery").GetProperty("quietHours").EnumerateArray().Select(item => item.GetString()));
-        Assert.Equal("vera@example.com", read.GetProperty("email").GetString());
+        Assert.Equal("userf@example.com", read.GetProperty("email").GetString());
         Assert.Empty(read.GetProperty("devices").EnumerateArray());
 
-        (HttpStatusCode refused, _) = await UsersApiTests.ReadAsync(await vera.GetAsync($"api/v1/users/{veraId}/delivery"));
+        (HttpStatusCode refused, _) = await UsersApiTests.ReadAsync(await userf.GetAsync($"api/v1/users/{veraId}/delivery"));
         Assert.Equal(HttpStatusCode.Forbidden, refused);
         (HttpStatusCode missing, _) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/users/nobody/delivery"));
         Assert.Equal(HttpStatusCode.NotFound, missing);

@@ -8,16 +8,16 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Alerts;
 
 /// <summary>
-/// A project decision, filters rework F2 (the controller's ruling after F1): the filters F1 copied from the alert rules get the facts they lacked, by
-/// id, once, after F1's copy (it waits for its key): each rule filter whose rule is still there takes the rule's conditions of the moment with
+/// A project decision, the facts backfill: the filters the filters copy made from the alert rules get the facts they lacked, by
+/// id, once, after that copy (it waits for its key): each rule filter whose rule is still there takes the rule's conditions of the moment with
 /// the facts (<see cref="FilterMigrationMap.WithFacts"/>), and its revision goes up by one where they changed. A filter whose rule is gone is
-/// left as it is, for F5's sync. In one transaction of the control database with the <c>meta</c> key <see cref="DoneKey"/>; a failure leaves
+/// left as it is, for the filters sync. In one transaction of the control database with the <c>meta</c> key <see cref="DoneKey"/>; a failure leaves
 /// everything as it was, for the next start.
 /// </summary>
 public sealed class FilterFactsBackfill(ControlDatabase database, TimeProvider time, ILogger logger) : IHostedService
 {
-    /// <summary>The <c>meta</c> key the backfill writes when it has run. F3 raised it (<c>_2</c>): the least score moved into the fact conditions, so
-    /// a box that ran F2's backfill fills once more, and only the filters whose conditions changed take a new revision.</summary>
+    /// <summary>The <c>meta</c> key the backfill writes when it has run. It was raised (<c>_2</c>) when the least score moved into the fact conditions, so
+    /// a box that ran the first backfill fills once more, and only the filters whose conditions changed take a new revision.</summary>
     public const string DoneKey = "filters_facts_backfill_2";
 
     public Task StartAsync(CancellationToken cancellationToken)
@@ -41,7 +41,7 @@ public sealed class FilterFactsBackfill(ControlDatabase database, TimeProvider t
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    /// <summary>Runs the backfill unless it ran already, or F1's copy has not.</summary>
+    /// <summary>Runs the backfill unless it ran already, or the filters copy has not.</summary>
     /// <returns>How many filters changed; null when it had run, or the copy has not (the next start tries again).</returns>
     public int? Run() => database.Write((connection, transaction) =>
     {

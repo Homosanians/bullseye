@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Component;
 
 /// <summary>
-/// The watch over the cameras' clocks against the real simulator over HTTP (Task 34): the simulated cameras keep real time, the box's
+/// The watch over the cameras' clocks against the real simulator over HTTP: the simulated cameras keep real time, the box's
 /// clock is the system's, and the camera's digest login is checked against its own clock. The simulator is started with the cameras' ports in the range
 /// the tests are told (<c>BULLSEYE_CAMERASIM_EVENTS_PORT</c>).
 /// </summary>

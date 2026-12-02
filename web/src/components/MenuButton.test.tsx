@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
+import { stubViewportWidth } from '../test/viewport';
 import { MenuButton } from './MenuButton';
 
 const OPTIONS = [
@@ -68,4 +69,36 @@ test('a menu of long values never runs past the window on the side it opens towa
   expect(screen.getByRole('menu', { name: 'Saved filters' }).style.maxWidth).toBe(
     'min(20rem, 192px)',
   );
+});
+
+test('a sheet on a phone keeps the rows a popover draws: a lead before the label and a divider between groups', async () => {
+  stubViewportWidth(390);
+  try {
+    render(
+      <MenuButton
+        label="More"
+        menuLabel="Presets"
+        sheet
+        options={[
+          { value: 'one', label: 'Gate', lead: '1' },
+          { value: 'two', label: 'Yard', lead: '2' },
+          { value: 'edit', label: 'Edit presets', divider: true },
+        ]}
+        onChoose={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+    const sheet = screen.getByRole('dialog', { name: 'Presets' });
+    const menu = within(sheet).getByRole('menu', { name: 'Presets' });
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['1Gate', '2Yard', 'Edit presets']);
+    // The lead is not read as part of the name; the divider is one separator.
+    expect(within(menu).getByRole('menuitem', { name: 'Gate' })).toBeInTheDocument();
+    expect(within(menu).getAllByRole('separator')).toHaveLength(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

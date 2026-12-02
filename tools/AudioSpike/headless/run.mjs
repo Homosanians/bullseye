@@ -1,4 +1,4 @@
-// Block 1e, Task 1: the check page in Playwright's bundled Chromium and Firefox, headless (the e2e browsers).
+// The check page in Playwright's bundled Chromium and Firefox, headless (the e2e browsers).
 //   node run.mjs <base url> [only]      e.g. node run.mjs http://audiospike:18640 V11,V12
 // Writes /work/results/playwright-<browser>.json and prints one line per test.
 import { writeFileSync, mkdirSync } from 'node:fs';

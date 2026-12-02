@@ -1,6 +1,6 @@
 namespace Bullseye.Ai.Domain.Zones;
 
-/// <summary>D27: drops detections under the minimum box height (a fraction of the frame), the zone's value where the ground point is in a zone that sets one.</summary>
+/// <summary>Drops detections under the minimum box height (a fraction of the frame), the zone's value where the ground point is in a zone that sets one.</summary>
 public sealed class SizeFilter
 {
     private readonly float _cameraMinHeight;

@@ -23,7 +23,8 @@ public sealed record ModelChoice(string Setting, string Value, string Label);
 public sealed record ModelSet(string Setting, string Value, string Label, bool Complete);
 
 /// <summary>
-/// Which model each module uses. One rule, read by the library's page and by what the AI host is sent, so the page says what the AI host loads:
+/// Which model each module uses (with several models installed, which one works must be
+/// plain). One rule, read by the library's page and by what the AI host is sent, so the page says what the AI host loads:
 /// <list type="bullet">
 /// <item>the detector is the one <c>detection.model</c> names;</item>
 /// <item>a module's optional model (the catalogue's <c>optional</c>: a reader of another script beside the fixed-slot one) is used when

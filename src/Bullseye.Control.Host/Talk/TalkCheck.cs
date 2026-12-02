@@ -27,8 +27,8 @@ public sealed record TalkFacts(bool Supported, string? How = null, string? Vendo
     public static TalkFacts NotSupported { get; } = new(false);
 
     /// <summary>
-    /// For the backchannel, the stream whose address offered it (<c>main</c> or <c>sub</c>): the backchannel session dials that one (D14).
-    /// Null otherwise, and in facts kept before Task 18, which read as <c>main</c>. Not shown to the web.
+    /// For the backchannel, the stream whose address offered it (<c>main</c> or <c>sub</c>): the backchannel session dials that one.
+    /// Null otherwise, and in facts kept before it was recorded, which read as <c>main</c>. Not shown to the web.
     /// </summary>
     public string? Stream { get; init; }
 
@@ -74,7 +74,7 @@ public sealed record VendorRead(TalkProfile Profile, int? Outputs);
 public sealed record TalkTarget(string Manufacturer, Uri? DeviceService, string UserName, string Password, IReadOnlyList<Uri> StreamAddresses);
 
 /// <summary>
-/// The check at adoption (Phase 1e, talk): whether a camera can play the voice, and how. The order (spec): the ONVIF backchannel, where a
+/// The check at adoption (talk): whether a camera can play the voice, and how. The order: the ONVIF backchannel, where a
 /// stream's description, asked for with the backchannel's <c>Require</c> header, has an audio track the camera takes (the media core's
 /// probe: DESCRIBE only, its own session); else the first talk profile that matches the manufacturer and whose read says the camera has an
 /// audio output; else not supported. The check is a read: nothing is played, nothing set up. What could not be checked (the media core
@@ -100,7 +100,7 @@ public sealed class TalkCheck(BackchannelProber probe, OnvifConnector connect, T
     public TalkProfiles Profiles => profiles;
 
     /// <summary>
-    /// The facts from what was found, in the order of the spec; null when what was found does not settle it (a probe that was not answered,
+    /// The facts from what was found, in that order; null when what was found does not settle it (a probe that was not answered,
     /// or a read that failed, before anything was found).
     /// </summary>
     public static TalkFacts? Decide(IReadOnlyList<BackchannelAnswer> probes, IReadOnlyList<VendorRead> reads)

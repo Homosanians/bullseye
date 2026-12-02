@@ -11,7 +11,7 @@ namespace Bullseye.Tools.CameraProbe;
 public sealed record AudioStreamLine(string Profile, int? PayloadType, string? Encoding, int? ClockRate, int? Channels, string? FmtpMode);
 
 /// <summary>
-/// What <c>cameraprobe --audio</c> learns of one camera (V8): counts of its ONVIF audio sources and outputs, its audio
+/// What <c>cameraprobe --audio</c> learns of one camera: counts of its ONVIF audio sources and outputs, its audio
 /// encoder configurations and options as encodings and rates, and each stream's audio lines. Encodings and numbers only.
 /// </summary>
 public sealed record AudioReading(
@@ -22,7 +22,7 @@ public sealed record AudioReading(
     IReadOnlyList<AudioStreamLine> Streams,
     IReadOnlyList<string> Notes);
 
-/// <summary>What <c>cameraprobe --talk-read</c> learns of one camera (V10): the HTTP status and the reply's numeric fields.</summary>
+/// <summary>What <c>cameraprobe --talk-read</c> learns of one camera: the HTTP status and the reply's numeric fields.</summary>
 public sealed record TalkReading(int? Status, IReadOnlyList<string> Fields, string? Note);
 
 /// <summary>The parsing and the printing of the audio summary. Every value that leaves here is an encoding name or a number.</summary>

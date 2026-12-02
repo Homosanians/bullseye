@@ -1,10 +1,10 @@
 /*
- * The mock's Phase 1j routes: live views and the order of All cameras. Kept apart from mock.ts as
+ * The mock's routes of live views and the order of All cameras. Kept apart from mock.ts as
  * mockPhase1b.ts is. It serves the six routes from memory, over the cameras and users of the
- * existing mock, with the rules of the plan's D6 to D10. A view saved here stays until the page
+ * existing mock, with the server's rules for views. A view saved here stays until the page
  * reloads (the mock has no storage).
  *
- * The scope is the 1b mock's own `mayWatch`, passed in; there is no copy of it here. A camera the
+ * The scope is `mockPhase1b`'s own `mayWatch`, passed in; there is no copy of it here. A camera the
  * caller may not watch is `null` in a fixed view and left out of an automatic one, exactly as the
  * server answers, and a save that names one answers as one that does not exist.
  *
@@ -70,7 +70,7 @@ export interface Phase1jEnv {
   now: number;
   /** The ids of the cameras of the box, in the order `GET devices` lists them. */
   cameraIds(): string[];
-  /** The 1b mock's own rule: whether the signed-in user may watch the camera live. */
+  /** `mockPhase1b`'s own rule: whether the signed-in user may watch the camera live. */
   mayWatch(cameraId: string): boolean;
   /** The signed-in user. */
   me(): Me;
@@ -154,12 +154,12 @@ export function createMockPhase1j(env: Phase1jEnv): Phase1j {
 
   const knownCamera = (cameraId: string) =>
     isCanonicalCameraId(cameraId) && env.cameraIds().includes(cameraId);
-  /** A camera the caller may name in a save: it exists and they may watch it (D8). */
+  /** A camera the caller may name in a save: it exists and they may watch it. */
   const nameable = (cameraId: string) => knownCamera(cameraId) && env.mayWatch(cameraId);
 
   const readable = (view: StoredView) => view.shared || view.ownerId === env.me().id;
 
-  /** The view as the caller may see it (D6): a hidden camera is `null`, or left out of an automatic view. */
+  /** The view as the caller may see it: a hidden camera is `null`, or left out of an automatic view. */
   const asSeen = (view: StoredView): LiveView => {
     const me = env.me();
     const seen = view.slots.map((slot) => (slot !== null && env.mayWatch(slot) ? slot : null));
@@ -189,7 +189,7 @@ export function createMockPhase1j(env: Phase1jEnv): Phase1j {
     return [...saved, ...rest];
   };
 
-  /** Every refusal of a save is a 422 on a field (D8 and the contract's list). */
+  /** Every refusal of a save is a 422 on a field (the contract's list). */
   function validate(request: SaveLiveViewRequest, exceptId: string | null): FieldError[] {
     const errors: FieldError[] = [];
     const add = (path: string, message: string) => errors.push({ path, message });

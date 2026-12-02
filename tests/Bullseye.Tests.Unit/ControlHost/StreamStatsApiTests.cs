@@ -8,7 +8,7 @@ using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>The stats route of the overlay (task 88): numbers from known counters, ages from the clock, who may ask, and nothing that names a camera's address.</summary>
+/// <summary>The stats route of the overlay: numbers from known counters, ages from the clock, who may ask, and nothing that names a camera's address.</summary>
 public class StreamStatsApiTests
 {
     private const string Path = "api/v1/devices/gate/streams/main/stats";

@@ -1,8 +1,8 @@
-"""Smart search's model files (1g Task 4), made from the Task 1 spike's fp32 exports of each model's two towers.
+"""Smart search's model files, made from the comparison's fp32 exports of each model's two towers.
 
 python smart_search.py text <tokenizer.json> <text.onnx> <out.onnx> <table> [--trim]
     The SigLIP 2 text tower with its vocabulary table shrunk: <table> is fp32, fp16 or int8 (per-row scales); --trim keeps
-    only the tokens a lower-case English or Russian sentence can reach (D11; see TRIM below). Ids stay the tokenizer's own:
+    only the tokens a lower-case English or Russian sentence can reach, so the table is smaller (see TRIM below). Ids stay the tokenizer's own:
     a trimmed graph maps them to its rows itself, an unreachable one to <unk>. The tokenizer goes into the file's metadata
     (bullseye.tokenizer), so the product needs no second file.
 python smart_search.py clip-text <text.onnx> <out.onnx>
@@ -31,14 +31,14 @@ TRIM = set(SPACE) | set(string.ascii_lowercase) | set(string.digits) | set(strin
     | {chr(c) for c in range(0x430, 0x450)} | {"ё", "і", "ї", "є", "ґ", "ў"}
 SPECIAL = ("<pad>", "<eos>", "<bos>", "<unk>")
 
-# D5's colours and the spike's zero-shot prompts (attributes_bench.py): one sentence per value, the best cosine wins.
+# The shipped colours and the zero-shot prompts measured when the models were chosen: one sentence per value, the best cosine wins.
 COLOURS = ["black", "white", "grey", "red", "orange", "yellow", "green", "blue", "purple", "pink", "brown", "beige"]
 PROMPTS = {
     "upper_color": ("person", "a photo of a person wearing a {} top"),
     "lower_color": ("person", "a photo of a person wearing {} trousers"),
     "color": ("vehicle", "a photo of a {} vehicle"),
 }
-# The spike's rule: cosine x 100 (CLIP's logit scale), then a softmax over the attribute's values.
+# The rule measured then: cosine x 100 (CLIP's logit scale), then a softmax over the attribute's values.
 PROMPT_SCALE = 100.0
 
 

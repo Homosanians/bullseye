@@ -1,5 +1,6 @@
 /*
- * How far the picture moved between two frames, for the automatic click-to-move calibration. Phase correlation: the two frames are windowed (a Hann taper at the edges), transformed (a radix-2 FFT, written here so
+ * How far the picture moved between two frames, for the automatic click-to-move calibration. Phase correlation: the
+ * two frames are windowed (a Hann taper at the edges), transformed (a radix-2 FFT, written here so
  * that no package is added for it), their normalized cross-power spectrum is transformed back, and its peak is the shift, refined
  * to a fraction of a pixel by a parabola through the peak and its neighbours.
  *
@@ -16,7 +17,7 @@ export interface GrayFrame {
 /**
  * The size the live picture is read at: the whole picture, stretched to it, so that a shift in pixels over this size is a shift
  * as a share of the picture (what a click's coordinates are). Twice the 256 × 128 it was, so that a pixel is 0.4% of the picture
- * high, not 0.8%; a measurement still takes some tens of
+ * high, not 0.8% (at that precision the error grows fast); a measurement still takes some tens of
  * milliseconds.
  */
 export const FRAME_WIDTH = 512;

@@ -14,7 +14,7 @@ public sealed partial class OnvifClient
     /// </summary>
     public async Task<OnvifPtz?> OpenPtzAsync(string? preferredProfile, CancellationToken cancellationToken)
     {
-        // What does not depend on another answer is asked at once (PTZ round 2: on a camera that takes a second and a half a request, the
+        // What does not depend on another answer is asked at once (on a camera that takes a second and a half a request, the
         // opening was five in a row): the PTZ service and the media service together, then the profiles and the nodes together.
         Task<Uri?> findingService = FindPtzServiceAsync(cancellationToken);
         Task<Uri?> findingMedia = FindMediaServiceAsync(cancellationToken);
@@ -68,7 +68,7 @@ public sealed partial class OnvifClient
     }
 
     /// <summary>
-    /// Drives a PTZ already opened once through this camera's service, profile and node (PTZ round 2: a session opened again after a pause costs no
+    /// Drives a PTZ already opened once through this camera's service, profile and node (a session opened again after a pause costs no
     /// request). The first call shows whether the camera is still as it was; a caller that sees it fail opens it from the start.
     /// </summary>
     public OnvifPtz UsePtz(Uri service, string profileToken, PtzNode node) => new(this, OnDeviceService(service), profileToken, node);

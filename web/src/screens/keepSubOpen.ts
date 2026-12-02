@@ -1,5 +1,5 @@
 /*
- * "Keep sub streams of all cameras open" (Phase 1b): a View option, remembered per browser. When
+ * "Keep sub streams of all cameras open": a View option, remembered per browser. When
  * it is on, a grid tile that scrolls out of view keeps its low quality stream connected, so that
  * it shows a picture at once when it comes back. This file holds the choice; what a tile does
  * with it is in LiveTile.tsx, and the order in which tiles keep their places in

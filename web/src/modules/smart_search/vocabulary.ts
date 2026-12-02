@@ -4,9 +4,9 @@ import { useApi } from '../../api/context';
 import type { SmartSearchVocabulary, SmartSearchVocabularyEntry } from '../../api/types';
 
 /*
- * What Smart search can tell apart (`GET smart-search/vocabulary`, 1g D5): the attributes and their
+ * What Smart search can tell apart (`GET smart-search/vocabulary`): the attributes and their
  * values as the box ships them, trimmed to what its model reads, and the probability from which an
- * attribute reads strong (D13), which the box alone decides. Read once per client and shared by
+ * attribute reads strong, which the box alone decides. Read once per client and shared by
  * every card; a failed read is asked again on Try again or the next card.
  */
 

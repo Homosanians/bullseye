@@ -73,7 +73,7 @@ public class AdoptionApiTests
                     "192.0.2.68" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.OtherLoginInLink, host!.Time)),
                     "192.0.2.69" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.PlaceholderInLink, host!.Time)),
 
-                    // The clock tests (Task 34): a camera that refuses to be set, and one whose clock is 12 s ahead.
+                    // The clock tests: a camera that refuses to be set, and one whose clock is 12 s ahead.
                     "192.0.2.70" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1 with { RefuseClockSet = true }, host!.Time)),
                     "192.0.2.71" => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1 with { ClockOffset = TimeSpan.FromSeconds(12) }, host!.Time)),
                     string other when CameraReadDiagnosisTests.Cameras.TryGetValue(other, out SimulatedCamera? shaped) => new SimulatedCameraHandler(new OnvifResponder(shaped, host!.Time)),

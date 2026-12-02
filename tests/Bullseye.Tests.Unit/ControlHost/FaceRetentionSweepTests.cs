@@ -7,7 +7,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1h Task 8: face retention. Unknown faces' crops and vectors go after <c>analysis.unknown_face_days</c>, unnamed faces' vectors after
+/// Face retention. Unknown faces' crops and vectors go after <c>analysis.unknown_face_days</c>, unnamed faces' vectors after
 /// <c>analysis.face_embedding_days</c>, each with the camera's own value. What must never go is pinned: enrolled samples, named sightings,
 /// other modules' data, events and objects, anything a case holds, and any file outside the faces folder. Crops are real files in a real
 /// crop store; vectors are synthetic; no name is ever logged.

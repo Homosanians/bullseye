@@ -1,8 +1,7 @@
 /*
  * Bullseye design tokens: the only place a value of the design system lives.
- * Rules for using them are in README.md (routed by topic); the measurements behind the first
- * values are in history/reference-measurements.md. Edit this file, then `npm run tokens:sync`
- * in web/. Tokens marked "estimate" could not be measured from the reference frames.
+ * Rules for using them are in README.md (routed by topic). Edit this file, then `npm run tokens:sync`
+ * in web/. Tokens marked "estimate" could not be measured.
  */
 :root {
   /* ---------- Colour: surfaces ---------- */
@@ -128,9 +127,9 @@
   --space-under-title: var(--space-4);    /* a dialog's title to its first line of content (Modal), as an intro sits under a heading */
 
   /* ---------- Radii ---------- */
-  --radius-control: 4px;                  /* inputs, buttons, checkboxes, tiles, cards, modal, thumbnails */
+  --radius-control: 4px;                  /* inputs, buttons, checkboxes, tiles, thumbnails, chips */
   --radius-round: 999px;                  /* radio, status dot, slider thumb, map cluster */
-  --radius-card: 8px;                     /* setting group card, side panel sections, callout */
+  --radius-card: 8px;                     /* what groups or floats: setting group, System card, side panel, modal, toast, menu, popover, callout, sheet */
 
   /* ---------- Motion ---------- */
   /* The general scale: pick by what moves. Every transition and animation uses a token. */
@@ -191,6 +190,7 @@
   /* Where the page starts under the top bar: the status bar's inset (the app is drawn under it), the bar and the connection strip. */
   --shell-top: calc(env(safe-area-inset-top, 0px) + var(--size-topbar) + var(--shell-notice));
   --size-touch: 48px;                     /* the target of a phone sheet's title bar, close and bar items */
+  --size-touch-target: 44px;              /* a finger's target that is not a control: a chip's remove, a grip, a pad cell, a phone's menu row (README rule 10) */
   --size-sheet-bar: 56px;                 /* a phone sheet's title bar */
   --size-sheet-max: 85%;                  /* the most of the screen's height a phone sheet from the bottom edge takes */
   --size-strip: 100px;                    /* the thumbnail strip of the stacked one-camera view */
@@ -227,7 +227,7 @@
   --size-modal-wide: min(720px, 100%);   /* a modal that holds a picture (the Search quick player); the reference has none, so a layout width */
   --size-filter-sidebar: 244px;
   --size-settings-nav: 220px;
-  /* Settings area (Task 42). */
+  /* Settings area. */
   --size-settings-menu: 248px;            /* second-level menu column */
   --size-settings-label: 300px;           /* label column of a setting row */
   --size-setting-control: 240px;          /* the one right column of a compact setting row, where every control sits */
@@ -278,6 +278,9 @@
   --font-size-helper: var(--font-size-sm);
   --font-size-button: var(--font-size-md);
   --font-size-badge: var(--font-size-sm);
+  /* Typed text in a field, a text area or a select: the body size here, 16 px on a touch screen
+     and at a phone's width, where iOS zooms the page into a smaller field and stays zoomed. */
+  --font-size-input: var(--font-size-md);
 
   /* ---------- Elevation ---------- */
   --shadow-card: none;                                    /* cards are flat: border only */
@@ -294,7 +297,7 @@
 }
 
 /*
- * Dark theme (Task 42), the main design; light
+ * Dark theme, the main design; light
  * matches it. fills, dots, icons and borders keep the reference colours (the
  * accent, the status colours, the series); small text gets lighter variants that pass 4.5:1 on
  * the page, the bar and the control fill (README, "Dark theme"). The theme follows the system
@@ -452,6 +455,7 @@
   :root {
     --size-rail: 0px;
     --shell-bottom: calc(var(--size-bottom-nav) + var(--inset-bottom-nav));
+    --font-size-input: var(--font-size-lg);
   }
 }
 
@@ -463,6 +467,7 @@
 @media (pointer: coarse) {
   :root {
     --size-control: 44px;
+    --font-size-input: var(--font-size-lg);
     --size-control-sm: 40px;
     --size-row: 44px;
     /* A list of ticks is read as one list: 36 px, the whole row the target. */

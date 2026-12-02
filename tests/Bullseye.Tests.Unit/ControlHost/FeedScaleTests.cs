@@ -9,7 +9,7 @@ using Xunit.Abstractions;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The feed's merge gate (1d Task 15d): 1 M objects and 50 k alert rows, and a feed page within its budget. It seeds for a while, so it
+/// The feed's merge gate: 1 M objects and 50 k alert rows, and a feed page within its budget. It seeds for a while, so it
 /// runs only when asked: <c>BULLSEYE_FEED_SCALE=1 dotnet test tests/Bullseye.Tests.Unit --filter FeedScaleTests</c>.
 /// </summary>
 public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
@@ -28,7 +28,7 @@ public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
     [Fact]
     public void Once_switched_the_urgent_lane_reads_through_an_index_never_every_alert_row()
     {
-        // Review finding 5: the lane's test is indexed (the urgent verdicts, the matches by event; before the switch, by priority).
+        // The lane's test is indexed (the urgent verdicts, the matches by event; before the switch, by priority).
         var feed = new FeedStore(_harness.Database, () => DateTimeOffset.FromUnixTimeMilliseconds(1700000000000));
         var query = new FeedQuery("ann", null, FeedFilter.Any.Resolve([]), FeedFilter.Any.Rules, null, false, null, null, null, 50);
 
@@ -42,7 +42,7 @@ public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
     [Fact]
     public void A_saved_filters_urgent_lane_reads_through_an_index_never_every_event()
     {
-        // E2 review: a saved filter's results keep the urgent lane, keyed on the filter in the kept verdicts (and, from before the switch,
+        // A saved filter's results keep the urgent lane, keyed on the filter in the kept verdicts (and, from before the switch,
         // its rule's urgent matches), each side through its index.
         var feed = new FeedStore(_harness.Database, () => DateTimeOffset.FromUnixTimeMilliseconds(1700000000000));
         var query = new FeedQuery("ann", null, FeedFilter.Any.Resolve([]), FeedFilter.Any.Rules, null, false, null, null, null, 50) { SavedId = "r0" };
@@ -57,7 +57,7 @@ public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
     [Fact]
     public void The_lists_summary_count_reads_a_range_of_the_event_key_never_every_event()
     {
-        // E2 review: GET filters/summary counts each listed filter with the preview's count, the last 24 h as a range of the key.
+        // GET filters/summary counts each listed filter with the preview's count, the last 24 h as a range of the key.
         var query = new FilterQuery(_harness.Database);
         var person = new Filter("f", "People", null, FilterVisibility.Public, null,
             FilterConditions.FromJson("{\"version\":1,\"all\":[{\"kind\":\"label\",\"include\":[\"person\"],\"leaveOut\":[]}]}"), 1, null,
@@ -82,8 +82,8 @@ public sealed class FeedScaleTests(ITestOutputHelper output) : IDisposable
         Seed();
         var feed = new FeedStore(_harness.Database);
 
-        // F5b: once switched, the urgent lane reads each row's kept verdict; half the log is from before the switch, and about one event in a
-        // thousand after it has an urgent verdict (a rare-urgent box, review finding 5).
+        // Once switched, the urgent lane reads each row's kept verdict; half the log is from before the switch, and about one event in a
+        // thousand after it has an urgent verdict (a rare-urgent box).
         DateTimeOffset switchedAt = DateTimeOffset.FromUnixTimeMilliseconds(1700000000000 + (Objects / 2 * 1000L));
         var switched = new FeedStore(_harness.Database, () => switchedAt);
         _harness.Database.Write((connection, transaction) =>

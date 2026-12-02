@@ -2,12 +2,12 @@ import type { FieldSpec } from '../fieldSpecs';
 import { useCalibrationNote } from './calibrationNote';
 
 /*
- * How the face recognition module's settings draw (1h D1). Where they go is its manifest's
+ * How the face recognition module's settings draw. Where they go is its manifest's
  * `contributes` (`src/Bullseye.Control.Host/Modules/manifests/faces.json`); the bounds are the
  * catalogue's (`SettingLimits.MinFaceMatchThreshold`, `MinFaceSize`, face vectors 0 to 3650 days).
  * All of them are on the module's tab, and a camera's own values are its block in the camera's
  * Detection group, as plates' are: the core draws none of them. Middle tier is read by face
- * analysis (1h Task 6) and face vectors by face retention (1h Task 8), so both are drawn (decision
+ * analysis and face vectors by face retention, so both are drawn (decision
  * 73). `analysis.unknown_face_days` is not drawn.
  */
 export const FIELDS: Readonly<Record<string, FieldSpec>> = {
@@ -28,7 +28,7 @@ export const FIELDS: Readonly<Record<string, FieldSpec>> = {
     useGlobalNote: useCalibrationNote,
     keywords: ['faces', 'face recognition', 'match', 'similarity', 'threshold', 'confidence'],
   },
-  // Read by face analysis for every name's word (1h Task 9), so drawn; on the module's tab only, as
+  // Read by face analysis for every name's word, so drawn; on the module's tab only, as
   // it is one value for every camera. Points of the same percent scale as the threshold above.
   'faces.high_margin': {
     control: 'number',
@@ -82,7 +82,7 @@ export const FIELDS: Readonly<Record<string, FieldSpec>> = {
       'privacy',
     ],
   },
-  // A face list without a break of its own follows it (1h Task 11); the bounds are the catalogue's
+  // A face list without a break of its own follows it; the bounds are the catalogue's
   // (`SettingLimits.MaxFaceListCooldown`, a day).
   'faces.list_cooldown': {
     control: 'duration',

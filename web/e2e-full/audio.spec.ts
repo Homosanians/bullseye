@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /*
- * The speaker through a real browser, against the running box and CameraSim (Task 13): a live
+ * The speaker through a real browser, against the running box and CameraSim: a live
  * camera's sound turned on grows the picture's audio buffer while the picture plays on, the
  * picture plays on when the audio feed gives up, and a camera without an audio input has no
  * speaker. It asserts on buffered ranges and decoded byte counts, never on hearing.
@@ -11,11 +11,11 @@ import { expect, test, type Page } from '@playwright/test';
  *   main stream's audio encoder set to AAC, which CameraSim serves as cam1/main-aac (H.264 with
  *   AAC). The test says which it used.
  * - G.711 A-law: cam1 again on 8899 (the "moved" camera). Chromium plays no G.711: the box
- *   transcodes it to Opus (Task 8), and the sound decodes as Opus.
+ *   transcodes it to Opus, and the sound decodes as Opus.
  * - No audio input: 8583 ("secure", cam1's sub stream, which carries no audio).
  *
  * Not run in the mocked e2e: the mocked box sends no sound. Playback with sound plays the box's
- * both-tracks view of the recording (Task 7).
+ * both-tracks view of the recording.
  */
 
 const HEVC_CAMERA = process.env.BULLSEYE_E2E_HEVC_AAC_CAMERA ?? 'camera:8582';
@@ -349,7 +349,7 @@ test('playback with sound decodes the recorded sound while the recording plays',
 test('an older recording without sound plays on with the speaker on', async ({ page }) => {
   await signIn(page);
   // The last segment recorded before the sound was: its speaker takes the sound of the next one
-  // (D19's run), and its view must still bring an audio track to the both-tracks buffer.
+  // (the run's one format), and its view must still bring an audio track to the both-tracks buffer.
   let from = 0;
   await expect
     .poll(

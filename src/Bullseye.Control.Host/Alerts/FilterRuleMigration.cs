@@ -13,13 +13,13 @@ namespace Bullseye.Control.Host.Alerts;
 
 /// <summary>What one run of <see cref="FilterRuleMigration"/> made.</summary>
 /// <param name="Made">Rules written.</param>
-/// <param name="Muted">Always 0 since the owner's ruling of 2026-11-06 (a mute is notifications only); kept so the record's shape stays.</param>
-/// <param name="PendingRules">Alert rules with no filter yet (made after F1's copy), added to F3's pending list for F5's sync.</param>
+/// <param name="Muted">Always 0 since the owner's decision of 2026-11-06 (a mute is notifications only); kept so the record's shape stays.</param>
+/// <param name="PendingRules">Alert rules with no filter yet (made after the filters copy), added to the subscriptions copy's pending list for the filters sync.</param>
 public sealed record FilterRuleCopy(int Made, int Muted, IReadOnlyList<string> PendingRules);
 
 /// <summary>
-/// F4 (R5): today's alert rules become rules on their filters, once, in one transaction with the <c>meta</c> key
-/// <see cref="DoneKey"/>, after F3's subscriptions (it waits for <see cref="SubscriptionMigration.DoneKey"/>, which waits for F2's backfill). It
+/// A project decision, the rules copy: today's alert rules become rules on their filters, once, in one transaction with the <c>meta</c> key
+/// <see cref="DoneKey"/>, after the subscriptions copy (it waits for <see cref="SubscriptionMigration.DoneKey"/>, which waits for the facts backfill). It
 /// never stops the host: a failure writes nothing, is logged, and is tried again at the next start.
 /// <list type="bullet">
 /// <item><b>Urgency:</b> each rule's filter gets a <see cref="FilterRuleKinds.Urgency"/> rule of the rule's urgency (critical, the old urgent).</item>
@@ -28,12 +28,12 @@ public sealed record FilterRuleCopy(int Made, int Muted, IReadOnlyList<string> P
 /// which have no review item, so their footage was never alert footage, and its filter gets the urgency only.</item>
 /// <item><b>On or off:</b> a rule switched off matched nothing, so its filter's rules are off.</item>
 /// <item><b>Mutes are not read:</b> a mute is notifications only, for everyone, admins included; it stays its
-/// user's own subscription's pause (F3), and the filter's rules start on. Turning rules off for everyone is the admin's explicit
+/// user's own subscription's pause, and the filter's rules start on. Turning rules off for everyone is the admin's explicit
 /// <c>filters/{id}/rules</c> route. The first build of this migration set <c>off_until</c> from admins' live mutes (the owner's box had none);
-/// F5b's re-run (<see cref="ResyncKey"/>) clears any <c>off_until</c> that came from a mute.</item>
-/// <item><b>A rule with no filter yet</b> (made after F1's copy) joins <see cref="SubscriptionMigration.PendingKey"/>, the list F5 syncs.</item>
+/// The switchover's re-run (<see cref="ResyncKey"/>) clears any <c>off_until</c> that came from a mute.</item>
+/// <item><b>A rule with no filter yet</b> (made after the filters copy) joins <see cref="SubscriptionMigration.PendingKey"/>, the list the filters sync takes.</item>
 /// </list>
-/// Until F5 the old routes still write the rules and the mutes; the reader stays on today's path (<see cref="RulePaths"/>), so nothing reads
+/// Until the filters sync the old routes still write the rules and the mutes; the reader stays on today's path (<see cref="RulePaths"/>), so nothing reads
 /// these yet.
 /// </summary>
 public sealed class FilterRuleMigration(ControlDatabase database, TimeProvider time, ILogger logger) : IHostedService
@@ -42,8 +42,8 @@ public sealed class FilterRuleMigration(ControlDatabase database, TimeProvider t
     public const string DoneKey = "filter_rules_from_alert_rules";
 
     /// <summary>
-    /// The <c>meta</c> key F5's re-run must write before the reader switches to the filters' rules (<see cref="RulePaths"/>): this copy is stale
-    /// by then. Not built in F4; the flip's guard test asks for it.
+    /// The <c>meta</c> key the switchover's re-run must write before the reader switches to the filters' rules (<see cref="RulePaths"/>): this copy is stale
+    /// by then. Not built by this copy; the flip's guard test asks for it.
     /// </summary>
     public const string ResyncKey = "filter_rules_from_alert_rules_2";
 
@@ -72,7 +72,7 @@ public sealed class FilterRuleMigration(ControlDatabase database, TimeProvider t
     public static string IdOf(string ruleId, string kind) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"filter_rule:{ruleId}:{kind}")))[..32];
 
-    /// <summary>Runs the migration unless it ran already, or F3's copy has not (the next start tries again).</summary>
+    /// <summary>Runs the migration unless it ran already, or the subscriptions copy has not (the next start tries again).</summary>
     /// <returns>What it made; null when it did nothing.</returns>
     public FilterRuleCopy? Run()
     {
@@ -111,7 +111,7 @@ public sealed class FilterRuleMigration(ControlDatabase database, TimeProvider t
             string[] mine = [.. pending];
             if (pending.Count > 0)
             {
-                // F3 may have listed rules already: the list is one, kept sorted, each id once.
+                // The subscriptions copy may have listed rules already: the list is one, kept sorted, each id once.
                 if (Read(connection, transaction, SubscriptionMigration.PendingKey) is { } before)
                 {
                     foreach (string id in JsonSerializer.Deserialize<string[]>(before) ?? [])

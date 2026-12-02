@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The schedule (release plumbing, Task 10; spec D2-e): with <c>updates.auto</c> on (off by default), in the window, it
+/// The schedule: with <c>updates.auto</c> on (off by default), in the window, it
 /// writes the same request as Update now, as <c>schedule</c>, through <see cref="UpdaterLink"/> only; the updater checks it again. It asks
 /// only while the updater is idle (never absent, busy, waiting on a request, or left failed), only for the release offered with one click on
 /// the channel, never for a version rolled back here, never on a development build, at most once a window, and never when it cannot read

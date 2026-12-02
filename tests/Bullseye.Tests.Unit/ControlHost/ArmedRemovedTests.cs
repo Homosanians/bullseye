@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// Armed was removed (F8 item 1): no setting, service or route of it is left, and a box that stored
+/// Armed was removed: no setting, service or route of it is left, and a box that stored
 /// <c>alerts.armed</c> or <c>alerts.arm_schedule</c> before still starts, reads and saves its settings.
 /// </summary>
 public class ArmedRemovedTests

@@ -16,6 +16,7 @@ Node 24. All commands run in `web/`.
 | `npm test`            | Unit and component tests (Vitest, Testing Library)                                                 |
 | `npm run build`       | Type-check and build the production bundle into `dist/`, without the mock and the gallery          |
 | `npm run build:check` | Fail if `dist/` contains the mock or the gallery                                                   |
+| `npm run build:size`  | Fail if the first load or any later chunk of `dist/` is over its gzip budget                       |
 | `npm run e2e:build`   | Type-check and build the bundle with the mocked API and the gallery                                |
 | `npm run e2e`         | Playwright against that build, served by `vite preview` on port 4173                               |
 | `npm run e2e:full`    | Playwright against a running box with CameraSim (`e2e-full/`); start it with `deploy/e2e.sh`       |
@@ -80,7 +81,7 @@ The rules and their numbers are constants at the top of `src/video/mse.ts`, `liv
 
 - **Picking a past time** (a click, a drag released, the arrow keys, a day from the calendar button) plays the recording from there with the same `RecordedPlayer` as ever (`src/video/recordedPlayer.ts`, driven by `src/screens/playback.ts`). The live stream is let go and its place with it; "Back to live" starts it again through the tile's own start ("Catching up…"), with the last recorded frame held until the live picture is there.
 - **The marker follows the picture.** In Playback the scroller's marker and the time capsule show the picture's own time (the player reports it four times a second); while a pointer drags, the marker follows the pointer and the picture seeks on release. The tile says "Live" or "Playback · 12:42:16 PM", never both.
-- **The track** (`src/screens/scrollerTrack.ts`) is one line 6 px wide: solid where both qualities are recorded, at 35 % where only low quality is, empty where nothing is. Lost footage is a short red tick with its reason in the hover tooltip, which also says the time and what exists there. A lane beside the track is kept for events (Phase 2).
+- **The track** (`src/screens/scrollerTrack.ts`) is one line 6 px wide: solid where both qualities are recorded, at 35 % where only low quality is, empty where nothing is. Lost footage is a short red tick with its reason in the hover tooltip, which also says the time and what exists there. A lane beside the track is kept for events, later.
 - **The control bar in Playback:** play/pause, 10 s back and forward, the speed (1×, 2×, 4×; the player sets it again for every new source), the time, LQ/HQ for the recorded stream (a quality that does not exist at the playhead is disabled, with a tooltip) and full screen. A place is left for "Download a clip".
 - **Keyboard:** the scroller is a slider (arrows step, Page Up and Page Down ten steps, Home or End live, + and − zoom); every button of the bar is in the Tab order.
 - **The mock has no files.** The mocked box lists coverage and segments; fetching a file says "The demo has no recordings to play." Playing real recordings is tested against the running stack (`e2e-full`).

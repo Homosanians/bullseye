@@ -31,7 +31,7 @@ function camera(codec: string | null, overrides: Partial<CameraAudio> = {}): Cam
   };
 }
 
-/** A tile: the hook and its button, as Tasks 12 and 13 put them together. */
+/** A tile: the hook and its button, put together as the tile does. */
 function Tile({
   id,
   audio,

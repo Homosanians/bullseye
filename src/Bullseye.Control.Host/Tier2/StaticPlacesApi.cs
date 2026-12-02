@@ -16,7 +16,7 @@ namespace Bullseye.Control.Host.Tier2;
 public sealed record StaticPlaceBoxModel(double X, double Y, double Width, double Height);
 
 /// <summary>
-/// One static place of a module (plates precision, Task 5): its camera's id and name (the id when the camera is gone), its state
+/// One static place of a module: its camera's id and name (the id when the camera is gone), its state
 /// (<c>candidate</c>, <c>learned</c> or <c>blocked</c>), its box, its first and last moments, when it was learned or blocked (null when
 /// not), and how many tracks were sighted on it with a read that fitted no format.
 /// </summary>

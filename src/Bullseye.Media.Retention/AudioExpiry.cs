@@ -2,11 +2,11 @@ using Bullseye.Media.Domain;
 
 namespace Bullseye.Media.Retention;
 
-/// <summary>A closed segment whose audio is still there: an audio expiry's candidate (D18).</summary>
+/// <summary>A closed segment whose audio is still there: an audio expiry's candidate.</summary>
 public readonly record struct AudioCandidate(SegmentId Id, DateTimeOffset EndUtc);
 
 /// <summary>
-/// Which segments lose their audio (D18), from the index's rows and the cutoff: pure. A segment's audio expires whole,
+/// Which segments lose their audio, from the index's rows and the cutoff: pure. A segment's audio expires whole,
 /// once the segment's <b>end</b> is older than its camera's <c>recording.audio_retention_days</c>; a segment that straddles
 /// the cutoff keeps its audio until its end passes. Unset is the video's retention: then nothing expires early, and the
 /// audio goes with its segment.

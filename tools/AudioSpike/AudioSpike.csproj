@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-  <!-- Block 1e, Task 1: a throwaway spike. Its code is not reused; its findings are the 1e spike notes. -->
+  <!-- A throwaway spike, run when live and recorded audio were designed. Its code is not reused. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>Bullseye.Tools.AudioSpike</RootNamespace>

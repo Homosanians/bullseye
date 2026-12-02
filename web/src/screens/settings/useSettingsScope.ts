@@ -35,7 +35,7 @@ export type Notice =
   | { kind: 'unreadable'; retry: Pick<UpdateSettingsRequest, 'values' | 'inherit'> }
   | { kind: 'changed' }
   /**
-   * The save keeps something longer than the chosen jurisdiction preset suggests (1h D12): nothing
+   * The save keeps something longer than the chosen jurisdiction preset suggests: nothing
    * was saved; `entries` say what the preset suggests, each also at its row.
    */
   | {
@@ -144,7 +144,7 @@ export const settingOf = (path: string) => path.replace(/\[\d+\].*$/, '');
 /**
  * The state of one settings layer (the global one, or one camera's): what the server sent, the
  * edits, the refusals and the notice. One per layer for the whole screen, so every section saves
- * with the layer's current revision. Keeps Task 35's behaviour: only what changed is sent, with
+ * with the layer's current revision. Only what changed is sent, with
  * the revision; a stale revision and an unreadable layer each come back as a notice with an
  * explicit choice; a refusal of a field of this layer is shown at the field (and takes the focus);
  * the rest are listed, with the camera's name.

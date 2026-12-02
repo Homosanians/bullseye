@@ -19,9 +19,6 @@ import { Severity } from '../../components/Severity';
 import { Switch } from '../../components/Switch';
 import { Table, type TableColumn } from '../../components/Table';
 import { TabPanel } from '../../components/Tabs';
-import { applyThemeChoice, useTheme, type ThemeChoice } from '../../theme';
-import { usePermissions } from '../../api/permissions';
-import { TalkSettingsPanel } from '../../audio/talk/TalkSettingsPanel';
 import { formatLastEvent } from '../format';
 import {
   EVENT_TYPES_TIP,
@@ -170,7 +167,7 @@ export const EVENTS_PATHS = [
 const AUDIO_RETENTION_PATH = 'recording.audio_retention_days';
 
 /**
- * The video's retention the audio's may not pass (D18): the total days under fixed days, the age
+ * The video's retention the audio's may not pass: the total days under fixed days, the age
  * limit under the automatic retention when one is set, else none.
  */
 function videoRetentionDays(scope: SettingsScope, strategy: RetentionStrategy): number | null {
@@ -346,7 +343,7 @@ export function RecordingRows({
   );
 }
 
-/** Whose timestamps a camera's footage gets (Task 69). A camera can set its own. */
+/** Whose timestamps a camera's footage gets. A camera can set its own. */
 export const TIMESTAMPS_CHOICES = [
   { value: 'auto', label: 'Auto' },
   { value: 'camera', label: "Camera's own" },
@@ -420,7 +417,7 @@ export function RecordingSection({ scope }: SectionProps) {
 /**
  * Settings › Events' card: the event types of every source in one table (Detect),
  * and each source's own options under its group. Alerts and kept footage are the filters' on the
- * Events page (F8 item 7), a link under the table.
+ * Events page, a link under the table.
  */
 export function EventTypesCard({ scope }: SectionProps) {
   return (
@@ -515,7 +512,7 @@ export const STORAGE_PATHS = [
 ] as const;
 
 /**
- * Retention rows of a camera's panel: the strategy as text (it is global only, Q8), then the rows that apply under it.
+ * Retention rows of a camera's panel: the strategy as text, then the rows that apply under it.
  * Under the automatic strategy the grid, its Space split and the camera's own age limit; under the fixed days the grid.
  */
 export function RetentionRows({
@@ -541,7 +538,7 @@ export function RetentionRows({
   );
 }
 
-/** The fixed days: the grid holds the days (Q7), and the event share has its Space split while events use it. */
+/** The fixed days: the grid holds the days, and the event share has its Space split while events use it. */
 function FixedDaysRows({
   scope,
   layer,
@@ -1060,32 +1057,19 @@ export const GENERAL_PATHS = [
   'liveview.fit',
 ] as const;
 
-const THEMES: { value: ThemeChoice; label: string }[] = [
-  { value: 'system', label: 'System' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-];
-
 export function GeneralSection({ scope }: SectionProps) {
-  // The live view and privacy are the box's settings, an admin's; anyone else sees this browser's own
-  // cards.
-  const { isAdmin } = usePermissions();
+  // Only what changes Bullseye for everyone, an admin's: the theme and Talk
+  // follow one person and are in Preferences.
   return (
-    <>
-      <ThemeCard />
-      <TalkCard />
-      {isAdmin && (
-        <SectionForm scope={scope} name="General">
-          <LiveViewCard scope={scope} />
-          <GeneralPrivacyCard scope={scope} />
-          <ModuleSettings target="general" scope={scope} />
-        </SectionForm>
-      )}
-    </>
+    <SectionForm scope={scope} name="General">
+      <LiveViewCard scope={scope} />
+      <GeneralPrivacyCard scope={scope} />
+      <ModuleSettings target="general" scope={scope} />
+    </SectionForm>
   );
 }
 
-/** Which stream the live view plays (Task 52). A camera can set its own. */
+/** Which stream the live view plays. A camera can set its own. */
 export const LIVE_QUALITY_CHOICES = [
   { value: 'auto', label: 'Auto' },
   { value: 'high', label: 'High' },
@@ -1098,10 +1082,14 @@ export const LIVE_QUALITY_INFO =
 export const SEAMLESS_TILES_INFO =
   'The live grid has no gaps, rounded corners or padding: the pictures touch, like a video wall. Names and states still sit over each picture.';
 
-/** Settings › General › Live view: how the live grid looks and which stream it plays. */
+/**
+ * Settings › General › Live view: how the live grid looks and which stream it plays, for everyone.
+ * Its one caption says so: every card in Settings is server-wide, this one sits beside a person's
+ * own Live view rows (Preferences › This device), so it says it.
+ */
 export function LiveViewCard({ scope }: SectionProps) {
   return (
-    <SettingGroup title="Live view">
+    <SettingGroup title="Live view" description="Applies to everyone on this server">
       <OnOffSetting
         scope={scope}
         layer="global"
@@ -1129,14 +1117,14 @@ export function LiveViewCard({ scope }: SectionProps) {
         scope={scope}
         layer="global"
         path="liveview.dim_when_catching_up"
-        label="Dim the picture while catching up"
+        label="Dim while catching up"
         info={DIM_INFO}
       />
       <OnOffSetting
         scope={scope}
         layer="global"
         path="liveview.thumbnails_follow_playback"
-        label="Thumbnails follow the playback time"
+        label="Thumbnails follow playback"
         info={FOLLOW_INFO}
       />
       <ChoiceSetting
@@ -1147,46 +1135,6 @@ export function LiveViewCard({ scope }: SectionProps) {
         info={FIT_INFO}
         choices={FIT_CHOICES}
       />
-    </SettingGroup>
-  );
-}
-
-export function ThemeCard() {
-  const { t } = useTranslation('core');
-  const { choice } = useTheme();
-  return (
-    <SettingGroup variant="plain">
-      <SettingRow
-        label="Theme"
-        labelFor="group"
-        info={t('themeMenu.settingsInfo')}
-        kind="choice"
-        summary={THEMES.find((one) => one.value === choice)?.label ?? choice}
-      >
-        <SegmentedControl
-          label="Theme"
-          options={THEMES}
-          value={choice}
-          onChange={(next) => {
-            applyThemeChoice(next);
-          }}
-        />
-      </SettingRow>
-    </SettingGroup>
-  );
-}
-
-/**
- * Settings › General › Talk: this browser's microphone and voice shaping for "Hold to talk", the
- * same panel as the one beside the button. Kept in this browser, as the theme is; shown to those
- * who may talk.
- */
-export function TalkCard() {
-  const permissions = usePermissions();
-  if (!permissions.has('talk')) return null;
-  return (
-    <SettingGroup title="Talk">
-      <TalkSettingsPanel layout="rows" />
     </SettingGroup>
   );
 }
@@ -1468,7 +1416,7 @@ export function PtzControlRows({
       )}
       {/* Per camera only, as the move mode: what the widest picture spans, measured by the calibration. Shown only for the
           modes that aim with it, Absolute and Auto (which takes Absolute once both are measured), on a camera that has Absolute
-         . */}
+          (calibrate is no use to the other modes). */}
       {layer === 'camera' &&
         aimsWithShares(moveModes, choiceText(current(scope, 'ptz.move_mode'))) && (
           <>
@@ -1536,7 +1484,8 @@ function PtzAxisRows({ scope, layer }: SectionProps & { layer: Layer }) {
 }
 
 /**
- * The axis switches of a PTZ card, last in it under a closed Advanced, globally and on a camera alike. It opens for a refused one or a jump to one; `open` opens it at first.
+ * The axis switches of a PTZ card, last in it under a closed Advanced (they are not for every
+ * setup), globally and on a camera alike. It opens for a refused one or a jump to one; `open` opens it at first.
  */
 export function PtzAxisAdvanced({ scope, layer, open = false }: AdvancedProps & { layer: Layer }) {
   return (
@@ -1782,9 +1731,9 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'liveview.seamless_tiles': { label: 'Seamless tiles', ...GENERAL_WHERE },
   'liveview.quality': { label: 'Live quality', ...GENERAL_WHERE },
   'liveview.labels': { label: 'Labels', ...GENERAL_WHERE },
-  'liveview.dim_when_catching_up': { label: 'Dim the picture while catching up', ...GENERAL_WHERE },
+  'liveview.dim_when_catching_up': { label: 'Dim while catching up', ...GENERAL_WHERE },
   'liveview.thumbnails_follow_playback': {
-    label: 'Thumbnails follow the playback time',
+    label: 'Thumbnails follow playback',
     ...GENERAL_WHERE,
   },
   'liveview.fit': { label: 'Picture', ...GENERAL_WHERE },

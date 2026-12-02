@@ -16,12 +16,12 @@
  * - 'unsupported': the box refused the codec, or this browser does not play what came;
  * - 'socket': the connection ended for any other reason;
  * - 'behind': its buffered end stayed BEHIND_GIVE_UP_SECONDS behind the video's for as long again
- *   (see `keepUp`). A hole in an audio buffer stalls the video in every browser (the spike, V2),
+ *   (see `keepUp`). A hole in an audio buffer stalls the video in every browser,
  *   so sound that cannot keep up is dropped and the picture plays on. The second of grace is for
  *   the start: the video's burst goes into its buffer before the audio socket has answered.
  * On giving up it closes the socket and takes its SourceBuffer out of the MediaSource, where the
  * browser has `removeSourceBuffer`, so the video is not held at the audio's end. Its owner still
- * hands the tile back to video only (D6) when the tile's sound is no longer on.
+ * hands the tile back to video only when the tile's sound is no longer on.
  */
 import type { MediaSourceInstance, SourceBufferLike, TimeRangesLike } from '../video/mse';
 import { LIVE_KEEP_SECONDS, LIVE_TRIM_SLACK_SECONDS, MAX_LIVE_QUEUE_BYTES } from '../video/mse';

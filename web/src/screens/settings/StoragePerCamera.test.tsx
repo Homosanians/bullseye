@@ -8,6 +8,8 @@ import type { DeletedCameraFootage, Me, StorageHealth, StreamEstimate } from '..
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { formatClock, formatDateWords } from '../../time/boxTime';
 import { goToPerCamera, StoragePerCamera } from './StoragePerCamera';
+import { cssClass } from '../../test/cssClass';
+import tableStyles from '../../components/Table.module.css';
 
 const GB = 1e9;
 const DAY_MS = 86_400_000;
@@ -121,7 +123,7 @@ test('each camera has its sizes with how long they last, and its oldest footage;
 });
 
 test('HQ, LQ, Events HQ and Events LQ say "now of fits" as the Retention rows do, one number at the limit, never "≈"', async () => {
-  // Look C (retention grid plan, Task 7): the age of the oldest footage of the stream and kind, then what fits.
+  // Look C: the age of the oldest footage of the stream and kind, then what fits.
   const user = userEvent.setup();
   renderSection({
     ...STORAGE,
@@ -160,7 +162,7 @@ function lines(name: RegExp, column: number): string[] {
 }
 
 test('a size cell is two lines: the size, then how long it lasts or its state', async () => {
-  // 
+  // The size on the first line, how long it lasts on a second, smaller and quieter one.
   const user = userEvent.setup();
   renderSection();
   await user.click(toggle());
@@ -366,9 +368,11 @@ test("a deleted camera's whole name and its Delete footage share the first cell,
   expect(action.textContent).toBe('Delete footage');
   expect(within(row).getAllByRole('cell').at(-1)).not.toContainElement(action);
   // The first column stays in view while the figures scroll sideways under it.
-  expect(bakery).toHaveClass('stickyCell');
-  expect(within(table()).getByRole('columnheader', { name: /^Camera/ })).toHaveClass('stickyCell');
-  expect(within(row).getAllByRole('cell')[1]).not.toHaveClass('stickyCell');
+  expect(bakery).toHaveClass(cssClass(tableStyles, 'stickyCell'));
+  expect(within(table()).getByRole('columnheader', { name: /^Camera/ })).toHaveClass(
+    cssClass(tableStyles, 'stickyCell'),
+  );
+  expect(within(row).getAllByRole('cell')[1]).not.toHaveClass(cssClass(tableStyles, 'stickyCell'));
 });
 
 test('someone who is not an admin gets no Delete footage', async () => {

@@ -269,7 +269,7 @@ public sealed partial class RetentionExecutorTests : IDisposable
         Assert.False(report.FilesystemUnreadable);
         Assert.Equal(3, OnDisk.Count());
 
-        // There is less space than the share asks for: the user is told, as for a size set (owner ruling, Task 46).
+        // There is less space than the share asks for: the user is told, as for a size set (owner's decision).
         Assert.True(report.LimitCapped);
         Assert.Contains(report.Alerts, alert => alert.Kind == RetentionAlertKind.LimitUnreachable);
         Assert.Equal(90 * U, report.ConfiguredLimitBytes);
@@ -1034,8 +1034,8 @@ public sealed partial class RetentionExecutorTests : IDisposable
     }
 
     /// <summary>
-    /// A fixed set of seeds from the review's adversarial probe: windows of 15, 60 and unbounded; events or none; the
-    /// filesystem or the configured limit binding. Seeds 24 and 36 once stalled on kept event footage (review I1).
+    /// A fixed set of seeds from an adversarial probe: windows of 15, 60 and unbounded; events or none; the
+    /// filesystem or the configured limit binding. Seeds 24 and 36 once stalled on kept event footage.
     /// </summary>
     public static TheoryData<int, int, bool> AdversarialSeeds()
     {

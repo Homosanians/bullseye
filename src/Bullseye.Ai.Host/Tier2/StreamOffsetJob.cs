@@ -6,7 +6,7 @@ using Bullseye.Contracts.Ai;
 namespace Bullseye.Ai.Host.Tier2;
 
 /// <summary>
-/// The core's offset job (1f Task 8): reads one window of the camera's recorded sub stream, then the same window of its main stream
+/// The core's offset job: reads one window of the camera's recorded sub stream, then the same window of its main stream
 /// widened by <see cref="StreamOffset.MaxLag"/> either way (<see cref="Reads"/>; one after the other: the media core allows one read per camera), decodes
 /// both small, and measures the lag between their change (<see cref="StreamOffset"/>). No models and no module slot. The job's
 /// <c>read_grant</c> goes with both reads, so a grant for the job covers it like any other.

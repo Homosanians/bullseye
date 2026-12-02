@@ -7,7 +7,7 @@ using Bullseye.Control.Domain.Settings;
 namespace Bullseye.Control.Host.Autotrack;
 
 /// <summary>
-/// Who started a follow: a person, by a click on Live (their id, name and the browser tab that clicked), a filter (1k D13, Task 11), or the camera's
+/// Who started a follow: a person, by a click on Live (their id, name and the browser tab that clicked), a filter, or the camera's
 /// Follow automatically set to Everything (<c>autotrack.follow_everything</c>), which names no filter. A person's follow is never taken
 /// over; a filter's or Everything's (<see cref="ByRule"/>) moves to a person who comes into view.
 /// </summary>
@@ -37,7 +37,7 @@ public sealed record AutotrackStarter(string? UserId, string? UserName, string? 
 public sealed record AutotrackDecision(AutotrackCommand? Command, PtzMotion? Motion, FollowState State, bool Retake = false, bool AiEnded = false);
 
 /// <summary>
-/// One follow of one camera, the core <see cref="AutotrackService"/> runs on its loop (1k D1, D7, D9): the target's lifecycle (<see cref="FollowSession"/>) and
+/// One follow of one camera, the core <see cref="AutotrackService"/> runs on its loop: the target's lifecycle (<see cref="FollowSession"/>) and
 /// the controller, fed the AI host's boxes and the loop's ticks, with the wire turned into the domain's terms and back. No I/O: the service sends what it
 /// decides. The image motion of each command goes to the AI host as picture motion: a view turning right moves what stands still to the left, so
 /// <c>dx</c> is minus the pan and <c>dy</c> (down positive) is the tilt (up positive).
@@ -180,7 +180,7 @@ public sealed class AutotrackFollow
 
     /// <summary>
     /// The AI host's answer to a new pick for the lost target: the track it picked is taken as the target when the session takes it (the same label, near the
-    /// lost target's path, D9, and moved or begun since the target was last seen). True when taken; the AI host then streams the new track's boxes.
+    /// lost target's path, and moved or begun since the target was last seen). True when taken; the AI host then streams the new track's boxes.
     /// </summary>
     public bool Offer(FollowReply reply, DateTimeOffset now)
     {
@@ -237,7 +237,7 @@ public sealed class AutotrackFollow
     public const double MaxScalePerS = 4;
 
     /// <summary>
-    /// Whether autotrack can zoom the camera (1k Task 12): something turns it (it can follow), it zooms continuously, and it says how far it is zoomed (an
+    /// Whether autotrack can zoom the camera: something turns it (it can follow), it zooms continuously, and it says how far it is zoomed (an
     /// absolute pan, tilt and zoom and a position it reports, or it is not tested yet). The Autotrack card offers <c>autotrack.zoom</c> only then
     /// (<c>offer.followZoom</c>). The zoom goes by timed continuous zooms whatever turns the camera, its steps or short timed turns alike.
     /// </summary>
@@ -247,7 +247,7 @@ public sealed class AutotrackFollow
         && (capabilities.CanReportPosition || !capabilities.Tested);
 
     /// <summary>
-    /// The zoom of a follow (1k Task 12): on where <c>autotrack.zoom</c> is and the camera can (<see cref="CanZoom"/>), at its measured zoom speed; and whether
+    /// The zoom of a follow: on where <c>autotrack.zoom</c> is and the camera can (<see cref="CanZoom"/>), at its measured zoom speed; and whether
     /// its zoom read is trusted for its speeds, whatever <c>autotrack.zoom</c> is: it has a zoom range, and its measurement saw the read move (a zoom speed);
     /// and its zoom curve, measured or the guess.
     /// </summary>
@@ -265,7 +265,7 @@ public sealed class AutotrackFollow
     }
 
     /// <summary>
-    /// The tuning of a follow on a camera (1k D6): the move mode, the dead zone and the camera's measured response. Continuous moves only where the measurement
+    /// The tuning of a follow on a camera: the move mode, the dead zone and the camera's measured response. Continuous moves only where the measurement
     /// found them on both axes with a table of speeds (calibrated), whether <c>autotrack.move_mode</c> is <c>auto</c> or <c>continuous</c>; else steps. The
     /// measured speeds are on the camera's own axes: with <c>ptz.swap_axes</c> the camera's tilt moves the picture left and right, so its speeds are the
     /// picture's horizontal ones. What was not measured is <see cref="AutotrackFigures"/>'s. A camera routed to pulses (<paramref name="route"/>, 2026-11-15:
@@ -326,7 +326,7 @@ public sealed class AutotrackFollow
         return new FollowLimits(settings.AutotrackLostAfter, settings.AutotrackMaxDuration);
     }
 
-    /// <summary>The labels a click may pick: people and vehicles, with their sub-labels (1k Scope).</summary>
+    /// <summary>The labels a click may pick: people and vehicles, with their sub-labels.</summary>
     public static IReadOnlyList<string> Labels { get; } = [DetectorLabels.Person, DetectorLabels.Vehicle];
 
     private AutotrackDecision Decide(AutotrackCommand? command, DateTimeOffset now)

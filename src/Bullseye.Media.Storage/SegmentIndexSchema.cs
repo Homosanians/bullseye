@@ -45,7 +45,7 @@ internal enum IndexFileState
 public static class SegmentIndexSchema
 {
     /// <summary>
-    /// The version this release writes. 1: segments, keyframes, drops, totals. 2 (Phase 1e, Task 6): the <c>audio</c> table,
+    /// The version this release writes. 1: segments, keyframes, drops, totals. 2: the <c>audio</c> table,
     /// added to a version-1 file in place when it is opened (<see cref="MigrateToVersion2"/>); nothing of version 1 changes.
     /// A version that shipped is never renumbered.
     /// </summary>
@@ -59,7 +59,7 @@ public static class SegmentIndexSchema
     /// so that table stays narrow. <c>fragments</c> is per fragment int64 offset, int32 size, int32 start_ms, int32
     /// duration_ms, and <c>filled</c> per span int32 start_ms, int32 duration_ms, all big-endian, times from the segment's
     /// start. <c>configuration</c> is the format's codec configuration (the AAC AudioSpecificConfig, the Opus head, or empty).
-    /// <c>expired_ms</c>: when the audio was expired in place (Task 6b), null while it is there.
+    /// <c>expired_ms</c>: when the audio was expired in place, null while it is there.
     /// </summary>
     private const string AudioTable = """
         CREATE TABLE audio (
@@ -568,7 +568,7 @@ internal static class SegmentIndexSql
     public const string DeleteAudio = "DELETE FROM audio WHERE camera = $camera AND stream = $stream AND start_ms = $start;";
 
     /// <summary>
-    /// The first $limit segments of one stream, by start, that start before $before and whose audio is still there (D18):
+    /// The first $limit segments of one stream, by start, that start before $before and whose audio is still there:
     /// the candidates of an audio expiry. Which of them has ended before the cutoff is the caller's to say.
     /// </summary>
     public const string AudioToExpire = """
@@ -578,7 +578,7 @@ internal static class SegmentIndexSql
         ORDER BY a.start_ms LIMIT $limit;
         """;
 
-    /// <summary>A segment's audio was expired in place (D18). A row expired already keeps its first time.</summary>
+    /// <summary>A segment's audio was expired in place. A row expired already keeps its first time.</summary>
     public const string ExpireAudio = """
         UPDATE audio SET expired_ms = $expired
         WHERE camera = $camera AND stream = $stream AND start_ms = $start AND expired_ms IS NULL;

@@ -31,7 +31,7 @@ public sealed record EnrolVerdict(EnrolBlock? Block, int? SizePx, int NeededPx)
 }
 
 /// <summary>
-/// Which face of a sighting may become a person's sample (1h Task 7). Only a face at least <see cref="LeastSizePx"/> high and at least the
+/// Which face of a sighting may become a person's sample. Only a face at least <see cref="LeastSizePx"/> high and at least the
 /// camera's <see cref="Settings.SettingPaths.FaceMinSize"/>, not marked small, whose quality is at least <see cref="LeastQuality"/>; of
 /// those, the best by quality. A face under the floor never names, suggests or adds certainty, and never becomes a sample either. Pure.
 /// </summary>

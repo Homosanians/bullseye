@@ -7,7 +7,7 @@ import { TimeCell } from './playback';
 import { TimeScroller, type TimeScrollerProps } from './TimeScroller';
 
 /*
- * The scroller's gestures (Task 71): dragging the track pans the window, the handle follows the
+ * The scroller's gestures: dragging the track pans the window, the handle follows the
  * finger and scrolls the window at the ends of the track, two fingers zoom, and every way a
  * gesture can be cancelled seeks nowhere. The maths is in scrollerGestures.test.ts.
  */

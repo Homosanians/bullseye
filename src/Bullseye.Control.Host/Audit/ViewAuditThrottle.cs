@@ -4,7 +4,7 @@ namespace Bullseye.Control.Host.Audit;
 
 /// <summary>
 /// Lets one playback audit row through per user, camera and stream in ten minutes, so that watching a recording
-/// (a request for every segment) costs one row and no fsync a segment (decision D18).
+/// (a request for every segment) costs one row and no fsync a segment.
 /// </summary>
 public sealed class ViewAuditThrottle
 {

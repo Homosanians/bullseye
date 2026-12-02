@@ -311,7 +311,7 @@ export function FilterEditor({
   const leastScore = leastScoreOf(all);
   const time = timeOf(all);
   const modes = modesOf(all);
-  // The modules' kinds (1g Task 14): each its module's card while it is on, kept as it is otherwise.
+  // The modules' kinds: each its module's card while it is on, kept as it is otherwise.
   const moduleConditions = useModuleConditions();
   const moduleWords = useModuleConditionWords();
   const drawnKinds = new Map(moduleConditions.map((placed) => [placed.kind, placed.spec]));
@@ -384,7 +384,7 @@ export function FilterEditor({
         await api.updateFilter(filter.id, {
           name,
           ...(visibility !== base.visibility ? { visibility } : {}),
-          // Left out unless changed: the server keeps the stored ones (E2 review), so a rename never
+          // Left out unless changed: the server keeps the stored ones, so a rename never
           // rewrites conditions this release cannot read, nor ones cut to what I may see. An older
           // filter's zones moved into the cameras when it opened go with any Save of the filter.
           ...((changed || moved) && !unreadable ? { conditions: draft } : {}),

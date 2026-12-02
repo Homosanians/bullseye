@@ -13,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// <c>POST /api/v1/modes/suggested</c> (modes plan, Task 5; owner's O3): Set up as suggested makes two ordinary public filters, "Perimeter at
+/// <c>POST /api/v1/modes/suggested</c> (the owner's choice): Set up as suggested makes two ordinary public filters, "Perimeter at
 /// night" (Home, 22:00 to 07:00, the places the admin picks) and "Any person" (Away, a person, a <c>keep_footage</c> rule), subscribes only the
 /// admin who ran it, and sets automatic autotrack per mode only where no value is set. It runs only when asked, and a second run makes nothing.
 /// </summary>
@@ -63,13 +63,13 @@ public sealed class SuggestedSetupTests
     {
         await UsersApiTests.CreateAsync(host.Client, new
         {
-            name = "Vera",
+            name = "Userf",
             level = "viewOnly",
             viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() },
             password = "a-long-enough-password",
         });
         HttpClient client = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        await UsersApiTests.SignInAndChooseOwnPasswordAsync(client, "Vera");
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(client, "Userf");
         return client;
     }
 
@@ -375,9 +375,9 @@ public sealed class SuggestedSetupTests
     public async Task Only_an_admin_may_run_it()
     {
         await using ControlHostFixture host = await StartAsync();
-        HttpClient vera = await ViewerAsync(host);
+        HttpClient userf = await ViewerAsync(host);
 
-        (HttpStatusCode status, _) = await RunAsync(vera);
+        (HttpStatusCode status, _) = await RunAsync(userf);
 
         Assert.Equal(HttpStatusCode.Forbidden, status);
         Assert.DoesNotContain(host.Services.GetRequiredService<FilterStore>().All(), filter => filter.Name is "Perimeter at night" or "Any person");

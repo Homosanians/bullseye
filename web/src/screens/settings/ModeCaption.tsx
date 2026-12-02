@@ -21,7 +21,7 @@ export function modeWords(
 }
 
 /**
- * The line a mode's value gets on the setting's own row (modes spec 2026-11-23, "A mode value on a
+ * The line a mode's value gets on the setting's own row (2026-11-23, "A mode value on a
  * setting's own row"): "Home: off, Away: on." and a link, "Set in Modes", where it is edited. A
  * mode value changes what Bullseye does at a time the page cannot show, so it is never left to
  * guess. Null when no mode sets the value, and for a reader who may not read the modes (not an

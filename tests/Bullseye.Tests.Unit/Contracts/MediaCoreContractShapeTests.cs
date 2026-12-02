@@ -520,7 +520,7 @@ public partial class MediaCoreContractShapeTests
             "audio_channels", "audio_frames_dropped", "audio_frames_received", "audio_frames_filled", "audio_listeners", "listeners",
         ];
         // The analysis feed's packet times are microseconds (the file's UNITS rule): "unix_us" and "*_unix_us".
-        // A sample rate is always in hertz, the one unit it has (Phase 1e names it audio_sample_rate in every message).
+        // A sample rate is always in hertz, the one unit it has (the contract names it audio_sample_rate in every message).
         string[] units = ["_unix_ms", "_ms", "_seconds", "_hours", "_days", "_bytes", "_percent", "_per_second", "unix_us", "_sample_rate"];
 
         string[] unclear =

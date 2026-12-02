@@ -43,7 +43,7 @@ public sealed class RetentionExecutorOptions
     public TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// The most segments whose audio one pass expires in place (D18), one at a time on the writing thread; what is left
+    /// The most segments whose audio one pass expires in place, one at a time on the writing thread; what is left
     /// is for the next pass. Each costs two syncs of its file.
     /// </summary>
     public int MaxAudioExpiries { get; init; } = 256;
@@ -129,11 +129,11 @@ public sealed record RetentionReport(
     /// <summary>How many plans the pass made and carried out.</summary>
     public int Rounds { get; init; }
 
-    /// <summary>How many segments the pass took the audio out of, in place (D18).</summary>
+    /// <summary>How many segments the pass took the audio out of, in place.</summary>
     public int AudioExpired { get; init; }
 
     /// <summary>
-    /// Whether the last audio expiry since the start gave its space back to the filesystem (hole punching, D18): false when
+    /// Whether the last audio expiry since the start gave its space back to the filesystem: false when
     /// the filesystem refused, so expired audio frees nothing until its segment goes. Null while no audio was expired.
     /// </summary>
     public bool? AudioSpaceFreed { get; init; }
@@ -608,7 +608,7 @@ public sealed partial class RetentionExecutor : IDisposable
             _limitCapped = _configuredLimit is { } wanted && _capacityLimit is { } holds && holds < wanted;
             SayCapped(configured);
 
-            // No room at all is a limit the location cannot hold too, which settings warn of (the spec); the limit used stays as configured.
+            // No room at all is a limit the location cannot hold too, which settings warn of; the limit used stays as configured.
             _limitCapped |= _noRoom && _configuredLimit is not null;
 
             _camerasBefore = [.. owner._index.ClosedStreams().Select(stream => stream.CameraId)];
@@ -811,7 +811,7 @@ public sealed partial class RetentionExecutor : IDisposable
             new(segment.Id, TimeSpan.FromTicks(segment.DurationTicks * 1000 / 9), segment.SizeBytes);
 
         /// <summary>
-        /// The audio step (D18), after the video's: each closed segment whose end is past its camera's audio retention, and
+        /// The audio step, after the video's: each closed segment whose end is past its camera's audio retention, and
         /// whose audio is still there, has its audio fragments overwritten in place by the store, on this worker and never on
         /// the writing thread; then its row is marked. A segment being written is never touched. A segment the store refuses
         /// keeps its audio and is tried again after <see cref="RetentionExecutorOptions.RetryFailedAfter"/>.

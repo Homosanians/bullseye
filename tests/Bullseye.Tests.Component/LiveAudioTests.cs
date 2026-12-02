@@ -10,7 +10,7 @@ using Bullseye.Media.Mp4;
 namespace Bullseye.Tests.Component;
 
 /// <summary>
-/// Phase 1e, Task 5: the simulator's cam2/main carries AAC (16 kHz mono). Its live audio reaches a listener as the audio
+/// The simulator's cam2/main carries AAC (16 kHz mono). Its live audio reaches a listener as the audio
 /// socket sends it, and listeners that come and go change nothing for the picture's viewers.
 /// </summary>
 [Collection(SimulatorTestGroup.Name)]

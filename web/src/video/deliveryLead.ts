@@ -1,6 +1,6 @@
 /**
  * How far a live stream's newest buffered frame is behind real time, judged only from when the frames came in
- * (Task 73). A browser has no clock in common with the camera, but it can see how late frames came relative to
+ *. A browser has no clock in common with the camera, but it can see how late frames came relative to
  * the best the connection did lately: for each frame that went into the buffer, `arrival - position` says how
  * long after its place on the stream's timeline it arrived, and the smallest such number over the last
  * `WINDOW_MS` is what a prompt delivery looks like. A buffer whose newest frame came in with that is current

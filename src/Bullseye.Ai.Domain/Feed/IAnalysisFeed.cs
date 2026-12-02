@@ -2,7 +2,7 @@ using Bullseye.Ai.Domain.Decode;
 
 namespace Bullseye.Ai.Domain.Feed;
 
-/// <summary>One camera's part of the analysis feed (D3): its formats, its units and why it ended.</summary>
+/// <summary>One camera's part of the analysis feed: its formats, its units and why it ended.</summary>
 public interface IAnalysisFeed
 {
     string CameraId { get; }

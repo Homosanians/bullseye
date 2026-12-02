@@ -245,7 +245,7 @@ public sealed class StillCache
 
     private static bool Valid(string camera, string stream) => CameraIds.IsCanonical(camera) && stream is "main" or "sub";
 
-    /// <summary>A picture's file: <c>&lt;ms&gt;.jpg</c> at the default width, as 1c named them, and <c>&lt;ms&gt;-&lt;width&gt;.jpg</c> at another.</summary>
+    /// <summary>A picture's file: <c>&lt;ms&gt;.jpg</c> at the default width, as first named, and <c>&lt;ms&gt;-&lt;width&gt;.jpg</c> at another.</summary>
     private string PathOf(Key key) => Path.Combine(
         _root,
         key.Camera,

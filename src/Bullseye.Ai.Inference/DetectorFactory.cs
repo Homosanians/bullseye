@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Ai.Inference;
 
 /// <summary>
-/// Loads the entry <c>detection.model</c> names through the family that serves it (D2). A model switch is a setting plus a
+/// Loads the entry <c>detection.model</c> names through the family that serves it. A model switch is a setting plus a
 /// file: the caller disposes the old detector and loads the new name. Families are registered in the AI host's composition;
 /// the <c>colorblob</c> fake is one of them in e2e builds only.
 /// </summary>
@@ -53,7 +53,7 @@ public sealed class DetectorFactory : IDetectorFactory
     public ModelRegistry Registry => Volatile.Read(ref _registry);
 
     /// <summary>
-    /// Takes a registry read again after the control host sent or took away a model (1d Task 18b). A detector already loaded keeps
+    /// Takes a registry read again after the control host sent or took away a model. A detector already loaded keeps
     /// running; the next load reads the new one.
     /// </summary>
     public void Reload(ModelRegistry registry)
@@ -66,7 +66,7 @@ public sealed class DetectorFactory : IDetectorFactory
     public long Generation => Interlocked.Read(ref _generation);
 
     /// <summary>
-    /// A detector of the entry for a one-off use (a model's test on a picture, 1d Task 18b): made by its family like
+    /// A detector of the entry for a one-off use (a model's test on a picture): made by its family like
     /// <see cref="Load"/>, but it leaves the cameras' state alone: no refused devices, no load metrics, no loaded gauge.
     /// </summary>
     /// <exception cref="DetectorLoadException">No usable entry of that name, no family for it, or the family could not load it.</exception>

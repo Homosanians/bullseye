@@ -7,7 +7,7 @@ using Bullseye.Tests.Unit.Contracts;
 namespace Bullseye.Tests.Unit.Ai;
 
 /// <summary>
-/// One family's captured output tensors from <c>tests/fixtures/decoders/</c> (Task 1's spike, ONNX Runtime CPU, one frame
+/// One family's captured output tensors from <c>tests/fixtures/decoders/</c> (the spike, ONNX Runtime CPU, one frame
 /// of the owner's person-only clip at 640 x 360): the tensors, the preprocessing that made them, and the boxes the spike
 /// decoded, in pixels of the 640 x 360 source, at its score floor of 0.3, best first.
 /// </summary>

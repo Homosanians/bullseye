@@ -22,7 +22,7 @@ public sealed record FootageDayModel(string Date, DateTimeOffset Start, DateTime
 public sealed record FootageDaysModel(string Zone, IReadOnlyList<FootageDayModel> Days);
 
 /// <summary>
-/// The footage search's routes (Phase 1c): which days a camera has footage on, and where it has holes. The answer comes
+/// The footage search's routes: which days a camera has footage on, and where it has holes. The answer comes
 /// from the media core's index, one pass over the rows; the buckets are the days of the box's time zone, made here, because
 /// the media core knows no zone. Like every footage route it needs <c>ViewRecordings</c> on the camera in the path.
 /// </summary>

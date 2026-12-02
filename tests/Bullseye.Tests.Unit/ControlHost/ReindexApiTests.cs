@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>1f Task 15: the re-index API on a real control host. Admins only; a run over every camera needs its explicit flag.</summary>
+/// <summary>The re-index API on a real control host. Admins only; a run over every camera needs its explicit flag.</summary>
 public sealed class ReindexApiTests
 {
     private static readonly DateTimeOffset From = new(2026, 10, 24, 6, 0, 0, TimeSpan.Zero);
@@ -156,7 +156,7 @@ public sealed class ReindexApiTests
         MediaLinkTests.AddCamera(host, "gate");
         host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true });
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.65"));
-        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+        await ScopedUser.ViewOnly("userf", "gate").SignInAsync(host, viewer);
 
         using HttpResponseMessage refused = await viewer.PostAsJsonAsync("api/v1/reindex", new { module = "plates", camera = "gate", from = From, to = From.AddHours(1) });
 

@@ -5,9 +5,9 @@ using Bullseye.Control.Host.SystemHealth;
 namespace Bullseye.Control.Host.Modules;
 
 /// <summary>
-/// The workers modules are placed on (1f D17), from the AI host's last status as the system sampler read it; never a call of its own,
+/// The workers modules are placed on, from the AI host's last status as the system sampler read it; never a call of its own,
 /// since every page asks for the modules. Today that is the box's own worker: its last worker info, kept while the AI host is not
-/// running (it runs only while a module has work, D18), or <see cref="ModuleWorker.LocalCpu"/> before any and for an older AI host
+/// running (it runs only while a module has work), or <see cref="ModuleWorker.LocalCpu"/> before any and for an older AI host
 /// whose status has none. Remote workers join with deployment shape b. Thread-safe.
 /// </summary>
 public sealed class ModuleWorkers(SystemFacts facts)

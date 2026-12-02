@@ -6,7 +6,7 @@ import { Icon } from './Icon';
 import styles from './SettingsStack.module.css';
 
 /*
- * The settings stack (of View options: "Spacings inconsistent"): a panel of
+ * The settings stack (of View options): a panel of
  * options in one rhythm. Each setting is its label and its control, `--space-row` apart; settings
  * are `--space-4` apart, whatever their control (a segmented choice, a select, a switch line, a
  * summary row); groups are `--space-group` apart with a hairline between them, each under a

@@ -4,9 +4,9 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Faces;
 
 /// <summary>
-/// The enrolled people's gallery vectors in memory (1h D4): read from <c>faces_samples</c> only, so no one is ever matched that no admin
+/// The enrolled people's gallery vectors in memory: read from <c>faces_samples</c> only, so no one is ever matched that no admin
 /// enrolled (a sighting's vector is never a gallery member), and read again after every change to a gallery. Brute force over a small set;
-/// an approximate index would replace <see cref="Gallery"/> once Task 17 measures the need. May be used from several threads at once.
+/// an approximate index would replace <see cref="Gallery"/> once a measurement shows the need. May be used from several threads at once.
 /// </summary>
 public sealed class FaceIndex
 {
@@ -35,7 +35,7 @@ public sealed class FaceIndex
             version = _version;
         }
 
-        IReadOnlyList<GalleryFace> read = [.. _samples.All().Select(sample => new GalleryFace(sample.IdentityId, sample.Model, sample.ModelVersion, sample.Vector))];
+        IReadOnlyList<GalleryFace> read = [.. _samples.All().Select(sample => new GalleryFace(sample.IdentityId, sample.Model, sample.ModelVersion, sample.Vector) { SampleId = sample.Id })];
         lock (_gate)
         {
             // A change while reading: this read may predate it, so it is used once and not kept.

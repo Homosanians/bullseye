@@ -413,7 +413,7 @@ test('next and previous footage are the nearest ranges either way, and the exten
     stream: 'main',
     before: iso(NOW - 2 * HOUR + 60_000),
   });
-  // Main stalled once, 5 h 23 min ago (Task 86): its footage before the gap is split there.
+  // Main stalled once, 5 h 23 min ago: its footage before the gap is split there.
   expect(previous).toEqual([
     { start: iso(NOW - MOCK_STALL_AGO_MS + MOCK_STALL_MS), end: iso(NOW - 2 * HOUR) },
   ]);
@@ -528,7 +528,7 @@ test('a list setting is replaced as a whole, and the retired Alert list is refus
     value: ['H264'],
     source: 'global',
   });
-  // F8 item 7: `events.counted` became the "Camera alarms" filters; the setting is gone.
+  // `events.counted` became the "Camera alarms" filters; the setting is gone.
   const refused = await problemOf(
     client.updateSettings({ values: { 'events.counted': [{ source: 'server_motion' }] } }),
   );
@@ -621,10 +621,10 @@ test('each scope lists only what may be set there, and a camera inherits until i
   const camera = await client.getCameraSettings('gate');
   const paths = (settings: Settings) => settings.values.map((value) => value.path);
 
-  // The catalog's 114 box-wide settings (with the two session limits, smart search's seven, the detection group with its motion lookback and second look, the plates module's five, the analysis replay's three, the event lead-in, face recognition's six with its global high margin, the version check's three, automatic updates' three, F7's three weaker-detection settings and autotrack's eight that are not per camera only, the four retention caps, less the decoder the mock does not list, and less the retired `events.counted` and the retired analysis budget's four), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
+  // The catalog's 114 box-wide settings (with the two session limits, smart search's seven, the detection group with its motion lookback and second look, the plates module's five, the analysis replay's three, the event lead-in, face recognition's six with its global high margin, the version check's three, automatic updates' three, the three weaker-detection settings and autotrack's eight that are not per camera only, the four retention caps, less the decoder the mock does not list, and less the retired `events.counted` and the retired analysis budget's four), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
   expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(128);
   expect(paths(global)).not.toContain('events.counted');
-  // Face calibration's high margin (1h Task 9) is box-wide only, as in the server's catalogue.
+  // Face calibration's high margin is box-wide only, as in the server's catalogue.
   expect(paths(global)).toContain('faces.high_margin');
   // The plate formats, an ordered list, are a box's setting a camera can override.
   expect(paths(global)).toContain('plates.formats');
@@ -632,7 +632,7 @@ test('each scope lists only what may be set there, and a camera inherits until i
   // The move mode depends on the camera, so it is a camera's setting only.
   expect(paths(global)).not.toContain('ptz.move_mode');
   expect(paths(camera)).toContain('ptz.move_mode');
-  // So do autotrack's move mode and its return point (1k); its other settings are a box's a camera can override.
+  // So do autotrack's move mode and its return point; its other settings are a box's a camera can override.
   for (const path of ['autotrack.move_mode', 'autotrack.return_preset']) {
     expect(paths(global)).not.toContain(path);
     expect(paths(camera)).toContain(path);
@@ -644,7 +644,7 @@ test('each scope lists only what may be set there, and a camera inherits until i
     expect(paths(global)).not.toContain(path);
     expect(paths(camera)).toContain(path);
   }
-  // Task 89: the PTZ control, the speed of its buttons and the axis corrections are a box's setting a camera can override.
+  // The PTZ control, the speed of its buttons and the axis corrections are a box's setting a camera can override.
   for (const path of [
     'ptz.pad',
     'ptz.button_speed',
@@ -678,7 +678,7 @@ test('each scope lists only what may be set there, and a camera inherits until i
   expect(paths(camera)).toContain('ptz.return_home_after');
   expect(paths(camera)).not.toContain('storage.space_limit_percent');
   expect(paths(camera)).not.toContain('recording.segment_length');
-  // Phase 1b: the down delay and the camera clock have a camera override; the rest is global only.
+  // The down delay and the camera clock have a camera override; the rest is global only.
   expect(paths(camera)).toContain('health.stream_down_after');
   // Recording health: the group thresholds are global only.
   expect(paths(camera)).not.toContain('health.group_count');
@@ -1030,7 +1030,7 @@ test('the event kinds the cameras sent are listed on/off, and a camera follows t
   await expect(client.updateSettings({ values: { [load]: false } })).rejects.toThrow();
 });
 
-test('the Phase 1b settings keep the server levels and refuse what the server refuses', async () => {
+test('the health, network, log and time settings keep the server levels and refuse what the server refuses', async () => {
   const { client } = box();
   const paths = (await client.getSettings()).values.map((value) => value.path);
   expect(paths).toEqual(

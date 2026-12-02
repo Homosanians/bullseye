@@ -1,5 +1,5 @@
 /*
- * What the browser can tell about a picture, for the stats overlay (Task 88: measure,
+ * What the browser can tell about a picture, for the stats overlay (measure,
  * do not alter). Nothing here touches a player: a tally the streams add to, and a probe that
  * listens to a `<video>` element from outside.
  */

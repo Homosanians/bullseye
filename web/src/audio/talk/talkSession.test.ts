@@ -3,7 +3,7 @@ import { fakeTalk, installFakeMicrophone } from './fakeMicrophone';
 import { startTalk, TALK_BACKLOG_BYTES } from './talkSession';
 import { FRAME_BYTES } from './talkWorklet.js';
 
-/* The talk session's own rules (D15), under the button: here, a socket that falls behind. */
+/* The talk session's own rules, under the button: here, a socket that falls behind. */
 
 afterEach(() => {
   vi.unstubAllGlobals();

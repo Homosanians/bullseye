@@ -15,7 +15,7 @@ public sealed record UnknownFace(string Id, string ObjectId, string CameraId, Da
 }
 
 /// <summary>
-/// A group of unknown faces alike: a computed view, never a person (1h D9). <see cref="Faces"/> are its unknown faces; <see cref="Linked"/>
+/// A group of unknown faces alike: a computed view, never a person. <see cref="Faces"/> are its unknown faces; <see cref="Linked"/>
 /// the faces of named tracks it links to, which are never shown or counted but say whom the group may already be (<see cref="NamedAs"/>).
 /// Known by its best unknown face (<see cref="Id"/>, the highest quality, a tie to the lower id), counted by its unknown tracks.
 /// </summary>
@@ -42,7 +42,7 @@ public sealed record UnknownGroup(IReadOnlyList<UnknownFace> Faces, IReadOnlyLis
     public string? NamedAs => LinkedPeople.Count > 0 ? LinkedPeople[0] : null;
 
     /// <summary>
-    /// The people this group was split off from (PR 548 re-review): named on the other side of one of its splits. Its faces are never
+    /// The people this group was split off from (PR 548): named on the other side of one of its splits. Its faces are never
     /// added to them, and it never looks like them.
     /// </summary>
     public IReadOnlySet<string> SplitFrom { get; init; } = new HashSet<string>(StringComparer.Ordinal);
@@ -50,14 +50,14 @@ public sealed record UnknownGroup(IReadOnlyList<UnknownFace> Faces, IReadOnlyLis
 
 
 /// <summary>
-/// One Split off (PR 548 review): the tracks moved out of a group (<paramref name="Apart"/>) and the tracks left in it
+/// One Split off (PR 548): the tracks moved out of a group (<paramref name="Apart"/>) and the tracks left in it
 /// (<paramref name="Kept"/>). The grouping never joins the two sides: a cannot-link between them, held however alike their faces are and
 /// whatever faces come later.
 /// </summary>
 public sealed record FaceSplit(string Id, IReadOnlySet<string> Kept, IReadOnlySet<string> Apart);
 
 /// <summary>
-/// Unknown faces grouped by likeness (1h D9), so a person seen many times is named once. Single link chained a pink blob, part of a car and
+/// Unknown faces grouped by likeness, so a person seen many times is named once. Single link chained a pink blob, part of a car and
 /// half-faces into one group of 57 sightings; the rule since:
 /// <list type="bullet">
 /// <item><b>Clear faces only.</b> A face under the recognition floor (<see cref="FaceClarity"/>) is in no group and links none: junk is alike
@@ -81,7 +81,7 @@ public sealed record FaceSplit(string Id, IReadOnlySet<string> Kept, IReadOnlySe
 /// them.
 /// </para>
 /// <para>
-/// A side's faces that are not grouped still hold it (PR 548 re-review): the named faces of its tracks, and the faces given in
+/// A side's faces that are not grouped still hold it (PR 548): the named faces of its tracks, and the faces given in
 /// <c>beyond</c> (of its tracks past the newest faces grouped). They are anchors: a group linked to one takes its side, so it never joins
 /// the other side, but an anchor never joins two groups and is never shown. A group never links to a person named on the other side of
 /// one of its splits, and says whom it was split off from (<see cref="UnknownGroup.SplitFrom"/>).
@@ -94,7 +94,7 @@ public static class UnknownGrouping
     /// <summary>
     /// How many other tracks a face must be alike to to be a core face, one that may join two groups (after the faces
     /// research: a density rule, as clustering with a least number of points uses, with 2 neighbours besides the face itself). Tracks, not
-    /// crops: two crops of one sighting are one neighbour (PR 552 review). A person seen three times has core faces; a face alike to one
+    /// crops: two crops of one sighting are one neighbour (PR 552). A person seen three times has core faces; a face alike to one
     /// other sighting alone, however many of its crops, is none. A face alike to one sighting of each of two groups is core, and there the
     /// average link decides.
     /// </summary>
@@ -151,7 +151,7 @@ public static class UnknownGrouping
         // numbered after the unknown faces.
         var links = new List<(double Cosine, int A, int B)>();
         var firstOfTrack = new Dictionary<string, int>(StringComparer.Ordinal);
-        // The other tracks each face is alike to: a track's several crops count once (PR 552 review).
+        // The other tracks each face is alike to: a track's several crops count once (PR 552).
         HashSet<string>[] neighbours = [.. Enumerable.Range(0, n).Select(_ => new HashSet<string>(StringComparer.Ordinal))];
         for (int i = 0; i < n; i++)
         {

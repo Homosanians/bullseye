@@ -103,7 +103,7 @@ public sealed class SmartSearchRelativeFloorTests
     [Fact]
     public void One_outlier_over_a_crowd_of_poor_scores_is_no_class()
     {
-        // The review's probe: one owner at 0.100, the rest around 0.066, nothing matching.
+        // The probe case: one owner at 0.100, the rest around 0.066, nothing matching.
         float[] crowd = [0.100f, .. Even(1999, 0.060, 0.072)];
         RankedOwner[] ranked = [Owner("outlier", 0.100), .. Enumerable.Range(0, 200).Select(n => Owner($"o{n:000}", 0.072 - (n * 0.00001)))];
 

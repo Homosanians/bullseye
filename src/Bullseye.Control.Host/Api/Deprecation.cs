@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Host.Api;
 
 /// <summary>
-/// A route kept for one release while its clients move (R9: <c>alert-rules*</c> and <c>feed-views*</c> until F8): it answers as
+/// A route kept for one release while its clients move (<c>alert-rules*</c> and <c>feed-views*</c> until their clients have moved): it answers as
 /// before, and the OpenAPI document marks it deprecated.
 /// </summary>
 public static class Deprecation

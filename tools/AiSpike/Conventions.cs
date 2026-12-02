@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace Bullseye.Tools.AiSpike;
 
-/// <summary>Step 2.3: each family's output convention and preprocessing, tried on a still; and the seam check (same tensors from two runtimes).</summary>
+/// <summary>Each family's output convention and preprocessing, tried on a still; and the seam check (same tensors from two runtimes).</summary>
 internal static class Conventions
 {
     private static readonly JsonSerializerOptions JsonOpts = new() { WriteIndented = true };

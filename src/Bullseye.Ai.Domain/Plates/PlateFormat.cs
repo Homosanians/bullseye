@@ -9,7 +9,7 @@ public enum PlateRegionBox
 
 /// <summary>
 /// A format's layout: its lines (1 or 2), its width over its height, and where a separate region box sits. The fixed-slot reader sees one
-/// stretched picture and reports no lines or boxes, and the detector's box of a skewed plate is far from its nominal shape (the spike:
+/// stretched picture and reports no lines or boxes, and the detector's box of a skewed plate is far from its nominal shape (the reader comparison:
 /// median 2.3 against 4.6 for a Russian plate), so the decoder does not use the layout yet: it is data for a layout-aware reader.
 /// </summary>
 public sealed record PlateLayout(int Lines, double Aspect, PlateRegionBox RegionBox);

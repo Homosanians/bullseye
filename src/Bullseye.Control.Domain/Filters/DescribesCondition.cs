@@ -4,13 +4,13 @@ using Bullseye.Control.Domain.SmartSearch;
 namespace Bullseye.Control.Domain.Filters;
 
 /// <summary>
-/// A text's vector as kept (1g D11): the module whose image vectors it is compared with, the model and version that read it, the vector in
+/// A text's vector as kept: the module whose image vectors it is compared with, the model and version that read it, the vector in
 /// the <c>embeddings.vector</c> encoding, and that model's measured bands (null when the catalogue has none: no score then earns a word).
 /// </summary>
 public sealed record TextVector(string Module, string Model, string ModelVersion, byte[] Vector, ScoreBands? Bands);
 
 /// <summary>
-/// An object that looks like a sentence (1g D14): an event about an object (its own detection, <see cref="FilterEvent.ObjectId"/>,
+/// An object that looks like a sentence: an event about an object (its own detection, <see cref="FilterEvent.ObjectId"/>,
 /// or a module's read naming it, <see cref="FilterEvent.ObjectKey"/>) that has an image vector, of the model and version of a kept vector of <see cref="Text"/>, whose cosine to it reaches the band of
 /// <see cref="Strength"/> (<see cref="StrengthWords.Good"/> or <see cref="StrengthWords.Strong"/>, the model's band for the text's language,
 /// <see cref="ScoreBands.For"/>). An object passes by its best crop, never by an average of its crops.

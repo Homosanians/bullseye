@@ -54,6 +54,10 @@ export interface ProblemDetails {
   usedBy?: string;
   /** Extension member of `PROBLEM_FACE_GROUP_LINKED`: the person the group looks like. */
   linkedPerson?: { id: string; name: string };
+  /** Extension member of `PROBLEM_FACE_SPLIT_FROM`: the person the face was split off from. */
+  splitFrom?: { id: string; name: string };
+  /** Extension member of `PROBLEM_FACE_NOT_PERSON`: the person the face was said not to be. */
+  notPerson?: { id: string; name: string };
   /** Extension member of `PROBLEM_MODULE_DATA_DEPENDENTS`: the other modules' rows that go with the data. */
   dependents?: ModuleDataDependent[];
   /** Extension member of `PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED` and `PROBLEM_CERTIFICATE_NOT_SHOWN`: the certificate the box saw. */
@@ -172,7 +176,7 @@ export const PROBLEM_SETTINGS_UNREADABLE = 'urn:bullseye:problem:settings-unread
 /** 409: the settings changed since the `revision` the request was based on. Nothing was saved. */
 export const PROBLEM_SETTINGS_CHANGED = 'urn:bullseye:problem:settings-changed';
 /**
- * 409 (1h Task 10): the save keeps something longer than the chosen jurisdiction preset suggests,
+ * 409: the save keeps something longer than the chosen jurisdiction preset suggests,
  * or turns sound on against it. Nothing was saved; one `errors` entry per setting. Sent again with
  * `confirmBeyondPreset: true`, it is saved and audited.
  */
@@ -317,7 +321,7 @@ export const PROBLEM_STILL_UNAVAILABLE = 'urn:bullseye:problem:still-unavailable
 export const PROBLEM_MODULE_OFF = 'urn:bullseye:problem:module-off';
 /**
  * 409: accepting a calibrated face match threshold while none is proposed: too few reviewed
- * matches, too few wrong ones, or no threshold keeps wrong matches under 1 in 100 (1h Task 9).
+ * matches, too few wrong ones, or no threshold keeps wrong matches under 1 in 100.
  */
 export const PROBLEM_CALIBRATION_NOT_PROPOSED = 'urn:bullseye:problem:calibration-not-proposed';
 /**
@@ -327,9 +331,20 @@ export const PROBLEM_CALIBRATION_NOT_PROPOSED = 'urn:bullseye:problem:calibratio
 export const PROBLEM_CALIBRATION_CHANGED = 'urn:bullseye:problem:calibration-changed';
 /**
  * 409: a group of unknown faces being named looks like a person already enrolled whom the caller
- * is shown (`linkedPerson`); ask again with `resolve` (1h Task 12).
+ * is shown (`linkedPerson`); ask again with `resolve`.
  */
 export const PROBLEM_FACE_GROUP_LINKED = 'urn:bullseye:problem:face-group-linked';
+/**
+ * 409: a face being added to a person was split off from that person's group earlier
+ * (`splitFrom`); ask again with `confirmSplit: true` to add it all the same.
+ */
+export const PROBLEM_FACE_SPLIT_FROM = 'urn:bullseye:problem:face-split-from';
+/**
+ * 409: a face being added to a person was said not to be them, perhaps in another tab
+ * (`notPerson`); ask again with `confirmNotPerson: true` to add it all the same, which takes back
+ * the Not (2026-12-02).
+ */
+export const PROBLEM_FACE_NOT_PERSON = 'urn:bullseye:problem:face-not-person';
 /** 409: deleting a module's data while it is on for any camera; switch it off first. */
 export const PROBLEM_MODULE_ON = 'urn:bullseye:problem:module-on';
 /** 422: an analysis replay's span is longer than `analysis.replay_max_seconds` (`maxSeconds`). */
@@ -340,16 +355,16 @@ export const PROBLEM_REPLAY_BUSY = 'urn:bullseye:problem:replay-busy';
 export const PROBLEM_MODULE_DATA_SHARED = 'urn:bullseye:problem:module-data-shared';
 /**
  * 409: deleting a module's data that other modules' rows hang from without confirming how many
- * (`dependents` = their total): the `dependents` extension lists them (1f Task 4 review).
+ * (`dependents` = their total): the `dependents` extension lists them.
  */
 export const PROBLEM_MODULE_DATA_DEPENDENTS = 'urn:bullseye:problem:module-data-dependents';
 /**
- * 409, 413 or 422 (1d Task 18b): the model library did not do what was asked. The `reason` extension is a code the page says in
+ * 409, 413 or 422: the model library did not do what was asked. The `reason` extension is a code the page says in
  * its own words.
  */
 export const PROBLEM_MODEL_LIBRARY = 'urn:bullseye:problem:model-library';
 /**
- * 409 (release plumbing, Task 8): an update was not checked for or not asked. The `reason` extension is one of
+ * 409: an update was not checked for or not asked. The `reason` extension is one of
  * `UPDATE_REFUSAL_REASONS`.
  */
 export const PROBLEM_UPDATE = 'urn:bullseye:problem:update';
@@ -365,7 +380,7 @@ export const UPDATE_REFUSAL_REASONS = [
 ] as const;
 export type UpdateRefusalReason = (typeof UPDATE_REFUSAL_REASONS)[number];
 /**
- * 503 (1d Task 18b): the AI host does not answer, so a model cannot be tested now, or an analysis replay cannot run (it did not
+ * 503: the AI host does not answer, so a model cannot be tested now, or an analysis replay cannot run (it did not
  * start within 60 s).
  */
 export const PROBLEM_AI_UNAVAILABLE = 'urn:bullseye:problem:ai-unavailable';
@@ -382,6 +397,8 @@ export interface Session {
   userName: string | null;
   /** The signed-in user; null unless signed in. */
   me: Me | null;
+  /** The version the server runs, `X.Y.Z[-pre][+commit]`; only for a signed-in user (the open answer names no build). */
+  version?: string;
 }
 
 /** For `POST session`, and with the setup code for `POST setup`. */
@@ -457,9 +474,9 @@ export interface Device {
   model: string;
   /** IP address or host name on the LAN. */
   address: string;
-  /** Null while the device is not connected. Always null in Phase 1. */
+  /** Null while the device is not connected. Always null in this version. */
   linkQuality: LinkQuality | null;
-  /** Null when the device has not reported an event yet. Always null in Phase 1. */
+  /** Null when the device has not reported an event yet. Always null in this version. */
   lastEventAt: string | null;
   recordingMode: RecordingMode;
   /**
@@ -599,7 +616,7 @@ export interface EncoderApplied {
 /** Whose stream: an adopted camera, or one still in the wizard. */
 export type EncoderOwner = { device: string } | { adoption: string };
 
-// ---------- PTZ (Task 65) ----------
+// ---------- PTZ ----------
 
 /** Where a camera points, in the camera's own units (pan and tilt usually -1..1, zoom 0..1); null where it does not say. */
 export interface PtzPoint {
@@ -628,7 +645,7 @@ export interface PtzZoomRequest {
 }
 
 /**
- * A tap of a pad button (Task 89): a direction for each axis, -1..1 (pan right, tilt up, zoom in are positive), at least one not zero.
+ * A tap of a pad button: a direction for each axis, -1..1 (pan right, tilt up, zoom in are positive), at least one not zero.
  * The box sends a small relative step where the camera has one, and a continuous move of a quarter of a second otherwise.
  */
 export interface PtzNudgeRequest {
@@ -857,7 +874,7 @@ export interface PtzOffer {
   /** Something turns the camera, so it can follow; false: nothing does, and Follow is not offered. Older boxes leave it out (true). */
   follow?: boolean;
   /**
-   * A follow can zoom to keep the target's size (1k Task 12): the camera zooms continuously and says how far, whatever turns it (steps or short timed turns).
+   * A follow can zoom to keep the target's size: the camera zooms continuously and says how far, whatever turns it (steps or short timed turns).
    * The Autotrack card offers `autotrack.zoom` only then. Older boxes leave it out (false).
    */
   followZoom?: boolean;
@@ -1028,7 +1045,7 @@ export interface PtzFollowState {
   userName: string | null;
   startedAt: string | null;
   box: PtzFollowBox | null;
-  /** A follow a filter started (1k D13): the filter, and its name as at the start. */
+  /** A follow a filter started: the filter, and its name as at the start. */
   filterId?: string | null;
   filterName?: string | null;
 }
@@ -1063,19 +1080,19 @@ export interface AutotrackChange {
   reason?: FollowEndReason;
   by?: string;
   at: string;
-  /** A follow a filter started (1k D13): the filter, and its name as at the start, for "Following (rule: …)". */
+  /** A follow a filter started: the filter, and its name as at the start, for "Following (rule: …)". */
   filterId?: string;
   filterName?: string;
 }
 
-/** A filter that may start a PTZ camera's follows (1k D13): a public filter that covers the camera. */
+/** A filter that may start a PTZ camera's follows: a public filter that covers the camera. */
 export interface AutotrackRuleChoice {
   filterId: string;
   name: string;
 }
 
 /**
- * What starts a PTZ camera's follows by itself (1k D13, admins): its `ptz_autotrack` rule's filter (nulls when none), whether
+ * What starts a PTZ camera's follows by itself (admins): its `ptz_autotrack` rule's filter (nulls when none), whether
  * the rule is on, and the filters that may; or `everything`, any object of the camera with no filter. The rule
  * lives on the filter; the camera's Autotrack card and the filter's rules show it alike.
  */
@@ -1380,7 +1397,7 @@ export interface RecordedSegment {
   sizeBytes: number;
   /** True for the segment still being written: it grows, so ask again for more. */
   open: boolean;
-  /** Phase 1e: the audio the file holds; null when it holds none. */
+  /** The audio the file holds; null when it holds none. */
   audio: SegmentAudio | null;
 }
 
@@ -1397,7 +1414,7 @@ export interface SegmentListResponse extends ListResponse<RecordedSegment> {
  */
 export type SegmentList = RecordedSegment[] & { indexIncomplete?: boolean };
 
-// ---------- Phase 1e: audio ----------
+// ---------- Audio ----------
 
 /** What a stream carries: none (the camera has no input), off (the camera sends none) or on. */
 export type AudioState = 'none' | 'off' | 'on';
@@ -1418,9 +1435,9 @@ export const TALK_HOWS = ['onvif_backchannel', 'vendor'] as const;
 export type TalkHow = (typeof TALK_HOWS)[number];
 
 /**
- * What the talk (speaker) side of a camera offers, found at adoption (Task 16). Supported: how, the
+ * What the talk (speaker) side of a camera offers, found at adoption. Supported: how, the
  * maker's API when `how` is `vendor` (`dahua`, â¦), and the codec and rate the camera takes. The
- * browser always sends 16 kHz mono PCM (D15); the box converts.
+ * browser always sends 16 kHz mono PCM; the box converts.
  */
 export type TalkFacts =
   | {
@@ -1578,7 +1595,7 @@ export interface PrivacyPresetValue {
   reason: string;
 }
 
-/** A jurisdiction preset (1h D12). `verified` is false until a qualified person has checked it. */
+/** A jurisdiction preset. `verified` is false until a qualified person has checked it. */
 export interface PrivacyPreset {
   id: string;
   name: string;
@@ -1766,7 +1783,7 @@ export interface Health {
   siteId?: string | null;
 }
 
-// ---------- Phase 1b: people, events, audit, notifications, cases, network, time ----------
+// ---------- People, events, audit, notifications, cases, network, time ----------
 //
 // Off-site archiving is in the backlog: there is no archive type, method or route.
 
@@ -1809,7 +1826,7 @@ export const SYSTEM_EVENT_KINDS = [
   'cameras_down_together',
   'update_ended',
 ] as const;
-/** Kinds with a matrix row (D26); other kinds are free strings, `vendor.<topic>` included. */
+/** Kinds with a matrix row; other kinds are free strings, `vendor.<topic>` included. */
 export const PROFILE_T_KINDS = ['motion', 'tamper', 'audio_alarm', 'io_input'] as const;
 export const PROFILE_M_KINDS = [
   'person',
@@ -1850,7 +1867,7 @@ export const DETECTOR_ALERT_TRIGGERS = [
   'server_analytics.vehicle',
   'server_analytics.animal',
 ] as const;
-/** A camera-event trigger is `<source>.<kind>` (D26). */
+/** A camera-event trigger is `<source>.<kind>`. */
 export const NOTIFICATION_TRIGGERS = [
   ...SYSTEM_TRIGGERS,
   'onvif_profile_t.motion',
@@ -1916,6 +1933,8 @@ export interface Me {
   playback?: { eventLeadInSeconds: number };
   /** The user's level of every feature, by id (add-only, permissions layer 1; an older box leaves it out). */
   features?: Record<string, FeatureLevel>;
+  /** Their own theme (add-only; null: never saved), so the first paint after sign-in has it. */
+  theme?: 'system' | 'light' | 'dark' | null;
 }
 
 export const USER_STATUSES = ['active', 'invited', 'disabled'] as const;
@@ -1986,7 +2005,7 @@ export interface InviteInspected {
   expiresAt: string;
 }
 
-/** `source` and `kind` are open sets (the constants above are what 1b sends). */
+/** `source` and `kind` are open sets (the constants above are what the server sends). */
 export interface BoxEventModel {
   id: string;
   source: string;
@@ -2242,6 +2261,20 @@ export type DeliveryChannels = Record<NoticeLevel, string[]>;
  * box's, `boxTimeZone`). In quiet hours normal is held, important goes silent, critical goes. While
  * `pausedUntil` is ahead only critical goes.
  */
+/**
+ * What follows one person from browser to browser (Preferences › Account). Null is never saved: the
+ * theme is then this browser's own until the app moves it to the account, once.
+ */
+export interface Preferences {
+  theme: 'system' | 'light' | 'dark' | null;
+  language: string | null;
+}
+
+export interface PreferencesRequest {
+  theme?: 'system' | 'light' | 'dark';
+  language?: string;
+}
+
 export interface DeliverySettings {
   channels: DeliveryChannels;
   quietHours: WeekSchedule | null;
@@ -2496,7 +2529,7 @@ export interface BoxTime {
   clockFormat: '24h' | '12h';
   dateFormat: 'dmy' | 'mdy' | 'ymd';
   now: string;
-  /** `offsetMs` is the box's own clock against its NTP server (D28). */
+  /** `offsetMs` is the box's own clock against its NTP server. */
   ntp: {
     server: string;
     state: 'ok' | 'no-answer' | 'unchecked';
@@ -2536,7 +2569,7 @@ export interface CameraEventPath {
   /**
    * The ONVIF profiles the camera says it offers, by letter ("S", "T", "M", ...), as the box read
    * them from its scopes when it opened the camera's events; null or absent until read, or when the
-   * camera would not say. Added in 1d; older servers leave it out.
+   * camera would not say. Added with a project decision; older servers leave it out.
    */
   profiles?: string[] | null;
 }
@@ -2550,9 +2583,9 @@ interface Route<Request, Response> {
   response: Response;
 }
 
-/* Phase 1j: live view layouts (the plan's "The 1j API contract"). */
+/* Live view layouts. */
 
-/** Columns Ã rows, then the one-large presets (1j D2, D3). */
+/** Columns Ã rows, then the one-large presets. */
 export const LIVE_VIEW_PRESETS = [
   '1x1',
   '2x1',
@@ -2592,7 +2625,7 @@ export interface LiveView {
   mine: boolean;
   /** The owner's name for a shared view; null when the owner was deleted, and for the caller's own. */
   ownerName: string | null;
-  /** Whether the caller may change and delete it (1j D6). */
+  /** Whether the caller may change and delete it. */
   mayEdit: boolean;
   layout: LiveViewLayout;
   /**
@@ -2631,7 +2664,7 @@ export const PROBLEM_LIVE_VIEW_CHANGED = 'urn:bullseye:problem:live-view-changed
  * (`DELETE session` included), and a state-changing request that claims another origin gets 403
  * with `PROBLEM_CROSS_ORIGIN`. Where a route lists its errors, 401, 403 and 5xx are not repeated.
  */
-// ---------- Stream stats (Task 88) ----------
+// ---------- Stream stats ----------
 
 /** A stall the recorder marked as a gap of the stream's coverage. */
 export interface StreamStall {
@@ -2690,7 +2723,7 @@ export interface StreamBoxStats {
   controlWorkingSetBytes: number;
 }
 
-/** One live audio transcode of the stream (D8). */
+/** One live audio transcode of the stream. */
 export interface StreamAudioTranscodeStats {
   /** The MSE codec string it makes: 'opus'. */
   target: string;
@@ -2713,7 +2746,7 @@ export interface StreamAudioStats {
   /** Over the last 10 s of the stream. */
   bitrateKbps: number | null;
   framesReceived: number;
-  /** Silent frames written into recordings where the camera sent none (D9). */
+  /** Silent frames written into recordings where the camera sent none. */
   framesFilled: number;
   framesDropped: number;
   /** The segment being written has an audio track. */
@@ -2804,13 +2837,13 @@ export interface ApiRoutes {
    * indexing its recordings after a restart, so older segments may be missing from the list.
    */
   'GET devices/{id}/segments': Route<undefined, SegmentListResponse>;
-  /** Phase 1e. Needs 'ViewLive'. 404. */
+  /** Needs 'ViewLive'. 404. */
   'GET devices/{id}/audio': Route<undefined, CameraAudio>;
-  /** Phase 1e. Reads the camera again ('EditCamera'). 404. */
+  /** Reads the camera again ('EditCamera'). 404. */
   'POST devices/{id}/audio/refresh': Route<undefined, CameraAudio>;
-  /** Phase 1e. Needs 'TuneStream'. 404. */
+  /** Needs 'TuneStream'. 404. */
   'GET devices/{id}/streams/{role}/audio-encoder': Route<undefined, AudioEncoder>;
-  /** Phase 1e. Sends only the members that change; reads back ('TuneStream'). 404; 422 'PROBLEM_VALIDATION'. */
+  /** Sends only the members that change; reads back ('TuneStream'). 404; 422 'PROBLEM_VALIDATION'. */
   'PUT devices/{id}/streams/{role}/audio-encoder': Route<AudioEncoderValues, AudioEncoderApplied>;
   'GET discovery/cameras': Route<undefined, ListResponse<DiscoveredCamera>>;
   /**
@@ -2940,7 +2973,7 @@ export interface ApiRoutes {
   /** "Try steps again": forgets what click to move's moves were seen to do; answers the capabilities. Nothing moves. */
   'POST devices/{id}/ptz/steps/reset': Route<undefined, PtzCapabilities>;
 
-  // ---------- Phase 1k: autotrack ----------
+  // ---------- Autotrack ----------
 
   /**
    * Starts following the person or vehicle at the point (needs the Ptz permission). 409 `PROBLEM_AUTOTRACK_OFF` with its reason;
@@ -2952,7 +2985,7 @@ export interface ApiRoutes {
   'POST devices/{id}/ptz/follow/stop': Route<undefined, undefined>;
   /** The camera's follow now. */
   'GET devices/{id}/ptz/follow': Route<undefined, PtzFollowState>;
-  /** Admins: which filter starts the camera's follows by itself, and the public filters that cover it (1k D13). */
+  /** Admins: which filter starts the camera's follows by itself, and the public filters that cover it. */
   'GET devices/{id}/ptz/follow/rule': Route<undefined, CameraFollowRule>;
   /**
    * Admins: the filter that starts the camera's follows (null for none): the same `ptz_autotrack` rule on that filter that
@@ -2961,7 +2994,7 @@ export interface ApiRoutes {
    */
   'PUT devices/{id}/ptz/follow/rule': Route<CameraFollowChoice, CameraFollowRule>;
 
-  // ---------- Phase 1b ----------
+  // ---------- People, events, audit, notifications, cases, network, time ----------
 
   /** Changes the signed-in user's password (204). 422 `PROBLEM_VALIDATION` or `PROBLEM_SIGN_IN_REFUSED`; 429 with `Retry-After`. */
   'PUT session/password': Route<PasswordChangeRequest, undefined>;
@@ -3011,6 +3044,10 @@ export interface ApiRoutes {
   'PUT notifications/email': Route<{ email: string | null }, { email: string | null }>;
   /** An admin's read of another user's delivery. */
   'GET users/{userId}/delivery': Route<undefined, UserDelivery>;
+  /** The signed-in user's own preferences; another user's are never reachable. */
+  'GET me/preferences': Route<undefined, Preferences>;
+  /** What is left out (or null) keeps what is stored; 422 `theme`, `language`. */
+  'PUT me/preferences': Route<PreferencesRequest, Preferences>;
   'GET notifications/mail': Route<undefined, MailServer>;
   'PUT notifications/mail': Route<MailServerRequest, MailServer>;
   'DELETE notifications/mail': Route<undefined, undefined>;
@@ -3052,24 +3089,24 @@ export interface ApiRoutes {
   /** Needs Live on the camera. Query: `range`, `24h` (the default), `7d` or `30d`; 422 for another. */
   'GET devices/{id}/health': Route<undefined, CameraHealth>;
   /**
-   * Phase 1c. Query: `from`, `to`, repeatable `camera`, `source` and `type` (`<source>.<kind>`),
+   * Query: `from`, `to`, repeatable `camera`, `source` and `type` (`<source>.<kind>`),
    * `before` (an event id) and `limit` (1 to 200, 50 by default). Newest first. 422 `PROBLEM_VALIDATION`.
    */
   'GET search/events': Route<undefined, EventSearchResponse>;
   /** One event as a result, by its id (a notice's link). 404 alike for one no longer kept and one the user may not see. */
   'GET search/events/{id}': Route<undefined, EventHit>;
-  /** Phase 1c. Query: `from`, `to` as `YYYY-MM-DD` in the box's zone, 31 days at most. 404; 422; 503. */
+  /** Query: `from`, `to` as `YYYY-MM-DD` in the box's zone, 31 days at most. 404; 422; 503. */
   'GET devices/{id}/footage/days': Route<undefined, FootageDays>;
-  /** Phase 1d. Needs `ViewEvents` on the camera. A camera with no zones answers `[]`. 404. */
+  /** Needs `ViewEvents` on the camera. A camera with no zones answers `[]`. 404. */
   'GET devices/{id}/zones': Route<undefined, Zone[]>;
   /**
    * A project decision. The camera's privacy masks, for anyone who may watch it live or recorded, to black
    * them out at display. A camera with none answers `{ masks: [] }`. 404.
    */
   'GET devices/{id}/privacy-masks': Route<undefined, PrivacyMasksAnswer>;
-  /** Phase 1d. Replaces the whole list (200, the list as kept). Needs `EditDeviceSettings`. 404; 422 `PROBLEM_VALIDATION` (see `ZONES_MAX`). */
+  /** Replaces the whole list (200, the list as kept). Needs `EditDeviceSettings`. 404; 422 `PROBLEM_VALIDATION` (see `ZONES_MAX`). */
   'PUT devices/{id}/zones': Route<Zone[], Zone[]>;
-  /** Phase 1d. Anyone signed in; a camera the user may not see is counted in `hiddenCameras`, never named. */
+  /** A project decision. Anyone signed in; a camera the user may not see is counted in `hiddenCameras`, never named. */
   'GET alert-rules': Route<undefined, AlertRule[]>;
   /** 201. Admins. 422 `PROBLEM_VALIDATION` at the field (see `ALERT_RULES_MAX`). */
   'POST alert-rules': Route<AlertRuleDraft, AlertRule>;
@@ -3087,11 +3124,11 @@ export interface ApiRoutes {
   'PUT alert-rules/{id}/mute': Route<{ minutes: number }, { mutedUntil: string }>;
   /** 204. 404. */
   'DELETE alert-rules/{id}/mute': Route<undefined, undefined>;
-  /** Phase 1d (D29). Clears the whole dataset (204). Needs `ManageSystem`. */
+  /** Clears the whole dataset (204). Needs `ManageSystem`. */
   'DELETE intelligence/wrong-detections': Route<undefined, undefined>;
-  /** Phase 1d. Needs `ManageSystem`. When the AI host is not running, `running` is false. */
+  /** Needs `ManageSystem`. When the AI host is not running, `running` is false. */
   'GET intelligence': Route<undefined, IntelligenceStatus>;
-  /** 1d Task 18b: the model library. Needs `ManageSystem`. */
+  /** The model library. Needs `ManageSystem`. */
   'GET intelligence/models': Route<undefined, ModelLibrary>;
   /**
    * Downloads a catalogue model from the catalogue's own address (202); `GET intelligence/models`
@@ -3116,7 +3153,7 @@ export interface ApiRoutes {
    */
   'POST intelligence/models/{name}/test': Route<Blob, ModelTest>;
   /**
-   * Phase 1d. Query: `show` (`alerts`, the default, `detections` or `all`), `reviewed` (`all`, the default, or
+   * A project decision. Query: `show` (`alerts`, the default, `detections` or `all`), `reviewed` (`all`, the default, or
    * `unreviewed`), `from`, `to`, `before` (a row id), `limit` (1 to `FEED_MAX_LIMIT`), and the one filter (`FEED_FILTER_QUERY`;
    * a zone is an id or `name:<name>`). Alerts critical first, then newest; `groups` on the first page of alerts. 422.
    */
@@ -3129,7 +3166,7 @@ export interface ApiRoutes {
   'PUT feed/{alertId}/reviewed': Route<undefined, undefined>;
   /** 204. As `PUT feed/{alertId}/reviewed`. */
   'DELETE feed/{alertId}/reviewed': Route<undefined, undefined>;
-  /** Marks the row reviewed and keeps its object in the wrong-detection dataset (D29). Needs Playback on the camera: 403. 404. */
+  /** Marks the row reviewed and keeps its object in the wrong-detection dataset. Needs Playback on the camera: 403. 404. */
   'POST feed/{alertId}/false-alarm': Route<undefined, FalseAlarmResult>;
   /** 204. Undo: unreviewed again, and out of the dataset. As `POST feed/{alertId}/false-alarm`. */
   'DELETE feed/{alertId}/false-alarm': Route<undefined, undefined>;
@@ -3158,7 +3195,7 @@ export interface ApiRoutes {
    * series; all of them without it). 400 `PROBLEM_VALIDATION`; 403; 404 for a row that is not there.
    */
   'GET system/ai-load/series': Route<undefined, { series: MetricsSeries[] }>;
-  /** Phase 1j. The caller's private views, every shared view, and the order of All cameras. */
+  /** The caller's private views, every shared view, and the order of All cameras. */
   'GET live-views': Route<undefined, LiveViewsResponse>;
   /** 201; 403 for a shared view from a non-admin; 422 `PROBLEM_VALIDATION`. */
   'POST live-views': Route<SaveLiveViewRequest, LiveView>;
@@ -3170,7 +3207,7 @@ export interface ApiRoutes {
   /** A literal path: it never reaches `PUT live-views/{viewId}`. */
   'PUT live-views/order': Route<SaveLiveOrderRequest, { order: string[] }>;
   /**
-   * Phase 1f. Every module and whether it is on, for every signed-in user. A module's switch is
+   * Every module and whether it is on, for every signed-in user. A module's switch is
    * its setting (`switch`), saved through `PATCH settings` or a camera's settings.
    */
   'GET modules': Route<undefined, ModuleInfo[]>;
@@ -3190,7 +3227,7 @@ export interface ApiRoutes {
   'PUT plates/lists/{id}': Route<SavePlateListRequest, PlateList>;
   'DELETE plates/lists/{id}': Route<undefined, undefined>;
   'GET plates/lists/{id}/members': Route<undefined, PlateListMembersResponse>;
-  /** Admin. Finds the vehicle whose plate text folds to the same text, or makes one (1f D13). 201. */
+  /** Admin. Finds the vehicle whose plate text folds to the same text, or makes one. 201. */
   'POST plates/lists/{id}/members': Route<AddPlateListMemberRequest, PlateListMember>;
   'DELETE plates/lists/{id}/members/{identityId}': Route<undefined, undefined>;
   'GET plates/vehicles': Route<undefined, VehiclesResponse>;
@@ -3201,7 +3238,7 @@ export interface ApiRoutes {
   'DELETE plates/vehicles/{id}': Route<undefined, undefined>;
   /**
    * Admin. Every static place of the module (candidates, learned and blocked), on the camera of
-   * query `camera` or on every camera (plates precision, Task 5).
+   * query `camera` or on every camera.
    */
   'GET plates/static-places': Route<undefined, StaticPlacesResponse>;
   /**
@@ -3224,7 +3261,7 @@ export interface ApiRoutes {
   /** Admin. A run per camera over that camera's stale hours of the module (a set switch's reindex); none when nothing is stale. */
   'POST reindex/stale': Route<{ module: string }, ReindexJobsResponse>;
   /**
-   * Phase 1h. `FaceSightingsQuery`; only the cameras whose recordings the caller may see. Reads
+   * `FaceSightingsQuery`; only the cameras whose recordings the caller may see. Reads
    * answer while face recognition is off; every write answers 409 `PROBLEM_MODULE_OFF` then.
    */
   'GET faces/sightings': Route<undefined, FaceSightingsPage>;
@@ -3240,20 +3277,20 @@ export interface ApiRoutes {
   'POST faces/lists/{id}/members': Route<AddFaceListMemberRequest, FaceListMember>;
   'DELETE faces/lists/{id}/members/{identityId}': Route<undefined, undefined>;
   'GET faces/identities': Route<undefined, FaceIdentitiesResponse>;
-  /** Phase 1h, the People tab: how often each person shown was seen and when last, on the cameras the caller may watch. */
+  /** The People tab: how often each person shown was seen and when last, on the cameras the caller may watch. */
   'GET faces/seen': Route<undefined, FaceSeenResponse>;
   /** Admin, audited (enrolment). 201; 422 `PROBLEM_VALIDATION`. */
   'POST faces/identities': Route<CreateFaceIdentityRequest, FaceIdentity>;
   'GET faces/identities/{id}': Route<undefined, FaceIdentity>;
   'PUT faces/identities/{id}': Route<SaveFaceIdentityRequest, FaceIdentity>;
   /**
-   * Admin, audited: deletes everything for one person (1h D11). Query `confirm`: the person's id
+   * Admin, audited: deletes everything for one person. Query `confirm`: the person's id
    * again. 204.
    */
   'DELETE faces/identities/{id}': Route<undefined, undefined>;
   /**
-   * Faces manage on every camera of both people's data, audited: merges `from` into this person (1h
-   * Task 16b); `confirm` is the name of `from`. 200 with the person kept; 404 when either is gone or
+   * Faces manage on every camera of both people's data, audited: merges `from` into this person;
+   * `confirm` is the name of `from`. 200 with the person kept; 404 when either is gone or
    * not shown; 403 for data on a camera the caller may not watch; 422 for a person into themselves.
    */
   'POST faces/identities/{id}/merge': Route<MergeFaceIdentityRequest, FaceIdentity>;
@@ -3297,19 +3334,19 @@ export interface ApiRoutes {
    */
   'POST faces/unknown-groups/{id}/samples': Route<AddFaceGroupToPersonRequest, FaceGroupEnrolled>;
   /**
-   * 1h Q6, faces at manage and every camera: the face in an uploaded photo, before it is saved. The
+   * Faces at manage and every camera: the face in an uploaded photo, before it is saved. The
    * body is `multipart/form-data` with `width`, `height` and `pixels` (the picture's BGR rows,
    * decoded and scaled down in the browser): the photo's file never leaves the browser. 422 at
    * `photo` with no face, more than one, or one under `faces.min_size` (and 80 px) or too blurred.
    */
   'POST faces/photos/check': Route<FormData, FacePhotoCheck>;
   /**
-   * 1h Q6: saves a checked photo's face, audited: 200 added to `identityId`, or 201 as a new person
+   * Saves a checked photo's face, audited: 200 added to `identityId`, or 201 as a new person
    * named `name`. Only its uploader, within 10 minutes; the same save again answers the same.
    */
   'POST faces/photos/enrol': Route<EnrolFacePhotoRequest, FaceIdentity>;
   /**
-   * 1h Task 13, manage and the face's camera, audited: "Add to list" on one face. Its best usable
+   * Manage and the face's camera, audited: "Add to list" on one face. Its best usable
    * face becomes a sample (keeping its camera) of a new person named `name`, or, with
    * `resolve: addToExisting`, of the person it is linked to; then they go on `listIds`. 201 for a
    * new person, 200 when added to one. A face linked to a person the caller is shown (its name, or
@@ -3318,6 +3355,19 @@ export interface ApiRoutes {
    * face the caller is not shown; 422 for a face too small or unclear to enrol.
    */
   'POST faces/sightings/{id}/lists': Route<AddFaceToListRequest, FaceIdentity>;
+  /**
+   * Not <name>, manage and the face's camera, audited once: the track is not
+   * this person. Bullseye keeps that and decides the track again, so no re-index, catch-up or
+   * group's Identify names it as them again; it deletes no face, sample or event. 200 with the
+   * sighting as it is now (null when it has no face event). 404 for a face or a person not shown.
+   */
+  'POST faces/sightings/{id}/not-person': Route<NotFacePersonRequest, FaceSightingAnswer>;
+  /**
+   * Move to…: Not <from>, then the face added to `identityId` by the add's
+   * own rule (its 409s `PROBLEM_FACE_GROUP_LINKED` and `PROBLEM_FACE_SPLIT_FROM`, and its 422s),
+   * or a new person named `name`. Refused, nothing is written. 200 with the sighting as it is now.
+   */
+  'POST faces/sightings/{id}/move': Route<MoveFaceSightingRequest, FaceSightingAnswer>;
   /**
    * Admin. 204; a match or a suggestion, at its own score; a later review of
    * the same one replaces it. 404 for no such sighting; 422 when it names and suggests no one (or a
@@ -3336,24 +3386,24 @@ export interface ApiRoutes {
   /** Admin (system settings). The jurisdiction presets; the choice is `privacy.jurisdiction` through the settings routes. */
   'GET privacy/presets': Route<undefined, PrivacyPresets>;
   /**
-   * Phase 1g (D15): the ranked answer of Smart search. Only the cameras whose recordings the
+   * The ranked answer of Smart search. Only the cameras whose recordings the
    * caller may see; 422 `PROBLEM_VALIDATION` without a `filter`, `text` or other query word, or
    * with `limit` above `SMART_SEARCH_LIMIT_MAX`. A request's own `text` the worker could not read
    * is answered, not refused: `textNotRead` says why, and the items are what the rest of the
    * request finds (the saved filter and the other query words) without the sentence. A saved
    * filter's own `describes` condition is never dropped this way: with no kept vector it matches
-   * nothing, here as in the feed and its notices (D14).
+   * nothing, here as in the feed and its notices.
    */
   'POST smart-search/search': Route<SmartSearchRequest, SmartSearchAnswer>;
-  /** Phase 1g: what Smart search knows of one tracked object, for a result's details. 404 outside the caller's cameras. */
+  /** What Smart search knows of one tracked object, for a result's details. 404 outside the caller's cameras. */
   'GET smart-search/objects/{id}': Route<undefined, SmartSearchObject>;
-  /** Phase 1g: one scene (a described moment of the whole picture). 404 outside the caller's cameras. */
+  /** One scene (a described moment of the whole picture). 404 outside the caller's cameras. */
   'GET smart-search/scenes/{id}': Route<undefined, SmartSearchScene>;
-  /** Phase 1g (D5): the attributes Smart search can tell apart, with their words. */
+  /** The attributes Smart search can tell apart, with their words. */
   'GET smart-search/vocabulary': Route<undefined, SmartSearchVocabulary>;
 }
 
-// ---------- Phase 1d: zones, the review feed and intelligence ----------
+// ---------- Zones, the review feed and intelligence ----------
 
 /**
  * What a zone does, named by what it does: a zone is a place (it tags detections and
@@ -3392,7 +3442,7 @@ export interface Zone {
   points: ZonePoint[];
   /** An object mask's labels, [] for every label; a zone and a motion mask have none. */
   labels: DetectorLabel[];
-  minBoxHeight: number | null; // percent; null = the camera's value (D27)
+  minBoxHeight: number | null; // percent; null = the camera's value
   color: string; // a token name from the design system
   /**
    * In an answer: the filters I may use that refer to the zone, by id or by name.
@@ -3403,7 +3453,7 @@ export interface Zone {
 /** 7 strings of 24 '0'/'1', Monday first, hours in the box's time zone. */
 export type WeekSchedule = string[];
 
-// ---------- Phase 1d: alert rules and mute (Task 15b) ----------
+// ---------- Alert rules and mute ----------
 
 export const ALERT_RULES_MAX = 64;
 export const RULE_NAME_MAX = 60;
@@ -3622,7 +3672,7 @@ export interface ReviewItemModel {
   end: string | null;
   severity: ReviewSeverity;
   reviewed: boolean;
-  wrong: boolean; // this user marked it a wrong detection (D29)
+  wrong: boolean; // this user marked it a wrong detection
   labels: { source: string; label: string; count: number }[]; // source and label kept apart
   bestFrame: { objectId: string; at: string } | null;
 }
@@ -3643,7 +3693,7 @@ export interface ObjectModel {
   ptzAway: boolean;
   links: { objectId: string; reason: string; score: number | null }[];
 }
-/** A model's state in the library (1d Task 18b). `unconfirmed`: a custom model waiting for its test and confirmation. */
+/** A model's state in the library. `unconfirmed`: a custom model waiting for its test and confirmation. */
 export const MODEL_STATES = [
   'built_in',
   'installed',
@@ -3678,7 +3728,7 @@ export const MODEL_MAX_FILE_BYTES = 512 * 1024 * 1024;
 export const MODEL_TEST_MAX_SIDE = 1280;
 export const MODEL_TEST_MAX_PIXELS = 1280 * 960;
 
-/** One model of the library (1d Task 18b). Codes, never prose: the page says them in its own words. */
+/** One model of the library. Codes, never prose: the page says them in its own words. */
 export interface ModelCard {
   name: string;
   version: string;
@@ -3774,7 +3824,7 @@ export interface IntelligenceStatus {
   model: string | null;
   modelVersion: string | null;
   modelLoaded: boolean;
-  /** Every registry entry (D2); licence and training data are shown for the record. */
+  /** Every registry entry; licence and training data are shown for the record. */
   models: {
     name: string;
     version: string;
@@ -3785,9 +3835,9 @@ export interface IntelligenceStatus {
   }[];
   /** A share from 0 to 1; null when not reported. */
   gpuBusy: number | null;
-  gpuMemoryBytes: number | null; // displayed only (D11)
+  gpuMemoryBytes: number | null; // displayed only
   capacityEstimate: number | null;
-  wrongDetections: { count: number; bytes: number }; // D29
+  wrongDetections: { count: number; bytes: number };
   cameras: {
     camera: string;
     enabled: boolean;
@@ -4008,7 +4058,7 @@ export interface AiLoad {
   recheck?: AiLoadRecheck | null;
 }
 
-// ---------- Phase 1c: search, footage days and the still ----------
+// ---------- Search, footage days and the still ----------
 
 export const SEARCH_MAX_CAMERAS = 64;
 export const SEARCH_MAX_TYPES = 64;
@@ -4031,7 +4081,7 @@ export interface EventSearchQuery {
   timeOfDayFrom?: string;
   timeOfDayTo?: string;
   /**
-   * Add-only (1f Task 18): a module's read text (`?` one character, `*` any run; similar characters
+   * Add-only: a module's read text (`?` one character, `*` any run; similar characters
    * alike, and without a wildcard one character off too), the filter's `text_match` condition. 422
    * at `text` while no module that adds it is on.
    */
@@ -4041,15 +4091,15 @@ export interface EventSearchQuery {
    * one character off a part of it. Off: the text itself, a part of it, and the whole plate one off.
    */
   near?: boolean;
-  /** Add-only (1f Task 18): the ids of a module's lists a read is on, any of them (`list_match`). */
+  /** Add-only: the ids of a module's lists a read is on, any of them (`list_match`). */
   lists?: string[];
   /**
-   * Add-only (1h Task 13): people by id (`person=`), a face that named any of them, the filter's
+   * Add-only: people by id (`person=`), a face that named any of them, the filter's
    * `identity_match`; only on cameras whose faces the user may see. 403 without the faces feature at
    * view; 422 at `person` for a person the user is not shown, as for none.
    */
   people?: string[];
-  /** Add-only (1h Task 13): a face that named no one (`unknownFaces=true`, `unknown_face`); with `people`, either. */
+  /** Add-only: a face that named no one (`unknownFaces=true`, `unknown_face`); with `people`, either. */
   unknownFaces?: boolean;
 }
 export const FOOTAGE_STATES = ['available', 'expired', 'not-allowed', 'unknown'] as const;
@@ -4061,7 +4111,7 @@ export interface EventDetails {
   confidence: number | null;
   timeSource: 'camera' | 'arrival' | null;
   /**
-   * Add-only (1f Task 18): the tracked object the event is about (a module's read event names its
+   * Add-only: the tracked object the event is about (a module's read event names its
    * track), so a module can show what it read of it. Absent for none and from an older box.
    */
   objectId?: string | null;
@@ -4194,14 +4244,14 @@ const PHASE_1_ROUTES = [
   'POST devices/{id}/ptz/steps/reset',
 ] as const satisfies readonly RouteKey[];
 
-/** The routes Phase 1k adds: following a target with a PTZ camera (its socket is a media route, below). */
+/** The routes for following a target with a PTZ camera (its socket is a media route, below). */
 export const PHASE_1K_ROUTES = [
   'POST devices/{id}/ptz/follow',
   'POST devices/{id}/ptz/follow/stop',
   'GET devices/{id}/ptz/follow',
 ] as const satisfies readonly RouteKey[];
 
-// ---------- Home and Away (modes plan, Task 2) ----------
+// ---------- Home and Away ----------
 
 /** The built-in modes. A mode is an id on the wire; its name is the app's words. */
 export const MODE_IDS = ['home', 'away'] as const;
@@ -4236,7 +4286,7 @@ export interface ModesView {
   nextChange: string | null;
 }
 
-/** The settings that vary by mode (modes plan, Task 4): `autotrack.enabled` alone, read by automatic follows. */
+/** The settings that vary by mode: `autotrack.enabled` alone, read by automatic follows. */
 export const MODE_SETTING_PATHS = ['autotrack.enabled'] as const;
 export type ModeSettingPath = (typeof MODE_SETTING_PATHS)[number];
 /** A mode's own values, by path: only those the mode sets. A path left out is as without a mode. */
@@ -4319,7 +4369,7 @@ export const MODES_ROUTES = [
   'POST modes/suggested',
 ] as const satisfies readonly RouteKey[];
 
-/** The routes Phase 1b adds. */
+/** The routes of people, events, audit, notifications, cases, network and time. */
 export const PHASE_1B_ROUTES = [
   'PUT session/password',
   'GET users',
@@ -4351,6 +4401,8 @@ export const PHASE_1B_ROUTES = [
   'PUT notifications/delivery',
   'PUT notifications/email',
   'GET users/{userId}/delivery',
+  'GET me/preferences',
+  'PUT me/preferences',
   'GET notifications/mail',
   'PUT notifications/mail',
   'DELETE notifications/mail',
@@ -4379,14 +4431,14 @@ export const PHASE_1B_ROUTES = [
   'GET devices/{id}/health',
 ] as const satisfies readonly RouteKey[];
 
-/** The routes Phase 1c adds (the still is a media route, below). */
+/** The routes of search and footage days (the still is a media route, below). */
 export const PHASE_1C_ROUTES = [
   'GET search/events',
   'GET search/events/{id}',
   'GET devices/{id}/footage/days',
 ] as const satisfies readonly RouteKey[];
 
-/** The routes Phase 1d adds (the best frame and the snapshot are media routes, below). */
+/** The routes of zones, the review feed, intelligence and alert rules (the best frame and the snapshot are media routes, below). */
 export const PHASE_1D_ROUTES = [
   'GET devices/{id}/zones',
   'GET devices/{id}/privacy-masks',
@@ -4424,7 +4476,7 @@ export const PHASE_1D_ROUTES = [
   'PUT feed-views/order',
 ] as const satisfies readonly RouteKey[];
 
-/** The jurisdiction presets (1h Task 10); the choice itself is a setting. */
+/** The jurisdiction presets; the choice itself is a setting. */
 export const PRIVACY_ROUTES = ['GET privacy/presets'] as const satisfies readonly RouteKey[];
 
 /** The System page's route. */
@@ -4435,7 +4487,7 @@ export const SYSTEM_ROUTES = [
   'GET system/ai-load/series',
 ] as const satisfies readonly RouteKey[];
 
-/** The routes Phase 1j adds. */
+/** The routes of live view layouts. */
 export const PHASE_1J_ROUTES = [
   'GET live-views',
   'POST live-views',
@@ -4445,7 +4497,7 @@ export const PHASE_1J_ROUTES = [
   'PUT live-views/order',
 ] as const satisfies readonly RouteKey[];
 
-/** The routes Phase 1e adds (the audio socket is a media route, below). */
+/** The audio routes (the audio socket is a media route, below). */
 export const PHASE_1E_ROUTES = [
   'GET devices/{id}/audio',
   'POST devices/{id}/audio/refresh',
@@ -4453,7 +4505,7 @@ export const PHASE_1E_ROUTES = [
   'PUT devices/{id}/streams/{role}/audio-encoder',
 ] as const satisfies readonly RouteKey[];
 
-/** The routes Phase 1f adds (the plate pictures are media routes, below). */
+/** The routes of modules, the tier-2 queue, licence plates and re-index (the plate pictures are media routes, below). */
 export const PHASE_1F_ROUTES = [
   'GET modules',
   'GET modules/{id}/data',
@@ -4481,7 +4533,7 @@ export const PHASE_1F_ROUTES = [
   'POST reindex/stale',
 ] as const satisfies readonly RouteKey[];
 
-/** The routes Phase 1h adds: face recognition (the face pictures are media routes, below). */
+/** The face recognition routes (the face pictures are media routes, below). */
 export const PHASE_1H_ROUTES = [
   'GET faces/sightings',
   'GET faces/lists',
@@ -4509,12 +4561,14 @@ export const PHASE_1H_ROUTES = [
   'POST faces/photos/check',
   'POST faces/photos/enrol',
   'POST faces/sightings/{id}/lists',
+  'POST faces/sightings/{id}/not-person',
+  'POST faces/sightings/{id}/move',
   'POST faces/sightings/{id}/verdict',
   'GET faces/calibration',
   'POST faces/calibration/accept',
 ] as const satisfies readonly RouteKey[];
 
-/** The routes Phase 1g adds: Smart search, its ranked answer and what it knows of objects and scenes. */
+/** The Smart search routes: its ranked answer and what it knows of objects and scenes. */
 export const PHASE_1G_ROUTES = [
   'POST smart-search/search',
   'GET smart-search/objects/{id}',
@@ -4525,7 +4579,7 @@ export const PHASE_1G_ROUTES = [
 // ---------- Filters (F5a) ----------
 // One entity for the feed, Search, the timeline and notifications. A private filter is its owner's (at most
 // FILTERS_PRIVATE_MAX); a public one is an admin's and belongs to the box. Subscriptions and rules are records on
-// top. The old `alert-rules*` and `feed-views*` routes answer for one release, deprecated (R9).
+// top. The old `alert-rules*` and `feed-views*` routes answer for one release, deprecated.
 
 export const FILTER_VISIBILITIES = ['private', 'public'] as const;
 export type FilterVisibility = (typeof FILTER_VISIBILITIES)[number];
@@ -4540,7 +4594,7 @@ export const FILTER_DETECTIONS_ID = '00000000000000000000000000000002';
 export const FILTER_SYSTEM_PREFIX = 'system:';
 /** 409: the filter has a rule of this kind already (one per filter and kind). */
 export const PROBLEM_RULE_EXISTS = 'urn:bullseye:problem:rule-exists';
-/** 409: the filter is still an alert rule or a feed view; for one release it is deleted there (R9). */
+/** 409: the filter is still an alert rule or a feed view; for one release it is deleted there. */
 export const PROBLEM_FILTER_IN_USE = 'urn:bullseye:problem:filter-in-use';
 /** 409: a rule acts box-wide, so it goes on a public filter only. */
 export const PROBLEM_RULES_PUBLIC_ONLY = 'urn:bullseye:problem:rules-public-only';
@@ -4601,14 +4655,14 @@ type FilterConditionBody =
     }
   | { kind: 'counted' }
   | { kind: 'any_of'; groups: FilterCondition[][] }
-  // A module's (1f Tasks 14 and 18), accepted only while a module that adds it is on: a read on
+  // A module's, accepted only while a module that adds it is on: a read on
   // any of its lists, and a read's text (`?` one character, `*` any run).
   | { kind: 'list_match'; lists: string[] }
   | { kind: 'text_match'; text: string }
-  // A module's (1h Task 13): a face that named one of these people (ids), or that named no one.
+  // A module's: a face that named one of these people (ids), or that named no one.
   | { kind: 'identity_match'; identities: string[] }
   | { kind: 'unknown_face' }
-  // A module's (1g D14), on its read of an object's look (one event per track), accepted only
+  // A module's, on its read of an object's look (one event per track), accepted only
   // while a module that adds it is on. Label and zone conditions in the same group bind to the
   // read's object. `attribute`: one of the vocabulary's values (`GET smart-search/vocabulary`) at
   // the camera's least confidence, or at `minConfidence` when higher (it only raises it).
@@ -4703,7 +4757,7 @@ export const EXPLAIN_STATES = ['matched', 'not_matched', 'counted_at_the_time'] 
 export type ExplainState = (typeof EXPLAIN_STATES)[number];
 /**
  * One condition of `filter.conditions.all` (at `index`) re-checked; a label's has the object's
- * score, a zone's the zones it entered. 1g: an `attribute`'s has the event's `value` of it, its
+ * score, a zone's the zones it entered. An `attribute`'s has the event's `value` of it, its
  * probability as `score` and its `word`; a `describes`'s the best `score` and its `word` (none
  * below good).
  */
@@ -4844,7 +4898,7 @@ export interface FilterAudience {
 export type FilterAudienceDraft =
   | { audience: 'everyone'; channels: SubscriptionChannel[] | null; level?: NoticeLevel }
   | { audience: 'chosen' };
-/** The urgency rule (normal, important, critical; normal is no rule), keep footage, and a PTZ camera's follow (1k D13). */
+/** The urgency rule (normal, important, critical; normal is no rule), keep footage, and a PTZ camera's follow. */
 export const FILTER_RULE_KINDS = ['urgency', 'keep_footage', 'ptz_autotrack'] as const;
 export type FilterRuleKind = (typeof FILTER_RULE_KINDS)[number];
 /** An admin's rule on a filter. `params` null: a kind or version this release keeps and does not act on. */
@@ -5047,7 +5101,7 @@ export const FILTERS_ROUTES = [
   'GET events/{id}/explain',
   'GET subscriptions/mine/activity',
   'POST subscriptions/{id}/test',
-  // 1k D13: a PTZ camera's follow rule, which lives on a filter.
+  // A PTZ camera's follow rule, which lives on a filter.
   'GET devices/{id}/ptz/follow/rule',
   'PUT devices/{id}/ptz/follow/rule',
 ] as const satisfies readonly RouteKey[];
@@ -5193,42 +5247,42 @@ export const MEDIA_ROUTES = [
   'GET devices/{id}/live/{stream}',
   'GET adoptions/{id}/preview/{stream}',
   'GET devices/{id}/recordings/{stream}/{start}',
-  // Phase 1e: the live audio socket (query 'codec', 'from'), and the recording's both-tracks view (query 'tracks', 'audio', 'after').
+  // The live audio socket (query 'codec', 'from'), and the recording's both-tracks view (query 'tracks', 'audio', 'after').
   'GET devices/{id}/live/{stream}/audio',
-  // Phase 1e: the talk socket (D15): first the text {"sampleRate":16000}, then 640-byte frames of 16 kHz PCM. 4004: no talk; 4009: someone talks already; 4010: the speaker was lost.
+  // The talk socket: first the text {"sampleRate":16000}, then 640-byte frames of 16 kHz PCM. 4004: no talk; 4009: someone talks already; 4010: the speaker was lost.
   'GET devices/{id}/talk',
-  // Phase 1b: the events socket, the case archive, and the shared case's footage and archive.
+  // The events socket, the case archive, and the shared case's footage and archive.
   // The socket sends {"type":"event","event":BoxEventModel}, {"type":"recording","recording":RecordingChange} and
   // {"type":"autotrack","autotrack":AutotrackChange}.
   // With `?replay=<replayId>` it is bound to that analysis replay and sends only `ReplayTraceMessage`s.
   'GET events/stream',
-  // Phase 1k: one camera's follow socket: `PtzFollowMessage`s (its target's box at every detector step, and the end).
+  // One camera's follow socket: `PtzFollowMessage`s (its target's box at every detector step, and the end).
   'GET devices/{id}/ptz/follow/stream',
   'GET cases/{caseId}/download',
   // The event player's Download: a span of footage as one MP4 (query `from`, `to`, optional `stream`).
   'GET devices/{id}/clip',
   'GET shared/clips/{clipId}/recordings/{start}',
   'GET shared/download',
-  // Phase 1c: a JPEG made from the keyframe at or before `at` (query `at` in ms, `stream`).
+  // A JPEG made from the keyframe at or before `at` (query `at` in ms, `stream`).
   'GET devices/{id}/footage/still',
   // Trick play: the recording's own keyframes at up to 16 moments (query `at`, comma-separated ms,
   // `stream`), for the browser to decode (video/keyframeWire.ts).
   'GET devices/{id}/footage/keyframes',
-  // Phase 1d: a JPEG of an object's best frame (query `width`: 320, 480 or the stored size; 404 when gone).
+  // A JPEG of an object's best frame (query `width`: 320, 480 or the stored size; 404 when gone).
   'GET objects/{id}/best-frame',
-  // Phase 1d: a JPEG of the last keyframe of the newest closed sub-stream segment (query `width`: 320 or 640).
+  // A JPEG of the last keyframe of the newest closed sub-stream segment (query `width`: 320 or 640).
   'GET devices/{id}/snapshot',
   // The server's local CA as DER, for a phone to install: no session, 404 with the user's own certificate.
   'GET network/ca.crt',
-  // Phase 1f: a plate read's pictures as JPEG, the plate and the vehicle (ViewRecordings on its camera; 404 when gone).
+  // A plate read's pictures as JPEG, the plate and the vehicle (ViewRecordings on its camera; 404 when gone).
   'GET plates/reads/{id}/crop',
   'GET plates/reads/{id}/context',
-  // Phase 1h: a face's aligned picture as JPEG: a sighting's, a person's sample's, an unknown group's best
+  // A face's aligned picture as JPEG: a sighting's, a person's sample's, an unknown group's best
   // (ViewRecordings on the camera for a sighting; 404 when gone).
   'GET faces/sightings/{id}/crop',
   'GET faces/identities/{id}/samples/{sampleId}/crop',
   'GET faces/unknown-groups/{id}/crop',
-  // 1h Task 11: one face's picture by its read, the one a face list's push carries, fetched by the
+  // One face's picture by its read, the one a face list's push carries, fetched by the
   // device with the user's session (ViewRecordings on its camera; 404 when gone or not theirs).
   'GET faces/reads/{id}/crop',
   // A UI text catalog, one namespace in one language as nested ICU JSON (no session; ETag; English
@@ -5236,13 +5290,13 @@ export const MEDIA_ROUTES = [
   'GET i18n/{locale}/{ns}.json',
 ] as const;
 
-// ---------- Phase 1f: modules, the tier-2 queue, licence plates and re-index ----------
+// ---------- Modules, the tier-2 queue, licence plates and re-index ----------
 
 /**
  * A module's state: `on`, `off`, `failed` (its manifest did not pass, or a breaker
- * cut it off) and `no_worker` (no worker has the hardware its manifest requires, 1f D17);
+ * cut it off) and `no_worker` (no worker has the hardware its manifest requires);
  * `needs_models`: on, but the model library lacks a present model of a task its manifest names
- * (1f Q7, Task 19); the box says it, never of a module that is off. It counts as on.
+ *; the box says it, never of a module that is off. It counts as on.
  * `unavailable`: not available yet, since the model catalogue has no model at all of a task its
  * manifest names: nothing to download, it cannot be switched on, and it counts
  * as off whatever its switch holds.
@@ -5262,7 +5316,7 @@ export const MODULE_STATES: readonly ModuleStateName[] = [
 export type ModuleMenu = 'main' | 'settings' | 'none';
 export const MODULE_MENUS: readonly ModuleMenu[] = ['main', 'settings', 'none'];
 
-/** A module's declared resources: estimates until its `measured` is true (1f D6b). */
+/** A module's declared resources: estimates until its `measured` is true. */
 export interface ModuleBudget {
   memoryMiB: number;
   cpuShare: number;
@@ -5277,7 +5331,7 @@ export interface ModuleScreen {
 }
 
 /**
- * One module (`GET modules`, 1f D1 to D3). `on` is on globally or for any camera; `onCameras` the
+ * One module (`GET modules`). `on` is on globally or for any camera; `onCameras` the
  * cameras it is on for whose recordings the caller may see. The switch is the setting `switch`
  * names, set through the settings API; there is no second way. `worker` is the worker it is placed
  * on, null for the box itself; `unmet` the hardware no worker has (state `no_worker`). `backlog` is
@@ -5286,7 +5340,7 @@ export interface ModuleScreen {
  */
 /**
  * Rows of another module that go with a module's data: `count` rows of `what` (`enrichments`,
- * `tier2_jobs`), which are `module`'s, named `moduleName` (1f Task 4 review).
+ * `tier2_jobs`), which are `module`'s, named `moduleName`.
  */
 export interface ModuleDataDependent {
   module: string;
@@ -5367,7 +5421,7 @@ export interface ModuleSettingsContribution {
 export interface ModuleContributes {
   settings: ModuleSettingsContribution[];
   /**
-   * The filter condition kinds it adds (1f Task 14: `list_match` for a module with lists): the
+   * The filter condition kinds it adds (`list_match` for a module with lists): the
    * filter editor offers one only while a module that adds it is on, and the server refuses it in
    * a filter that is written while none is.
    */
@@ -5392,7 +5446,7 @@ export interface ModuleTable {
   shared: boolean;
 }
 
-/** A tier-2 job's class, in the order the scheduler takes them (1f D5); `alert` is never held. */
+/** A tier-2 job's class, in the order the scheduler takes them; `alert` is never held. */
 export type Tier2Class = 'alert' | 'detection' | 'catchup' | 'reindex';
 export const TIER2_CLASSES: readonly Tier2Class[] = ['alert', 'detection', 'catchup', 'reindex'];
 
@@ -5404,9 +5458,9 @@ export interface Tier2BacklogRow {
   queued: Record<Tier2Class, number>;
   /** When the oldest waiting job was queued; null when none waits. */
   oldestAt: string | null;
-  /** Jobs dropped because their footage would be gone first (1f D7). */
+  /** Jobs dropped because their footage would be gone first. */
   skippedFootageGone: number;
-  /** Seconds this camera and module used in the rolling hour (whole-job wall time, decoding included, 1f D6). */
+  /** Seconds this camera and module used in the rolling hour (whole-job wall time). */
   usedSeconds: number;
 }
 
@@ -5437,7 +5491,7 @@ export interface Tier2Recheck {
 }
 
 /**
- * `GET tier2/backlog` (1f Task 9): the backlog per camera and module. No cap or night budget since
+ * `GET tier2/backlog`: the backlog per camera and module. No cap or night budget since
  * the owner removed them (2026-11-30): background work is paced by the live load.
  */
 export interface Tier2Backlog {
@@ -5454,14 +5508,14 @@ export interface PlateListRef {
   name: string;
 }
 
-/** A known vehicle (an identity of kind `plate`, 1f D13), by name. */
+/** A known vehicle (an identity of kind `plate`), by name. */
 export interface VehicleRef {
   id: string;
   name: string;
 }
 
 /**
- * One plate read (1f D11). The text is in full: the caller has ViewRecordings on its camera.
+ * One plate read. The text is in full: the caller has ViewRecordings on its camera.
  * `cropUrl` is the plate's picture and `contextUrl` the vehicle's (JPEG).
  */
 export interface PlateRead {
@@ -5476,21 +5530,21 @@ export interface PlateRead {
   cropUrl: string;
   contextUrl: string;
   /**
-   * Add-only (1f Task 13): whether the pictures are on the disk. False for a crop the cap took, or a
+   * Add-only: whether the pictures are on the disk. False for a crop the cap took, or a
    * context picture only the track's best read kept: its URL answers 404, so draw no picture. Absent
    * from an older box: try the URL.
    */
   cropKept?: boolean;
   contextKept?: boolean;
   /**
-   * Add-only (1f Task 17): below the module's confidence setting when it was read (D10), as the
+   * Add-only: below the module's confidence setting when it was read, as the
    * box recorded it: kept, never alerts. Absent from an older box: not marked.
    */
   low?: boolean;
   /**
-   * Add-only (1f Task 17): with a `text` asked for, how the read matched it: `exact` as written,
-   * `similar` only with the characters an OCR confuses folded alike (Q4), `near` one character
-   * off (D9) or, from four characters, one edit off a part of it (a look-alike swapped, a
+   * Add-only: with a `text` asked for, how the read matched it: `exact` as written,
+   * `similar` only with the characters an OCR confuses folded alike, `near` one character
+   * off or, from four characters, one edit off a part of it (a look-alike swapped, a
    * character missing or extra; 2026-11-17), `part` holding it (from three characters). Null
    * without a text, absent from an older box.
    */
@@ -5516,7 +5570,7 @@ export interface PlateRead {
   script?: string | null;
 }
 
-/** How a plate read matched the text searched for (1f D9, Q4; `part` 2026-11-17). */
+/** How a plate read matched the text searched for (`part` 2026-11-17). */
 export type PlateReadMatch = 'exact' | 'similar' | 'near' | 'part';
 export const PLATE_READ_MATCHES: readonly PlateReadMatch[] = ['exact', 'similar', 'near', 'part'];
 
@@ -5531,7 +5585,7 @@ export interface PlateReadPart {
  * reads that are it first, then those starting with it, those holding it, then (from four
  * characters) those one edit off a part of it, look-alikes first; newest first within each.
  * Query: `camera`, `from`, `to`, `text` (`?` one character, `*` any run; a shorter text also finds
- * reads within one edit, 1f D9), `list`, `cursor`.
+ * reads within one edit), `list`, `cursor`.
  */
 export interface PlateReadsPage {
   items: PlateRead[];
@@ -5546,11 +5600,11 @@ export interface PlateReadsQuery {
   text?: string;
   list?: string;
   cursor?: string;
-  /** Add-only (1f Task 18): the best reads of these tracks alone, at most 200 (`object=` each). */
+  /** Add-only: the best reads of these tracks alone, at most 200 (`object=` each). */
   objects?: readonly string[];
 }
 
-/** A plate list ("Blacklist", "VIP", "Staff"), and the alert rule that pushes for it, if any (1f Q1). */
+/** A plate list ("Blacklist", "VIP", "Staff"), and the alert rule that pushes for it, if any. */
 export interface PlateList {
   id: string;
   name: string;
@@ -5570,7 +5624,7 @@ export interface PlateListsResponse {
 export type StaticPlaceState = 'candidate' | 'learned' | 'blocked';
 
 /**
- * A module's static place (plates precision, Task 5): where on a camera's main picture reads that
+ * A module's static place: where on a camera's main picture reads that
  * fit no format keep landing, such as the camera's clock. `box` is in fractions of the picture;
  * `cameraName` is the camera's id when the camera is gone; `learnedAt` and `blockedAt` are null
  * when it is not so; `tracks` the tracks sighted on it.
@@ -5603,7 +5657,7 @@ export interface PlateListMembersResponse {
   items: PlateListMember[];
 }
 
-/** Adds a read's vehicle, or a plate text (with a name for a new vehicle), to a list (1f D13). */
+/** Adds a read's vehicle, or a plate text (with a name for a new vehicle), to a list. */
 export type AddPlateListMemberRequest = { readId: string } | { text: string; vehicleName?: string };
 
 /** A known vehicle: its name, its plate texts and the lists it is on. */
@@ -5623,7 +5677,7 @@ export interface VehiclesResponse {
   items: Vehicle[];
 }
 
-/** A re-index job's state (1f D15). */
+/** A re-index job's state. */
 export type ReindexState = 'queued' | 'running' | 'done' | 'cancelled';
 export const REINDEX_STATES: readonly ReindexState[] = ['queued', 'running', 'done', 'cancelled'];
 
@@ -5697,19 +5751,19 @@ export interface ReindexStaleResponse {
   items: ReindexStale[];
 }
 
-// ---------- Phase 1h: face recognition ----------
+// ---------- Face recognition ----------
 
 /**
- * How a face claim was made (1h D5): one face (`face`), or the middle tier, the face crops of one
+ * How a face claim was made: one face (`face`), or the middle tier, the face crops of one
  * track combined and checked by body re-ID within it (`face_crops_body`). The screen words them.
  */
 export type FaceMethod = 'face' | 'face_crops_body';
 export const FACE_METHODS: readonly FaceMethod[] = ['face', 'face_crops_body'];
 
 /**
- * The confidence word of a match (1h D10), from the camera's threshold: `high` at or above it
+ * The confidence word of a match, from the camera's threshold: `high` at or above it
  * plus `faces.high_margin` once the threshold is calibrated, `likely` at or above it. Before
- * calibration only `likely` (1h Q1).
+ * calibration only `likely`.
  */
 export type FaceConfidenceWord = 'high' | 'likely';
 export const FACE_CONFIDENCE_WORDS: readonly FaceConfidenceWord[] = ['high', 'likely'];
@@ -5726,17 +5780,17 @@ export interface FaceListRef {
   name: string;
 }
 
-/** A middle-tier suggestion (1h D5): shown on the review item only; it never alerts or fires a rule. */
+/** A middle-tier suggestion: shown on the review item only; it never alerts or fires a rule. */
 export interface FaceSuggestion {
   identity: FaceIdentityRef;
   confidence: number;
 }
 
 /**
- * One face sighting (1h D6): a track's face result. `identity` is null for an unknown face, and then
+ * One face sighting: a track's face result. `identity` is null for an unknown face, and then
  * `confidence` and `word` are null too. Every claim carries its method and confidence. `cropUrl`
  * is the aligned face (JPEG). A sighting is a person track: its `id` is the track's, the same as
- * `objectId`, and a sample's `sightingId` names it (1h Task 7).
+ * `objectId`, and a sample's `sightingId` names it.
  */
 export interface FaceSighting {
   id: string;
@@ -5762,6 +5816,47 @@ export interface FaceSighting {
    * and suggests no one, is no unknown face, and is never offered to identify.
    */
   unclear: FaceUnclearReason | null;
+  /**
+   * The person's sample a name matched, kept with the decision; null when it
+   * names no one, was decided before, or the sample is gone or not shown to the user.
+   */
+  matchedSample: FaceMatchedSample | null;
+  /**
+   * The person it names keeps a sample cut from this face (2026-12-02): a Move to someone else
+   * takes that sample off them too, and its confirm says so.
+   */
+  heldAsSample: boolean;
+}
+
+/** The sample a named sighting matched: its id and its picture. */
+export interface FaceMatchedSample {
+  id: string;
+  cropUrl: string;
+}
+
+/** Not <name>: the person a sighting is not. */
+export interface NotFacePersonRequest {
+  identityId: string;
+}
+
+/**
+ * Move to…: the sighting taken off `from` and added to `identityId`, or made a new person `name`.
+ * `resolve`, `confirmSplit` and `confirmNotPerson` answer the add's questions, as on
+ * `AddFaceSampleRequest`; a new person that looks like someone answers with `newPerson`, or
+ * `addToExisting` and `identityId`.
+ */
+export interface MoveFaceSightingRequest {
+  from: string;
+  identityId?: string;
+  name?: string;
+  resolve?: FaceSampleResolve | FaceGroupResolve;
+  confirmSplit?: boolean;
+  confirmNotPerson?: boolean;
+}
+
+/** A sighting as it is after a correction, for its row's place; null when it has no face event. */
+export interface FaceSightingAnswer {
+  sighting: FaceSighting | null;
 }
 
 /**
@@ -5812,16 +5907,16 @@ export interface FaceSightingsQuery {
   unknown?: boolean;
   cursor?: string;
   /**
-   * 1h Task 13: the faces of these tracks only (`object=`, at most a page), one page with no cursor:
+   * The faces of these tracks only (`object=`, at most a page), one page with no cursor:
    * a page of results' claims, asked together.
    */
   objects?: readonly string[];
 }
 
 /**
- * A face list ("Blacklist", "VIP", "Staff"), the alert rule that pushes for it, if any (1h Q2), and
+ * A face list ("Blacklist", "VIP", "Staff"), the alert rule that pushes for it, if any, and
  * its own break between pushes about one person on one camera in seconds: 0 for none, null when it
- * follows `faces.list_cooldown` (1h Task 11).
+ * follows `faces.list_cooldown`.
  */
 export interface FaceList {
   id: string;
@@ -5860,11 +5955,11 @@ export interface AddFaceListMemberRequest {
   identityId: string;
 }
 
-/** Where a gallery sample came from (1h D8): a sighting, or a photo an admin uploaded (1h Q6). */
+/** Where a gallery sample came from: a sighting, or a photo an admin uploaded. */
 export type FaceSampleSource = 'sighting' | 'upload';
 export const FACE_SAMPLE_SOURCES: readonly FaceSampleSource[] = ['sighting', 'upload'];
 
-/** At most this many samples per person; the lowest quality is replaced (1h D8). */
+/** At most this many samples per person; the lowest quality is replaced. */
 export const FACE_SAMPLES_MAX = 20;
 
 /** One gallery sample of a person. */
@@ -5948,6 +6043,10 @@ export interface MergeFaceIdentityRequest {
 export interface AddFaceSampleRequest {
   sightingId: string;
   resolve?: FaceSampleResolve;
+  /** Add it although it was split off from this person earlier (409 `PROBLEM_FACE_SPLIT_FROM`). */
+  confirmSplit?: boolean;
+  /** Add it although it was said not to be this person (409 `PROBLEM_FACE_NOT_PERSON`). */
+  confirmNotPerson?: boolean;
 }
 
 /** The answer to a face or group linked to someone else, once a 409 has said whom: add it to the person chosen all the same. */
@@ -5960,7 +6059,7 @@ export interface AddFaceGroupToPersonRequest {
 }
 
 /**
- * The face Bullseye found in an uploaded photo (1h Q6), held for its save: its token, its crop as a
+ * The face Bullseye found in an uploaded photo, held for its save: its token, its crop as a
  * `data:` address (the picture that is kept, with no metadata), its height and quality.
  */
 export interface FacePhotoCheck {
@@ -5983,7 +6082,7 @@ export type EnrolFacePhotoRequest =
   | { token: string; name: string; identityId?: never };
 
 /**
- * Unknown faces grouped by similarity (1h D9): a computed view, never stored as an identity. Its
+ * Unknown faces grouped by similarity: a computed view, never stored as an identity. Its
  * count, first and last time seen, the cameras, and its best face.
  */
 export interface UnknownFaceGroup {
@@ -6045,7 +6144,7 @@ export type FaceGroupResolve = 'addToExisting' | 'newPerson';
 export const FACE_GROUP_RESOLVES: readonly FaceGroupResolve[] = ['addToExisting', 'newPerson'];
 
 /**
- * Names a group once (1h D9): its best 5 faces become a new person's samples, on these lists.
+ * Names a group once: its best 5 faces become a new person's samples, on these lists.
  * Without `resolve`, a group linked to a person the caller is shown answers 409
  * `PROBLEM_FACE_GROUP_LINKED` with `linkedPerson`, never silently with them.
  */
@@ -6057,7 +6156,7 @@ export interface NameFaceGroupRequest {
   identityId?: string;
 }
 
-/** "Add to list" on one face (1h Task 13): `name` is not asked when adding to the linked person. */
+/** "Add to list" on one face: `name` is not asked when adding to the linked person. */
 export interface AddFaceToListRequest {
   name?: string;
   listIds: string[];
@@ -6066,7 +6165,7 @@ export interface AddFaceToListRequest {
   identityId?: string;
 }
 
-/** An admin's review of a face match (1h D10). */
+/** An admin's review of a face match. */
 export type FaceVerdict = 'right' | 'wrong';
 export const FACE_VERDICTS: readonly FaceVerdict[] = ['right', 'wrong'];
 
@@ -6074,12 +6173,12 @@ export interface FaceVerdictRequest {
   verdict: FaceVerdict;
 }
 
-/** Calibration needs at least this many reviewed matches, this many of them wrong (1h D10). */
+/** Calibration needs at least this many reviewed matches, this many of them wrong. */
 export const FACE_CALIBRATION_REVIEWED_MIN = 30;
 export const FACE_CALIBRATION_WRONG_MIN = 5;
 
 /**
- * `GET faces/calibration` (1h D10): the reviewed matches, the threshold proposed from them (a
+ * `GET faces/calibration`: the reviewed matches, the threshold proposed from them (a
  * whole percent: the lowest that keeps reviewed wrong matches under 1 in 100; null until there are
  * enough, or when none does), the current global `faces.match_threshold`, and whether an admin
  * has accepted a calibrated one.
@@ -6246,7 +6345,7 @@ export const TRACE_HOLD_CODES = [
 export const TRACE_ZONE_CODES = ['entered', 'left'] as const;
 /**
  * `motion`: the sample's state against the wake line: over it, settling after a change of light or
- * a camera move, or under it. The plan's contract named no code for these; this is the web's ask.
+ * a camera move, or under it. The API contract named no code for these; this is the web's ask.
  */
 export const TRACE_MOTION_CODES = ['active', 'settling', 'quiet'] as const;
 /** `detector`: the detector ran on the frame (its boxes and best score are the record's). */
@@ -6329,7 +6428,7 @@ export const REPLAY_END_REASONS = [
   'decoder',
   'unavailable',
   'connection',
-  // The pipeline threw: the replay stopped with an error (Task 7).
+  // The pipeline threw: the replay stopped with an error.
   'pipeline',
   // The detector model chosen for the replay could not be loaded.
   'model',
@@ -6359,13 +6458,13 @@ export interface ReplayTraceMessage {
   progress?: ReplayProgressInfo;
 }
 
-// ---------- Phase 1g: Smart search ----------
+// ---------- Smart search ----------
 
-/** The most items one ranked answer holds (D15). */
+/** The most items one ranked answer holds. */
 export const SMART_SEARCH_LIMIT_MAX = 100;
-/** The longest sentence a `describes` condition or a ranked search's `text` holds (D14). */
+/** The longest sentence a `describes` condition or a ranked search's `text` holds. */
 export const SMART_SEARCH_TEXT_MAX = 200;
-/** How sure a reason is, in words (D13): `strong` at 0.8 and above, `good` at `smart_search.min_confidence`. */
+/** How sure a reason is, in words: `strong` at 0.8 and above, `good` at `smart_search.min_confidence`. */
 export const SMART_SEARCH_WORDS = ['good', 'strong'] as const;
 export type SmartSearchWord = (typeof SMART_SEARCH_WORDS)[number];
 /** The words of a ranked result: those, and `possible` for one under good that passed its query's floor. A filter never asks for it. */
@@ -6392,7 +6491,7 @@ export const SMART_SEARCH_NOT_SEARCHED = [
 ] as const;
 export type SmartSearchNotSearchedWhy = (typeof SMART_SEARCH_NOT_SEARCHED)[number];
 /**
- * Why the sentence could not be read (D11): the worker that encodes it is away and the box has
+ * Why the sentence could not be read: the worker that encodes it is away and the box has
  * no vector of it kept, no text model is installed (or sent to the AI host: `model_missing`, with
  * the answer's `missingFamily`), or the encoder refused it (empty after the place and day words,
  * or too long).
@@ -6405,7 +6504,7 @@ export type SmartSearchTextNotRead = (typeof SMART_SEARCH_TEXT_NOT_READ)[number]
  */
 export const SMART_SEARCH_NOT_COMPARABLE = ['no_vectors', 'other_model', 'not_measured'] as const;
 export type SmartSearchNotComparable = (typeof SMART_SEARCH_NOT_COMPARABLE)[number];
-/** Where a scene came from (D7). */
+/** Where a scene came from. */
 export const SMART_SEARCH_SCENE_TRIGGERS = ['interval', 'event', 'motion', 'change'] as const;
 export type SmartSearchSceneTrigger = (typeof SMART_SEARCH_SCENE_TRIGGERS)[number];
 
@@ -6422,7 +6521,7 @@ export interface SmartSearchRequest {
   types?: EventType[];
   /** At most `SMART_SEARCH_LIMIT_MAX`; 50 when absent. */
   limit?: number;
-  /** Phrases the user took back from the answer's chips (D16): they stay in the sentence. */
+  /** Phrases the user took back from the answer's chips: they stay in the sentence. */
   keep?: string[];
   /** An object to find others like ("Find similar"), in place of `text`; 404 when it cannot be seen. */
   similarTo?: string;
@@ -6430,12 +6529,12 @@ export interface SmartSearchRequest {
   anyLabel?: boolean;
 }
 
-/** What a word lifted out of the sentence names (D16). */
+/** What a word lifted out of the sentence names. */
 export const SMART_SEARCH_CHIP_KINDS = ['camera', 'zone', 'day'] as const;
 export type SmartSearchChipKind = (typeof SMART_SEARCH_CHIP_KINDS)[number];
 
 /**
- * A camera or zone name, or a day word, lifted out of the sentence into a removable chip (D16):
+ * A camera or zone name, or a day word, lifted out of the sentence into a removable chip:
  * `id` for a camera or zone, `from` and `to` for a day. `phrase` is the words as written; sent
  * back in `keep`, they stay in the sentence.
  */
@@ -6470,7 +6569,7 @@ export interface SmartSearchItem {
   score?: number;
   reasons: SmartSearchReason[];
   /**
-   * Add-only (Task 13): the object's label (`person`) and its event's `<source>.<kind>`
+   * Add-only: the object's label (`person`) and its event's `<source>.<kind>`
    * (`server_analytics.person`), so the result reads as any result of that event; null for a scene,
    * absent from an older box.
    */
@@ -6506,7 +6605,7 @@ export interface SmartSearchAnswer {
   notSearched: SmartSearchNotSearched[];
   /** Null when the sentence was read, or none was asked. */
   textNotRead: SmartSearchTextNotRead | null;
-  /** The words lifted out of the sentence, in its order (add-only, Task 10). */
+  /** The words lifted out of the sentence, in its order. */
   chips?: SmartSearchChip[];
   /** The object searched by, when `similarTo` was asked (add-only). */
   similar?: SmartSearchSimilar;
@@ -6556,6 +6655,6 @@ export interface SmartSearchVocabularyEntry {
 export interface SmartSearchVocabulary {
   version: number;
   items: SmartSearchVocabularyEntry[];
-  /** The probability from which an attribute's value reads strong (D13): what an appearance's Strong asks as its least confidence. */
+  /** The probability from which an attribute's value reads strong: what an appearance's Strong asks as its least confidence. */
   attributeStrong: number;
 }

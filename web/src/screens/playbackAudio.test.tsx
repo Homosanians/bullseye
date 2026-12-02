@@ -15,10 +15,10 @@ import { audioAt } from './playback';
 import { withoutFollow } from './withoutFollow';
 
 /*
- * The speaker of the one-camera view in Playback (Task 13): the sound of the footage under the
+ * The speaker of the one-camera view in Playback: the sound of the footage under the
  * picture, on the mocked box, whose Gate keeps AAC in every other one-minute segment and whose
- * Yard keeps none. Muted playback asks for exactly today's files (D6); with the sound on, the run
- * is fetched through the both-tracks view (D19).
+ * Yard keeps none. Muted playback asks for exactly today's files; with the sound on, the run
+ * is fetched through the both-tracks view.
  */
 
 /** How many recorded players the view has built. */

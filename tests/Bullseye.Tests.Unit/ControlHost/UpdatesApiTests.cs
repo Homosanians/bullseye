@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// <c>GET updates</c>, <c>POST updates/check</c> and <c>POST updates/install</c> (release plumbing, Task 8): admins only. The answer says
+/// <c>GET updates</c>, <c>POST updates/check</c> and <c>POST updates/install</c>: admins only. The answer says
 /// the running version, the newest release offered and its notes, whether the updater is there and what it does, and how the last update
 /// ended, and never a token or a path. An install writes one request for the updater and is audited with the admin who asked.
 /// </summary>
@@ -206,7 +206,7 @@ public sealed class UpdatesApiTests : IDisposable
         Assert.DoesNotContain(_audit.Entries, entry => entry.Action == AuditActions.UpdateRequested);
     }
 
-    // Task 10: the last automatic attempt, from the updater's history, beside the last outcome (which says when it was automatic).
+    // The last automatic attempt, from the updater's history, beside the last outcome (which says when it was automatic).
     [Fact]
     public async Task The_last_automatic_attempt_is_in_the_answer()
     {

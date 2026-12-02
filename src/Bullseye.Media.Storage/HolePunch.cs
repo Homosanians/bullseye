@@ -4,7 +4,7 @@ using Microsoft.Win32.SafeHandles;
 namespace Bullseye.Media.Storage;
 
 /// <summary>
-/// Gives a range of a file back to the filesystem (D18): <c>fallocate(FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE)</c>
+/// Gives a range of a file back to the filesystem: <c>fallocate(FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE)</c>
 /// on Linux, a syscall made through libc. The range then reads as zeros and the file keeps its size. Elsewhere, and
 /// where the filesystem or the C library refuses, nothing is done and the caller writes the zeros itself.
 /// </summary>

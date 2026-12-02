@@ -16,8 +16,8 @@ using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// A control database as the box has it at F5b's update: users, alert rules, the matrix and mutes, F1's copy and F2's backfill; F3's and F4's
-/// copies on demand, then F5b's re-run.
+/// A control database as the box has it at the switchover's update: users, alert rules, the matrix and mutes, the filters copy and the facts
+/// backfill; the subscriptions and rules copies on demand, then the switchover's re-run.
 /// </summary>
 internal sealed class SwitchoverBox : IDisposable
 {
@@ -53,7 +53,7 @@ internal sealed class SwitchoverBox : IDisposable
 
     public NotificationStore Notifications() => new(Database, Time);
 
-    /// <summary>F3's and F4's copies, as they ran at their own updates.</summary>
+    /// <summary>The subscriptions and rules copies, as they ran at their own updates.</summary>
     public void CopyAsF3AndF4()
     {
         Assert.NotNull(new SubscriptionMigration(Database, Notifications(), new NoAudit(), Time, NullLogger.Instance).Run());
@@ -114,7 +114,7 @@ internal sealed class SwitchoverBox : IDisposable
         {
             Run(connection, transaction, """
                 INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES
-                    ('ada', 'ada', 'ada', 'x', 'admin', 0), ('anna', 'anna', 'anna', 'x', 'viewer', 1), ('ivan', 'ivan', 'ivan', 'x', 'viewer', 2);
+                    ('ada', 'ada', 'ada', 'x', 'admin', 0), ('usera', 'usera', 'usera', 'x', 'viewer', 1), ('userb', 'userb', 'userb', 'x', 'viewer', 2);
                 """);
             var rules = new AlertRuleStore(Database, Time);
             foreach (Rule rule in Rules)
@@ -125,9 +125,9 @@ internal sealed class SwitchoverBox : IDisposable
             Run(connection, transaction, $"""
                 INSERT INTO meta (key, value) VALUES ('{DayOneMigration.DoneKey}', '1');
                 INSERT INTO notification_rules (user_id, trigger, push, email) VALUES
-                    ('anna', 'camera_offline', 0, 0), ('anna', 'onvif_profile_t.motion', 1, 0), ('anna', 'alert_rule.r-door', 1, 0),
-                    ('ivan', 'alert_rule.r-quiet', 1, 1);
-                INSERT INTO rule_mutes (user_id, rule_id, until_ms) VALUES ('anna', 'r-door', {Now.AddHours(1).ToUnixTimeMilliseconds()});
+                    ('usera', 'camera_offline', 0, 0), ('usera', 'onvif_profile_t.motion', 1, 0), ('usera', 'alert_rule.r-door', 1, 0),
+                    ('userb', 'alert_rule.r-quiet', 1, 1);
+                INSERT INTO rule_mutes (user_id, rule_id, until_ms) VALUES ('usera', 'r-door', {Now.AddHours(1).ToUnixTimeMilliseconds()});
                 """);
             FilterMigration.Copy(connection, transaction, Now, new Dictionary<string, string>());
             FilterFactsBackfill.Fill(connection, transaction, Now);
@@ -155,10 +155,10 @@ internal sealed class SwitchoverBox : IDisposable
 }
 
 /// <summary>
-/// A project decision, F5b: the re-run of F3's and F4's copies before the switch. Whatever the old routes changed since those copies (users added,
+/// A project decision, the switchover: the re-run of the subscriptions and rules copies before the switch. Whatever the old routes changed since those copies (users added,
 /// matrix rows, mutes, rules made or changed, the pending rules) ends where a copy made now would end; a mute is notifications only (owner,
 /// 2026-11-06), and before the switch a rule on a rule's filter could not be written through the new routes (409), so every <c>off_until</c>
-/// on a migrated rule came from a mute and is cleared (review finding 4), whether or not the mute is still there.
+/// on a migrated rule came from a mute and is cleared, whether or not the mute is still there.
 /// </summary>
 public sealed class SwitchoverTests
 {
@@ -174,7 +174,7 @@ public sealed class SwitchoverTests
         long mute = SwitchoverBox.Now.AddHours(2).ToUnixTimeMilliseconds();
         long adminOff = SwitchoverBox.Now.AddHours(3).ToUnixTimeMilliseconds();
 
-        // F4's first build turned the door's rules off for an admin's mute, and the quiet one's priority for a mute since extended (its end no
+        // The rules copy's first build turned the door's rules off for an admin's mute, and the quiet one's priority for a mute since extended (its end no
         // longer in rule_mutes).
         copiedEarly.Execute($"UPDATE filter_rules SET off_until_ms = {mute} WHERE filter_id = 'r-door';");
         copiedEarly.Execute($"UPDATE filter_rules SET off_until_ms = {adminOff} WHERE filter_id = 'r-quiet' AND kind = 'urgency';");
@@ -193,14 +193,14 @@ public sealed class SwitchoverTests
         Assert.Equal(copiedNow.Subscriptions(), copiedEarly.Subscriptions());
         Assert.Equal(copiedNow.FilterRules(), copiedEarly.FilterRules());
 
-        // What that is, spelled out: Olga (new) has her role's defaults; Anna's camera offline is back and her motion gone; the door is normal
-        // with its new break; the late rule has its filter, its rules and Anna's push; Ada's mute is a pause of her own subscription only.
+        // What that is, spelled out: Userd (new) has her role's defaults; Usera's camera offline is back and her motion gone; the door is normal
+        // with its new break; the late rule has its filter, its rules and Usera's push; Ada's mute is a pause of her own subscription only.
         string[] subscriptions = copiedEarly.Subscriptions();
-        Assert.Contains(subscriptions, line => line.StartsWith("olga ", StringComparison.Ordinal));
-        Assert.Contains(subscriptions, line => line.StartsWith($"anna {SystemFilters.IdOf(NotificationTriggers.CameraOffline)} [push]", StringComparison.Ordinal));
-        Assert.DoesNotContain(subscriptions, line => line.StartsWith($"anna {SystemFilters.IdOf("onvif_profile_t.motion")} ", StringComparison.Ordinal));
-        Assert.Contains(subscriptions, line => line.StartsWith("anna r-door [push] Normal 00:10:00 self", StringComparison.Ordinal));
-        Assert.Contains(subscriptions, line => line.StartsWith("anna r-late [push] Important 00:02:00 self", StringComparison.Ordinal));
+        Assert.Contains(subscriptions, line => line.StartsWith("userd ", StringComparison.Ordinal));
+        Assert.Contains(subscriptions, line => line.StartsWith($"usera {SystemFilters.IdOf(NotificationTriggers.CameraOffline)} [push]", StringComparison.Ordinal));
+        Assert.DoesNotContain(subscriptions, line => line.StartsWith($"usera {SystemFilters.IdOf("onvif_profile_t.motion")} ", StringComparison.Ordinal));
+        Assert.Contains(subscriptions, line => line.StartsWith("usera r-door [push] Normal 00:10:00 self", StringComparison.Ordinal));
+        Assert.Contains(subscriptions, line => line.StartsWith("usera r-late [push] Important 00:02:00 self", StringComparison.Ordinal));
         Assert.Contains(subscriptions, line => line.StartsWith("ada r-door", StringComparison.Ordinal) && line.EndsWith(DateTimeOffset.FromUnixTimeMilliseconds(mute).ToString("O", CultureInfo.InvariantCulture), StringComparison.Ordinal));
         string[] rules = copiedEarly.FilterRules();
         Assert.Contains(rules, line => line.Contains(" r-late urgency ", StringComparison.Ordinal));
@@ -214,17 +214,17 @@ public sealed class SwitchoverTests
     [Fact]
     public void The_rerun_keeps_a_subscription_its_user_wrote_through_the_new_routes_after_the_copy()
     {
-        // Review finding 3: a self-set subscription changed after F3's copy (filters/{id}/subscription) is the user's; the re-run leaves it.
+        // A self-set subscription changed after the subscriptions copy (filters/{id}/subscription) is the user's; the re-run leaves it.
         using var box = new SwitchoverBox();
         box.CopyAsF3AndF4();
         box.Time.Advance(TimeSpan.FromMinutes(5));
         var subscriptions = new SubscriptionStore(box.Database, box.Time);
-        Subscription annas = subscriptions.Of("anna", "r-door")!;
+        Subscription annas = subscriptions.Of("usera", "r-door")!;
         subscriptions.Put(annas with { Channels = ["email"], Level = NoticeLevel.Critical, Break = TimeSpan.FromMinutes(1) });
 
         box.Switchover().Run();
 
-        Subscription kept = subscriptions.Of("anna", "r-door")!;
+        Subscription kept = subscriptions.Of("usera", "r-door")!;
         Assert.Equal(["email"], kept.Channels);
         Assert.Equal((NoticeLevel.Critical, (TimeSpan?)TimeSpan.FromMinutes(1)), (kept.Level, kept.Break));
     }
@@ -232,13 +232,13 @@ public sealed class SwitchoverTests
     [Fact]
     public void A_pending_view_drops_its_rule_and_priority_lists_with_a_note_and_keeps_its_other_conditions()
     {
-        // Owner's ruling (F5b item 8): "we have a better replacement": each rule is its own filter, and urgent has its own lane.
+        // The owner's decision: the filters replace the views' rule lists; each rule is its own filter, and urgent has its own lane.
         using var box = new SwitchoverBox();
         var withRule = new FeedFilter(RuleConditions.Any with { Cameras = Pick.Only("gate") }, Pick.Only("r-door"), null);
         var urgentOnly = FeedFilter.Any with { Urgency = NoticeLevel.Critical };
         box.Execute($"""
             INSERT INTO feed_views (id, user_id, name, filter, position, updated_ms) VALUES
-                ('v-door', 'anna', 'Door at the gate', '{withRule.ToJson()}', 0, 0), ('v-urgent', 'anna', 'Urgent', '{urgentOnly.ToJson()}', 1, 0);
+                ('v-door', 'usera', 'Door at the gate', '{withRule.ToJson()}', 0, 0), ('v-urgent', 'usera', 'Urgent', '{urgentOnly.ToJson()}', 1, 0);
             INSERT INTO meta (key, value) VALUES ('{FilterMigration.PendingKey}', '["v-door","v-urgent"]')
                 ON CONFLICT (key) DO UPDATE SET value = excluded.value;
             """);
@@ -250,12 +250,12 @@ public sealed class SwitchoverTests
         Filter door = filters.Find("v-door")!;
         Filter urgent = filters.Find("v-urgent")!;
         Assert.Equal(2, copy.Views);
-        Assert.Equal(("anna", FilterVisibility.Private, "Door at the gate"), (door.OwnerUserId, door.Visibility, door.Name));
+        Assert.Equal(("usera", FilterVisibility.Private, "Door at the gate"), (door.OwnerUserId, door.Visibility, door.Name));
         Assert.Equal(FilterMigrationMap.FromView(withRule with { Rules = Pick.Any<string>() }).ToJson(), door.Conditions!.ToJson());
         Assert.Equal("Rule limit removed: open the Front door filter instead.", door.Note);
         Assert.Equal(FilterMigrationMap.FromView(FeedFilter.Any).ToJson(), urgent.Conditions!.ToJson());
         Assert.Equal("Critical limit removed: critical events have their own lane.", urgent.Note);
-        Assert.Contains(filters.Places("anna"), place => place.FilterId == "v-door");
+        Assert.Contains(filters.Places("usera"), place => place.FilterId == "v-door");
         Assert.Null(box.Meta(FilterMigration.PendingKey));
 
         // Idempotent: the re-run ran; nothing changes at the next start.
@@ -287,20 +287,20 @@ public sealed class SwitchoverTests
         NotificationStore notifications = box.Notifications();
         var subscriptions = new SubscriptionStore(box.Database, box.Time);
 
-        // A matrix write: Ivan's camera offline by e-mail.
-        notifications.Save("ivan", [.. notifications.Rules("ivan", isAdmin: false).Select(row => row.Trigger == NotificationTriggers.CameraOffline ? row with { Push = false, Email = true } : row)],
+        // A matrix write: Userb's camera offline by e-mail.
+        notifications.Save("userb", [.. notifications.Rules("userb", isAdmin: false).Select(row => row.Trigger == NotificationTriggers.CameraOffline ? row with { Push = false, Email = true } : row)],
             CameraScope.All);
-        Assert.Equal(["email"], subscriptions.Of("ivan", SystemFilters.IdOf(NotificationTriggers.CameraOffline))!.Channels);
+        Assert.Equal(["email"], subscriptions.Of("userb", SystemFilters.IdOf(NotificationTriggers.CameraOffline))!.Channels);
 
         // The matrix route shows what the subscriptions say, however they were written.
-        Subscription annas = subscriptions.Of("anna", "r-door")!;
+        Subscription annas = subscriptions.Of("usera", "r-door")!;
         box.Execute($"UPDATE subscriptions SET channels = '[\"push\",\"email\"]' WHERE id = '{annas.Id}';");
-        Assert.Contains(notifications.Shown("anna", isAdmin: false), row => row.Trigger == "alert_rule.r-door" && row.Push && row.Email);
+        Assert.Contains(notifications.Shown("usera", isAdmin: false), row => row.Trigger == "alert_rule.r-door" && row.Push && row.Email);
 
         // A rule changed through the old route: its push off takes its subscriptions away; an admin's subscription stays.
         box.Execute($"""
             INSERT INTO subscriptions (id, user_id, filter_id, channels, level, set_by, set_by_user_id, policy, created_ms, updated_ms)
-            VALUES ('s-admin', 'ivan', 'r-door', '["push"]', 'normal', 'admin', 'ada', 'may_leave', 0, 0)
+            VALUES ('s-admin', 'userb', 'r-door', '["push"]', 'normal', 'admin', 'ada', 'may_leave', 0, 0)
             ON CONFLICT (user_id, filter_id) DO UPDATE SET id = 's-admin', set_by = 'admin', set_by_user_id = 'ada';
             """);
         box.Execute("UPDATE alert_rules SET push = 0 WHERE id = 'r-door';");
@@ -310,16 +310,16 @@ public sealed class SwitchoverTests
             FilterSync.Rule(connection, transaction, door, "ada", box.Time.GetUtcNow());
             return 0;
         });
-        Assert.Null(subscriptions.Of("anna", "r-door"));
-        Assert.Equal("s-admin", subscriptions.Of("ivan", "r-door")!.Id);
+        Assert.Null(subscriptions.Of("usera", "r-door"));
+        Assert.Equal("s-admin", subscriptions.Of("userb", "r-door")!.Id);
     }
 
-    /// <summary>What the old routes changed since F3's and F4's copies, or before them.</summary>
+    /// <summary>What the old routes changed since the subscriptions and rules copies, or before them.</summary>
     private static void Change(SwitchoverBox box, long adaMute)
     {
-        box.Execute("INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('olga', 'olga', 'olga', 'x', 'viewer', 3);");
+        box.Execute("INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('userd', 'userd', 'userd', 'x', 'viewer', 3);");
         NotificationStore notifications = box.Notifications();
-        notifications.Save("anna", [.. notifications.Rules("anna", isAdmin: false).Select(row => row.Trigger switch
+        notifications.Save("usera", [.. notifications.Rules("usera", isAdmin: false).Select(row => row.Trigger switch
         {
             NotificationTriggers.CameraOffline => row with { Push = true },
             "onvif_profile_t.motion" => row with { Push = false },
@@ -328,6 +328,6 @@ public sealed class SwitchoverTests
         box.Execute($"INSERT INTO rule_mutes (user_id, rule_id, until_ms) VALUES ('ada', 'r-door', {adaMute});");
         box.Execute($"UPDATE alert_rules SET urgency = 'normal', cooldown_ms = {TimeSpan.FromMinutes(10).TotalMilliseconds} WHERE id = 'r-door';");
         box.Insert(Late);
-        notifications.Save("anna", [.. notifications.Rules("anna", isAdmin: false).Select(row => row.Trigger == Late.MatrixTrigger ? row with { Push = true } : row)], CameraScope.All);
+        notifications.Save("usera", [.. notifications.Rules("usera", isAdmin: false).Select(row => row.Trigger == Late.MatrixTrigger ? row with { Push = true } : row)], CameraScope.All);
     }
 }

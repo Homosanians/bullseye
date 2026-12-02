@@ -1,11 +1,11 @@
 using Bullseye.Tools.AudioSpike;
 
-// audiospike: the Phase 1e, Task 1 spike. A throwaway tool; its findings are the 1e spike notes.
+// audiospike: the audio spike. A throwaway tool; its code is not reused.
 //
 //   audiospike synth <dir>                 write the synthetic tones (tone8k.wav, tone16k.wav) that inputs.sh encodes
 //   audiospike make <inputs> <out>         write every segment of V1, V2, V6, V11-V13 and their manifest.json
 //   audiospike serve [--port 18640] [--lan] [--media <dir>] [--inputs <dir>] [--results <dir>]
-//                                          the check page (V1-V3, V5, V11, V12) on http://<host>:port and https on port+1;
+//                                          the check page (V1-V3) on http://<host>:port and https on port+1;
 //                                          --lan listens on every address instead of loopback only
 //   audiospike bench [--seconds 30] [--streams 1,16] [--encoders opus,flac,aac] [--ffmpeg <path>]
 //                                          V4: CPU, RSS and added latency per encoder, 8 kHz G.711 in, paced in real time

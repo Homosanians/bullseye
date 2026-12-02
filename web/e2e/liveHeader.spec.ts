@@ -4,7 +4,7 @@ import { expect, test } from './fixtures';
 import { expectNoSidewaysScroll } from './layout';
 
 /*
- * The Live header in the app's top bar (Task 5a), in a real browser on the mocked box: View
+ * The Live header in the app's top bar, in a real browser on the mocked box: View
  * options and Full screen sit in the bar (in its "⋯" menu on a phone), there is no toolbar row
  * above the tiles, the tiles never move while the page loads, and nothing scrolls sideways.
  */

@@ -16,20 +16,20 @@ namespace Bullseye.Control.Host.Alerts;
 public sealed record FilterCopy(int Rules, int Views, int AlreadyThere, int Places, int Pending);
 
 /// <summary>
-/// A project decision, filters rework F1: today's alert rules and feed views become filters, once, at the first start of a release that has filters,
+/// A project decision, the filters copy: today's alert rules and feed views become filters, once, at the first start of a release that has filters,
 /// after day one (which makes the rules on a box that had none; the copy waits until day one's key is there) and before anything reads filters. In one transaction of the control database:
 /// <list type="bullet">
 /// <item>each <c>alert_rules</c> row becomes a public filter of the same id, revision 1, belonging to the box, its conditions by
 /// <see cref="FilterMigrationMap.FromRule"/>; <c>created_by</c> is the user of the rule's "created" entry in the audit (log database), read before
 /// the transaction, and null when there is none;</item>
 /// <item>each <c>feed_views</c> row becomes a private filter of its owner, of the same id; a view with a rule or priority list is not copied,
-/// since no filter condition says that yet (the priority is F4's rule), and is left pending (<see cref="PendingKey"/>) for F5's sync, never
+/// since no filter condition says that yet (the priority is the rules copy's), and is left pending (<see cref="PendingKey"/>) for the filters sync, never
 /// written as a filter that shows something else;</item>
 /// <item>every user gets places in today's order: All events, Detections, the rules in their order, then their own views in theirs;</item>
 /// <item>a check that every rule and view is there as a filter, else nothing is written.</item>
 /// </list>
-/// The old tables stay as they are, read by their routes until F5. Keeping the ids keeps <c>rule_mutes</c>, <c>alert_matches</c>,
-/// <c>alert_marks</c> and the matrix rows (<c>alert_rule.&lt;id&gt;</c>) naming the filter. The copy skips what is there already, so F5 can run
+/// The old tables stay as they are, read by their routes until the filters sync. Keeping the ids keeps <c>rule_mutes</c>, <c>alert_matches</c>,
+/// <c>alert_marks</c> and the matrix rows (<c>alert_rule.&lt;id&gt;</c>) naming the filter. The copy skips what is there already, so the sync can run
 /// it once more (<see cref="Copy"/>) to take what the old routes wrote in between. A failure leaves everything as it was, for the next start.
 /// </summary>
 public sealed class FilterMigration(ControlDatabase database, LogDatabase log, TimeProvider time, ILogger logger) : IHostedService
@@ -37,7 +37,7 @@ public sealed class FilterMigration(ControlDatabase database, LogDatabase log, T
     /// <summary>The <c>meta</c> key the migration writes when it has run.</summary>
     public const string DoneKey = "filters_from_rules_and_views";
 
-    /// <summary>The <c>meta</c> key that lists, as a JSON array, the views the copy left for F5 (a rule or priority list).</summary>
+    /// <summary>The <c>meta</c> key that lists, as a JSON array, the views the copy left for the filters sync (a rule or priority list).</summary>
     public const string PendingKey = "filters_pending_views";
 
     /// <summary>The words of a rule's "created" entry in the audit: "&lt;user&gt; created the alert rule &lt;name&gt;." (<c>AlertRulesApi</c>).</summary>
@@ -115,7 +115,7 @@ public sealed class FilterMigration(ControlDatabase database, LogDatabase log, T
         return Done(connection, null);
     }
 
-    /// <summary>The views the copy left for F5, by id.</summary>
+    /// <summary>The views the copy left for the filters sync, by id.</summary>
     public static IReadOnlyList<string> PendingViews(SqliteConnection connection, SqliteTransaction? transaction)
     {
         ArgumentNullException.ThrowIfNull(connection);

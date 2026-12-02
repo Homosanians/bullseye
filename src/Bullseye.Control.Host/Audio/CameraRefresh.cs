@@ -99,7 +99,7 @@ public sealed class CameraRefresh(CameraStore cameras, SettingsStore settings, A
                 }
             }
 
-            // Phase 1e, talk: whether the camera can play the voice, and how. A read: the camera plays nothing.
+            // Talk: whether the camera can play the voice, and how. A read: the camera plays nothing.
             if (talk is not null)
             {
                 Uri[] addresses = secret.SubAddress is { } sub ? [secret.MainAddress, sub] : [secret.MainAddress];

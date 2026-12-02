@@ -1,5 +1,5 @@
 /*
- * Plays recordings from a moment on (decision D8): the server's segment files as they are,
+ * Plays recordings from a moment on: the server's segment files as they are,
  * each placed on the player's timeline by its start time, through the same MsePlayer the live
  * tiles use.
  *
@@ -142,7 +142,7 @@ export interface FetchBytesInit {
 export interface ByteStream {
   read(): Promise<Uint8Array | null>;
   /**
-   * For a view followed by `after` (D19): the server's `Bullseye-Fragments`, how many top-level
+   * For a view followed by `after`: the server's `Bullseye-Fragments`, how many top-level
    * fragments of the file it has served up to the end of this answer: the `after` to go on with.
    */
   fragments?: number;
@@ -154,7 +154,7 @@ export interface ByteStream {
 }
 
 /**
- * The view of a segment that carries its sound (D19): both tracks, the audio in one format for
+ * The view of a segment that carries its sound: both tracks, the audio in one format for
  * the whole run. `after`: only the fragments after that many (the view has no Range).
  */
 export interface RecordingView {
@@ -501,7 +501,7 @@ export class RecordedPlayer {
     return this.muted ? undefined : this.options.audio;
   }
 
-  /** A sound run's view has no Range (D19): a growing file is followed by `after`. */
+  /** A sound run's view has no Range: a growing file is followed by `after`. */
   private byAfter(): boolean {
     return this.sound !== undefined;
   }
@@ -1329,7 +1329,7 @@ export class RecordedPlayer {
       if (this.mime === null) {
         void mse.start(mime);
       } else if (this.mime !== mime) {
-        // The camera's codec or its parameters changed between two files (decision D26).
+        // The camera's codec or its parameters changed between two files.
         mse.changeType(mime);
       }
       this.mime = mime;

@@ -10,12 +10,12 @@ namespace Bullseye.Media.Storage;
 /// </summary>
 public readonly record struct AudioFragmentPlace(long Offset, int Size, int StartMs, int DurationMs);
 
-/// <summary>What a segment listing says of a segment's audio (D3): its format, and when it was expired (D18), if it was.</summary>
+/// <summary>What a segment listing says of a segment's audio: its format, and when it was expired, if it was.</summary>
 public sealed record SegmentAudioSummary(AudioFormat Format, DateTimeOffset? ExpiredAt);
 
 /// <summary>
-/// The audio track a segment holds (D3): its format, each of its fragments, the spans filled with silence because the camera
-/// sent nothing there (D9), and when the audio was expired (Task 6b), if it was. A segment without audio has none.
+/// The audio track a segment holds: its format, each of its fragments, the spans filled with silence because the camera
+/// sent nothing there, and when the audio was expired, if it was. A segment without audio has none.
 /// </summary>
 public sealed record SegmentAudioInfo(
     AudioFormat Format,
@@ -31,7 +31,7 @@ public sealed record SegmentAudioInfo(
     public static SegmentAudioInfo? Read(Stream file) => Read(file, recoveredAt: null);
 
     /// <summary>
-    /// As <see cref="Read(Stream)"/>, for recovery (D18): each <c>free</c> box after the init is a fragment whose audio was
+    /// As <see cref="Read(Stream)"/>, for recovery: each <c>free</c> box after the init is a fragment whose audio was
     /// expired in place, or was being expired when the process stopped. It is listed among the fragments (at its place,
     /// with no span), so the next expiry finishes zeroing it. A file whose audio fragments are all free boxes was
     /// expired: its audio is marked so, at <paramref name="recoveredAt"/>. A file with no free box reads as before.
@@ -75,7 +75,7 @@ public sealed record SegmentAudioInfo(
             return new SegmentAudioInfo(format, places, [], null);
         }
 
-        // The recorder writes no free box of its own: past the init, each one is where an audio fragment was (D18).
+        // The recorder writes no free box of its own: past the init, each one is where an audio fragment was.
         file.Position = 0;
         bool pastInit = false;
         int live = places.Count;

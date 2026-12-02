@@ -5,7 +5,7 @@ using Bullseye.Control.Host.Hosting;
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>
-/// The one owner of <c>&lt;data&gt;/crops/</c> (VMS-1; 1f D12): the pictures the modules' enrichments name, each module in a folder of its
+/// The one owner of <c>&lt;data&gt;/crops/</c> (VMS-1): the pictures the modules' enrichments name, each module in a folder of its
 /// own. A crop is <c>&lt;module&gt;/&lt;owner&gt;/&lt;yyyy-MM-dd&gt;/&lt;name&gt;.jpg</c> (the owner a camera id, or a module's own grouping,
 /// such as a gallery; the day the object's start), and that path is the <c>crop_ref</c> a row keeps. A crop may have a context picture
 /// beside it, <c>&lt;name&gt;.context.jpg</c> (a plate's vehicle), which goes wherever the crop goes. A ref is served or deleted only when
@@ -43,7 +43,7 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
     private readonly IReadOnlyDictionary<string, long> _caps;
     private readonly Dictionary<string, long> _bytes = new(StringComparer.Ordinal);
 
-    /// <param name="caps">The cap of each module that has one, in bytes (D12: plates 512 MiB, from its manifest).</param>
+    /// <param name="caps">The cap of each module that has one, in bytes (plates 512 MiB, from its manifest).</param>
     public EnrichmentCropStore(string dataDirectory, ILoggerFactory loggers, IReadOnlyDictionary<string, long>? caps = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(dataDirectory);
@@ -163,7 +163,7 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
         return path is not null && File.Exists(path) && !IsLink(path) ? path : null;
     }
 
-    /// <summary>How an owner's folder is listed: one level (the owner/day layout), never through a link (PR 486 review).</summary>
+    /// <summary>How an owner's folder is listed: one level (the owner/day layout), never through a link (PR 486).</summary>
     private static readonly EnumerationOptions OneLevel = new()
     {
         RecurseSubdirectories = false,
@@ -247,7 +247,7 @@ public sealed partial class EnrichmentCropStore : IEnrichmentCrops
     }
 
     /// <summary>
-    /// Whether the top folder and the owner's folder are named on the disk exactly as asked, byte for byte (PR 511 re-review): on a disk
+    /// Whether the top folder and the owner's folder are named on the disk exactly as asked, byte for byte (PR 511): on a disk
     /// that ignores case, "ABC" would open the folder "abc", whose files no row names under "ABC", so a sweep would take another owner's.
     /// </summary>
     private bool NamedExactly(string root, string folder, string owner)

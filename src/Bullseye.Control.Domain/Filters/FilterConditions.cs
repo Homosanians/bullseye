@@ -29,7 +29,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
     }
 
     /// <summary>
-    /// Whether an event of camera <paramref name="cameraId"/> can pass (1k D13: a follow rule's camera is one its filter covers): every camera
+    /// Whether an event of camera <paramref name="cameraId"/> can pass (a follow rule's camera is one its filter covers): every camera
     /// condition at the top lets it through, and some OR group does, when there are groups. Other conditions do not narrow the cameras.
     /// </summary>
     public bool Covers(string cameraId)
@@ -46,7 +46,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
     });
 
     /// <summary>
-    /// Whether some AND group of the filter reads a module's read event (its text or lists; 1g D4): such a filter is about a read event and
+    /// Whether some AND group of the filter reads a module's read event: such a filter is about a read event and
     /// binds it to its object, so it is told of the read, once, when it first passes.
     /// </summary>
     public bool ReadsARead => LiveFilters.Groups(All).Any(FilterGroup.Binds);
@@ -81,11 +81,11 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
     }
 
     /// <summary>
-    /// The limits (R10): at most <see cref="FilterLimits.MaxConditions"/> conditions, those in OR groups counted; no OR group inside another,
+    /// The limits: at most <see cref="FilterLimits.MaxConditions"/> conditions, those in OR groups counted; no OR group inside another,
     /// and none empty; at most <see cref="AlertRuleRules.MaxEntries"/> entries in each list, none empty or padded with spaces; a zone named by
     /// its name or by its id; a least confidence from 0 to 1; an attribute and values the vocabulary names; a sentence of 1 to
     /// <see cref="DescribesCondition.MaxLength"/> characters at a strength word, and, given <paramref name="textRead"/>, one the box has read
-    /// (a sentence never read passes nothing, 1g D14). Problems name the condition by its place: <c>conditions[2].include</c>.
+    /// (a sentence never read passes nothing). Problems name the condition by its place: <c>conditions[2].include</c>.
     /// </summary>
     /// <param name="textRead">Whether the box keeps a vector of a sentence; null: not asked (a sentence is then judged by its words alone).</param>
     /// <param name="textModelMissing">A sentence was not read because no text model is installed (not because the worker is away): the problem says so.</param>
@@ -182,7 +182,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
                     CheckModes(mode.Modes, at, problems);
                     break;
                 case CountedCondition:
-                    // F8 item 7: the built-in camera events rule's condition is retired; a stored filter's is still read, never a new one.
+                    // The built-in camera events rule's condition is retired; a stored filter's is still read, never a new one.
                     problems.Add(new RuleProblem(at, "Retired: name the cameras' sources and event types instead, as Camera alarms does."));
                     break;
                 case DwellCondition dwell:
@@ -304,7 +304,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
         }
     }
 
-    /// <summary>An attribute the vocabulary names (1g D5), 1 to <see cref="AlertRuleRules.MaxEntries"/> of its values, a least confidence from 0 to 1.</summary>
+    /// <summary>An attribute the vocabulary names, 1 to <see cref="AlertRuleRules.MaxEntries"/> of its values, a least confidence from 0 to 1.</summary>
     private static void CheckAttribute(AttributeCondition attribute, string at, List<RuleProblem> problems)
     {
         SmartSearch.VocabularyEntry[] entries = [.. SmartSearch.Vocabulary.All.Where(entry => entry.Attribute == attribute.Attribute)];
@@ -735,7 +735,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
             && WeekSchedule.TryParse([.. days.EnumerateArray().Select(day => day.ValueKind == JsonValueKind.String ? day.GetString() : null)], out hours);
     }
 
-    /// <summary>F3: a fact condition's optional least score, the score at the fact's moment: missing is none; anything but 0 to 1 is unreadable.</summary>
+    /// <summary>A fact condition's optional least score, the score at the fact's moment: missing is none; anything but 0 to 1 is unreadable.</summary>
     private static bool ReadMinScore(JsonElement item, out double? min)
     {
         min = null;
@@ -771,7 +771,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
         return true;
     }
 
-    /// <summary>F3: a fact condition's optional zones left out: missing is none (null); a list that cannot be read is unreadable.</summary>
+    /// <summary>A fact condition's optional zones left out: missing is none (null); a list that cannot be read is unreadable.</summary>
     private static bool ReadLeaveOut(JsonElement item, out List<ZonePick>? leaveOut)
     {
         leaveOut = null;
@@ -793,7 +793,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
     }
 
     /// <summary>
-    /// A zone's "while the camera is turned" (D26): the whole picture by default, so only the opt-out is written
+    /// A zone's "while the camera is turned": the whole picture by default, so only the opt-out is written
     /// (<c>"wholeFrameWhenPtzAway": false</c>, stay silent). Missing is the whole picture: a filter stored before the default changed counts
     /// the whole picture too, as the owner asked.
     /// </summary>
@@ -891,10 +891,10 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
     private static string Invariant(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
 }
 
-/// <summary>The limits of a project decision (R10).</summary>
+/// <summary>The limits of a project decision.</summary>
 public static class FilterLimits
 {
-    /// <summary>A user's private filters at most (owner: "a limit per user of about 100").</summary>
+    /// <summary>A user's private filters at most: about 100 per user (owner).</summary>
     public const int MaxPrivatePerUser = 100;
 
     /// <summary>A filter's conditions at most, those in OR groups counted.</summary>
@@ -903,16 +903,16 @@ public static class FilterLimits
     /// <summary>A filter's name, 1 to this many characters (as rules and views had).</summary>
     public const int MaxNameLength = 60;
 
-    /// <summary>The highest count a count condition asks for (F2).</summary>
+    /// <summary>The highest count a count condition asks for.</summary>
     public const int MaxZoneCount = 100;
 
     /// <summary>
-    /// The distinct live dwell thresholds one zone may have (controller's ruling after F2): a save that would add another is refused with the
+    /// The distinct live dwell thresholds one zone may have: a save that would add another is refused with the
     /// zone and the thresholds in use, never rounded, because the owner's numbers mean what they say.
     /// </summary>
     public const int MaxDwellThresholdsPerZone = 8;
 
-    /// <summary>The live dwell thresholds per zone each user's own private filters may add beyond the public ones (PR 137's review).</summary>
+    /// <summary>The live dwell thresholds per zone each user's own private filters may add beyond the public ones (PR 137).</summary>
     public const int MaxOwnDwellThresholdsPerZone = 2;
 }
 

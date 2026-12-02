@@ -25,8 +25,8 @@ public sealed record ControlOptions
     /// <summary>
     /// <c>BULLSEYE_MEDIA_URL</c>: where the media core listens. Default <c>https://127.0.0.1:7443</c>.
     /// Always https, on a loopback address or <c>localhost</c>, without a path: the two processes
-    /// share a machine and speak mutual TLS with one shared identity (decision D2). The pinned identity is
-    /// what protects the link; loopback only is defence in depth for Phase 1, which is one container. A
+    /// share a machine and speak mutual TLS with one shared identity. The pinned identity is
+    /// what protects the link; loopback only is defence in depth for one container. A
     /// later phase that moves the media core to another machine (or to a Unix socket, a <c>unix:</c> scheme
     /// over <c>SocketsHttpHandler.ConnectCallback</c> with mutual TLS kept) relaxes this rule.
     /// </summary>
@@ -131,7 +131,7 @@ public sealed record ControlOptions
     public string UpdatesDirectory { get; init; } = Updates.UpdaterLink.DefaultDirectory;
 
     /// <summary>
-    /// <c>BULLSEYE_COMPOSE_CONTRACT</c>: the compose contract the compose file gives the container (spec D6), from its
+    /// <c>BULLSEYE_COMPOSE_CONTRACT</c>: the compose contract the compose file gives the container, from its
     /// <c>x-bullseye-compose</c>. Null in an older compose file, where every update is by hand.
     /// </summary>
     public int? ComposeContract { get; init; }

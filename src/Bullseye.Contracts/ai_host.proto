@@ -3,21 +3,21 @@ package bullseye.ai.v1;
 option csharp_namespace = "Bullseye.Contracts.Ai";
 
 // The AI host's control link. The control host calls. On one machine it runs over the Unix socket
-// /data/run/ai.sock with the peer check and the identities of D21; a remote AI box uses mutual TLS.
+// /data/run/ai.sock with the peer check of the allowed identities; a remote AI box uses mutual TLS.
 // Additive changes only; field numbers are never reused.
 service AiHostControl {
   rpc Apply(AnalysisConfiguration) returns (ApplyAnalysisReply);
   rpc GetStatus(AiStatusRequest) returns (AiStatusReply);
   // One long stream of results; a second caller ends the first one's stream.
   rpc WatchResults(WatchResultsRequest) returns (stream AnalysisResult);
-  // A camera event that wakes tier 1 until `until_unix_ms` (motion_source camera or both; Q5).
+  // A camera event that wakes tier 1 until `until_unix_ms`.
   rpc Trigger(TriggerRequest) returns (TriggerReply);
-  // Task 12c: whether a PTZ camera is at its home preset, and whether it is moving (D26).
+  // Whether a PTZ camera is at its home preset, and whether it is moving.
   rpc SetPtzState(PtzStateRequest) returns (PtzStateReply);
-  // 1f Task 7: one tier-2 job over the recorded main stream (D5). The control host's queue keeps one job in flight per module and
+  // One tier-2 job over the recorded main stream. The control host's queue keeps one job in flight per module and
   // worker; a second call for a module that runs one is refused "busy" at once, never queued here.
   rpc RunTier2(Tier2Job) returns (Tier2Reply);
-  // 1d Task 18b, the model library: the control host owns the library and sends a model it holds to the AI host over
+  // The model library: the control host owns the library and sends a model it holds to the AI host over
   // this link, so an AI host in another container or on another machine needs no shared folder and never downloads.
   // The first part carries the entry and the file's size; the rest carry the file in order. The AI host keeps the file in its own
   // cache only when its SHA-256 is the entry's, and replaces an entry of the same name.
@@ -30,21 +30,21 @@ service AiHostControl {
   // Analysis replay: one camera's recorded span through its tier 0 and tier 1 code, with every stage's verdict streamed back in
   // batches. Nothing is stored. One replay at a time; a second call ends at once with `busy`. Cancelling the call cancels the replay.
   rpc RunReplay(ReplayRequest) returns (stream ReplayBatch);
-  // 1k D2: autotrack picks its target by a point on the picture. The camera's confirmed track whose box holds the point (reported or
+  // Autotrack picks its target by a point on the picture. The camera's confirmed track whose box holds the point (reported or
   // not), else the nearest within 0.1 of the picture, of the asked labels, becomes the followed one: its TargetBox is then sent at every
   // detector step, and the detector runs at the camera's rate while it is followed. `stop` ends the follow.
   rpc Follow(FollowRequest) returns (FollowReply);
-  // 1k D2, D4: the image motion autotrack's commands should cause. The pipeline shifts every live box by it before each tracker step.
+  // The image motion autotrack's commands should cause. The pipeline shifts every live box by it before each tracker step.
   rpc SetPtzMotion(PtzMotion) returns (PtzMotionReply);
   // Click to move's check (2026-11-15): a small grey copy of the camera's last decoded frame, so the box can see whether a command turned it when
   // its reported position does not change. has is false while the camera's analysis is not running or no frame came yet.
   rpc GetPicture(PictureRequest) returns (PictureReply);
-  // 1g D11: a search sentence as a vector of the asked text model, on the worker. The model loads through the tier-2 pool on the first
+  // A search sentence as a vector of the asked text model, on the worker. The model loads through the tier-2 pool on the first
   // call and unloads after the same idle time as a module's; the work is not a tier-2 job and is not counted as one.
   // Refused: module_off (the model's module is on for no camera), no_model (no text model of that name here, or it would not load),
   // unavailable (this AI host runs no tier-2 work, or the model failed), invalid (no text or no model asked).
   rpc EmbedText(TextEmbedRequest) returns (TextEmbedReply);
-  // 1h Q6: enrolling a person from an uploaded photo. The faces module's detector and embedder, through its tier-2 pool, run on one
+  // Enrolling a person from an uploaded photo. The faces module's detector and embedder, through its tier-2 pool, run on one
   // picture the browser decoded: only its pixels come, so no file and none of its metadata reach the AI host. Every face the detector
   // finds is counted, whatever its size; with exactly one, its crop (a fresh JPEG of the pixels), value, confidence and unit vector come
   // back. Nothing is enhanced or upscaled, and nothing is kept. Not a tier-2 job: no queue, but it takes the module's
@@ -56,22 +56,22 @@ service AiHostControl {
 message AnalysisConfiguration {
   int64 version = 1;
   repeated CameraAnalysis cameras = 2;
-  string hw_decode = 3;              // auto | software | vaapi (D4)
-  string model = 4;                  // detection.model: a registry entry name (D2); a change swaps the model
-  string site_id = 5;                // D30; used in track ids
+  string hw_decode = 3;              // auto | software | vaapi
+  string model = 4;                  // detection.model: a registry entry name; a change swaps the model
+  string site_id = 5;                // used in track ids
 }
 message CameraAnalysis {
   string camera_id = 1;
   bool detector = 2;
   string motion_source = 3;          // server | camera | both
   int32 motion_sensitivity = 4;      // 1-100
-  int32 rate_fps = 5;                // 1-10, the cap of D11
+  int32 rate_fps = 5;                // 1-10, the rate cap
   repeated string labels = 6;        // person | vehicle | animal
-  double min_score = 7;              // 0.3-0.85; the tracker's thresholds derive from it (D13)
+  double min_score = 7;              // 0.3-0.85; the tracker's thresholds derive from it
   repeated Zone zones = 8;
-  double min_box_height = 9;         // percent of frame height (D27)
-  bool ptz = 10;                     // the camera has PTZ; zones then belong to the home view (D26)
-  bool ptz_away_alerts = 11;         // D26
+  double min_box_height = 9;         // percent of frame height
+  bool ptz = 10;                     // the camera has PTZ; zones then belong to the home view
+  bool ptz_away_alerts = 11;         // alerts from tracks seen while a PTZ camera is away
   int32 motion_event_sensitivity = 12; // 1-100: what server motion is kept as a motion event; motion_sensitivity is what wakes the detector. 0 = motion_sensitivity
   // detection.wake. All four false: a control host from before it, and motion_source (3) decides. A newer one still fills
   // motion_source for an older AI host. wake_always runs the detector at rate_fps with no motion gate and comes alone.
@@ -80,10 +80,10 @@ message CameraAnalysis {
   bool wake_camera_events = 15;      // the camera's motion and object events, sent as triggers
   bool wake_sound = 16;              // the camera's audio alarm, sent as triggers
   bool measure_motion = 17;          // the box measures its motion: wake_motion, or wake_always with its motion events recorded
-  // F7, detection.keep_weak: a second tracker keeps tracks of the detections below min_score that the camera's tracker did not take,
+  // detection.keep_weak: a second tracker keeps tracks of the detections below min_score that the camera's tracker did not take,
   // down to this score (0.1-0.3), marked weak. The camera's tracks are the same as with 0 = off.
   double weak_floor = 18;
-  // 1f: the modules switched on for this camera, by manifest id. RunTier2 refuses a job for a module not listed ("module_off").
+  // The modules switched on for this camera, by manifest id. RunTier2 refuses a job for a module not listed ("module_off").
   // Empty from a control host before it: every tier-2 job for the camera is refused.
   repeated string modules = 19;
   // detection.motion_lookback_seconds, 0-3: when server motion wakes the detector, it also sees the frames of this many seconds
@@ -98,30 +98,30 @@ message Zone {
   string kind = 2;                   // zone | object_mask | motion_mask (alert and exclude still read)
   repeated Point points = 3;         // fractions 0..1 of the sub-stream picture (the home view for PTZ)
   repeated string labels = 4;        // an object mask's: the labels it hides, none for every label
-  double min_box_height = 5;         // 0 = the camera's value (D27)
+  double min_box_height = 5;         // 0 = the camera's value
 }
 message Point { float x = 1; float y = 2; }
 message ApplyAnalysisReply { int64 applied_version = 1; repeated string refused_cameras = 2; string refused_model = 3; }
 
 message TriggerRequest { string camera_id = 1; int64 until_unix_ms = 2; string source = 3; string kind = 4; }
 message TriggerReply {}
-// own_move (1k D4): the move that is ending is autotrack's own, whose motion SetPtzMotion sent: its end does not end the tracks.
+// own_move: the move that is ending is autotrack's own, whose motion SetPtzMotion sent: its end does not end the tracks.
 message PtzStateRequest { string camera_id = 1; bool at_home = 2; bool moving = 3; int64 at_unix_ms = 4; bool own_move = 5; }
 message PtzStateReply {}
 
 // A box as fractions 0..1 of the picture: its top-left and bottom-right corners.
 message FrameBox { float x1 = 1; float y1 = 2; float x2 = 3; float y2 = 4; }
-// 1k D2. x and y are fractions of the picture; labels are the labels or sub-labels a target may have (empty: any). at_unix_ms is when
+// x and y are fractions of the picture; labels are the labels or sub-labels a target may have (empty: any). at_unix_ms is when
 // the point was chosen, on the unified timeline; the pick is made on the camera's tracks as they are when the request is taken.
-// stop alone ends the camera's follow. track_id (1k Task 11, a filter's start): follow that track (a TrackChange's id) instead of the one
+// stop alone ends the camera's follow. track_id (a filter's start): follow that track (a TrackChange's id) instead of the one
 // at the point, x and y unused; nothing_there when it is not a live confirmed track of the camera of the labels.
 message FollowRequest { string camera_id = 1; float x = 2; float y = 3; int64 at_unix_ms = 4; repeated string labels = 5; bool stop = 6; string track_id = 7; }
 // refused: nothing_there (no track of the labels at the point, or the track named is gone) | not_running (the camera's analysis does not run); empty when picked
 // or stopped.
-// unmoved: the track picked has not passed D23's moved test (it stands where it was confirmed); start_unix_ms: when it began (0 when
+// unmoved: the track picked has not passed the moved test (it stands where it was confirmed); start_unix_ms: when it began (0 when
 // unknown). A lost follow takes a standing track only when it began after the target was last seen.
 message FollowReply { string track_id = 1; string label = 2; FrameBox box = 3; string refused = 4; string sub_label = 5; bool unmoved = 6; int64 start_unix_ms = 7; }
-// 1k D2: the followed track at one detector step. box is its last matched box shifted by our own motion since; vx and vy its tracker's
+// The followed track at one detector step. box is its last matched box shifted by our own motion since; vx and vy its tracker's
 // speed, fractions of the picture per second; matched whether this step's detections fed it; lost when the follow ended, the last box
 // of it: every follow ends with exactly one lost, its reason ended (the track ended) | replaced (another pick) | stopped | undone (the
 // request that made it was given up by its caller, so this track id may be one the control host never got).
@@ -136,7 +136,7 @@ message TargetBox {
   bool lost = 8;
   string reason = 9;                 // on a lost box only; empty otherwise
 }
-// 1k D2: segment times are on the unified timeline of the frames (the camera's clock corrected by its offset). Picture motion, not the
+// Segment times are on the unified timeline of the frames (the camera's clock corrected by its offset). Picture motion, not the
 // camera's: a pan right moves the picture left (dx < 0). scale_per_s is the rate of the log of the size (0: no zoom). The segments
 // replace what was planned from their first start on.
 message PtzMotion { string camera_id = 1; repeated PtzMotionSegment segments = 2; }
@@ -153,7 +153,7 @@ message AnalysisResult {
     MotionChange motion = 1;
     TrackChange track = 2;
     FeedState feed = 3;
-    TargetBox target = 4;            // 1k D2: the followed track, at every detector step of a followed camera
+    TargetBox target = 4;            // the followed track, at every detector step of a followed camera
     ShedInterval shed = 5;           // detection.recheck_skipped: a closed span of frames the detector had no time for
   }
 }
@@ -161,31 +161,31 @@ message AnalysisResult {
 // and how many. Only with recheck_skipped, and only while a PTZ camera is at home (zones and masks belong to that view). The control
 // host stores them; a span lost with the link or a crash of the AI host is only not looked at again.
 // cut_before and cut_after: a PTZ camera was away or moving just before the span, or left right after it, so nothing past that side may be read with it.
-// away: the frames were skipped while a PTZ camera was away or moving; a second look runs them as away frames, its zones paused (D26).
+// away: the frames were skipped while a PTZ camera was away or moving; a second look runs them as away frames, its zones paused.
 message ShedInterval { string camera_id = 1; int64 from_unix_ms = 2; int64 to_unix_ms = 3; int32 frames = 4; bool cut_before = 5; bool cut_after = 6; bool away = 7; }
 message MotionChange { string camera_id = 1; bool started = 2; int64 at_unix_ms = 3; }
 message TrackChange {
   string camera_id = 1;
-  string track_id = 2;               // <site id>:<AI host start id>:<n> (D30)
+  string track_id = 2;               // <site id>:<AI host start id>:<n>
   string phase = 3;                  // confirmed | updated | ended
   string label = 4;
   string sub_label = 5;
   double max_score = 6;
   int64 start_unix_ms = 7;
   int64 end_unix_ms = 8;             // 0 while open
-  bytes box_path = 9;                // D8; the whole path on confirmed and ended, the tail on updated
+  bytes box_path = 9;                // the whole path on confirmed and ended, the tail on updated
   bytes ground_point_path = 10;
-  repeated ZoneVisit zones = 11;     // D10; empty while a PTZ camera is away (D26)
-  int64 best_frame_at_unix_ms = 12;  // exact, on the unified timeline (D15)
-  bytes best_frame_jpeg = 13;        // set only when the best frame changed (D15); the control host owns the file (VMS-1)
+  repeated ZoneVisit zones = 11;     // empty while a PTZ camera is away
+  int64 best_frame_at_unix_ms = 12;  // exact, on the unified timeline
+  bytes best_frame_jpeg = 13;        // set only when the best frame changed; the control host owns the file
   repeated string entered_now = 14;  // zone ids entered since the previous change
   string model = 15;
   string model_version = 16;
-  bool ptz_away = 17;                // seen while the PTZ camera was away from home (D26)
-  // F7: a track of the weak tracker: every detection of it was below min_score (only with weak_floor). Its best frame is one small
+  bool ptz_away = 17;                // seen while the PTZ camera was away from home
+  // A track of the weak tracker: every detection of it was below min_score (only with weak_floor). Its best frame is one small
   // thumbnail.
   bool weak = 18;
-  // Reported only as it ended, short of D23's moved test (a track autotrack followed, or a person a PTZ move ended): its object and event are
+  // Reported only as it ended, short of the moved test (a track autotrack followed, or a person a PTZ move ended): its object and event are
   // kept, but it alerts no one. Only on an ended change.
   bool late_kept = 19;
 }
@@ -199,19 +199,19 @@ message AiStatusReply {
   string model_version = 3;
   bool model_loaded = 4;
   repeated CameraAnalysisStatus cameras = 5;
-  int32 capacity_estimate = 6;       // Task 10b
+  int32 capacity_estimate = 6;
   int64 model_load_ms = 7;
-  string start_id = 8;               // D30
-  double gpu_busy = 9;               // 0..1 from DRM fdinfo; -1 when unavailable (displayed only, D11)
+  string start_id = 8;
+  double gpu_busy = 9;               // 0..1 from DRM fdinfo; -1 when unavailable
   int64 gpu_memory_bytes = 10;       // -1 when unavailable
-  repeated ModelInfo models = 11;    // the registry (D2)
+  repeated ModelInfo models = 11;    // the registry
   repeated CodecSupport hardware_decode = 12;  // what the driver decodes on VA-API, probed once at start; empty when not measured (no FFmpeg)
   optional double process_cpu_percent = 13;    // the AI host process, percent of the whole machine; unset until two readings
   DetectorFrames detector_frames = 14;         // what each live frame took; unset from an older AI host and without a runtime
   RecheckPacingTotals recheck_pacing = 15;     // the second look's pace; unset from an older AI host and without a runtime
-  WorkerInfo worker = 50;           // 1f D17: what this worker has, probed once at start; unset from an older AI host (one CPU worker)
-  repeated ModuleStatus modules = 51;  // 1f: per module this worker runs; empty until the tier-2 executor (1f Task 7)
-  repeated SentModel sent_models = 52; // 1d Task 18b: the models of the library this AI host keeps; empty from an older one
+  WorkerInfo worker = 50;           // what this worker has, probed once at start; unset from an older AI host (one CPU worker)
+  repeated ModuleStatus modules = 51;  // per module this worker runs; empty until the tier-2 executor
+  repeated SentModel sent_models = 52; // the models of the library this AI host keeps; empty from an older one
   // The revision of this contract the AI host speaks (AiContractRevision). Absent or 0: revision 1. The update gate checks a separate
   // AI host's against the target release's contracts.aiHost; the one in the image is updated with it and is not checked.
   int32 contract_revision = 53;
@@ -239,7 +239,7 @@ message RecheckPacingTotals {
   int64 frames = 2;                  // the frames it let into the detector in that time (its pace is frames / running_seconds)
   int64 live_skips = 3;              // live frames skipped for want of time (busy skips) because they waited behind a job's frame
 }
-// The worker a module is placed on (1f D17): the AI host's machine, local or remote (deployment shape b).
+// The worker a module is placed on: the AI host's machine, local or remote (deployment shape b).
 message WorkerInfo {
   string worker_id = 1;              // "local" for the AI host on the box's socket; the machine's name for a remote one
   int32 cpu_cores = 2;
@@ -257,7 +257,7 @@ message ModuleStatus {
   double cpu_seconds_hour = 4;       // the jobs' time outside the models in the last hour: reading, decoding, cutting out
   double accelerator_seconds_hour = 5;
   int32 restarts = 6;
-  // 1f Task 7: when a job of the module outlived its time limit and its work has not returned since (a native call that does not
+  // When a job of the module outlived its time limit and its work has not returned since (a native call that does not
   // come back); 0 when none. While set the module refuses every job; the control host raises a health alarm.
   int64 stuck_since_unix_ms = 7;
   // AI load (2026-11-15): running totals since the AI host started (start_id), which the host counts itself around every job it
@@ -274,13 +274,13 @@ message ModuleStatus {
   double job_ms_p95 = 14;            // 0 below 5 jobs
   TimeCounts model_run = 15;         // the wall time of each run of the module's models on a frame
 }
-// One tier-2 job (1f D5): an object of ours, one module, a window of the recording.
+// One tier-2 job: an object of ours, one module, a window of the recording.
 message Tier2Job {
   string job_id = 1;
   string module = 2;                 // a manifest id
   string camera_id = 3;
   string object_id = 4;
-  // alert | detection | catchup | reindex; offset (1f Task 8): the core's sub-to-main measurement, module "_core", no object, no path;
+  // alert | detection | catchup | reindex; offset: the core's sub-to-main measurement, module "_core", no object, no path;
   // recheck (detection.recheck_skipped): the core's second look over a span of frames the detector skipped, module "_core", no object: the
   // window is read from read_stream ("sub", or empty for the main stream scaled down, at sub_to_main_offset_ms) in the background read lane and
   // run through recheck_camera. Its tracks come back in Tier2Reply.found, on the sub stream's timeline.
@@ -290,28 +290,28 @@ message Tier2Job {
   int64 from_unix_ms = 6;
   int64 to_unix_ms = 7;
   repeated int64 moments_unix_ms = 8;  // the track's best moments; only these are run (each decoded from its GOP's keyframe). Empty: scan the window
-  bytes box_path = 9;                // the sub-stream box path (1d D8): the search area. Empty: the whole frame
+  bytes box_path = 9;                // the sub-stream box path: the search area. Empty: the whole frame
   float sub_width = 10;              // the probe's sub-stream size, for the aspect mapping
   float sub_height = 11;
-  // How much later the main stream shows a moment than the sub stream (main = sub + offset): the camera's measured offset (1f
-  // Task 8). 0 while unmeasured, when the control host widens the window and the moments by 500 ms either way instead (widen_ms).
+  // How much later the main stream shows a moment than the sub stream (main = sub + offset): the camera's measured offset.
+  // 0 while unmeasured, when the control host widens the window and the moments by 500 ms either way instead (widen_ms).
   int32 sub_to_main_offset_ms = 12;
   int64 path_start_unix_ms = 13;     // what box_path's milliseconds count from: the track's start
-  // The control host's grant for the recorded reads of this job (spec "Recorded reads by the AI host"; 1f Task 9). Passed through to
+  // The control host's grant for the recorded reads of this job . Passed through to
   // the media core untouched; the AI host cannot mint or widen one. Empty until grants land.
   string read_grant = 14;
-  // 1f Task 8: while the camera's offset is unmeasured, how far each best moment is widened either way: the moment is scanned over
+  // While the camera's offset is unmeasured, how far each best moment is widened either way: the moment is scanned over
   // [moment - widen, moment + widen] like a window (from/to come widened already). 0 once measured.
   int32 widen_ms = 15;
-  // 1f Task 11: the module's own settings (its manifest's "settings") resolved for the camera, by path, in invariant text: what its
+  // The module's own settings (its manifest's "settings") resolved for the camera, by path, in invariant text: what its
   // family needs of them (the plates' least height). The core reads none of them. Empty from a control host before it.
   map<string, string> settings = 16;
-  // 1g D17: the camera's privacy masks, each a polygon in fractions of the whole picture. Every decoded frame has them filled black
+  // The camera's privacy masks, each a polygon in fractions of the whole picture. Every decoded frame has them filled black
   // before any family sees it, so nothing under a mask reaches a model, a picture or a vector. A job whose track is half or more under
-  // the masks at every moment is answered done with the reason skipped_masked, unread. None from a control host before 1g.
+  // the masks at every moment is answered done with the reason skipped_masked, unread. None from an older control host.
   repeated MaskPolygon privacy_masks = 17;
   string mask_revision = 18;          // a short name of the masks sent: equal names, equal masks. Empty for none
-  // 1g Task 4: the track's label (person, vehicle, ...), so a family answers only its label's attributes. Empty for a scene job (no
+  // The track's label (person, vehicle, ...), so a family answers only its label's attributes. Empty for a scene job (no
   // object) and from a control host before it.
   string label = 19;
   // Which recorded stream the job reads: empty or "main" (the default), or "sub" when the control host found the main stream gone for
@@ -319,7 +319,7 @@ message Tier2Job {
   string read_stream = 20;
   // A recheck job's camera, as the control host would configure it now: the job needs nothing applied on this AI host.
   CameraAnalysis recheck_camera = 21;
-  bool recheck_away = 22;             // the span was skipped while the PTZ camera was away: run it as away frames, zones paused (D26)
+  bool recheck_away = 22;             // the span was skipped while the PTZ camera was away: run it as away frames, zones paused
   // Learned places on the camera's picture where a module's finding is known not to be one (on-screen text such as the camera's clock):
   // the module's family drops a finding on one and chooses among the rest (the plates read the box first and keep a read that fits an
   // enabled format, which the control host then un-learns the place for), and the reply names the places that dropped one
@@ -335,19 +335,19 @@ message Tier2Reply {
   string state = 2;                  // done | no_footage | failed | refused
   repeated Enrichment enrichments = 3;
   double accelerator_seconds = 4;    // inside the module's models
-  double wall_seconds = 5;           // the whole job, reading and decoding included (what the usage counts; Task 1)
+  double wall_seconds = 5;           // the whole job, reading and decoding included
   // Why, when not done. refused: busy | read_busy | yielded (background work that gave its place to a live job; worth asking again), module_off | module_failed | unknown_module | invalid |
   // read_not_allowed | unavailable. no_footage: gone | not_written | start_gone | empty. failed: timeout | model | decoder | read |
   // module_failed (anything else that went wrong in the job; it counts against the module). done without a reading on an offset
   // job: no_change (nothing moved in the window to align the streams on; the stored offset stands). done with nothing read:
-  // skipped_masked (1g D17: the track was half or more under the privacy masks at every moment).
+  // skipped_masked (the track was half or more under the privacy masks at every moment).
   string reason = 6;
-  // An offset job's answer (1f Task 8); unset on every other job and when no_change.
+  // An offset job's answer; unset on every other job and when no_change.
   StreamOffsetReading stream_offset = 7;
   // AI load (2026-11-15): the module's own figures after the job, at most 8, by the ids its manifest declares. The AI host passes
   // them on unread; the control host keeps only declared ids with finite values and drops the rest.
   repeated ModuleFigure figures = 8;
-  // 1g Task 11: the job's mask_revision, sent back on every answer, so the control host stores what the frames were masked with and
+  // The job's mask_revision, sent back on every answer, so the control host stores what the frames were masked with and
   // lets go of an answer made with masks the camera no longer has.
   string mask_revision = 9;
   // The job's read_stream as it was read ("main" or "sub"), so what the answer made records where it came from.
@@ -391,19 +391,19 @@ message StreamOffsetReading {
   int32 resolution_ms = 6;           // what offset_ms is good to: half a frame of the slower stream
 }
 message Enrichment {
-  string kind = 1;                   // plate (1f); face, ... later
+  string kind = 1;                   // plate, face, ...
   string model = 2;
   string model_version = 3;
   string value_json = 4;
   double confidence = 5;
-  bytes crop_jpeg = 6;               // the finding (the plate); the control host owns the files (VMS-1)
+  bytes crop_jpeg = 6;               // the finding (the plate); the control host owns the files
   bytes context_jpeg = 7;            // the cut-out around the object (the vehicle)
   int64 at_unix_ms = 8;              // on the sub stream's timeline, like the job's window
   // Where crop_jpeg and context_jpeg were cut from, as x, y, width and height in fractions of the frame (4 values each; none from an
   // older AI host): the control host lays a camera's privacy masks over them for that part of the picture.
   repeated float crop_window = 9;
   repeated float context_window = 10;
-  // 1g D3: the finding's picture as a vector of the module's image model, unit length; empty for none.
+  // The finding's picture as a vector of the module's image model, unit length; empty for none.
   // Smart search answers an object job with one kind "appearance" enrichment per kept crop (its best k <= 3 by size), each with its
   // own vector, never averaged; at_unix_ms its moment; model and model_version what made its attributes (the image tower, zero-shot);
   // value_json {"attributes": {"upper_color": {"red": 0.83}}}, the track label's values at or above the floor 0.2; confidence the
@@ -413,11 +413,11 @@ message Enrichment {
   string vector_model = 12;
   string vector_model_version = 13;
 }
-// 1g D11: a search sentence to encode with the named text model.
+// A search sentence to encode with the named text model.
 message TextEmbedRequest { string text = 1; string model = 2; }
 // The sentence's vector, unit length, with the model and version that made it; refused says why there is none (see EmbedText).
 message TextEmbedReply { repeated float vector = 1; string model = 2; string model_version = 3; string refused = 4; }
-// 1h Q6: one picture as packed BGR24 rows, at most ModelLimits.MaxTestSide on its long side and MaxTestPixels in all.
+// One picture as packed BGR24 rows, at most ModelLimits.MaxTestSide on its long side and MaxTestPixels in all.
 message FacePhotoRequest { string module = 1; int32 width = 2; int32 height = 3; bytes bgr = 4; }
 // faces: how many faces the detector found. The rest only with exactly one: its value as a sighting's (box, landmarks, quality, size_px),
 // the detector's confidence, its crop as a JPEG made from the pixels, its unit vector and the embedder that made it.
@@ -463,13 +463,13 @@ message CameraAnalysisStatus {
   double inference_ms = 3;
   double decoded_fps = 4;
   int32 rate_in_force = 5;
-  int64 shed_frames_hour = 6;        // D11
+  int64 shed_frames_hour = 6;        // frames shed in the last hour
   string feed = 7;
   bool motion = 8;
   bool ptz_away = 9;
   bool lower_sub_fps_advised = 10;   // the camera's decoding takes a large share of the box: lower its sub stream to 5-10 fps
   string decode_path = 11;           // vaapi | software, from the last decoded frame (a fallback included); empty before the first
-  optional int64 shed_frames_total = 12;  // frames shed since the camera's analysis started (D11): a running total; lower after a restart
+  optional int64 shed_frames_total = 12;  // frames shed since the camera's analysis started: a running total; lower after a restart
   // detection.motion_lookback_seconds: frames from before a server-motion wake sent to the detector since the camera's analysis
   // started, each an inference more than the wake alone: a running total; lower after a restart
   int64 lookback_frames_total = 13;

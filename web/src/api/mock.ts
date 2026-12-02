@@ -101,7 +101,7 @@ const MOCK_PRIVACY_PRESETS: PrivacyPreset[] = Object.entries(
 const CONNECTING_MS = 3000;
 
 /**
- * What the retired `events.counted` held on the mock box when it converted (F8 item 7): the camera's
+ * What the retired `events.counted` held on the mock box when it converted: the camera's
  * analytics, our detector and tamper. Its "Camera alarms" filter (mockFilters) holds the same kinds.
  */
 const COUNTED_AT_CONVERSION: readonly { source: string; kind?: string }[] = [
@@ -121,7 +121,7 @@ export const MOCK_ONVIF_PASSWORD = 'sim-camera-1';
 
 /** The mock's only account. Test values, not real credentials. */
 /**
- * A stall of the camera's main stream, as the mocked box has it (Task 86): `MOCK_STALL_AGO_MS`
+ * A stall of the camera's main stream, as the mocked box has it: `MOCK_STALL_AGO_MS`
  * before the box was made, for `MOCK_STALL_MS`, main has no footage and sub has. A browser test
  * opens Playback inside it.
  */
@@ -131,7 +131,7 @@ export const MOCK_STALL_MS = 10_000;
 export const MOCK_ADMIN_USERNAME = 'admin';
 export const MOCK_ADMIN_PASSWORD = 'sim-admin-1';
 
-/** What the server can send in Phase 1: every device is a camera, with no link quality or event. */
+/** What the server can send today: every device is a camera, with no link quality or event. */
 function seedDevices(): Device[] {
   return [
     device('gate', 'Gate', 'Bullet 4K', '192.0.2.21'),
@@ -529,7 +529,7 @@ const isRtsp = (address: string) =>
   !/[;/&#](password|passwd|pwd|pass)=/i.test(address.replace(/\?[^#]*/, ''));
 const RTSP_MESSAGE =
   'Must be an rtsp:// address, with no login in its path: put the login in the login fields, or before the host (rtsp://user:password@host/…).';
-/** The server refuses rtsps:// until RTSPS ingest exists (Phase 1b, Task 6). */
+/** The server refuses rtsps:// until RTSPS ingest exists. */
 const RTSPS_MESSAGE = 'RTSPS streams are not supported yet; use rtsp://.';
 /** Why an address is refused: rtsps:// has its own answer, anything else the rule `otherwise`. */
 const complaintAbout = (address: string, otherwise: string) =>
@@ -660,7 +660,7 @@ export interface MockOptions {
    * switch on a module whose models the catalogue does not have yet, and its screens are drawn.
    */
   modelsFor?: readonly string[];
-  /** The worker that reads a Smart search sentence is away (1g): a sentence it never read is answered with `textNotRead`. */
+  /** The worker that reads a Smart search sentence is away: a sentence it never read is answered with `textNotRead`. */
   smartSearchWorkerAway?: boolean;
   /** No text model reads a Smart search sentence (a fresh install): a sentence it never read is answered `model_missing`. */
   smartSearchModelMissing?: boolean;
@@ -668,7 +668,7 @@ export interface MockOptions {
   modules?: readonly ModuleInfo[];
   /**
    * Whether the demo box detects on its last camera (true unless asked): false is a box where
-   * detection is off on every camera, so its screens are not drawn (1f Task 4, Q8).
+   * detection is off on every camera, so its screens are not drawn.
    */
   detection?: boolean;
   /**
@@ -765,7 +765,7 @@ export function createMockControlPlane(
   const findDevice = (id: string) => devices.find((candidate) => candidate.id === id);
   /** The share token of the request being answered, from its `X-Bullseye-Share` header. */
   let shareToken: string | null = null;
-  /** The Phase 1b routes: people, events, the audit log, notifications, cases, network, time. */
+  /** The routes of people, events, the audit log, notifications, cases, network, time. */
   const phase1b = createMockPhase1b({
     now,
     cameraName: (cameraId) => findDevice(cameraId)?.name ?? null,
@@ -790,7 +790,7 @@ export function createMockControlPlane(
     cameraIds: () =>
       devices.filter((device) => device.kind === 'camera').map((device) => device.id),
     countsEvent: (_cameraId, source, kind) => countedAsConverted(source, kind),
-    // The mock box converted its Alert column into "Camera alarms" (F8 item 7): the retired list is empty.
+    // The mock box converted its Alert column into "Camera alarms": the retired list is empty.
     countedOf: (): CountedType[] => [],
     recordsEvent: (cameraId, source, kind) =>
       settingsStore.cameraValue(cameraId, `events.record.${source}.${kind}`) !== false,
@@ -817,7 +817,7 @@ export function createMockControlPlane(
     settingsStore.updateCamera('gate', { values: { 'retention.cap_regular_hq': 12 } });
   }
 
-  /** The Phase 1c routes: event search and footage days. Their visibility is the 1b mock's own. */
+  /** The routes of event search and footage days. Their visibility is `mockPhase1b`'s own. */
   /** The box's zone, as its settings say. */
   const boxZone = () => {
     const zone = settingsStore.globalValue('time.zone');
@@ -825,7 +825,7 @@ export function createMockControlPlane(
   };
   const phase1c = createMockPhase1c({
     now,
-    // Made below with the modules: their read events and their text and lists (1f Task 18).
+    // Made below with the modules: their read events and their text and lists.
     moduleSearch: () => phase1f.moduleSearch(),
     // Made below: the review feed's events, which a notice's link may name.
     feedEvent: (eventId) => {
@@ -851,10 +851,10 @@ export function createMockControlPlane(
     zone: () => boxZone(),
   });
 
-  /** The Phase 1d routes: zones, the review feed and intelligence. Their visibility is the 1b mock's own. */
+  /** The routes of zones, the review feed and intelligence. Their visibility is `mockPhase1b`'s own. */
   const phase1d = createMockPhase1d({
     now,
-    // The 1b mock has no camera-only check; its event rule is the one for a camera's events.
+    // `mockPhase1b` has no camera-only check; its event rule is the one for a camera's events.
     maySeeCamera: (cameraId) =>
       phase1b.maySeeEvent({ cameraId, source: 'server_analytics', kind: 'review' }),
     mayPlayBack: (cameraId) => phase1b.mayPlayBack(cameraId),
@@ -875,7 +875,7 @@ export function createMockControlPlane(
     globalSetting: (path) => settingsStore.globalValue(path),
   });
 
-  /** The filters routes (F5a): the built-ins, the 1d mock's rules and views as filters, and its own. */
+  /** The filters routes: the built-ins, `mockPhase1d`'s rules and views as filters, and its own. */
   const filters = createMockFilters({
     now,
     userId: () => phase1b.userId(),
@@ -917,7 +917,7 @@ export function createMockControlPlane(
           : { inherit: ['autotrack.follow_everything'] },
       );
     },
-    // As the box's follow rule check (1k D13): the camera's own words first.
+    // As the box's follow rule check: the camera's own words first.
     followRefusal: (cameraId) => {
       const name = findDevice(cameraId)?.name ?? cameraId;
       if (settingsStore.cameraValue(cameraId, 'autotrack.enabled') !== true)
@@ -929,14 +929,14 @@ export function createMockControlPlane(
     },
   });
 
-  /** The System page's route: administrators only (the 1b mock gives them every right). */
+  /** The System page's route: administrators only (`mockPhase1b` gives them every right). */
   const system = createMockSystem({
     now,
     mayChangeSystemSettings: () => phase1b.mayManageSystem(),
     version: () => phase1b.runningVersion(),
   });
 
-  /** The Phase 1e routes: what a camera's streams carry as audio, and the audio encoder. */
+  /** The audio routes: what a camera's streams carry as audio, and the audio encoder. */
   const phase1e = createMockPhase1e({
     now,
     hasCamera: (cameraId) => findDevice(cameraId) !== undefined,
@@ -1009,7 +1009,7 @@ export function createMockControlPlane(
   const encoders = createMockEncoders();
   const roleOf = (query: URLSearchParams): 'main' | 'sub' =>
     query.get('role') === 'sub' ? 'sub' : 'main';
-  /** The cameras' PTZ (Task 65). The router puts a route's `{key}` in the query. */
+  /** The cameras' PTZ. The router puts a route's `{key}` in the query. */
   const ptz = createMockPtz(undefined, () => (signedIn ? phase1b.me().name : null));
   /** A camera's PTZ as the box answers it: switched off (`ptz.enabled`), a camera that reports PTZ counts as fixed. */
   const ptzCaps = (cameraId: string): PtzCapabilities => {
@@ -1076,7 +1076,7 @@ export function createMockControlPlane(
   const session = (): Session => {
     if (!signedIn) return { state: 'signedOut', userName: null, me: null };
     const me = phase1b.me();
-    return { state: 'signedIn', userName: me.name, me };
+    return { state: 'signedIn', userName: me.name, me, version: phase1b.runningVersion() };
   };
 
   /** A settings answer of the store as the API's answer. */
@@ -1286,7 +1286,7 @@ export function createMockControlPlane(
   };
   const footageOf = (id: string): [number, number][] => [...(archived[id] ?? []), ...recorded];
   // A stall of the main stream alone: the connection stayed up, the stream said nothing, and its
-  // coverage is split there (the recorder marks it, Task 86). Sub is whole.
+  // coverage is split there. Sub is whole.
   const stalled: [number, number][] = [
     [now - MOCK_STALL_AGO_MS, now - MOCK_STALL_AGO_MS + MOCK_STALL_MS],
   ];
@@ -1373,7 +1373,7 @@ export function createMockControlPlane(
           }),
         );
 
-  /** The Phase 1j routes: live views and the order of All cameras. */
+  /** The routes of live views and the order of All cameras. */
   const phase1j = createMockPhase1j({
     now,
     cameraIds: () => devices.map((device) => device.id),
@@ -1413,7 +1413,7 @@ export function createMockControlPlane(
     },
   });
 
-  // The demo box detects on its last camera (1f Task 4), so detection's screens are drawn; a test
+  // The demo box detects on its last camera, so detection's screens are drawn; a test
   // asks for a box where it is off on every camera. Seeded once the event log exists, which a
   // settings answer reads.
   const detector = devices.at(-1);
@@ -1423,7 +1423,7 @@ export function createMockControlPlane(
 
   /** The models of the modules the demo starts on (`?modules=`): catalogued and present. */
   const demoTasks = modelTasksOf(options.modelsFor ?? []);
-  /** The Phase 1f routes: the modules, the tier-2 backlog, plates and re-index. */
+  /** The routes of the modules, the tier-2 backlog, plates and re-index. */
   const phase1f = createMockPhase1f({
     now,
     cameraIds: () => devices.map((device) => device.id),
@@ -1452,7 +1452,7 @@ export function createMockControlPlane(
       phase1d.modelsMissing(tasks).filter((need) => !demoTasks.includes(need.task)),
     ...(options.modules ? { extraModules: options.modules } : {}),
     ...(options.reindexRuns ? { reindexRuns: options.reindexRuns } : {}),
-    // A list is born with its filter (1f Task 14): public, named as the list. Its list_match
+    // A list is born with its filter: public, named as the list. Its list_match
     // condition is the box's; the mock's filter holds the plate reads.
     listFilter: {
       make: (name) => {
@@ -2076,7 +2076,7 @@ export function createMockControlPlane(
       if (!manual && isAdopted(camera.id)) {
         return problem(409, 'The camera is a device already', { type: PROBLEM_CAMERA_EXISTS });
       }
-      // The device id is a slug of the name, numbered on collision (D17), for both ways in.
+      // The device id is a slug of the name, numbered on collision, for both ways in.
       const storedName = request?.name?.trim() || camera.name;
       const deviceId = uniqueId(storedName, (taken) => devices.some((d) => d.id === taken));
       const created = device(deviceId, storedName, camera.model, camera.address, {

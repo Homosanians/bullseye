@@ -20,8 +20,8 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// A project decision, F5b: a box after the switch. The admins are told once how many subscriptions used to notify only while armed (owner); a user
-/// made later gets their role's subscriptions; the notification-matrix route reads and writes the subscriptions (R9).
+/// A box after the switch. The admins are told once how many subscriptions used to notify only while armed (owner); a user
+/// made later gets their role's subscriptions; the notification-matrix route reads and writes the subscriptions.
 /// </summary>
 public sealed class SwitchedBoxTests
 {
@@ -51,14 +51,14 @@ public sealed class SwitchedBoxTests
         FakeNotificationChannel.Call told = Assert.Single(push.Calls);
         Assert.Equal(ControlHostFixture.AdminUser, host.Services.GetRequiredService<AccountStore>().FindUser(told.UserId)!.Name);
         Assert.Equal("3 subscriptions used to notify only while armed and now always do", told.Notice.Body);
-        // What notifies whom is on the Events page now (E2 review): the notice opens its Notifications tab.
+        // What notifies whom is on the Events page now: the notice opens its Notifications tab.
         Assert.Equal("#/events/notifications", told.Notice.Path);
     }
 
     [Fact]
     public async Task An_armed_only_notice_cut_off_by_a_stop_tells_the_other_admins_at_the_next_start_and_never_repeats()
     {
-        // Review finding 7: told per admin. A stop after the first admin's notice leaves the rest for the next start; the first is not told twice.
+        // Told per admin. A stop after the first admin's notice leaves the rest for the next start; the first is not told twice.
         var push = new FakeNotificationChannel("push");
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton<INotificationChannel>(push));
         host.Services.GetRequiredService<AccountStore>().CreateUser(
@@ -167,7 +167,7 @@ public sealed class SwitchedBoxTests
     [Fact]
     public async Task An_old_route_write_carries_only_what_it_changed_and_never_undoes_the_new_routes_edits()
     {
-        // Review finding 1: once switched the new tables are the truth. An admin makes the rule's filter urgent, turns its footage keeping off
+        // Once switched the new tables are the truth. An admin makes the rule's filter urgent, turns its footage keeping off
         // and changes its conditions through the new routes; a later save of the rule through the old route that only renames it carries the
         // name, and nothing else.
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
@@ -204,7 +204,7 @@ public sealed class SwitchedBoxTests
     [Fact]
     public async Task An_unrelated_matrix_save_or_rule_rename_leaves_a_users_own_subscription_to_a_rule_that_does_not_push()
     {
-        // Review finding 2: outside the re-run, a sync touches only the rows that changed (or the one rule written).
+        // Outside the re-run, a sync touches only the rows that changed (or the one rule written).
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await host.SignInAsync();
         MediaLinkTests.AddCamera(host, "gate");
@@ -244,7 +244,7 @@ public sealed class SwitchedBoxTests
     [Fact]
     public async Task A_retry_the_matrix_left_pending_at_the_upgrade_is_still_delivered_after_the_switch()
     {
-        // Review finding 6: a notice the matrix path took and a channel asked to retry has no notice log row; after the restart into the
+        // A notice the matrix path took and a channel asked to retry has no notice log row; after the restart into the
         // subscriptions it is delivered on the old path's terms, never dropped.
         await using AlertWalk walk = await AlertWalk.StartAsync();
         CountedBox.Set(walk.Host.Services, [new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Tamper)]);

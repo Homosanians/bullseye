@@ -2,8 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
- * The "N camera events" dialog a folded mark opens shows each event's picture (
- * "in multiple events both on pc and mobile there should be snapshots in such window"): the strip's
+ * The "N camera events" dialog a folded mark opens shows each event's picture: the strip's
  * still, or its placeholder, named for the event; beside the facts on a desktop, above them on a
  * phone held upright; whole, with nothing scrolling sideways. Over the mocked box (Gate).
  */

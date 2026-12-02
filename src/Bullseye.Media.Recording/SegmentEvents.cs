@@ -23,7 +23,7 @@ public readonly record struct SegmentGrowth(long SizeBytes, long DurationTicks, 
     public KeyframeEntry Keyframe => new(Saturate(FragmentTimeTicks), Saturate(FragmentOffset));
 
     /// <summary>
-    /// For a segment with an audio track (D3), the whole track so far: every audio fragment appended up to this growth and
+    /// For a segment with an audio track, the whole track so far: every audio fragment appended up to this growth and
     /// the spans filled with silence. The whole of it each time, never what was added, so a growth that is left out (see
     /// <see cref="SegmentEvents"/>) loses nothing the next one does not carry. Null for a segment without audio.
     /// </summary>
@@ -41,7 +41,7 @@ public readonly record struct SegmentGrowth(long SizeBytes, long DurationTicks, 
 
 /// <summary>
 /// Where a recorder reports what it does to segments, for the index. This is the seam the media
-/// core connects (Task 20); the recorder knows nothing of what is behind it.
+/// core connects; the recorder knows nothing of what is behind it.
 /// <para>
 /// Order, for one segment: <see cref="Opened"/> once, <see cref="Grown"/> once per fragment,
 /// <see cref="Closed"/> once. A segment that could not be begun in the store is not reported at all.

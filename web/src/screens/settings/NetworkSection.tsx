@@ -350,7 +350,7 @@ export function ConnectivityCard() {
   );
 }
 
-/** Settings › Network (Q14): the network as the box sees it, the public address, and a connectivity check. */
+/** Settings › Network: the network as the box sees it, the public address, and a connectivity check. */
 export function NetworkSection({ scope }: ScopeProps) {
   const state = useNetworkFacts();
   return (

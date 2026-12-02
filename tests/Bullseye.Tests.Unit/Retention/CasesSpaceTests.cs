@@ -4,7 +4,8 @@ using Bullseye.Media.Retention;
 namespace Bullseye.Tests.Unit.Retention;
 
 /// <summary>
-/// The space held by cases: the bytes of the footage cases lock, and the
+/// The space held by cases (the space cases reserve must be visible, in total and
+/// what nothing else keeps): the bytes of the footage cases lock, and the
 /// part only cases keep, which regular and event retention would already have deleted. The second is what the plan of the same
 /// footage without the locks deletes among the locked segments. Every size differs, so no figure stands in for another.
 /// </summary>

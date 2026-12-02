@@ -3,7 +3,7 @@ using System.Diagnostics;
 
 namespace Bullseye.Tools.AiSpike;
 
-/// <summary>Step 2.2: model speed and throughput under concurrency, per model and per runtime.</summary>
+/// <summary>Model speed and throughput under concurrency, per model and per runtime.</summary>
 internal static class ModelBench
 {
     private const string ModelsDir = "/app/models";

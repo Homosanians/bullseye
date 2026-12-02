@@ -13,7 +13,8 @@ import manifest from './manifest.json';
 import { formatDate } from '../../time/boxTime';
 
 /*
- * Face recognition's settings are the faces module's. The core draws none of them: its switch is on Settings
+ * Face recognition's settings are the faces module's. The core draws
+ * none of them: its switch is on Settings
  * › Modules, a camera's own value and the module's own settings are its contributions. While the
  * catalogue has no face models it is not available yet, so nothing of it is drawn anywhere else.
  */

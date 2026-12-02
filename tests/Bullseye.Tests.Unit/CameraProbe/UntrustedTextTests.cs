@@ -8,13 +8,13 @@ namespace Bullseye.Tests.Unit.CameraProbe;
 
 /// <summary>
 /// The one rule for text that came from a camera or from a library speaking about one:
-/// <see cref="HostScrubber.Untrusted"/>. The inputs are those a reviewer attacked the probe
-/// with: escape sequences, a newline that forges a log line, a bar that adds table columns,
+/// <see cref="HostScrubber.Untrusted"/>. The inputs are the attacks tried on the probe:
+/// escape sequences, a newline that forges a log line, a bar that adds table columns,
 /// direction overrides, host names, and the login echoed back in every encoding.
 /// </summary>
 public class UntrustedTextTests
 {
-    private const string User = "ivan-the-installer";
+    private const string User = "userb-the-installer";
     private const string Password = "Zx81-kettle drum/&<p";
 
     private static HostScrubber Scrubber(string user = User, string password = Password)
@@ -104,7 +104,7 @@ public class UntrustedTextTests
     [InlineData("see 198.51.\r\n100.7")]
     [InlineData("at cam-front\t.lan")]
     [InlineData("at nvr.corp\u0000.example")]
-    [InlineData("user ivan-the-\ninstaller")]
+    [InlineData("user userb-the-\ninstaller")]
     [InlineData("password Zx81-kettle\u001b drum/&<p")]
     [InlineData("rtsp://192.0.\u009b2.10/a")]
     public void A_control_character_inside_an_address_or_the_login_does_not_get_it_through(string text)
@@ -114,7 +114,7 @@ public class UntrustedTextTests
         // Read as a person would read it: with the marks of the removed characters taken out again.
         string read = cleaned.Replace("?", string.Empty, StringComparison.Ordinal);
         Assert.All(
-            (string[])["192.0", "2.10", "198.51", "100.7", "cam-front", ".lan", "corp", "example", "ivan", "installer", "kettle", "drum"],
+            (string[])["192.0", "2.10", "198.51", "100.7", "cam-front", ".lan", "corp", "example", "userb", "installer", "kettle", "drum"],
             part => Assert.DoesNotContain(part, read, StringComparison.OrdinalIgnoreCase));
         Assert.All(cleaned, letter => Assert.InRange(letter, ' ', '~'));
     }
@@ -180,15 +180,15 @@ public class UntrustedTextTests
         { "packed for a Basic header", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{User}:{Password}")) },
         { "packed, behind the word Basic", "Authorization: Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{User}:{Password}")) },
         { "the user name in capitals", User.ToUpperInvariant() },
-        { "the user name percent-encoded", Uri.EscapeDataString("ivan the/installer") },
+        { "the user name percent-encoded", Uri.EscapeDataString("userb the/installer") },
     };
 
     [Theory]
     [MemberData(nameof(Spellings))]
     public void The_login_is_masked_in_every_spelling_a_camera_could_echo(string spelling, string echoed)
     {
-        HostScrubber scrubber = spelling.EndsWith("percent-encoded", StringComparison.Ordinal) && echoed.StartsWith("ivan%20", StringComparison.Ordinal)
-            ? Scrubber("ivan the/installer", Password)
+        HostScrubber scrubber = spelling.EndsWith("percent-encoded", StringComparison.Ordinal) && echoed.StartsWith("userb%20", StringComparison.Ordinal)
+            ? Scrubber("userb the/installer", Password)
             : Scrubber();
 
         string cleaned = scrubber.Untrusted($"the device said {echoed} back", HostScrubber.DetailCap);
@@ -198,7 +198,7 @@ public class UntrustedTextTests
         Assert.EndsWith(" back", cleaned, StringComparison.Ordinal);
         Assert.DoesNotContain("kettle", cleaned, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("drum", cleaned, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("ivan", cleaned, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("userb", cleaned, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("aXZhbi", cleaned, StringComparison.Ordinal);
     }
 

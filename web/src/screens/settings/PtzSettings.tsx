@@ -111,7 +111,7 @@ export function ClickToMoveRow({
 
 /**
  * The PTZ section of a camera's Settings: its PTZ controls switch (`ptz.enabled`), what the camera does (the capability record, as the box
- * tested it), the self-test, and the camera's own return-home time; then its Autotrack group (1k Task 9). Switched off, the camera counts as
+ * tested it), the self-test, and the camera's own return-home time; then its Autotrack group. Switched off, the camera counts as
  * fixed: the switch and one line stand for the PTZ and Autotrack cards. A camera that reports no PTZ, or a user who may not control it,
  * sees nothing here.
  */

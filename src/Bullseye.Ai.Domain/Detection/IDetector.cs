@@ -3,7 +3,7 @@ using Bullseye.Ai.Domain.Decode;
 namespace Bullseye.Ai.Domain.Detection;
 
 /// <summary>
-/// A loaded model on one device (D2). One instance serves every camera, one call at a time; it is not thread-safe.
+/// A loaded model on one device. One instance serves every camera, one call at a time; it is not thread-safe.
 /// Disposing it unloads the model.
 /// </summary>
 public interface IDetector : IDisposable
@@ -24,7 +24,7 @@ public interface IDetector : IDisposable
 
     /// <summary>
     /// Detections in fractions of the frame, mapped by the entry's label map, at or above <paramref name="floor"/>
-    /// (the tracker's low threshold, 0.1; D13). detection.min_score is applied later, to tracks.
+    /// (the tracker's low threshold, 0.1). detection.min_score is applied later, to tracks.
     /// </summary>
     IReadOnlyList<Detection> Detect(DecodedFrame frame, float floor);
 }

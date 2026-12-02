@@ -9,7 +9,7 @@ How the app answers an action. Quiet, where the eye already is, and gone when it
 | A settings layer (pages, a camera panel)                   | The sticky save bar (Save, off at rest and busy while saving, Discard after an edit; patterns/settings.md "Save model", README rule 23). On success Save goes off again and a hidden `Status` says "Settings saved"                                                                                                     | A line under the form; a toast that only says it was saved |
 | A card with its own Save (mail server, notification rules) | The button: `Button confirmed` with `useConfirmation().confirm('Saved')` shows a check and "Saved" for `CONFIRMATION_MS`, then its label again                                                                                                                                                                          | A "Saved." paragraph                                                           |
 | A one-shot action button (Sync now, Send test)             | The same `confirmed` word on its button ("Synced"); a result that carries information ("A test e-mail was sent to your address.") stays as one quiet line beside the actions                                                                                                                                            |                                                                                |
-| A copy of shown text (a link, a fingerprint, a name)       | `CopyButton` / `NameChip`: the control itself shows a check and "Copied" for `CONFIRMATION_MS` at the same width, then its content again; without a clipboard, "Select and copy" there and the text selected | A "Copied." line under the actions                                             |
+| A copy of shown text (a link, a fingerprint, a name)       | `CopyButton` / `NameChip`: the control itself shows a check and "Copied" for `CONFIRMATION_MS` at the same width, then its content again; without a clipboard, "Select and copy" there and the text selected (a separate "copied" line is worse than the button itself saying it for a moment) | A "Copied." line under the actions                                             |
 | A field saved on blur (case notes)                         | Nothing visible; a failure is said under the field and the typing stays                                                                                                                                                                                                                                                 |                                                                                |
 
 - Every confirmation is also said: a `Status` (polite live region). When the button or the toast shows it, the `Status` gets `className="sr-only"`.
@@ -27,7 +27,7 @@ How the app answers an action. Quiet, where the eye already is, and gone when it
 
 ### Skeleton (`.skeleton`, `Skeleton`, `SkeletonGroup`)
 
-"Can skeletons be done for it? Skeletons should be in the design system too." A skeleton stands where event data is on its way, in the shape of what will come, so the screen does not jump when it comes. Not measured from references (the reference shows no loading states).
+Skeletons, and in the design system. A skeleton stands where event data is on its way, in the shape of what will come, so the screen does not jump when it comes. Not measured from references (the reference shows no loading states).
 
 - **A bone** (`Skeleton`, in `web/src/components/Skeleton.tsx`) is a block in `--color-skeleton` with `--radius-control`. A lighter band in `--color-skeleton-sheen` sweeps across it from left to right every `--motion-skeleton`. The shapes:
   - `line` stands for a line of text. It is as tall as 14 px type (`--font-size-md`), centred on its 20 px line, and as wide as it is given.
@@ -40,7 +40,7 @@ How the app answers an action. Quiet, where the eye already is, and gone when it
   - The Logs table and its phone cards.
   - The Events page's results (Search's), as rows or as cards depending on the view.
   - The Detections tab of one camera's time panel: rows of a picture and two lines, as its rows (`DetectionList`).
-  - A result's picture (`StillImage`): the whole 16:9 slot is a skeleton while its picture is on its way, **including while its recording is still being written** (Bullseye's 409, as for a new event from the socket): the slot asks again every 10 s while on screen (`STILL_NOT_YET_RETRY_MS`) until the picture is there. A slot with no picture to show (no recording, busy, failed) shows the camera and the time instead.
+  - A result's picture (`StillImage`): the whole 16:9 slot is a skeleton while its picture is on its way, **including while its recording is still being written** (Bullseye's 409, as for a new event from the socket: new events in Search showed nothing, not even a skeleton): the slot asks again every 10 s while on screen (`STILL_NOT_YET_RETRY_MS`) until the picture is there. A slot with no picture to show (no recording, busy, failed) shows the camera and the time instead.
   - The timeline's marks: a lane `--size-mark-pill-width` wide (`--size-mark-pill` high on a scale on its side), in the marks' place, over the part of the view whose events have not come yet.
   - Only the first load of a list is a skeleton. A new search keeps the last results dimmed and busy, and "Load more" says so on its button.
 - **Not after a failure.** A failed load shows its error and Try again, never a skeleton that waits for ever.
@@ -49,7 +49,7 @@ How the app answers an action. Quiet, where the eye already is, and gone when it
 
 Search is the Events page now ([events.md](events.md)); this holds for its results.
 
-
+In Search, the pictures in view load and draw first, then the rest.
 
 - **Pictures.** Every result's picture is asked for, and none is cancelled by scrolling:
   - first those whose picture shows on the screen, from the top of the screen down;
@@ -78,7 +78,7 @@ A wait lives on the control that started it: [README rule 24](../README.md). Its
 A list with nothing in it is an `EmptyState`: a muted icon, one plain line naming what is empty, built from the filter or the camera and the time the list reads ("Nothing from Dune yet"; "Nothing from Dune yet today" where the list keeps to today), and at most one action that leads to something ("Show all events", left out on All events). No full stop, no paragraph, no "Loading…" (a list still loading is its skeleton; a wait lives on its control).
 
 - **Do:** "Nothing from Dune yet" with Show all events. **Don't:** the bare "No events yet." line: which list, since when, and what now?
-- **A section heading names the place, never a result** ("Found" over "No new cameras were found." feels strange). A heading over a list that can be empty says where the list is, so its empty state never contradicts it; a line that tells how to use the list waits until the list has something in it; a field's label that already names its section takes no heading of its own. **Do:** Add camera's "On your network" with "No new cameras found" under it, then the "Add by address" field. **Don't:** "Found" over "No new cameras were found.", "Choose a camera found on your network…" over the empty list, or a "By address" heading over a field labelled "Add by address".
+- **A section heading names the place, never a result** (the heading "Found" over "No new cameras were found." felt strange). A heading over a list that can be empty says where the list is, so its empty state never contradicts it; a line that tells how to use the list waits until the list has something in it; a field's label that already names its section takes no heading of its own. **Do:** Add camera's "On your network" with "No new cameras found" under it, then the "Add by address" field. **Don't:** "Found" over "No new cameras were found.", "Choose a camera found on your network…" over the empty list, or a "By address" heading over a field labelled "Add by address".
 - Today's `EmptyState`s: Live's Feed tab and the timeline column's list (`FeedList`); Logs (Clear filters where the filters emptied it); Live's phone Alerts (`compact`, inside the strip's fixed height); Live with no cameras and Settings, Cameras (Add a camera); Intelligence's cameras; Users; Storage per camera; System's cameras (Show every camera under a verdict); PTZ presets; a case's clips (Open Recordings); Settings, Notifications' devices; a filter's zone picker (`compact`); a Person condition with no people to show (`compact`); Faces' Recent sightings; Add camera's list on your network (no action: the address field and the scan are under it). Bare lines still to move: the Notifications tab (its own work, 2026-11-08).
 - **`compact`** is for a row of a fixed height or a small picker: the same icon, line and action with less room around them.
 - A picture's words ("No picture recorded yet. Refresh in a minute.", "No footage") are not an empty list: they say why a picture is missing, as an error does.
@@ -101,7 +101,7 @@ While Bullseye cannot be reached (a restart after a deploy or an update, the net
 
 ## Error
 
-What happened in plain words, then what to do ("Try again", "Replace login"). Never a code alone, never red text without words. One of four shapes, never raw red text (Add camera's "By address" failure was two red lines and a one-item list, each with its own indent; red text under the timeline "looks bad"):
+What happened in plain words, then what to do ("Try again", "Replace login"). Never a code alone, never red text without words. One of four shapes, never raw red text (Add camera's "By address" failure was two red lines and a one-item list, each with its own indent; red text under the timeline looked bad):
 
 | Where                                                         | Shape                                                                     | What it is                                                                                                                                                                                              |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

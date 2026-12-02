@@ -8,20 +8,20 @@ using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Alerts;
 
-/// <summary>Where an event's urgency and its footage keeping come from (F4).</summary>
+/// <summary>Where an event's urgency and its footage keeping come from.</summary>
 public enum RulePath
 {
     /// <summary>Today's: the alert rules' matches (<c>alert_matches.urgency</c>) and the review items they made alerts.</summary>
     AlertRules,
 
-    /// <summary>The rules on filters (R5), read by <see cref="EventRules"/>: the path the box switches to in F5b; today's goes in F8.</summary>
+    /// <summary>The rules on filters, read by <see cref="EventRules"/>: the path the box switches to at the switchover; the alert rules' path goes when the old routes do.</summary>
     FilterRules,
 }
 
 /// <summary>
-/// The one place the box chooses where its events' urgency and footage keeping come from (F4): the rules on filters since F5b. The box takes
-/// it only once F5b's re-run has written <see cref="FilterRuleMigration.ResyncKey"/> (<see cref="FilterPaths"/>; <c>RulePathFlipTests</c>):
-/// until then, and while the re-run fails, it stays on the alert rules. F5b built F4's preconditions:
+/// The one place the box chooses where its events' urgency and footage keeping come from: the rules on filters since the switchover. The box
+/// takes it only once the switchover's re-run has written <see cref="FilterRuleMigration.ResyncKey"/> (<see cref="FilterPaths"/>; <c>RulePathFlipTests</c>):
+/// until then, and while the re-run fails, it stays on the alert rules. The switchover built the rules copy's preconditions:
 /// <list type="bullet">
 /// <item>the re-run of the copy (<see cref="Switchover"/>): the rules made or changed since, the pending ones, and every <c>off_until</c> that
 /// came from a mute cleared (a mute is notifications only);</item>
@@ -30,9 +30,9 @@ public enum RulePath
 /// <item><see cref="EventRules.Keeping"/> reads the kept verdicts once, never a find and a filter check per row;</item>
 /// <item>the urgency read from the verdict wherever <c>alert_matches.urgency</c> was read (the feed's critical lane, the notice's "Critical:",
 /// the starting level of subscriptions);</item>
-/// <item>the review item's spread decided (controller): only matched events keep alert footage;</item>
+/// <item>the review item's spread decided: only matched events keep alert footage;</item>
 /// <item>the rules and their filters cached by revision (<see cref="FilterCache"/>);</item>
-/// <item>one rule per filter and kind, guarded in the write (F5a).</item>
+/// <item>one rule per filter and kind, guarded in the write.</item>
 /// </list>
 /// </summary>
 public static class RulePaths
@@ -44,8 +44,8 @@ public static class RulePaths
 public sealed record RulePathChoice(RulePath Path);
 
 /// <summary>
-/// The reader of the rules on filters for the host (F4, F5b): each event's urgency and whether it keeps footage, from
-/// <c>filter_rules</c> and the filters' in-memory predicates (<see cref="FilterRuleReader"/>; R7: only the filters that carry a rule that acts),
+/// The reader of the rules on filters for the host: each event's urgency and whether it keeps footage, from
+/// <c>filter_rules</c> and the filters' in-memory predicates (<see cref="FilterRuleReader"/>; only the filters that carry a rule that acts),
 /// read through <see cref="FilterCache"/> (again only when a filter or rule changed). On <see cref="RulePath.FilterRules"/> it checks each event
 /// as it starts or is updated (an end brings no new match) and keeps the verdict in <see cref="VerdictStore"/>: once critical or keeping, an
 /// event stays so, as a review item never goes back from alert. An event from before the switch has no verdict and is read as today's path
@@ -63,7 +63,7 @@ public sealed class EventRules : IHostedService, IDisposable
     private readonly TimeProvider _time;
     private IDisposable? _subscription;
 
-    /// <summary>What a <c>describes</c> condition reads (1g D14); null: none passes.</summary>
+    /// <summary>What a <c>describes</c> condition reads; null: none passes.</summary>
     public SmartSearch.FilterVectors? Vectors { get; init; }
 
     /// <summary>Where a Mode condition reads the mode the event started in (<c>events.mode</c>); null: no event has a mode.</summary>
@@ -90,7 +90,7 @@ public sealed class EventRules : IHostedService, IDisposable
     /// <summary>The path this host runs now.</summary>
     public RulePath Path => _paths.Rules;
 
-    /// <summary>Where the box is in the camera alarms conversion (F8 item 7): footage is kept by the rules alone after it.</summary>
+    /// <summary>Where the box is in the camera alarms conversion: footage is kept by the rules alone after it.</summary>
     public CameraAlarmsState Alarms => _paths.Alarms;
 
     /// <summary>When the box switched to the rules on filters; null before (see <see cref="FilterPaths.SwitchedAt"/>).</summary>
@@ -161,7 +161,7 @@ public sealed class EventRules : IHostedService, IDisposable
     }
 
     /// <summary>
-    /// Whether a notice through <paramref name="filterId"/> says "Critical:" (F5b): the event passed that filter while its critical urgency
+    /// Whether a notice through <paramref name="filterId"/> says "Critical:": the event passed that filter while its critical urgency
     /// rule acted (the kept verdict holds it), as before a match's urgency was its own rule's, not the event's.
     /// </summary>
     public static bool CriticalBy(StoredVerdict verdict, string filterId)

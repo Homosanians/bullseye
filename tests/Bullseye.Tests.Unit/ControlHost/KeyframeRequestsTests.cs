@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// Keyframe requests to cameras when a picture hands over to a stream (Task 49), against the
+/// Keyframe requests to cameras when a picture hands over to a stream, against the
 /// simulated cameras: how often a stream is asked, and when a camera is not asked again.
 /// </summary>
 public sealed class KeyframeRequestsTests : IAsyncDisposable

@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { expectBoxesKept, fontsReady, settledBoxes } from './boxes';
 
 /*
- * The grid in Playback on the mocked box (Task 68). The mocked box has no files to play, so the
+ * The grid in Playback on the mocked box. The mocked box has no files to play, so the
  * pictures and the tiles' agreement within half a second are proven against a real box by
  * e2e-full/small-recorder.spec.ts; here are the mode, the address, the shared label, the
  * controls and the opening of a tile.

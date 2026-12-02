@@ -1,4 +1,4 @@
-/* The Faces screen's tabs (1h Tasks 7 and 12): the People tab's own are people.module.css. */
+/* The Faces screen's tabs: the People tab's own are people.module.css. */
 
 .page {
   display: flex;
@@ -103,7 +103,14 @@
   overflow-wrap: anywhere;
 }
 
-/* Recent sightings (1h Task 12): one row each in a bordered list, hairlines between, as the plate
+/* A part of a row's correction that did not take (a matched sample not removed): said on the row, in the danger colour. */
+.failed {
+  color: var(--color-text-danger);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+/* Recent sightings: one row each in a bordered list, hairlines between, as the plate
    reads; never wider than the page. */
 .sightings {
   display: flex;
@@ -409,7 +416,7 @@
   border-top: var(--border-width) solid var(--color-border);
 }
 
-/* A face's claim where a result, a review item or a feed row shows it (1h Task 13): who, then how
+/* A face's claim where a result, a review item or a feed row shows it: who, then how
    sure on the line under it, then a suggestion; words inside the row's own press, never wider
    than it. */
 .claimRead {
@@ -453,7 +460,7 @@
   margin-top: 0;
 }
 
-/* Upload a photo (1h Q6): the face found, square, beside its button and the hint or the refusal;
+/* Upload a photo: the face found, square, beside its button and the hint or the refusal;
    stacked on a narrow dialog. */
 .photo {
   display: flex;
@@ -484,4 +491,35 @@
   color: var(--color-text-danger);
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
+}
+
+/* A named row's claim and, beside it, the person's sample the name matched. */
+.claimLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.matched {
+  flex: 0 0 auto;
+  width: 24px;
+  border-radius: var(--radius-control);
+}
+
+/* A face's "⋯" with Not <name> and Move to…, and the picker Move opens under it. */
+.faceActions {
+  position: relative;
+  display: inline-flex;
+}
+
+.notForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* The sample the name matched, as large as a sample on a person's card. */
+.notMatched {
+  width: 96px;
 }

@@ -12,7 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// The old routes for one release (R9, F5a's ruling): <c>alert-rules*</c> and <c>feed-views*</c> keep their own tables, and each write also
+/// The old routes for one release: <c>alert-rules*</c> and <c>feed-views*</c> keep their own tables, and each write also
 /// writes the matching filter, its rules, or the subscription's pause.
 /// </summary>
 public sealed class FilterSyncTests
@@ -63,7 +63,7 @@ public sealed class FilterSyncTests
         Assert.Equal(2, filters.Find(id)!.Revision);
         Assert.Equal(2, rules.Of(id).Count);
 
-        // F5b: the box has switched, so the new tables are the truth: the filters routes write the rule's filter and its rules like any other
+        // The box has switched, so the new tables are the truth: the filters routes write the rule's filter and its rules like any other
         // (no 409 any more), and the old route reads them back; its own writes still sync.
         (await host.Client.PutAsJsonAsync($"api/v1/filters/{id}", new { name = "Mine now", conditions = FiltersApiTests.Everything })).EnsureSuccessStatusCode();
         string priority = rules.Of(id).Single(rule => rule.Kind == FilterRuleKinds.Urgency).Id;
@@ -98,7 +98,7 @@ public sealed class FilterSyncTests
         (await vic.PutAsJsonAsync($"api/v1/feed-views/{id}", new { name = "Gate cars", filter = new { cameras = new { include = GateAndYard } } })).EnsureSuccessStatusCode();
         Assert.Equal(2, filters.Find(id)!.Revision);
 
-        // F5b, the owner's ruling: once switched, a view with a rule or priority list becomes a filter without those lists, with a note that
+        // The owner's decision: once switched, a view with a rule or priority list becomes a filter without those lists, with a note that
         // says so (urgent events have their own lane); it is never pending again.
         string withRules = (await FiltersApiTests.JsonOf(await vic.PostAsJsonAsync("api/v1/feed-views", new { name = "Urgent", filter = new { priority = "urgent" } }))).GetProperty("id").GetString()!;
         Assert.Equal("Critical limit removed: critical events have their own lane.", filters.Find(withRules)!.Note);
@@ -109,7 +109,7 @@ public sealed class FilterSyncTests
             Assert.DoesNotContain(withRules, FilterMigration.PendingViews(connection, null));
         }
 
-        // F5b: once switched, a view's filter may be deleted through the filters route, and its view goes with it.
+        // Once switched, a view's filter may be deleted through the filters route, and its view goes with it.
         Assert.Equal(HttpStatusCode.NoContent, (await vic.DeleteAsync($"api/v1/filters/{id}")).StatusCode);
         Assert.Null(filters.Find(id));
         Assert.Null(host.Services.GetRequiredService<FeedViewStore>().Find(vicId, id));
@@ -151,7 +151,7 @@ public sealed class FilterSyncTests
     [Fact]
     public async Task A_mute_of_the_built_in_rule_pauses_the_users_camera_event_subscriptions_as_F3_read_it()
     {
-        // The built-in rule as it was until the camera alarms conversion (F8 item 7): held back here.
+        // The built-in rule as it was until the camera alarms conversion: held back here.
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(ControlHost.CountedBox.Held);
         MediaLinkTests.AddCamera(host, "gate");
         MediaLinkTests.AddCamera(host, "yard");

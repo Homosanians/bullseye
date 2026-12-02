@@ -14,7 +14,7 @@ import { useSettingsScope } from '../screens/settings/useSettingsScope';
 import { DoDont } from './DoDont';
 
 /*
- * A PTZ camera's Autotrack group (1k Task 9) on the design-system page: the real group on a mock box, its Yard camera with autotrack
+ * A PTZ camera's Autotrack group on the design-system page: the real group on a mock box, its Yard camera with autotrack
  * on and nothing done yet, beside the counter-example.
  */
 

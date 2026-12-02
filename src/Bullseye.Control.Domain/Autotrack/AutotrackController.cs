@@ -5,21 +5,21 @@ using Bullseye.Control.Domain.Settings;
 namespace Bullseye.Control.Domain.Autotrack;
 
 /// <summary>
-/// The stand-in figures of autotracking (1k Task 3). Task 1 (the spike on the owner's camera) has not measured them yet: until it does, these are the plan's
-/// starting values, kept in this one place so the spike's figures replace them here. The camera's own measured response (Task 6) overrides the delay, the step
-/// time and the speeds per camera; the settings (Task 7) override the dead zone and the limits.
+/// The stand-in figures of autotracking. No measurement on a real camera has set them yet: until one does, these are the
+/// starting values, kept in this one place so measured figures replace them here. The camera's own measured response overrides the delay, the step
+/// time and the speeds per camera; the settings override the dead zone and the limits.
 /// </summary>
 public static class AutotrackFigures
 {
-    /// <summary>From a command sent to the first motion of the picture. Stand-in until the spike's S1.</summary>
+    /// <summary>From a command sent to the first motion of the picture. Stand-in until measured.</summary>
     public static readonly TimeSpan CommandDelay = TimeSpan.FromMilliseconds(600);
 
-    /// <summary>From a step sent to the camera settled, the delay included. Stand-in until the spike's S4.</summary>
+    /// <summary>From a step sent to the camera settled, the delay included. Stand-in until measured.</summary>
     public static readonly TimeSpan StepTime = TimeSpan.FromMilliseconds(700);
 
     /// <summary>
     /// The camera's speed steps on each axis: a velocity (0..1) and the image speed it makes, in shares of the picture a second at the widest zoom. Five
-    /// steps, each about twice the one before, as cheap cameras snap their speeds. Stand-in until the spike's S2.
+    /// steps, each about twice the one before, as cheap cameras snap their speeds. Stand-in until measured.
     /// </summary>
     public static readonly IReadOnlyList<SpeedStep> SpeedSteps =
     [
@@ -30,16 +30,16 @@ public static class AutotrackFigures
         new(1.0, 0.7),
     ];
 
-    /// <summary>How far from the middle, as a share of the picture, the target may be before the camera moves (<c>autotrack.dead_zone</c>'s default, Task 7).</summary>
+    /// <summary>How far from the middle, as a share of the picture, the target may be before the camera moves (<c>autotrack.dead_zone</c>'s default).</summary>
     public const double DeadZone = 0.15;
 
-    /// <summary>The proportional gain of a continuous move: the image speed asked per share of the picture off the middle, a second. Stand-in until the spike's S5.</summary>
+    /// <summary>The proportional gain of a continuous move: the image speed asked per share of the picture off the middle, a second. Stand-in until measured.</summary>
     public const double Gain = 1.0;
 
     /// <summary>
     /// The longest continuous move (2026-11-23): one move, sized to its turn and the target's pace (no shorter than <see cref="PtzPulse.Shortest"/>), then
     /// nothing until it is over and the camera still. 2.5 s, so a camera whose fastest speed is a little above a walker's pace still keeps up over one move
-    /// (review of PR 413); before, a 1 s move was sent again every half second.
+    /// (PR 413); before, a 1 s move was sent again every half second.
     /// </summary>
     public static readonly TimeSpan ContinuousTimeout = TimeSpan.FromSeconds(2.5);
 
@@ -128,19 +128,19 @@ public static class AutotrackFigures
     /// <summary><c>autotrack.max_duration</c>'s default; zero is no limit.</summary>
     public static readonly TimeSpan MaxDuration = TimeSpan.FromSeconds(300);
 
-    /// <summary><c>autotrack.cooldown</c>'s default: after a follow ends, the wait before a filter may start the next one (1k D13).</summary>
+    /// <summary><c>autotrack.cooldown</c>'s default: after a follow ends, the wait before a filter may start the next one.</summary>
     public static readonly TimeSpan Cooldown = TimeSpan.FromSeconds(30);
 
     /// <summary>
-    /// The height a person is zoomed to, as shares of the picture's height (<c>autotrack.zoom</c>, 1k Task 12): smaller is zoomed into,
-    /// larger zoomed out of, and inside the band the zoom is left alone. Stand-in until the spike.
+    /// The height a person is zoomed to, as shares of the picture's height (<c>autotrack.zoom</c>): smaller is zoomed into,
+    /// larger zoomed out of, and inside the band the zoom is left alone. Stand-in until measured.
     /// </summary>
     public const double PersonHeightLow = 0.25;
 
     /// <inheritdoc cref="PersonHeightLow"/>
     public const double PersonHeightHigh = 0.5;
 
-    /// <summary>The same band for a vehicle, which is wider than it is tall. Stand-in until the spike.</summary>
+    /// <summary>The same band for a vehicle, which is wider than it is tall. Stand-in until measured.</summary>
     public const double VehicleHeightLow = 0.2;
 
     /// <inheritdoc cref="VehicleHeightLow"/>
@@ -149,7 +149,7 @@ public static class AutotrackFigures
     /// <summary>The zoom speed autotrack sends, as a share of the camera's continuous zoom range (the response measurement times the zoom at it).</summary>
     public const double ZoomVelocity = 0.5;
 
-    /// <summary>How fast the zoom goes at <see cref="ZoomVelocity"/>, in shares of the zoom range a second, where it was not measured. Stand-in until the spike.</summary>
+    /// <summary>How fast the zoom goes at <see cref="ZoomVelocity"/>, in shares of the zoom range a second, where it was not measured. Stand-in until measured.</summary>
     public const double ZoomRate = 0.25;
 
     /// <summary>The most one zoom toward the band changes the picture's size, either way: the tracker and the aim catch up between zooms.</summary>
@@ -194,7 +194,7 @@ public static class AutotrackFigures
 /// <summary>One speed of a camera's axis: the velocity sent (0..1) and the image speed it makes, in shares of the picture a second at the widest zoom.</summary>
 public readonly record struct SpeedStep(double Velocity, double ImageSpeed);
 
-/// <summary>How the controller moves the camera: the move mode once <c>auto</c> is resolved (1k D6).</summary>
+/// <summary>How the controller moves the camera: the move mode once <c>auto</c> is resolved.</summary>
 public enum AutotrackMoveKind
 {
     /// <summary>Moves by an amount, sent through the camera's <c>ptz.move_mode</c> (<see cref="PtzStepChoice"/>).</summary>
@@ -240,7 +240,7 @@ public sealed record AutotrackTuning
     public double Gain { get; init; } = AutotrackFigures.Gain;
 
     /// <summary>
-    /// Zoom to keep the target's size (<c>autotrack.zoom</c>, 1k Task 12): on only where the setting is and the camera zooms continuously and says how far it is
+    /// Zoom to keep the target's size (<c>autotrack.zoom</c>): on only where the setting is and the camera zooms continuously and says how far it is
     /// zoomed. The zoom goes by timed continuous zooms, whatever the camera's steps are (steps, pulses or continuous moves).
     /// </summary>
     public bool Zoom { get; init; }
@@ -262,7 +262,7 @@ public sealed record AutotrackTuning
 }
 
 /// <summary>
-/// The directions of the picture the camera cannot turn any further: it sits at the end of its range there, as its reported position shows (1k Task 8). A
+/// The directions of the picture the camera cannot turn any further: it sits at the end of its range there, as its reported position shows. A
 /// move that way would turn nothing, so the controller neither sends it nor counts it as the camera's own motion: a phantom motion would shift every box in
 /// the tracker and throw the lost target's search off.
 /// </summary>
@@ -326,7 +326,7 @@ public readonly record struct AxisBlocks(bool Right, bool Left, bool Up, bool Do
 }
 
 /// <summary>
-/// How far the camera can still turn each way of the picture before the end of its range, in shares of the widest picture (1k Task 8): the motion planned for
+/// How far the camera can still turn each way of the picture before the end of its range, in shares of the widest picture: the motion planned for
 /// a move is never more than this, as the camera stops at the end whatever it was sent. Unknown is no limit.
 /// </summary>
 public readonly record struct AxisRoom(double Right, double Left, double Up, double Down)
@@ -377,7 +377,7 @@ public readonly record struct PtzReadTimes(DateTimeOffset Sent, DateTimeOffset R
 public sealed record PtzEndLearnt(string Axis, int End, double At);
 
 /// <summary>
-/// What the camera's reported positions say of the ends of its range (1k Task 8), read after each command: the directions it is held at an end
+/// What the camera's reported positions say of the ends of its range, read after each command: the directions it is held at an end
 /// (<see cref="Blocked"/>), and how far it can still turn each way (<see cref="Room"/>). An axis has room only once a read showed it held at one of its ends:
 /// until then it may be a pan that turns all the way round, which passes its seam instead, and must not be held back near it.
 /// </summary>
@@ -602,7 +602,7 @@ public sealed record AutotrackPulse(PtzPulsePlan Plan) : AutotrackCommand;
 public sealed record AutotrackVelocity(double Pan, double Tilt, TimeSpan Timeout) : AutotrackCommand;
 
 /// <summary>
-/// A timed zoom (1k Task 12): <paramref name="Velocity"/> a share of the camera's continuous zoom range (in positive), for <paramref name="Length"/>, then
+/// A timed zoom: <paramref name="Velocity"/> a share of the camera's continuous zoom range (in positive), for <paramref name="Length"/>, then
 /// the zoom stops. Sent only while the camera is otherwise still.
 /// </summary>
 public sealed record AutotrackZoom(double Velocity, TimeSpan Length) : AutotrackCommand;
@@ -614,7 +614,7 @@ public sealed record AutotrackStop : AutotrackCommand
 }
 
 /// <summary>
-/// The controller of one follow (1k D7): turns the target's offset from the middle of the picture into moves. It aims at where the target will be when the
+/// The controller of one follow: turns the target's offset from the middle of the picture into moves. It aims at where the target will be when the
 /// command takes effect: its last sighting carried forward by its age plus the camera's command delay, with the camera's own motion taken away.
 /// <list type="bullet">
 /// <item><b>Steps</b> (and pulses): outside the dead zone, one step to the box's aim point as seen, with no lead by the tracker's velocity (2026-11-16: the
@@ -630,7 +630,7 @@ public sealed record AutotrackStop : AutotrackCommand
 /// (so no box is shifted for a turn), and the target's pace, the lead, is read only from frames taken since, once they span most of
 /// <see cref="AutotrackFigures.SteadyWindow"/> (before the follow's first move, the tracker's own, as the camera has not turned). Inside the dead zone the
 /// camera only keeps pace with a target that moves at least its slowest speed. A camera that moves one axis at a time gets the larger axis only.</item>
-/// <item><b>Zoom</b> (<see cref="AutotrackTuning.Zoom"/>, 1k Task 12): only while the target is inside the dead zone and the camera is otherwise still, a timed
+/// <item><b>Zoom</b> (<see cref="AutotrackTuning.Zoom"/>): only while the target is inside the dead zone and the camera is otherwise still, a timed
 /// zoom brings the target's height into its band (<see cref="AutotrackFigures.HeightBand"/>); a lost target is zoomed out of fully, before the camera goes
 /// back.</item>
 /// <item><b>Speeds at zoom:</b> zoomed in, the camera's speeds turn the picture faster by the narrowing (<see cref="AutotrackTuning.Narrowing"/>), with zoom on
@@ -662,7 +662,7 @@ public sealed class AutotrackController
     /// <summary>When the camera is still after the last stop: the stop takes the command delay to reach it.</summary>
     private DateTimeOffset? _stillFrom;
 
-    /// <summary>What the controller knows of the zoom (1k Task 12), kept and put back with the rest on <see cref="Revert"/>.</summary>
+    /// <summary>What the controller knows of the zoom, kept and put back with the rest on <see cref="Revert"/>.</summary>
     private ZoomState _zoom;
 
     /// <summary>The matched sightings of the last <see cref="AutotrackFigures.SteadyWindow"/>, as seen: whether the box is moving out (<see cref="_escaping"/>).</summary>
@@ -1158,7 +1158,7 @@ public sealed class AutotrackController
         if (first)
         {
             // The follow's first move leads by the tracker's own velocity (the camera has not turned), but not by one no walker makes: a velocity past half
-            // the fastest speed on an axis is taken as spurious and led by not at all (review of PR 413: one at the fastest sent 2.5 s at full speed, 0.77
+            // the fastest speed on an axis is taken as spurious and led by not at all (PR 413: one at the fastest sent 2.5 s at full speed, 0.77
             // of the picture, past a parked car and back).
             double Plausible(double pace, IReadOnlyList<SpeedStep> steps) =>
                 steps.Count > 0 && Math.Abs(pace) <= steps.Max(step => step.ImageSpeed) / 2 ? pace : 0;
@@ -1234,7 +1234,7 @@ public sealed class AutotrackController
         velocity == 0 ? 0 : Math.Sign(velocity) == Math.Sign(aimed) ? aimed : Math.Sign(velocity) == Math.Sign(seen) ? seen : 0;
 
     /// <summary>
-    /// One continuous move for both axes (review of PR 413, predicted displacement): each axis is given <c>(Need, Pace)</c>, the turn it needs and
+    /// One continuous move for both axes (PR 413, predicted displacement): each axis is given <c>(Need, Pace)</c>, the turn it needs and
     /// the target's own pace on it (still frames only), and its move must cover the need plus the target's walk during the move, so at speed s the move lasts
     /// L = |need| / (s - pace) (the pace taken the way of the need). The axis's speed is its asked one, or the next faster one while that would take longer
     /// than <see cref="AutotrackFigures.SteadyWindow"/> (or never catches up), so a move stays short where the camera can; no move lasts longer than
@@ -1348,7 +1348,7 @@ public sealed class AutotrackController
         // Carried from the oldest sighting to the last by the camera's own motion, as a still point of the scene would be.
         (double carriedX, double carriedY) = MotionPredictor.Carry(pan ? point0 : 0.5, pan ? 0.5 : point0, then.At, last.At, _own);
         // The box's own pace over the still frames, not the tracker's: its velocity was read across the turn as well (the AI host shifts its boxes by the
-        // turn planned), so it may neither shrink nor veto what the still frames show (review of PR 413). A move within the jitter of two sightings of an
+        // turn planned), so it may neither shrink nor veto what the still frames show (PR 413). A move within the jitter of two sightings of an
         // edge (twice BoxJitter, one each way) is no pace.
         double moved = point1 - (pan ? carriedX : carriedY);
         return Math.Abs(moved) <= 2 * AutotrackFigures.BoxJitter ? 0 : moved / seconds;
@@ -1464,7 +1464,7 @@ public sealed class AutotrackController
     }
 
     /// <summary>
-    /// The zoom that brings the target's height into its band (1k Task 12), or null: zoom is off, the zoom is not known, the predicted <paramref name="aim"/> is
+    /// The zoom that brings the target's height into its band, or null: zoom is off, the zoom is not known, the predicted <paramref name="aim"/> is
     /// out on an axis (the camera at the end of its range leaves an offset it cannot take away), or the height is in the band already. The caller has checked
     /// that the camera is otherwise still.
     /// </summary>

@@ -7,7 +7,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>
-/// Each camera's zones (1d D9), in the order they were saved. A camera's list is only ever replaced whole, in one transaction, by a
+/// Each camera's zones, in the order they were saved. A camera's list is only ever replaced whole, in one transaction, by a
 /// list <see cref="ZoneRules"/> has checked. A camera's removal deletes its zones (<see cref="CameraStore.Delete"/>). Zones are places
 ///: a save never makes, changes or removes a filter or a rule, and a filter that names a zone removed later matches
 /// nothing through it until a zone of that id or name is drawn again. Nothing here is secret. May be used from several threads at once.

@@ -12,14 +12,14 @@ using System.Xml.Linq;
 namespace Bullseye.Tests.E2E;
 
 /// <summary>
-/// What the Phase 1b checks need around the box: the admin's sign-in, adoption, waiting, the run's marker secrets,
+/// What AccessAndNoticesTests need around the box: the admin's sign-in, adoption, waiting, the run's marker secrets,
 /// mailpit's API and CameraSim's own controls. Where each is comes from the environment that deploy/e2e.sh sets.
 /// </summary>
-internal static class Phase1bRig
+internal static class BoxRig
 {
     public const string AdminPassword = "sim-admin-password";
 
-    /// <summary>The event cameras of CameraSim as the box reaches them (8460 to 8463, Task 33).</summary>
+    /// <summary>The event cameras of CameraSim as the box reaches them (8460 to 8463).</summary>
     public static string EventCamera(int number) =>
         Environment.GetEnvironmentVariable($"BULLSEYE_E2E_EVENT_CAMERA_{number}") ?? $"camera:{8459 + number}";
 

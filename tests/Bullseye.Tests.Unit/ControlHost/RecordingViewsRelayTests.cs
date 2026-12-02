@@ -9,10 +9,10 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The control host's side of D19's recording views (Phase 1e, Task 7): the recording relay checks <c>tracks</c>,
+/// The control host's side of the recording views: the recording relay checks <c>tracks</c>,
 /// <c>audio</c> and <c>after</c>, asks the media core with a query of its own making, and passes the answer's
 /// <c>Bullseye-Fragments</c> and 415 through; the segment listing says which segments have sound. Recorded audio is footage
-/// (D12): whoever may not play back the camera hears none of it.
+///: whoever may not play back the camera hears none of it.
 /// </summary>
 public sealed class RecordingViewsRelayTests
 {

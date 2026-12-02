@@ -4,10 +4,10 @@
  *   1. a text message that describes the stream:
  *      {"type":"init","codec":"avc1.64001F","width":640,"height":360,"startMs":1791792001040.011,
  *       "backlogMs":1240}
- *      where `startMs` (since Task 41) is the moment of the stream's time zero on the server's
+ *      where `startMs` is the moment of the stream's time zero on the server's
  *      clock, in Unix milliseconds, and `cameraOffsetMs`, when the camera's sender reports have
  *      told its clock, how far that clock is from the server's for this stream: two streams of
- *      one camera are lined up by them. `backlogMs` (since Task 37) is how far the first burst
+ *      one camera are lined up by them. `backlogMs` is how far the first burst
  *      reaches on the stream's timeline
  *   2. a binary message: the MP4 init segment
  *   3. binary messages, one MP4 fragment (one frame) each; the first ones come in a burst, from
@@ -174,7 +174,7 @@ function parseClock(data: unknown): number | null {
 }
 
 /**
- * The server's `{"type":"shift","startMs":…}` (Task 73): the camera's timeline was set from the clock again
+ * The server's `{"type":"shift","startMs":…}`: the camera's timeline was set from the clock again
  * (its timestamps jumped), the server kept this viewer's time continuous, and says where time zero of the media
  * timeline is on its clock now. Null for anything else.
  */

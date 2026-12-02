@@ -17,8 +17,8 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.SmartSearch;
 
 /// <summary>
-/// The ranked search's question (1g D15): a saved filter, or the query words of <c>search/events</c> (cameras, types), plus the sentence and
-/// the time. <paramref name="Keep"/> are phrases the user took back from the answer's chips (D16): they stay in the sentence.
+/// The ranked search's question: a saved filter, or the query words of <c>search/events</c> (cameras, types), plus the sentence and
+/// the time. <paramref name="Keep"/> are phrases the user took back from the answer's chips: they stay in the sentence.
 /// <paramref name="SimilarTo"/> is an object to find others like, in place of a sentence, among objects of its label unless
 /// <paramref name="AnyLabel"/> (add-only).
 /// </summary>
@@ -38,10 +38,10 @@ public sealed record SmartSearchRequest(
 public sealed record SmartSearchReasonModel(string Kind, string Label, double Score, string Word);
 
 /// <summary>
-/// One item: a tracked object, by its detection event (its read folded in, D4), or a scene. <paramref name="Score"/> is left out of an
+/// One item: a tracked object, by its detection event, or a scene. <paramref name="Score"/> is left out of an
 /// unranked item: the answer of the other conditions alone (no sentence asked or read), which is newest first, not best first.
 /// <paramref name="Label"/> is the object's label (<c>person</c>) and <paramref name="Type"/> its event's <c>source.kind</c>
-/// (<c>server_analytics.person</c>), so a result reads as any other result of that event (add-only, Task 13); both null for a scene.
+/// (<c>server_analytics.person</c>), so a result reads as any other result of that event; both null for a scene.
 /// <paramref name="ObjectId"/> is the object's id, so the event's details can say what was read of it (add-only); null for a scene.
 /// </summary>
 public sealed record SmartSearchItemModel(
@@ -55,12 +55,12 @@ public sealed record SmartSearchItemModel(
 /// <summary>A camera's span that was not searched, and why: <c>module_off</c>, <c>worker_away</c>, <c>model_missing</c>, <c>not_indexed</c> or <c>too_many</c>.</summary>
 public sealed record SmartSearchNotSearchedModel(string CameraId, DateTimeOffset From, DateTimeOffset To, string Why);
 
-/// <summary>A word lifted out of the sentence (D16): a camera or zone by its id, or a day as its span; <paramref name="Phrase"/> as written.</summary>
+/// <summary>A word lifted out of the sentence: a camera or zone by its id, or a day as its span; <paramref name="Phrase"/> as written.</summary>
 public sealed record SmartSearchChipModel(string Kind, string Phrase, string? Id, DateTimeOffset? From, DateTimeOffset? To);
 
 /// <summary>
 /// The ranked answer, best first. <paramref name="TextNotRead"/> is null when the sentence was read or none was asked; otherwise the items are
-/// the other conditions' alone, newest first. <paramref name="Chips"/> are the words lifted out of the sentence (add-only, Task 10).
+/// the other conditions' alone, newest first. <paramref name="Chips"/> are the words lifted out of the sentence.
 /// <paramref name="Similar"/> is the object searched by, when one was asked (add-only). <paramref name="Reindexing"/>: older hours are being
 /// read again with the model in use (a set switch's reindex), so some may be missing; for every user, with no admin route (add-only).
 /// <paramref name="MissingFamily"/>: with <c>textNotRead</c> <c>model_missing</c>, the family of the text model to install, as the model library
@@ -97,7 +97,7 @@ public sealed record SmartSearchValueModel(string Value, string Word);
 public sealed record SmartSearchVocabularyEntryModel(string Attribute, string Word, IReadOnlyList<string> Labels, IReadOnlyList<SmartSearchValueModel> Values);
 
 /// <summary>
-/// The vocabulary (1g D5) and <c>AttributeStrong</c>, the probability from which an attribute's value reads "strong" (D13): what a filter's
+/// The vocabulary and <c>AttributeStrong</c>, the probability from which an attribute's value reads "strong": what a filter's
 /// "strong only" appearance asks as its least confidence. Add-only.
 /// </summary>
 public sealed record SmartSearchVocabularyModel(int Version, IReadOnlyList<SmartSearchVocabularyEntryModel> Items, double AttributeStrong);
@@ -106,17 +106,17 @@ public sealed record SmartSearchVocabularyModel(int Version, IReadOnlyList<Smart
 public sealed record SmartSearchCaps(int Admitted);
 
 /// <summary>
-/// The ranked search (1g D15), under the API prefix of the module whose sentences are read (<see cref="SentenceReader"/>), so the core names
+/// The ranked search, under the API prefix of the module whose sentences are read (<see cref="SentenceReader"/>), so the core names
 /// no module. <c>POST search</c> answers best first: camera scope, then time, then the filter's other conditions, then the top k by vector.
 /// <list type="bullet">
 /// <item><b>Who:</b> a signed-in user with the module's feature at view; every camera is one whose recordings they may see, so a camera-scoped
 /// user's page is full of their own cameras. Admin is not needed.</item>
-/// <item><b>The sentence:</b> its camera, zone and day words are lifted into chips (D16, <see cref="QueryWords"/>) and narrow the search; the
+/// <item><b>The sentence:</b> its camera, zone and day words are lifted into chips (<see cref="QueryWords"/>) and narrow the search; the
 /// rest is read once per embedding model (<see cref="SentenceReader"/>), and each result's word is its model's band for the rest's language.
 /// A sentence the worker could not read leaves the other conditions alone, and says so (<c>textNotRead</c>).</item>
 /// <item><b>What is answered:</b> what passes the floor read from the scores the sentence got in the scope (<see cref="RelativeFloor"/>), at
 /// most the page's limit of each kind; a result under good reads <see cref="StrengthWords.Possible"/>. Saved conditions, notices and rules keep the fixed bands.</item>
-/// <item><b>One item per object:</b> an object is its detection event, its read event folded in (D4); scenes join only a sentence with no other
+/// <item><b>One item per object:</b> an object is its detection event, its read event folded in; scenes join only a sentence with no other
 /// condition (they have no attributes).</item>
 /// <item>Answers while the module is off, as reads of its kept data do: the cameras it is off for are named not searched.</item>
 /// </list>
@@ -124,13 +124,13 @@ public sealed record SmartSearchCaps(int Admitted);
 /// </summary>
 public static partial class SmartSearchApi
 {
-    /// <summary>The most items one answer holds (D15).</summary>
+    /// <summary>The most items one answer holds.</summary>
     public const int MaxLimit = 100;
 
     /// <summary>The items of an answer when none is asked: as many as a page of the feed.</summary>
     public const int DefaultLimit = FeedApi.DefaultLimit;
 
-    /// <summary>The module figure a search's time goes to, when its manifest declares it (D15's metrics).</summary>
+    /// <summary>The module figure a search's time goes to, when its manifest declares it (the module's metrics).</summary>
     public const string QueryMetric = "query_ms";
 
     /// <summary>The reason kinds.</summary>
@@ -147,7 +147,7 @@ public static partial class SmartSearchApi
 
     /// <summary>
     /// The most objects the other conditions admit to one search, newest first (a constant: no setting holds it); past it the older ones are
-    /// not ranked. Task 18 measures what a long span costs.
+    /// not ranked. What a long span costs is still to be measured.
     /// </summary>
     public const int MaxAdmitted = 10_000;
 
@@ -171,7 +171,7 @@ public static partial class SmartSearchApi
             RouteHandlerBuilder search = api.MapGroup(module.ApiPrefix[ApiRoot.Length..]).WithTags(module.Name)
                 .MapPost("search", Handler(module, reader))
                 .WithName($"{name}Search")
-                .WithDescription("The ranked search (D15): best first, each item with its reasons; the cameras and hours not searched are named.")
+                .WithDescription("The ranked search: best first, each item with its reasons; the cameras and hours not searched are named.")
                 .RequireAccess(AccessAction.UseApp)
                 .AnswersWhileModuleOff()
                 .TakesJson<SmartSearchRequest>()
@@ -196,7 +196,7 @@ public static partial class SmartSearchApi
                 .ProducesProblem(StatusCodes.Status404NotFound);
             RouteHandlerBuilder vocabulary = group.MapGet("vocabulary", () => Results.Ok(VocabularyOf(module)))
                 .WithName($"{name}Vocabulary")
-                .WithDescription("The attributes and their values, with words (D5).")
+                .WithDescription("The attributes and their values, with words.")
                 .RequireAccess(AccessAction.UseApp)
                 .Produces<SmartSearchVocabularyModel>();
             if (module.UserAccess?.ToFeature() is { } feature)
@@ -410,7 +410,7 @@ public static partial class SmartSearchApi
             ? [.. visible.Select(camera => camera.Id).Where(askedCameras.Contains)]
             : [.. visible.Select(camera => camera.Id)];
 
-        // The sentence's place and day words (D16), from the cameras and zones the user may see.
+        // The sentence's place and day words, from the cameras and zones the user may see.
         QueryPlace[] zonePlaces = [.. visible.SelectMany(camera => zones.List(camera.Id).Select(zone => new QueryPlace(zone.Id, zone.Name, camera.Id)))];
         QuerySplit split;
         try
@@ -555,7 +555,7 @@ public static partial class SmartSearchApi
         });
 
     /// <summary>
-    /// The objects that pass the other conditions (D15, before the top k): those that started in the scope and time, that entered a zone the
+    /// The objects that pass the other conditions (before the top k): those that started in the scope and time, that entered a zone the
     /// sentence names, and whose detection event is of a type asked and passes the saved filter; the newest
     /// <paramref name="cap"/> of them, by object id. The events are asked of each object in its statement, never loaded. A camera whose older
     /// matches the cap cut off is added to <paramref name="cutOff"/>, with the start of its oldest object kept.

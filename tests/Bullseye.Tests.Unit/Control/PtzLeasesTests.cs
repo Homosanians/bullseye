@@ -186,7 +186,7 @@ public class PtzLeasesTests
         Assert.Empty(leases.TakeExpired());
     }
 
-    // ---- autotrack (1k): a person beats a rule, which beats autotrack, which beats the box's move home
+    // ---- autotrack: a person beats a rule, which beats autotrack, which beats the box's move home
 
     [Fact]
     public void A_person_takes_over_from_autotrack_and_the_result_names_it_replaced()

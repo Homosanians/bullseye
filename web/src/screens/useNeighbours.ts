@@ -83,10 +83,10 @@ interface Answer {
 }
 
 /**
- * The recordings before and after the moment of the picture (Task 67: the "Next recording" and
+ * The recordings before and after the moment of the picture (the "Next recording" and
  * "Previous recording" buttons and the N and P keys). Read from the coverage the scroller holds;
  * where that has nothing on a side that the box may know of, the box's index is asked once
- * (`footage/next` and `footage/previous`, Task 45). The caller draws again only when the answer
+ * (`footage/next` and `footage/previous`). The caller draws again only when the answer
  * changes, not at every tick of the picture.
  */
 export function useNeighbours({

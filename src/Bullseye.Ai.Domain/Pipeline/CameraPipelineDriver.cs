@@ -37,7 +37,7 @@ public sealed class CameraPipelineDriver
     /// <summary>
     /// Before each unit: whether to decode it (null: skip it), and from when a decoder out of step seeks back. With the camera's
     /// own word as its gate (motion source camera, not always), a unit is decoded only while something needs frames: a camera
-    /// event not yet expired (from the event's arrival), a PTZ move, a followed track (1k D3), or a live track (the 1 fps floor) until the tracker's
+    /// event not yet expired (from the event's arrival), a PTZ move, a followed track, or a live track (the 1 fps floor) until the tracker's
     /// remove-after time past the last of those; then the tracks end. With server motion (server or both), or always, every
     /// unit is.
     /// </summary>
@@ -55,7 +55,7 @@ public sealed class CameraPipelineDriver
             return unitAt;
         }
 
-        // A PTZ move, or 1k D3: a followed camera, whose target must be seen at every step.
+        // A PTZ move, or a followed camera, whose target must be seen at every step.
         if (Pipeline.Ptz is { IsPtz: true, Moving: true } || Pipeline.Followed is not null)
         {
             _wokenUntil = unitAt > _wokenUntil ? unitAt : _wokenUntil;
@@ -176,23 +176,23 @@ public abstract record DriverCommand
     /// <summary>A camera event wakes tier 1 until <see cref="Until"/>; a camera gated by its own motion decodes from <see cref="ArrivedAt"/>.</summary>
     public sealed record Wake(DateTimeOffset Until, DateTimeOffset ArrivedAt) : DriverCommand;
 
-    /// <summary>Where a PTZ camera is (D26); <see cref="OwnMove"/>: the move is autotrack's own (1k D4).</summary>
+    /// <summary>Where a PTZ camera is; <see cref="OwnMove"/>: the move is autotrack's own.</summary>
     public sealed record Ptz(bool AtHome, bool Moving, bool OwnMove = false) : DriverCommand;
 
-    /// <summary>1k D4: the image motion autotrack's commands should cause; checked where it entered (<see cref="MotionPlan.Check"/>).</summary>
+    /// <summary>The image motion autotrack's commands should cause; checked where it entered (<see cref="MotionPlan.Check"/>).</summary>
     public sealed record Motion(IReadOnlyList<MotionSegment> Segments) : DriverCommand;
 
     /// <summary>
-    /// 1k D2: follow the track at a point, unless <see cref="Ticket"/>'s caller gave up first; <see cref="Reply"/> gets what came of it, on
+    /// Follow the track at a point, unless <see cref="Ticket"/>'s caller gave up first; <see cref="Reply"/> gets what came of it, on
     /// the pipeline's thread.
     /// </summary>
-    /// <param name="Number">Above 0: follow the track of that number (1k Task 11), X and Y unused.</param>
+    /// <param name="Number">Above 0: follow the track of that number, X and Y unused.</param>
     public sealed record Follow(float X, float Y, IReadOnlyCollection<string> Labels, FollowTicket Ticket, Action<FollowOutcome> Reply, long Number = 0) : DriverCommand;
 
-    /// <summary>1k D2: the request with this token was taken after its caller gave up: its follow goes (<see cref="CameraPipeline.UndoFollow"/>).</summary>
+    /// <summary>The request with this token was taken after its caller gave up: its follow goes (<see cref="CameraPipeline.UndoFollow"/>).</summary>
     public sealed record UndoFollow(long Token) : DriverCommand;
 
-    /// <summary>1k D2: follow nothing any more.</summary>
+    /// <summary>Follow nothing any more.</summary>
     public sealed record StopFollow : DriverCommand
     {
         public static StopFollow Instance { get; } = new();

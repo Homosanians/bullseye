@@ -18,7 +18,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The response measurement (1k Task 6, D8): the delay from a command to the camera's first motion, the time a step takes, and the speed of each velocity, measured
+/// The response measurement: the delay from a command to the camera's first motion, the time a step takes, and the speed of each velocity, measured
 /// on a simulated camera in process (its delay, its move time, one axis at a time) through <c>POST devices/{id}/ptz/response/measure</c>.
 /// </summary>
 public class PtzResponseMeasurementTests
@@ -269,7 +269,7 @@ public class PtzResponseMeasurementTests
     [Fact]
     public async Task The_zoom_speed_is_measured_and_the_zoom_put_back()
     {
-        // 1k Task 12: the simulated camera zooms at half the velocity sent a second, and autotrack sends half speed: a quarter of the range a second.
+        // The simulated camera zooms at half the velocity sent a second, and autotrack sends half speed: a quarter of the range a second.
         await using Rig rig = await RigAsync(Camera(), calibrated: true, timed: true);
         PtzStatus before = await StatusAsync(rig.Responder);
 

@@ -29,7 +29,7 @@ function rowOf(root: ParentNode, id: string): HTMLElement | undefined {
 }
 
 /**
- * The selection of the Events page's results (E-R5), by id, over `ids` in the order they are
+ * The selection of the Events page's results, by id, over `ids` in the order they are
  * shown (urgent alerts first, then the newest): the first is selected on open and for each new
  * list or search (`key`); a live update keeps the one selected while it is still listed. Up and
  * Down move it while the focus is in the results (`region`), not in a field, a slider, a menu or

@@ -9,7 +9,7 @@ namespace Bullseye.Control.Host.SmartSearch;
 public sealed record ObjectCrop(string Model, string ModelVersion, float[] Vector, bool FromSub);
 
 /// <summary>
-/// The image vectors of one module (its objects' crops and its scenes, <c>embeddings</c> kind <c>image</c>) searched by vector (1g D12):
+/// The image vectors of one module (its objects' crops and its scenes, <c>embeddings</c> kind <c>image</c>) searched by vector:
 /// a <see cref="QuantizedVectorIndex"/> of the newest rows, and the older hours read from the database.
 /// <list type="bullet">
 /// <item><b>Off costs nothing.</b> The index is built on the first query while the module is on, never before; while it is off a query
@@ -326,7 +326,7 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
     }
 
     /// <summary>
-    /// The best float32 score of one object's image vectors of the query's model and version (its best crop, never an average; 1g D3), as
+    /// The best float32 score of one object's image vectors of the query's model and version (its best crop), as
     /// <see cref="Rescore"/> scores a candidate; null when it has none. Read whether the module is on or not: a filter's in-memory form asks it
     /// of a stored read, as its query form asks the database.
     /// </summary>
@@ -514,7 +514,7 @@ public sealed class VectorSearch(LogDatabase logs, string module, Func<bool> mod
     /// query's time, driven from <c>smart_search_scenes_by_end</c>: a range on the end, so a scene that ended before the query's time is
     /// never read, and a scene's vector is fetched only once the scene is chosen (through <c>embeddings_by_owner</c>; a CROSS JOIN, so the planner keeps that order).
     /// The line, the model and the version are the vector's own (as for the objects): what the scene was searched by is its vector, so a
-    /// scene row never disagrees with what is read (1g Task 12).
+    /// scene row never disagrees with what is read.
     /// </summary>
     internal static string OlderScenes(bool cameras) => $"""
         SELECT 'scene' AS owner_kind, s.id, s.camera_id AS camera, s.from_ms AS at_ms, e.vector, e.dim

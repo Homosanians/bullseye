@@ -4,7 +4,7 @@ using Google.Protobuf;
 namespace Bullseye.Ai.Host;
 
 /// <summary>
-/// The results waiting for the control host: bounded, oldest dropped and counted (D6). Past the byte bound the queued
+/// The results waiting for the control host: bounded, oldest dropped and counted. Past the byte bound the queued
 /// best-frame bytes go first, oldest first, because a later change of the same track sends a newer one; past the count
 /// or, with nothing left to strip, the bytes, the oldest results go. A track's <c>ended</c> change carries the whole track
 /// again, so a lost update loses nothing that is stored.
@@ -13,13 +13,13 @@ namespace Bullseye.Ai.Host;
 /// it may remove the result's best-frame bytes, so the producer does not touch it again.
 /// </para>
 /// </summary>
-#pragma warning disable CA1711 // It is not a System.Collections.Queue: the plan and the contract call it the result queue.
+#pragma warning disable CA1711 // It is not a System.Collections.Queue: the design and the contract call it the result queue.
 public sealed class ResultQueue : IDisposable
 #pragma warning restore CA1711
 {
     public const int Capacity = 10_000;
 
-    /// <summary>Best-frame bytes are dropped first past this (D6).</summary>
+    /// <summary>Best-frame bytes are dropped first past this.</summary>
     public const long MaxBytes = 64L * 1024 * 1024;
 
     private readonly int _capacity;

@@ -4,7 +4,7 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Library;
 
 /// <summary>
-/// Keeps the AI host's models at the library (1d Task 18b), in a loop of its own: a large model going out never holds up a camera's or a
+/// Keeps the AI host's models at the library, in a loop of its own: a large model going out never holds up a camera's or a
 /// zone's configuration push. It wakes when the library changes, when the settings change (another <c>detection.model</c>), when the AI
 /// host is reached again, and when a model the AI host did not take is due again. After it sent or took out a model, the configuration is
 /// pushed again, so a model the AI host refused for want of its file loads now.

@@ -17,7 +17,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>The model library (1d Task 18b): the catalogue, downloads, uploads, custom models and what the AI host is sent.</summary>
+/// <summary>The model library: the catalogue, downloads, uploads, custom models and what the AI host is sent.</summary>
 public sealed class ModelLibraryTests : IDisposable
 {
     private static readonly byte[] AlphaBytes = [.. Enumerable.Range(0, 3000).Select(i => (byte)(i * 7))];
@@ -705,7 +705,7 @@ public sealed class ModelLibraryTests : IDisposable
             ["yolo26n", "yolo26s", "yolo11n", "dfine-n", "oim-v9t-384", "fpo-cct-xs-v2", "easyocr-cyrillic-g2", "siglip2-b16-224-image", "siglip2-b16-224-text", "mobileclip2-s0-image", "mobileclip2-s0-text", "scrfd-500m", "arcface-mbf-w600k", "arcface-r50-w600k", "osnet-x0-25"],
             catalogue.Models.Select(model => model.Name));
 
-        // 1h Task 4: the face models are insightface's files, mirrored unchanged on Hugging Face (its release ships only zips), so they
+        // The face models are insightface's files, mirrored unchanged on Hugging Face (its release ships only zips), so they
         // download; MobileFaceNet comes before ResNet-50, so it is the embedder in use when both are present. Body re-ID has no mirror.
         Assert.Null(catalogue.Find("osnet-x0-25")!.Source);
         Assert.Equal("face_detect", catalogue.Find("scrfd-500m")!.Task);
@@ -736,7 +736,7 @@ public sealed class ModelLibraryTests : IDisposable
     public void After_the_reader_swap_a_box_with_only_the_retired_reader_needs_models()
     {
         // An upgraded box: cct-xs-v1's file is still in the library folder, but the catalogue lists cct-xs-v2 only, so the plates module,
-        // on, reads needs_models (1f Q7) until an admin downloads the new reader.
+        // on, reads needs_models until an admin downloads the new reader.
         using var library = new ModelLibrary(_directory, ModelCatalogue.Builtin());
         Directory.CreateDirectory(_directory);
         File.WriteAllText(Path.Combine(_directory, "cct_xs_v1_global.onnx"), "the retired reader");
@@ -808,7 +808,7 @@ public sealed class ModelLibraryTests : IDisposable
     public void The_e2e_images_library_offers_colorblob_and_has_the_plate_models_present()
     {
         // The e2e image seeds colorblob.models.json as the library's list (Dockerfile, BULLSEYE_E2E): the fake detector and the plates'
-        // two tasks with no file, so its plate checks are not left needing models (1f Task 21).
+        // two tasks with no file, so its plate checks are not left needing models.
         Directory.CreateDirectory(_directory);
         File.Copy(Path.Combine(AppContext.BaseDirectory, "colorblob.models.json"), Path.Combine(_directory, ModelLibrary.ListFile));
         using var library = new ModelLibrary(_directory, ModelCatalogue.Builtin());
@@ -820,7 +820,7 @@ public sealed class ModelLibraryTests : IDisposable
         Assert.Equal(["plate_detect", "plate_ocr"], fakes.Select(item => item.Task).Order(StringComparer.Ordinal));
         Assert.All(fakes, item => Assert.Null(item.Path));
 
-        // 1g Task 17: smart search's two tasks too, for its e2e; the module still starts off.
+        // Smart search's two tasks too, for its e2e; the module still starts off.
         Bullseye.Control.Domain.Modules.ModuleManifest smartSearch = Bullseye.Control.Host.Modules.ModuleRegistry.Builtin().Find("smart_search")!;
         Assert.True(Bullseye.Control.Host.Hosting.ControlApp.ModelsPresentFor(library, smartSearch));
         SendItem[] towers = [.. library.ToSend().Where(item => item.Name.StartsWith("fake-embed-", StringComparison.Ordinal))];

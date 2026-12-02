@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.Autotrack;
 
 /// <summary>
-/// How a camera's PTZ answers its commands, measured on the camera (1k D8, spec "per-camera command→motion delay at adoption"): facts about the camera, kept with
+/// How a camera's PTZ answers its commands, measured on the camera at adoption (its command-to-motion delay and more): facts about the camera, kept with
 /// its capabilities, never a setting. A member is null (or a list empty) where it was not measured; <see cref="Missing"/> says why in plain words.
 /// <para>
 /// The speeds are kept as the camera measured them: position units a second on its own axes (its pan and its tilt, before <c>ptz.swap_axes</c>), with the width of
@@ -38,7 +38,7 @@ public sealed record PtzResponse
 
     /// <summary>
     /// Continuous moves work on the camera's pan, with at least <see cref="PtzResponseFit.UsableSteps"/> distinct speeds. It does not depend on the calibration
-    /// (the speeds compare the same way in any unit). <c>autotrack.move_mode</c> <c>auto</c> reads it (D6).
+    /// (the speeds compare the same way in any unit). <c>autotrack.move_mode</c> <c>auto</c> reads it.
     /// </summary>
     public bool PanContinuous { get; init; }
 
@@ -46,7 +46,7 @@ public sealed record PtzResponse
     public bool TiltContinuous { get; init; }
 
     /// <summary>
-    /// How fast the camera zooms at <see cref="AutotrackFigures.ZoomVelocity"/>, in shares of its zoom range a second (1k Task 12, for <c>autotrack.zoom</c>);
+    /// How fast the camera zooms at <see cref="AutotrackFigures.ZoomVelocity"/>, in shares of its zoom range a second (for <c>autotrack.zoom</c>);
     /// null where the camera takes no continuous zoom or does not say how far it is zoomed. Older measurements have none.
     /// </summary>
     public double? ZoomRate { get; init; }

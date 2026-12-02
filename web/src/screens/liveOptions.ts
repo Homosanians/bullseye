@@ -1,5 +1,5 @@
 /*
- * The words of the live view's display settings (Task 63), shared by Settings › General › Live
+ * The words of the live view's display settings, shared by Settings › General › Live
  * view, the camera panel and the View options popover, so that one setting reads the same in
  * every place.
  */

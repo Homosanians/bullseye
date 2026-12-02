@@ -2,15 +2,7 @@ import type { FieldSpec, FieldWords } from '../fieldSpecs';
 import { OwnFormatsRow } from './OwnFormats';
 import { ownFormatsOf, unreadable } from './formatRules';
 import formats from './plate-formats.json';
-
-/** Country names in the UI's language; English for a language `Intl` does not take (the pseudo-locale). */
-export function regionNames(language: string): Intl.DisplayNames {
-  try {
-    return new Intl.DisplayNames([language], { type: 'region' });
-  } catch {
-    return new Intl.DisplayNames(['en'], { type: 'region' });
-  }
-}
+import { regionNames } from './regionNames';
 
 /** A format's kind in words: one literal catalog key per kind the formats schema allows. */
 function kindWord({ t }: FieldWords, kind: string): string {
@@ -92,7 +84,7 @@ export function formatChoices(
 }
 
 /*
- * How the licence plates module's settings draw (1f D10). Where they go is its manifest's
+ * How the licence plates module's settings draw. Where they go is its manifest's
  * `contributes` (`src/Bullseye.Control.Host/Modules/manifests/plates.json`); the bounds are the
  * catalogue's (`SettingCatalog.PlateMinConfidence`, `PlateMinHeight`).
  */

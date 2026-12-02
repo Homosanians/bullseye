@@ -9,7 +9,7 @@ using Xunit.Abstractions;
 namespace Bullseye.Tests.Component.Ai;
 
 /// <summary>
-/// D26's regression case: the owner's clip of a person on an entrance while the PTZ camera moves between presets, run through one
+/// The PTZ move's regression case: the owner's clip of a person on an entrance while the PTZ camera moves between presets, run through one
 /// camera's pipeline with a shipped model on ONNX Runtime's CPU execution provider. The PTZ state is replayed from the move
 /// times in <c>tests/fixtures/detect/ptz-moves.json</c>; a camera trigger keeps tier 0 on over the whole clip, since the test's
 /// demux gives no grey plane for server motion. Skipped without the clip, the model files or the ffmpeg binary.

@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Unit.AiHost;
 
 /// <summary>
-/// 1h Q6 on the AI host: <c>ReadFacePhoto</c> runs the faces module's own detector and embedder on one uploaded picture (its BGR rows,
+/// On the AI host: <c>ReadFacePhoto</c> runs the faces module's own detector and embedder on one uploaded picture (its BGR rows,
 /// never a file). Every face the detector finds is counted, whatever its size, so a photo with a second, small face is not one face; with
 /// exactly one, its crop, value and unit vector come back. Synthetic faces only: a face's id is its patch's red.
 /// </summary>

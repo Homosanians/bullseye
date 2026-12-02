@@ -6,7 +6,7 @@ import { expect, test } from './fixtures';
 test.use({ allowedErrors: [/SourceBuffer.*removed from the parent media source/] });
 
 /*
- * The one-camera view's picture stays inside the stage (Task 61). The mocked box has no picture,
+ * The one-camera view's picture stays inside the stage. The mocked box has no picture,
  * so the layers are given real ones: each video gets a live MediaStream drawn on a canvas of a
  * real camera's size (a 16:9 main of 2560 x 1440, a 4:3 sub of 640 x 480), and the held-frame
  * canvases are sized the way holdFrame sizes them (to the video they copied). The browser then

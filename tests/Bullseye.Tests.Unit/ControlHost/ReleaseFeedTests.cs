@@ -5,7 +5,7 @@ using Bullseye.Control.Host.Updates;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// Which release the version check offers (release plumbing, Task 8): the newest above the running version on the chosen channel, from
+/// Which release the version check offers: the newest above the running version on the chosen channel, from
 /// GitHub's list of releases. Drafts, tags that are not versions (the detector model's <c>models-&lt;date&gt;</c>) and, on stable,
 /// prereleases are never offered.
 /// </summary>

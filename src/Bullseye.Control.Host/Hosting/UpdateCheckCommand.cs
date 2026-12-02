@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 namespace Bullseye.Control.Host.Hosting;
 
 /// <summary>
-/// <c>--update-check</c>: the update gate the updater runs inside the container with <c>docker exec</c> (spec D2-c). It reads the
+/// <c>--update-check</c>: the update gate the updater runs inside the container with <c>docker exec</c>. It reads the
 /// running control plane over the loopback, a <c>release.json</c> and a snapshot it is handed, and the sizes on the data volume; it
 /// writes nothing but one JSON line to standard output.
 /// <list type="bullet">
@@ -19,7 +19,7 @@ namespace Bullseye.Control.Host.Hosting;
 /// </summary>
 public static class UpdateCheckCommand
 {
-    /// <summary>The compose contract the compose file gives the container (spec D6).</summary>
+    /// <summary>The compose contract the compose file gives the container.</summary>
     public const string ComposeContractVariable = "BULLSEYE_COMPOSE_CONTRACT";
 
     private const int Failed = 1;

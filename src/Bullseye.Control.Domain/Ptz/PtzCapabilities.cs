@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.Ptz;
 
 /// <summary>
-/// What a camera's PTZ really does, found out by the self-test (spec rule 1) and kept per camera. Only what passed is offered;
+/// What a camera's PTZ really does, found out by the self-test and kept per camera. Only what passed is offered;
 /// <see cref="Reasons"/> says in plain words why the rest did not. A record with no <see cref="TestedAt"/> is a camera nobody has tested.
 /// </summary>
 public sealed record PtzCapabilities
@@ -52,7 +52,7 @@ public sealed record PtzCapabilities
     public PtzPoint? HomePosition { get; init; }
 
     /// <summary>
-    /// How the camera answers its commands, as the response measurement found (1k D8); null until it has run. Kept through a self-test, which measures none
+    /// How the camera answers its commands, as the response measurement found; null until it has run. Kept through a self-test, which measures none
     /// of it (<c>PtzStore.SaveCapabilities</c>).
     /// </summary>
     public Autotrack.PtzResponse? Response { get; init; }
@@ -67,7 +67,7 @@ public sealed record PtzCapabilities
 
     /// <summary>
     /// Presets can be kept as coordinates in Bullseye: the camera reports where it points and goes to a position.
-    /// Spec rule 3. Since the owner's ruling of 2026-10-31 ("always use camera slots") a new preset goes into a slot of the camera wherever
+    /// Since 2026-10-31 camera slots are always used (owner): a new preset goes into a slot of the camera wherever
     /// <see cref="CanSavePreset"/> holds; a position is kept only for a camera that cannot save slots.
     /// </summary>
     public bool CanKeepPositions => CanReportPosition && CanAbsolute;
@@ -76,7 +76,7 @@ public sealed record PtzCapabilities
     public bool CanSave => CanKeepPositions || CanSavePreset;
 
     /// <summary>
-    /// "Home" can be gone to: the camera's own, or a position Bullseye stores (spec rule 5), which needs position reporting
+    /// "Home" can be gone to: the camera's own, or a position Bullseye stores, which needs position reporting
     /// and absolute moves.
     /// </summary>
     public bool HomeAvailable => HomeWorks || CanKeepPositions;

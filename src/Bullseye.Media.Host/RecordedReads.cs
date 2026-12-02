@@ -49,7 +49,7 @@ public sealed class Tier2CameraPolicy(Func<CoreConfiguration> configuration) : I
 }
 
 /// <summary>
-/// The scope of serve mode (spec "Recorded reads by the AI host"): a grant the control host signed, not expired, of the camera read,
+/// The scope of serve mode: a grant the control host signed, not expired, of the camera read,
 /// whose window for the request's stream holds the request's window, and the allow-list (<see cref="Tier2CameraPolicy"/>) as well, but for a replay grant.
 /// </summary>
 public sealed class GrantedReadPolicy(ReadGrantVerifier verifier, IRecordedReadPolicy allowList) : IRecordedReadPolicy
@@ -91,7 +91,7 @@ public sealed class IndexedRecordings(SegmentIndex index, ISegmentStore store) :
 }
 
 /// <summary>
-/// Recorded reads (Phase 1f D4): the access units of one camera's stream over a window, for tier 2, out of the files only.
+/// Recorded reads: the access units of one camera's stream over a window, for tier 2, out of the files only.
 /// <para>
 /// The read starts at the keyframe at or before the window's start, found by the fragment offsets the recorder's growth
 /// events carry (a walk of the moof headers when the index has none), and goes on fragment by fragment, through closed
@@ -102,8 +102,8 @@ public sealed class IndexedRecordings(SegmentIndex index, ISegmentStore store) :
 /// <para>
 /// It never takes a lock the writer takes: files are opened shared for read, write and delete, and the index's keyframes
 /// of an open segment are a copy of what its report thread put there. At most <see cref="AtOnce"/> reads run on the box
-/// and <see cref="PerCamera"/> per camera; the reads share <see cref="BytesPerSecond"/> (constants until Task 21 measures
-/// them on the box; no setting holds them).
+/// and <see cref="PerCamera"/> per camera; the reads share <see cref="BytesPerSecond"/> (constants until they are measured
+/// on a server; no setting holds them).
 /// </para>
 /// </summary>
 public sealed class RecordedReads(IRecordedFootage footage, IRecordedReadPolicy policy, TimeProvider time)
@@ -114,7 +114,7 @@ public sealed class RecordedReads(IRecordedFootage footage, IRecordedReadPolicy 
     /// <summary>The most reads at once of one camera.</summary>
     public const int PerCamera = 1;
 
-    /// <summary>The bytes a second all reads together take from the disk (D4; the spike found it ample).</summary>
+    /// <summary>The bytes a second all reads together take from the disk (measured as ample).</summary>
     public const long BytesPerSecond = 8L * 1024 * 1024;
 
     /// <summary>The most background reads at once on the box: they have a lane of their own and count against nothing above.</summary>

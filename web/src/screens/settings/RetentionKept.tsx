@@ -30,7 +30,7 @@ import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
 /*
- * "Kept footage" (retention grid plan, Task 6): the retention grid on the global Retention page and a camera's Retention
+ * "Kept footage": the retention grid on the global Retention page and a camera's Retention
  * panel, in place of the day rows, the event footage mode and its days. The screen holds the grid's drafts as the
  * grid's contract says (`useRetentionGridEdit`, components.md "Added for the retention grid").
  *
@@ -112,7 +112,7 @@ function heldOf(wire: SettingData | null | undefined): GridState | null {
 
 /**
  * The grid of one layer. `strategy` is the one on screen: the global page's choice saved or not, a camera's the global
- * layer's (Q8). Both the saved grid and the drafted grid are read under it, so an edit after an unsaved switch writes.
+ * layer's. Both the saved grid and the drafted grid are read under it, so an edit after an unsaved switch writes.
  */
 
 export function KeptFootage({
@@ -364,7 +364,7 @@ export function KeptFootage({
     ...(adjust ? { adjust } : {}),
   });
   const maxDays = current(scope, 'retention.max_days');
-  // Look C (Task 7): one source for the timeline and the rows, "now of fits".
+  // Look C: one source for the timeline and the rows, "now of fits".
   const numbers = cellNumbers(
     shown,
     cost,

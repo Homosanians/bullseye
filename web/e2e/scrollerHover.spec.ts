@@ -2,7 +2,7 @@ import { expect, test } from './fixtures';
 import { fontsReady, settledBox } from './boxes';
 
 /*
- * The time scroller's track in a real browser on the mocked box (Task 61): what the track says
+ * The time scroller's track in a real browser on the mocked box: what the track says
  * by thickness and shade, the pill that rides a line under the pointer instead of a floating
  * card, and the skeleton drawn while coverage is on its way.
  */

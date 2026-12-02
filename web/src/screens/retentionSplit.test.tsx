@@ -7,7 +7,7 @@ import { createMockControlPlane } from '../api/mock';
 import { openSpaceSplit } from '../test/spaceSplit';
 import { Settings } from './Settings';
 
-/* The Retention tab's layout (Task 64): the storage bar, the split with its estimates, the age limit. */
+/* The Retention tab's layout: the storage bar, the split with its estimates, the age limit. */
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -55,7 +55,7 @@ test('in the first hour the timeline says not estimated yet and what is being me
   });
   const form = await retention();
 
-  // Look C (Task 7): the timeline is the one estimate, and it says it is measuring.
+  // Look C: the timeline is the one estimate, and it says it is measuring.
   expect(
     await within(form).findByText(
       'Not estimated yet: measuring what the cameras record takes about an hour.',
@@ -73,7 +73,7 @@ test('the card shows the storage bar, the split, the timeline and the age limit,
 
   expect(await within(form).findByRole('button', { name: /^Recordings volume:/ })).toBeVisible();
   expect(within(form).getByRole('slider', { name: 'HQ share' })).toBeVisible();
-  // The timeline is the estimate (look C, Task 7): no split cards beside the slider.
+  // The timeline is the estimate: no split cards beside the slider.
   expect(within(form).getByRole('img', { name: /^Kept footage over time/ })).toBeVisible();
   expect(within(form).queryByText(/^About /)).toBeNull();
   expect(

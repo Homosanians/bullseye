@@ -1,14 +1,16 @@
 /*
- * The click-to-move calibration of the camera shown large. The box turns the camera by a known amount and is told where the old middle of the picture went, once for pan and
+ * The click-to-move calibration of the camera shown large. The box turns the camera by a known amount and is
+ * told where the old middle of the picture went, once for pan and
  * once for tilt; it stores the measured shares for the camera (`ptz.view_pan_share`, `ptz.view_tilt_share`), which the Absolute
  * move mode aims with.
  *
  * Each axis is first measured from the picture: a frame before the
  * turn, a frame once the live picture has caught up, and the shift between them (src/video/imageShift.ts). When that fails, or
- * cannot be trusted, the person measures it by hand on anything easy to recognise (owner: "if auto fails (or bad quality) then
- * manual any point"): a click on it before the turn, a click on it after.
+ * cannot be trusted, the person measures it by hand on anything easy to recognise (owner): a click on it before the turn, a click
+ * on it after.
  *
- * Each axis is measured twice. The first measurement, from the picture or by hand, gives a share; a second, larger turn
+ * Each axis is measured twice (one short move was too small, above all on the vertical axis, and its error
+ * would grow fast). The first measurement, from the picture or by hand, gives a share; a second, larger turn
  * sized from it (the old middle about 27.5% of the picture away) is then measured from the picture once each way, and the mean is
  * kept instead (an axis that turns unevenly). When both fail, the first is kept; it never falls back to clicks a
  * second time. Each measurement refused is told to the box with the next `step` or `end`, as a code from a fixed list, for its log.
@@ -146,7 +148,8 @@ export const wayOf = (
       : 'down';
 
 /**
- * The way to turn for a point marked at `at`: toward the half it is in, so the picture slides it toward the middle and it stays in view.
+ * The way to turn for a point marked at `at`: toward the half it is in, so the picture slides it toward the
+ * middle and it stays in view.
  */
 export const wayToward = (
   axis: PtzCalibrationAxis,

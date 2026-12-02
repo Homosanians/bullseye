@@ -5,7 +5,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>
-/// What is kept about each camera's PTZ: the result of its self-test, and the presets Bullseye names (spec rules 1 and 2). Both go with
+/// What is kept about each camera's PTZ: the result of its self-test, and the presets Bullseye names. Both go with
 /// the camera when it is deleted (foreign keys). Nothing here is secret. May be used from several threads at once.
 /// </summary>
 public sealed class PtzStore(ControlDatabase database)
@@ -39,7 +39,7 @@ public sealed class PtzStore(ControlDatabase database)
 
     /// <summary>
     /// Writes the camera's record. A record with no <see cref="PtzCapabilities.Response"/> keeps the one already kept: the self-test measures none of the
-    /// camera's response, and a test run again does not throw the measurement away (1k D8).
+    /// camera's response, and a test run again does not throw the measurement away.
     /// </summary>
     /// <returns>False when there is no such camera.</returns>
     public bool SaveCapabilities(string cameraId, PtzCapabilities capabilities)
@@ -86,7 +86,7 @@ public sealed class PtzStore(ControlDatabase database)
     }
 
     /// <summary>
-    /// Writes the camera's measured response (1k D8) into its record and nothing else, in one write transaction, as <see cref="SaveNode"/> does. A camera with
+    /// Writes the camera's measured response into its record and nothing else, in one write transaction, as <see cref="SaveNode"/> does. A camera with
     /// no record gets an untested one.
     /// </summary>
     /// <returns>False when there is no such camera.</returns>

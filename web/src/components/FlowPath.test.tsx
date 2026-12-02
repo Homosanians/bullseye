@@ -1,6 +1,8 @@
 import { render, screen, within } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import { FlowPath, type FlowStage } from './FlowPath';
+import { cssClass } from '../test/cssClass';
+import styles from './FlowPath.module.css';
 
 const stages: readonly FlowStage[] = [
   { label: 'Camera', value: '25 fps', detail: '8.1 Mb/s sent', rate: 25, state: 'ok' },
@@ -19,7 +21,7 @@ const stages: readonly FlowStage[] = [
 test('FlowPath draws a branch only where frames are lost, labelled', () => {
   const { container } = render(<FlowPath title="Dune" stages={stages} max={25} />);
 
-  expect(container.querySelectorAll('path.branch')).toHaveLength(1);
+  expect(container.querySelectorAll(`path.${cssClass(styles, 'branch')}`)).toHaveLength(1);
   const items = screen.getAllByRole('listitem');
   expect(items).toHaveLength(4);
   expect(within(items[2] as HTMLElement).getByText('5 fps lost while busy')).toBeInTheDocument();
@@ -61,6 +63,6 @@ test('FlowPath draws a hairline, never NaN, when nothing can be scaled', () => {
   expect(shapes.length).toBeGreaterThan(0);
   expect(shapes.join(' ')).not.toMatch(/NaN|Infinity/);
   // Frames are still lost there: the branch stays, at its least height.
-  expect(container.querySelectorAll('path.branch')).toHaveLength(1);
-  expect(container.querySelector('path.hairline')).not.toBeNull();
+  expect(container.querySelectorAll(`path.${cssClass(styles, 'branch')}`)).toHaveLength(1);
+  expect(container.querySelector(`path.${cssClass(styles, 'hairline')}`)).not.toBeNull();
 });

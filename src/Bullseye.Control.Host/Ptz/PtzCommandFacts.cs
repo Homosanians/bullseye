@@ -3,7 +3,7 @@ using Bullseye.Control.Onvif;
 
 namespace Bullseye.Control.Host.Ptz;
 
-/// <summary>What a fact about a camera's PTZ says (1d D26).</summary>
+/// <summary>What a fact about a camera's PTZ says.</summary>
 public enum PtzCommandKind
 {
     /// <summary>The box sent the camera a command that moves it.</summary>
@@ -18,7 +18,7 @@ public enum PtzCommandKind
 
 /// <summary>
 /// One command the box sent a camera, as <see cref="PtzService.CommandSent"/> reports it. <paramref name="Operation"/> and <paramref name="Holder"/> are its origin: the
-/// lease holder (an operator's session, the idle return home, a rule) and what was asked for. Server-driven autotrack (block 1k) will mark its own moves by them.
+/// lease holder (an operator's session, the idle return home, a rule) and what was asked for. Server-driven autotrack will mark its own moves by them.
 /// </summary>
 /// <param name="HomeMatches">For <see cref="PtzCommandKind.HomeReached"/>: false only when a read-back saw the camera somewhere other than its home.</param>
 /// <param name="Holds">For a continuous <see cref="PtzCommandKind.Move"/>: how long the camera keeps moving on it unless stopped (its own timeout); null for a move that ends by itself.</param>

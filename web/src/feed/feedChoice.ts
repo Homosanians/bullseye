@@ -27,7 +27,7 @@ export function filterIdOf(choice: FeedChoice): string | null {
 
 /**
  * A choice of an older release in today's words: a view is its owner's private filter now, with
- * the same id (F5's sync), and Alerts, no fixed list any more, is Detections.
+ * the same id (the server's sync), and Alerts, no fixed list any more, is Detections.
  */
 export function currentChoice(choice: FeedChoice): FeedChoice {
   if (choice.startsWith('view:')) return filterChoice(choice.slice('view:'.length));

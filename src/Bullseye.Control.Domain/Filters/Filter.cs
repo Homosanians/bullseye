@@ -12,14 +12,14 @@ public enum FilterVisibility
 }
 
 /// <summary>
-/// A filter (R1): conditions that let through only the events that match them; nothing else lives on it. Subscriptions, rules
+/// A filter: conditions that let through only the events that match them; nothing else lives on it. Subscriptions, rules
 /// and later alarms are their own records that point at it. A public filter belongs to the box and keeps <see cref="CreatedBy"/> for the
 /// record (it stays when its creator goes); a private one belongs to <see cref="OwnerUserId"/> and goes with them.
 /// </summary>
-/// <param name="Id">A global id (D30); a migrated rule or view keeps its own, so mutes, marks and matrix rows still name it.</param>
-/// <param name="BuiltIn">Null, or one of <see cref="BuiltInFilters"/> (later <c>system:&lt;trigger&gt;</c>, F3).</param>
+/// <param name="Id">A global id; a migrated rule or view keeps its own, so mutes, marks and matrix rows still name it.</param>
+/// <param name="BuiltIn">Null, or one of <see cref="BuiltInFilters"/> (later <c>system:&lt;trigger&gt;</c>).</param>
 /// <param name="Conditions">Null when the stored text is one this release cannot read: such a filter matches nothing.</param>
-/// <param name="Revision">Raised on every change of the conditions; a notice records the revision it matched (R6).</param>
+/// <param name="Revision">Raised on every change of the conditions; a notice records the revision it matched.</param>
 public sealed record Filter(
     string Id,
     string Name,
@@ -33,7 +33,7 @@ public sealed record Filter(
     DateTimeOffset Updated)
 {
     /// <summary>
-    /// A short note about how the filter came to be, shown with it; null for most. F5b writes one on a feed view whose rule or priority list
+    /// A short note about how the filter came to be, shown with it; null for most. The feed view sync writes one on a feed view whose rule or priority list
     /// filters dropped (owner: each rule is its own filter, and urgent has its own lane).
     /// </summary>
     public string? Note { get; init; }
@@ -69,7 +69,7 @@ public static class BuiltInFilters
     public const string AllEvents = "all_events";
     public const string Detections = "detections";
 
-    /// <summary>The prefix of a system filter's <c>built_in</c> (F3): <c>system:&lt;trigger&gt;</c>.</summary>
+    /// <summary>The prefix of a system filter's <c>built_in</c>: <c>system:&lt;trigger&gt;</c>.</summary>
     public const string SystemPrefix = "system:";
 
     public const string AllEventsId = "00000000000000000000000000000001";
@@ -83,9 +83,9 @@ public static class BuiltInFilters
 }
 
 /// <summary>
-/// Today's alert rules and feed views as filter conditions (F1's migration). Pure. What a filter cannot hold stays on the old row,
-/// which keeps its id: the rule's priority, push, break, armed and enabled go to subscriptions and rules (F3, F4), and a Stays rule's dwell to
-/// the dwell condition (F2).
+/// Today's alert rules and feed views as filter conditions (the first migration). Pure. What a filter cannot hold stays on the old row,
+/// which keeps its id: the rule's priority, push, break, armed and enabled go to subscriptions and rules, and a Stays rule's dwell to
+/// the dwell condition.
 /// </summary>
 public static class FilterMigrationMap
 {
@@ -141,7 +141,7 @@ public static class FilterMigrationMap
     }
 
     /// <summary>
-    /// A rule's conditions with the facts F1 lacked (F2, the controller's ruling after F1), so that the filter matches what the rule matched:
+    /// A rule's conditions with the facts the first migration lacked, so that the filter matches what the rule matched:
     /// <list type="bullet">
     /// <item>Enters with zones: the zones, and "entered them moving" (<see cref="MovingCondition"/>, with the PTZ whole picture);</item>
     /// <item>Enters with no zone: the zones left out, and the first confirmed step (<see cref="FirstStepCondition"/>);</item>
@@ -162,7 +162,7 @@ public static class FilterMigrationMap
         IReadOnlyList<ZonePick> zones = conditions.Zones.Include;
         IReadOnlyList<ZonePick>? leaveOut = conditions.Zones.LeaveOut.Count > 0 ? conditions.Zones.LeaveOut : null;
 
-        // F3: the zones left out move into the fact condition, read at the moment of the match; the zone condition keeps the rule's own zones.
+        // The zones left out move into the fact condition, read at the moment of the match; the zone condition keeps the rule's own zones.
         List<FilterCondition> all =
         [
             .. FromRule(rule).All.Where(condition => condition is not TimeCondition).Select(condition => condition is ZoneCondition zone

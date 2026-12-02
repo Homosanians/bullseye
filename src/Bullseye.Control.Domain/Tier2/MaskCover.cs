@@ -3,13 +3,13 @@ using Bullseye.Control.Domain.Analysis;
 namespace Bullseye.Control.Domain.Tier2;
 
 /// <summary>
-/// How much of a track's box lies under a camera's privacy masks (1g D17, Task 11), measured as the AI host measures it before it runs a
+/// How much of a track's box lies under a camera's privacy masks, measured as the AI host measures it before it runs a
 /// job (its <c>MaskFrame.Covered</c>): a grid of 16 by 16 points across the box, each inside a mask or not. A box and a mask are both in
 /// fractions of the picture. Pure.
 /// </summary>
 public static class MaskCover
 {
-    /// <summary>D17: a track at least this share under the masks is masked (a plan constant, the AI host's <c>MaskFrame.SkipShare</c>).</summary>
+    /// <summary>A track at least this share under the masks is masked (a fixed constant, the AI host's <c>MaskFrame.SkipShare</c>).</summary>
     public const double SkipShare = 0.5;
 
     /// <summary>The samples per side of a box.</summary>
@@ -47,7 +47,7 @@ public static class MaskCover
     /// Whether a track lies under the masks: its box at its best frame (the path's record nearest it) at least <see cref="SkipShare"/>
     /// under them; for a track without a best frame, every box of its path, as the AI host skips a job. False without a path or masks.
     /// </summary>
-    /// <param name="boxPath">The track's box path as stored (1d D8's encoding).</param>
+    /// <param name="boxPath">The track's box path as stored (the path codec's encoding).</param>
     /// <param name="start">The track's start, which the path's milliseconds count from.</param>
     public static bool Masked(byte[]? boxPath, DateTimeOffset start, DateTimeOffset? bestFrameAt, IReadOnlyList<IReadOnlyList<ZonePoint>> masks)
     {
@@ -72,7 +72,7 @@ public static class MaskCover
     private const float SameAspect = 0.02f;
 
     /// <summary>
-    /// Whether any box of the track's path overlaps any of the masks at all, however little (1g Task 11: a crop of it may hold what a
+    /// Whether any box of the track's path overlaps any of the masks at all, however little (a crop of it may hold what a
     /// mask now hides), as the AI host lays them. Its embedded area is the box's <see cref="Map"/> (the box and its centred-crop reading,
     /// where the sub stream's aspect differs from the main's), and each mask is laid as drawn and, where the aspects differ, as the
     /// sub's centred crop of the main (its <c>MaskFrame</c>); the area is widened by one pixel of the main picture, since the fill

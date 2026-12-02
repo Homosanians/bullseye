@@ -42,7 +42,7 @@ import {
 } from './settings/retentionNumbers';
 
 /*
- * Look C (retention grid plan, Task 7): one number format everywhere, "now of fits", and a read-only
+ * Look C: one number format everywhere, "now of fits", and a read-only
  * timeline back by dates: today at the right end, one lane per quality, regular and event footage in two hues in one
  * run. Solid is what is kept now, light what more fits, a mark a cap that binds.
  */

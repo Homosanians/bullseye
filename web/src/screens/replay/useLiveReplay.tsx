@@ -1,4 +1,6 @@
 import {
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useMemo,
@@ -8,22 +10,30 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
 import { settingDefault } from '../../api/settingDefaults';
 import type { Device } from '../../api/types';
 import { STACKED_QUERY } from '../../breakpoints';
+import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { useMediaQuery } from '../../components/useMediaQuery';
 import { usePanelHost } from '../live/LiveCameraSettings';
 import type { PlaybackView } from '../playback';
 import type { ZoneClock } from '../zoneClock';
-import { ReplayPanel } from './ReplayPanel';
+import { ScreenPending } from '../ScreenPending';
 import { ReplayPicture } from './ReplayStage';
 import type { ReplayZone } from './ReplayOverlay';
 import type { ReplayEntry, ReplaySpan } from './replayEntry';
 import { DEFAULT_REPLAY_LAYERS, type ReplayLayers } from './replayLayers';
 import type { PlayerStream } from './replayTrace';
 import { useReplay } from './useReplay';
+
+/*
+ * The replay's panel (its settings and its strip) is drawn only once a replay is opened: its code,
+ * with the detection settings it shares, is not in Live's first download but loads then.
+ */
+const ReplayPanel = lazy(async () => ({ default: (await import('./ReplayPanel')).ReplayPanel }));
 
 const MAX_SECONDS = 'analysis.replay_max_seconds';
 
@@ -69,7 +79,7 @@ export interface LiveReplay {
 }
 
 /**
- * An analysis replay over the one-camera view in Playback (Task 9b): the entry for an
+ * An analysis replay over the one-camera view in Playback: the entry for an
  * administrator (`ChangeSystemSettings` is an administrator's), the camera's replay, the overlay
  * over its picture and the panel beside it (a sheet under the picture when stacked). The panel and
  * the camera's settings panel take the same place, so one closes the other. Closing the panel, a
@@ -95,6 +105,7 @@ export function useLiveReplay({
   /** Asks the camera's settings to close; `after` hears whether they did (false: kept editing). */
   closeSettings: (after?: (closed: boolean) => void) => void;
 }): LiveReplay {
+  const { t } = useTranslation('core');
   const api = useApi();
   const admin = usePermissions().isAdmin;
   const maxSeconds = useMaxSeconds(admin);
@@ -217,21 +228,27 @@ export function useLiveReplay({
   const panel =
     shown && host !== null
       ? createPortal(
-          <ReplayPanel
+          // A replay panel that fails stays in its place: the view stays, and another replay starts clean.
+          <ErrorBoundary
             key={`${opened.cameraId}:${String(opened.span.fromMs)}:${String(opened.span.toMs)}`}
-            span={opened.span}
-            clock={clock}
-            replay={replay}
-            playerStream={current}
-            spanStream={opened.playerStream}
-            time={playback.time}
-            onSeek={playback.seek}
-            layers={layers}
-            onLayers={setLayers}
-            sheet={stacked}
-            onClose={close}
-            zones={zones?.cameraId === opened.cameraId ? zones.zones : undefined}
-          />,
+          >
+            <Suspense fallback={<ScreenPending label={t('analysisReplay.panel.title')} />}>
+              <ReplayPanel
+                span={opened.span}
+                clock={clock}
+                replay={replay}
+                playerStream={current}
+                spanStream={opened.playerStream}
+                time={playback.time}
+                onSeek={playback.seek}
+                layers={layers}
+                onLayers={setLayers}
+                sheet={stacked}
+                onClose={close}
+                zones={zones?.cameraId === opened.cameraId ? zones.zones : undefined}
+              />
+            </Suspense>
+          </ErrorBoundary>,
           host,
         )
       : null;

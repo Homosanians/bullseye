@@ -115,6 +115,11 @@
     "longest": "Longest session",
     "longestInfo": "A device has to sign in again this long after it signed in, however much it is used. 1 hour to 365 days, and at least the time of inactivity. A change applies to devices already signed in."
   },
+  "sourceCode": {
+    "link": "Source code",
+    "licence": "Licensed under AGPL-3.0-or-later",
+    "label": "Open source"
+  },
   "signIn": {
     "title": "Sign in",
     "createTitle": "Create the admin account",
@@ -1513,6 +1518,12 @@
     "cameras": "The cameras could not be loaded",
     "tryAgain": "Try again"
   },
+  "screenFailure": {
+    "gone": "This screen could not be loaded.",
+    "reload": "Reload",
+    "broken": "This screen stopped working. The rest of the app is not affected.",
+    "tryAgain": "Try again"
+  },
   "faces": {
     "access": {
       "name": "Face recognition",
@@ -1556,6 +1567,22 @@
     "notSampleLowQuality": "Not sharp or frontal",
     "notSampleNoFace": "No face kept",
     "tileMenu": "More for this sighting",
+    "notPerson": "Not {name}",
+    "notPersonWhat": "This sighting is taken off {name}, and Bullseye never names it as them again. Nothing is deleted.",
+    "moveTo": "Move to…",
+    "removeMatchedToo": "Remove that sample too",
+    "sampleNotRemoved": "Not {name} is done, but that sample was not removed.",
+    "matchedSampleOf": "Matched sample of {name}",
+    "canBeSample": "Can be a sample",
+    "tooSmallOrUnclear": "Too small or unclear",
+    "whyNotSample": "Why not a sample",
+    "whyMarkedSmall": "Too small",
+    "whyTurned": "Turned away",
+    "whyBlurred": "Blurred",
+    "splitFromAsk": "Split off from {name} earlier; add anyway?",
+    "notPersonAsk": "You said this is not {name}. Add anyway?",
+    "moveAlsoRemoves": "Also removes it from {name}'s samples",
+    "addAnyway": "Add anyway",
     "rename": "Rename",
     "renameNamed": "Rename {name}",
     "delete": "Delete",
@@ -1935,10 +1962,53 @@
     "system": "System",
     "light": "Light",
     "dark": "Dark",
-    "settingsInfo": "Kept in this browser only. The theme button in the top bar (in More on a phone) offers the same three: System, Light and Dark."
+    "settingsInfo": "Saved to your account, so every browser you sign in on shows it. The theme button in the top bar (in More on a phone) offers the same three: System, Light and Dark."
+  },
+  "accountMenu": {
+    "administrator": "Administrator",
+    "preferences": "Preferences",
+    "changePassword": "Change password",
+    "signOut": "Sign out"
+  },
+  "preferences": {
+    "title": "Preferences",
+    "account": "Account",
+    "accountCaption": "Saved to your account",
+    "device": "This device",
+    "deviceCaption": "Saved on this device only",
+    "appearance": "Appearance",
+    "theme": "Theme",
+    "language": "Language",
+    "languageLater": "After translations",
+    "languageInfo": "The language of Bullseye's words. English only until translations ship.",
+    "english": "English",
+    "whatNotifies": "What notifies you is chosen on the Events page: a filter's Notify, and its Notifications tab.",
+    "yourDevices": "Your devices",
+    "talk": "Talk",
+    "talkAi": "AI noise removal",
+    "talkNoise": "Noise suppression",
+    "talkPlain": "No noise removal",
+    "sound": "Sound",
+    "volume": "Volume",
+    "liveView": "Live view",
+    "columns": "Columns",
+    "columnsAuto": "Auto",
+    "otherCameras": "Other cameras",
+    "left": "Left",
+    "bottom": "Bottom",
+    "timelineEvents": "Timeline events",
+    "timelineOff": "Off",
+    "keepStreams": "Keep streams open",
+    "gridTimeline": "Grid timeline",
+    "cameraStrip": "Camera strip",
+    "playback": "Playback",
+    "stepSize": "Step size"
   },
   "faceCoverage": {
     "title": "Face coverage",
+    "none": "No measurement yet.",
+    "run": "Run",
+    "runAgain": "Run again",
     "failed": "The face coverage could not be loaded. {reason}.",
     "planning": "Reading the person tracks of the window.",
     "planFailed": "The person tracks of the window could not be read. Start the measurement again.",
@@ -1974,5 +2044,8 @@
     "bestAt": "Best at",
     "bestAtInfo": "Where in the track the best face was: 0% its start, 100% its end.",
     "bestCut": "Best cut"
+  },
+  "search": {
+    "results": "Results"
   }
 }

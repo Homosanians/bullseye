@@ -23,10 +23,21 @@ import { TopBar } from './components/TopBar';
 import { TopBarSlotsProvider, useTopBarSlotTargets } from './components/TopBarSlots';
 import { featureLevel } from './api/featureAccess';
 import { MeContext, meets } from './api/permissions';
+import { useApi } from './api/context';
+import { followAccountTheme } from './theme';
 import { PERMISSIONS, type Me, type Session } from './api/types';
-import { AREAS, DEFAULT_AREA_ID, areaHref, redirectOf, type Area } from './screens/areas';
+import {
+  AREAS,
+  DEFAULT_AREA_ID,
+  areaHref,
+  preloadScreens,
+  preferencesRedirect,
+  redirectOf,
+  type Area,
+} from './screens/areas';
 import { atIn } from './screens/liveAddress';
 import { NotFound } from './screens/NotFound';
+import { ScreenPending } from './screens/ScreenPending';
 import { HealthIndicator } from './screens/HealthIndicator';
 import { isSearchShortcut, requestSearch } from './screens/settings/search/shortcut';
 import { MoreAccount } from './screens/MoreAccount';
@@ -85,7 +96,7 @@ function toRailItems(group: Area['group'], me: Me | null, on: ReadonlySet<string
 /**
  * What the phone's bottom bar holds, in the rail's order; the last place is More. The rest of
  * the rail (the other main areas, then settings and logs) is what More lists. Events took the
- * places of Alerts and Search (E-R1); Devices moves up from More into the freed place.
+ * places of Alerts and Search; Devices moves up from More into the freed place.
  */
 const BAR_AREA_IDS = ['live', 'events', 'timeline', 'devices'];
 
@@ -100,16 +111,32 @@ const FULL_ME: Me = {
   mustChangePassword: false,
 };
 
+/** Runs `run` once the page is idle (a timer where the browser has no idle callback). */
+function whenIdle(run: () => void): () => void {
+  if (typeof window.requestIdleCallback === 'function') {
+    const id = window.requestIdleCallback(run);
+    return () => {
+      window.cancelIdleCallback(id);
+    };
+  }
+  const id = window.setTimeout(run, 2000);
+  return () => {
+    window.clearTimeout(id);
+  };
+}
+
 /** The shell's top bar, with the slots the current screen can fill. */
 function ShellTopBar({
   siteName,
   phone,
   userName,
+  me,
   onSignOut,
 }: {
   siteName: string;
   phone: boolean;
   userName: string;
+  me: Me | null;
   onSignOut: () => void;
 }) {
   const slots = useTopBarSlotTargets();
@@ -118,7 +145,7 @@ function ShellTopBar({
       siteName={siteName}
       className={styles.topbar}
       // The account is the bar's far right end, after the screen's View options and Full screen.
-      account={!phone && <UserMenu userName={userName} onSignOut={onSignOut} />}
+      account={!phone && <UserMenu userName={userName} me={me} onSignOut={onSignOut} />}
       {...slots}
     >
       {/* Home or Away, before the health: a mode, never drawn as a status. */}
@@ -146,7 +173,9 @@ export function App({
   const route = parseRoute(hash);
   // An old address (a renamed area, the Alerts and Search pages Events replaced) opens the new
   // one, and the address says so: the same results, without a new history entry.
-  const redirect = redirectOf(route.areaId, route.path);
+  const me = session.me;
+  const redirect =
+    redirectOf(route.areaId, route.path) ?? preferencesRedirect(route.areaId, me?.isAdmin ?? null);
   const target = redirect === null ? route : parseRoute(redirect);
   const areaId = target.areaId;
   const path = target.path;
@@ -158,7 +187,6 @@ export function App({
   }, [redirect]);
   // The gallery has a route but no rail entry.
   const showGallery = Gallery !== null && areaId === 'gallery';
-  const me = session.me;
   const modules = useModules();
   const on = useMemo(() => modulesOn(modules), [modules]);
   // The rail, the bottom bar and More list only what the user may open.
@@ -178,8 +206,14 @@ export function App({
     : (AREAS.find((candidate) => candidate.id === areaId) ??
       AREAS.find((candidate) => candidate.id === DEFAULT_AREA_ID));
   // An area the user may not open is a page that is not there: a typed address does not reveal it.
+  // Signed in, but who is not known yet: no screen and no Not found until they are, so a Settings
+  // address never shows a person who is not an admin a page that is not there.
+  const meId = me?.id ?? null;
+  const meTheme = me?.theme ?? null;
+  const admin = me?.isAdmin ?? false;
+  const waiting = session.state === 'signedIn' && meId === null;
   const refused = found !== undefined && !opens(found, me, on);
-  const area = refused ? undefined : found;
+  const area = refused || waiting ? undefined : found;
   // The one-camera view in Playback (`?at=`) is the Recordings place, though its address is the live area's.
   const activeId =
     area?.id === 'live' && atIn(path) !== null && meets(me, 'playback')
@@ -196,10 +230,28 @@ export function App({
     document.title = `${title} – Bullseye`;
   }, [title]);
 
-  // Ctrl+K (Cmd+K) anywhere: the settings search, ready to type in. Not over a dialog.
+  // Once the first screen is drawn, the likely next screens' code is fetched while nothing else runs.
+  useEffect(() => whenIdle(preloadScreens), []);
+
+  // The theme follows the signed-in account, from the session's copy before the first paint; the
+  // browser's own choice from before moves to the first account once.
+  const api = useApi();
+  useLayoutEffect(() => {
+    if (meId === null) return;
+    return followAccountTheme(
+      {
+        read: () => api.getPreferences(),
+        save: (theme) => api.putPreferences({ theme }),
+      },
+      { id: meId, theme: meTheme },
+    );
+  }, [api, meId, meTheme]);
+
+  // Ctrl+K (Cmd+K) anywhere: the settings search, ready to type in. Not over a dialog. Settings is
+  // an admin's, so for anyone else the keys do nothing.
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (!isSearchShortcut(event) || event.defaultPrevented) return;
+      if (!admin || !isSearchShortcut(event) || event.defaultPrevented) return;
       if (document.querySelector('[aria-modal="true"]')) return;
       event.preventDefault();
       requestSearch();
@@ -209,7 +261,7 @@ export function App({
     return () => {
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, []);
+  }, [admin]);
 
   return (
     <MeContext value={me}>
@@ -231,6 +283,7 @@ export function App({
             siteName={phone ? title : 'Home'}
             phone={phone}
             userName={session.userName ?? ''}
+            me={me}
             onSignOut={onSignOut}
           />
           {/* While Bullseye cannot be reached (on a phone; wider, the top bar says it), or came back
@@ -253,13 +306,13 @@ export function App({
                   <Gallery path={path} />
                 </Suspense>
               )}
-              {/* A module's screen loads when it is first opened (`modules/screens.ts`). */}
+              {/* A screen loads when it is first opened (`screens/areas.ts`, `modules/screens.ts`). */}
               {area && Screen && (
-                <Suspense fallback={null}>
+                <Suspense fallback={<ScreenPending label={title} />}>
                   <Screen area={area} path={path} />
                 </Suspense>
               )}
-              {refused && <NotFound />}
+              {refused && !waiting && <NotFound />}
             </ErrorBoundary>
           </main>
           {phone && !fullscreen && (
@@ -267,7 +320,7 @@ export function App({
               items={barItems}
               moreItems={moreItems}
               activeId={activeId}
-              more={<MoreAccount userName={session.userName ?? ''} onSignOut={onSignOut} />}
+              more={<MoreAccount userName={session.userName ?? ''} me={me} onSignOut={onSignOut} />}
             />
           )}
         </div>

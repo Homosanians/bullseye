@@ -75,7 +75,7 @@ internal sealed record RigCamera
     /// <summary>From a frame to its target box at the controller.</summary>
     public TimeSpan Latency { get; init; } = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>How fast the zoom goes at <see cref="AutotrackFigures.ZoomVelocity"/>, in shares of the zoom range a second (1k Task 12).</summary>
+    /// <summary>How fast the zoom goes at <see cref="AutotrackFigures.ZoomVelocity"/>, in shares of the zoom range a second.</summary>
     public double ZoomRate { get; init; } = AutotrackFigures.ZoomRate;
 
     /// <summary>
@@ -124,11 +124,11 @@ internal sealed record RigRun(int Frames, int InPicture, int InMiddleThird, int 
 }
 
 /// <summary>
-/// The closed loop without video (Task 3): a world of walking boxes and a virtual PTZ camera, run in fake time at the detector's 5 fps. The camera has pan and
+/// The closed loop without video: a world of walking boxes and a virtual PTZ camera, run in fake time at the detector's 5 fps. The camera has pan and
 /// tilt, a picture worked out from its view shares, a command delay, snapped speeds, maybe one axis at a time, a step time, and noise on the boxes. A step is
 /// applied through <see cref="PtzGeometry.Absolute"/> with the same shares, as the service will send it, so the picture here is that function's exact inverse.
 /// The tracker is ideal apart from the noise: it reports the target while its box is in the picture, with the velocity of the box in the scene (compensated for
-/// the camera's own motion, as Task 4's shift does). The camera zooms too (1k Task 12): zoomed in by <see cref="PtzGeometry.Narrowing"/>, the picture is that
+/// the camera's own motion, as the AI host's shift does). The camera zooms too: zoomed in by <see cref="PtzGeometry.Narrowing"/>, the picture is that
 /// much narrower and the boxes that much larger, and the controller is told the zoom as the service reads it.
 /// </summary>
 internal sealed class VirtualPtzRig
@@ -310,9 +310,9 @@ internal sealed class VirtualPtzRig
     }
 
     /// <summary>
-    /// The same walk followed by <see cref="AutotrackFollow"/>, the service's per-camera core, not the whole service with its camera calls (1k Task 8): each frame goes to it as the AI host's wire
+    /// The same walk followed by <see cref="AutotrackFollow"/>, the service's per-camera core, not the whole service with its camera calls: each frame goes to it as the AI host's wire
     /// <see cref="TargetBox"/> (a frame without the target is a tick), and each command it decides comes back with the image motion the service sends the AI host,
-    /// collected in <paramref name="motions"/> with the command. <paramref name="startWhen"/>, when given, is a filter's start (1k Task 11): the follow starts on
+    /// collected in <paramref name="motions"/> with the command. <paramref name="startWhen"/>, when given, is a filter's start: the follow starts on
     /// the first box it passes, by the track's id, as <see cref="AutotrackService.StartRuleAsync"/> does; until then the camera stays at home.
     /// </summary>
     public RigRun RunThroughFollow(Walker target, double seconds, AutotrackTuning tuning, List<(AutotrackCommand Command, PtzMotion Motion)> motions, Func<TargetBox, bool>? startWhen = null)

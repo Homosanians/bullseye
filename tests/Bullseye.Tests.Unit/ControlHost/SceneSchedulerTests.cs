@@ -17,9 +17,9 @@ using WireEnrichment = Bullseye.Contracts.Ai.Enrichment;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1g Task 7: the scene scheduler queues a whole-frame job for a review item's start, a newly confirmed track, a motion episode that
+/// The scene scheduler queues a whole-frame job for a review item's start, a newly confirmed track, a motion episode that
 /// made no scene, a changed picture at an interval tick and the interval floor, each limited by the event gap; and the module's ingest
-/// makes the scene row from the answer, or extends the camera's last scene when the picture is still (D8). On a fake clock, a real log
+/// makes the scene row from the answer, or extends the camera's last scene when the picture is still. On a fake clock, a real log
 /// database and real settings.
 /// </summary>
 public sealed class SceneSchedulerTests : IDisposable

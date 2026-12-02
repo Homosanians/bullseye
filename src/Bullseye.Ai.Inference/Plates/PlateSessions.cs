@@ -4,7 +4,7 @@ using Microsoft.ML.OnnxRuntime;
 namespace Bullseye.Ai.Inference.Plates;
 
 /// <summary>
-/// A plate model's session on the first device of the order that takes it and answers a warm-up (the detector's D1 order: OpenVINO on
+/// A plate model's session on the first device of the order that takes it and answers a warm-up (the detector's device order: OpenVINO on
 /// the GPU, on the CPU, then ONNX Runtime's CPU), so the plates run where the detector would.
 /// </summary>
 internal static class PlateSessions

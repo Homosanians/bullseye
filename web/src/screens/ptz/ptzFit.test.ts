@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { ZoomStore } from '../../video/zoomStore';
 
 /*
- * Click-to-center under each picture fit (Task 63): the point of the box is mapped to the point of the camera's
+ * Click-to-center under each picture fit: the point of the box is mapped to the point of the camera's
  * frame as the picture is really drawn, then through the digital zoom. Box 800 x 600, frame 1600 x 900 (16:9).
  */
 

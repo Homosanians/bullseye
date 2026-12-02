@@ -8,7 +8,7 @@ namespace Bullseye.Control.Domain.SmartSearch;
 public sealed record QueryPlace(string Id, string Name, string? CameraId = null);
 
 /// <summary>
-/// One word lifted out of a sentence (1g D16): a <see cref="Camera"/> or <see cref="Zone"/> by its id, or a <see cref="Day"/> as the span of
+/// One word lifted out of a sentence: a <see cref="Camera"/> or <see cref="Zone"/> by its id, or a <see cref="Day"/> as the span of
 /// that day on the box's clock. <paramref name="Phrase"/> is the words as written, so the user sees what was lifted and can take it back.
 /// </summary>
 public sealed record QueryChip(string Kind, string Phrase, string? Id = null, DateTimeOffset? From = null, DateTimeOffset? To = null)
@@ -20,7 +20,7 @@ public sealed record QueryChip(string Kind, string Phrase, string? Id = null, Da
 public sealed record QuerySplit(string Rest, IReadOnlyList<QueryChip> Chips);
 
 /// <summary>
-/// Time and place words in a sentence (1g D16, the spec's "at the gate yesterday"): camera and zone names, and the day words "today",
+/// Time and place words in a sentence (such as "at the gate yesterday"): camera and zone names, and the day words "today",
 /// "yesterday" and the weekdays in English and Russian, are lifted out into chips the user sees and can remove; the rest is encoded. A
 /// name is lifted only as a whole word or words, any case, with a preposition or article just before it ("at the gate", "у калитки" is
 /// not a name and stays). A place's name right after "a", "this" and their like is an ordinary noun ("parked in an entrance"), not the

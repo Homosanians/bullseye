@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Component;
 
 /// <summary>
-/// The real ONVIF client against the simulator's cam1 (Phase 1e, Task 9): its main stream's audio encoder is switched from G.711 to AAC
+/// The real ONVIF client against the simulator's cam1: its main stream's audio encoder is switched from G.711 to AAC
 /// and read back, and the stream address it then hands out carries AAC (the simulator's cam1/main-aac, the same video with its tone in
 /// AAC). The encoder is put back as it was, whatever happens, so that the other tests find cam1 as they expect it.
 /// </summary>

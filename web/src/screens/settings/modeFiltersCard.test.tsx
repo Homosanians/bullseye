@@ -42,7 +42,7 @@ test('lists the filters with a Mode condition as links to their editor, one in a
         { kind: 'any_of', groups: [[{ kind: 'mode', include: ['home'] }]] },
       ]),
     ],
-    [filter('anna', 'Anna’s porch', [{ kind: 'mode', include: ['home', 'away'] }])],
+    [filter('usera', 'Usera’s porch', [{ kind: 'mode', include: ['home', 'away'] }])],
   );
   await screen.findByRole('link', { name: 'Any person' });
   const links = screen.getByRole('group', { name: 'Filters that check the mode' });

@@ -12,9 +12,10 @@
 }
 
 /* ---------- Words and states ---------- */
-.count {
+/* Over the results: "Results 50+" (TitleCount), the title in the primary text colour. */
+.resultsHead {
   margin: 0 0 var(--space-2);
-  color: var(--color-text-tertiary-small);
+  color: var(--color-text-primary);
 }
 
 .message {
@@ -233,8 +234,8 @@ button.rowBody:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
+  min-width: var(--size-touch-target);
+  min-height: var(--size-touch-target);
   padding: 0;
   border: 0;
   border-radius: var(--radius-control);
@@ -269,7 +270,7 @@ button.rowBody:focus-visible {
 .menuItem {
   display: flex;
   align-items: center;
-  min-height: 44px;
+  min-height: var(--size-touch-target);
   padding: 0 var(--space-3);
   color: var(--color-text-primary);
   text-decoration: none;
@@ -721,7 +722,8 @@ button.cardBody:focus-visible {
 }
 
 /*
- * The controls (design-system/components.md › Player controls). One look: borderless icon buttons, all one --size-control square, which a coarse
+ * The controls (design-system/components.md › Player controls). One look: borderless icon
+ * buttons, all one --size-control square, which a coarse
  * pointer makes 44 px; play/pause is the only filled one. One row: playing on the left, sound and
  * quality on the right. The items either side, the download and the timeline are the header's.
  */
@@ -985,7 +987,7 @@ button.cardBody:focus-visible {
  * keeps its result drawn in full.
  */
 
-/* A ranked result's reason (1g Task 13): one line under a card's picture or a row, beside the
+/* A ranked result's reason: one line under a card's picture or a row, beside the
    result's press (its (i) is a button of its own), drawn by the module that ranked it. It takes the
    result's width and wraps, never clips. */
 .reason {

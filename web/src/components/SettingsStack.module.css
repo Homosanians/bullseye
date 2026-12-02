@@ -1,6 +1,6 @@
 /*
- * The settings stack (design-system patterns/settings.md, "Settings stack":
- * "Spacings inconsistent"). Three distances only:
+ * The settings stack (design-system patterns/settings.md, "Settings stack").
+ * Three distances only:
  * - a label and its control, a control and its note: --space-row (4 px);
  * - one setting to the next, whatever its control: --space-4 (16 px);
  * - one group to the next: --space-group (20 px) above and below a hairline.

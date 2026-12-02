@@ -259,7 +259,7 @@ public sealed class OpenEvents
     }
 
     /// <summary>
-    /// Rewrites a recorded event that is not held as open (a plate read a later pass read better, 1f D11) and publishes it as updated,
+    /// Rewrites a recorded event that is not held as open (a plate read a later pass read better) and publishes it as updated,
     /// with the facts that changed since <paramref name="before"/>.
     /// </summary>
     /// <param name="quiet">A correction of the past (<see cref="EventChange.Quiet"/>): no notice, e-mail or rule acts on it.</param>

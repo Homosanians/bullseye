@@ -154,7 +154,7 @@ public sealed record SimulatedCamera(
     public bool RefusesAudioOutputs { get; init; }
 
     /// <summary>
-    /// The name of the talk variant this camera is (Phase 1e, talk): <c>talk</c> for the ONVIF backchannel, or the simulator name of a
+    /// The name of the talk variant this camera is (talk): <c>talk</c> for the ONVIF backchannel, or the simulator name of a
     /// talk profile in the control host's <c>talk-profiles.json</c> (<c>dahua-talk</c>). Null for a camera that takes no voice.
     /// </summary>
     public string? TalkVariant { get; init; }
@@ -199,7 +199,7 @@ public sealed record SimulatedCamera(
     ]);
 
     /// <summary>
-    /// Shaped like the no-name units of the media-libraries decision record: the
+    /// Shaped like the no-name units seen when the media libraries were chosen: the
     /// manufacturer string is "H264" whatever the codec, the name it announces says nothing,
     /// and after the two H.265 video profiles comes a third, a JPEG snapshot with no stream
     /// behind its address.
@@ -540,14 +540,14 @@ public sealed record SimulatedCamera(
     public const int BackchannelPort = 8467;
 
     /// <summary>
-    /// Cam1 with a speaker and an ONVIF audio backchannel (Phase 1e, talk): its stream addresses name the simulator's
+    /// Cam1 with a speaker and an ONVIF audio backchannel (talk): its stream addresses name the simulator's
     /// <see cref="BackchannelResponder"/>, which answers a DESCRIBE that asks for the backchannel with a <c>sendonly</c> PCMA track, and
     /// passes any other session on to the RTSP server, so the streams record as cam1's do.
     /// </summary>
     public static SimulatedCamera Talk { get; } = Cam1 with { Name = "Sim talk", Model = "H264 Talk", AudioOutputs = 1, TalkVariant = "talk" };
 
     /// <summary>
-    /// A Dahua-shaped camera with a speaker and no backchannel (Phase 1e, talk): ONVIF over plain HTTP, cam1's streams, one audio output,
+    /// A Dahua-shaped camera with a speaker and no backchannel (talk): ONVIF over plain HTTP, cam1's streams, one audio output,
     /// and on its own port the maker's HTTP audio API (<see cref="HttpTalkResponder"/>): <c>devAudioOutput.cgi?action=getCollect</c> answers
     /// <c>result=1</c>, and <c>audio.cgi?action=postAudio</c> takes G.711 A-law.
     /// </summary>

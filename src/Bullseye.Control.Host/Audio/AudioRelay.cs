@@ -8,9 +8,9 @@ using LiveAudioCodecs = Bullseye.Contracts.Media.LiveAudioCodecs;
 namespace Bullseye.Control.Host.Audio;
 
 /// <summary>
-/// The browser's live audio socket (Phase 1e, Task 5): <c>GET devices/{id}/live/{stream}/audio?codec=&amp;from=</c>,
+/// The browser's live audio socket: <c>GET devices/{id}/live/{stream}/audio?codec=&amp;from=</c>,
 /// relayed to the media core's <c>/live/{camera}/{stream}/audio</c> as the video sockets are (<see cref="VideoApi"/>).
-/// Hearing a camera live needs <c>ViewLive</c> on it, which the route's access decision checks (D12); the ticket is a live
+/// Hearing a camera live needs <c>ViewLive</c> on it, which the route's access decision checks; the ticket is a live
 /// one for the stream with its <c>/audio</c> part. Listening is not audited: watching already is.
 /// </summary>
 internal static class AudioRelay

@@ -197,7 +197,7 @@ public sealed class FaceAddSampleTests
             HttpStatusCode.Created)).GetProperty("id").GetString()!;
         FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(1, 0.9), quality: 0.4);
         string far = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, 1.8), quality: 0.35);
-        // Person B's sample is alike to the leftover: a group's faces are added only to someone they look like (PR 532 review).
+        // Person B's sample is alike to the leftover: a group's faces are added only to someone they look like (PR 532).
         string b = await PersonAsync(host, "Person B", FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, 1.82)));
         HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = FaceAccessTests.Manages }, 74);
         string left = Assert.Single((await max.GetFromJsonAsync<JsonElement>(Groups)).GetProperty("items").EnumerateArray()).GetProperty("id").GetString()!;

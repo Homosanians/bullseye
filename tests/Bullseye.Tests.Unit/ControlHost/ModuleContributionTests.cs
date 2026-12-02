@@ -67,7 +67,7 @@ public class ModuleContributionTests
     [Fact]
     public void A_modules_identities_need_their_shared_tables_and_a_route_of_their_own()
     {
-        // 1f Task 13: the lists API serves lists and reads itself, and deleting a module's data must reach its identities.
+        // The lists API serves lists and reads itself, and deleting a module's data must reach its identities.
         Assert.Equal(new ModuleIdentities("plate", "plate_text", "vehicles"), ModuleRegistry.Builtin().Find("plates")!.Identities);
         JsonObject clash = Demo();
         clash["identities"] = new JsonObject { ["kind"] = "plate", ["member"] = "plate_text", ["route"] = "lists" };
@@ -104,7 +104,7 @@ public class ModuleContributionTests
     [Fact]
     public void A_module_tab_is_a_target_and_the_retired_intelligence_page_is_not()
     {
-        // Module settings tabs (Task 2): a module's tuning is on its own tab of Intelligence; the page target it had is gone.
+        // Module settings tabs: a module's tuning is on its own tab of Intelligence; the page target it had is gone.
         JsonObject tab = Demo();
         JsonObject page = Demo();
         page["contributes"]!["settings"] = new JsonArray(Contribution("intelligence", "Demo", 1, DemoLevel));

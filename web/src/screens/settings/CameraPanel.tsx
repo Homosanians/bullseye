@@ -74,7 +74,7 @@ export const CAMERA_PANEL_PATHS = [
   'ptz.move_mode',
   'ptz.view_pan_share',
   'ptz.view_tilt_share',
-  // Autotrack (1k); its zoom comes with Task 12.
+  // Autotrack; its zoom comes later.
   ...AUTOTRACK_CAMERA_PATHS,
   'liveview.fit',
   'clock.sync',
@@ -249,7 +249,7 @@ export function CameraPanel({
   const segmentSeconds = typeof segment === 'number' && segment > 0 ? segment : 60;
   const count = scope.changed().length;
   // The zones, held here so their edits outlive a change of tab; only an editor gets the tab, and
-  // only while detection is on for some camera (Q8): the zones are kept while it is off.
+  // only while detection is on for some camera: the zones are kept while it is off.
   const editsZones = usePermissions().has('editDeviceSettings') && detectionShown(modules);
   const zones = useZoneDraft(device.id);
   const unsaved = count + (zones.changed ? 1 : 0);

@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
- * The one-camera Live view draws the footage on its scroller (Task 78): the recorded bar reaches
+ * The one-camera Live view draws the footage on its scroller: the recorded bar reaches
  * the now end of the scale at the default zoom and at the finest one. The mocked box records up
  * to now, with its last segment still being written.
  */

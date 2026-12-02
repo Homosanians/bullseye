@@ -17,12 +17,12 @@ namespace Bullseye.Control.Host.Notifications;
 /// <param name="Made">Subscriptions written.</param>
 /// <param name="SystemFilters">System filters made (the ones not there yet).</param>
 /// <param name="ArmedOnly">Subscriptions of rules that pushed only while armed: the admins' notice at the flip says this number.</param>
-/// <param name="PendingRules">Rules whose row sends but which have no filter yet (made after F1's copy): left for F5's sync.</param>
+/// <param name="PendingRules">Rules whose row sends but which have no filter yet (made after the filters copy): left for the filters sync.</param>
 public sealed record SubscriptionCopy(int Made, int SystemFilters, int ArmedOnly, IReadOnlyList<string> PendingRules);
 
 /// <summary>
-/// F3 (R4, R8): today's matrix becomes subscriptions, once, in one transaction with the <c>meta</c> key <see cref="DoneKey"/>, after
-/// F2's backfill (it waits for that key, so a rule filter has its facts before anyone subscribes to it). It never stops the host: a failure
+/// A project decision, the subscriptions copy: today's matrix becomes subscriptions, once, in one transaction with the <c>meta</c> key <see cref="DoneKey"/>, after
+/// the facts backfill (it waits for that key, so a rule filter has its facts before anyone subscribes to it). It never stops the host: a failure
 /// writes nothing, is logged, and is tried again at the next start.
 /// <list type="bullet">
 /// <item><b>The system filters</b> are made first: one built-in filter per row of the matrix (<see cref="Domain.Notifications.SystemFilters"/>).</item>
@@ -32,11 +32,11 @@ public sealed record SubscriptionCopy(int Made, int SystemFilters, int ArmedOnly
 /// urgent rule's level important, every other normal. A rule that does not push sent nothing by its row, so it has none.</item>
 /// <item><b>A mute is a pause</b> of the muting user's subscriptions to the rule's filter, until the mute ends; the built-in camera events
 /// rule's mute pauses their camera event rows (a user pauses their own, owner).</item>
-/// <item><b>Armed is deferred</b> (owner: "Drop the only-while-armed rule"): a subscription has no "only while armed". The rules
+/// <item><b>Armed is deferred</b> (owner: the only-while-armed rule is simply dropped): a subscription has no "only while armed". The rules
 /// that pushed only while armed are audited, one entry each, and their subscriptions counted into <see cref="ArmedOnlyKey"/>: the admins'
-/// one-time notice (<see cref="ArmedOnlyNotice"/>) goes out when the dispatcher switches to subscriptions (F5).</item>
+/// one-time notice (<see cref="ArmedOnlyNotice"/>) goes out when the dispatcher switches to subscriptions.</item>
 /// </list>
-/// Until F5 the old routes still write the matrix, the mutes and the rules; the dispatcher keeps today's path, so nothing reads these yet.
+/// Until the switchover the old routes still write the matrix, the mutes and the rules; the dispatcher keeps today's path, so nothing reads these yet.
 /// </summary>
 public sealed class SubscriptionMigration(ControlDatabase database, NotificationStore notifications, IAuditLog audit, TimeProvider time, ILogger logger) : IHostedService
 {
@@ -47,12 +47,12 @@ public sealed class SubscriptionMigration(ControlDatabase database, Notification
     public const string ArmedOnlyKey = "subscriptions_armed_only";
 
     /// <summary>
-    /// The <c>meta</c> key F5's re-run of the copy must write before the dispatcher switches to subscriptions (<see cref="NotificationPaths"/>):
-    /// F3's copy is stale by then. Not built in F3; the flip's guard test asks for it.
+    /// The <c>meta</c> key the switchover's re-run of the copy must write before the dispatcher switches to subscriptions
+    /// (<see cref="NotificationPaths"/>): this copy is stale by then. Not built by it; the flip's guard test asks for it.
     /// </summary>
     public const string ResyncKey = "subscriptions_from_matrix_2";
 
-    /// <summary>The <c>meta</c> key that lists the rules left for F5 (a JSON array of ids), when there are any.</summary>
+    /// <summary>The <c>meta</c> key that lists the rules left for the filters sync (a JSON array of ids), when there are any.</summary>
     public const string PendingKey = "subscriptions_pending_rules";
 
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();

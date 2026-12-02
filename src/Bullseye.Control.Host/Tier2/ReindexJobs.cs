@@ -17,7 +17,7 @@ namespace Bullseye.Control.Host.Tier2;
 /// <paramref name="Failed"/> failed, were dropped (module off, invalid) or went with their tracks in the events purge. <paramref name="ModelVersion"/>
 /// is the version its answers carried, or the newest the module had stored when it was asked for (empty when none).
 /// <paramref name="RequestedBy"/> is the admin's user id (<see cref="ReindexJobs.System"/> when none). For a module with scenes, its
-/// <paramref name="Total"/> and counts include the scene moments walked again (1g D18), one job each.
+/// <paramref name="Total"/> and counts include the scene moments walked again, one job each.
 /// </summary>
 public sealed record ReindexRun(
     string Id,
@@ -37,12 +37,12 @@ public sealed record ReindexRun(
 
 /// <summary>
 /// One camera's scenes of one hour (its start, UTC) whose vectors are of one model and version, and when the newest of them was made
-/// (1g D18): what <see cref="ReindexJobs.Stale"/> counts scenes by.
+///: what <see cref="ReindexJobs.Stale"/> counts scenes by.
 /// </summary>
 public sealed record SceneVersionHour(string Camera, DateTimeOffset Hour, string Model, string ModelVersion, DateTimeOffset Made);
 
 /// <summary>
-/// A scene a re-index cannot walk into again (an event's, motion's or picture change's, 1g D18): its camera, its moment and its vector's
+/// A scene a re-index cannot walk into again (an event's, motion's or picture change's): its camera, its moment and its vector's
 /// model and version. A re-index reads its moment again and gives the same scene the new vector (<see cref="ReindexJobs.Rescenes"/>).
 /// </summary>
 public sealed record SceneVersionMoment(string Camera, DateTimeOffset At, string Model, string ModelVersion);
@@ -52,24 +52,24 @@ public sealed record ReindexStaleCamera(string Camera, int Hours, int Objects);
 
 /// <summary>
 /// <c>GET reindex/stale</c>, per module with tier-2 work: its newest model and version (the one its latest read carries; null before any
-/// read), and the UTC hours, by the start of their tracks, that hold reads of another, per camera and in all (the Intelligence page's count, D15).
+/// read), and the UTC hours, by the start of their tracks, that hold reads of another, per camera and in all (the Intelligence page's count).
 /// </summary>
 public sealed record ReindexStaleModel(string Module, string? Model, string? ModelVersion, int Hours, IReadOnlyList<ReindexStaleCamera> Cameras);
 
 /// <summary>
-/// The re-index job (1f D15, Task 15; the spec's Re-index job): runs a module's current model again over the recorded footage of a chosen
+/// The re-index job: runs a module's current model again over the recorded footage of a chosen
 /// camera and hours, at the lowest priority (<see cref="Tier2Classes.Reindex"/>, after every other class). A run is one
 /// <c>reindex_runs</c> row in the control database; its work is one <c>reindex</c> job per track of ours (<see cref="AnalysisSources.ServerAnalytics"/>,
 /// a label the module reads, not weak) that started in the range on a camera where the module is on, aimed at the track's moments (its reads'
 /// times and its best frame within the range, at most the module's <see cref="ModuleTier2.Moments"/>), never its whole stay.
 /// <list type="bullet">
-/// <item>Reads go through the read grants (spec "Recorded reads by the AI host"): a run over one camera is issued one <c>range</c> grant,
+/// <item>Reads go through the read grants: a run over one camera is issued one <c>range</c> grant,
 /// over every camera one <c>all</c> grant naming the cameras the module is on for, when the admin asks for it, both audited by <see cref="ReadGrants"/>; each of its jobs goes with
 /// it (<see cref="GrantFor"/>), re-issued by the system before it runs out.</item>
 /// <item>A done job replaces the object's rows of the module's kind (<see cref="EnrichmentStore.Replace"/>, by the module's results);
 /// a job whose footage is gone leaves them and is counted (<see cref="Settled"/>).</item>
 /// <item>Cancelling removes the run's jobs, the one running too: what that one reads is let go, so only finished objects are replaced.</item>
-/// <item>A module that declares scenes (1g D18): its interval moments in the range are walked again (<see cref="Walk"/>), one
+/// <item>A module that declares scenes: its interval moments in the range are walked again (<see cref="Walk"/>), one
 /// <c>reindex</c> job each with no object, read in time order. A moment's answer replaces the interval scenes made before the run in its
 /// slot (the module's results do it); a moment whose footage is gone, that failed or was cancelled keeps them, as an object keeps its
 /// rows. Scenes made by events, motion or a picture change are never replaced.</item>
@@ -364,7 +364,7 @@ public sealed class ReindexJobs
 
     /// <summary>
     /// Per module with tier-2 work, the hours holding reads of a model other than the one it uses now, and the hours holding scenes whose
-    /// vector is of another (D15, 1g D18: a model change does not re-index by itself; the Intelligence page shows this count). The model it
+    /// vector is of another (a model change does not re-index by itself; the Intelligence page shows this count). The model it
     /// uses now is the set its model choice names (<see cref="Chosen"/>); without one, its reads' newest, its scenes' when it has no reads.
     /// </summary>
     public IReadOnlyList<ReindexStaleModel> Stale() =>

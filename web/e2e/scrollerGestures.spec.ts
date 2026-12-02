@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { fontsReady, settledBox } from './boxes';
 
 /*
- * The time scroller's gestures with a mouse, on the vertical scale (Task 71): dragging the track
+ * The time scroller's gestures with a mouse, on the vertical scale: dragging the track
  * pans the window, the wheel scrolls it, Ctrl+wheel zooms, and a handle held at the end of the
  * track scrolls it further while the picture is previewed. The touch gestures are in
  * scrollerTouch.spec.ts (phone and tablet). The mocked box has no files to play: the preview

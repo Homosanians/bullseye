@@ -9,7 +9,7 @@ using Xunit.Abstractions;
 namespace Bullseye.Tests.Component;
 
 /// <summary>
-/// Cameras whose media clock runs at the wrong rate (Task 69): slow/main stamps 25 frames a second as if time ran at
+/// Cameras whose media clock runs at the wrong rate: slow/main stamps 25 frames a second as if time ran at
 /// half speed, fast/main at double. After the first window (about 70 s, in which the rate is measured) a minute of
 /// real time must be a minute of footage, and the written files must hold the real frame spacing in their sample
 /// durations, which is what the browser plays by.

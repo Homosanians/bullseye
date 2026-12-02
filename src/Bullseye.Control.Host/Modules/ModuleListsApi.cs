@@ -19,8 +19,8 @@ namespace Bullseye.Control.Host.Modules;
 public sealed record ModuleNamedRef(string Id, string Name);
 
 /// <summary>
-/// A list of a module ("Blacklist", "VIP", "Staff"). <paramref name="RuleId"/> is the filter born with it that alerts for it (Q1, decisions
-/// 76 and 79; 1f Task 14): its one condition is the list's list_match, and its creator's subscription is on. Null for a list made before.
+/// A list of a module ("Blacklist", "VIP", "Staff"). <paramref name="RuleId"/> is the filter born with it that alerts for it (decisions
+/// 76 and 79): its one condition is the list's list_match, and its creator's subscription is on. Null for a list made before.
 /// </summary>
 public sealed record ModuleListModel(string Id, string Name, int MemberCount, string? RuleId);
 
@@ -38,7 +38,7 @@ public sealed record ModuleListMembersResponse(IReadOnlyList<ModuleListMemberMod
 
 /// <summary>
 /// Puts on a list the identity of a read (<paramref name="ReadId"/>), or the one known by a text (<paramref name="Text"/>, with a name for
-/// a new one): the identity whose text folds to the same is found, or one is made (1f D13).
+/// a new one): the identity whose text folds to the same is found, or one is made.
 /// </summary>
 public sealed record AddModuleListMemberRequest(string? ReadId, string? Text, [property: JsonPropertyName("vehicleName")] string? IdentityName);
 
@@ -55,11 +55,11 @@ public sealed record ModuleIdentitiesResponse(IReadOnlyList<ModuleIdentityModel>
 public sealed record SaveModuleIdentityRequest(string? Name, IReadOnlyList<string>? Texts);
 
 /// <summary>
-/// One read of a module with text (1f D11): a track's best read. <paramref name="CropKept"/> and <paramref name="ContextKept"/> say whether its
+/// One read of a module with text: a track's best read. <paramref name="CropKept"/> and <paramref name="ContextKept"/> say whether its
 /// pictures are on the disk: a crop taken by the cap, or a context picture only the job's best read kept, is false, and its URL answers 404.
-/// <paramref name="Low"/> is the ingest's mark of a read below the module's confidence setting (kept, never alerts; 1f D10). With a text
+/// <paramref name="Low"/> is the ingest's mark of a read below the module's confidence setting (kept). With a text
 /// asked for, <paramref name="Match"/> says how the read matched it: <c>exact</c> as written, <c>similar</c> only with characters an OCR
-/// confuses folded alike (Q4), <c>near</c> one character off it or (from four characters) off a part of the read, <c>part</c> holding it from
+/// confuses folded alike, <c>near</c> one character off it or (from four characters) off a part of the read, <c>part</c> holding it from
 /// three characters on (2026-11-17); where a part or a near part sits in <paramref name="Part"/>; null without a text. <paramref name="Format"/> is the format the module
 /// fitted the text to, <c>unknown</c> when it fitted none, and <paramref name="Country"/> that format's country (ISO 3166-1 alpha-2); both
 /// null for a read stored before formats (add-only, 2026-11-10). <paramref name="Script"/> is its format's script when not Latin, so the
@@ -92,8 +92,8 @@ public sealed record ModuleTextPart(int Start, int Length);
 public sealed record ModuleReadsPage(IReadOnlyList<ModuleReadModel> Items, string? Next);
 
 /// <summary>
-/// The lists API of every module whose manifest declares identities (1f Task 13; D13, Q1, Q4), under the module's own API
-/// prefix, so the core names no module and faces (1h) reuse it:
+/// The lists API of every module whose manifest declares identities, under the module's own API
+/// prefix, so the core names no module and faces reuse it:
 /// <list type="bullet">
 /// <item><c>lists</c>: its lists and their members. Writes need the module's feature at manage (its manifest's <c>userAccess</c>;
 /// permissions layer 1), or are an admin's (<see cref="AccessAction.ChangeSystemSettings"/>) for a module that declares none; reads need
@@ -101,11 +101,11 @@ public sealed record ModuleReadsPage(IReadOnlyList<ModuleReadModel> Items, strin
 /// <see cref="ModuleGate"/> while the module is off, and audited; a name is unique within the module (422 at <c>name</c>).</item>
 /// <item>The identity route its manifest names (<c>identities.route</c>): its identities, each with its texts.</item>
 /// <item>With tier-2 text, <c>reads</c>: its tracks' best reads on the cameras whose recordings the user may see, and each read's
-/// pictures (<c>crop</c>, <c>context</c>), checked against the read's camera. <c>object</c> (add-only, 1f Task 18; up to
+/// pictures (<c>crop</c>, <c>context</c>), checked against the read's camera. <c>object</c> (add-only; up to
 /// <see cref="MaxObjects"/>) asks the best reads of those tracks alone: what Search's results and the feed's rows show of their read.</item>
 /// </list>
 /// Lists and identities (every member's text) are read by admins and by users who may see every camera's recordings; a camera-scoped user gets none, only their cameras' reads with the names of the lists they matched. A read's text, and an identity's, never reaches a log line or
-/// an audit row unredacted (<see cref="EnrichmentText.Redact"/>). A list entry may carry <c>?</c> for a character no camera reads (Q4); a read
+/// an audit row unredacted (<see cref="EnrichmentText.Redact"/>). A list entry may carry <c>?</c> for a character no camera reads; a read
 /// is on a list when one of its identity's texts matches it on the folded forms.
 /// </summary>
 public static class ModuleListsApi
@@ -301,7 +301,7 @@ public static class ModuleListsApi
             ? new FieldError(path, string.Create(CultureInfo.InvariantCulture, $"Give it a name of 1 to {MaxNameLength} characters."))
             : null;
 
-    /// <summary>A text as an identity keeps it: normalized, a <c>?</c> kept for a character no camera reads (Q4); null when it is not one.</summary>
+    /// <summary>A text as an identity keeps it: normalized, a <c>?</c> kept for a character no camera reads; null when it is not one.</summary>
     private static string? Entry(string? text)
     {
         if (text is null || text.Contains(EnrichmentText.Any, StringComparison.Ordinal))
@@ -331,7 +331,7 @@ public static class ModuleListsApi
         }
 
         string name = body.Value.Name!.Trim();
-        // The list's filter is made with it (Q1); its maker's subscription too, unless an API token made it.
+        // The list's filter is made with it; its maker's subscription too, unless an API token made it.
         string? creator = context.SignedInUser()?.Id;
         if (lists.Create(module.Id, name, born: (connection, transaction, made) =>
                 ListFilters.Make(connection, transaction, made, creator, creator is null ? [] : [creator])) is not { } list)
@@ -362,7 +362,7 @@ public static class ModuleListsApi
         }
 
         string name = body.Value.Name!.Trim();
-        // Its filter's name follows it while it still bears the old one (1f Task 14), in the same transaction.
+        // Its filter's name follows it while it still bears the old one, in the same transaction.
         DateTimeOffset now = context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
         if (!lists.Update(id, name, list.Cooldown, list.RuleId, (connection, transaction, before) =>
                 ListFilters.Rename(connection, transaction, before.RuleId, before.Name, name, now)))
@@ -386,7 +386,7 @@ public static class ModuleListsApi
         }
 
         int members = lists.Members(id).Count;
-        // The filter born with it (Q1) goes in the same transaction, with its subscriptions: it matched this list only.
+        // The filter born with it goes in the same transaction, with its subscriptions: it matched this list only.
         if (!lists.Delete(id, (connection, transaction, before) => ListFilters.Delete(connection, transaction, before.RuleId)))
         {
             return Problems.Missing("The list");
@@ -439,7 +439,7 @@ public static class ModuleListsApi
             name = request.IdentityName?.Trim() is { Length: > 0 } trimmed ? trimmed : null;
         }
 
-        // The identity whose text folds to the same, the oldest of them, or a new one (D13).
+        // The identity whose text folds to the same, the oldest of them, or a new one.
         string key = EnrichmentText.FoldPattern(entry);
         string user = User(context);
         Identity? identity = people.FindByKey(module.Id, key).FirstOrDefault(found => found.Kind == identities.Kind);
@@ -489,7 +489,7 @@ public static class ModuleListsApi
         }
         else
         {
-            // A text another identity of the module is known by would make a read belong to two (D13): refused.
+            // A text another identity of the module is known by would make a read belong to two: refused.
             string[] taken = [.. entries.OfType<string>().Where(entry => people.FindByKey(module.Id, EnrichmentText.FoldPattern(entry)).Any(other => other.Id != id))];
             if (taken.Length > 0)
             {
@@ -611,7 +611,7 @@ public static class ModuleListsApi
             : null;
         if (text is not null && patterns is null && found is null)
         {
-            // The query's own matches: its pattern, or without a wildcard every key one edit away (D9), so the SQL finds them all at once.
+            // The query's own matches: its pattern, or without a wildcard every key one edit away, so the SQL finds them all at once.
             patterns = [.. EnrichmentText.SearchPatterns(text)];
         }
 

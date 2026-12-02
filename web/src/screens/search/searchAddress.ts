@@ -4,7 +4,7 @@ import { ZoneClock } from '../zoneClock';
 import { timeOfDayOf, type TimeOfDay } from './timeOfDay';
 
 /*
- * A search lives in the address, so a bookmark keeps it (D11). Search's old address
+ * A search lives in the address, so a bookmark keeps it. Search's old address
  * (`#/search?tab=events&range=yesterday&camera=gate&source=onvif_profile_m&type=onvif_profile_t.motion`)
  * is read here and opens the Events page (`screens/events/eventsAddress.ts`). A preset stays a preset ("the
  * last 24 hours" is true when the address is opened); a custom range is two instants in
@@ -43,7 +43,7 @@ export interface EventSearchState {
   /** "Every day from 20:00 to 02:30" on the box's clock, over the range (`timeOfDayFrom`, `timeOfDayTo`); absent for any hour. */
   timeOfDay?: TimeOfDay;
   /**
-   * A module's search filters (1f Task 18, `modules/searchFilters.tsx`): a read's text (`text=`,
+   * A module's search filters (`modules/searchFilters.tsx`): a read's text (`text=`,
    * `?` one character, `*` any run) and the lists a read is on (`list=`). Kept in the address while
    * no module that asks them is on, and asked only while one is.
    */
@@ -51,12 +51,12 @@ export interface EventSearchState {
   /** With a `text`: also the reads one character off a part of it (`near=1`), asked for. */
   near?: boolean;
   lists?: string[];
-  /** The faces module's people by id (`person=`): a face that named any of them (1h Task 13). */
+  /** The faces module's people by id (`person=`): a face that named any of them. */
   people?: string[];
   /** A face that named no one (`unknownFaces=1`); with `people`, either. */
   unknownFaces?: boolean;
   /**
-   * A sentence of what to find (1g Task 13, `describe=`), ranked by a module's results, and the
+   * A sentence of what to find (`describe=`), ranked by a module's results, and the
    * phrases of it the user kept in it rather than as chips (`keep=`). Kept in the address like the
    * others, asked only while a module that ranks it is on.
    */
@@ -156,7 +156,7 @@ export const searchesNothing = (state: Pick<EventSearchState, 'none' | 'noCamera
 export const isDefaultTypes = (state: Pick<EventSearchState, 'sources' | 'types' | 'none'>) =>
   state.none !== true && state.sources.length === 0 && state.types.length === 0;
 
-/** The footage search's state; Task 8 fills the screen that uses it. */
+/** The footage search's state, for the screen that uses it. */
 export interface FootageSearchState {
   mode: 'moment' | 'days';
   at?: number;

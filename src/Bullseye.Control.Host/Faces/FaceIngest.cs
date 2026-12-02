@@ -16,7 +16,7 @@ using Wire = Bullseye.Contracts.Ai;
 namespace Bullseye.Control.Host.Faces;
 
 /// <summary>
-/// The faces module's done jobs (1h Task 6, D3 to D6), through <see cref="ITier2Results"/> like the plate reads:
+/// The faces module's done jobs, through <see cref="ITier2Results"/> like the plate reads:
 /// <list type="bullet">
 /// <item>Each face crop of the answer is one <c>enrichments</c> row of kind <c>face</c> (its value as the AI host sent it: box, landmarks,
 /// quality, <c>small</c>, and the middle tier's body check), its crop file (<see cref="FaceCropStore"/>), and its vector in
@@ -37,7 +37,10 @@ namespace Bullseye.Control.Host.Faces;
 /// A crop under the recognition floor (<see cref="FaceClarity"/>) is stored like any other, but scores 0 and is never
 /// scored for a name or a suggestion; a track whose crops are all under it has <c>unclear</c> in its event's data instead of
 /// <c>unknownFace</c>, so no unknown-face filter fires on a hat or a blob.
-/// Identity deletion (D11, <see cref="IdentityDeletion"/>) finds suggested sightings by the event's <c>suggestion</c> too, not by the search key alone.
+/// Identity deletion (<see cref="IdentityDeletion"/>) finds suggested sightings by the event's <c>suggestion</c> too, not by the search key alone.
+/// A person the track was said not to be (Not &lt;name&gt;, <see cref="FaceSightingStore.AddNotPerson"/>) is left out of the gallery for that
+/// track on every decision, a re-index's and a catch-up's too; and a name keeps the sample it matched
+/// (<see cref="FaceSightingStore.SetMatched"/>), so the screens can show it.
 /// </summary>
 public sealed class FaceIngest : ITier2Results
 {
@@ -146,7 +149,8 @@ public sealed class FaceIngest : ITier2Results
             return;
         }
 
-        IReadOnlyList<GalleryFace> gallery = _index.Gallery();
+        // A person the track was said not to be (Not <name>) is never scored for it: a re-index or a catch-up never names them again.
+        IReadOnlyList<GalleryFace> gallery = Allowed(_index.Gallery(), _sightings.NotPeople(objectId));
         DateTimeOffset now = _time.GetUtcNow();
         var rows = new List<Store.Enrichment>(faces.Length);
         var vectors = new List<Embedding>(faces.Length);
@@ -206,6 +210,48 @@ public sealed class FaceIngest : ITier2Results
     }
 
     /// <summary>
+    /// The faces' own rule for the second look (<see cref="MiddleTier.Settled"/>): skipped only for a track named on at least two crops whose
+    /// lead could be a sample; a read's confidence alone never settles a track. False for a track that is gone or has no face kept.
+    /// </summary>
+    public bool? Settles(string objectId)
+    {
+        ArgumentNullException.ThrowIfNull(objectId);
+        if (_objects.Find(objectId) is not { } row)
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            (Store.Enrichment Face, StoredFace Stored, FaceCrop Crop)[] faces = Faces(row);
+            if (faces.Length == 0)
+            {
+                return false;
+            }
+
+            // Without the people the track was said not to be, as every decision is: it is never settled on them.
+            FaceDecision decision = MiddleTier.Decide([.. faces.Select(each => each.Crop)], Allowed(_index.Gallery(), _sightings.NotPeople(row.Id)),
+                _settings.Resolve(row.CameraId).Settings.FaceMatchThreshold);
+            return decision.IdentityId is { } who && IsPerson(who) && decision.Crops is [{ } first, ..]
+                && faces.First(each => each.Face.Id == first) is var lead && MiddleTier.Settled(decision, lead.Stored.SizePx, lead.Stored.Quality);
+        }
+    }
+
+    /// <summary>The track's kept faces of this module with a vector: each row, its stored value and the crop the matcher sees.</summary>
+    private (Store.Enrichment Face, StoredFace Stored, FaceCrop Crop)[] Faces(ObjectRow row)
+    {
+        Dictionary<string, Embedding> vectors = _embeddings.ForOwner("object", row.Id, FaceSightingStore.Kind)
+            .Where(vector => vector.Module == _module.Id)
+            .ToDictionary(vector => vector.Id, StringComparer.Ordinal);
+        return [.. _enrichments.ForObject(row.Id, _module.Id).Where(face => face.Kind == _tier2.Kind && vectors.ContainsKey(face.Id)).Select(face =>
+        {
+            StoredFace stored = StoredFace.Of(face.Value);
+            Embedding vector = vectors[face.Id];
+            return (face, stored, CropOf(face.Id, stored, vector.Vector, vector.Model, vector.ModelVersion));
+        })];
+    }
+
+    /// <summary>
     /// Decides a track again against today's galleries, as a correction of the past: after a group of unknown faces was named, so its
     /// faces name the new person from then on. Its face event is only revised while it is still there, and the revision is quiet
     /// (<see cref="EventChange.Quiet"/>: no notice, e-mail or rule of any filter acts on it); a purged event is never made again. Nothing
@@ -225,20 +271,20 @@ public sealed class FaceIngest : ITier2Results
     {
         lock (_gate)
         {
-            Dictionary<string, Embedding> vectors = _embeddings.ForOwner("object", row.Id, FaceSightingStore.Kind)
-                .Where(vector => vector.Module == _module.Id)
-                .ToDictionary(vector => vector.Id, StringComparer.Ordinal);
-            Store.Enrichment[] faces = [.. _enrichments.ForObject(row.Id, _module.Id).Where(face => face.Kind == _tier2.Kind && vectors.ContainsKey(face.Id))];
-            if (faces.Length == 0)
+            (Store.Enrichment Face, StoredFace Stored, FaceCrop Crop)[] kept = Faces(row);
+            if (kept.Length == 0)
             {
                 return;
             }
 
-            FaceCrop[] crops = [.. faces.Select(face => CropOf(face.Id, StoredFace.Of(face.Value), vectors[face.Id].Vector, vectors[face.Id].Model, vectors[face.Id].ModelVersion))];
+            Store.Enrichment[] faces = [.. kept.Select(each => each.Face)];
+            FaceCrop[] crops = [.. kept.Select(each => each.Crop)];
             double threshold = _settings.Resolve(row.CameraId).Settings.FaceMatchThreshold;
+            // Read under the gate, so a Not <name> said meanwhile is never lost to a decision made from before it.
+            gallery = Allowed(gallery, _sightings.NotPeople(row.Id));
             FaceDecision decision = MiddleTier.Decide(crops, gallery, threshold);
 
-            // The gallery was read when the job started: a person deleted since is no one (PR 486 review). Under the gate the delete
+            // The gallery was read when the job started: a person deleted since is no one (PR 486). Under the gate the delete
             // shares, so a delete either finds this name in its last pass or this decision finds the person gone.
             if (decision.IdentityId is { } who && !IsPerson(who))
             {
@@ -247,6 +293,9 @@ public sealed class FaceIngest : ITier2Results
 
             bool named = decision.Outcome == FaceOutcome.Named;
             _sightings.SetNamed(row.Id, named ? decision.IdentityId : null, named ? decision.Crops : []);
+            // The sample the name rests on, kept with the decision so the screens can show it.
+            GalleryFace? matched = named ? FaceMatcher.BestMember(crops.Where(crop => decision.Crops.Contains(crop.Id)), gallery, decision.IdentityId!) : null;
+            _sightings.SetMatched(row.Id, named ? decision.IdentityId : null, matched?.SampleId, _time.GetUtcNow());
 
             // The crop the event leads with: the one the decision rests on, else the best by quality.
             Store.Enrichment lead = decision.Crops is [{ } first, ..]
@@ -269,6 +318,17 @@ public sealed class FaceIngest : ITier2Results
         BoxEvent? track = row.EventId is { } eventId ? _events.Find(eventId) : null;
         bool foundLater = FoundLater.Of(track?.Data);
         bool lateKept = LateKept.Of(track?.Data);
+        string id = EnrichmentIngest.EventIdOf(_module.Id, row.Id);
+        BoxEvent? held = _events.Find(id);
+
+        // A name the event already told that this decision changes or withdraws (a later look outvoted it) is a correction: told quietly,
+        // its lists too, so no second push contradicts the first. Only a first name, or the same name again, may tell anyone.
+        if (Overturns(held, decision))
+        {
+            correction = true;
+            quiet = true;
+        }
+
         var data = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [EnrichmentIngest.ObjectData] = row.Id,
@@ -289,7 +349,7 @@ public sealed class FaceIngest : ITier2Results
             data[MethodData] = decision.Method!;
             data[EnrichmentIngest.ConfidenceData] = decision.Confidence.ToString("0.000", CultureInfo.InvariantCulture);
 
-            // The word from the threshold (Task 9, D10): "high" only once it is calibrated (Q1). A name is at or above the threshold, so it
+            // The word from the threshold: "high" only once it is calibrated. A name is at or above the threshold, so it
             // always has one.
             data[WordData] = ConfidenceWords.Of(decision.Confidence, threshold, _calibration.IsCalibrated(), _settings.ResolveGlobal().Settings.FaceHighMargin)
                 ?? ConfidenceWords.Likely;
@@ -311,7 +371,7 @@ public sealed class FaceIngest : ITier2Results
         }
         else
         {
-            // A face that names no one, a suggestion too (a suggestion is never a name): Search's Unknown faces (1h Task 13).
+            // A face that names no one, a suggestion too (a suggestion is never a name): Search's Unknown faces.
             data[UnknownData] = "true";
         }
 
@@ -336,10 +396,9 @@ public sealed class FaceIngest : ITier2Results
             data[LateKept.Data] = LateKept.Yes;
         }
 
-        string id = EnrichmentIngest.EventIdOf(_module.Id, row.Id);
         DateTimeOffset end = row.End ?? (lead.At is { } at && at > row.Start ? at : row.Start);
         var made = new BoxEvent(id, source, kind, row.CameraId, EventSeverity.Info, row.Start, end, Message, data);
-        if (_events.Find(id) is not { } held)
+        if (held is null)
         {
             // A correction of the past never makes or revives an event: one purged, or never recorded, stays so.
             if (!correction)
@@ -355,6 +414,18 @@ public sealed class FaceIngest : ITier2Results
             _open.Revise(held, made with { EndUtc = held.EndUtc is { } heldEnd && heldEnd > end ? heldEnd : end }, quiet: correction);
         }
     }
+
+    /// <summary>The gallery without the people a track was said not to be.</summary>
+    private static IReadOnlyList<GalleryFace> Allowed(IReadOnlyList<GalleryFace> gallery, IReadOnlySet<string> notPeople) =>
+        notPeople.Count == 0 ? gallery : [.. gallery.Where(face => !notPeople.Contains(face.IdentityId))];
+
+    /// <summary>
+    /// Whether the decision changes or withdraws a name the held event already carries: another person named, or none (a suggestion, an
+    /// unknown or an unclear face). A first name, from unknown or a suggestion, and the same name again are not.
+    /// </summary>
+    private static bool Overturns(BoxEvent? held, FaceDecision decision) =>
+        held?.Data.TryGetValue(IdentityData, out string? told) == true
+        && !(decision.Outcome == FaceOutcome.Named && string.Equals(decision.IdentityId, told, StringComparison.Ordinal));
 
     /// <summary>Whether the id is a person of this module now: one deleted, or another module's identity, is not.</summary>
     private bool IsPerson(string identityId) => _identities.Get(identityId) is { Kind: "person" } person && person.Module == _module.Id;

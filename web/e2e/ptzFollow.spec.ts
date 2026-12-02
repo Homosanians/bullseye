@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
- * Follow on Live (1k Task 10), in a real browser on the mocked box started with autotrack on (`?autotrack=on`). The mocked
+ * Follow on Live, in a real browser on the mocked box started with autotrack on (`?autotrack=on`). The mocked
  * Yard has a person standing in the middle of its picture: a click there follows them, anywhere else is nothing there.
  * The box's own ends (a lost target, someone else taking the camera) are said by `window.__mockFollowEnd`, and another
  * viewer's follow on the events socket by `window.__emitAutotrack` (main.tsx).
@@ -84,9 +84,9 @@ test('a take-over says who took control, once, and a lost end says the camera is
   await clickAt(page, { x: 0.5, y: 0.5 });
   await expect(page.getByTestId('follow-bracket')).toBeVisible();
 
-  expect(await endFollow(page, 'taken_over', 'Anna')).toBe(true);
+  expect(await endFollow(page, 'taken_over', 'Usera')).toBe(true);
   const said = page.getByTestId('follow-end');
-  await expect(said).toHaveText('Anna took control');
+  await expect(said).toHaveText('Usera took control');
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
   // Said once: it goes by itself.
   await expect(said).toHaveCount(0, { timeout: 10_000 });

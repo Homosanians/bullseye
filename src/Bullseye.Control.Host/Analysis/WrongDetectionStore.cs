@@ -9,7 +9,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Analysis;
 
 /// <summary>
-/// The wrong-detection dataset (D29, Q18): one mark per user and review item, made by "False alarm" on a feed row. A mark keeps
+/// The wrong-detection dataset: one mark per user and review item, made by "False alarm" on a feed row. A mark keeps
 /// its own copy of the objects of our source (label, score, box path, model and version, best frame time) and of their best frames, in
 /// <c>&lt;data&gt;/feedback/wrong/&lt;mark id&gt;/&lt;object id&gt;.jpg</c>, so it outlives the objects, their footage and the best-frame
 /// sweep: the events purge never touches it. A user's delete keeps their marks: the dataset is the box's, not the user's. Past
@@ -181,7 +181,7 @@ public sealed class WrongDetectionStore
         DeleteCopies();
     }
 
-    /// <summary>Deletes every mark in the caller's transaction (detection's data, 1f Task 4); returns how many went.</summary>
+    /// <summary>Deletes every mark in the caller's transaction (detection's data); returns how many went.</summary>
     public static int DeleteRows(SqliteConnection connection, SqliteTransaction transaction)
     {
         ArgumentNullException.ThrowIfNull(connection);

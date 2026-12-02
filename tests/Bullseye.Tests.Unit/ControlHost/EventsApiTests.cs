@@ -115,7 +115,7 @@ public sealed class EventsApiTests
     [Fact]
     public async Task System_events_without_a_camera_are_for_admins_only_except_the_recorder_not_answering_and_outages()
     {
-        // Q3: everyone sees the recorder not answering and Bullseye having been down, because their live view stops too; the rest of the box's events are the admin's.
+        // Everyone sees the recorder not answering and Bullseye having been down, because their live view stops too; the rest of the box's events are the admin's.
         await using ControlHostFixture scoped = await SignedInAsync(ViewOnlyOfGate);
         Raise(scoped, SystemEventKinds.RecorderUnreachable, null, "recorder", EventSeverity.Error);
         Raise(scoped, SystemEventKinds.StorageProblem, null, "disk-too-slow");

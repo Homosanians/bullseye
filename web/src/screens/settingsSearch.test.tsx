@@ -10,6 +10,7 @@ import { MOCK_SETTINGS } from '../api/mockSettings';
 import { settingDefault } from '../api/settingDefaults';
 import type { ModuleInfo, SettingData, Settings as SettingsAnswer } from '../api/types';
 import { kindLabel } from '../events/eventWords';
+import { AsAdmin } from '../test/asAdmin';
 import { applyThemeChoice } from '../theme';
 import { SECTIONS, Settings, STORAGE_TABS } from './Settings';
 import { SECTION_PATHS } from './settings/sections';
@@ -62,7 +63,7 @@ const REVEALING: Readonly<Record<string, SettingData>> = {
   'events.record.server_motion.motion': true,
   // The plates module on, which draws its own rows under its switch.
   'analysis.plates': true,
-  // Weaker detections kept (F7), which reveals the floor under its switch.
+  // Weaker detections kept, which reveals the floor under its switch.
   'detection.keep_weak': true,
   // Automatic updates installing, which reveals the window and the wait under the choice.
   'updates.auto': 'install',
@@ -74,7 +75,7 @@ const REVEALING_DAYS: Readonly<Record<string, SettingData>> = {
   'retention.event_mode': 'days',
 };
 /**
- * The entries a page draws here: all but the faces module's, which the box does not have until 1h
+ * The entries a page draws here: all but the faces module's, which the box does not have here
  * (`faceRecognition.test.tsx` draws its row with a faces module that is on).
  */
 /** The module rows the box of these tests has: plates' switch, and its rows while it is on (REVEALING). */
@@ -681,6 +682,9 @@ describe('the index covers every row', () => {
     );
 
   /** Every setting row of every page, with Advanced opened. */
+  /** Whether a walk drew Background analysis, which only an administrator's walk can. */
+  let budgetWalked = false;
+
   async function renderedRows(): Promise<HTMLElement[]> {
     const user = userEvent.setup();
     const rows: HTMLElement[] = [];
@@ -695,16 +699,20 @@ describe('the index covers every row', () => {
       } else {
         await screen.findByRole('heading', { level: 2 });
       }
-      // Advanced, and the retention's Space split (retention grid plan, Task 6), opened.
+      // Background analysis is an administrator's, with a module beyond detection on; without
+      // that its address shows Detection, walked already. Drawn, it has no setting row since its
+      // budget went, so it is checked for none below.
+      if (listed === '#/settings/intelligence/budget') {
+        const selected = await screen.findAllByRole('tab', { selected: true });
+        if (!selected.some((tab) => tab.textContent === 'Background analysis')) continue;
+        budgetWalked = true;
+      }
+      // Advanced, and the retention's Space split, opened.
       for (const button of screen.queryAllByRole('button', {
         name: /^(Advanced|Space split)$/,
         expanded: false,
       })) {
         await user.click(button);
-      }
-      // The delivery settings are read after the page's own: their last row first.
-      if (page === '#/settings/notifications') {
-        await screen.findByRole('combobox', { name: 'Pause until' });
       }
       const drawn = Array.from(document.querySelectorAll<HTMLElement>('[data-setting-row]'));
       if (!INDEXED.has(listed)) {
@@ -799,10 +807,16 @@ describe('the index covers every row', () => {
     const seen = new Set<string>();
     renderSettings();
     for (const row of await renderedRows()) check(row, seen);
-    // Rows a choice reveals.
+    // Rows a choice reveals, as an administrator: the plates module on offers Background analysis.
     document.body.innerHTML = '';
-    renderSettings(REVEALING);
+    renderSettings(
+      REVEALING,
+      <AsAdmin>
+        <Routed />
+      </AsAdmin>,
+    );
     for (const row of await renderedRows()) check(row, seen);
+    expect(budgetWalked).toBe(true);
     // The fixed days are drawn under their own strategy only.
     document.body.innerHTML = '';
     renderSettings(REVEALING, undefined, 'days');

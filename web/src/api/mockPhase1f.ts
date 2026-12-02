@@ -3,7 +3,7 @@
  * vehicles) and re-index jobs. Kept apart from mock.ts as mockPhase1j.ts is, and served from
  * memory: what is saved here stays until the page reloads.
  *
- * A module is on where its switch setting is on (1f D2): globally or for any camera, read from the
+ * A module is on where its switch setting is on: globally or for any camera, read from the
  * mock's own settings, so saving `analysis.plates` turns plates on here as on the box. While a
  * module is off, a write to its API answers 409 `PROBLEM_MODULE_OFF`; its reads always answer.
  * A test can add modules of its own (`extraModules`). Face recognition's routes are its module's
@@ -11,7 +11,7 @@
  *
  * The seed (all made up, in no real format: no real plate is ever in git): `MOCK_PLATE_READS`, on
  * `gate` and `dune`, "ZZ 1001" on the list "Staff" (the vehicle "Grey van") and one read below
- * the confidence setting; one list, "Staff". A list made here makes its filter (1f Task 14), as on
+ * the confidence setting; one list, "Staff". A list made here makes its filter, as on
  * the box: `env.listFilter` stands in for the filters' own routes.
  */
 import detectionManifest from '../modules/detection/manifest.json';
@@ -101,7 +101,7 @@ export interface Phase1fEnv {
   /** The signed-in user's name. */
   userName(): string;
   /**
-   * Whether the model library has a model present for every task (1f Q7): a module that is on
+   * Whether the model library has a model present for every task: a module that is on
    * without them is `needs_models`, as the box says. Absent: every model is present.
    */
   modelsPresent?: (tasks: readonly string[]) => boolean;
@@ -121,7 +121,7 @@ export interface Phase1fEnv {
   /** Whether no text model reads a Smart search sentence (a fresh install). Absent: one does. */
   smartSearchModelMissing?: () => boolean;
   /**
-   * The filter a new list is born with (1f Task 14): made public and named as the list, its id
+   * The filter a new list is born with: made public and named as the list, its id
    * returned; `drop` deletes it with its list. Without it a list has no filter (`ruleId` null).
    */
   listFilter?: { make(name: string): string | null; drop(filterId: string): void };
@@ -129,7 +129,7 @@ export interface Phase1fEnv {
 
 export interface Phase1f {
   handlers: Phase1fHandlers & FacesHandlers & FaceCoverageHandlers & SmartSearchHandlers;
-  /** Search's plate text and lists (1f Task 18): the reads as read events, and their matching; null while plates are off. */
+  /** Search's plate text and lists: the reads as read events, and their matching; null while plates are off. */
   moduleSearch(): MockModuleSearch | null;
   /** The refusal of a change that switches on a module that is not available yet, as the box words it; null otherwise. */
   unavailableSwitch(path: string, value: unknown): string | null;
@@ -207,7 +207,7 @@ export const FACES_MODULE = moduleFromManifest(facesManifest);
 export const SMART_SEARCH_MODULE = moduleFromManifest(smartSearchManifest);
 
 /**
- * Object detection (1d) as a module (1f Task 4), from its manifest's copy in its folder. Its data is
+ * Object detection (1d) as a module, from its manifest's copy in its folder. Its data is
  * our source's rows in the core's tables, which the box lists beside the manifest's own (none).
  */
 export const DETECTION_MODULE = {
@@ -265,9 +265,9 @@ export const MOCK_PLATE_READS: readonly {
   },
 ];
 
-/** Upper case, letters and digits only (`?` and `*` kept in a pattern): how plate texts are written (1f Q4, simplified). */
+/** Upper case, letters and digits only (`?` and `*` kept in a pattern): how plate texts are written (simplified). */
 const normal = (text: string) => latinOf(text).replace(/[^A-Z0-9?*]/g, '');
-/** The characters an OCR confuses, folded to one (1f Q4): what alerts and the search match on. */
+/** The characters an OCR confuses, folded to one: what alerts and the search match on. */
 const folded = (text: string) =>
   normal(text)
     .replace(/[ODQ]/g, '0')
@@ -292,7 +292,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     ['vehicle-van', { id: 'vehicle-van', name: 'Grey van', texts: ['ZZ1001'] }],
   ]);
   /**
-   * The plates' static places (plates precision, Task 5): Dune's clock at the top right and a
+   * The plates' static places: Dune's clock at the top right and a
    * sign at the bottom left, both learned, and a spot on Gate a real plate blocked.
    */
   const place = (
@@ -355,7 +355,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     });
   }
 
-  /** Upper case, letters and digits only: how plate texts are compared (1f Q4, simplified). */
+  /** Upper case, letters and digits only: how plate texts are compared (simplified). */
   const fold = (text: string) => folded(text).replace(/[?*]/g, '');
   const vehicleOf = (text: string) =>
     [...vehicles.values()].find((vehicle) => vehicle.texts.some((one) => fold(one) === fold(text)));
@@ -529,7 +529,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     };
   };
   /**
-   * How a read matches a text (1f D9, Q4): `?` is one character and `*` any run; `exact` as
+   * How a read matches a text: `?` is one character and `*` any run; `exact` as
    * written, `similar` only once folded, `part` holding it from three characters without a
    * wildcard, `near` one character changed or missing in a part from four (2026-11-17; the box
    * also takes one extra and ranks look-alikes first). Null when it does not.
@@ -572,7 +572,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
   /**
    * The backlog of the demo box: two detection jobs waiting per camera with plates on, the oldest
    * 25 minutes old, and 54 s of the hour used by each; one face job per camera face recognition runs
-   * on, 10 minutes old, 30 s used (1h Task 14).
+   * on, 10 minutes old, 30 s used.
    */
   const backlog = (): Tier2Backlog => {
     const cameras = env
@@ -776,7 +776,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
         text = request.text;
         vehicleName = request.vehicleName;
       }
-      // The vehicle whose plate folds to the same text, or a new one (1f D13).
+      // The vehicle whose plate folds to the same text, or a new one.
       let vehicle = vehicleOf(text);
       if (!vehicle) {
         vehicle = {
@@ -976,7 +976,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
 
     'GET reindex/stale': () => {
       if (!env.isAdmin()) return forbidden();
-      // The cameras with plates on hold three hours read by an older model each (1f D15).
+      // The cameras with plates on hold three hours read by an older model each.
       const items: ReindexStale[] = modules()
         .filter((module) => module.id === platesManifest.id)
         .map((module) => {
@@ -1007,13 +1007,13 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
   };
 
   /**
-   * Search's plate text and lists (1f Task 18): each read as its track's read event, as the box's
+   * Search's plate text and lists: each read as its track's read event, as the box's
    * ingest writes it, and whether one passes the asked text (as written or with similar characters;
    * the one-character-off match is the box's) and lists. Null while plates are off.
    */
   const moduleSearch = (): MockModuleSearch | null => {
     const platesOn = moduleOf(PLATES_MODULE).on;
-    // 1h Task 13: the faces module's face events, with Person and Unknown faces, while it runs.
+    // The faces module's face events, with Person and Unknown faces, while it runs.
     const facesOn = runs(moduleOf(FACES_MODULE));
     if (!platesOn && !facesOn) return null;
     const [source = '', kind = ''] = (PLATES_MODULE.eventKinds[0] ?? '').split('.');

@@ -18,7 +18,7 @@ public class ProbeRunPrivacyTests
 
     /// <summary>The host the camera names in its stream address: cameras behind NAT name one of their own.</summary>
     private const string StreamHost = "192.0.2.77";
-    private const string User = "ivan-the-installer";
+    private const string User = "userb-the-installer";
     private const string Password = "Zx81-kettle-drum";
     private const string Leak = $"rtsp://{User}:{Password}@{Host}:554/Streaming/Channels/101 ({Host}:554), also {StreamHost}";
 

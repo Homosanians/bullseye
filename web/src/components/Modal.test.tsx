@@ -182,7 +182,7 @@ test('returns focus to the control that opened it', async () => {
 });
 
 /*
- * The space is the
+ * A window's heading has space after it. The space is the
  * Modal's own, from one token, on a wide screen and in the phone sheet, so every dialog gets it.
  */
 test('the content starts --space-under-title below the title, on every width', () => {

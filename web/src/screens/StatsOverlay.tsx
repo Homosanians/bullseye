@@ -249,7 +249,7 @@ function Body({
 }
 
 /**
- * The stats for nerds panel (Task 88): the picture's figures from the browser, and the box's from
+ * The stats for nerds panel: the picture's figures from the browser, and the box's from
  * `GET devices/{id}/streams/{role}/stats`, to tell a freeze of the camera or the network from one of
  * the box or the browser. It exists only while it is open: it asks the box every two seconds from
  * the moment it is shown, and stops when it goes. A translucent panel over the picture; a sheet on a phone.

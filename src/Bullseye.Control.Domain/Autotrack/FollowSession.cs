@@ -1,6 +1,6 @@
 namespace Bullseye.Control.Domain.Autotrack;
 
-/// <summary>Where a follow is (1k D9).</summary>
+/// <summary>Where a follow is.</summary>
 public enum FollowState
 {
     /// <summary>The target is seen; the controller moves the camera.</summary>
@@ -51,7 +51,7 @@ public sealed record FollowLimits(TimeSpan LostAfter, TimeSpan MaxDuration)
 }
 
 /// <summary>
-/// The target's lifecycle in one follow (1k D9). It is fed each detector step with the sighting of the target, if the tracker matched it, and the other tracks
+/// The target's lifecycle in one follow. It is fed each detector step with the sighting of the target, if the tracker matched it, and the other tracks
 /// in the picture.
 /// <list type="bullet">
 /// <item>Not matched for <see cref="AutotrackFigures.MissedForLost"/>, the target is <see cref="FollowState.Lost"/>. While lost, a different confirmed track of
@@ -176,7 +176,7 @@ public sealed class FollowSession
     }
 
     /// <summary>
-    /// Whether <paramref name="other"/> may be the lost target: it has moved (D23's moved test), or it began after the target was last seen (as
+    /// Whether <paramref name="other"/> may be the lost target: it has moved (the moved test), or it began after the target was last seen (as
     /// <see cref="AutotrackTargets.MayTakeOverLost"/> asks). A track that was already there and stands (a parked car, a seated person) is not.
     /// </summary>
     private bool MayPickUp(TargetSighting other) => !other.Unmoved || other.Start > Target.At;
@@ -203,7 +203,7 @@ public sealed class FollowSession
 }
 
 /// <summary>
-/// The pause after a follow before a filter may start the next one on the camera (1k D13, <c>autotrack.cooldown</c>): once a follow has ended, no automatic
+/// The pause after a follow before a filter may start the next one on the camera (<c>autotrack.cooldown</c>): once a follow has ended, no automatic
 /// start until the camera is back at its return point and the cooldown has passed since. A follow's own return brings it back; a camera a person stopped or
 /// took over stays where it is until it is sent home. A click to follow never waits for it. Pure: the caller gives the time; not thread-safe.
 /// </summary>

@@ -24,7 +24,7 @@ public sealed class AlertRuleInputs(SettingsStore settings, CameraStore cameras,
     /// <summary>Every camera, in the order they are listed.</summary>
     public IReadOnlyList<string> CameraIds() => [.. cameras.List().Select(camera => camera.Id)];
 
-    /// <summary>Every user with their effective detector rows: stored, or the default (D26), whichever they have.</summary>
+    /// <summary>Every user with their effective detector rows: stored, or the default, whichever they have.</summary>
     public IReadOnlyList<DayOneUser> Users() =>
     [
         .. accounts.ListUsers().Select(user => new DayOneUser(

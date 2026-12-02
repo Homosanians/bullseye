@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { expectNoSidewaysScroll } from './layout';
 
 /*
- * The Events page over the mocked box (the events page plan): Search and the feed as
+ * The Events page over the mocked box: Search and the feed as
  * one page, three columns on a wide screen, two at a mid width, one on a phone; old addresses land
  * on the same results; the selected result plays at once; the saved filters on the left, the
  * selected one's editor under it, Notify me and Rules; my subscriptions and the notices sent.
@@ -197,7 +197,7 @@ for (const { width, layout } of LAYOUTS) {
       }
     });
 
-    test('the owner walk, an admin: the public filter Входная дверь with its preview, Ann and Ivan subscribed, the notices sent with its revision', async ({
+    test('an admin: the public filter Entrance door with its preview, Ann and Ben subscribed, the notices sent with its revision', async ({
       page,
     }) => {
       await open(page, './#/events?show=detections');
@@ -210,9 +210,9 @@ for (const { width, layout } of LAYOUTS) {
         .click();
       await objects.done();
       await expect(detections.getByRole('button', { name: 'Discard' })).toBeVisible();
-      await saveAs(page, detections, 'Входная дверь', true);
+      await saveAs(page, detections, 'Entrance door', true);
       await expect(page).toHaveURL(/#\/events\?filter=[^&]+$/);
-      const door = await editorOf(page, layout, 'Входная дверь');
+      const door = await editorOf(page, layout, 'Entrance door');
       // The preview shows what it would have matched.
       await expect(
         door.getByText(
@@ -222,9 +222,9 @@ for (const { width, layout } of LAYOUTS) {
       await expect(door.getByRole('region', { name: 'Rules' })).toBeVisible();
       await expectNoSidewaysScroll(page, `the editor at ${String(width)} px`);
       await closeSheet(page, layout);
-      expect(await listNames(page, layout)).toContain('Входная дверь');
+      expect(await listNames(page, layout)).toContain('Entrance door');
 
-      // Ann subscribes with critical push, Ivan (Ben in the mock) with e-mail: set by the admin.
+      // Ann subscribes with critical push, Ben with e-mail: set by the admin.
       await goTo(page, '#/events/notifications');
       const others = page.getByRole('region', { name: 'Subscriptions of others' });
       await expect(others).toBeVisible();
@@ -232,7 +232,7 @@ for (const { width, layout } of LAYOUTS) {
         await others.getByRole('combobox', { name: 'User' }).click();
         await page.getByRole('option', { name: user }).click();
         await others.getByRole('combobox', { name: 'Subscribe them to' }).click();
-        await page.getByRole('option', { name: 'Входная дверь' }).click();
+        await page.getByRole('option', { name: 'Entrance door' }).click();
         if (level !== null)
           await others
             .locator('label')
@@ -258,23 +258,23 @@ for (const { width, layout } of LAYOUTS) {
       await goTo(page, '#/events');
       await goTo(page, '#/events/notifications');
       const log = page.getByRole('table');
-      await expect(log.getByRole('row').filter({ hasText: 'Входная дверь' }).first()).toBeVisible();
+      await expect(log.getByRole('row').filter({ hasText: 'Entrance door' }).first()).toBeVisible();
       await expect(
         log
           .getByRole('row')
-          .filter({ hasText: /AnnВходная дверь1PushCriticalSent/ })
+          .filter({ hasText: /AnnEntrance door1PushCriticalSent/ })
           .first(),
       ).toBeVisible();
       await expect(
         log
           .getByRole('row')
-          .filter({ hasText: /BenВходная дверь1E-mailNormalSent/ })
+          .filter({ hasText: /BenEntrance door1E-mailNormalSent/ })
           .first(),
       ).toBeVisible();
       await expectNoSidewaysScroll(page, `My subscriptions at ${String(width)} px`);
     });
 
-    test('the owner walk, a viewer: a private filter Мои машины, in Events, the Feed tab and the timeline', async ({
+    test('a viewer: a private filter My vehicles, in Events, the Feed tab and the timeline', async ({
       page,
     }) => {
       // ?as=view signs the mocked box in as Ann, View only on every camera.
@@ -288,12 +288,12 @@ for (const { width, layout } of LAYOUTS) {
         .getByRole('checkbox', { name: 'Vehicle' })
         .click();
       await objects.done();
-      await saveAs(page, detections, 'Мои машины');
+      await saveAs(page, detections, 'My vehicles');
       await expect(page).toHaveURL(/#\/events\?filter=[^&]+$/);
-      const mine = await editorOf(page, layout, 'Мои машины');
+      const mine = await editorOf(page, layout, 'My vehicles');
       await expect(mine.getByRole('button', { name: 'Delete filter' })).toBeVisible();
       await closeSheet(page, layout);
-      expect(await listNames(page, layout)).toContain('Мои машины');
+      expect(await listNames(page, layout)).toContain('My vehicles');
 
       if (layout === 'narrow') return;
       // Live's Feed tab beside one camera's timeline offers it, and lists under it.
@@ -301,17 +301,17 @@ for (const { width, layout } of LAYOUTS) {
       const time = page.getByRole('region', { name: 'Time' });
       await time.getByRole('tab', { name: 'Feed' }).click();
       await time.getByRole('button', { name: /^Saved filter/ }).click();
-      await page.getByRole('menuitemradio', { name: 'Мои машины' }).click();
-      await expect(time.getByRole('button', { name: /^Saved filter/ })).toHaveText('Мои машины');
+      await page.getByRole('menuitemradio', { name: 'My vehicles' }).click();
+      await expect(time.getByRole('button', { name: /^Saved filter/ })).toHaveText('My vehicles');
 
       // The grid's timeline marks it too: View options › Timeline events lists it.
       await goTo(page, '#/live');
       await page.getByRole('button', { name: 'View options' }).click();
       const options = page.getByRole('dialog', { name: 'View options' });
       await options.getByRole('combobox', { name: 'Timeline events' }).click();
-      await page.getByRole('option', { name: 'Мои машины' }).click();
+      await page.getByRole('option', { name: 'My vehicles' }).click();
       await expect(options.getByRole('combobox', { name: 'Timeline events' })).toHaveText(
-        /Мои машины/,
+        /My vehicles/,
       );
     });
   });

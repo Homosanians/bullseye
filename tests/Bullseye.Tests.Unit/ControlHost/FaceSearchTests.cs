@@ -13,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1h Task 13 on a real host: Search's Person and Unknown faces, asked as the filter conditions <c>identity_match</c> and <c>unknown_face</c>
+/// On a real host: Search's Person and Unknown faces, asked as the filter conditions <c>identity_match</c> and <c>unknown_face</c>
 ///, a face's claim read by its track for a result, and "Add to list" on any face. Every one goes through
 /// <see cref="FaceReaders"/>: the faces feature, and the recordings of the face's camera. Faces are synthetic: placeholder JPEG bytes and
 /// made-up unit vectors; no real face or name.

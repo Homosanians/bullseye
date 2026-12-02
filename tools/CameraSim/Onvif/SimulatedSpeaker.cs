@@ -8,7 +8,7 @@ namespace Bullseye.Tools.CameraSim.Onvif;
 public sealed record SpeakerReading(long Packets, long Samples, double Power1k);
 
 /// <summary>
-/// The speaker of a talk camera (Phase 1e, talk): it takes G.711 A-law or µ-law, or 16-bit linear PCM, decodes it, and keeps the Goertzel power at 1 kHz of the last
+/// The speaker of a talk camera (talk): it takes G.711 A-law or µ-law, or 16-bit linear PCM, decodes it, and keeps the Goertzel power at 1 kHz of the last
 /// second it was sent (8000 samples), so that a test can tell a 1 kHz tone that arrived from silence or noise. Thread-safe.
 /// </summary>
 public sealed class SimulatedSpeaker

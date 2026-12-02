@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { THUMBS_BOTTOM_MAX_PX } from '../src/breakpoints';
 
 /*
- * The live dashboard's system cards and the one-camera view's frame (Task 44), in a real
+ * The live dashboard's system cards and the one-camera view's frame, in a real
  * browser on the mocked box. The mocked box has no picture (src/video/mockLive.ts): what is
  * checked here is what is drawn, where, and what the keyboard reaches.
  */

@@ -118,7 +118,7 @@ function SwitchLine(props: Parameters<typeof Switch>[0]) {
   );
 }
 
-const KEEP_SUB_OPEN_LABEL = 'Keep sub streams of all cameras open';
+const KEEP_SUB_OPEN_LABEL = 'Keep streams open';
 
 /** A choice of this browser, not a setting of the box: it is never read-only. */
 function KeepSubOpenRow() {
@@ -153,14 +153,14 @@ function PhoneRows() {
     // Two switches of this phone's layout, each a setting of its own.
     <>
       <SwitchLine
-        label="Timeline in multi-view"
+        label="Grid timeline"
         checked={prefs.gridTimeline}
         onChange={(checked) => {
           setPrefs({ gridTimeline: checked });
         }}
       />
       <SwitchLine
-        label="Other cameras strip"
+        label="Camera strip"
         checked={prefs.otherStrip}
         onChange={(checked) => {
           setPrefs({ otherStrip: checked });
@@ -440,7 +440,7 @@ interface BodyProps {
   columns: { list: boolean; phone: boolean; auto: number; most: number };
   /** Whether "Other cameras" has a say here: the one-camera view lies side by side. */
   thumbs: boolean;
-  /** A phone held upright: "Timeline in multi-view" and "Other cameras strip". */
+  /** A phone held upright: "Grid timeline" and "Camera strip" (names as Preferences', 2026-12-02). */
   phoneUpright: boolean;
   /** The grid's cameras, for "Timeline events": absent where the grid's timeline is not shown. */
   timelineCameras?: readonly CameraFilterCamera[];
@@ -700,7 +700,7 @@ export interface ViewOptionsProps {
 }
 
 /**
- * The live page's View options (Task 63, grouped by Task L7): a sliders button that opens a
+ * The live page's View options (grouped by Task L7): a sliders button that opens a
  * popover (a sheet on a phone and a tablet held upright) with how the grid looks.
  * - "This browser": Columns, where the other cameras sit beside one camera, and keeping sub
  *   streams open: this screen's own choices, kept in the browser; anyone may change them.

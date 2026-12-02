@@ -6,7 +6,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.SmartSearch;
 
 /// <summary>
-/// The encoded queries of smart search (1g D11), <c>smart_search_text_vectors</c> in <c>logs.sqlite</c>: a text's vector by the
+/// The encoded queries of smart search, <c>smart_search_text_vectors</c> in <c>logs.sqlite</c>: a text's vector by the
 /// SHA-256 of the text as given (the text itself is never stored), the model and its version. At most <see cref="Capacity"/> rows;
 /// a new one pushes out the least recently used, a read counting as a use. A saved filter's text is read from here, so it never needs
 /// the worker again while its row is kept. May be used from several threads at once.
@@ -16,7 +16,7 @@ public sealed class TextVectorCache(LogDatabase database, TimeProvider time)
     /// <summary>One kept vector of a text: the model and version that read it, and the vector as stored.</summary>
     public sealed record KeptTextVector(string Model, string ModelVersion, byte[] Vector);
 
-    /// <summary>The most rows kept (D11), a constant of the plan, not a setting.</summary>
+    /// <summary>The most rows kept, a fixed constant, not a setting.</summary>
     public const int Capacity = 1000;
 
     /// <summary>The key of a text: the hex SHA-256 of its UTF-8 bytes.</summary>
@@ -50,8 +50,8 @@ public sealed class TextVectorCache(LogDatabase database, TimeProvider time)
     }
 
     /// <summary>
-    /// Every kept vector of <paramref name="text"/>, one per model and version, as stored (what a filter's <c>describes</c> condition reads,
-    /// 1g D14); none when it was never read or is no longer kept. Marks them used at most once per <see cref="TouchEvery"/>: a live filter
+    /// Every kept vector of <paramref name="text"/>, one per model and version, as stored (what a filter's <c>describes</c> condition reads);
+    /// none when it was never read or is no longer kept. Marks them used at most once per <see cref="TouchEvery"/>: a live filter
     /// reads its sentence on every read event, and keeps it kept by doing so without a write each time.
     /// </summary>
     public IReadOnlyList<KeptTextVector> Kept(string text)

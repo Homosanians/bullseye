@@ -9,7 +9,7 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Talk;
 
 /// <summary>
-/// The browser's talk socket (Phase 1e, talk): <c>GET devices/{id}/talk</c>, relayed to the media core's <c>/talk/{camera}</c> as the
+/// The browser's talk socket (talk): <c>GET devices/{id}/talk</c>, relayed to the media core's <c>/talk/{camera}</c> as the
 /// video sockets are (<see cref="VideoRelay"/>: nothing is buffered here, the next message is read only once the last was handed on, and
 /// the media core's close codes, 4009 for a second talker among them, reach the browser unchanged).
 /// <para>

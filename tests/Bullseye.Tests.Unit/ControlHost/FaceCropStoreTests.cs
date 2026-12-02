@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1h Task 6 (D7, PR 183's review): the faces' crop files. A sighting's crop is under the faces module's capped folder; a gallery
+/// The faces' crop files. A sighting's crop is under the faces module's capped folder; a gallery
 /// sample's crop is its own copy, under a folder no cap reaches, so the cap that keeps track crops at 1 GiB never takes a person's
 /// gallery. Placeholder bytes only.
 /// </summary>

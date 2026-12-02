@@ -23,7 +23,7 @@ public partial class ModuleIsolationTests
     /// </summary>
     private static readonly Dictionary<string, string> CoreModules = new(StringComparer.Ordinal)
     {
-        ["detection"] = "2026-11-09: 1d's detector, built into the core before modules (1f Task 4 fits it to a manifest)",
+        ["detection"] = "2026-11-09: 1d's detector, built into the core before modules (later fitted to a manifest)",
     };
 
     /// <summary>The modules the scan looks for: every built-in manifest's but the core's own, and faces, named in places already.</summary>
@@ -42,7 +42,7 @@ public partial class ModuleIsolationTests
         ["src/Bullseye.Control.Domain/Settings/SettingsResolver.cs"] = "2026-11-08: the settings catalogue",
         ["src/Bullseye.Control.Domain/Settings/SettingsValidator.cs"] = "2026-11-08: the settings catalogue",
 
-        // The web app's API layer mirrors the server's contract, the plates routes among them (1f): it moves into the module's
+        // The web app's API layer mirrors the server's contract, the plates routes among them: it moves into the module's
         // folder when a module can bring its own routes.
         ["web/src/api/client.ts"] = "2026-11-08: the API contract",
         ["web/src/api/types.ts"] = "2026-11-08: the API contract",

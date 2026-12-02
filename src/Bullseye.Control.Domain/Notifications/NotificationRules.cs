@@ -83,7 +83,7 @@ public static class NotificationTriggers
         StringComparer.Ordinal);
 
     /// <summary>
-    /// Every trigger, in the order the matrix lists them: the box, then Profile T in D26 order, then Profile M, then our detector's alerts by
+    /// Every trigger, in the order the matrix lists them: the box, then Profile T in its listed order, then Profile M, then our detector's alerts by
     /// label (<c>server_analytics.person</c>: rows of their own, never pooled with the camera's person).
     /// </summary>
     public static IReadOnlyList<string> All { get; } =
@@ -106,11 +106,11 @@ public static class NotificationTriggers
     /// <summary>The group of the alert rules' rows.</summary>
     public const string AlertRulesGroup = "alert_rules";
 
-    /// <summary>The group of the list matches' notices (1f Task 14).</summary>
+    /// <summary>The group of the list matches' notices.</summary>
     public const string ListMatchesGroup = "list_matches";
 
     /// <summary>
-    /// The start of a list match's trigger, <c>list_match.&lt;list id&gt;</c> (1f Task 14): a read on a module's list, told through a filter
+    /// The start of a list match's trigger, <c>list_match.&lt;list id&gt;</c>: a read on a module's list, told through a filter
     /// with that list's <c>list_match</c> condition.
     /// </summary>
     public const string ListMatchPrefix = Filters.ListMatchCondition.Name + ".";
@@ -158,7 +158,7 @@ public static class NotificationTriggers
     /// <summary>
     /// True for a trigger the break between pushes about one camera holds (<c>notifications.break_time</c>): every camera event, our
     /// detector's alerts included, except tamper. The box's own notices (a camera offline, storage, the recorder) are never held, nor is a
-    /// list match, which its list's own cooldown holds (1f D14).
+    /// list match, which its list's own cooldown holds.
     /// </summary>
     public static bool IsHeldByTheBreak(string trigger) => (IsCameraEvent(trigger) || IsAlertRule(trigger)) && !IsTamper(trigger);
 
@@ -226,7 +226,7 @@ public sealed record RuleSetting(string Trigger, bool Push, bool Email);
 public static class NotificationRules
 {
     /// <summary>
-    /// The matrix a user has until they change it (Q20). Admins: a camera offline by push and e-mail, back online by push,
+    /// The matrix a user has until they change it. Admins: a camera offline by push and e-mail, back online by push,
     /// the recorder not answering and storage by push and e-mail. Everyone else: a camera offline by push. One row per trigger.
     /// The other health problems are for admins only: the errors (a stream down, cameras down together) by push and e-mail, the warnings
     /// and every recovery by push; nothing for anyone else.
@@ -253,7 +253,7 @@ public static class NotificationRules
         .. NotificationTriggers.All.Where(NotificationTriggers.IsCameraEvent).Select(trigger => new RuleSetting(trigger, Push: CameraEventPushByDefault(trigger), Email: false)),
     ];
 
-    // D26 and Q21: tamper and every Profile M kind push by default; plain motion, loud sounds and wired inputs are off. Our detector's alerts
+    // Tamper and every Profile M kind push by default; plain motion, loud sounds and wired inputs are off. Our detector's alerts
     // push too: each one comes from a zone, a label and a schedule the user chose.
     private static bool CameraEventPushByDefault(string trigger) =>
         NotificationTriggers.IsTamper(trigger)
@@ -367,7 +367,7 @@ public static class NotificationRules
         outage.Data.GetValueOrDefault(OutageData.Reason) is OutageData.Stopped or OutageData.Updated;
 
     /// <summary>
-    /// Whether the trigger has a row in the user's matrix (the ruling on Q3 and Q20): the camera triggers (offline, online and
+    /// Whether the trigger has a row in the user's matrix: the camera triggers (offline, online and
     /// every camera-event row) and the recorder not answering are listed for everyone, the rest for admins.
     /// </summary>
     public static bool IsListedFor(bool isAdmin, string trigger)
@@ -379,7 +379,7 @@ public static class NotificationRules
     }
 
     /// <summary>
-    /// Q3. A camera trigger: the user may see events of the camera (<see cref="AccessAction.ViewEvents"/>: Live, and the camera in
+    /// A camera trigger: the user may see events of the camera (<see cref="AccessAction.ViewEvents"/>: Live, and the camera in
     /// their view scope). The recorder not answering: everyone, because their live view stops too. Every other trigger about the
     /// whole box: admins. Nothing else reaches anyone.
     /// </summary>
@@ -451,7 +451,7 @@ public enum HoldReason
 /// cap: the normal and important notices after it go exactly as they would have without it.
 /// </para>
 /// <para>
-/// A list match (1f D14) is held by neither the break nor the window: its list's own cooldown, per list, identity and camera, holds it before
+/// A list match is held by neither the break nor the window: its list's own cooldown, per list, identity and camera, holds it before
 /// the coalescer is asked, so two cars of one list a minute apart are two pushes. It counts towards the hourly cap with the camera events.
 /// </para>
 /// </summary>

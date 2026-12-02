@@ -121,8 +121,8 @@ public sealed record FeedViewRequest(string? Name, FeedFilterModel? Filter);
 public sealed record FeedViewOrderRequest(IReadOnlyList<string>? Ids);
 
 /// <summary>
-/// The Alerts feed (1d Task 15d): one row per tracked object and rule, the detections and every event under one filter, the
-/// per-user reviewed mark, "False alarm" into the wrong-detection dataset (D29), "Why is this here?", and the user's own views. Every route
+/// The Alerts feed: one row per tracked object and rule, the detections and every event under one filter, the
+/// per-user reviewed mark, "False alarm" into the wrong-detection dataset, "Why is this here?", and the user's own views. Every route
 /// needs a session; every row is filtered for the user by the camera rule of the event list (<see cref="EventsApi.MaySee"/>), on the server.
 /// </summary>
 public static class FeedApi
@@ -335,14 +335,14 @@ public static class FeedApi
         FeedQuery query = Query(viewer, cameras, zones, feedFilter, reviewed == "unreviewed", start, end, string.IsNullOrEmpty(before) ? null : before, count) with
         {
             Saved = saved,
-            // A saved filter's events come critical first, as its verdicts say (E2 review).
+            // A saved filter's events come critical first, as its verdicts say.
             SavedId = saved is null ? null : filter,
             TimeOfDay = timeOfDay is null ? null : new TimeOfDayClause(timeOfDay, settings.ResolveGlobal().Settings.TimeZone, time.GetUtcNow()),
         };
         (IReadOnlyList<FeedRow> rows, string? next) = feed.Page(asked!.Value, query);
         // Each row's clip window is its camera's pre-roll and post-roll, read once for the page (as the search's results have them).
         var rolls = new CameraRolls(settings.Snapshot());
-        // "Camera was turned; the zone was not checked" only under a filter whose zone stood for the whole picture (PR 396 review), never on every
+        // "Camera was turned; the zone was not checked" only under a filter whose zone stood for the whole picture (PR 396), never on every
         // turned event of Detections or of a filter with no zone.
         bool turnedNote = saved is not null && filter is not null && filters.Find(filter)?.Conditions is { CountsWholePictureWhenTurned: true };
         FeedRowModel[] items =
@@ -368,7 +368,7 @@ public static class FeedApi
         {
             BoxWide = viewer.User.Role == Role.Admin,
 
-            // Q3: the recorder not answering and Bullseye having been down are the box-wide events everyone sees (EventsApi.MaySee).
+            // The recorder not answering and Bullseye having been down are the box-wide events everyone sees (EventsApi.MaySee).
             BoxWideKinds = [(EventSources.System, SystemEventKinds.RecorderUnreachable), (EventSources.System, SystemEventKinds.BullseyeOffline), (EventSources.System, SystemEventKinds.ModeChanged)],
         };
 

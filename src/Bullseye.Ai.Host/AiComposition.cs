@@ -62,7 +62,7 @@ public static class AiComposition
         {
             listen = endpoint.ToString();
 
-            // The AI host presents its own certificate (D21), which the control host pins by its public part; the caller it accepts is
+            // The AI host presents its own certificate, which the control host pins by its public part; the caller it accepts is
             // the one that presents the box's shared identity, the same file the control token is made from.
             X509Certificate2 shared = SharedIdentity.LoadOrCreate(Path.Combine(options.Keys, SharedIdentity.FileName), TimeProvider.System);
             X509Certificate2 own = AiIdentity.LoadOrCreateCertificate(options.Keys, TimeProvider.System);
@@ -160,8 +160,8 @@ public static class AiComposition
     }
 
     /// <summary>
-    /// The analysis (Task 10a): FFmpeg's libraries checked once, the detector families (the ONNX one; the <c>colorblob</c> fake in
-    /// e2e builds only, D19) with the registry and the factory, the feed client on its one channel to the media core, and the
+    /// The analysis: FFmpeg's libraries checked once, the detector families (the ONNX one; the <c>colorblob</c> fake in
+    /// e2e builds only) with the registry and the factory, the feed client on its one channel to the media core, and the
     /// runtime. The container disposes them in reverse: the runtime (its runners and the worker) before the feed client, the
     /// client before its channel.
     /// </summary>
@@ -187,7 +187,7 @@ public static class AiComposition
             return new DetectorFactory(registry, families, services.GetRequiredService<DetectorMetrics>(), services.GetRequiredService<TimeProvider>(), logger);
         });
 
-        // The models the control host sends from its library (1d Task 18b): each change reads the registry again.
+        // The models the control host sends from its library: each change reads the registry again.
         services.AddSingleton(services => new SentModels(options.SentModels, () =>
         {
             ILogger logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Inference");
@@ -251,7 +251,7 @@ public static class AiComposition
         });
     }
 
-    /// <summary>What this worker has (1f D17), with the modules whose families it holds.</summary>
+    /// <summary>What this worker has, with the modules whose families it holds.</summary>
     private static WorkerInfo Worker(AiHostOptions options, Tier2.Tier2ModelPool pool)
     {
         WorkerInfo worker = Tier2.WorkerInfoProbe.ForThisMachine(
@@ -262,34 +262,34 @@ public static class AiComposition
     }
 
     /// <summary>
-    /// The tier-2 executor (1f Task 7): the families (the plates' in a release build; its fake, with no model, in e2e builds), the
+    /// The tier-2 executor: the families (the plates' in a release build; its fake, with no model, in e2e builds), the
     /// model pool, the recorded reads on the feed's channel (none when the feed is off), full-resolution decoders and the pictures'
     /// encoder. The applied configuration is read from the service at every job.
     /// </summary>
     private static void AddTier2(IServiceCollection services, AiHostOptions options)
     {
-        // 1g Task 4: smart search's figures, counted by its image family and its text models alike.
+        // Smart search's figures, counted by its image family and its text models alike.
         var smartSearch = new Bullseye.Ai.Domain.SmartSearch.SmartSearchCounters();
         services.AddSingleton<IReadOnlyList<Bullseye.Ai.Domain.Tier2.ITier2Family>>(provider =>
         {
             var families = new List<Bullseye.Ai.Domain.Tier2.ITier2Family>();
 #if BULLSEYE_E2E
-            // An invented text that fits the shipped ru-car format (no real plate has 000), read sure, so a read can alert (1f Task 21's
+            // An invented text that fits the shipped ru-car format (no real plate has 000), read sure, so a read can alert (the plates
             // e2e: a car, a read, a list match, a push); a plate taller than plates.min_height's default.
             families.Add(new Bullseye.Ai.Testing.FakePlateFamily { Reads = [("X000XX00", 0.95)], PlateHeight = 60 });
             (string embedModel, string embedVersion) = E2eEmbedModel(options);
             families.Add(new Bullseye.Ai.Testing.FakeSmartSearchFamily(embedModel, embedVersion, counters: smartSearch));
 #else
-            // The plates (1f Task 11): their two models from the cache of the models the control host sent, read at each load.
+            // The plates: their two models from the cache of the models the control host sent, read at each load.
             DetectorOptions devices = DetectorOptions.FromEnvironment(options.DataDirectory, Environment.GetEnvironmentVariable);
             ILogger plates = provider.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Plates");
             families.Add(new Bullseye.Ai.Domain.Plates.PlateTier2Family(cancellation => Bullseye.Ai.Inference.Plates.PlateModelFiles.Load(options.SentModels, devices, cancellation, plates)));
 
-            // Smart search (1g Task 4): its image tower from the same cache, read at each load.
+            // Smart search: its image tower from the same cache, read at each load.
             families.Add(new Bullseye.Ai.Domain.SmartSearch.SmartSearchTier2Family(
                 cancellation => Bullseye.Ai.Inference.SmartSearch.ImageEmbedFamily.Load(options.SentModels, devices, cancellation), smartSearch));
 
-            // Faces (1h Task 4): the detector and the embedder from the same cache, read at each load.
+            // Faces: the detector and the embedder from the same cache, read at each load.
             ILogger faces = provider.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Faces");
             families.Add(new Bullseye.Ai.Domain.Faces.FaceTier2Family(
                 cancellation => Bullseye.Ai.Inference.Faces.FaceModelFiles.Load(options.SentModels, devices, cancellation, faces)));
@@ -302,7 +302,7 @@ public static class AiComposition
             (string embedModel, string embedVersion) = E2eEmbedModel(options);
             return [new Bullseye.Ai.Testing.FakeColourTextFamily(embedModel, embedVersion)];
 #else
-            // One text model per embedding model the image's catalogue names; each finds its file only when a sentence comes (1g D11).
+            // One text model per embedding model the image's catalogue names; each finds its file only when a sentence comes.
             DetectorOptions devices = DetectorOptions.FromEnvironment(options.DataDirectory, Environment.GetEnvironmentVariable);
             return [.. Bullseye.Ai.Inference.SmartSearch.SmartSearchModelFiles.TextModels(options.BuiltInModels)
                 .Select(model => new Bullseye.Ai.Inference.SmartSearch.TextEmbedder(model, options.SentModels, devices, smartSearch))];
@@ -376,7 +376,7 @@ public static class AiComposition
 
 #if BULLSEYE_E2E
     /// <summary>
-    /// 1g Task 17: the name and version the e2e image's fake towers give their vectors: those of the first text model the image's
+    /// The name and version the e2e image's fake towers give their vectors: those of the first text model the image's
     /// catalogue lists, the one the control host's catalogue holds too. The control host then reads a sentence through the fake text
     /// tower and words its matches by that model's score bands, as on a real box. Its own names when the catalogue lists none.
     /// </summary>

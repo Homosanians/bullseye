@@ -125,7 +125,7 @@ public sealed record PtzRewrittenModel(PtzActionModel Result, IReadOnlyList<PtzU
 /// <summary>
 /// What the PTZ panel may offer. Only what passed the self-test is offered, apart from the read-only basics. <paramref name="CenterApproximate"/>: click to
 /// move turns the camera by short timed turns, as its steps were seen not to turn it (2026-11-15). <paramref name="Follow"/>: the camera can follow (something
-/// turns it); autotrack's settings decide the rest. <paramref name="FollowZoom"/>: a follow can zoom to keep the target's size (1k Task 12: the camera zooms
+/// turns it); autotrack's settings decide the rest. <paramref name="FollowZoom"/>: a follow can zoom to keep the target's size (the camera zooms
 /// continuously and says how far), so the Autotrack card offers <c>autotrack.zoom</c>.
 /// </summary>
 public sealed record PtzOfferModel(
@@ -167,7 +167,7 @@ public sealed record PtzNodeModel(bool ContinuousPanTilt, bool ContinuousZoom, b
 /// and the camera's own presets are offered. <paramref name="Reasons"/> says why each thing that did not pass did not (keys such as <c>canSavePreset</c>).
 /// <paramref name="LeftoverTestPreset"/> is the token of a test preset the camera would not remove.
 /// <paramref name="CanMoveDiagonally"/> false: the camera moves on one axis at a time, and Bullseye moves it so (true for an untested camera).
-/// <paramref name="MoveModes"/> are the move modes the camera supports (PTZ round 2): <c>fov</c>, <c>absolute</c>; <c>auto</c> is always there.
+/// <paramref name="MoveModes"/> are the move modes the camera supports: <c>fov</c>, <c>absolute</c>; <c>auto</c> is always there.
 /// <paramref name="Masked"/>: the camera has a privacy mask, so it does not turn and no move, zoom or click to move is offered.
 /// <paramref name="SwitchedOff"/>: the camera reports PTZ, but its <c>ptz.enabled</c> is off, so it counts as fixed and <paramref name="HasPtz"/> is false.
 /// </summary>
@@ -200,7 +200,7 @@ public sealed record PtzCapabilitiesModel(
 public sealed record PtzSpeedStepModel(double Velocity, double ImageSpeed);
 
 /// <summary>
-/// How the camera answers its commands, as the response measurement found (1k D8): measured facts, shown read-only, never a setting. A figure is null where it
+/// How the camera answers its commands, as the response measurement found: measured facts, shown read-only, never a setting. A figure is null where it
 /// was not measured, and <paramref name="Missing"/> says why in plain words (keys <c>calibration</c>, <c>continuous</c>, <c>steps</c>, <c>putBack</c>,
 /// <c>zoomCurve</c>). The speeds are worked out when read, with the view calibration in use then: a calibration made after the measurement applies without measuring again.
 /// <paramref name="StepDelayMs"/>: from a step sent to the camera's first motion. <paramref name="StepTimeMs"/>: to the camera settled, the delay included.
@@ -225,7 +225,7 @@ public sealed record PtzResponseModel(
 public sealed record PtzSelfTestModel(PtzCapabilitiesModel Capabilities, IReadOnlyList<string> Notes);
 
 /// <summary>
-/// Moving a camera, its presets, its home and the PTZ self-test (Task 65, spec "PTZ"). Every route is under <c>devices/{id}/ptz/</c>, needs a
+/// Moving a camera, its presets, its home and the PTZ self-test. Every route is under <c>devices/{id}/ptz/</c>, needs a
 /// session, and is a camera action: <see cref="AccessAction.MovePtz"/> (the Ptz permission, on a camera in view) to read the PTZ and the
 /// presets, move, and go to a preset or home; <see cref="AccessAction.ControlPtz"/> (admins, and editors with the camera in their edit scope)
 /// to save, rename, rewrite and delete presets, set home and calibrate; <see cref="AccessAction.TestPtz"/> (admins) for the self-test. Every write goes through the PTZ lock (409 <c>ptz-busy</c>).
@@ -322,7 +322,7 @@ public static class PtzApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
-        // The response measurement (1k D8): moves the camera for about twenty seconds and keeps what it measured with its capabilities. A press of any control ends it.
+        // The response measurement: moves the camera for about twenty seconds and keeps what it measured with its capabilities. A press of any control ends it.
         Write<PtzResponseModel>(api.MapPost("devices/{id}/ptz/response/measure", MeasureResponseAsync), "MeasureDevicePtzResponse");
 
         // "Try steps again" (2026-11-15): forgets what click to move's moves were seen to do, so the next click tries the camera's own steps. Nothing moves.
@@ -334,7 +334,7 @@ public static class PtzApi
         ClientHeader,
         "The browser tab the command comes from: up to 64 letters, digits and dashes, made once per tab (\"ptz-test\" is reserved). Every control of one tab is one holder of the camera's PTZ lease.");
 
-    /// <summary>What every PTZ write says in the API document (PTZ round 2).</summary>
+    /// <summary>What every PTZ write says in the API document.</summary>
     private const string WriteContract =
         "A PTZ command through the camera's lease. The holder is the signed-in person and the tab named in X-Bullseye-Ptz-Client; a manual lease lasts 15 s without a command. "
         + "409 ptz-busy: someone of equal or higher priority holds the camera, or an action that must not be cut short runs; heldBy is person, rule, autotrack (a follow), test (a PTZ self-test), action (another action of the box) or system, sameUser is true for the same person, retryAfterSeconds the longest to wait. "
@@ -370,7 +370,7 @@ public static class PtzApi
     public const string ClientHeader = "X-Bullseye-Ptz-Client";
 
     /// <summary>
-    /// The person and the tab (PTZ round 2): every control of one tab is one holder. A command without the header (another client, an older page) is the person's
+    /// The person and the tab: every control of one tab is one holder. A command without the header (another client, an older page) is the person's
     /// own holder without a tab. The header is no secret and grants nothing: the session decides who may move the camera.
     /// </summary>
     internal static PtzHolder Holder(HttpContext context)
@@ -406,7 +406,7 @@ public static class PtzApi
 
     /// <summary>
     /// A route whose answer is a <see cref="PtzActionModel"/> (a move, a step, a centring, a preset travel, home, a save). A command a stop or a newer
-    /// action of the same person took over is no failure (PTZ round 2: this was a 500 with a trace id): it answers 200 with <c>superseded</c>.
+    /// action of the same person took over is no failure (this was a 500 with a trace id): it answers 200 with <c>superseded</c>.
     /// </summary>
     private static async Task<IResult> RunAction(Func<Task<IResult>> action)
     {

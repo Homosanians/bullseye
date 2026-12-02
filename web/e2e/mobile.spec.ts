@@ -47,7 +47,7 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
   await page.goto('./#/live');
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
 
-  // Events is second (E-R1); Devices took the place Search left.
+  // Events is second; Devices took the place Search left.
   await bar(page).getByRole('link', { name: 'Events' }).click();
   // The list chosen last on this browser (the fixtures' All events).
   await expect(page).toHaveURL(/#\/events\?show=\w+$/);
@@ -558,7 +558,7 @@ test('the View options open as a sheet, with a 48 px button and no sideways scro
   page,
 }) => {
   await page.goto('./#/live');
-  // On a phone View options are a row of the Live header's "⋯" menu (Task 5a).
+  // On a phone View options are a row of the Live header's "⋯" menu.
   const button = page.getByRole('button', { name: 'More Live options' });
   await expect(button).toBeVisible();
   expect((await button.boundingBox())?.width).toBeGreaterThanOrEqual(44);

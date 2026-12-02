@@ -33,7 +33,7 @@ export function refusalWords(failure: unknown): string {
 }
 
 /**
- * A follow rule's refusal (1k D13): the box's own words of why that camera or filter cannot (autotrack off, a camera the
+ * A follow rule's refusal: the box's own words of why that camera or filter cannot (autotrack off, a camera the
  * filter leaves out), else the refusal's title.
  */
 export function followRuleRefusalWords(failure: unknown): string {

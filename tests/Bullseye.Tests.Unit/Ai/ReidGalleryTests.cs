@@ -3,7 +3,7 @@ using static Bullseye.Tests.Unit.Ai.ReidVectors;
 
 namespace Bullseye.Tests.Unit.Ai;
 
-/// <summary>1h Task 5 (amendment 2026-11-24): a person track's bounded gallery of body vectors.</summary>
+/// <summary>A person track's bounded gallery of body vectors.</summary>
 public sealed class ReidGalleryTests
 {
     [Fact]

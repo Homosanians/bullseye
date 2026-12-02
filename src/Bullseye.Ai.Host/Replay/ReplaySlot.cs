@@ -5,7 +5,7 @@ using Bullseye.Ai.Domain.Pipeline;
 namespace Bullseye.Ai.Host.Replay;
 
 /// <summary>
-/// D3: an analysis replay's way to the live <see cref="InferenceWorker"/>. Its frames wait at <see cref="DetectionPriority.Replay"/>,
+/// An analysis replay's way to the live <see cref="InferenceWorker"/>. Its frames wait at <see cref="DetectionPriority.Replay"/>,
 /// below every live slot, so the worker takes one when no live camera has a frame waiting, or, with a share
 /// (<c>analysis.replay_live_impact_percent</c>), when the replay has had less than that share of the detector's time while it waited:
 /// on a box whose live cameras never leave the worker idle, it would wait forever otherwise. A camera with a track in an alert zone

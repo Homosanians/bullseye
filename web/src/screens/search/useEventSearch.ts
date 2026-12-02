@@ -124,7 +124,7 @@ function askedRange(state: EventSearchState, now: number, zone: string) {
 }
 
 /**
- * The search's other words as a module's ranked results ask them (1g Task 13): the range (no `from`
+ * The search's other words as a module's ranked results ask them: the range (no `from`
  * for any time), the cameras, the kinds (a whole source as no kind: the ranked route takes kinds)
  * and the saved filter.
  */

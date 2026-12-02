@@ -2,7 +2,7 @@ using Bullseye.Ai.Domain.Plates;
 
 namespace Bullseye.Tests.Unit.Ai;
 
-/// <summary>1f Task 11: the per-character vote across a job's frames. Synthetic texts only.</summary>
+/// <summary>The per-character vote across a job's frames. Synthetic texts only.</summary>
 public sealed class PlateVoteTests
 {
     [Fact]

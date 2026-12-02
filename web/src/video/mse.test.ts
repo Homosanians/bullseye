@@ -858,7 +858,7 @@ test('a player of recordings neither jumps, holds nor trims by itself', async ()
   expect(buffer().removed).toEqual([]);
 });
 
-// ---------- The queue's other steps (recordings, Task 34) ----------
+// ---------- The queue's other steps ----------
 
 test('the offset and a change of type take their turn in the queue', async () => {
   const { mse, buffer } = await opened(false);
@@ -1310,7 +1310,7 @@ test('a live player says where the keyframe at or before a moment starts', async
   expect(mse.keyframeBefore(-1)).toBeNull();
 });
 
-// ---------- The first picture at the live moment (Task 37) ----------
+// ---------- The first picture at the live moment ----------
 
 /** A live player told where its first picture is, its source open. */
 async function startingAt(

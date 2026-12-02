@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// F7 at the ingest: the same changes of the camera's tracks, with weak tracks' changes interleaved or not, make the same review items,
+/// Weak detections at the ingest: the same changes of the camera's tracks, with weak tracks' changes interleaved or not, make the same review items,
 /// alerts, pushes and object links. A weak track here enters the alert zone and stands where the strong one walks.
 /// </summary>
 public sealed class WeakIngestParityTests

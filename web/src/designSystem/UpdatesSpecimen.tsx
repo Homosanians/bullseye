@@ -11,7 +11,7 @@ import { DoDont } from './DoDont';
 import styles from './designSystem.module.css';
 
 /*
- * Updates on the design-system page (release plumbing Task 9; patterns/system.md, Updates): the
+ * Updates on the design-system page (patterns/system.md, Updates): the
  * shell's notice drawn by its real component, wide and on a phone, then the Updates card's rules
  * beside their counter-examples.
  */
@@ -93,7 +93,7 @@ export function UpdatesSpecimen() {
           }}
         />
         <span className={styles.caption}>
-          Automatic updates (Task 10): the switch under Check for updates, and the last attempt
+          Automatic updates: the switch under Check for updates, and the last attempt
         </span>
         <DoDont
           good={{

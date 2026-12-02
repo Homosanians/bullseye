@@ -52,13 +52,13 @@ public static class RecorderBoundSettings
         new(SettingPaths.HoldWindow, "RetentionSettings.hold_seconds"),
         new(SettingPaths.PreRoll, "RetentionSettings.hold_seconds"),
 
-        // Whether a recorded stream writes its audio into its segments (D3).
+        // Whether a recorded stream writes its audio into its segments.
         new(SettingPaths.Audio, "StreamSettings.record_audio"),
 
         // How loud a talk reaches the camera's speaker; read at the start of each talk.
         new(SettingPaths.TalkVolume, "TalkTarget.volume_percent"),
 
-        // Any job that reads recordings on for the camera lets the media core serve its recorded reads (Phase 1f, interim scope): every
+        // Any job that reads recordings on for the camera lets the media core serve its recorded reads (interim scope): every
         // setting RecordedReadScope reads, the tier-2 modules' switches and the second look's (RecordedReadScopeTests holds the two lists together).
         new(SettingPaths.Plates, "CameraSettings.tier2_reads"),
         new(SettingPaths.SmartSearch, "CameraSettings.tier2_reads"),

@@ -4,7 +4,7 @@ using Bullseye.Control.Domain.Ptz;
 
 namespace Bullseye.Tests.Unit.Autotrack;
 
-/// <summary>The controller, the prediction and the closed loop (1k Task 3, D7).</summary>
+/// <summary>The controller, the prediction and the closed loop.</summary>
 public class AutotrackControllerTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 12, 10, 0, 0, TimeSpan.Zero);
@@ -173,7 +173,7 @@ public class AutotrackControllerTests
         Assert.IsType<AutotrackStop>(controller.Hold(T0 + TimeSpan.FromMilliseconds(300)));
     }
 
-    /// <summary>Walks that turn and stop, and pass another person: what the gate asks of a walking person (spec :1856, 1k plan).</summary>
+    /// <summary>Walks that turn and stop, and pass another person: what the gate asks of a walking person.</summary>
     private static Walker TurningWalker => new(1, DetectorLabels.Person, 0.46, 0.4, 0.08, 0.3,
     [
         new WalkLeg(10, Walker.WalkingSpeed, 0),

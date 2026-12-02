@@ -8,7 +8,7 @@ public sealed class InvitesApiTests
 {
     private const string Password = "a-long-enough-password";
 
-    private static async Task<(string Id, string Token)> InviteAsync(ControlHostFixture host, string name = "Vera")
+    private static async Task<(string Id, string Token)> InviteAsync(ControlHostFixture host, string name = "Userf")
     {
         await UsersApiTests.SignInAdminAsync(host);
         JsonElement made = await UsersApiTests.CreateAsync(host.Client, new { name, level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() } });
@@ -26,7 +26,7 @@ public sealed class InvitesApiTests
 
         (HttpStatusCode status, JsonElement inspected) = await UsersApiTests.ReadAsync(await person.PostAsJsonAsync("api/v1/invites/inspect", new { token }));
         Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Equal("Vera", inspected.GetProperty("userName").GetString());
+        Assert.Equal("Userf", inspected.GetProperty("userName").GetString());
         Assert.Equal(host.Time.GetUtcNow().AddHours(72), inspected.GetProperty("expiresAt").GetDateTimeOffset());
 
         // A password the rules refuse is a 422 and does not use the invite.
@@ -39,7 +39,7 @@ public sealed class InvitesApiTests
         Assert.NotNull(SetCookie.Named(accepted, Bullseye.Control.Host.Hosting.SessionMiddleware.CookieName));
         (_, JsonElement session) = await UsersApiTests.ReadAsync(await person.GetAsync("api/v1/session"));
         Assert.Equal("signedIn", session.GetProperty("state").GetString());
-        Assert.Equal("Vera", session.GetProperty("me").GetProperty("name").GetString());
+        Assert.Equal("Userf", session.GetProperty("me").GetProperty("name").GetString());
         Assert.False(session.GetProperty("me").GetProperty("mustChangePassword").GetBoolean());
 
         (HttpStatusCode again, JsonElement used) = await UsersApiTests.ReadAsync(await host.NewBrowser().PostAsJsonAsync("api/v1/invites/accept", new { token, password = Password }));
@@ -128,11 +128,11 @@ public sealed class InvitesApiTests
         await InviteAsync(host);
         HttpClient person = host.NewBrowser(IPAddress.Parse("192.0.2.30"));
 
-        foreach (object body in new object[] { new { token = "Vera" }, new { token = (string?)null }, new { }, new { token = new string('q', 200) } })
+        foreach (object body in new object[] { new { token = "Userf" }, new { token = (string?)null }, new { }, new { token = new string('q', 200) } })
         {
             (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(await person.PostAsJsonAsync("api/v1/invites/inspect", body));
             Assert.Equal(HttpStatusCode.NotFound, status);
-            Assert.DoesNotContain("Vera", problem.GetRawText(), StringComparison.Ordinal);
+            Assert.DoesNotContain("Userf", problem.GetRawText(), StringComparison.Ordinal);
         }
 
         // Nothing else is open to a person without a session.

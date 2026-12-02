@@ -1,6 +1,6 @@
 # scrfd-500m (the faces module's detector)
 
-As recorded by Phase 1h Task 1 (the 1h spike, "Candidates and licences") and the entry `scrfd-500m` of
+As recorded when the face models were chosen, and by the entry `scrfd-500m` of
 `src/Bullseye.Ai.Inference/models.json`, family `scrfd`. Not in the image: an admin installs it from the model library.
 
 - **File:** `det_500m.onnx`, 2,524,817 bytes, SHA-256 `5e4447f50245bbd7966bd6c0fa52938c61474a04ec7def48753668a9d8b4ea3a`.

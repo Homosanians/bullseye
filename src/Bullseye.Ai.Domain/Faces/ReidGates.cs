@@ -24,7 +24,7 @@ public enum ReidGate
 }
 
 /// <summary>
-/// The quality gates of body re-ID (1h Task 5, amendment 2026-11-24): a crop that fails one enters neither a track's gallery nor
+/// The quality gates of body re-ID (amendment 2026-11-24): a crop that fails one enters neither a track's gallery nor
 /// matching. Every bound is inclusive: a crop at exactly the bound passes. Starting points, named constants and not settings
 ///; a blur check is optional and not here. Pure.
 /// </summary>

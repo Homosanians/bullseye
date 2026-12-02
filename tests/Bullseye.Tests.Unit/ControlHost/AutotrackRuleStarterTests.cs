@@ -26,7 +26,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The automatic start from a filter (1k Task 11, D13): the whole control host in memory, a simulated PTZ camera <c>gate</c> with a zone Drive (and Lawn), a
+/// The automatic start from a filter: the whole control host in memory, a simulated PTZ camera <c>gate</c> with a zone Drive (and Lawn), a
 /// plain camera <c>yard</c>, a public filter "Dune people" (a person in Drive) carrying a <c>ptz_autotrack</c> rule for <c>gate</c>, and tracks fed through
 /// the ingest as the AI host sends them. Firings are waited for on the starter; a check that something started nothing is closed by a later track that does.
 /// </summary>
@@ -240,7 +240,7 @@ public class AutotrackRuleStarterTests
         }
     }
 
-    /// <summary>A D8 box path of one record: version 1, then int32 ms and the box's corners as uint16 fractions × 65535.</summary>
+    /// <summary>A box path of one record: version 1, then int32 ms and the box's corners as uint16 fractions × 65535.</summary>
     private static byte[] BoxPathAt(double x1, double y1, double x2, double y2)
     {
         byte[] bytes = new byte[13];
@@ -1232,7 +1232,7 @@ public class AutotrackRuleStarterTests
         Assert.Empty(rig.FiringsOf(2));
     }
 
-    /// <summary>A D8 ground-point path: version 1, then int32 ms and the point as uint16 fractions × 65535.</summary>
+    /// <summary>A ground-point path: version 1, then int32 ms and the point as uint16 fractions × 65535.</summary>
     private static byte[] GroundAt(params (int Ms, double X, double Y)[] points)
     {
         byte[] bytes = new byte[1 + (points.Length * 8)];

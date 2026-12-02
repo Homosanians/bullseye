@@ -2,7 +2,7 @@ namespace Bullseye.Control.Domain.SmartSearch;
 
 /// <summary>
 /// An owner of vectors (an object or a scene) as a ranked answer holds it: its best row's score, and that row's camera and moment, so the
-/// result's reason names the crop that scored (1g D3).
+/// result's reason names the crop that scored.
 /// </summary>
 /// <param name="OwnerKind"><c>object</c> or <c>scene</c>.</param>
 public sealed record RankedOwner(string OwnerKind, string OwnerId, string CameraId, float Score, DateTimeOffset At);
@@ -15,7 +15,7 @@ public interface IScoreSink
 }
 
 /// <summary>
-/// The ranking of scored rows by owner (1g D3, D12): an owner scores by its <b>best</b> row, never by an average of its rows (an average
+/// The ranking of scored rows by owner: an owner scores by its <b>best</b> row, never by an average of its rows (an average
 /// hides what shows on one crop only), so top-k counts owners, not crops. Of an owner's rows that score the same, the earliest names it.
 /// <para>
 /// Only the best <see cref="Capacity"/> owners are held, in a bounded set: an owner pushed out has a best below every owner held, and the
@@ -25,7 +25,7 @@ public interface IScoreSink
 /// </para>
 /// </summary>
 /// <param name="capacity">How many owners to hold: the most an answer can name.</param>
-/// <param name="owners">When given, only the owners it admits are ranked (the filter's other conditions, D15); asked once per owner held
+/// <param name="owners">When given, only the owners it admits are ranked (the filter's other conditions); asked once per owner held
 /// or refused, not per row.</param>
 public sealed class VectorRanking(int capacity, Func<string, string, bool>? owners = null) : IScoreSink
 {

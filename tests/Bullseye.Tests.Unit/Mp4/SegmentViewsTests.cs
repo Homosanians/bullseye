@@ -10,7 +10,7 @@ using Xunit.Abstractions;
 namespace Bullseye.Tests.Unit.Mp4;
 
 /// <summary>
-/// D19's playback views of a recorded segment (Phase 1e, Task 7), over segments the recorder wrote: 10 s at 25 fps with a
+/// The playback views of a recorded segment, over segments the recorder wrote: 10 s at 25 fps with a
 /// keyframe each second, with the simulator's cam2 audio (AAC 16 kHz mono) as track 2, or without audio.
 /// </summary>
 public sealed class SegmentViewsTests(ITestOutputHelper output)
@@ -31,7 +31,7 @@ public sealed class SegmentViewsTests(ITestOutputHelper output)
         return new Recorded(segment.Bytes, [.. run.Growths.Select(growth => growth.Growth.SizeBytes).Distinct()]);
     }
 
-    /// <summary>The segment with each audio fragment overwritten in place by a free box of its size (D18).</summary>
+    /// <summary>The segment with each audio fragment overwritten in place by a free box of its size.</summary>
     internal static byte[] Expire(byte[] file)
     {
         byte[] expired = (byte[])file.Clone();
@@ -106,7 +106,7 @@ public sealed class SegmentViewsTests(ITestOutputHelper output)
 
         byte[] view = VideoOnly(muxed.Bytes);
 
-        // Chromium, Safari and ffmpeg refuse a muxed fragment under a video-only init (V12): the view has neither track 2 in
+        // Chromium, Safari and ffmpeg refuse a muxed fragment under a video-only init: the view has neither track 2 in
         // its init nor a fragment of it, and no free box. What is left is the recording without audio, byte for byte.
         Assert.False(MuxedInitSegment.HasAudio(InitOf(view)));
         Assert.DoesNotContain(Boxes(view), box => box.Track == MuxedInitSegment.AudioTrackId || box.Type == TopLevelBoxes.Free);

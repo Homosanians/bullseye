@@ -9,7 +9,7 @@ import { durationWords, kindTag, kindWords } from '../search/searchWords';
 import styles from './events.module.css';
 
 /**
- * The facts and actions under the player (E-R5): when, how long, what and from which source, and
+ * The facts and actions under the player: when, how long, what and from which source, and
  * an alert's rule, label and confidence; for an alert, its "⋯" (Why is this here?, Mute this rule
  * for 1 h, and for an administrator Edit rule). The way to the camera at that moment and the clip's
  * download are the player's own buttons. `full` false: the alert's actions alone (the phone's sheet,

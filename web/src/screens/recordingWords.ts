@@ -1,5 +1,6 @@
 /*
- * What the events socket says of each camera's recording: a camera started writing, or stopped. The time
+ * What the events socket says of each camera's recording: a camera started
+ * writing, or stopped. The time
  * scroller draws its newest stretch on to now while the camera records (liveEdge.ts), stops it
  * where the camera stopped, and asks for the block that holds now again when either is said.
  * One store for the page, as the live frames' (liveEdge.ts): every events socket the page holds

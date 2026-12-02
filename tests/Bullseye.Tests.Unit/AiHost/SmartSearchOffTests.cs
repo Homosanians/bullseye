@@ -12,7 +12,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Unit.AiHost;
 
 /// <summary>
-/// 1g Task 17: off costs nothing on the worker. While no camera of the pushed configuration has smart search, neither of its models is
+/// Off costs nothing on the worker. While no camera of the pushed configuration has smart search, neither of its models is
 /// loaded, whatever is asked of it (an object's job, a scene's, a sentence), and plates work on beside it. Switched on for a camera, the
 /// same job loads its image tower: the control.
 /// </summary>

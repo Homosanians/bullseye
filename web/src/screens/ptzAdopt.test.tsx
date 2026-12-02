@@ -9,7 +9,7 @@ import { fakeSockets, fakeSourceClass } from '../video/fakes';
 import { AdoptModal } from './AdoptModal';
 
 /*
- * The last, optional step of adding a camera that reports PTZ (Task 66): test it now, or skip. The mocked
+ * The last, optional step of adding a camera that reports PTZ: test it now, or skip. The mocked
  * box adds Barn as a camera without PTZ, so the capabilities of the new camera are stood in for.
  */
 

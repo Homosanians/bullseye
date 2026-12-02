@@ -1,16 +1,16 @@
 /*
- * The mock's face recognition routes (1h Task 2): sightings, face lists, people and their samples,
+ * The mock's face recognition routes: sightings, face lists, people and their samples,
  * unknown face groups and calibration. Served from memory: what is saved here stays until the page
  * reloads. Kept in the module's folder (the open/closed rule) and served through the
- * Phase 1f mock, which owns `GET modules` and so knows whether face recognition is on.
+ * `mockPhase1f`, which owns `GET modules` and so knows whether face recognition is on.
  *
  * While the module is off, every write answers 409 `PROBLEM_MODULE_OFF`; its reads always answer.
  * Every write is an admin's.
  *
- * The seed is made up: no real face, name or picture is ever in git (1h Global Constraints). Two
+ * The seed is made up: no real face, name or picture is ever in git. Two
  * people, "Person A" (on the list "Staff") and "Person B"; three sightings on `gate`: Person A named
  * by one face, an unknown face the middle tier suggests is Person A, and an unknown face; four groups
- * of unknown faces on several cameras. The threshold is not calibrated, so no match is called "high" (1h Q1).
+ * of unknown faces on several cameras. The threshold is not calibrated, so no match is called "high".
  */
 import type { Answer } from '../../api/mockPhase1f';
 import {
@@ -22,6 +22,8 @@ import {
   PROBLEM_CALIBRATION_NOT_PROPOSED,
   PROBLEM_CALIBRATION_CHANGED,
   PROBLEM_FACE_GROUP_LINKED,
+  PROBLEM_FACE_NOT_PERSON,
+  PROBLEM_FACE_SPLIT_FROM,
   PROBLEM_FORBIDDEN,
   PROBLEM_MODULE_OFF,
   PROBLEM_NOT_FOUND,
@@ -93,7 +95,7 @@ export interface FacesMockEnv {
 
 export interface FacesMock {
   handlers: FacesHandlers;
-  /** Each sighting as its track's face event, as the box's ingest writes it (Search, 1h Task 13). */
+  /** Each sighting as its track's face event, as the box's ingest writes it (Search). */
   searchEvents(): { event: BoxEventModel; details: EventDetails }[];
   /**
    * Whether a face event passes Search's Person (a face that named one of `people` with its word)
@@ -143,6 +145,8 @@ interface StoredSighting {
   sizePx: number;
   /** The AI host marked the face small. */
   small?: boolean;
+  /** The sample its name matched, kept with the decision; none for a row decided before. */
+  matchedSampleId?: string | null;
 }
 
 /** Whether a sighting's face may be a sample, and why not: the server's `FaceEnrolment.Verdict`. */
@@ -249,6 +253,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       suggestion: null,
       quality: 0.85,
       sizePx: 120,
+      matchedSampleId: 'sample-a1',
     },
     {
       id: 'face-2',
@@ -332,7 +337,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       },
     ],
   ]);
-  /** The photos checked (1h Q6), by token, and the save each came to. */
+  /** The photos checked, by token, and the save each came to. */
   const photos = new Map<
     string,
     { quality: number; saved: { identityId: string; created: boolean } | null }
@@ -360,7 +365,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
   let accepted: number | null = null;
   /**
    * "high" at the threshold plus `faces.high_margin` once calibrated, "likely" at it; before
-   * calibration "likely" at most (1h D10, Q1).
+   * calibration "likely" at most.
    */
   const wordOf = (confidence: number | null, camera: string): FaceConfidenceWord | null => {
     const threshold = env.threshold(camera);
@@ -396,8 +401,120 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       quality: sighting.quality,
       // The server's recognition floor (FaceClarity.LeastQuality): an unclear face names no one.
       unclear: sighting.quality < RECOGNITION_LEAST_QUALITY ? 'low_quality' : null,
+      matchedSample: matchedOf(sighting),
+      heldAsSample:
+        sighting.identityId !== null &&
+        (identities
+          .get(sighting.identityId)
+          ?.samples.some((sample) => sample.sightingId === sighting.id) ??
+          false),
     };
   };
+  /** The sample a sighting's name matched, while it is still that person's. */
+  function matchedOf(sighting: StoredSighting): FaceSighting['matchedSample'] {
+    const person = sighting.identityId === null ? undefined : identities.get(sighting.identityId);
+    const sample = person?.samples.find((one) => one.id === sighting.matchedSampleId);
+    return person && sample
+      ? {
+          id: sample.id,
+          cropUrl: `api/v1/faces/identities/${person.id}/samples/${sample.id}/crop`,
+        }
+      : null;
+  }
+  /** The people each sighting was said not to be (Not <name>): never named as them again. */
+  const notPeople = new Map<string, Set<string>>();
+  /**
+   * The splits (Split off): the sightings kept in a group and those taken apart. One is there from
+   * the start, so the split warning can be seen: track-2a was split off from face-1 (Person A).
+   */
+  const splits: { kept: string[]; apart: string[] }[] = [{ kept: ['face-1'], apart: ['track-2a'] }];
+  /** Whether the sighting was split off from the person earlier, by the server's rule (PR 548). */
+  function splitFrom(sightingId: string, identity: StoredIdentity): boolean {
+    const across = splits.flatMap((split) =>
+      split.kept.includes(sightingId)
+        ? split.apart
+        : split.apart.includes(sightingId)
+          ? split.kept
+          : [],
+    );
+    return across.some(
+      (other) =>
+        identity.samples.some((sample) => sample.sightingId === other) ||
+        sightings.some((one) => one.id === other && one.identityId === identity.id),
+    );
+  }
+  /** An add of a face split off from the person earlier asks first (409), as the server does. */
+  function askSplit(sighting: StoredSighting, identity: StoredIdentity, confirmed?: boolean) {
+    if (confirmed === true || !splitFrom(sighting.id, identity)) return undefined;
+    return problem(409, 'This face was split off from this person earlier', {
+      type: PROBLEM_FACE_SPLIT_FROM,
+      detail: `It was split off from ${identity.name}'s faces. Add it to them anyway?`,
+      splitFrom: { id: identity.id, name: identity.name },
+    });
+  }
+  /** A sighting decided again after a sample was added: it names the person, matching that sample. */
+  function decideAs(sighting: StoredSighting, identityId: string, sampleId: string) {
+    if (notPeople.get(sighting.id)?.has(identityId) === true) return;
+    sighting.identityId = identityId;
+    sighting.method = 'face';
+    sighting.confidence = Math.max(sighting.confidence ?? 0, 0.9);
+    sighting.suggestion = null;
+    sighting.matchedSampleId = sampleId;
+  }
+  /** Not <name>: kept, and the sighting names that person no more. */
+  function notPerson(sighting: StoredSighting, identityId: string) {
+    notPeople.set(sighting.id, new Set([...(notPeople.get(sighting.id) ?? []), identityId]));
+    if (sighting.identityId === identityId) {
+      sighting.identityId = null;
+      sighting.confidence = null;
+      sighting.matchedSampleId = null;
+    }
+  }
+  /**
+   * An add to a person the sighting was said not to be asks first (409), as the server does; once
+   * confirmed, the Not is taken back.
+   */
+  function askNotPerson(
+    sighting: StoredSighting,
+    identity: StoredIdentity,
+    confirmed: boolean | undefined,
+  ) {
+    const said = notPeople.get(sighting.id);
+    if (said?.has(identity.id) !== true) return undefined;
+    if (confirmed !== true) {
+      return problem(409, 'This face was said not to be this person', {
+        type: PROBLEM_FACE_NOT_PERSON,
+        detail: `You said this is not ${identity.name}. Add anyway?`,
+        notPerson: { id: identity.id, name: identity.name },
+      });
+    }
+    said.delete(identity.id);
+    return undefined;
+  }
+  /** A group's sighting, made a sighting of its own once it is named (it leaves its group). */
+  function groupSighting(id: string): StoredSighting | undefined {
+    for (const group of groups.values()) {
+      const found = group.sightings.find((one) => one.id === id);
+      if (found) {
+        group.sightings = group.sightings.filter((one) => one !== found);
+        const sighting: StoredSighting = {
+          id: found.id,
+          objectId: found.id,
+          camera: found.camera,
+          at: found.at,
+          identityId: null,
+          method: 'face',
+          confidence: null,
+          suggestion: null,
+          quality: found.quality,
+          sizePx: 110,
+        };
+        sightings.push(sighting);
+        return sighting;
+      }
+    }
+    return undefined;
+  }
   const sampleUrl = (identityId: string, sample: FaceSample): FaceSample => ({
     ...sample,
     cropUrl: `api/v1/faces/identities/${identityId}/samples/${sample.id}/crop`,
@@ -568,7 +685,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       ? [{ path: 'name', message: `Give it a name of at most ${String(NAME_MAX)} characters.` }]
       : [];
 
-  /** Adds a sighting's face as a sample; at most FACE_SAMPLES_MAX, the lowest quality replaced (1h D8). */
+  /** Adds a sighting's face as a sample; at most FACE_SAMPLES_MAX, the lowest quality replaced. */
   function addSample(identity: StoredIdentity, sighting: StoredSighting): FaceSample {
     const sample: FaceSample = {
       id: newId('sample'),
@@ -584,11 +701,12 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       identity.samples = identity.samples.filter((one) => one !== lowest);
     }
     identity.samples.push(sample);
+    decideAs(sighting, identity.id, sample.id);
     return sampleUrl(identity.id, sample);
   }
 
   const handlers: FacesHandlers = {
-    // The jurisdiction presets (1h Task 10) suggest this module's retention values: a read that always answers.
+    // The jurisdiction presets suggest this module's retention values: a read that always answers.
     'GET privacy/presets': () => ok(200, MOCK_PRIVACY_PRESETS),
 
     'GET faces/sightings': (_request, _id, query) => {
@@ -600,7 +718,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       const identity = query.get('identity');
       const list = query.get('list');
       const unknown = query.get('unknown') === 'true';
-      // 1h Task 13: the faces of a page of results' tracks, at most a page of them.
+      // The faces of a page of results' tracks, at most a page of them.
       const objects = new Set(query.getAll('object'));
       if (objects.size > SIGHTINGS_PAGE) {
         return invalid([{ path: 'object', message: `At most ${String(SIGHTINGS_PAGE)} tracks.` }]);
@@ -778,7 +896,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       if (query.get('confirm') !== id) {
         return invalid([{ path: 'confirm', message: "Confirm with the person's id." }]);
       }
-      // Everything for one person (1h D11): their samples, list rows, and every sighting that named
+      // Everything for one person: their samples, list rows, and every sighting that named
       // or suggested them (its face and its vector). The events stay, as "deleted identity".
       identities.delete(id);
       for (const list of lists.values()) list.members = list.members.filter((one) => one !== id);
@@ -806,7 +924,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           { path: 'confirm', message: 'Confirm with the name of the person merged in.' },
         ]);
       }
-      // 1h Task 16b: the best 20 samples of both, the lists of both, and every sighting that named or
+      // The best 20 samples of both, the lists of both, and every sighting that named or
       // suggested the one merged in names or suggests the one kept.
       into.samples = [...into.samples, ...from.samples]
         .sort((one, other) => other.quality - one.quality)
@@ -827,7 +945,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       if (refused) return refused;
       const identity = identities.get(id);
       if (!identity) return notFound('The person was not found');
-      const sighting = sightings.find((one) => one.id === request.sightingId);
+      const sighting =
+        sightings.find((one) => one.id === request.sightingId) ?? groupSighting(request.sightingId);
       if (!sighting || !env.mayPlayBack(sighting.camera)) {
         return invalid([{ path: 'sightingId', message: 'The sighting was not found.' }]);
       }
@@ -847,6 +966,10 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           linkedPerson: { id: linked.id, name: linked.name },
         });
       }
+      const asked =
+        askSplit(sighting, identity, request.confirmSplit) ??
+        askNotPerson(sighting, identity, request.confirmNotPerson);
+      if (asked) return asked;
       return unusable(sighting, 'sightingId') ?? ok(201, addSample(identity, sighting));
     },
 
@@ -932,6 +1055,10 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       group.sightings = group.sightings.filter((one) => !asked.includes(one.id));
       const made: StoredGroup = { id: newId('split-group'), sightings: moving };
       groups.set(made.id, made);
+      splits.push({
+        kept: group.sightings.map((one) => one.id),
+        apart: moving.map((one) => one.id),
+      });
       return ok(200, { groupId: group.id, splitGroupId: made.id });
     },
 
@@ -978,7 +1105,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           { path: 'resolve', message: 'This group is linked to no one you may add it to.' },
         ]);
       }
-      // The group's best 5 faces become the person's samples, once (1h D9).
+      // The group's best 5 faces become the person's samples, once.
       const faces = group.sightings
         .toSorted((a, b) => b.quality - a.quality)
         .slice(0, 5)
@@ -1048,7 +1175,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       return ok(200, enrolledAs(identity, best.length));
     },
 
-    // 1h Q6: a photo's pixels in, the face found out, held for its save. The demo finds one face in any photo.
+    // A photo's pixels in, the face found out, held for its save. The demo finds one face in any photo.
     'POST faces/photos/check': () => {
       const refused = refuseWrite();
       if (refused) return refused;
@@ -1172,6 +1299,52 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       }
       named.set(key, { identityId: identity.id, created: !adding });
       return ok(adding ? 200 : 201, asIdentity(identity));
+    },
+
+    'POST faces/sightings/{id}/not-person': (request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const sighting = sightings.find((one) => one.id === id) ?? groupSighting(id);
+      if (!sighting || !env.mayPlayBack(sighting.camera)) return notFound('The face was not found');
+      if (!identities.has(request.identityId)) return notFound('The person was not found');
+      notPerson(sighting, request.identityId);
+      return ok(200, { sighting: asSighting(sighting) });
+    },
+
+    'POST faces/sightings/{id}/move': (request, id) => {
+      const refused = refuseWrite();
+      if (refused) return refused;
+      const sighting = sightings.find((one) => one.id === id);
+      if (!sighting || !env.mayPlayBack(sighting.camera)) return notFound('The face was not found');
+      const from = identities.get(request.from);
+      const toNew = request.name !== undefined && request.resolve !== 'addToExisting';
+      const to = toNew ? undefined : identities.get(request.identityId ?? '');
+      if (!from || (!toNew && !to)) return notFound('The person was not found');
+      if (toNew) {
+        const errors = nameErrors(request.name);
+        if (errors.length > 0) return invalid(errors);
+      }
+      const refusedFace = unusable(sighting, toNew ? 'id' : 'sightingId');
+      if (refusedFace) return refusedFace;
+      const asked =
+        to &&
+        (askSplit(sighting, to, request.confirmSplit) ??
+          askNotPerson(sighting, to, request.confirmNotPerson));
+      if (asked) return asked;
+      const identity: StoredIdentity = to ?? {
+        id: newId('person'),
+        name: (request.name ?? '').trim(),
+        createdAt: iso(0),
+        samples: [],
+      };
+      identities.set(identity.id, identity);
+      notPerson(sighting, from.id);
+      // The face leaves the person it is moved off: their samples cut from it go too.
+      from.samples = from.samples.filter((sample) => sample.sightingId !== sighting.id);
+      if (!identity.samples.some((sample) => sample.sightingId === sighting.id)) {
+        addSample(identity, sighting);
+      }
+      return ok(200, { sighting: asSighting(sighting) });
     },
 
     'POST faces/sightings/{id}/verdict': (request, id) => {

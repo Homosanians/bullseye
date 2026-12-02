@@ -193,7 +193,7 @@ public class AccessInvariantTests
                 bool after = Allowed(new Principal(userAfter, tokenAfter), request);
                 if (request.Action == AccessAction.ManageCases)
                 {
-                    // It asks whether a scope holds any camera: deleting one may close it, never open it (D2).
+                    // It asks whether a scope holds any camera: deleting one may close it, never open it.
                     Assert.True(!after || before, Describe(user, request));
                 }
                 else
@@ -313,7 +313,7 @@ public class AccessInvariantTests
                 bool afterAllowed = Allowed(new Principal(after, tokenAfter), request);
                 if (request.Action == AccessAction.ManageCases)
                 {
-                    // Dropping a listed id may close ManageCases, never open it (D2). The editor who added
+                    // Dropping a listed id may close ManageCases, never open it. The editor who added
                     // the camera is granted it, which may open ManageCases, so nothing is asserted for them.
                     if (!addedIt)
                     {

@@ -3,8 +3,8 @@ using Bullseye.Ai.Domain.Tier2;
 namespace Bullseye.Ai.Testing;
 
 /// <summary>
-/// A tier-2 family with no model (1f Task 7), for tests and e2e builds: each run finds one thing in the middle of the cut-out, with the
-/// value and confidence it was made with. The real plate family arrives in Task 11.
+/// A tier-2 family with no model, for tests and e2e builds: each run finds one thing in the middle of the cut-out, with the
+/// value and confidence it was made with.
 /// </summary>
 /// <param name="module">The module it serves.</param>
 /// <param name="kind">The enrichment kind it reports.</param>

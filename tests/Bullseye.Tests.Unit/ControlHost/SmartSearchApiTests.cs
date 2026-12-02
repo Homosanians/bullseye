@@ -20,7 +20,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1g Task 10 (D15): the ranked search on a real control host, over objects, read events, vectors and scenes as the ingest writes them. The
+/// The ranked search on a real control host, over objects, read events, vectors and scenes as the ingest writes them. The
 /// worker is a fake that reads a sentence as a vector the test chose; the vectors are of the catalogue's SigLIP 2 entry, so its bands apply
 /// (English good 0.137, strong 0.153).
 /// </summary>
@@ -335,7 +335,7 @@ public sealed class SmartSearchApiTests
 
             string[] gate = [Track(host, "gate", At(host, 10), crops: [Near(0, 0.3)]), Track(host, "gate", At(host, 11), crops: [Near(0, 0.2)])];
             HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.65"));
-            await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+            await ScopedUser.ViewOnly("userf", "gate").SignInAsync(host, viewer);
 
             JsonElement answer = await SearchAsync(viewer, new { text = Walk, limit = 2 });
             JsonElement asked = await SearchAsync(viewer, new { text = Walk, cameras = Yard });
@@ -571,7 +571,7 @@ public sealed class SmartSearchApiTests
 
             JsonElement answer = await SearchAsync(host.Client, new { text = "a person who was never asked about", filter });
             JsonElement alone = await SearchAsync(host.Client, new { text = "a person who was never asked about" });
-            // A sentence read before is answered from its kept vector (D11).
+            // A sentence read before is answered from its kept vector.
             worker.Away = false;
             await SearchAsync(host.Client, new { text = Walk });
             worker.Away = true;
@@ -738,7 +738,7 @@ public sealed class SmartSearchApiTests
             string hiddenScene = Scene(host, "yard", At(host, 60), At(host, 40), Near(0, 0.2));
             string[] objects = ObjectIds(host);
             HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.66"));
-            await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+            await ScopedUser.ViewOnly("userf", "gate").SignInAsync(host, viewer);
 
             JsonElement read = await viewer.GetFromJsonAsync<JsonElement>($"api/v1/smart-search/objects/{objects[0]}");
             JsonElement still = await viewer.GetFromJsonAsync<JsonElement>($"api/v1/smart-search/scenes/{scene}");

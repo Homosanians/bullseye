@@ -9,7 +9,7 @@ export const LEVEL_LABEL: Readonly<Record<AccessLevel, string>> = {
   custom: 'Custom',
 };
 
-/** What each preset holds (decision Q17: View only may download). `custom` holds what is chosen. */
+/** What each preset holds (View only may download). `custom` holds what is chosen. */
 export const PRESETS: Readonly<Record<Exclude<AccessLevel, 'custom'>, readonly Permission[]>> = {
   full: [
     'live',

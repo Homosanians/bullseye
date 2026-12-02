@@ -5,6 +5,8 @@ import type { ReactNode } from 'react';
 import { expect, test } from 'vitest';
 import { IconRail } from './IconRail';
 import { TopBar } from './TopBar';
+import { cssClass } from '../test/cssClass';
+import topBarStyles from './TopBar.module.css';
 import { TopBarSlot, TopBarSlotsProvider, useTopBarSlotTargets } from './TopBarSlots';
 
 const ITEMS = [
@@ -211,7 +213,7 @@ test('on a phone a start slot with replace title takes the titles place and the 
   );
 
   // The bar is marked, and its style sheet hides the site cell under 600 px.
-  expect(screen.getByRole('banner')).toHaveClass('replaceTitle');
+  expect(screen.getByRole('banner')).toHaveClass(cssClass(topBarStyles, 'replaceTitle'));
   expect(screen.getByRole('heading', { level: 1, name: 'Live' })).toHaveClass('sr-only');
 
   rerender(
@@ -220,5 +222,5 @@ test('on a phone a start slot with replace title takes the titles place and the 
     </TopBarSlotsProvider>,
   );
 
-  expect(screen.getByRole('banner')).not.toHaveClass('replaceTitle');
+  expect(screen.getByRole('banner')).not.toHaveClass(cssClass(topBarStyles, 'replaceTitle'));
 });

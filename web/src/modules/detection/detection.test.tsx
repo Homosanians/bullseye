@@ -13,7 +13,7 @@ import userEvent from '@testing-library/user-event';
 import { DETECTION, detectionShown, modulesDrawn } from './detection';
 
 /*
- * Detection as a module (1f Task 4, Q8 literal): with detection off on every camera its screens are
+ * Detection as a module, taken literally: with detection off on every camera its screens are
  * not drawn, and its switch stays in its panel on the Modules settings page.
  */
 

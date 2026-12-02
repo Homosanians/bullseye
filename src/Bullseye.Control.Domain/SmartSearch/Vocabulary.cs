@@ -7,9 +7,9 @@ namespace Bullseye.Control.Domain.SmartSearch;
 public sealed record VocabularyEntry(string Attribute, IReadOnlyList<string> Labels, IReadOnlyList<string> Values);
 
 /// <summary>
-/// Smart search's attribute vocabulary (1g D5): data in <c>attributes.json</c>, versioned and add-only. What ships is what Task 1 found the
+/// Smart search's attribute vocabulary: data in <c>attributes.json</c>, versioned and add-only. What ships is what the model comparison found the
 /// chosen models can tell apart: the colours from zero-shot, and the direction from the box path. Clothing types, bag
-/// and hat wait on the attribute model's measurement (V4) and are added then. Words for each value come from the module's i18n namespace.
+/// and hat wait on the attribute model's measurement and are added then. Words for each value come from the module's i18n namespace.
 /// </summary>
 public static class Vocabulary
 {
@@ -36,7 +36,7 @@ public static class Vocabulary
             && entry.Labels.Any(each => each == EveryLabel || string.Equals(each, label, StringComparison.Ordinal))
             && entry.Values.Contains(value, StringComparer.Ordinal));
 
-    /// <summary>The search key of a value: <c>&lt;attribute&gt;:&lt;value&gt;</c> (D3, indexed by <c>enrichments_by_key</c>).</summary>
+    /// <summary>The search key of a value: <c>&lt;attribute&gt;:&lt;value&gt;</c> (indexed by <c>enrichments_by_key</c>).</summary>
     public static string KeyOf(string attribute, string value) => attribute + ":" + value;
 
     private static (int, IReadOnlyList<VocabularyEntry>) Load()

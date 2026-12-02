@@ -10,8 +10,8 @@ using Bullseye.Control.Domain.Settings;
 namespace Bullseye.Tests.Unit.Ai;
 
 /// <summary>
-/// 1h Task 6: the middle tier's half on the AI host. With <c>faces.middle_tier</c> on for the job's camera, each face crop is checked by
-/// body re-ID against the body gallery of the job's other frames (the 2026-11-24 amendment: gallery, gates, top-3 score, link rule), and
+/// The middle tier's half on the AI host. With <c>faces.middle_tier</c> on for the job's camera, each face crop is checked by
+/// body re-ID against the body gallery of the job's other frames (as decided on 2026-11-24: gallery, gates, top-3 score, link rule), and
 /// faces below <c>faces.min_size</c> are kept, marked small, for the middle tier. Body vectors never leave the job. Synthetic faces and
 /// bodies only: a face's id is its patch's red, a body's id the red of the bottom rows of the person's box.
 /// </summary>
@@ -37,7 +37,7 @@ public sealed class FaceMiddleTierJobTests
         Assert.True(FaceModule.MiddleTierOn(Of("On"), 3840, 2160));
         Assert.False(FaceModule.MiddleTierOn(Of("Off"), 1920, 1080));
 
-        // A control host that sent no value (before 1h Task 6) runs single faces only.
+        // A control host that sent no value (before the middle tier) runs single faces only.
         Assert.False(FaceModule.MiddleTierOn(new Dictionary<string, string>(), 1920, 1080));
     }
 

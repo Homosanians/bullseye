@@ -12,7 +12,7 @@ import { cellNumbers, keptEstimates } from './settings/retentionNumbers';
 import { RetentionGrid, type RetentionGridProps } from './settings/RetentionGridView';
 
 /*
- * The retention grid component (retention grid plan, Task 5): four cells, each a button that opens
+ * The retention grid component: four cells, each a button that opens
  * its rule in a popover on a desktop window, the presets above, the problem under the cell named
  * by the cell, and two stacked groups when the grid is narrower than a phone's row.
  */
@@ -91,7 +91,7 @@ test("shows each cell's rule and estimate", () => {
   expect(cell(/^Events, low quality/)).toHaveAccessibleName(
     'Events, low quality: Same as continuous',
   );
-  // Each row names its cell (look C: rows, no column heads).
+  // Each row names its cell (rows, no column heads).
   // Under the Regular and Events subheadings each row is named by its quality alone; its button's name stays whole.
   expect(screen.getAllByText('High quality')).toHaveLength(2);
   expect(screen.getAllByText('Low quality')).toHaveLength(2);
@@ -149,7 +149,9 @@ test('the Regular and Events subheadings each carry an (i) tip saying what every
   render(<Harness start={CUSTOM} />);
   await user.click(screen.getByRole('button', { name: 'More about Continuous' }));
   let tip = await screen.findByRole('tooltip');
-  expect(tip).toHaveTextContent('Max allocated: kept as long as its allocated space or time allows.');
+  expect(tip).toHaveTextContent(
+    'Max allocated: kept as long as its allocated space or time allows.',
+  );
   expect(tip).toHaveTextContent('Up to: deleted after this long, even with room left.');
   await user.keyboard('{Escape}');
 
@@ -352,7 +354,7 @@ test('Custom with nothing to put back looks disabled: the grid restyles no unsel
 });
 
 test('is rows at every width: Regular with Kept, then the four cells, never a 2×2 grid', () => {
-  // Look C (Task 7): the outlined 2×2 grid is gone; a wide container draws the same rows.
+  // Look C: the outlined 2×2 grid is gone; a wide container draws the same rows.
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (
     this: HTMLElement,
   ) {

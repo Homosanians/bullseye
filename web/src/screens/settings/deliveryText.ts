@@ -29,7 +29,8 @@ export interface PushReason {
 }
 
 /**
- * Every reason push can be unavailable, each in the same shape. `failed` may pass: it has a Try again.
+ * Every reason push can be unavailable (a short status, then an info callout with the details), each in the
+ * same shape. `failed` may pass: it has a Try again.
  */
 export const PUSH_REASONS: Readonly<Partial<Record<PushState, PushReason>>> = {
   insecure: {

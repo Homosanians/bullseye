@@ -1,5 +1,5 @@
 /*
- * PTZ round 2: the keys, the joystick and the buttons go through one mapping (`steer`). A camera that acts on the sign of an axis
+ * The keys, the joystick and the buttons go through one mapping (`steer`). A camera that acts on the sign of an axis
  * and not its size (the owner's NVT, whose joystick left and right went down) is sent an exact zero on an axis that is not asked for.
  */
 import { expect, test } from 'vitest';

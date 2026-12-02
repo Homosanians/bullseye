@@ -37,7 +37,7 @@ export function contributionsAt(
 }
 
 /**
- * The filter condition kinds the modules that are on add (1f Task 14), each once: what the filter
+ * The filter condition kinds the modules that are on add, each once: what the filter
  * editor may offer beside the core's own. A kind whose every module is off is not offered.
  */
 export function filterConditionsOn(modules: readonly ModuleInfo[]): string[] {

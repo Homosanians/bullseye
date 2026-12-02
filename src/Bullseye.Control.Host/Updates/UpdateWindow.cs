@@ -11,7 +11,7 @@ namespace Bullseye.Control.Host.Updates;
 public sealed record UpdateOutcome(string Id, string State, string? From, string? To, bool Automatic, DateTimeOffset? At);
 
 /// <summary>
-/// The automatic update's window and what it may install (release plumbing, Task 10; spec D2-e).
+/// The automatic update's window and what it may install.
 /// <list type="bullet">
 /// <item>The window is one hour from <c>updates.window</c> on the server's wall clock (<c>time.zone</c>). A start the clock skips (the
 /// spring change) opens when the clock jumps past it; a start the clock passes twice (the autumn change) opens the first time, and the hour

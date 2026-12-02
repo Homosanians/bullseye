@@ -1,4 +1,4 @@
-/* Settings › Users & Access (Task 23). Layout only; the parts come from the components. */
+/* Settings › Users & Access. Layout only; the parts come from the components. */
 
 .nameCell {
   display: inline-flex;
@@ -242,11 +242,6 @@
   font-weight: var(--font-weight-bold);
   line-height: var(--line-height-md);
   color: var(--color-text-primary);
-}
-
-.listCount {
-  color: var(--color-text-tertiary-small);
-  font-variant-numeric: tabular-nums;
 }
 
 .listEnd {

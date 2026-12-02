@@ -4,7 +4,7 @@ using Concentus;
 
 namespace Bullseye.Tests.Unit.Audio;
 
-/// <summary>The Opus encoder Task 1 picked (Phase 1e, Task 8): Concentus, 20 ms frames, timed at 48 kHz.</summary>
+/// <summary>The Opus encoder the audio spike picked: Concentus, 20 ms frames, timed at 48 kHz.</summary>
 public class AudioEncoderTests
 {
     private static readonly int[] Pieces = [160, 100, 220, 37, 123];

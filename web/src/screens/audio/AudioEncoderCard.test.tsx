@@ -10,7 +10,7 @@ import { chooseOption } from '../../test/chooseOption';
 import { AAC_RECOMMENDED, AudioEncoderCard } from './AudioEncoderCard';
 
 /*
- * A stream's audio encoder card (Phase 1e, Task 14), on the mock: `yard` holds G.711 and offers AAC,
+ * A stream's audio encoder card, on the mock: `yard` holds G.711 and offers AAC,
  * `gate` holds AAC, `orchard` keeps G.711 whatever is asked and its sub stream is off, `gantry` is off
  * and cannot be turned on, and `dune` has no audio input.
  */

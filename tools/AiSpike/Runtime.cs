@@ -33,7 +33,7 @@ internal static class OrtHost
     private const string Registration = "openvino_ep_registration";
     private static bool _registered;
 
-    /// <summary>Registers the OpenVINO plugin EP once (EP 1.8.0 against ONNX Runtime 1.31.0, verdict V6).</summary>
+    /// <summary>Registers the OpenVINO plugin EP once (EP 1.8.0 against ONNX Runtime 1.31.0).</summary>
     public static void RegisterOpenVino()
     {
         if (_registered)

@@ -135,7 +135,7 @@ public sealed class MediaLinkEventFootageTests
     [Fact]
     public async Task On_a_first_boot_the_link_that_reads_before_the_conversion_takes_the_boxs_own_wider_list_never_the_defaults()
     {
-        // Review finding 1: the media link may build the footage before the camera alarms conversion takes events.counted. Its first read
+        // The media link may build the footage before the camera alarms conversion takes events.counted. Its first read
         // takes the list from the stored settings itself, so a list wider than the defaults (plain motion) protects its footage from the start.
         await using ControlHostFixture host = await StartAsync();
         Run(host, $$"""
@@ -172,7 +172,7 @@ public sealed class MediaLinkEventFootageTests
     [Fact]
     public async Task After_the_camera_alarms_conversion_a_keep_footage_rule_keeps_new_events_and_one_from_before_keeps_as_it_counted()
     {
-        // F8 item 7: the box converted at its start (the default list: the camera's analytics, our detector, tamper). An event from before keeps
+        // The camera alarms conversion: the box converted at its start (the default list: the camera's analytics, our detector, tamper). An event from before keeps
         // its footage as events.counted said; a later one when a keep-footage rule's filter passed it ("Camera alarms": tamper, not motion).
         await using ControlHostFixture host = await StartAsync();
         Assert.NotNull(host.Services.GetRequiredService<Bullseye.Control.Host.Alerts.CameraAlarmsState>().ConvertedAt);

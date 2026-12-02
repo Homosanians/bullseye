@@ -149,7 +149,7 @@ export interface LiveTileProps {
   /** The tile is the one-camera view: large, with a heading, a control bar and a way back. */
   stage?: TileStage;
   /**
-   * The grid in Playback (Task 68): while it is `active`, the tile plays its camera's recording on
+   * The grid in Playback: while it is `active`, the tile plays its camera's recording on
    * the grid's shared clock instead of the live picture. Given in Live too, so that going back
    * to live is a change of this one prop.
    */
@@ -170,7 +170,7 @@ export interface LiveTileProps {
   /** How the picture fills the tile (`liveview.fit`), every layer the same; stretch where not given. */
   fit?: PictureFit;
   /**
-   * The tile of the grid takes the digital zoom (Task 76): Ctrl+wheel and pinch to zoom, a drag
+   * The tile of the grid takes the digital zoom: Ctrl+wheel and pinch to zoom, a drag
    * to pan, the keys on the button over the picture. The one-camera view always does; this is
    * for the grid, and is false for the thumbnails beside the large view.
    */
@@ -191,7 +191,7 @@ export interface LiveTileProps {
   zoomRelease?: () => void;
   /**
    * The tile has a speaker (the Live grid and the one-camera view): in its corner, or in the bar
-   * when it is the one-camera view (D13). Thumbnails beside the large view, the grid in Playback
+   * when it is the one-camera view. Thumbnails beside the large view, the grid in Playback
    * and previews have none. A camera with no audio input has none either.
    */
   sound?: boolean;
@@ -682,14 +682,14 @@ export function LiveTile({
   const centering = useRef<
     ((point: { x: number; y: number }, client?: { x: number; y: number }) => void) | null
   >(null);
-  /** PTZ click to move: a single click or tap of the picture centres the camera (PTZ round 2). */
+  /** PTZ click to move: a single click or tap of the picture centres the camera. */
   const singleClick = useRef(false);
   // The PTZ controls only for a user who may move the camera: nothing is read or shown for anyone else.
   const { has: mayDo, isAdmin } = usePermissions();
   const mayMovePtz = mayDo('ptz');
   const ptz = usePtz(deviceId, staged && !recording && mayMovePtz);
   const { t } = useTranslation('core');
-  // Follow (1k D12): the follow of the camera shown large, for a user who may move it, on a camera that may follow.
+  // Follow: the follow of the camera shown large, for a user who may move it, on a camera that may follow.
   const follow = useFollow(ptz, ptz.followable);
   // A follow's end brings the camera back: whether its position is known again comes with the capabilities.
   const followEnded = follow.ended;
@@ -946,7 +946,7 @@ export function LiveTile({
   usePictureHold(previewHold, pictureHold, holdSource, holdCanvasMade);
   const checkSession = grid?.checkSession;
 
-  // The tile's sound (D6, D13): muted until its speaker is pressed, one tile at a time, nothing
+  // The tile's sound: muted until its speaker is pressed, one tile at a time, nothing
   // remembered across reloads but the volume. A muted tile opens no audio socket and fetches no
   // audio. The grid in Playback, thumbnails and previews have no speaker.
   const speaking = sound && url === undefined && !gridRecording;
@@ -964,7 +964,7 @@ export function LiveTile({
   );
   const volume = useVolume();
   const soundOn = tileAudio.sound === 'on';
-  // Push-to-talk (Task 19): while "Hold to talk" is held, the camera's own sound is ducked in this
+  // Push-to-talk: while "Hold to talk" is held, the camera's own sound is ducked in this
   // tab (its microphone would hear the voice back), and it comes back as it was at the release.
   const permissions = usePermissions();
   const canTalk = camera.audio?.talk?.supported === true && permissions.has('talk');
@@ -1008,7 +1008,7 @@ export function LiveTile({
   }, [liveAudio]);
   /** The address a hand-over for the sound was asked on, until it shows or fails. */
   const soundSwitch = useRef<string | null>(null);
-  // Playback: the run's sound, in the one format of D19; a change is a new recorded player.
+  // Playback: the run's sound, in its one delivered format; a change is a new recorded player.
   const recordedSound =
     stagedRecording && soundOn && heardHere && camera.audio
       ? recordedFormatFor([{ audio: heardHere }], camera.audio.transcodeTarget)
@@ -1154,7 +1154,7 @@ export function LiveTile({
   }, [plays, offline, createSocket, checkSession, tally, restart]);
 
   // The sound on or off: a new pair of the stream on screen, handed over to as a quality change
-  // is (D6), so the picture never blanks. Before the switch of stream below, so that a tile that
+  // is, so the picture never blanks. Before the switch of stream below, so that a tile that
   // now shows another camera has let go of the sound (it is muted at once) before the new
   // camera's stream is made: that one opens no audio socket.
   const appliedAudio = useRef(liveAudio);
@@ -1638,7 +1638,7 @@ export function LiveTile({
         </span>
       )}
       {!recording && (
-        // Following (1k D12): every viewer of the camera sees it; Stop and the end only a user who may move it, shown large.
+        // Following: every viewer of the camera sees it; Stop and the end only a user who may move it, shown large.
         <FollowBadge
           deviceId={deviceId}
           follow={ptz.followable ? follow : undefined}
@@ -1833,7 +1833,7 @@ export function LiveTile({
       )}
       {speaking && !staged && tileAudio.sound !== 'none' && (
         // The speaker in the tile's corner, over the button that opens the tile; the one-camera
-        // view has it in its bar instead (D13).
+        // view has it in its bar instead.
         <span className={audioStyles.tileSpeaker} data-on={soundOn ? '' : undefined}>
           {speaker('tile')}
         </span>

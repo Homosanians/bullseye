@@ -43,7 +43,7 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
         };
     }
 
-    /// <summary>The retention these tests pin: Task 57 figures, which are those of the split by space.</summary>
+    /// <summary>The retention these tests pin: figures which are those of the split by space.</summary>
     private static readonly CameraRetention SpaceSplit = CoreConfiguration.DefaultRetention with { QualitySplit = QualitySplit.Space };
 
     private string IndexPath => Path.Combine(_directory.Path, SegmentIndex.FileName);

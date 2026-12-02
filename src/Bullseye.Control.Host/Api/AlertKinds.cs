@@ -112,7 +112,7 @@ public static class AlertKinds
     public const string CameraClockRefused = "camera-clock-refused";
 
     /// <summary>
-    /// Warning, for a camera: it had a working event subscription, lost it, and the box could not make a new one for 5 minutes (Tasks 35 and 36).
+    /// Warning, for a camera: it had a working event subscription, lost it, and the box could not make a new one for 5 minutes.
     /// A camera that never had one raises nothing; its panel says it sends no events. Ends with the next good pull.
     /// </summary>
     public const string CameraEventsFailing = "camera-events-failing";
@@ -175,7 +175,7 @@ public static class AlertKinds
     /// <summary>Warning: the recorder cannot read the whole recordings location, so its index does not account for everything there.</summary>
     public const string IndexIncomplete = "index-incomplete";
 
-    /// <summary>Warning: the recorder records as before but cannot feed the AI host: the analysis feed's socket cannot be made, or the AI host's key cannot be used (Phase 1d).</summary>
+    /// <summary>Warning: the recorder records as before but cannot feed the AI host: the analysis feed's socket cannot be made, or the AI host's key cannot be used.</summary>
     public const string AnalysisFeedUnavailable = "analysis-feed-unavailable";
 
     /// <summary>

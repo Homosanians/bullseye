@@ -7,7 +7,7 @@ using Bullseye.Ai.Domain.Tracking;
 namespace Bullseye.Tests.Unit.Ai;
 
 /// <summary>
-/// The pipeline's trace (analysis replay, Task 2): each verdict comes from the code that decides it, with its reason as a code, and
+/// The pipeline's trace: each verdict comes from the code that decides it, with its reason as a code, and
 /// the observer changes nothing the pipeline sends.
 /// </summary>
 public sealed class PipelineTraceTests
@@ -275,7 +275,7 @@ public sealed class PipelineTraceTests
     [Fact]
     public void A_weak_track_folded_into_a_live_one_says_so()
     {
-        // A weak walker alone for 3 s, then a sure one over it (F7): the weak track is that object seen less surely, so it ends,
+        // A weak walker alone for 3 s, then a sure one over it: the weak track is that object seen less surely, so it ends,
         // and its end says why.
         (PipelineRig rig, RecordingTrace trace) = Traced(
             PipelineRig.Settings(always: true) with { WeakFloor = 0.2f },

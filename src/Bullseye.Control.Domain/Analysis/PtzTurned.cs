@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.Analysis;
 
 /// <summary>
-/// A track seen while its PTZ camera was turned away from its home view (D26; where it points not known counts as turned): the zones were
+/// A track seen while its PTZ camera was turned away from its home view (where it points not known counts as turned): the zones were
 /// not checked, and a filter's zone stood for the whole picture unless the filter stays silent while the camera is turned.
 /// Its event says so in its data, so the event card and its details can show it. Pure.
 /// </summary>

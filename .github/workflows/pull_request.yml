@@ -4,7 +4,7 @@ name: On pull request
 # design-system/** is not ignored: web/ builds from its tokens, and the web tests check the copy.
 on:
   pull_request:
-    # A draft gets no run: its agent still pushes fix rounds, and every push would cancel the run before it ends
+    # A draft gets no run: its author still pushes fix rounds, and every push would cancel the run before it ends
     # on the one runner. CI runs when the pull request is marked ready, and on every push after that.
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore:
@@ -124,7 +124,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The detector model files (D25): the assets of this repository's private models release, into the git-ignored models/,
+      # The detector model files: the assets of this repository's private models release, into the git-ignored models/,
       # each checked against its SHA-256 in models.json. The build checks them again.
       - name: Fetch the detector models
         env:
@@ -195,7 +195,7 @@ jobs:
       - name: Test the 1h dry gate check
         run: bash tools/gate/check-1h.test.sh
       # The whole box through deploy/docker-compose.yml: healthy, linked, either process restarted alone,
-      # a clean stop. No camera: recording in the image is the end-to-end test's (Task 36).
+      # a clean stop. No camera: recording in the image is the end-to-end test's.
       - name: Smoke-test the image
         run: bash deploy/smoke.sh bullseye:pr
 
@@ -210,7 +210,7 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
     # Two stacks one after the other (the API test, then the browser test with its 75 s of
-    # recording): about 4 min each on a runner before Task 37. CI was off when this was set.
+    # recording): about 4 min each, measured on an earlier runner. CI was off when this was set.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -228,7 +228,7 @@ jobs:
         run: bash deploy/fetch-models.sh
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # Read from the cache, never written to it, as in the image job. The e2e image: the image job's, with the colorblob
-      # fake detector (D19) built in and its entry seeded, under a tag of its own.
+      # fake detector built in and its entry seeded, under a tag of its own.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -320,6 +320,9 @@ jobs:
       # The in-memory API mock and the component gallery are for development and e2e only.
       - name: Check that the bundle has no mock and no gallery
         run: npm run build:check
+      # The first load (shell and Live) and every later chunk stay within their gzip budgets.
+      - name: Check the bundle's size budget
+        run: npm run build:size
 
   web-e2e:
     needs: [web-lint, web-test]

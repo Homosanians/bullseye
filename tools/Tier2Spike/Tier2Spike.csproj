@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Block 1f, Task 1: the tier-2 spike's bench. It runs the real recorder and segment store at a camera's pace and
-    measures when a frame becomes readable from the open segment (V1). Its findings are the 1f spike notes.
+    The tier-2 spike's bench. It runs the real recorder and segment store at a camera's pace and
+    measures when a frame becomes readable from the open segment (V1).
     Kept so the same figures can be taken on the box; no host references it.
   -->
   <PropertyGroup>

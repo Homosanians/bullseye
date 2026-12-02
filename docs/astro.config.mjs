@@ -45,6 +45,7 @@ export default defineConfig({
           label: 'Using Bullseye',
           items: [
             'users',
+            'preferences',
             'sound',
             'notifications',
             'modes',

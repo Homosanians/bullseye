@@ -52,7 +52,7 @@ public sealed class HealthSystemFiltersTests
     public async Task MigratedBoxGetsHealthFilters()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
-        string viewer = AddUser(host, "vera", Role.Viewer);
+        string viewer = AddUser(host, "userf", Role.Viewer);
         AsBefore(host);
         Assert.Equal(0, Count(host, $"SELECT COUNT(*) FROM filters WHERE id IN ({InHealth});"));
 

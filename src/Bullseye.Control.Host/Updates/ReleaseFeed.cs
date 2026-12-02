@@ -8,12 +8,12 @@ namespace Bullseye.Control.Host.Updates;
 public sealed record GitHubRelease(string Tag, bool Draft, bool Prerelease);
 
 /// <summary>
-/// Where the version check asks and which release it offers (release plumbing, Task 8; spec D2-a). Pure: the list is read and the release
+/// Where the version check asks and which release it offers. Pure: the list is read and the release
 /// picked here, the asking is <see cref="UpdateCheck"/>'s. It lives beside <see cref="ProductVersion"/> in the host, not in the domain.
 /// </summary>
 public static class ReleaseFeed
 {
-    /// <summary>The repository releases are published from (spec O1: one name, here and in <c>deploy/updater/updater.sh</c>).</summary>
+    /// <summary>The repository releases are published from (one name, here and in <c>deploy/updater/updater.sh</c>).</summary>
     public const string Repository = "Homosanians/bullseye";
 
     /// <summary>The one list the check reads: the newest 30 releases, unauthenticated, well inside GitHub's 60 an hour.</summary>
@@ -101,7 +101,7 @@ public static class ReleaseFeed
 }
 
 /// <summary>
-/// What the check reads from a release's <c>release.json</c> (spec D2-d): its version, compose contract, whether it is breaking, and the
+/// What the check reads from a release's <c>release.json</c>: its version, compose contract, whether it is breaking, and the
 /// oldest version that may update to it. Every other key is left alone; <c>updaterDigest</c> may be null.
 /// </summary>
 public sealed record ReleaseSummary(ProductVersion Version, int Compose, bool Breaking, ProductVersion MinUpgradeFrom, DateTimeOffset? Published = null)
@@ -124,7 +124,7 @@ public sealed record ReleaseSummary(ProductVersion Version, int Compose, bool Br
             int compose = root.TryGetProperty("compose", out JsonElement contract) && contract.ValueKind == JsonValueKind.Number && contract.TryGetInt32(out int number)
                 ? number
                 : throw new FormatException("release.json has no \"compose\".");
-            // When the release was made (Task 10: updates.min_age_days waits on it). Missing or not a time: unknown, never a failure.
+            // When the release was made (updates.min_age_days waits on it). Missing or not a time: unknown, never a failure.
             DateTimeOffset? published = root.TryGetProperty("published", out JsonElement date) && date.ValueKind == JsonValueKind.String
                 && DateTimeOffset.TryParse(date.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out DateTimeOffset at)
                 ? at

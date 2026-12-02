@@ -1,25 +1,25 @@
-// The detector models (D2) and the model library's catalogue. The custom models are the library's (<data>/models/models.json).
+// The detector models and the model library's catalogue. The custom models are the library's (<data>/models/models.json).
 // Each entry is data only: a new model of a known family is a new entry here, never new code.
 //
-// The default (coordinator's ruling, 1d Task 9, 2026-10-26): Task 1's spike named no default, because no candidate reached
-// 8 cameras x 5 fps on its 2-vCPU VM (V1a). YOLO11n ships as the CPU default: the fastest measured, published COCO AP 39.5.
-// Its throughput through this detector (one call at a time, one intra-op thread, one worker: D22) is about 15.6 inferences per
-// second on that VM; the 27.8 of the spike needed two concurrent calls on a shared session, which IDetector does not make.
-// Task 10b must take the single-call figure. D-FINE N ships as the higher-accuracy alternative
+// The default (2026-10-26): the detector comparison named no default, because no candidate reached
+// 8 cameras x 5 fps on its 2-vCPU VM. YOLO11n ships as the CPU default: the fastest measured, published COCO AP 39.5.
+// Its throughput through this detector (one call at a time, one intra-op thread, one worker) is about 15.6 inferences per
+// second on that VM; the comparison's 27.8 needed two concurrent calls on a shared session, which IDetector does not make.
+// The capacity estimate takes the single-call figure. D-FINE N ships as the higher-accuracy alternative
 // (about 10.8 per second single-call, 18.3 with two calls; AP 42.8). Both are selectable with detection.model.
-// The real per-box choice comes from Task 10b's capacity estimate and the owner's later GPU measurement; changing it
+// The real per-box choice comes from the capacity estimate and the owner's later GPU measurement; changing it
 // is a change of "default" below.
-// YOLO26n is the default since 2026-11-02 (owner: "it seems more promising"): end to end (no NMS), COCO AP 40.1, about a
+// YOLO26n is the default since 2026-11-02, chosen as the more promising model: end to end (no NMS), COCO AP 40.1, about a
 // fifth faster than YOLO11n on one CPU thread (deploy/licenses/models/yolo26n/MODEL.md). YOLO11n stays selectable.
-// YOLO26s is the higher-accuracy end-to-end choice since 2026-11-10 (owner: "I want to have YOLO26s"): COCO AP 47.8 end to
+// YOLO26s is the higher-accuracy end-to-end choice since 2026-11-10: COCO AP 47.8 end to
 // end, at about 3.3 times YOLO26n's cost on one CPU thread (deploy/licenses/models/yolo26s/MODEL.md). Not the default.
 //
 // Licences and training data are recorded and never refuse an entry.
-// Files and hashes: Task 1's exports (the 1d spike notes, "Candidates, exports, licences"); the image brings
-// only the default's file in at build time and checks its hash (Task 11). yolo26s is not one of them: exported on 2026-11-11 with
+// Files and hashes: the detector comparison's exports; the image brings
+// only the default's file in at build time and checks its hash. yolo26s is not one of them: exported on 2026-11-11 with
 // tools/ModelExport's recipe (export.sh yolo26s), its file and hash are recorded in deploy/licenses/models/yolo26s/MODEL.md.
 //
-// This file is also the model library's catalogue (1d Task 18b), which the control host reads. Each entry adds:
+// This file is also the model library's catalogue, which the control host reads. Each entry adds:
 // - "task": what the model does, "detect" when left out; a module's tasks (plate_detect, plate_ocr, ...) are listed in
 //   its manifest's "models", and the detector's registry passes over every entry that is not "detect";
 // - "size": the file's bytes; "source": its public address (the maker's release, or a public mirror), null when it has none and
@@ -173,7 +173,7 @@
       "trainingData": "COCO train2017 (the dfine_n_coco.pth checkpoint, not Objects365); D-FINE at commit 956d1709, exported at opset 17 with its post-processor",
       "runtimes": [ "onnx" ]
     },
-    // The plate module's models (1f Task 1's picks, the 1f spike notes; their families since 1f Task 11:
+    // The plate module's models (the plate model comparison's picks; their families:
     // src/Bullseye.Ai.Inference/Plates, read from the AI host's cache of the sent models, never the image). The
     // maker's own release files, downloaded as they are. Neither release states a weights licence or training data; the detector is
     // YOLOv9-derived (WongKinYiu/yolov9 is GPL-3.0: whether the weights inherit it is not settled).
@@ -200,7 +200,7 @@
       "trainingData": "not stated",
       "runtimes": [ "onnx" ]
     },
-    // The reader is cct-xs-v2 since the reader spike of 2026-11-10 (the reader comparison notes): with the
+    // The reader is cct-xs-v2 since the reader comparison of 2026-11-10: with the
     // Russian format's constrained decoding it read 138 of 212 frames of the owner's clips exactly and none falsely, against 0 exact for
     // cct-xs-v1, at about the same cost (3.5 ms against 3.1). Its second output, "region", is a country head that lists no Russia and is
     // not read. The release is the one fast-plate-ocr published as cnn-ocr-lp (the repository was renamed; the old address redirects);
@@ -231,16 +231,16 @@
       "trainingData": "not stated; 'global' (its config lists 65 countries plus Unknown, Russia not among them)",
       "runtimes": [ "onnx" ]
     },
-    // The CTC reader of full Cyrillic (the plate scripts spike, 2026-11-14: Russia and full Cyrillic first). It reads
+    // The CTC reader of full Cyrillic (the plate scripts comparison, 2026-11-14: Russia and full Cyrillic first). It reads
     // only the formats whose letters cct-xs-v2 cannot give (Mongolia's Б Г Д Э Ө Ү З, an admin's own Cyrillic format); every format
-    // written in the Latin twins, Russia's among them, stays with cct-xs-v2. On the spike's 300 invented full-Cyrillic plates: 100 %
+    // written in the Latin twins, Russia's among them, stays with cct-xs-v2. On the comparison's 300 invented full-Cyrillic plates: 100 %
     // format-constrained, 295 through the gate of 0.1 with none wrong, and none of 300 invented Latin plates kept; 18 ms on the build PC,
     // one thread. EasyOCR's gen-2 cyrillic recogniser (cyrillic_g2.pth), our ONNX export (grey 64 x W, dynamic width, softmax added, its
     // adaptive pooling written as the equal mean), published on Hugging Face pinned to a revision. "optional": it reads
-    // beside cct-xs-v2, never alone, so the plates module is not ready on it alone. The gate of 0.1 is the spike's, on invented plates, and
+    // beside cct-xs-v2, never alone, so the plates module is not ready on it alone. The gate of 0.1 is the comparison's, on invented plates, and
     // is NOT calibrated for real plates: on the fixtures' stroke-font plates 4 of 97 reads it let through were wrong (2026-11-16). Until
     // "gateCalibrated" is true its reads are kept and searchable at their own confidence, marked "calibrated": false: they match no list and never alert. Its alphabet is EasyOCR's
-    // character list for the model, unmasked (the spike's ru+en mask lacked Ө and Ү; without it the same 295 of 300 were kept, none
+    // character list for the model, unmasked (the comparison's ru+en mask lacked Ө and Ү; without it the same 295 of 300 were kept, none
     // wrong). Its licence: deploy/licenses/models/easyocr-cyrillic-g2/MODEL.md.
     {
       "name": "easyocr-cyrillic-g2",
@@ -270,25 +270,25 @@
       "trainingData": "not stated per model",
       "runtimes": [ "onnx" ]
     },
-    // The smart search module's models (1g Task 1's picks, accepted 2026-11-15; their families since 1g Task 4:
+    // The smart search module's models (the model comparison's picks, accepted 2026-11-15; their families:
     // src/Bullseye.Ai.Inference/SmartSearch, read from the AI host's cache of the sent models). Each model is two towers, an image
-    // and a text entry of one "embedModel" and one "version": the name and version every vector carries (1g D13), and the loader
-    // refuses a pair that differs. Our own exports (tools/ModelExport/smart_search.py, from the spike's fp32 exports; in no release
+    // and a text entry of one "embedModel" and one "version": the name and version every vector carries, and the loader
+    // refuses a pair that differs. Our own exports (tools/ModelExport/smart_search.py, from the comparison's fp32 exports; in no release
     // yet): upload only. The text tower's tokenizer and the image tower's zero-shot colour prompts are in each file's metadata.
-    // "scoreBands" (1g D13, amended): the cosines from which a match reads "good" and "strong", per query language, measured by the
-    // spike on its public set at k = 3 (V3); the owner's own set (V9) replaces them. "sceneExtend" (1g D8, amended): the cosine at or
-    // above which a new scene extends the camera's last one (V6). "dim": the vectors' length. "title": the model's name as people read it, the
+    // "scoreBands": the cosines from which a match reads "good" and "strong", per query language, measured by the
+    // model comparison on its public set at k = 3; the owner's own set replaces them. "sceneExtend": the cosine at or
+    // above which a new scene extends the camera's last one. "dim": the vectors' length. "title": the model's name as people read it, the
     // same on both towers: the page names a set by it when the admin chooses one (2026-11-16).
     // "imageScoreBands" ("Find similar", 2026-11-18): picture against picture, measured on the owner's box (each object by its best pair of
     // crops, the example's from the main stream): "least" and "margin" under the query's best set the floor, "good" and "strong" the words.
     // SigLIP 2: 2,049 objects, 400 sources. MobileCLIP2: 138 objects only, to measure again when a box holds more.
     //
-    // SigLIP 2 B/16-224, fp32 (the only candidate with usable Russian: R@10 EN 0.670, RU 0.602 on the spike's set; dynamic int8 was
-    // refused, -8 and -11 points). Its text tower is shrunk (Task 4): the vocabulary table keeps the 117,202 of 256,000 pieces made only
+    // SigLIP 2 B/16-224, fp32 (the only candidate with usable Russian: R@10 EN 0.670, RU 0.602 on the comparison's set; dynamic int8 was
+    // refused, -8 and -11 points). Its text tower is shrunk: the vocabulary table keeps the 117,202 of 256,000 pieces made only
     // of Latin a to z, Cyrillic, digits, ASCII punctuation, « » — – ‐ ‑ − … № ’ ‘ ‚ “ ” „ and the no-break space (after lower-casing),
     // at fp16, ids mapped in the graph. A sentence of only those characters gets exactly the upstream ids and vectors; any other character
     // (é, ü, CJK, emoji) falls back to its bytes and its vector differs. R@10 EN 0.670, RU 0.602 and the bands unchanged; 1,077 MiB fp32
-    // to 508 MiB (the cache takes a file of at most 512 MiB). Small crops are scaled up to the input, as the spike measured.
+    // to 508 MiB (the cache takes a file of at most 512 MiB). Small crops are scaled up to the input, as the comparison measured.
     {
       "name": "siglip2-b16-224-image",
       "version": "2026-11-16-6233b0d8",
@@ -344,7 +344,7 @@
       "trainingData": "WebLI (multilingual), per its model card (to verify); text tower exported at opset 17, its vocabulary table trimmed to English and Russian at fp16, Gemma's tokenizer in its metadata",
       "runtimes": [ "onnx" ]
     },
-    // MobileCLIP2-S0, the fallback if the box is too slow for SigLIP 2: English only (R@10 EN 0.562, RU 0.189 on the spike's set),
+    // MobileCLIP2-S0, the fallback if the box is too slow for SigLIP 2: English only (R@10 EN 0.562, RU 0.189 on the comparison's set),
     // about a fifth of SigLIP 2's time per crop. No Russian band: its Russian matches do not part from its misses.
     {
       "name": "mobileclip2-s0-image",
@@ -401,16 +401,16 @@
       "trainingData": "DFNDR-2B, per its model card (to verify); text tower exported at opset 17, open_clip's CLIP BPE tokenizer in its metadata",
       "runtimes": [ "onnx" ]
     },
-    // The faces module's models (1h Task 1's picks, the 1h spike notes; their families since 1h Task 4:
+    // The faces module's models (the face comparison's picks, 2026-11-23; their families:
     // src/Bullseye.Ai.Inference/Faces, read from the AI host's cache of the sent models). The files are insightface's own, unchanged: the
     // detector and MobileFaceNet from its v0.7 release's buffalo_sc.zip, ResNet-50 from buffalo_l.zip. insightface publishes them only inside
     // those zips, so the three files are mirrored unchanged on Hugging Face (Homosanians/bullseye-models) at a pinned revision and
-    // download from their "source" like the other mirrored models. Licences and sources: deploy/licenses/models/<name>/MODEL.md. Face quality has no model: the spike's
+    // download from their "source" like the other mirrored models. Licences and sources: deploy/licenses/models/<name>/MODEL.md. Face quality has no model: the comparison's
     // landmark, sharpness and size rules (Bullseye.Ai.Domain.Faces.FaceQuality). Body re-ID (osnet-x0-25) is the last entry.
     //
     // SCRFD-500M with five landmarks, at a canvas of at most 320 px (21 ms on the server's CPU, one thread; at 32 px and
     // above as accurate as SCRFD-10G, TAR 0.9925 against 0.9930 at FMR 1e-4 on LFW). Its input is any square multiple of 32; the region is
-    // placed at the top left at its own scale or smaller ("resize": "pad"), as the spike fed it.
+    // placed at the top left at its own scale or smaller ("resize": "pad"), as the comparison fed it.
     {
       "name": "scrfd-500m",
       "version": "2026-11-24-5e4447f5",
@@ -437,9 +437,9 @@
     // The face embedders: one family, two sizes. The first present is the one in use, so MobileFaceNet is the default (
     // on the server, a 4-vCPU Xeon without AVX2 or GPU, 56 ms per face against 720 for ResNet-50). ResNet-50 is the AI tier's: it holds on
     // small soft faces (TAR 0.989 at 48 px blurred and noisy, against 0.86 for MobileFaceNet). Vectors carry the embedder's name, so the two
-    // are never compared. faces.match_threshold starts at 0.28: the spike's cosine at a false-match rate of 1 in 10,000 on LFW was
+    // are never compared. faces.match_threshold starts at 0.28: the comparison's cosine at a false-match rate of 1 in 10,000 on LFW was
     // 0.284 for MobileFaceNet and 0.259 for ResNet-50, so 0.28 is stricter for ResNet-50. A threshold per model in this catalogue and
-    // calibration on reviewed matches (1h D10) come later.
+    // calibration on reviewed matches come later.
     {
       "name": "arcface-mbf-w600k",
       "version": "2026-11-24-9cc6e4a7",
@@ -490,7 +490,7 @@
       "trainingData": "WebFace600K, a WebFace260M subset (faces downloaded from the Internet; no dataset terms found, to verify); w600k_r50.onnx of buffalo_l.zip, insightface release v0.7, unchanged",
       "runtimes": [ "onnx" ]
     },
-    // Body re-ID (task "reid", family "osnet", 1h Task 5 as amended on 2026-11-24): torchreid's OSNet x0.25, trained on all of MSMT17,
+    // Body re-ID (task "reid", family "osnet", as amended on 2026-11-24): torchreid's OSNet x0.25, trained on all of MSMT17,
     // exported to ONNX FP32 at 256 x 128 by the owner (tools/ModelExport/osnet_reid.py; largest difference from PyTorch 7.25e-05). The
     // model zoo publishes the weights on Google Drive with no hash, so the export has no address of its own ("source": null): an admin
     // uploads it, checked against its SHA-256. Licences, sources and latency: deploy/licenses/models/osnet-x0-25/MODEL.md.

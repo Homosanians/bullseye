@@ -498,7 +498,7 @@ public sealed class MediaCoreApplyTests : IDisposable
         CoreCamera on = new("gate", null, null, [Stream("gate", StreamRole.Main, "main") with { RecordAudio = true }, Stream("gate", StreamRole.Sub, "sub")], CoreConfiguration.DefaultRetention);
         ApplyResult switchedOn = await core.ApplyAsync(Config(2, on));
 
-        // D3: read by the recorder when its next segment opens; nothing restarts.
+        // Read by the recorder when its next segment opens; nothing restarts.
         Assert.Equal(new ApplyResult(0, 0, 0) { Adjusted = 1 }, Counts(switchedOn));
         Assert.True(main.Recorder.RecordAudio);
         Assert.False(Pipeline(core, "gate", StreamRole.Sub).Recorder.RecordAudio);

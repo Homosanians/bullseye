@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-  <!-- Block 1d, Task 1: a throwaway spike. Its code is not reused; its findings are the 1d spike notes. -->
+  <!-- A throwaway spike, run when the detector was chosen. Its code is not reused. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>Bullseye.Tools.AiSpike</RootNamespace>
@@ -22,7 +22,7 @@
     <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
     <PackageReference Include="Intel.ML.OnnxRuntime.EP.OpenVINO" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Condition="'$(AiSpikeOrtVersion)' == ''" />
-    <!-- V6: a different ONNX Runtime can be tried with -p:AiSpikeOrtVersion=<version> (a VersionOverride of the central version). -->
+    <!-- A different ONNX Runtime can be tried with -p:AiSpikeOrtVersion=<version> (a VersionOverride of the central version). -->
     <PackageReference Include="Microsoft.ML.OnnxRuntime" VersionOverride="$(AiSpikeOrtVersion)" Condition="'$(AiSpikeOrtVersion)' != ''" />
   </ItemGroup>
   <ItemGroup>

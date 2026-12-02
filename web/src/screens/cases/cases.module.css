@@ -1,4 +1,4 @@
-/* Cases (Task 25). Layout only; the parts come from the components. */
+/* Cases. Layout only; the parts come from the components. */
 
 .page {
   display: flex;
@@ -446,7 +446,6 @@
   border-radius: var(--radius-control);
   background: var(--color-surface-control);
   color: var(--color-text-primary);
-  font: inherit;
 }
 
 .savedText input:not(.titleInput) {

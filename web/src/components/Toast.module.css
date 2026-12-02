@@ -1,12 +1,12 @@
 /*
  * The toast's width and its two row heights have no token; the literals are the
- * measured values from design-system/history/components.css (360, 40 and 44 px).
+ * measured values (360, 40 and 44 px).
  */
 .toast {
   width: 360px;
   max-width: 100%;
   overflow: hidden;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-card);
   background: var(--color-surface-raised);
   /* Estimate: the shadow is too soft to fit in the compressed reference frame. */
   box-shadow: var(--shadow-toast);

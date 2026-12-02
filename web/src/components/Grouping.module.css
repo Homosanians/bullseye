@@ -26,7 +26,7 @@
 /*
  * The heading leads its section: nearer its first group (8 px) than the groups are to each other,
  * and quieter than the labels under it (12 px bold, muted), so it reads as a heading of a list and
- * never as one more label (View options, "complete chaos").
+ * never as one more label (of View options).
  */
 .sectionTitle {
   margin: 0 0 calc(var(--space-2) - var(--space-group));

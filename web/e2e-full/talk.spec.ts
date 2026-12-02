@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 /*
- * Push-to-talk through a real browser, against the running box and CameraSim (Task 19, D15): the
+ * Push-to-talk through a real browser, against the running box and CameraSim: the
  * talk camera (8465, cam1 with a speaker on its ONVIF backchannel) is added, "Hold to talk" is
  * held with Chromium's fake microphone playing a 1 kHz tone from a file, and the simulated
  * speaker says it heard the tone (its Goertzel power at 1 kHz, as TalkSimulatorTests reads it).

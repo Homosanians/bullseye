@@ -15,7 +15,7 @@ public sealed record GateFacts(string Version, bool ControlAnswers, bool MediaCo
 public sealed record GateResult(bool Pass, IReadOnlyList<string> Failed);
 
 /// <summary>
-/// The update gate after a switch (spec D2-c): the updater counts an update done only when this passes, and rolls back otherwise.
+/// The update gate after a switch: the updater counts an update done only when this passes, and rolls back otherwise.
 /// Docker's health is not enough: the image's health check lets the media core be away (a restart would stop the recording), so a
 /// release whose recorder never comes up would look healthy. A pure decision over what the running process reported.
 /// </summary>

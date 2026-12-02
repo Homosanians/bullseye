@@ -16,11 +16,11 @@ namespace Bullseye.Control.Host.Events;
 /// no events and the cap is logged.
 /// <para>
 /// This watch does not look at the recorder: whether the media core answers changes the camera-offline events only. Camera events
-/// go on while it does not (D6).
+/// go on while it does not.
 /// </para>
 /// <para>
 /// A camera that refuses PullPoint is asked for Basic Notification instead, when the Basic Notification subscriptions are given and the box takes
-/// notifications over plain HTTP (Task 36): it posts them to <c>api/v1/camera-events/{subscriptionId}</c>.
+/// notifications over plain HTTP: it posts them to <c>api/v1/camera-events/{subscriptionId}</c>.
 /// </para>
 /// </summary>
 public sealed class CameraEventWatch : BackgroundService

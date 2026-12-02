@@ -4,12 +4,12 @@ using Bullseye.Control.Domain.SmartSearch;
 namespace Bullseye.Tests.Unit.Control;
 
 /// <summary>
-/// 1g Task 6: a track's direction from its box path (D8's encoding) and ground-point path, on synthetic paths; and the shipped attribute
-/// vocabulary (D5, trimmed by Task 1).
+/// A track's direction from its box path (the path encoding) and ground-point path, on synthetic paths; and the shipped attribute
+/// vocabulary (trimmed when the models were chosen).
 /// </summary>
 public sealed class SmartSearchDirectionTests
 {
-    /// <summary>A box path: D8's version byte, then int32 ms and four uint16 fractions × 65535 per box.</summary>
+    /// <summary>A box path: the encoding's version byte, then int32 ms and four uint16 fractions × 65535 per box.</summary>
     internal static byte[] Boxes(params (int Ms, float X1, float Y1, float X2, float Y2)[] boxes)
     {
         byte[] bytes = new byte[1 + (boxes.Length * 12)];
@@ -27,7 +27,7 @@ public sealed class SmartSearchDirectionTests
         return bytes;
     }
 
-    /// <summary>A ground-point path: D8's version byte, then int32 ms and two uint16 fractions × 65535 per point.</summary>
+    /// <summary>A ground-point path: the encoding's version byte, then int32 ms and two uint16 fractions × 65535 per point.</summary>
     private static byte[] Points(params (int Ms, float X, float Y)[] points)
     {
         byte[] bytes = new byte[1 + (points.Length * 8)];

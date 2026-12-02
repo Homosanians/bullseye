@@ -16,7 +16,7 @@ import { Live } from './Live';
 import { LiveTile } from './LiveTile';
 
 /*
- * Digital zoom of a tile in the grid (Task 76). The geometry and the one-camera view's behaviour
+ * Digital zoom of a tile in the grid. The geometry and the one-camera view's behaviour
  * are in video/zoom.test.ts and zoomView.test.tsx; here it is what is different in the grid:
  * only Ctrl+wheel and a pinch zoom, a drag pans without opening the tile, each tile has its own
  * view, and the view goes with the tile into the large view. jsdom lays nothing out, so a

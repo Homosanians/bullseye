@@ -12,7 +12,7 @@ import styles from './intelligence.module.css';
 import settingStyles from './settings.module.css';
 
 /*
- * Settings › Intelligence › Background analysis (1f Task 19): the backlog per camera and module with
+ * Settings › Intelligence › Background analysis: the backlog per camera and module with
  * its oldest job, the jobs dropped for gone footage, and the hour's analysis of each. There is no
  * budget to set: the owner removed the hourly cap and the night's budget on 2026-11-30, and older
  * footage is analysed whenever the live cameras leave room. Each module's own state, worker and

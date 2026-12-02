@@ -215,19 +215,19 @@ public sealed class PushChannelTests
         (ControlHostFixture host, FakePushSender sender, UserRecord admin) = await HostAsync();
         await using ControlHostFixture fixture = host;
         await UsersApiTests.SignInAdminAsync(host);
-        await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = "a-long-enough-password" });
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
-        UserRecord veraUser = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Name == "Vera");
+        await UsersApiTests.CreateAsync(host.Client, new { name = "Userf", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = "a-long-enough-password" });
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(userf, "Userf");
+        UserRecord veraUser = host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Name == "Userf");
         string adminsPhone = Add(host, admin, "admin");
-        string verasPhone = Add(host, veraUser, "vera");
+        string verasPhone = Add(host, veraUser, "userf");
 
         Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PostAsync(TestOf(verasPhone), null)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await vera.PostAsync(TestOf(adminsPhone), null)).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await vera.PostAsync(TestOf("nothing"), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await userf.PostAsync(TestOf(adminsPhone), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await userf.PostAsync(TestOf("nothing"), null)).StatusCode);
         Assert.Empty(sender.Calls);
 
-        Assert.Equal(HttpStatusCode.OK, (await vera.PostAsync(TestOf(verasPhone), null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await userf.PostAsync(TestOf(verasPhone), null)).StatusCode);
         Assert.Equal([verasPhone], sender.Calls.Select(call => call.SubscriptionId));
     }
 

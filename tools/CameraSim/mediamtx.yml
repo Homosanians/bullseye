@@ -93,7 +93,7 @@ paths:
     runOnInitRestart: yes
 
   # stall/main and stall/sub: a camera whose main stream stops for about 1.5 s every 20 s (frames 8.00 s to 9.50 s of the
-  # clip are missing, see encode.sh) while the connection stays up and the sub stream does not (Task 86). Paced by the
+  # clip are missing, see encode.sh) while the connection stays up and the sub stream does not. Paced by the
   # clips' own times (-re), without re-encoding.
   stall/main:
     runOnInit: >-
@@ -108,7 +108,7 @@ paths:
 
   # leap/main: smart/main again (frames in bursts) whose timestamps run at 0.7 of real time, so the timeline falls
   # behind the clock as delayed delivery makes it, and jump forward by 8 s every 140 frames (two passes of the clip,
-  # about 37 s), as an encoder that restarts its counter does (Task 73). The timeline answers each jump by setting its
+  # about 37 s), as an encoder that restarts its counter does. The timeline answers each jump by setting its
   # time from the clock again, a step of the seconds it had fallen behind. Paced by the clip's own times (-re), then
   # the times are moved (the setts filter), without re-encoding. N counts the packets of the one stream; the clip's
   # timebase is 1 ms.
@@ -119,7 +119,7 @@ paths:
       -f rtsp -rtsp_transport tcp rtsp://localhost:8554/leap/main
     runOnInitRestart: yes
 
-  # slow/main and fast/main: cameras whose media clock runs at the wrong rate (cheap firmware, Task 69).
+  # slow/main and fast/main: cameras whose media clock runs at the wrong rate.
   # They loop the clips of cam2/main (H.265, a keyframe a second, AAC audio at 16 kHz), still paced in real time
   # by the clip's own times (-re) and not re-encoded, but with the timestamps that go on the wire scaled after
   # that pacing (the setts filter, on video and audio): slow/main's advance at 0.5 times real time, as a camera
@@ -162,7 +162,7 @@ paths:
     runOnInitRestart: yes
 
   # walker/main and walker/sub: the synthetic walker clip (see encode.sh), a magenta and a cyan block crossing a still,
-  # grey background, for server motion and the colorblob detector (1d). Sub is the 640x360 clip as it is, main the same
+  # grey background, for server motion and the colorblob detector. Sub is the 640x360 clip as it is, main the same
   # pictures at 1280x720. Paced by the clips' own times (-re), without re-encoding.
   walker/main:
     runOnInit: >-
@@ -176,7 +176,7 @@ paths:
     runOnInitRestart: yes
 
   # redwalk/... and redwalk2/...: the synthetic redwalk clip (see encode.sh), a red figure in a magenta outline walking past a
-  # parked blue car, for smart search's e2e (1g). Two cameras of one clip, as the walker's are played.
+  # parked blue car, for smart search's e2e. Two cameras of one clip, as the walker's are played.
   redwalk/main:
     runOnInit: >-
       ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /media/redwalkmain264.mkv

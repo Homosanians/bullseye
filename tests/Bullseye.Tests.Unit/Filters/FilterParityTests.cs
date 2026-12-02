@@ -23,11 +23,11 @@ using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// F2 (the controller's ruling after F1): a fixture stream of tracks and camera events goes through today's alert-rule matching
+/// A project decision, the facts backfill: a fixture stream of tracks and camera events goes through today's alert-rule matching
 /// (the rows of <c>alert_matches</c>, and the built-in rule's <see cref="AlertRules.MatchesCameraEvent"/>) and through the backfilled rule
-/// filters' in-memory predicates, checked on each event as it starts or is updated (R7: what F3's dispatcher will see; an end brings no new
+/// filters' in-memory predicates, checked on each event as it starts or is updated (what the subscriptions' dispatcher will see; an end brings no new
 /// match). The matched events must be the same, rule by rule. A rule shape that does not agree here is refused by
-/// <see cref="FilterParity.MayAttachPush"/>, which F3 must ask before it attaches a push to a migrated filter.
+/// <see cref="FilterParity.MayAttachPush"/>, which the subscriptions copy must ask before it attaches a push to a migrated filter.
 /// </summary>
 public sealed class FilterParityTests(ITestOutputHelper output)
 {
@@ -140,7 +140,7 @@ public sealed class FilterParityTests(ITestOutputHelper output)
     [Fact]
     public async Task A_least_score_is_read_at_the_moment_of_the_match_by_the_rule_and_by_its_filter()
     {
-        // F3 closes the gap F2 pinned: today a rule's least score is read at the match (the entry; for a Stays rule, any sweep while the visit is
+        // The subscriptions copy closes the gap the backfill pinned: today a rule's least score is read at the match (the entry; for a Stays rule, any sweep while the visit is
         // open and old enough); the fact now keeps the score of that moment, so a score that rises later, after a dwell written for another rule
         // updated the event, matches neither.
         await using Parity parity = await Parity.StartAsync();
@@ -213,7 +213,7 @@ public sealed class FilterParityTests(ITestOutputHelper output)
     [Fact]
     public async Task Zones_left_out_are_read_at_the_moment_of_the_match_by_the_rule_and_by_its_filter()
     {
-        // F3 closes the second gap: today a zone left out is read against the zones of the match (taken out of the rule's own zones, or, with no
+        // The subscriptions copy closes the second gap: today a zone left out is read against the zones of the match (taken out of the rule's own zones, or, with no
         // zone, the zones the track is inside at that step); the filter read every zone the track ever entered.
         await using Parity parity = await Parity.StartAsync();
         Rule notDrive = parity.Add("Gate not drive", RuleConditions.Any with
@@ -266,7 +266,7 @@ public sealed class FilterParityTests(ITestOutputHelper output)
     [Fact]
     public async Task The_whole_picture_while_away_is_read_at_each_step_by_the_rule_and_by_its_filter()
     {
-        // F3 closes the third gap: today each step while the PTZ is away is asked, with the schedule of that step; the filter kept only the
+        // The subscriptions copy closes the third gap: today each step while the PTZ is away is asked, with the schedule of that step; the filter kept only the
         // first. A track that moves while away before the rule's hour and on into it matches today, at the step inside the hour.
         await using Parity parity = await Parity.StartAsync();
         DateTimeOffset now = parity.Walk.Host.Time.GetUtcNow();
@@ -307,10 +307,10 @@ public sealed class FilterParityTests(ITestOutputHelper output)
             AddPrivate(parity, 40);
         });
 
-        // Private filters carry no subscription or rule: they are queries when opened, and nothing at event time (R7), whatever their N.
+        // Private filters carry no subscription or rule: they are queries when opened, and nothing at event time, whatever their N.
         int hundredPrivate = await WritesAsync(parity => AddPrivate(parity, 99));
 
-        // F3: a score that creeps up at every step writes no more than a steady one: the score facts follow the least scores live filters
+        // A score that creeps up at every step writes no more than a steady one: the score facts follow the least scores live filters
         // ask for, never every rise.
         int creeping = await WritesAsync(parity => { }, creep: true);
 
@@ -352,7 +352,7 @@ public sealed class FilterParityTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// Home and Away, Task 3: a Mode condition over events stored with no mode (from before modes existed), in Home and in Away. The in-memory
+    /// Home and Away: a Mode condition over events stored with no mode (from before modes existed), in Home and in Away. The in-memory
     /// form reads the mode the log stored (<see cref="FilterEvents.Read"/>), and it agrees with the query form: a null mode matches no Mode
     /// condition, not even one naming every mode.
     /// </summary>
@@ -450,7 +450,7 @@ public sealed class FilterParityTests(ITestOutputHelper output)
     /// <summary>A zone visit as the AI host sends it: open while <paramref name="Out"/> is null.</summary>
     internal sealed record Visit(string Zone, DateTimeOffset In, DateTimeOffset? Out = null);
 
-    /// <summary>The fixture stream's harness, shared with F4's <c>FilterRuleParityTests</c>.</summary>
+    /// <summary>The fixture stream's harness, shared with <c>FilterRuleParityTests</c>.</summary>
     internal sealed class Parity : IAsyncDisposable
     {
         private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
@@ -505,7 +505,7 @@ public sealed class FilterParityTests(ITestOutputHelper output)
             return rule;
         }
 
-        /// <summary>F5's re-run of the copy for the rules made since the start, then F2's backfill: every rule is a filter with its facts.</summary>
+        /// <summary>The sync's re-run of the copy for the rules made since the start, then the backfill: every rule is a filter with its facts.</summary>
         public void Backfill() => Walk.Host.Services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
         {
             FilterMigration.Copy(connection, transaction, Walk.Host.Time.GetUtcNow(), new Dictionary<string, string>());

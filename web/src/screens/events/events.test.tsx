@@ -18,6 +18,9 @@ import { AREAS, type Area } from '../areas';
 import { Events } from './Events';
 import { eventHref } from './eventsAddress';
 import { useSelection } from './useSelection';
+import { cssClass } from '../../test/cssClass';
+import filterStyles from '../../filters/filters.module.css';
+import eventsStyles from './events.module.css';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -128,16 +131,18 @@ const columns = () => document.querySelector<HTMLElement>('[data-layout]');
 const filtersNav = () => screen.getByRole('navigation', { name: 'Filters' });
 /** The left column's filters by their names (not their place menus, nor the editor's buttons). */
 const filterNames = () =>
-  [...filtersNav().querySelectorAll('button.filtersListButton .filtersListName')].map(
-    (button) => button.textContent,
-  );
+  [
+    ...filtersNav().querySelectorAll(
+      `button.${cssClass(filterStyles, 'filtersListButton')} .${cssClass(filterStyles, 'filtersListName')}`,
+    ),
+  ].map((button) => button.textContent);
 const current = () => document.querySelector<HTMLElement>('li[aria-current="true"]');
 const rowButton = (id: string) =>
   document.querySelector<HTMLElement>(`li[data-event-id="${id}"] button`);
 
 test('a wide screen has three columns: the filters and the editor, the results, the player', async () => {
   renderEvents('?show=detections', 1600);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   expect(columns()).toHaveAttribute('data-layout', 'wide');
   // A project decision and one grouping (2026-11-08): System, then Mine, then Shared; no Alerts.
   await waitFor(() => {
@@ -148,14 +153,14 @@ test('a wide screen has three columns: the filters and the editor, the results, 
     'true',
   );
   // On a wide screen the filter is edited in the middle column, in place of the results; the
-  // left column keeps the list, the edited row marked (E2 review).
+  // left column keeps the list, the edited row marked.
   expect(screen.queryByRole('region', { name: 'Detections: conditions' })).toBeNull();
   // One line a row: no text lines under it; a pencil edits, and marks the row being edited.
   expect(within(filtersNav()).queryByText('Hide the conditions')).toBeNull();
   await userEvent.click(within(filtersNav()).getByRole('button', { name: 'Edit Detections' }));
   const editor = screen.getByRole('region', { name: 'Detections: conditions' });
   expect(within(filtersNav()).queryByRole('region', { name: 'Detections: conditions' })).toBeNull();
-  expect(editor.closest('.eventsResults')).not.toBeNull();
+  expect(editor.closest(`.${cssClass(eventsStyles, 'eventsResults')}`)).not.toBeNull();
   expect(editor).toHaveAttribute('data-wide');
   expect(screen.queryByText(/^[\d,]+\+? results?$/)).toBeNull();
   expect(within(filtersNav()).getByRole('button', { name: 'Edit Detections' })).toHaveAttribute(
@@ -169,7 +174,7 @@ test('a wide screen has three columns: the filters and the editor, the results, 
   expect(screen.queryByRole('button', { name: 'Search' })).toBeNull();
   expect(within(filtersNav()).getByRole('button', { name: 'New filter' })).toBeInTheDocument();
   await userEvent.click(screen.getByRole('button', { name: 'Back to the results' }));
-  expect(await screen.findByText(/results?$/)).toBeInTheDocument();
+  expect(await screen.findByText('Results')).toBeInTheDocument();
   expect(screen.getByRole('region', { name: 'Event filters' })).toBeInTheDocument();
   expect(screen.getByRole('complementary', { name: 'Player' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /^Filters/ })).toBeNull();
@@ -177,7 +182,7 @@ test('a wide screen has three columns: the filters and the editor, the results, 
 
 test('a mid width has the results and the player, the lists as All | Detections and a menu, its conditions in the menu', async () => {
   renderEvents('?show=detections', 768);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   expect(columns()).toHaveAttribute('data-layout', 'mid');
   expect(screen.queryByRole('navigation', { name: 'Filters' })).toBeNull();
   // Option A at a mid width too: All | Detections and the saved filters' menu, one filter control.
@@ -189,7 +194,7 @@ test('a mid width has the results and the player, the lists as All | Detections 
 
 test('a phone has the results alone, the lists as All | Detections and a menu, and a result opens the player', async () => {
   const { user } = renderEvents('?show=detections', 375);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   expect(columns()).toHaveAttribute('data-layout', 'narrow');
   expect(screen.queryByRole('complementary', { name: 'Player' })).toBeNull();
   expect(screen.getByRole('radiogroup', { name: 'Show' })).toBeInTheDocument();
@@ -206,7 +211,7 @@ test('a phone has the results alone, the lists as All | Detections and a menu, a
 
 test('a list as it is reads the feed, a condition makes it a search, and another list keeps the conditions', async () => {
   const { box, searched, user } = renderEvents('?show=all', 1600);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   expect(box.feedAsks().at(-1)?.query.get('show')).toBe('all');
   expect(searched).toHaveLength(0);
   await chooseTime('Last 7 days', user);
@@ -220,7 +225,7 @@ test('a list as it is reads the feed, a condition makes it a search, and another
   // Save as view is retired: a search is saved as a filter (the editor's Save as filter).
   expect(screen.queryByRole('button', { name: 'View' })).toBeNull();
 
-  // Another list keeps the conditions: the list is the base, the search is over it (E-R3).
+  // Another list keeps the conditions: the list is the base, the search is over it.
   await user.click(within(filtersNav()).getByRole('button', { name: 'Detections' }));
   await waitFor(() => {
     expect(window.location.hash).toBe('#/events?show=detections&range=7d');
@@ -240,7 +245,7 @@ test('a list as it is reads the feed, a condition makes it a search, and another
 
 test('the newest is selected and plays, and up and down move it', async () => {
   const { user } = renderEvents('?show=detections', 1600);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   await waitFor(() => {
     expect(current()).toHaveAttribute('data-event-id', 'd-person');
   });
@@ -275,7 +280,7 @@ test("the pane plays a newer event in its camera's whole window, from the lead-i
     width: 1600,
     rolls: { preRollMs: 8000, postRollMs: 20_000 },
   });
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   const go = async (id: string) => {
     const row = rowButton(id);
     if (row === null) throw new Error('no row');
@@ -310,7 +315,7 @@ test("the pane plays a newer event in its camera's whole window, from the lead-i
 
 test('a saved filter reads the feed under it, and its search passes it too', async () => {
   const { box, searched, user } = renderEvents('?filter=rule-door', 1600);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   await waitFor(() => {
     expect(box.feedAsks().at(-1)?.query.get('filter')).toBe('rule-door');
   });
@@ -325,19 +330,19 @@ test('a saved filter reads the feed under it, and its search passes it too', asy
 
 test('an old view or rule address opens its filter; Alerts is Detections', async () => {
   renderEvents('?view=mine', 1600);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   await waitFor(() => {
     expect(window.location.hash).toBe('#/events?filter=mine');
   });
   cleanup();
   renderEvents('rules/rule-door', 1600);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   await waitFor(() => {
     expect(window.location.hash).toBe('#/events?filter=rule-door');
   });
   cleanup();
   renderEvents('?show=alerts', 1600);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   await waitFor(() => {
     expect(window.location.hash).toBe('#/events?show=detections');
   });
@@ -388,7 +393,7 @@ test('up and down belong to the results region alone, and not to a field in it',
 
 test('a live-only user gets no player: the details and the way to live, and no recording asked', async () => {
   const { asked } = renderEvents('?show=detections', { width: 1600, me: LIVE_ONLY });
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   const pane = screen.getByRole('complementary', { name: 'Player' });
   expect(await within(pane).findByText('Live view only for this camera.')).toBeInTheDocument();
   expect(within(pane).getByRole('link', { name: 'Go to live' })).toHaveAttribute(
@@ -402,7 +407,7 @@ test('a live-only user gets no player: the details and the way to live, and no r
 
 test('opening an address does not change the list remembered; a list picked does', async () => {
   const { user } = renderEvents('?show=detections', 1600);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   expect(window.localStorage.getItem('bullseye.feedChoice.u1')).toBeNull();
   await user.click(within(filtersNav()).getByRole('button', { name: 'All events' }));
   expect(window.localStorage.getItem('bullseye.feedChoice.u1')).toBe('all');
@@ -410,7 +415,7 @@ test('opening an address does not change the list remembered; a list picked does
 
 test('detections keep to the user cameras, and all events takes in the server', async () => {
   const { box, user } = renderEvents('?show=detections', 1600);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   await waitFor(() => {
     expect(box.feedAsks().at(-1)?.query.getAll('camera')).toContain('gate');
   });
@@ -434,7 +439,7 @@ test('a search after the feed starts fresh, and nothing is selected while result
     width: 1600,
     holdSearch: (n) => (n === 2 ? held : n === 3 ? held3 : null),
   });
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   // A search, its first answer.
   await chooseTime('Last 7 days', user);
   await waitFor(() => {
@@ -468,7 +473,7 @@ test('a search after the feed starts fresh, and nothing is selected while result
 test('a row is one line: a bell when it notifies me, the name, its count; no badges, pin or hide at rest', async () => {
   // ("cluttered, needs elegance"): the icon, the name, the count; nothing else.
   renderEvents('?show=detections', 1600);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   const door = await waitFor(() => {
     const row = within(filtersNav())
       .getByRole('button', { name: /^Front door people/ })
@@ -493,7 +498,7 @@ test('a row is one line: a bell when it notifies me, the name, its count; no bad
 
 test('Edit list: grips, pin and hide on every row, hidden ones greyed, All events and Detections stay put, Done closes it', async () => {
   const { user } = renderEvents('?show=detections', 1600);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   await user.click(await screen.findByRole('button', { name: 'Edit list' }));
   const nav = filtersNav();
   expect(within(nav).getByRole('button', { name: 'Move My cars' })).toBeInTheDocument();
@@ -513,11 +518,11 @@ test('Edit list: grips, pin and hide on every row, hidden ones greyed, All event
 
 test('+ New filter opens an editor for a draft; back to the results leaves nothing saved', async () => {
   const { user, box } = renderEvents('?show=detections', 1600);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   await user.click(await within(filtersNav()).findByRole('button', { name: 'New filter' }));
   expect(await screen.findByRole('region', { name: 'New filter: conditions' })).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Back to the results' }));
-  expect(await screen.findByText(/results?$/)).toBeInTheDocument();
+  expect(await screen.findByText('Results')).toBeInTheDocument();
   expect(box.asked.some((one) => one.method === 'POST' && one.path === 'filters')).toBe(false);
   expect(filterNames()).not.toContain('New filter');
 });
@@ -539,7 +544,7 @@ test('make a filter for this zone opens a new filter of the camera and zone, on 
 
 test('on a filter that notifies me, the pane shows only Why is this here?; opened, it ends with Pause notifications for 1 h', async () => {
   const { box, user, asked } = renderEvents('?filter=rule-door', 1600);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   const pane = screen.getByRole('complementary', { name: 'Player' });
   // Why: asked of the server only when opened (this fake box has no answer: one quiet line).
   const why = await within(pane).findByRole('button', { name: 'Why is this here?' });
@@ -573,7 +578,7 @@ test('on a filter that notifies me, the pane shows only Why is this here?; opene
 
 test("a saved filter's urgent events come first under Critical, as Alerts had them", async () => {
   renderEvents('?filter=rule-door', 1600);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   await waitFor(() => {
     expect(current()).toHaveAttribute('data-event-id', 'e-urgent');
   });
@@ -582,7 +587,7 @@ test("a saved filter's urgent events come first under Critical, as Alerts had th
 
 test('on a phone the editor is its own full-screen sheet, named for the filter, not inside the Filters sheet', async () => {
   const { user } = renderEvents('?filter=rule-door', 375);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   await user.click(screen.getByRole('button', { name: /^Saved filter/ }));
   await user.click(screen.getByRole('menuitem', { name: /^Edit conditions/ }));
   const filters = await screen.findByRole('dialog', { name: 'Filters' });
@@ -615,7 +620,7 @@ test("a notice's link plays its event on a cold load, outside the list shown, af
   const { user } = renderEvents('?event=event-far', { width: 1600, kept: { 'event-far': FAR } });
   const pane = screen.getByRole('complementary', { name: 'Player' });
   expect(await within(pane).findByRole('region', { name: 'Porch' })).toBeInTheDocument();
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   // The address is the list's again; the event keeps playing, and no row is marked selected.
   await waitFor(() => {
     expect(window.location.hash).not.toContain('event=');
@@ -632,7 +637,7 @@ test("a notice's link plays its event on a cold load, outside the list shown, af
 
 test("a notice's link to an event the list holds selects its row (a feed row by its event)", async () => {
   renderEvents('?event=event-d-car', { width: 1600 });
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   await waitFor(() => {
     expect(current()).toHaveAttribute('data-event-id', 'd-car');
   });
@@ -646,7 +651,7 @@ test("a notice's link to an event the list holds selects its row (a feed row by 
 
 test("on a phone a notice's link to an event the list holds opens it, with no word of it gone", async () => {
   renderEvents('?event=event-d-car', 375);
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   expect(await screen.findByRole('dialog')).toBeInTheDocument();
   expect(screen.queryByText('This event is no longer kept.')).toBeNull();
 });
@@ -655,7 +660,7 @@ test("Up or Down from a notice's event the list does not hold starts at the newe
   renderEvents('?event=event-far', { width: 1600, kept: { 'event-far': FAR } });
   const pane = screen.getByRole('complementary', { name: 'Player' });
   expect(await within(pane).findByRole('region', { name: 'Porch' })).toBeInTheDocument();
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   // A modifier or a dialog keeps the keys from the results: the link stays.
   const region = document.querySelector<HTMLElement>('li[data-event-id]')?.closest('div');
   if (region === null || region === undefined) throw new Error('no results');
@@ -678,7 +683,7 @@ test("a notice's link to an event no longer kept says so, on a wide screen and o
   const phone = renderEvents('?event=event-gone', 375);
   expect(await screen.findByText('This event is no longer kept.')).toBeInTheDocument();
   expect(screen.queryByRole('dialog')).toBeNull();
-  await screen.findByText(/results?$/);
+  await screen.findByText('Results');
   const first = rowButton('d-person');
   if (first === null) throw new Error('no result');
   await phone.user.click(first);

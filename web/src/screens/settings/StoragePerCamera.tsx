@@ -68,7 +68,7 @@ function scrollToSection(section: HTMLElement | null): void {
 }
 
 /**
- * A quality's cell: its size, then its numbers as the camera's Retention rows say them (look C, Task 7): "5 of 100 d",
+ * A quality's cell: its size, then its numbers as the camera's Retention rows say them: "5 of 100 d",
  * "100 d" at its limit, "up to 12 h" under a cap. A deleted camera's footage goes first for space; a stream that
  * stopped is not recording; a dash for a stream it does not have.
  */
@@ -197,7 +197,7 @@ export function StoragePerCamera({
   // Under fixed days no share applies: no camera has its own.
   const shares = storage.strategy === 'space' ? overrides.shares : NO_SHARES;
   const splits = storage.strategy === 'space' ? overrides.splits : NO_SPLITS;
-  /** Each camera's numbers, from its own streams and settings, as its Retention panel works them out (Task 7). */
+  /** Each camera's numbers, from its own streams and settings, as its Retention panel works them out. */
   const numbers = useMemo(() => {
     const result = new Map<string, CellNumbers>();
     if (!overrides.answered) return result;

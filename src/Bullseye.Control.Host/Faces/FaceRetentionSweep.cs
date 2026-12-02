@@ -9,7 +9,7 @@ namespace Bullseye.Control.Host.Faces;
 public readonly record struct FaceSweepResult(int UnknownRows, int Vectors, int CamerasFailed, bool ClockJumped = false);
 
 /// <summary>
-/// Face retention (1h Task 8). Every <see cref="Every"/>, the first time <see cref="FirstRunAfter"/> after the start, per camera with that
+/// Face retention. Every <see cref="Every"/>, the first time <see cref="FirstRunAfter"/> after the start, per camera with that
 /// camera's resolved settings, read at each run:
 /// <list type="bullet">
 /// <item><c>analysis.unknown_face_days</c>: the face crops and vectors of objects none of whose faces named a person, once all of them

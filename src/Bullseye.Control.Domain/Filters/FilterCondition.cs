@@ -4,7 +4,7 @@ using Bullseye.Control.Domain.Analysis;
 namespace Bullseye.Control.Domain.Filters;
 
 /// <summary>
-/// One condition of a filter (R2): a record with two forms, a query over <c>events</c> (the feed, Search and the past) and an
+/// One condition of a filter: a record with two forms, a query over <c>events</c> (the feed, Search and the past) and an
 /// in-memory predicate over one <see cref="FilterEvent"/> (subscriptions and rules as events arrive). Both forms must agree on every event:
 /// the shared table of <c>FilterConditionEquivalenceTests</c> checks them, and a kind without its rows there does not merge. Kinds are only
 /// ever added; each has its <see cref="Kind"/> name in the stored JSON.
@@ -101,7 +101,7 @@ public sealed record TimeCondition(WeekSchedule Hours) : EventCondition
 }
 
 /// <summary>
-/// The mode the event started in (Home and Away, spec 2026-11-23): <c>events.mode</c>, stamped once as the event is written, so an event that
+/// The mode the event started in (Home and Away, 2026-11-23): <c>events.mode</c>, stamped once as the event is written, so an event that
 /// runs past a switch keeps its mode. Only an include list (one mode or more); an event from before modes existed has no mode and passes
 /// none, in both forms.
 /// </summary>
@@ -144,7 +144,7 @@ public sealed record AnyOfCondition(IReadOnlyList<IReadOnlyList<FilterCondition>
 /// The object's label (an empty include list is any label, so the condition alone asks for an object: the built-in Detections) and its least
 /// confidence. <see cref="MinConfidence"/> null inherits what the detector kept (the camera's threshold); a value only raises it,
 /// except that with <c>detection.keep_weak</c> on it may go down to the floor: a group with a least confidence of its own lets weak detections
-/// through (F7, <see cref="FilterGroup.AdmitsWeak"/>). An object without a score fails a least confidence.
+/// through (<see cref="FilterGroup.AdmitsWeak"/>). An object without a score fails a least confidence.
 /// </summary>
 public sealed record LabelCondition(Pick<string> Labels, double? MinConfidence) : ObjectCondition
 {
@@ -170,8 +170,8 @@ public sealed record LabelCondition(Pick<string> Labels, double? MinConfidence) 
 /// <summary>
 /// The zones the object entered: one of the included (none is any), none of the left out. Zones are named by id or by name, the names read
 /// against the zones of the moment (<see cref="FilterContext.ZoneIds"/>); an included name no zone has passes nothing. With
-/// <see cref="WholeFrameWhenPtzAway"/> (the default since 2026-11-22, owner: "during PTZ, detections should still become events"), an object
-/// seen while its PTZ camera was turned away from its home view (D26; where it points not known counts as turned) passes the included zones
+/// <see cref="WholeFrameWhenPtzAway"/> (the default since 2026-11-22, so detections during PTZ still become events, owner), an object
+/// seen while its PTZ camera was turned away from its home view (where it points not known counts as turned) passes the included zones
 /// on the cameras that own one of them: the whole picture stands for the zones there. Off, the filter stays silent while the camera is turned.
 /// </summary>
 public sealed record ZoneCondition(Pick<ZonePick> Zones, bool WholeFrameWhenPtzAway = true) : ObjectCondition
@@ -256,13 +256,13 @@ internal static class Picks
 }
 
 /// <summary>
-/// One AND group in both forms: its event conditions each, and its object conditions bound to one object. A weak detection (F7) passes only a
+/// One AND group in both forms: its event conditions each, and its object conditions bound to one object. A weak detection passes only a
 /// group that <see cref="AdmitsWeak"/>.
 /// </summary>
 internal static class FilterGroup
 {
     /// <summary>
-    /// Whether the group lets a weak detection through (F7): it asks for a least confidence of its own, which is the only way a filter asks
+    /// Whether the group lets a weak detection through: it asks for a least confidence of its own, which is the only way a filter asks
     /// below the camera's threshold, or it holds OR groups, which each decide for themselves. Every other group, an empty one (All events)
     /// included, sees only what passes the camera's threshold, as every screen did before weak detections were kept.
     /// </summary>
@@ -290,7 +290,7 @@ internal static class FilterGroup
         {
             switch (condition)
             {
-                // An OR group's groups inherit a read this group holds itself: "person, red top, in the Gate or the Door zone" (1g D4).
+                // An OR group's groups inherit a read this group holds itself: "person, red top, in the Gate or the Door zone".
                 case AnyOfCondition anyOf when !anyOf.Groups.Any(inner => Passes(inner, e, context, AdmitsWeak(inner), handsDown)):
                     return false;
                 case AnyOfCondition:
@@ -307,7 +307,7 @@ internal static class FilterGroup
     }
 
     /// <summary>
-    /// Whether the group reads a module's read event (1g D4): it holds a condition on the read's own facts (its text or its lists), itself or
+    /// Whether the group reads a module's read event: it holds a condition on the read's own facts (its text or its lists), itself or
     /// in one of its OR groups ("vehicle, and plate A or on list B"). Such a group binds its own object conditions to the object the read is
     /// about as well (<see cref="FilterEvent.ReadObjects"/>): "a vehicle, on the list, in the Gate zone" is the read and its vehicle. Results
     /// kept on the object's own event need no binding (<see cref="ReadsEnrichment"/>). Its OR groups inherit the binding only from a read it

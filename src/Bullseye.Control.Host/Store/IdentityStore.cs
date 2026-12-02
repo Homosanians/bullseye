@@ -4,15 +4,15 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Store;
 
-/// <summary>A known someone or something (D13): a known vehicle of the plates module, a person of the faces module.</summary>
+/// <summary>A known someone or something: a known vehicle of the plates module, a person of the faces module.</summary>
 public sealed record Identity(string Id, string Module, string Kind, string? Name, DateTimeOffset Created, string CreatedBy, DateTimeOffset Updated);
 
-/// <summary>One thing an identity is known by: a plate text (1f), a face (1h). <see cref="SearchKey"/> is its folded form.</summary>
+/// <summary>One thing an identity is known by: a plate text, a face. <see cref="SearchKey"/> is its folded form.</summary>
 public sealed record IdentityMember(string Id, string IdentityId, string Module, string MemberKind, string Value, string? SearchKey, DateTimeOffset Created);
 
 /// <summary>
-/// The identities and their members: <c>identities</c> and <c>identity_members</c> in <c>control.sqlite</c> (1f Task 10). One schema
-/// for every module (Q2); every row carries its module, and a member takes its identity's. Identities are kept until deleted: the
+/// The identities and their members: <c>identities</c> and <c>identity_members</c> in <c>control.sqlite</c>. One schema
+/// for every module; every row carries its module, and a member takes its identity's. Identities are kept until deleted: the
 /// events purge never touches them. Deleting an identity deletes its members and its list memberships (ON DELETE CASCADE).
 /// </summary>
 public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
@@ -29,6 +29,18 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
     /// <exception cref="ArgumentException">The kind is not one of <see cref="Kinds"/>.</exception>
     public Identity Create(string module, string kind, string? name, string createdBy)
     {
+        Identity identity = Unsaved(module, kind, name, createdBy);
+        database.Write((connection, transaction) => Insert(connection, transaction, identity));
+        return identity;
+    }
+
+    /// <summary>
+    /// An identity of <paramref name="kind"/> made but not yet written, for a change that writes it with others in one transaction
+    /// (<see cref="FaceSampleStore.Move"/>); <see cref="Create"/> otherwise.
+    /// </summary>
+    /// <exception cref="ArgumentException">The kind is not one of <see cref="Kinds"/>.</exception>
+    internal Identity Unsaved(string module, string kind, string? name, string createdBy)
+    {
         ArgumentException.ThrowIfNullOrEmpty(module);
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(createdBy);
@@ -38,21 +50,22 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
         }
 
         DateTimeOffset now = time.GetUtcNow();
-        var identity = new Identity(GlobalIds.New(now, Random), module, kind, name, now, createdBy, now);
-        database.Write((connection, transaction) =>
-        {
-            using SqliteCommand command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.CommandText = $"INSERT INTO identities ({IdentityColumns}) VALUES ($id, $module, $kind, $name, $at, $by, $at);";
-            command.Parameters.AddWithValue("$id", identity.Id);
-            command.Parameters.AddWithValue("$module", module);
-            command.Parameters.AddWithValue("$kind", kind);
-            command.Parameters.AddWithValue("$name", (object?)name ?? DBNull.Value);
-            command.Parameters.AddWithValue("$at", now.ToUnixTimeMilliseconds());
-            command.Parameters.AddWithValue("$by", createdBy);
-            return command.ExecuteNonQuery();
-        });
-        return identity;
+        return new Identity(GlobalIds.New(now, Random), module, kind, name, now, createdBy, now);
+    }
+
+    /// <summary>Writes an identity <see cref="Unsaved"/> made, inside the caller's transaction of <c>control.sqlite</c>.</summary>
+    internal static int Insert(SqliteConnection connection, SqliteTransaction transaction, Identity identity)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"INSERT INTO identities ({IdentityColumns}) VALUES ($id, $module, $kind, $name, $at, $by, $at);";
+        command.Parameters.AddWithValue("$id", identity.Id);
+        command.Parameters.AddWithValue("$module", identity.Module);
+        command.Parameters.AddWithValue("$kind", identity.Kind);
+        command.Parameters.AddWithValue("$name", (object?)identity.Name ?? DBNull.Value);
+        command.Parameters.AddWithValue("$at", identity.Created.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$by", identity.CreatedBy);
+        return command.ExecuteNonQuery();
     }
 
     /// <summary>The most identities <see cref="Cached"/> remembers; past it the cache starts again empty. Above the audit's largest page.</summary>
@@ -324,7 +337,7 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
 
     /// <summary>
     /// The module's identities with a member whose folded form is <paramref name="searchKey"/> ("Add to list" finds the known vehicle
-    /// a read belongs to, D13), oldest first.
+    /// a read belongs to), oldest first.
     /// </summary>
     public IReadOnlyList<Identity> FindByKey(string module, string searchKey)
     {
