@@ -24,6 +24,8 @@ export interface CountProps {
   of?: number;
   /** Where it sits: the host's placement only (a row's end), never its look. */
   className?: string;
+  /** What the figure counts, on hover ("In the last 24 h"). */
+  title?: string;
   'aria-hidden'?: boolean;
 }
 
@@ -31,9 +33,9 @@ export interface CountProps {
  * A count's figure on its own: regular weight, muted, figures of one width, the size of the text
  * around it. `TitleCount` draws it after a title; a row draws it at its end (`CheckboxTree`).
  */
-export function Count({ count, of, className, 'aria-hidden': hidden }: CountProps) {
+export function Count({ count, of, className, title, 'aria-hidden': hidden }: CountProps) {
   return (
-    <span className={cx(styles.count, className)} aria-hidden={hidden}>
+    <span className={cx(styles.count, className)} title={title} aria-hidden={hidden}>
       {words(count, of)}
     </span>
   );
@@ -45,6 +47,11 @@ export interface TitleCountProps {
   count?: CountValue;
   /** The whole the count is part of: "Cameras 3 of 10" while a filter hides some. */
   of?: number;
+  /**
+   * A zero is not said: the title alone where nothing to count is the calm state (Health with no
+   * problems), not "Health 0". Without it a zero is a count like any other ("Cameras 0").
+   */
+  hideZero?: boolean;
 }
 
 /**
@@ -52,11 +59,12 @@ export interface TitleCountProps {
  * count in regular weight, muted and tabular, `--space-2` after it. Inside the heading element it
  * names: the count is read with the title ("Cameras 10"). Never "Cameras (10)" or "50+ results".
  */
-export function TitleCount({ title, count, of }: TitleCountProps) {
+export function TitleCount({ title, count, of, hideZero = false }: TitleCountProps) {
+  const said = count !== undefined && !(hideZero && count === 0);
   return (
     <span className={styles.titleCount}>
       <span className={styles.title}>{title}</span>
-      {count !== undefined && (
+      {said && (
         <>
           {/* A space for the name read out ("Cameras 10"); the gap draws it. */}{' '}
           <Count count={count} of={of} />

@@ -3993,7 +3993,7 @@ function TitleCountPattern() {
     <Block
       id="title-count"
       title="A count follows its title"
-      rule="Every heading with a count is one part, TitleCount: the title in bold, then the count in regular weight, muted and tabular, --space-2 after it (Cameras 10, Health 3, Results 50+). Never in brackets, never the count first in words. A page title, a Card's count and a Collapsible's count all draw it; designSystem.test.ts refuses a .count class in any other sheet."
+      rule="Every heading with a count is one part, TitleCount: the title in bold, then the count in regular weight, muted and tabular, --space-2 after it (Cameras 10, Health 3, Results 50+). Never in brackets, never the count first in words. A zero is said unless nothing to count is the calm state: then hideZero leaves the title alone (Health, not Health 0). A page title, a Card's count and a Collapsible's count all draw it, a row's count its Count figure; designSystem.test.ts refuses a class named like a count in any other sheet unless it only places a Count."
     >
       <TitleCountSpecimen />
     </Block>

@@ -2220,6 +2220,9 @@ export const english = {
       bestAtInfo: 'Where in the track the best face was: 0% its start, 100% its end.',
       bestCut: 'Best cut',
     },
+    search: {
+      results: 'Results',
+    },
   },
   smart_search: {
     metrics: {

@@ -10,6 +10,8 @@ export interface CardProps {
   title?: string;
   /** How many the card holds, after its title (`TitleCount`): "Health 3", "History 5+". */
   count?: CountValue;
+  /** No count while it is 0: the title alone (`TitleCount` `hideZero`). */
+  hideZero?: boolean;
   icon?: LucideIcon;
   /** Content at the right end of the header, such as a text link. */
   action?: ReactNode;
@@ -28,6 +30,7 @@ export interface CardProps {
 export function Card({
   title,
   count,
+  hideZero = false,
   icon,
   action,
   status,
@@ -38,7 +41,8 @@ export function Card({
   className,
 }: CardProps) {
   const titleId = useId();
-  const named = count === undefined ? title : <TitleCount title={title} count={count} />;
+  const named =
+    count === undefined ? title : <TitleCount title={title} count={count} hideZero={hideZero} />;
 
   return (
     <section

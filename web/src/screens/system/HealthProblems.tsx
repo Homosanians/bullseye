@@ -199,8 +199,10 @@ function ActiveProblems({ names }: { names: ReadonlyMap<string, string> }): JSX.
   return (
     <Card
       title={t('healthProblems.title')}
-      // How many hold now, once read: never a count before the first answer.
+      // How many hold now, once read: never a count before the first answer, and none at all
+      // while nothing is wrong ("Health", not "Health 0").
       {...(problems === null ? {} : { count: shown.length })}
+      hideZero
     >
       {failed !== null ? (
         <LoadFailure
