@@ -427,9 +427,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
    * The splits (Split off): the sightings kept in a group and those taken apart. One is there from
    * the start, so the split warning can be seen: track-2a was split off from face-1 (Person A).
    */
-  const splits: { kept: string[]; apart: string[] }[] = [
-    { kept: ['face-1'], apart: ['track-2a'] },
-  ];
+  const splits: { kept: string[]; apart: string[] }[] = [{ kept: ['face-1'], apart: ['track-2a'] }];
   /** Whether the sighting was split off from the person earlier, by the server's rule (PR 548). */
   function splitFrom(sightingId: string, identity: StoredIdentity): boolean {
     const across = splits.flatMap((split) =>
