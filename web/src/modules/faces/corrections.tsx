@@ -208,6 +208,12 @@ export function FaceActions({
         }}
       />
       {failures.announcer}
+      {/*
+       * The picker is a Popover at the page's top level, opened from a menu command rather than a
+       * button of its own: this names it as this "⋯"'s, so the focus going into it (its search
+       * field) or a press in it is inside for `useDismiss`, and it does not close as it opens.
+       */}
+      {moving && !phone && <span hidden aria-controls={panelId} />}
       {moving && (
         <WhoIsThisPanel
           anchor={anchor}
