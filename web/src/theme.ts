@@ -149,6 +149,13 @@ export function followAccountTheme(
   const copy = readKey(userKey(person.id));
   const known = person.theme ?? (isChoice(copy) ? copy : null);
   if (known !== null) applyThemeChoice(known);
+  else {
+    // Nothing of this person's yet: the choice the account would take (the browser's own from
+    // before, else System), at once, so the last person's theme never stays on screen while the
+    // account is read or when it cannot be. Not remembered until the account says.
+    const browser = readKey(BROWSER_KEY);
+    applyThemeChoice(browser === 'light' || browser === 'dark' ? browser : 'system', false);
+  }
   // A choice made before the account answers is the newest: the answer does not undo it.
   let chosen = false;
   let attempt = 0;
@@ -193,6 +200,8 @@ export function followAccountTheme(
     current = false;
     saveToAccount = null;
     user = null;
+    // A "not saved" mark is this person's: the next one's Theme control starts unmarked.
+    setFailure(null);
   };
 }
 
