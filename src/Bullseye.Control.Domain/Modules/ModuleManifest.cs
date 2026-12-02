@@ -370,6 +370,13 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
     /// </summary>
     public bool StaticPlaces { get; init; }
 
+    /// <summary>
+    /// A box cut at the picture's bottom edge may be a second-pass moment (<see cref="Tier2.Tier2Moments.Largest"/>): a person nearest the
+    /// camera is cut at the feet while the head is whole. A box cut at the top or a side never is, as what the module reads may be cut there.
+    /// False: a moment's box is off every edge (a plate at the bottom of a cut car may be out of the picture).
+    /// </summary>
+    public bool BottomCutMoments { get; init; }
+
     /// <summary>Whether the second pass reads the moments near each other in one job: <see cref="PoolMoments"/> or a <see cref="ConsensusKey"/>.</summary>
     public bool Pooled => PoolMoments || ConsensusKey is not null;
 
