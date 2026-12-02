@@ -1,0 +1,10 @@
+.sourceCode {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--font-size-sm);
+}
+
+.licence {
+  color: var(--color-text-tertiary-small);
+}

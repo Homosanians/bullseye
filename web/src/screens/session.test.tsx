@@ -900,14 +900,14 @@ test('the user menu signs out, by keyboard, and closes on Escape', async () => {
   expect(avatar).toHaveAttribute('aria-haspopup', 'menu');
   expect(avatar).toHaveAttribute('aria-expanded', 'false');
   await user.click(avatar);
-  await waitFor(() =>
-    expect(screen.getByRole('menuitem', { name: 'Change password' })).toHaveFocus(),
-  );
+  await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Preferences' })).toHaveFocus());
   await user.keyboard('{Escape}');
   await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
   await waitFor(() => expect(avatar).toHaveFocus());
 
   await user.keyboard('{Enter}');
+  // Preferences, Change password, then Sign out.
+  await user.tab();
   await user.tab();
   await user.keyboard('{Enter}');
   expect(signedOut).toBe(1);
@@ -1059,7 +1059,8 @@ test('the account menu closes when the focus leaves it', async () => {
 
   await user.click(screen.getByRole('button', { name: 'Signed in as Admin' }));
   expect(screen.getByRole('menu')).toBeInTheDocument();
-  // Past the two items of the menu.
+  // Past the three items of the menu.
+  await user.tab();
   await user.tab();
   await user.tab();
 
@@ -1121,4 +1122,45 @@ test('the reason the Create button is off is announced', async () => {
   await waitFor(() => {
     expect(hint()).toBeEmptyDOMElement();
   });
+});
+
+const REPOSITORY = 'https://github.com/Homosanians/bullseye';
+
+test('the sign-in page links to the repository, with no commit and no version asked for', async () => {
+  const box = createMockControlPlane();
+  await signInForm(box);
+
+  expect(screen.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', REPOSITORY);
+  expect(screen.getByText('Licensed under AGPL-3.0-or-later')).toBeVisible();
+});
+
+test('the sign-in page never links to a commit, even if the answer names one', async () => {
+  const box = createMockControlPlane();
+  const { fetch } = intercept(box, (method, path) =>
+    method === 'GET' && path === 'session'
+      ? Response.json({
+          state: 'signedOut',
+          userName: null,
+          me: null,
+          version: '0.0.0-lan+deadbee1',
+        })
+      : undefined,
+  );
+  renderGate(box, fetch);
+
+  await screen.findByRole('form', { name: 'Sign in' });
+  expect(screen.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', REPOSITORY);
+});
+
+test('the first-run page links to the repository too', async () => {
+  const box = createMockControlPlane();
+  const { fetch } = intercept(box, (method, path) =>
+    method === 'GET' && path === 'session'
+      ? Response.json({ state: 'setup', userName: null, me: null })
+      : undefined,
+  );
+  renderGate(box, fetch);
+
+  expect(await screen.findByRole('heading', { name: 'Create the admin account' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Source code' })).toHaveAttribute('href', REPOSITORY);
 });

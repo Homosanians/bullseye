@@ -302,7 +302,8 @@ export function SystemCards({
                 <a
                   href={hrefs[state]}
                   className={styles.cardState}
-                  data-state={state}
+                  // The state's colour only while a camera is in it: a zero needs no attention.
+                  data-state={states[state] > 0 ? state : undefined}
                   aria-label={`${states[state]} ${STATE_WORDS[state]}`}
                 >
                   <span className={styles.cardStateCount}>{states[state]}</span>

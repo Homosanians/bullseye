@@ -293,7 +293,7 @@ public sealed class CatchUpSweep : BackgroundService
     /// <summary>The track's moments in time order: where its box was largest, its best frame without one, its start without either; within one short read.</summary>
     private static List<DateTimeOffset> Moments(CatchUpObject item, ModuleTier2 tier2)
     {
-        IReadOnlyList<DateTimeOffset> best = Tier2Moments.Largest(item.BoxPath, item.Start, tier2.Moments);
+        IReadOnlyList<DateTimeOffset> best = Tier2Moments.Largest(item.BoxPath, item.Start, tier2.Moments, bottomCut: tier2.BottomCutMoments);
         DateTimeOffset[] ordered = best.Count > 0 ? [.. best.Order()] : [item.BestFrame ?? item.Start];
         return [.. ordered.Where(moment => moment - ordered[0] <= Tier2Tracks.PooledSpan)];
     }

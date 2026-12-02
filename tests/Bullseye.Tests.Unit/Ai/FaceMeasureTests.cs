@@ -42,7 +42,7 @@ public sealed class FaceMeasureTests
         (PixelRect region, int maxSide) = Assert.Single(detector.Calls);
         // 30 % of the person box's height from its top, a tenth of its height above it, a quarter of its width each side.
         Assert.Equal(new PixelRect(700, 120, 600, 320), region);
-        Assert.Equal(FaceMeasure.HeadRegion(Person, Width, Height), region);
+        Assert.Equal(FaceHead.Region(Person, Width, Height), region);
         Assert.Equal(1f, FaceCanvas.For(region.Width, region.Height, maxSide).Scale);
 
         Tier2Finding face = Assert.Single(found);
@@ -84,21 +84,7 @@ public sealed class FaceMeasureTests
         Assert.False(FaceMeasure.Cut(Person, Width, Height));
     }
 
-    [Fact]
-    public void A_normal_job_still_looks_in_the_whole_box_on_the_detector_s_own_canvas()
-    {
-        var detector = new Recorder([Face]);
-        using ITier2Models models = new FaceTier2Family(_ => new FaceStages(detector, new NoEmbedder())).Load(default);
-
-        Tier2Frame frame = Frame(Person, measure: false);
-        models.Run(frame, default);
-
-        (PixelRect region, int maxSide) = Assert.Single(detector.Calls);
-        Assert.Equal(FaceTier2Family.Region(frame), region);
-        Assert.Equal(FaceModule.DetectorInput, maxSide);
-    }
-
-    private static Tier2Frame Frame(PixelRect person, bool measure)
+    internal static Tier2Frame Frame(PixelRect person, bool measure)
     {
         var frame = new DecodedFrame(T0, Width, Height, new byte[Width * Height * 3], new GreyPlane(8, 8, new byte[64]));
         var box = new Box((float)person.X / Width, (float)person.Y / Height, (float)person.Right / Width, (float)person.Bottom / Height);
@@ -111,7 +97,7 @@ public sealed class FaceMeasureTests
     }
 
     /// <summary>A detector that finds the given faces wherever they lie in its region, and records each region and canvas it was handed.</summary>
-    private sealed class Recorder(IReadOnlyList<PixelRect> faces) : IFaceDetector
+    internal sealed class Recorder(IReadOnlyList<PixelRect> faces) : IFaceDetector
     {
         public List<(PixelRect Region, int MaxSide)> Calls { get; } = [];
 
@@ -139,7 +125,7 @@ public sealed class FaceMeasureTests
         }
     }
 
-    private sealed class NoEmbedder : IFaceEmbedder
+    internal sealed class NoEmbedder : IFaceEmbedder
     {
         public int Calls { get; private set; }
 

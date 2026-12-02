@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApi } from '../../api/context';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { DeliverySettings, DeliverySettingsRequest, WeekSchedule } from '../../api/types';
 import { useSaveFailures, type SaveFailure } from '../../components/saveFailure';
 import { Select } from '../../components/Select';
 import { SettingGroup, SettingRow } from '../../components/SettingRow';
 import { Switch } from '../../components/Switch';
 import { WeekScheduleField } from '../../components/WeekScheduleField';
+import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { describeError } from '../errors';
 import { formatDayTime, LEVEL_WORDS, NIGHTS, PAUSE_CHOICES } from './deliveryText';
 import styles from './notifications.module.css';
@@ -59,9 +60,22 @@ const deviceZone = (): string | null => {
 
 /**
  * How notices reach me, beside the Events page's subscriptions (what notifies
- * me): the channels each level uses, quiet hours, and pause all. Every control saves itself.
+ * me): Preferences › Account's Notifications card, with the channels each level uses, my e-mail
+ * address (`email`, a row that saves itself), quiet hours and pause all. Every control saves itself.
  */
-export function DeliveryCards({ now = () => new Date() }: { now?: () => Date }) {
+export function DeliveryCards({
+  now = () => new Date(),
+  email,
+  after,
+  info,
+}: {
+  now?: () => Date;
+  email?: ReactNode;
+  /** Rows after Pause until: Your devices' row on a phone (mockup, 2026-12-02). */
+  after?: ReactNode;
+  /** The card's (i): what notifies you is chosen elsewhere. */
+  info?: ReactNode;
+}) {
   const api = useApi();
   const save = useCallback((next: DeliverySettings) => api.putDelivery(requestOf(next)), [api]);
   const failures = useSaveFailures();
@@ -105,28 +119,30 @@ export function DeliveryCards({ now = () => new Date() }: { now?: () => Date }) 
   if (value === null) return null;
 
   return (
-    <>
-      <ChannelsCard
+    <SettingGroup title="Notifications" info={info}>
+      <ChannelsRow
         value={value}
         failureOf={failures.of}
         onChange={change}
         closeOnSave={closeOnSave}
       />
-      <QuietHoursCard
+      {email}
+      <QuietHoursRows
         value={value}
         failureOf={failures.of}
         onChange={change}
         closeOnSave={closeOnSave}
       />
-      <PauseCard
+      <PauseRow
         value={value}
         failureOf={failures.of}
         onChange={change}
         closeOnSave={closeOnSave}
         now={now}
       />
+      {after}
       {failures.announcer}
-    </>
+    </SettingGroup>
   );
 }
 
@@ -139,8 +155,29 @@ interface CardProps {
   closeOnSave: (control: string, close: (() => void) | undefined) => void;
 }
 
+/** What the levels do, behind the Channels (i) rather than as lines under each level (copy budget). */
+const CHANNELS_INFO = [
+  "A filter's Notify picks its level. Each level reaches you only by the channels turned on here.",
+  ...LEVEL_WORDS.map(
+    ({ label, info }) => `${label}: ${info.charAt(0).toLowerCase()}${info.slice(1)}`,
+  ),
+].join(' ');
+
+/** The channels any level uses, in the grid's order: "Push, e-mail", or "None". */
+function channelsSummary(value: DeliverySettings): string {
+  const used = value.available.filter((channel) =>
+    LEVEL_WORDS.some(({ level }) => value.channels[level].includes(channel)),
+  );
+  if (used.length === 0) return 'None';
+  return used
+    .map((channel, index) =>
+      index === 0 ? channelLabel(channel) : channelLabel(channel).toLowerCase(),
+    )
+    .join(', ');
+}
+
 /** The level × channel grid: which channels each level uses. */
-function ChannelsCard({ value, failureOf, onChange }: CardProps) {
+function ChannelsRow({ value, failureOf, onChange }: CardProps) {
   const flip = (level: (typeof LEVEL_WORDS)[number]['level'], channel: string, on: boolean) => {
     const others = value.channels[level].filter((one) => one !== channel);
     const channels = on ? [...others, channel] : others;
@@ -155,14 +192,20 @@ function ChannelsCard({ value, failureOf, onChange }: CardProps) {
       `${level}.${channel}`,
     );
   };
+  // On a phone (mockup, 2026-12-02) one row says the channels in use and opens the grid in a sheet.
+  const phone = useMediaQuery(PHONE_QUERY);
   return (
-    <SettingGroup
-      title="Channels for each level"
-      info="A filter's Notify picks its level. Each level reaches you only by the channels turned on here."
+    <SettingRow
+      {...(phone
+        ? { kind: 'choice' as const, summary: channelsSummary(value) }
+        : { kind: 'block' as const })}
+      label="Channels"
+      labelFor="group"
+      info={CHANNELS_INFO}
     >
       <div
         role="table"
-        aria-label="Channels for each level"
+        aria-label="Channels"
         className={styles.levelGrid}
         style={{ '--level-columns': value.available.length } as CSSProperties}
       >
@@ -176,11 +219,10 @@ function ChannelsCard({ value, failureOf, onChange }: CardProps) {
             </span>
           ))}
         </div>
-        {LEVEL_WORDS.map(({ level, label, info }) => (
+        {LEVEL_WORDS.map(({ level, label }) => (
           <div key={level} role="row" className={styles.levelRow}>
             <span role="rowheader" className={styles.levelName}>
               {label}
-              <span className={styles.levelInfo}>{info}</span>
             </span>
             {value.available.map((channel) => {
               const on = value.channels[level].includes(channel);
@@ -205,12 +247,12 @@ function ChannelsCard({ value, failureOf, onChange }: CardProps) {
           </div>
         ))}
       </div>
-    </SettingGroup>
+    </SettingRow>
   );
 }
 
 /** Quiet hours: a week of hours on my clock. Normal is held, important goes silent, critical goes. */
-function QuietHoursCard({ value, failureOf, onChange, closeOnSave }: CardProps) {
+function QuietHoursRows({ value, failureOf, onChange, closeOnSave }: CardProps) {
   const [painting, setPainting] = useState<WeekSchedule | null>(null);
   const timer = useRef<number | null>(null);
   useEffect(
@@ -231,11 +273,12 @@ function QuietHoursCard({ value, failureOf, onChange, closeOnSave }: CardProps) 
     }, PAINT_SETTLE_MS);
   };
   return (
-    <SettingGroup
-      title="Quiet hours"
-      info="In quiet hours normal notices are held back, important ones arrive without a sound, and critical ones arrive as usual. Held notices stay in Events."
-    >
-      <SettingRow label="Quiet hours" labelFor="group">
+    <>
+      <SettingRow
+        label="Quiet hours"
+        labelFor="group"
+        info="In quiet hours normal notices are held back, important ones arrive without a sound, and critical ones arrive as usual. Held notices stay in Events."
+      >
         {(ids) => (
           <Switch
             label="Quiet hours"
@@ -292,7 +335,7 @@ function QuietHoursCard({ value, failureOf, onChange, closeOnSave }: CardProps) 
           )}
         </SettingRow>
       )}
-    </SettingGroup>
+    </>
   );
 }
 
@@ -305,7 +348,7 @@ function clockOptions(server: string, device: string) {
 }
 
 /** Pause all until a moment: nothing but critical reaches me. */
-function PauseCard({
+function PauseRow({
   value,
   failureOf,
   onChange,
@@ -323,40 +366,36 @@ function PauseCard({
     ...PAUSE_CHOICES.map(({ value: choice, label }) => ({ value: choice, label })),
   ];
   return (
-    <SettingGroup
-      title="Pause all"
+    <SettingRow
+      kind="choice"
       info="While paused, only critical notices reach you. Everything else stays in Events."
+      summary={
+        options.find((option) => option.value === (paused === null ? 'off' : 'current'))?.label ??
+        ''
+      }
+      label="Pause until"
+      saveFailure={failureOf('pause')}
     >
-      <SettingRow
-        kind="choice"
-        summary={
-          options.find((option) => option.value === (paused === null ? 'off' : 'current'))?.label ??
-          ''
-        }
-        label="Pause until"
-        saveFailure={failureOf('pause')}
-      >
-        {(ids) => (
-          <Select
-            id={ids.controlId}
-            label="Pause until"
-            hideLabel
-            describedBy={ids.describedBy}
-            saveFailure={failureOf('pause')}
-            value={paused === null ? 'off' : 'current'}
-            options={options}
-            onChange={(event) => {
-              const choice = PAUSE_CHOICES.find((one) => one.value === event.target.value);
-              if (event.target.value === 'current') return;
-              closeOnSave('pause', ids.closeSheet);
-              onChange(
-                { ...value, pausedUntil: choice ? choice.until(now()).toISOString() : null },
-                'pause',
-              );
-            }}
-          />
-        )}
-      </SettingRow>
-    </SettingGroup>
+      {(ids) => (
+        <Select
+          id={ids.controlId}
+          label="Pause until"
+          hideLabel
+          describedBy={ids.describedBy}
+          saveFailure={failureOf('pause')}
+          value={paused === null ? 'off' : 'current'}
+          options={options}
+          onChange={(event) => {
+            const choice = PAUSE_CHOICES.find((one) => one.value === event.target.value);
+            if (event.target.value === 'current') return;
+            closeOnSave('pause', ids.closeSheet);
+            onChange(
+              { ...value, pausedUntil: choice ? choice.until(now()).toISOString() : null },
+              'pause',
+            );
+          }}
+        />
+      )}
+    </SettingRow>
   );
 }

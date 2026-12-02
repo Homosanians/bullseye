@@ -66,6 +66,7 @@ import {
   type EventClass,
   type CountedType,
   type EventKind,
+  type Preferences,
 } from './types';
 import { CASES_FEATURE } from './featureAccess';
 import { MOCK_FEATURES, mockFeatureLevels } from './mockFeatures';
@@ -1146,6 +1147,8 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   let lastDeviceTest: number | null = null;
   /** Each user's delivery settings; none: every channel for every level. */
   const deliveries = new Map<string, DeliverySettings>();
+  /** Each user's own preferences, by user id: a user reads and writes only their own. */
+  const preferences = new Map<string, Preferences>();
   const deliveryOf = (userId: string): DeliverySettings => {
     const stored = deliveries.get(userId);
     const paused = stored?.pausedUntil ?? null;
@@ -1860,6 +1863,27 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
         myDevices().map((one) => (one.id === id ? reached : one)),
       );
       return ok(200, { sent: true, problem: null, device: reached });
+    },
+
+    'GET me/preferences': () =>
+      ok(200, preferences.get(currentId) ?? { theme: null, language: null }),
+
+    'PUT me/preferences': (request) => {
+      const errors: FieldError[] = [];
+      if (request.theme !== undefined && !['system', 'light', 'dark'].includes(request.theme)) {
+        errors.push({ path: 'theme', message: 'Must be one of system, light, dark.' });
+      }
+      if (request.language !== undefined && request.language !== 'en') {
+        errors.push({ path: 'language', message: 'Must be one of en.' });
+      }
+      if (errors.length > 0) return invalid('The preferences cannot be saved like this', errors);
+      const before = preferences.get(currentId) ?? { theme: null, language: null };
+      const saved: Preferences = {
+        theme: request.theme ?? before.theme,
+        language: request.language ?? before.language,
+      };
+      preferences.set(currentId, saved);
+      return ok(200, saved);
     },
 
     'GET notifications/delivery': () => ok(200, deliveryOf(currentId)),

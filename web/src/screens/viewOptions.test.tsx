@@ -71,7 +71,7 @@ test('a viewer who may not change settings can still change this browsers column
   expect(window.localStorage.getItem('bullseye.liveColumns')).toBe('4');
   // Nothing of it goes to the box.
   expect(settings.change).toHaveBeenCalledTimes(1);
-  expect(within(browser).getByRole('switch', { name: /Keep sub streams/ })).toBeEnabled();
+  expect(within(browser).getByRole('switch', { name: 'Keep streams open' })).toBeEnabled();
 });
 
 test('auto shows its current number', async () => {
@@ -187,11 +187,11 @@ test('this browser places the other cameras on the left or the bottom, with help
   // The cost of keeping sub streams is behind an (i), not a paragraph in the panel.
   expect(
     within(browser).getByRole('button', {
-      name: 'More about Keep sub streams of all cameras open',
+      name: 'More about Keep streams open',
     }),
   ).toBeInTheDocument();
   expect(
-    within(browser).getByRole('switch', { name: /Keep sub streams/ }),
+    within(browser).getByRole('switch', { name: 'Keep streams open' }),
   ).toHaveAccessibleDescription(/Costs one low-quality stream/);
 });
 

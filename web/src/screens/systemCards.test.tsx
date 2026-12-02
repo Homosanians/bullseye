@@ -522,3 +522,15 @@ test('ages, sizes and the storage line', () => {
   ).toBe(Date.parse('2026-10-01T00:00:00Z'));
   expect(oldestStart([{ streams: [] }])).toBeNull();
 });
+
+test('a state with no camera in it takes no state colour: a zero needs no attention', async () => {
+  const cards = await renderCards(boxWith());
+  await within(cards).findByRole('link', { name: /Recordings use/ });
+
+  const state = (name: string) => within(cards).getByRole('link', { name });
+  // The colour hangs on data-state (screens.module.css); a zero has none, so it is plain text.
+  expect(state('8 Online')).toHaveAttribute('data-state', 'online');
+  expect(state('1 Unreachable')).toHaveAttribute('data-state', 'unreachable');
+  expect(state('0 Needs attention')).not.toHaveAttribute('data-state');
+  expect(state('0 With warnings')).not.toHaveAttribute('data-state');
+});

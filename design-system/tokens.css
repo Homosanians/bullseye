@@ -128,9 +128,9 @@
   --space-under-title: var(--space-4);    /* a dialog's title to its first line of content (Modal), as an intro sits under a heading */
 
   /* ---------- Radii ---------- */
-  --radius-control: 4px;                  /* inputs, buttons, checkboxes, tiles, cards, modal, thumbnails */
+  --radius-control: 4px;                  /* inputs, buttons, checkboxes, tiles, thumbnails, chips */
   --radius-round: 999px;                  /* radio, status dot, slider thumb, map cluster */
-  --radius-card: 8px;                     /* setting group card, side panel sections, callout */
+  --radius-card: 8px;                     /* what groups or floats: setting group, System card, side panel, modal, toast, menu, popover, callout, sheet */
 
   /* ---------- Motion ---------- */
   /* The general scale: pick by what moves. Every transition and animation uses a token. */
@@ -191,6 +191,7 @@
   /* Where the page starts under the top bar: the status bar's inset (the app is drawn under it), the bar and the connection strip. */
   --shell-top: calc(env(safe-area-inset-top, 0px) + var(--size-topbar) + var(--shell-notice));
   --size-touch: 48px;                     /* the target of a phone sheet's title bar, close and bar items */
+  --size-touch-target: 44px;              /* a finger's target that is not a control: a chip's remove, a grip, a pad cell, a phone's menu row (README rule 10) */
   --size-sheet-bar: 56px;                 /* a phone sheet's title bar */
   --size-sheet-max: 85%;                  /* the most of the screen's height a phone sheet from the bottom edge takes */
   --size-strip: 100px;                    /* the thumbnail strip of the stacked one-camera view */
@@ -278,6 +279,9 @@
   --font-size-helper: var(--font-size-sm);
   --font-size-button: var(--font-size-md);
   --font-size-badge: var(--font-size-sm);
+  /* Typed text in a field, a text area or a select: the body size here, 16 px on a touch screen
+     and at a phone's width, where iOS zooms the page into a smaller field and stays zoomed. */
+  --font-size-input: var(--font-size-md);
 
   /* ---------- Elevation ---------- */
   --shadow-card: none;                                    /* cards are flat: border only */
@@ -452,6 +456,7 @@
   :root {
     --size-rail: 0px;
     --shell-bottom: calc(var(--size-bottom-nav) + var(--inset-bottom-nav));
+    --font-size-input: var(--font-size-lg);
   }
 }
 
@@ -463,6 +468,7 @@
 @media (pointer: coarse) {
   :root {
     --size-control: 44px;
+    --font-size-input: var(--font-size-lg);
     --size-control-sm: 40px;
     --size-row: 44px;
     /* A list of ticks is read as one list: 36 px, the whole row the target. */

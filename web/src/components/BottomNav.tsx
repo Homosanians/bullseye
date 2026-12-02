@@ -1,5 +1,5 @@
 import { Ellipsis } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { BottomSheet } from './BottomSheet';
 import styles from './BottomNav.module.css';
 import { cx } from './cx';
@@ -33,6 +33,17 @@ export function BottomNav({
   className,
 }: BottomNavProps) {
   const [open, setOpen] = useState(false);
+  // A link in the account part (`more`, such as Preferences) leaves too: the sheet closes with the address.
+  useEffect(() => {
+    if (!open) return;
+    const close = () => {
+      setOpen(false);
+    };
+    window.addEventListener('hashchange', close);
+    return () => {
+      window.removeEventListener('hashchange', close);
+    };
+  }, [open]);
   const moreActive = moreItems.some((item) => item.id === activeId);
   const moreBadge = moreItems.reduce((sum, item) => sum + (item.badge ?? 0), 0);
 

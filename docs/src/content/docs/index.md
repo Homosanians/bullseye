@@ -51,6 +51,16 @@ not expose it directly to the internet.
   measurements.
 - **Testing on ARM hardware.** The ARM image is built and started under emulation only.
 
+## Licence and source
+
+Bullseye is under the GNU Affero General Public License, version 3 or later. Because you use it over a
+network, the licence entitles every user to the source of the exact version running. **Source code**
+links to the public repository: on the sign-in page to the repository itself, because the server does
+not tell anyone who is not signed in which build it runs; under **System**, once you are signed in, to
+the commit the server was built from (the repository's main branch for a development build). A fork that runs a modified server
+must point that link at its own source: set `VITE_SOURCE_URL` when building the web app, or
+`BULLSEYE_SOURCE_URL` when building the image.
+
 ## Where to go next
 
 - To install Bullseye, read [Installation](./installation.md); on Proxmox, [Proxmox](./proxmox.md).

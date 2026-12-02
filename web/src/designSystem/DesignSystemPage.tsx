@@ -194,6 +194,13 @@ import { PhoneRowSpecimen } from './PhoneRowSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
 import { PtzSwitchSpecimen } from './PtzSwitchSpecimen';
 import { SectionTabsSpecimen } from './SectionTabsSpecimen';
+import {
+  HairlineSpecimen,
+  LabelBudgetSpecimen,
+  SurfaceRadiusSpecimen,
+  TouchTargetSpecimen,
+  ZeroCountSpecimen,
+} from './ConsistencySpecimen';
 import { DeletedFootageSpecimen } from './DeletedFootageSpecimen';
 import { RemoveCameraFootageSpecimen } from './RemoveCameraFootageSpecimen';
 import {
@@ -890,6 +897,11 @@ export function DesignSystemPage() {
         <TopBarOrderPattern />
         <ModeButtonPattern />
         <ThemeMenuPattern />
+        <HairlinePattern />
+        <TouchTargetPattern />
+        <ZeroCountPattern />
+        <LabelBudgetPattern />
+        <SurfaceRadiusPattern />
         <ModeSchedulePattern />
         <ModeAutotrackPattern />
         <ModeCaptionPattern />
@@ -3908,6 +3920,66 @@ function ModeButtonPattern() {
   );
 }
 
+function HairlinePattern() {
+  return (
+    <Block
+      id="hairline"
+      title="A hairline is the hairline token"
+      rule="Every divider, rule and edge of one line takes --border-width (foundations.md, Lines); a sheet never writes 1px solid. designSystem.test.ts refuses it."
+    >
+      <HairlineSpecimen />
+    </Block>
+  );
+}
+
+function TouchTargetPattern() {
+  return (
+    <Block
+      id="touch-target"
+      title="A finger's target is the touch-target token"
+      rule="A target that is not a control (a chip's remove, a grip, a pad cell, a phone's menu row) is at least --size-touch-target, 44 px; a control grows by itself on touch (--size-control). Never 44px written out (README rule 10); designSystem.test.ts refuses it."
+    >
+      <TouchTargetSpecimen />
+    </Block>
+  );
+}
+
+function ZeroCountPattern() {
+  return (
+    <Block
+      id="zero-count"
+      title="A zero takes no state colour"
+      rule="A count of cameras or problems in a state takes that state's colour only while it is above zero; a zero is plain text (README rule 8: colour carries meaning)."
+    >
+      <ZeroCountSpecimen />
+    </Block>
+  );
+}
+
+function LabelBudgetPattern() {
+  return (
+    <Block
+      id="label-budget"
+      title="A label is three words at most"
+      rule="A setting's label names it in three words at most, with one figure on its row; what it limits, its range and when it applies go in its (i) (writing.md, Short)."
+    >
+      <LabelBudgetSpecimen />
+    </Block>
+  );
+}
+
+function SurfaceRadiusPattern() {
+  return (
+    <Block
+      id="surface-radius"
+      title="One radius per surface kind"
+      rule="What groups or floats (setting group, System card, side panel, modal, toast, menu, popover, callout, sheet) takes --radius-card, 8 px; a control, tile, thumbnail or chip takes --radius-control, 4 px (foundations.md, Radii). designSystem.test.ts lists the surface classes."
+    >
+      <SurfaceRadiusSpecimen />
+    </Block>
+  );
+}
+
 function ThemeMenuPattern() {
   return (
     <Block
@@ -4529,9 +4601,9 @@ function NotificationsDeliveryPattern() {
     <Block
       id="notifications-delivery"
       title="Notifications: how notices reach me"
-      rule="The Notifications settings page is HOW (devices, my address, channels for each level, quiet hours, pause all); the Events page is WHAT (filters and their Notify). Every control saves itself (patterns/settings.md)."
+      rule="Preferences › Account › Notifications is HOW (channels for each level, my address, quiet hours, pause, my devices); the Events page is WHAT (filters and their Notify). Every control saves itself; what each level does is in the Channels (i), not a line under each level (patterns/settings.md)."
     >
-      <h3 className={styles.sub}>Channels for each level</h3>
+      <h3 className={styles.sub}>Channels</h3>
       <DoDont
         good={{
           example: (
@@ -4541,12 +4613,9 @@ function NotificationsDeliveryPattern() {
                 <span className={notificationStyles.levelHead}>Push</span>
                 <span className={notificationStyles.levelHead}>E-mail</span>
               </div>
-              {levels.map(([level, info]) => (
+              {levels.map(([level]) => (
                 <div key={level} className={notificationStyles.levelRow}>
-                  <span className={notificationStyles.levelName}>
-                    {level}
-                    <span className={notificationStyles.levelInfo}>{info}</span>
-                  </span>
+                  <span className={notificationStyles.levelName}>{level}</span>
                   {['push', 'email'].map((channel) => (
                     <span key={channel} className={notificationStyles.levelCell}>
                       <Switch

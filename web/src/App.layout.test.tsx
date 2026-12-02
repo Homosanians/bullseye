@@ -87,8 +87,14 @@ test('on a phone More lists Cases, Settings, Logs and System, the account and Si
     within(sheet)
       .getAllByRole('link')
       .map((link) => link.textContent),
-  ).toEqual(['Cases', 'Settings', 'Logs', 'System']);
-  expect(within(sheet).getByText('Signed in as Admin')).toBeInTheDocument();
+  ).toEqual(['Cases', 'Settings', 'Logs', 'System', 'Preferences']);
+  // Who is signed in and their role, then Preferences, Change password and Sign out (2026-12-02).
+  expect(within(sheet).getByText('Admin')).toBeInTheDocument();
+  expect(within(sheet).getByText('Administrator')).toBeInTheDocument();
+  expect(within(sheet).getByRole('link', { name: 'Preferences' })).toHaveAttribute(
+    'href',
+    '#/preferences',
+  );
   expect(within(sheet).getByRole('button', { name: 'Theme: System' })).toBeInTheDocument();
   // Armed was removed; filters and their rules do its job.
   expect(within(sheet).queryByRole('switch', { name: 'Armed' })).toBeNull();
