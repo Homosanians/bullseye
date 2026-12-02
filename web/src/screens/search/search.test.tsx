@@ -554,7 +554,10 @@ test('load more pages by next and no result appears twice', async () => {
 
 test('the count says a thousand plus when there are more', async () => {
   renderSearch({ path: '?range=30d' });
-  expect(await screen.findByText('1,000+ results')).toBeInTheDocument();
+  // The title, then the count (TitleCount): "Results 1,000+", never "1,000+ results".
+  const count = await screen.findByText('1,000+');
+  expect(count).toHaveClass('count');
+  expect(count.parentElement).toHaveTextContent(/^Results 1,000\+$/);
 });
 
 test('a result with no end is happening now and the others have a length', async () => {
@@ -677,7 +680,7 @@ test('the empty and the error states say what to do', async () => {
   const empty = renderSearch({ answer: () => ({ items: [], total: { count: 0, more: false } }) });
   expect(await screen.findByText('No events match')).toBeInTheDocument();
   expect(screen.getByText('Try a longer time range or fewer filters.')).toBeInTheDocument();
-  expect(screen.getByText('0 results')).toBeInTheDocument();
+  expect(screen.getByText('Results').parentElement).toHaveTextContent(/^Results 0$/);
   empty.unmount();
 
   const state = renderFailing(500, 'The search is down');

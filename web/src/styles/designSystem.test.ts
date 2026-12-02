@@ -205,3 +205,18 @@ test('a finger-sized target is --size-touch-target: no 44 px written out', () =>
     .filter((line) => !TOUCH_KNOWN.includes(line));
   expect(found).toEqual([]);
 });
+
+/**
+ * A count beside a title is drawn by one part, `TitleCount` (design-system/components.md): "Cameras
+ * 10", "Results 50+". A sheet of its own `.count` is a screen drawing it again, in its own grey and
+ * weight (the audit's "Cameras (10)" beside "Users 3").
+ */
+test('a title count is TitleCount: no other style sheet has a .count class', () => {
+  const found = sheets
+    .filter((path) => !path.endsWith('TitleCount.module.css'))
+    .filter((path) =>
+      /\.count(?![\w-])/.test(readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')),
+    )
+    .map((path) => relative(SRC, path).replaceAll('\\', '/'));
+  expect(found).toEqual([]);
+});
