@@ -27,11 +27,21 @@ Node 24. All commands run in `web/`.
 | `npm test` | Unit and component tests |
 | `npm run build` | Type-check and build the production bundle into `dist/` |
 | `npm run build:check` | Fail if `dist/` contains the mock or the gallery |
+| `npm run build:size` | Fail if the first load or any later chunk of `dist/` is over its gzip budget |
 | `npm run i18n:sync` | Write the typed English catalogs after a change to `locales/en/` |
 | `npm run e2e:build` | Build the bundle with the mocked API and the gallery |
 | `npm run e2e` | Browser tests with Playwright against that build |
 
 The browser tests drive the Chrome installed on the machine. Set `PW_BUNDLED_BROWSER=1` to use Playwright's own Chromium instead, after installing it with `npx playwright install chromium`.
+
+## Loading by screen
+
+The first load is the shell, the sign-in and Live. Every other area is a file of its own, loaded the first time it is opened (`web/src/screens/areas.ts`). Live's camera settings panel, its replay panel and smart search's results also load only when they are first opened. While a screen's file is on its way, nothing shows for the first half second, and then skeleton lines appear. When the page is idle, the next places on the phone bar (Events, Recordings, Devices) are fetched in advance. `scripts/check-bundle-size.mjs` holds the gzip budgets that CI checks.
+
+A tab left open across an update still runs the old build, and the server no longer has that build's files. When such a tab opens a screen it had not loaded, the import fails:
+
+1. The screen's error boundary reloads the page once. The new `index.html` brings the new build: the server sends it `no-cache`, and the service worker caches nothing.
+2. That try is remembered for the build in the tab's session storage. If the reloaded page fails the same way, it does not reload again. The screen says it could not be loaded and offers Reload (`web/src/staleBuild.ts`).
 
 ## Design tokens
 
