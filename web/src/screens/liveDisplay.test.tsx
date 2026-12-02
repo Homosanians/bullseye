@@ -295,7 +295,7 @@ test('a fresh box shows the built-in defaults in the View options popover', asyn
   expect(
     within(dialog).getByRole('switch', { name: 'Dim the picture while catching up' }),
   ).not.toBeChecked();
-  expect(within(dialog).getByRole('radio', { name: 'Fit (bars)' })).toBeChecked();
+  expect(within(dialog).getByRole('radio', { name: 'Stretch' })).toBeChecked();
   expect(within(dialog).getByRole('switch', { name: 'Seamless tiles' })).toBeChecked();
   expect(within(dialog).getByRole('radio', { name: 'Auto' })).toBeChecked();
 });
