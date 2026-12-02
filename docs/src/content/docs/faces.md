@@ -31,7 +31,8 @@ it on too.
   they are, so you can name a person once, but a group is worked out when you look at it and is
   never stored as a person (see [The Faces screen](#the-faces-screen)).
 - **A suggestion never counts as a name.** A face a little below the match threshold may suggest
-  someone ("Might be Person A"). The face still says **Unknown**: a suggestion has no word, never
+  someone ("Might be Person A"), and so may a face above it that the track's other faces outvote
+  (see [How a track's faces name a person](#how-a-tracks-faces-name-a-person)). The face still says **Unknown**: a suggestion has no word, never
   notifies, never puts the person on a list, and is not found by the **Person** filter.
 - **The middle tier.** On cameras where faces are often small, the faces of one track can be
   checked against each other with the person's body, within that track only. When at least two
@@ -65,9 +66,9 @@ placed for them does far better.
   64 to 79 pixels can name someone but never becomes a sample. The screens know this: such a face
   offers no **Add as sample** or **Identify** and says why, such as "Too small: 70 px, needs 80".
 - **Sharp and lit.** Bullseye looks at a person track when it is confirmed, and again when the
-  track ends if none of its faces has yet scored at or above the match threshold, then at up to 5
-  moments where the person was largest and wholly in the picture. Each time it compares the best 3 faces by size, sharpness and how frontal they are. Give
-  the camera light at night and a short enough shutter that a walking face does not smear.
+  track ends unless it is surely named already, at up to 5 moments where the person was largest. Each time it compares the best 3
+  faces by size, sharpness and how frontal they are. Give the camera light at night and a short
+  enough shutter that a walking face does not smear. See [How faces are picked](#how-faces-are-picked).
 
 ## Setting it up
 
@@ -490,6 +491,52 @@ for faces from cameras whose recordings they may watch.
   that is already theirs adds no second sample. The track is then matched again quietly, so its
   face names the person from then on and no list notifies for it. The enrolment and the sample are
   written to the audit log.
+
+## How faces are picked
+
+A person is usually nearest the camera, so their face is largest, just before they leave the
+picture. Bullseye picks faces so that this moment is read.
+
+- **Two looks at a track.** Bullseye reads a person track around the moment it is confirmed,
+  and again when it ends. A name from the first look stops the second only when it is sure: at
+  least 2 faces agree on the person and the best of them could be a sample (80 pixels or more,
+  quality 0.30 or more). A name resting on one face, or on a small or soft one, still gets the
+  near look, and so does every track that names no one. After each look the track is decided again
+  from all its faces, so the second look can confirm a name, change it or take it back.
+- **A changed name never pushes twice.** When the second look changes a name the event already
+  carried, or takes it back, the event is corrected quietly: no push, e-mail or list notice for
+  the new name, and no unknown-face notice for a name taken back. Only a first name (from Unknown
+  or a "Might be") or the same name again may notify.
+- **The near moment counts.** The second look reads up to 5 moments where the person's box was
+  largest, half a second apart at least. A box cut at the bottom of the picture counts: a person
+  close to the camera is cut at the feet while their head is whole. A box cut at the top or a
+  side never counts, as the head itself may be cut there.
+- **The head, at its own resolution.** For an upright person whose box is more than about 270
+  pixels high (320 with a tenth added above and below), the face detector reads only the top of
+  the box: its top 30%, a tenth of its height above it, and a quarter of its width on each side.
+  That crop is read at up to 480 pixels instead of the whole box squeezed into 320, so the
+  detector sees a near face about twice as large. Upright means a box at least twice as tall as
+  wide; a box cut at the bottom of the picture shows only the person's top part, so there it means
+  at least as tall as wide, and the crop reaches at least 0.8 of the box's width down, so a person
+  cut at the knees or the chest keeps their chin in it. A smaller box, or a person lying, bending
+  or sitting, is read whole as before. Either way the face is cut and aligned from the main
+  stream's own pixels.
+
+### How a track's faces name a person
+
+A track's faces vote. Only a face at least **Minimum face height** tall and clear enough to
+recognise (see [Which faces are recognised](#which-faces-are-recognised)) takes part. For each
+enrolled person, each face adds how far its score lies above or below the **Match threshold**,
+times its quality: a sharp face that does not look like the person counts against them, a blurred
+one only a little. Bullseye names the person with the highest total only when:
+
+- the total is zero or more, and higher than anyone else's;
+- at least 2 faces of the track have that person as their closest match, at or above the match
+  threshold. A track with only one face that takes part is named by that face alone, as before.
+
+So one lucky face among faces that disagree names no one. It may still suggest the person
+("Might be"), which never notifies. The score shown with a name is its best agreeing face's. Faces
+are never averaged: each keeps its own vector and score.
 
 ## Which faces are recognised
 

@@ -13,7 +13,7 @@ public sealed class PreferencesApiTests
 {
     private const string Preferences = "api/v1/me/preferences";
 
-    private static async Task<HttpClient> VeraAsync(ControlHostFixture host, string name = "Vera", string address = "192.0.2.30")
+    private static async Task<HttpClient> UserAsync(ControlHostFixture host, string name = "usera", string address = "192.0.2.30")
     {
         await UsersApiTests.CreateAsync(host.Client, new
         {
@@ -46,19 +46,19 @@ public sealed class PreferencesApiTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await UsersApiTests.SignInAdminAsync(host);
-        HttpClient vera = await VeraAsync(host);
-        HttpClient ivan = await VeraAsync(host, "Ivan", "192.0.2.31");
+        HttpClient userA = await UserAsync(host);
+        HttpClient userB = await UserAsync(host, "userb", "192.0.2.31");
 
-        (HttpStatusCode saved, JsonElement veras) = await UsersApiTests.ReadAsync(await vera.PutAsJsonAsync(Preferences, new { theme = "dark" }));
+        (HttpStatusCode saved, JsonElement userAs) = await UsersApiTests.ReadAsync(await userA.PutAsJsonAsync(Preferences, new { theme = "dark" }));
         Assert.Equal(HttpStatusCode.OK, saved);
-        Assert.Equal("dark", veras.GetProperty("theme").GetString());
-        await ivan.PutAsJsonAsync(Preferences, new { theme = "light" });
+        Assert.Equal("dark", userAs.GetProperty("theme").GetString());
+        await userB.PutAsJsonAsync(Preferences, new { theme = "light" });
 
         // Each reads their own; the admin, who saved nothing, still has none.
-        (_, JsonElement again) = await UsersApiTests.ReadAsync(await vera.GetAsync(Preferences));
+        (_, JsonElement again) = await UsersApiTests.ReadAsync(await userA.GetAsync(Preferences));
         Assert.Equal("dark", again.GetProperty("theme").GetString());
-        (_, JsonElement ivans) = await UsersApiTests.ReadAsync(await ivan.GetAsync(Preferences));
-        Assert.Equal("light", ivans.GetProperty("theme").GetString());
+        (_, JsonElement userBs) = await UsersApiTests.ReadAsync(await userB.GetAsync(Preferences));
+        Assert.Equal("light", userBs.GetProperty("theme").GetString());
         (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Preferences));
         Assert.Equal(JsonValueKind.Null, admins.GetProperty("theme").ValueKind);
     }
@@ -70,21 +70,21 @@ public sealed class PreferencesApiTests
         await UsersApiTests.SignInAdminAsync(host);
         JsonElement made = await UsersApiTests.CreateAsync(host.Client, new
         {
-            name = "Vera",
+            name = "usera",
             level = "viewOnly",
             viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() },
             password = "a-long-enough-password",
         });
-        string veraId = made.GetProperty("user").GetProperty("id").GetString()!;
+        string userAId = made.GetProperty("user").GetProperty("id").GetString()!;
 
         // Not even an admin: a user id in the path or the body is no way in.
-        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"api/v1/users/{veraId}/preferences")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PutAsJsonAsync($"api/v1/users/{veraId}/preferences", new { theme = "dark" })).StatusCode);
-        await host.Client.PutAsJsonAsync(Preferences, new { theme = "dark", userId = veraId });
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.32"));
-        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
-        (_, JsonElement veras) = await UsersApiTests.ReadAsync(await vera.GetAsync(Preferences));
-        Assert.Equal(JsonValueKind.Null, veras.GetProperty("theme").ValueKind);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync($"api/v1/users/{userAId}/preferences")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PutAsJsonAsync($"api/v1/users/{userAId}/preferences", new { theme = "dark" })).StatusCode);
+        await host.Client.PutAsJsonAsync(Preferences, new { theme = "dark", userId = userAId });
+        HttpClient userA = host.NewBrowser(IPAddress.Parse("192.0.2.32"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(userA, "usera");
+        (_, JsonElement userAs) = await UsersApiTests.ReadAsync(await userA.GetAsync(Preferences));
+        Assert.Equal(JsonValueKind.Null, userAs.GetProperty("theme").ValueKind);
     }
 
     [Fact]
@@ -131,15 +131,15 @@ public sealed class PreferencesApiTests
         await UsersApiTests.SignInAdminAsync(host);
         JsonElement made = await UsersApiTests.CreateAsync(host.Client, new
         {
-            name = "Vera",
+            name = "usera",
             level = "viewOnly",
             viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() },
             password = "a-long-enough-password",
         });
         string id = made.GetProperty("user").GetProperty("id").GetString()!;
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.34"));
-        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
-        await vera.PutAsJsonAsync(Preferences, new { theme = "dark" });
+        HttpClient userA = host.NewBrowser(IPAddress.Parse("192.0.2.34"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(userA, "usera");
+        await userA.PutAsJsonAsync(Preferences, new { theme = "dark" });
         Assert.Equal(1, Rows(host, id));
 
         Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"api/v1/users/{id}")).StatusCode);

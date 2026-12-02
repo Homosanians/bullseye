@@ -328,8 +328,10 @@ public sealed class Tier2Executor
             }
         }
 
+        // The first bound measures from the end of the load, as the job itself recorded it: this watch resumes on the thread pool, and the job's
+        // own thread may have got further before it did, which is progress within that bound all the same.
         long started = _time.GetTimestamp();
-        var seen = run.Progress;
+        var seen = JobThreads is not null ? run.ProgressAtLoad : run.Progress;
         while (true)
         {
             TimeSpan left = _limits.SlowJobBound - _time.GetElapsedTime(started);
@@ -860,6 +862,9 @@ public sealed class Tier2Executor
         /// <summary>Done when the job's models are there, or it will not need them any more.</summary>
         public Task Loaded => _loaded.Task;
 
+        /// <summary>How far the work had got when its models were loaded: set before <see cref="Loaded"/> completes, read after.</summary>
+        public (TimeSpan Load, TimeSpan Waited, int Decoded, int Run, TimeSpan InModels) ProgressAtLoad { get; private set; }
+
         /// <summary>Between two steps: background work gives its place to a live job that waits for it.</summary>
         private void StopIfAsked()
         {
@@ -920,6 +925,7 @@ public sealed class Tier2Executor
                     CancellationToken forLoad = owner.JobThreads is null ? cancellation : CancellationToken.None;
                     await ComputeAsync(() => _models = lease.Models(forLoad), cancellation).ConfigureAwait(false);
                     AddTicks(ref _loadTicks, owner._time.GetElapsedTime(loading));
+                    ProgressAtLoad = Progress;
                     _loaded.TrySetResult();
                 }
                 catch (Exception error) when (error is not OperationCanceledException)

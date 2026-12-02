@@ -23,6 +23,12 @@ public interface ITier2Results
     /// </summary>
     bool ReadAgain(Tier2QueuedJob job, Wire.Tier2Reply reply) => reply?.Enrichments.Count > 0;
 
+    /// <summary>
+    /// Whether what the module made of a track so far settles it, so its second pass is not queued: the module's own rule. Null: the module
+    /// has none, and a read at or above its confidence setting settles the track (<see cref="Domain.Tier2.Tier2Tracks.Settles"/>).
+    /// </summary>
+    bool? Settles(string objectId) => null;
+
     /// <summary>Stores a done job's answer.</summary>
     /// <exception cref="Microsoft.Data.Sqlite.SqliteException">The log could not be written: the job is tried again, its attempt counted.</exception>
     /// <exception cref="IOException">A crop could not be written: the same.</exception>

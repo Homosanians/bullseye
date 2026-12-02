@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CameraFigures, CodecFigures, SystemHardware } from '../../api/types';
 import { Card } from '../../components/Card';
+import { SourceCode } from '../../components/SourceCode';
 import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { StatusDot } from '../../components/StatusDot';
 import { Table, type TableColumn } from '../../components/Table';
@@ -211,7 +212,11 @@ export function Hardware({
   const items =
     version === undefined
       ? boxItems(hardware)
-      : [{ key: 'version', label: t('updates.version'), value: version }, ...boxItems(hardware)];
+      : [
+          { key: 'version', label: t('updates.version'), value: version },
+          { key: 'source', label: t('sourceCode.label'), value: <SourceCode version={version} /> },
+          ...boxItems(hardware),
+        ];
   return (
     <div className={styles.hardwareBox}>
       <div className={styles.hardware}>

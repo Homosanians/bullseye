@@ -77,6 +77,12 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
     /// <summary>Whether an active rule could fire on a module's read on a camera (Q3: a list match, Task 14), by camera and module id; none without it.</summary>
     public Func<string, string, bool>? RulesOn { get; init; }
 
+    /// <summary>
+    /// A module's own rule of whether a track is settled, by module id and object id (<see cref="ITier2Results.Settles"/>); null, or a null
+    /// answer, for the confidence rule.
+    /// </summary>
+    public Func<string, string, bool?>? ModuleSettles { get; init; }
+
     /// <summary>Takes a stored object for the loop; never blocks and never throws, so the ingest's lock is held no longer for it.</summary>
     public void Stored(ObjectRow stored, string phase)
     {
@@ -244,12 +250,15 @@ public sealed class Tier2Enqueuer : BackgroundService, ITrackListener
         // Any of the module's rows a job made from the footage, whatever kind its ingest stores them as (a plate; smart search's
         // attributes); a value made from the track itself (its direction) is no job's answer. A module that pools its frames counts its
         // consensus reads only: its voted read can be sure and wrong, which is what the pooled one is for.
-        if (_enrichments.ForObject(stored.Id, module.Id).Any(read => Tier2Tracks.Settles(tier2, least, read.Source, read.Confidence, read.Value)))
+        // A module with a rule of its own (faces: a far match never stops the near read unless the name is sure) answers instead.
+        bool settled = ModuleSettles?.Invoke(module.Id, stored.Id)
+            ?? _enrichments.ForObject(stored.Id, module.Id).Any(read => Tier2Tracks.Settles(tier2, least, read.Source, read.Confidence, read.Value));
+        if (settled)
         {
             return;
         }
 
-        IReadOnlyList<DateTimeOffset> best = Tier2Moments.Largest(stored.BoxPath, stored.Start, tier2.Moments, firstWindow);
+        IReadOnlyList<DateTimeOffset> best = Tier2Moments.Largest(stored.BoxPath, stored.Start, tier2.Moments, firstWindow, tier2.BottomCutMoments);
         if (best.Count == 0)
         {
             // No box of the path is wholly inside the picture outside the first pass's window (or no path): the best frames instead.

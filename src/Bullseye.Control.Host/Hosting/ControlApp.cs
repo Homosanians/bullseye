@@ -1182,6 +1182,9 @@ public static class ControlApp
             // 1g Task 9: a track on a camera some live filter with the module's condition kinds covers is alert work (D2).
             RulesOn = (camera, module) => RulesOnFor(services.GetRequiredService<ModuleRegistry>(), services.GetRequiredService<FilterCache>().Current(), camera, module,
                 services.GetRequiredService<TimeProvider>().GetUtcNow()),
+            // A module whose answers have their own rule of when a track is settled (faces) decides whether its second pass is queued.
+            ModuleSettles = (module, objectId) => services.GetRequiredService<IReadOnlyList<Tier2.ITier2Results>>()
+                .FirstOrDefault(results => results.ModuleId == module)?.Settles(objectId),
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Enqueuer>());
         // 1g Task 7: the scene jobs of every module whose manifest declares scenes (D7): a review item's start (ours or the camera's), a

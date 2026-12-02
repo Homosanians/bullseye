@@ -115,6 +115,11 @@
     "longest": "Longest session",
     "longestInfo": "A device has to sign in again this long after it signed in, however much it is used. 1 hour to 365 days, and at least the time of inactivity. A change applies to devices already signed in."
   },
+  "sourceCode": {
+    "link": "Source code",
+    "licence": "Licensed under AGPL-3.0-or-later",
+    "label": "Open source"
+  },
   "signIn": {
     "title": "Sign in",
     "createTitle": "Create the admin account",

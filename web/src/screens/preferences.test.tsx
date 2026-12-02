@@ -25,8 +25,8 @@ const ADMIN: Me = {
 
 const VIEWER: Me = {
   ...ADMIN,
-  id: 'ben',
-  name: 'Ben',
+  id: 'usera',
+  name: 'Person A',
   isAdmin: false,
   level: 'viewOnly',
   permissions: ['live', 'playback', 'playbackDownload', 'talk'],
@@ -109,10 +109,10 @@ test('the avatar menu names the person and their role, then Preferences, Change 
 
   // By keyboard: until PR 561 scopes the test styles, another module's unscoped `.end` sets
   // pointer-events none on the top bar's end in jsdom (a browser has no such collision).
-  screen.getByRole('button', { name: 'Signed in as Ben' }).focus();
+  screen.getByRole('button', { name: 'Signed in as Person A' }).focus();
   await user.keyboard('{Enter}');
   const menu = screen.getByRole('menu', { name: 'Account' });
-  expect(within(menu).getByText('Ben')).toBeVisible();
+  expect(within(menu).getByText('Person A')).toBeVisible();
   expect(within(menu).getByText('View only')).toBeVisible();
   expect(
     within(menu)
@@ -346,7 +346,7 @@ test('while the signed-in user is not known yet, a Settings address shows no Not
     <ApiContext
       value={createApiClient({ fetch: createMockControlPlane(Date.now(), { as: 'view' }).fetch })}
     >
-      <App session={{ state: 'signedIn', userName: 'Ben', me: null }} />
+      <App session={{ state: 'signedIn', userName: 'Person A', me: null }} />
     </ApiContext>,
   );
 
