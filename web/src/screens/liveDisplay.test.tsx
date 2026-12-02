@@ -251,9 +251,9 @@ test('every layer of a tile takes the fit, and a camera’s own beats the global
   });
 });
 
-test('the fit is Fit (contain) unless a setting says otherwise', async () => {
+test('the fit is Stretch unless a setting says otherwise', async () => {
   const { tile } = await renderWith();
-  expect(await tile('Gate')).toHaveAttribute('data-fit', 'contain');
+  expect(await tile('Gate')).toHaveAttribute('data-fit', 'stretch');
 });
 
 // ---------- The View options popover ----------
