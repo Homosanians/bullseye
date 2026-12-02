@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { RELOAD_GRACE_MS, isChunkLoadError, page, reloadForNewerBuild } from '../staleBuild';
 import { Button } from './Button';
 import styles from './ErrorBoundary.module.css';
@@ -68,29 +69,34 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     if (failed === 'checking') return null;
     if (failed === 'gone') {
       return (
-        <div role="alert" className={styles.failed}>
-          <p>This screen could not be loaded.</p>
-          <Button
-            onClick={() => {
-              page.reload();
-            }}
-          >
-            Reload
-          </Button>
-        </div>
+        <ScreenFailure
+          gone
+          onAction={() => {
+            page.reload();
+          }}
+        />
       );
     }
     return (
-      <div role="alert" className={styles.failed}>
-        <p>This screen stopped working. The rest of the app is not affected.</p>
-        <Button
-          onClick={() => {
-            this.setState({ failed: null });
-          }}
-        >
-          Try again
-        </Button>
-      </div>
+      <ScreenFailure
+        gone={false}
+        onAction={() => {
+          this.setState({ failed: null });
+        }}
+      />
     );
   }
+}
+
+/** What a failed screen says, and its one action: a function component, so its words come from the catalog. */
+function ScreenFailure({ gone, onAction }: { gone: boolean; onAction: () => void }) {
+  const { t } = useTranslation('core');
+  return (
+    <div role="alert" className={styles.failed}>
+      <p>{gone ? t('screenFailure.gone') : t('screenFailure.broken')}</p>
+      <Button onClick={onAction}>
+        {gone ? t('screenFailure.reload') : t('screenFailure.tryAgain')}
+      </Button>
+    </div>
+  );
 }

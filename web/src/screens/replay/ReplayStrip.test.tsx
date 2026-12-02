@@ -9,6 +9,8 @@ import { ReplayStrip } from './ReplayStrip';
 import { ReplayTrace } from './replayTrace';
 import { layoutStrip } from './stripLayout';
 import { trackTip } from './stripTips';
+import { cssClass } from '../../test/cssClass';
+import tipStyles from '../../components/ChartTooltip.module.css';
 
 const T0 = Date.UTC(2026, 10, 9, 12, 0, 0);
 const VALUES: ReplayValues = {
@@ -56,7 +58,8 @@ function laneWidths() {
 }
 
 /** The strip's chart tooltip (the lanes' (i) tips are tooltips too). */
-const tipText = () => document.querySelector('.tooltip')?.textContent ?? null;
+const tipText = () =>
+  document.querySelector(`.${cssClass(tipStyles, 'tooltip')}`)?.textContent ?? null;
 
 test('hovering a track bar shows its label, number, scores, times, state and zones', () => {
   render(

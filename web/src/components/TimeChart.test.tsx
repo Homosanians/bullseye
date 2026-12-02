@@ -3,6 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { setBoxFormat, type BoxFormat } from '../time/boxTime';
 import { ChartCrosshair, TimeChart, type ChartSeries } from './TimeChart';
+import { cssClass } from '../test/cssClass';
+import tipStyles from './ChartTooltip.module.css';
+import styles from './TimeChart.module.css';
 
 const START = Date.UTC(2026, 10, 1, 9, 0);
 const STEP = 60_000;
@@ -22,7 +25,11 @@ afterEach(() => {
 });
 
 function rows(container: HTMLElement): string[] {
-  return [...container.querySelectorAll('.tooltip .row')].map((row) => row.textContent);
+  return [
+    ...container.querySelectorAll(
+      `.${cssClass(tipStyles, 'tooltip')} .${cssClass(tipStyles, 'row')}`,
+    ),
+  ].map((row) => row.textContent);
 }
 
 test('TimeChart draws one path per area and a dashed line for the right scale', () => {
@@ -38,8 +45,8 @@ test('TimeChart draws one path per area and a dashed line for the right scale', 
     />,
   );
 
-  expect(container.querySelectorAll('path.area')).toHaveLength(2);
-  const lines = container.querySelectorAll('path.line');
+  expect(container.querySelectorAll(`path.${cssClass(styles, 'area')}`)).toHaveLength(2);
+  const lines = container.querySelectorAll(`path.${cssClass(styles, 'line')}`);
   expect(lines).toHaveLength(1);
   expect(lines[0]).toHaveAttribute('stroke-dasharray');
   expect(screen.getByText('right scale')).toBeInTheDocument();
@@ -79,17 +86,17 @@ test('hovering one chart moves the crosshair of every chart in the same ChartCro
       <TimeChart label="Disk" startMs={START} stepMs={STEP} areas={[detection]} leftUnit="MB/s" />
     </ChartCrosshair>,
   );
-  expect(container.querySelectorAll('.crosshair')).toHaveLength(0);
+  expect(container.querySelectorAll(`.${cssClass(styles, 'crosshair')}`)).toHaveLength(0);
 
-  const plot = container.querySelector('.plot');
+  const plot = container.querySelector(`.${cssClass(styles, 'plot')}`);
   if (!plot) throw new Error('no plot');
   fireEvent.pointerMove(plot, { clientX: 50, pointerType: 'mouse' });
 
-  expect(container.querySelectorAll('.crosshair')).toHaveLength(2);
+  expect(container.querySelectorAll(`.${cssClass(styles, 'crosshair')}`)).toHaveLength(2);
   expect(rows(container)).toEqual(['Recording20%', 'Detection6 MB/s']);
 
   fireEvent.pointerLeave(plot, { pointerType: 'mouse' });
-  expect(container.querySelectorAll('.crosshair')).toHaveLength(0);
+  expect(container.querySelectorAll(`.${cssClass(styles, 'crosshair')}`)).toHaveLength(0);
 });
 
 test('arrow keys move the crosshair and the tooltip names each series with its value', async () => {
@@ -109,7 +116,7 @@ test('arrow keys move the crosshair and the tooltip names each series with its v
   expect(screen.getByRole('img', { name: 'CPU' })).toHaveFocus();
 
   await user.keyboard('{ArrowRight}');
-  expect(container.querySelectorAll('.crosshair')).toHaveLength(1);
+  expect(container.querySelectorAll(`.${cssClass(styles, 'crosshair')}`)).toHaveLength(1);
   expect(rows(container)).toEqual(['RecordingNot measured yet', 'Detection7%', 'Load average3']);
 
   await user.keyboard('{ArrowLeft}');
@@ -119,7 +126,7 @@ test('arrow keys move the crosshair and the tooltip names each series with its v
   expect(rows(container)).toEqual(['Recording10%', 'Detection5%', 'Load average1']);
 
   await user.keyboard('{Escape}');
-  expect(container.querySelectorAll('.crosshair')).toHaveLength(0);
+  expect(container.querySelectorAll(`.${cssClass(styles, 'crosshair')}`)).toHaveLength(0);
 });
 
 test('a stacked chart lists its areas from the top of the stack down, the right-scale line last', async () => {
@@ -155,7 +162,7 @@ test('pointer events move and clear the crosshair, a finger keeps it until a tap
       <button type="button">Elsewhere</button>
     </div>,
   );
-  const plot = container.querySelector('.plot');
+  const plot = container.querySelector(`.${cssClass(styles, 'plot')}`);
   if (!plot) throw new Error('no plot');
 
   fireEvent.pointerDown(plot, { clientX: 0, pointerType: 'touch' });
@@ -163,16 +170,16 @@ test('pointer events move and clear the crosshair, a finger keeps it until a tap
   fireEvent.pointerMove(plot, { clientX: 100, pointerType: 'touch' });
   expect(rows(container)).toEqual(['RecordingNot measured yet']);
   fireEvent.pointerLeave(plot, { pointerType: 'touch' });
-  expect(container.querySelectorAll('.crosshair')).toHaveLength(1);
+  expect(container.querySelectorAll(`.${cssClass(styles, 'crosshair')}`)).toHaveLength(1);
 
   fireEvent.pointerDown(plot, { clientX: 50, pointerType: 'touch' });
-  expect(container.querySelectorAll('.crosshair')).toHaveLength(1);
+  expect(container.querySelectorAll(`.${cssClass(styles, 'crosshair')}`)).toHaveLength(1);
   fireEvent.pointerDown(screen.getByRole('button', { name: 'Elsewhere' }));
-  expect(container.querySelectorAll('.crosshair')).toHaveLength(0);
+  expect(container.querySelectorAll(`.${cssClass(styles, 'crosshair')}`)).toHaveLength(0);
 
   fireEvent.pointerMove(plot, { clientX: 50, pointerType: 'mouse' });
   fireEvent.pointerCancel(plot);
-  expect(container.querySelectorAll('.crosshair')).toHaveLength(0);
+  expect(container.querySelectorAll(`.${cssClass(styles, 'crosshair')}`)).toHaveLength(0);
 });
 
 test('one measured moment draws a dot and shows a single time', () => {
@@ -186,9 +193,11 @@ test('one measured moment draws a dot and shows a single time', () => {
     />,
   );
 
-  expect(container.querySelectorAll('path.point')).toHaveLength(1);
-  expect(container.querySelector('path.point')?.getAttribute('d')).toBe('M1000,100 h0');
-  expect(container.querySelectorAll('.axisTime span')).toHaveLength(1);
+  expect(container.querySelectorAll(`path.${cssClass(styles, 'point')}`)).toHaveLength(1);
+  expect(container.querySelector(`path.${cssClass(styles, 'point')}`)?.getAttribute('d')).toBe(
+    'M1000,100 h0',
+  );
+  expect(container.querySelectorAll(`.${cssClass(styles, 'axisTime')} span`)).toHaveLength(1);
 });
 
 test('the right scale has no labels while its line has no measured value', () => {
@@ -203,8 +212,8 @@ test('the right scale has no labels while its line has no measured value', () =>
     />,
   );
 
-  expect(container.querySelector('.axisRight')?.textContent).toBe('');
-  expect(container.querySelector('.axisLeft')?.textContent).toBe('10%5%0%');
+  expect(container.querySelector(`.${cssClass(styles, 'axisRight')}`)?.textContent).toBe('');
+  expect(container.querySelector(`.${cssClass(styles, 'axisLeft')}`)?.textContent).toBe('10%5%0%');
 });
 
 test('a series with no measured value stays in the legend and says Not measured yet', () => {
@@ -224,7 +233,7 @@ test('a series with no measured value stays in the legend and says Not measured 
 });
 
 function ticks(container: HTMLElement): string[] {
-  return [...container.querySelectorAll('.axisTime > span')].map((tick) =>
+  return [...container.querySelectorAll(`.${cssClass(styles, 'axisTime')} > span`)].map((tick) =>
     // The day and the time are side by side, or one over the other on a narrow chart.
     [...tick.children].length > 0
       ? [...tick.children].map((part) => part.textContent).join(' ')
@@ -233,10 +242,10 @@ function ticks(container: HTMLElement): string[] {
 }
 
 function tipTime(container: HTMLElement, clientX: number): string {
-  const plot = container.querySelector('.plot');
+  const plot = container.querySelector(`.${cssClass(styles, 'plot')}`);
   if (!plot) throw new Error('no plot');
   fireEvent.pointerMove(plot, { clientX, pointerType: 'mouse' });
-  return container.querySelector('.tipTime')?.textContent ?? '';
+  return container.querySelector(`.${cssClass(tipStyles, 'tipTime')}`)?.textContent ?? '';
 }
 
 function flat(key: string, count: number): ChartSeries {
@@ -280,7 +289,7 @@ test('a 1 h chart keeps its times alone', () => {
   );
 
   expect(ticks(container)).toEqual(['09:00', '09:30', '10:00']);
-  expect(container.querySelector('.tick')).toBeNull();
+  expect(container.querySelector(`.${cssClass(styles, 'tick')}`)).toBeNull();
   expect(screen.getByRole('img', { name: 'CPU' })).toBeInTheDocument();
   expect(tipTime(container, 100)).toBe('10:00');
 });
@@ -333,10 +342,15 @@ test('a day tick holds its day and its time apart, so a narrow chart can stack t
     />,
   );
 
-  expect(container.querySelectorAll('.axisTime > .tick')).toHaveLength(3);
-  const [dayPart, timePart] = [...(container.querySelector('.axisTime > .tick')?.children ?? [])];
+  expect(
+    container.querySelectorAll(`.${cssClass(styles, 'axisTime')} > .${cssClass(styles, 'tick')}`),
+  ).toHaveLength(3);
+  const [dayPart, timePart] = [
+    ...(container.querySelector(`.${cssClass(styles, 'axisTime')} > .${cssClass(styles, 'tick')}`)
+      ?.children ?? []),
+  ];
   // The comma is its own span: the narrow layout hides it when the day sits over the time.
-  expect(dayPart?.querySelector('.tickComma')?.textContent).toBe(',');
+  expect(dayPart?.querySelector(`.${cssClass(styles, 'tickComma')}`)?.textContent).toBe(',');
   expect(dayPart?.textContent).toBe('Nov 16,');
   expect(timePart?.textContent).toBe('14:00');
 });

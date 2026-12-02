@@ -155,10 +155,15 @@ function Lane({
       data-lane={quality}
       data-regular-limit={regularLimit === null ? undefined : String(regularLimit)}
     >
-      {/* On a phone the lane draws its own gridlines and hatching: its label sits above it. */}
+      {/*
+        On a phone the lane draws its own gridlines and hatching: its label sits above it. They
+        reach a gap past the lane on purpose, so the lanes' lines join (data-overlay: the sweep
+        knows it).
+      */}
       {span > LINEAR_DAYS && (
         <span
           className={styles.laneCompressed}
+          data-overlay=""
           style={{ left: '0%', width: pct(calendarX(LINEAR_DAYS, span)) }}
         />
       )}
@@ -166,6 +171,7 @@ function Lane({
         <span
           key={tick}
           className={styles.laneGridline}
+          data-overlay=""
           style={{ left: pct(calendarX(tick, span)) }}
         />
       ))}

@@ -35,7 +35,9 @@ function Routed() {
   return <Settings path={hash.replace(/^#\/settings\/?/, '')} />;
 }
 
-vi.setConfig({ testTimeout: 15_000 });
+// Each test draws a whole camera's Settings panel and saves through the mock box: about 3.5 s
+// alone, past 15 s on a loaded machine. The suite's own 30 s (vite.config.ts), not less.
+vi.setConfig({ testTimeout: 30_000 });
 
 afterEach(() => {
   window.location.hash = '';

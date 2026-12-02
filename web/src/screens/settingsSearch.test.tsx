@@ -10,6 +10,7 @@ import { MOCK_SETTINGS } from '../api/mockSettings';
 import { settingDefault } from '../api/settingDefaults';
 import type { ModuleInfo, SettingData, Settings as SettingsAnswer } from '../api/types';
 import { kindLabel } from '../events/eventWords';
+import { AsAdmin } from '../test/asAdmin';
 import { applyThemeChoice } from '../theme';
 import { SECTIONS, Settings, STORAGE_TABS } from './Settings';
 import { SECTION_PATHS } from './settings/sections';
@@ -681,6 +682,9 @@ describe('the index covers every row', () => {
     );
 
   /** Every setting row of every page, with Advanced opened. */
+  /** Whether a walk drew Background analysis, which only an administrator's walk can. */
+  let budgetWalked = false;
+
   async function renderedRows(): Promise<HTMLElement[]> {
     const user = userEvent.setup();
     const rows: HTMLElement[] = [];
@@ -694,6 +698,14 @@ describe('the index covers every row', () => {
         });
       } else {
         await screen.findByRole('heading', { level: 2 });
+      }
+      // Background analysis is an administrator's, with a module beyond detection on; without
+      // that its address shows Detection, walked already. Drawn, it has no setting row since its
+      // budget went, so it is checked for none below.
+      if (listed === '#/settings/intelligence/budget') {
+        const selected = await screen.findAllByRole('tab', { selected: true });
+        if (!selected.some((tab) => tab.textContent === 'Background analysis')) continue;
+        budgetWalked = true;
       }
       // Advanced, and the retention's Space split (retention grid plan, Task 6), opened.
       for (const button of screen.queryAllByRole('button', {
@@ -795,10 +807,16 @@ describe('the index covers every row', () => {
     const seen = new Set<string>();
     renderSettings();
     for (const row of await renderedRows()) check(row, seen);
-    // Rows a choice reveals.
+    // Rows a choice reveals, as an administrator: the plates module on offers Background analysis.
     document.body.innerHTML = '';
-    renderSettings(REVEALING);
+    renderSettings(
+      REVEALING,
+      <AsAdmin>
+        <Routed />
+      </AsAdmin>,
+    );
     for (const row of await renderedRows()) check(row, seen);
+    expect(budgetWalked).toBe(true);
     // The fixed days are drawn under their own strategy only.
     document.body.innerHTML = '';
     renderSettings(REVEALING, undefined, 'days');

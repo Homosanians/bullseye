@@ -10,6 +10,8 @@ import { getResetButton, resetButton } from '../test/settingReset';
 import { applyThemeChoice } from '../theme';
 import { Settings } from './Settings';
 import { formatDuration } from './settings/fields';
+import { cssClass } from '../test/cssClass';
+import settingsStyles from './settings/settings.module.css';
 
 const problem = (status: number, body: object) =>
   new Response(JSON.stringify({ status, title: 'x', ...body }), {
@@ -917,7 +919,7 @@ test('a space limit the disk cannot hold is a warning on the storage page, in th
   const warning = await screen.findByText(
     `${UNREACHABLE} Make room on the disk, or set a smaller limit.`,
   );
-  expect(warning).toHaveClass('warning');
+  expect(warning).toHaveClass(cssClass(settingsStyles, 'warning'));
   expect(screen.getByText(/\(the space limit, limited by free space\)/)).toBeInTheDocument();
 });
 

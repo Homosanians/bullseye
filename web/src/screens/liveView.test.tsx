@@ -58,6 +58,11 @@ function LiveRoute() {
 }
 
 beforeEach(() => {
+  // The clock stands still unless a test moves it: a playing stream is stalled once Date.now()
+  // is STALL_MS (3 s) past its last frame, and on a busy machine a test outlasts that. Timers
+  // still run; a test that needs them on a clock calls `freezeTimeouts`.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(Date.parse('2026-10-13T12:00:00Z'));
   window.location.hash = '#/live';
 });
 

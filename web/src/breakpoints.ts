@@ -59,6 +59,13 @@ export const SETTINGS_CAMERA_UNDOCKED_QUERY = `(max-width: ${String(SETTINGS_CAM
 export const SETTINGS_MENU_PAGE_MAX_PX = 819;
 export const SETTINGS_MENU_PAGE_QUERY = `(max-width: ${String(SETTINGS_MENU_PAGE_MAX_PX)}px)`;
 
+/**
+ * Up to 767 px a tablet's top bar shows the health status as the phone's dot and icon: beside the
+ * mode, the theme, View options and Full screen its words would be cut. From
+ * 768 px the words are whole. A style sheet may use it (`screens.module.css`, the health button).
+ */
+export const TOP_BAR_HEALTH_ICON_MAX_PX = 767;
+
 export const PHONE_QUERY = `(max-width: ${String(PHONE_MAX_PX)}px)`;
 /** Too narrow for a side panel to dock beside its page: it opens over the page instead. */
 export const PANEL_UNDOCKED_QUERY = `(max-width: ${String(PANEL_DOCK_MIN_PX - 1)}px)`;

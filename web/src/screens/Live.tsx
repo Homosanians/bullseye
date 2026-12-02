@@ -1843,7 +1843,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                           prepareMain={preparesMain(setting)}
                           // The first open waits for the live settings, 300 ms at most: no sub
                           // stream opened for a camera set to high, then handed over to main.
-                          hold={!liveSettings.ready}
+                          // A deleted camera never connects: while its Playback moment is found
+                          // (the view is not yet in Playback), its tile waits as for the settings.
+                          hold={!liveSettings.ready || device.id === openedDeleted?.cameraId}
                           streams={roles}
                           // A thumbnail is one target, which shows its camera large; its name leads
                           // nowhere else.

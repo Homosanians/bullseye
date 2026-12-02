@@ -35,6 +35,10 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     '[ Exporting… ]':
       'rule 24\'s own title and the "Don\'t" specimens of rule 24 and the filter panel: the words quoted to show what not to do',
   },
+  'modules/plates/specimens.tsx': {
+    'Forgetting…':
+      'the "Don\'t" specimen of Static places: a status line beside the button, quoted to show what not to do',
+  },
   'screens/AdoptMany.tsx': {
     'Checking…': "a camera's step in a batch adoption, beside Waiting, Adopted and Failed",
     'Connecting…': "a camera's step in a batch adoption, beside Waiting, Adopted and Failed",

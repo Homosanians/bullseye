@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ESLint } from 'eslint';
+import tseslint from 'typescript-eslint';
 import { afterAll, expect, test } from 'vitest';
 
 /**
@@ -8,6 +9,13 @@ import { afterAll, expect, test } from 'vitest';
  * tried on the ways around it: each probe is a screen that reads events or opens the events
  * socket past `useLiveEventQuery`, and ESLint must stop every one.
  */
+
+/** The guard's three rules: they read a file on its own, with no type information. */
+const GUARD_RULES = new Set([
+  'no-restricted-properties',
+  'no-restricted-syntax',
+  'no-restricted-imports',
+]);
 
 const WEB = join(__dirname, '..', '..');
 const PROBES = join(WEB, 'src', 'screens', '__eventGuardProbes__');
@@ -35,21 +43,24 @@ test('every way past the shared live hook is a lint error', async () => {
     writeFileSync(path, `import type { ApiClient } from '../../api/client';\n${body}\n`);
     return { name, path };
   });
-  const eslint = new ESLint({ cwd: WEB });
+  // The project's own config, but only the guard's rules and no type-aware parsing: the typed
+  // rules build the whole program, minutes on a loaded machine, and the guard needs none of it.
+  const eslint = new ESLint({
+    cwd: WEB,
+    overrideConfig: [
+      { files: ['src/screens/__eventGuardProbes__/**'], ...tseslint.configs.disableTypeChecked },
+    ],
+    ruleFilter: ({ ruleId }) => GUARD_RULES.has(ruleId),
+  });
   const results = await eslint.lintFiles(files.map((file) => file.path));
   const stopped = Object.fromEntries(
     files.map(({ name, path }) => {
       const messages = results.find((result) => result.filePath === path)?.messages ?? [];
       const rules = messages
         .map((message) => message.ruleId)
-        .filter(
-          (rule) =>
-            rule === 'no-restricted-properties' ||
-            rule === 'no-restricted-syntax' ||
-            rule === 'no-restricted-imports',
-        );
+        .filter((rule) => rule !== null && GUARD_RULES.has(rule));
       return [name, rules.length > 0];
     }),
   );
   expect(stopped).toEqual(Object.fromEntries(files.map(({ name }) => [name, true])));
-}, 120_000);
+});

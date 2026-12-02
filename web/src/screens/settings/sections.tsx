@@ -1730,9 +1730,9 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'liveview.seamless_tiles': { label: 'Seamless tiles', ...GENERAL_WHERE },
   'liveview.quality': { label: 'Live quality', ...GENERAL_WHERE },
   'liveview.labels': { label: 'Labels', ...GENERAL_WHERE },
-  'liveview.dim_when_catching_up': { label: 'Dim the picture while catching up', ...GENERAL_WHERE },
+  'liveview.dim_when_catching_up': { label: 'Dim while catching up', ...GENERAL_WHERE },
   'liveview.thumbnails_follow_playback': {
-    label: 'Thumbnails follow the playback time',
+    label: 'Thumbnails follow playback',
     ...GENERAL_WHERE,
   },
   'liveview.fit': { label: 'Picture', ...GENERAL_WHERE },

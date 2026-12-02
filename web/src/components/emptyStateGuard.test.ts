@@ -59,8 +59,9 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'No faces seen yet': "Recent sightings' EmptyState words (faces.noSightings, FaceSightings)",
     'No people you are shown yet':
       "the Person condition's EmptyState words (faces.conditionNoPeople, PersonCard)",
-    'No one else is enrolled yet':
-      "Identify's EmptyState words (faces.noOneToAddTo, WhoIsThis)",
+    'No one else is enrolled yet': "Identify's EmptyState words (faces.noOneToAddTo, WhoIsThis)",
+    'No measurement yet.':
+      "the Face coverage card's state before its first run, beside Run (faceCoverage.none): a fact, not a list",
   },
   'screens/Logs.tsx': {
     'No events yet': "the Logs EmptyState's words (emptyText)",

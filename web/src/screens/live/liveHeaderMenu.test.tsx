@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { Maximize, SlidersHorizontal } from 'lucide-react';
 import { expect, test, vi } from 'vitest';
 import { LiveHeaderMenu, type LiveHeaderMenuItem } from './LiveHeaderMenu';
+import { cssClass } from '../../test/cssClass';
+import styles from './LiveHeaderMenu.module.css';
 
 function items(overrides: Partial<Record<string, Partial<LiveHeaderMenuItem>>> = {}) {
   const list: LiveHeaderMenuItem[] = [
@@ -74,12 +76,12 @@ test('the button and every row are at least 44 pixels', async () => {
   const user = userEvent.setup();
   render(<LiveHeaderMenu items={items()} />);
   const button = screen.getByRole('button', { name: 'More Live options' });
-  expect(button).toHaveClass('button');
+  expect(button).toHaveClass(cssClass(styles, 'button'));
   await user.click(button);
   for (const row of within(screen.getByRole('dialog')).getAllByRole('button', {
     name: /View options|Full screen/,
   })) {
-    expect(row).toHaveClass('row');
+    expect(row).toHaveClass(cssClass(styles, 'row'));
   }
   // jsdom lays nothing out: the style sheet gives both the touch size (48 px).
   const css = readFileSync(join(__dirname, 'LiveHeaderMenu.module.css'), 'utf8');

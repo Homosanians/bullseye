@@ -5,6 +5,8 @@ import { expect, test, vi } from 'vitest';
 import { english } from '../i18n/generated/english';
 import { StatusDot } from './StatusDot';
 import { Table, type SortState, type TableColumn } from './Table';
+import { cssClass } from '../test/cssClass';
+import styles from './Table.module.css';
 
 interface Camera {
   id: string;
@@ -86,7 +88,7 @@ test('renders the status dot column', () => {
   render(<Cameras />);
 
   const cell = row('Gate').querySelector('td');
-  expect(cell).toHaveClass('dotCell');
+  expect(cell).toHaveClass(cssClass(styles, 'dotCell'));
   expect(cell?.querySelector('[data-tone="success"]')).not.toBeNull();
 });
 
@@ -137,7 +139,7 @@ test('announces the sort state of a sortable header', () => {
 
   rerender(<Cameras sort={{ key: 'name', direction: 'ascending' }} />);
   expect(header()).toHaveAttribute('aria-sort', 'ascending');
-  expect(screen.getByRole('button', { name: 'Name' })).toHaveClass('sorted');
+  expect(screen.getByRole('button', { name: 'Name' })).toHaveClass(cssClass(styles, 'sorted'));
 
   rerender(<Cameras sort={{ key: 'name', direction: 'descending' }} />);
   expect(header()).toHaveAttribute('aria-sort', 'descending');
@@ -173,7 +175,7 @@ test('selects a row by click and marks it', async () => {
 
   expect(onSelect).toHaveBeenCalledWith('yard');
   expect(pressed('Yard')).toBe('true');
-  expect(row('Yard')).toHaveClass('selected');
+  expect(row('Yard')).toHaveClass(cssClass(styles, 'selected'));
   expect(pressed('Gate')).toBe('false');
 });
 
@@ -223,8 +225,9 @@ test('no layer covers the cells, so their text can be selected', () => {
   render(<Cameras />);
 
   // The row button used to stretch an ::after over the whole row.
-  expect(screen.getByRole('button', { name: 'Gate' })).not.toHaveClass('rowCover');
-  expect(row('Gate')).toHaveClass('selectable');
+  // Gone from Table.module.css, so matched by its name inside the scoped class.
+  expect(screen.getByRole('button', { name: 'Gate' }).className).not.toMatch(/rowCover/);
+  expect(row('Gate')).toHaveClass(cssClass(styles, 'selectable'));
 });
 
 test('rows are reached with Tab, walked with the arrow keys and selected with Enter or Space', async () => {
@@ -260,7 +263,7 @@ test('without selection, cells hold plain content', () => {
 
   expect(screen.getByRole('cell', { name: 'Gate' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Gate' })).not.toBeInTheDocument();
-  expect(screen.getAllByRole('row')[1]).not.toHaveClass('selectable');
+  expect(screen.getAllByRole('row')[1]).not.toHaveClass(cssClass(styles, 'selectable'));
 });
 
 test('rows whose data did not change are not drawn again, and keep their element', () => {
@@ -359,9 +362,9 @@ test('a short header keeps its full words for assistive technology, and only the
   expect(header).toHaveTextContent('Resolution');
   expect(within(header).getByRole('button', { name: 'Recording resolution' })).toBeInTheDocument();
   expect(screen.getByRole('columnheader', { name: 'Name' }).querySelector('button')).toHaveClass(
-    'sorted',
+    cssClass(styles, 'sorted'),
   );
-  expect(header.querySelector('button')).not.toHaveClass('sorted');
+  expect(header.querySelector('button')).not.toHaveClass(cssClass(styles, 'sorted'));
 });
 
 function Openable({
@@ -534,7 +537,7 @@ test('details that fit the visible box are asked for, never given by default', (
       expansion={expansion}
     />,
   );
-  expect(container.querySelector('.fitVisible')).toBeNull();
+  expect(container.querySelector(`.${cssClass(styles, 'fitVisible')}`)).toBeNull();
 
   rerender(
     <Table
@@ -545,14 +548,18 @@ test('details that fit the visible box are asked for, never given by default', (
       expansion={{ ...expansion, fitVisible: true }}
     />,
   );
-  expect(container.querySelector('.fitVisible .detailsBox')).toHaveTextContent('Details');
+  expect(
+    container.querySelector(
+      `.${cssClass(styles, 'fitVisible')} .${cssClass(styles, 'detailsBox')}`,
+    ),
+  ).toHaveTextContent('Details');
 });
 
 test('stickyFirstColumn keeps the first column in view: its header and each rowâ€™s first cell, nothing else', () => {
   const { unmount } = render(
     <Table label="Plain" columns={COLUMNS} rows={CAMERAS} rowKey={(camera) => camera.id} />,
   );
-  expect(document.querySelectorAll('.stickyCell')).toHaveLength(0);
+  expect(document.querySelectorAll(`.${cssClass(styles, 'stickyCell')}`)).toHaveLength(0);
   unmount();
 
   render(
@@ -566,11 +573,11 @@ test('stickyFirstColumn keeps the first column in view: its header and each rowâ
   );
   const table = screen.getByRole('table', { name: 'Sticky' });
   const [header, ...rows] = within(table).getAllByRole('row');
-  expect(header?.firstElementChild).toHaveClass('stickyCell');
+  expect(header?.firstElementChild).toHaveClass(cssClass(styles, 'stickyCell'));
   expect(rows).toHaveLength(3);
   for (const body of rows) {
     const [first, ...rest] = Array.from(body.children);
-    expect(first).toHaveClass('stickyCell');
-    for (const cell of rest) expect(cell).not.toHaveClass('stickyCell');
+    expect(first).toHaveClass(cssClass(styles, 'stickyCell'));
+    for (const cell of rest) expect(cell).not.toHaveClass(cssClass(styles, 'stickyCell'));
   }
 });

@@ -11,6 +11,9 @@ import { applyThemeChoice } from '../theme';
 import { openSpaceSplit } from '../test/spaceSplit';
 import { stubViewportWidth } from '../test/viewport';
 import { Settings } from './Settings';
+import { cssClass } from '../test/cssClass';
+import rowStyles from '../components/SettingRow.module.css';
+import settingsStyles from './settings/settings.module.css';
 
 /*
  * The cameras share the disk by the same history or the same space, and the split between
@@ -97,8 +100,8 @@ test('on a wide window the Cameras row lines up with Keep footage: the same colu
   // A form row as Keep footage is: the same parent, the same placement, neither a compact list item.
   expect(row?.parentElement).toBe(keep?.parentElement);
   expect(row?.dataset.placement).toBe(keep?.dataset.placement);
-  expect(row?.classList.contains('compact')).toBe(false);
-  expect(keep?.classList.contains('compact')).toBe(false);
+  expect(row?.classList.contains(cssClass(rowStyles, 'compact'))).toBe(false);
+  expect(keep?.classList.contains(cssClass(rowStyles, 'compact'))).toBe(false);
 });
 
 test('the Cameras row is not there under Fixed days', async () => {
@@ -133,7 +136,7 @@ test('on a wide window the slider is part of the HQ split row, in its right cont
   const row = split.closest<HTMLElement>('[data-setting-row]');
   expect(row?.dataset.settingRow).toBe('retention.quality_split');
   expect(row?.dataset.placement).toBe('right');
-  const control = row?.querySelector<HTMLElement>('.control') ?? null;
+  const control = row?.querySelector<HTMLElement>(`.${cssClass(rowStyles, 'control')}`) ?? null;
   const slider = within(form).getByRole('slider', { name: 'HQ share' });
   expect(control?.contains(slider)).toBe(true);
   expect(control?.contains(split)).toBe(true);
@@ -149,14 +152,14 @@ test('in the HQ split row the segmented control hugs its options while the slide
   const form = await retention();
   const split = await within(form).findByRole('radiogroup', { name: 'HQ split' });
   // The control column's group (jsdom lays nothing out: its rules are read from the stylesheet).
-  expect(split.parentElement?.classList.contains('hqSplit')).toBe(true);
+  expect(split.parentElement?.classList.contains(cssClass(settingsStyles, 'hqSplit'))).toBe(true);
   const css = readFileSync(join(__dirname, 'settings/settings.module.css'), 'utf8');
   const rule = (name: string) => new RegExp(`\\.${name}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
   // Not stretched across the column: the column's children start at its left and keep their own width.
   expect(rule('hqSplit')).toMatch(/align-items:\s*flex-start;/);
   // The slider's line is the one that takes the column's full width.
   const share = form.querySelector('[data-setting-path="retention.high_quality_share"]');
-  expect(share?.classList.contains('hqShare')).toBe(true);
+  expect(share?.classList.contains(cssClass(settingsStyles, 'hqShare'))).toBe(true);
   expect(rule('hqShare')).toMatch(/align-self:\s*stretch;/);
 });
 

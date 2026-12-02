@@ -13,6 +13,9 @@ import { STILL_AT_HEADER, StillLoader, StillLoaderContext } from '../../search/s
 import { AREAS, type Area } from '../areas';
 import { Events } from '../events/Events';
 import { legacyEventsHref } from '../events/eventsAddress';
+import { cssClass } from '../../test/cssClass';
+import searchStyles from './search.module.css';
+import titleCountStyles from '../../components/TitleCount.module.css';
 
 // The days of the box are the zone's: pinned here, whatever zone the test runs in.
 vi.mock('./searchZone', async (importOriginal) => ({
@@ -561,7 +564,7 @@ test('the count says a thousand plus when there are more', async () => {
   renderSearch({ path: '?range=30d' });
   // The title, then the count (TitleCount): "Results 1,000+", never "1,000+ results".
   const count = await screen.findByText('1,000+');
-  expect(count).toHaveClass('count');
+  expect(count).toHaveClass(cssClass(titleCountStyles, 'count'));
   expect(count.parentElement).toHaveTextContent(/^Results 1,000\+$/);
 });
 
@@ -1059,7 +1062,7 @@ test('on a wide screen the filters sit beside the cards and each card names its 
     const card = results().find((item) => item.textContent.includes('Person'));
     expect(card).toBeDefined();
     // A visible word beside the glyph, and the same facts in words for a screen reader.
-    const word = (card as HTMLElement).querySelector('.cardKindWord');
+    const word = (card as HTMLElement).querySelector(`.${cssClass(searchStyles, 'cardKindWord')}`);
     expect(word).toHaveTextContent('Person');
     expect((card as HTMLElement).querySelector('.sr-only')).toHaveTextContent(
       /^Gate at [^.]+\. Person\. \d+ s/,

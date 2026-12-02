@@ -59,7 +59,12 @@ export function StageRow({
         {children}
         {setSlot && <span ref={setSlot} className={styles.stageMenuSlot} />}
       </div>
-      {corner && <span className={styles.stageCorner}>{corner}</span>}
+      {/* Over the picture's corner, right above the bar, on purpose (data-overlay: the sweep knows it). */}
+      {corner && (
+        <span className={styles.stageCorner} data-overlay="">
+          {corner}
+        </span>
+      )}
     </div>
   );
 }
