@@ -21,11 +21,9 @@
   <a href="https://homosanians.github.io/bullseye/roadmap/">Roadmap</a>
 </p>
 
-<!-- Screenshot placeholder: a settings screen with no camera picture in it. To be replaced by a Live
-     screenshot taken from simulated cameras or from footage cleared for publication. -->
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/public/img/screenshots/storage-dark.png">
-  <img src="docs/public/img/screenshots/storage-light.png" alt="Bullseye in the browser: Settings, Storage and Retention, with the space each quality uses and the space limit">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/public/img/screenshots/live-dark.png">
+  <img src="docs/public/img/screenshots/live-light.png" alt="Bullseye in the browser: Live, six cameras in a grid beside the timeline of today's detections">
 </picture>
 
 > **Pre-release.** Bullseye has no stable version yet. Settings, the API and stored data can still

@@ -1,0 +1,53 @@
+# CameraSim's clip cameras: one camera per video file in a folder of this machine, looped. For pictures that
+# look like a real scene (documentation screenshots, trying a detector) where the test patterns of
+# compose.yaml do not. Test-only; never part of a release. The clips are never in git: CAMERASIM_CLIPS names
+# the folder, and nothing starts without it.
+#
+#   CAMERASIM_CLIPS=/path/to/clips docker compose -f tools/CameraSim/compose.yaml -f tools/CameraSim/compose.clips.yaml up --detach --wait clips
+#
+# Naming the service starts the clip cameras alone; leave it out to start them with every other camera.
+# Each file (.mp4, .mov, .mkv or .webm) becomes clips/<name>/main (H.264, 1280x720) and clips/<name>/sub (H.264,
+# 640x360), 25 fps, a keyframe every second, no audio, at rtsp://<host>:8556/ (CAMERASIM_CLIPS_PORT), with no login.
+# <name> is the file's name without its extension, in lower case, with other characters than a-z and 0-9 made "-".
+# The first CAMERASIM_CLIP_SECONDS seconds (default 30) of each file are encoded once, before the cameras start,
+# and kept in the volume clips-media; `down --volumes` forgets them, which a changed file needs.
+services:
+  clips-encode:
+    image: bluenviron/mediamtx:1.21.2-ffmpeg
+    entrypoint: ["/bin/sh", "/clips.sh", "encode"]
+    environment:
+      CAMERASIM_CLIP_SECONDS: "${CAMERASIM_CLIP_SECONDS:-30}"
+    volumes:
+      - ./clips.sh:/clips.sh:ro
+      - "${CAMERASIM_CLIPS:?set CAMERASIM_CLIPS to a folder of video files}:/clips:ro"
+      - clips-media:/media
+
+  clips:
+    image: bluenviron/mediamtx:1.21.2-ffmpeg
+    entrypoint: ["/bin/sh", "/clips.sh", "play"]
+    depends_on:
+      clips-encode:
+        condition: service_completed_successfully
+    ports:
+      - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_CLIPS_PORT:-8556}:8554"
+    volumes:
+      - ./clips.sh:/clips.sh:ro
+      - ./mediamtx-clips.yml:/mediamtx.yml:ro
+      - clips-media:/media:ro
+    healthcheck:
+      # Every encoded clip's main stream answers.
+      test:
+        - CMD
+        - /bin/sh
+        - -c
+        - >-
+          for main in /media/*-main.mkv; do
+          name=$$(basename $$main -main.mkv);
+          ffprobe -v error -rtsp_transport tcp rtsp://localhost:8554/clips/$$name/main || exit 1;
+          done
+      interval: 3s
+      timeout: 30s
+      retries: 40
+
+volumes:
+  clips-media:
