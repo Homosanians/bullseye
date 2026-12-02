@@ -246,9 +246,13 @@ public static partial class FacesApi
             .WithName($"Add{name}IdentitySample").ManagesFaces(module).TakesJson<AddFaceSampleRequest>()
             .Produces<FaceSampleModel>().Produces<FaceSampleModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
-        group.MapDelete("identities/{id}/samples/{sampleId}", (string id, string sampleId, HttpContext context, IdentityStore identities, FacePeople people) =>
+        group.MapDelete("identities/{id}/samples/{sampleId}", (string id, string sampleId, HttpContext context, FaceSampleStore samples, FacePeople people) =>
             {
-                if (!people.RemoveSample(id, sampleId))
+                // A person or a sample the manager is not shown is answered as none at all: a different answer would tell the ids apart.
+                if (!people.IsPerson(id) || !Visible(context, module, samples, id)
+                    || samples.Samples(id).FirstOrDefault(sample => sample.Id == sampleId) is not { } found
+                    || !Readers(context, module).MayReadSample(context.Principal(), found)
+                    || !people.RemoveSample(id, sampleId))
                 {
                     return Problems.Missing("The sample");
                 }

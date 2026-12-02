@@ -63,6 +63,9 @@ public sealed class StreamPipelineServices
     /// null for any. Serve mode gives the rule the control plane's wizard applies (<see cref="CameraAddresses.MayReach"/>).
     /// </summary>
     public Func<IPAddress, bool>? MayConnectTo { get; init; }
+
+    /// <summary>The cameras that have offered Digest, one record for the process (<see cref="MediaCore.DigestOffers"/>); null remembers nothing.</summary>
+    public DigestOffers? DigestOffers { get; init; }
 }
 
 /// <summary>
@@ -159,6 +162,7 @@ public sealed class StreamPipeline
             // Asked by the session at every check of its watchdog, so a new timeout needs no new session.
             LiveSilenceTimeout = () => SilenceTimeout,
             MayConnectTo = services.MayConnectTo,
+            DigestOffers = services.DigestOffers,
         };
 
         Hub = new LiveHub(services.GopCacheBytes, budget: services.LiveBudget);

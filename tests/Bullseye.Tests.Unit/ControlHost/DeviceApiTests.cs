@@ -252,6 +252,27 @@ public class DeviceApiTests
     }
 
     [Theory]
+    [InlineData("rtsp://198.51.100.7/main", null)]
+    [InlineData("rtsp://192.0.2.10:8554/main", null)]
+    [InlineData("rtsp://192.0.2.10/main", "rtsp://198.51.100.7/sub")]
+    public async Task A_new_login_for_another_host_or_port_drops_the_streams_own_login(string main, string? sub)
+    {
+        await using ControlHostFixture host = await HostWithGateAsync();
+        CameraStore store = host.Services.GetRequiredService<CameraStore>();
+        store.ReplaceSecret("gate", new CameraSecret("viewer", Password, new Uri("rtsp://192.0.2.10/main"), null) { StreamLogin = new StreamCredential("streamer", "a-stream-password") });
+
+        using HttpResponseMessage response = await host.Client.PutAsJsonAsync("api/v1/devices/gate/login", new { username = "viewer", password = "a-new-onvif-password", mainAddress = main, subAddress = sub });
+
+        // The stream login stays with the camera it was given for: an editor who points the streams elsewhere must know it.
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        CameraSecret secret = store.ListWithSecrets().Single().Secret!;
+        Assert.Null(secret.StreamLogin);
+        Wire.DesiredConfiguration pushed = await host.Media.AppliedAsync(desired => desired.Cameras.Any(camera => camera.Id == "gate" && camera.UserName == "viewer"));
+        Assert.Equal("a-new-onvif-password", pushed.Cameras[0].Password);
+        Assert.DoesNotContain(pushed.Cameras, camera => camera.Password == "a-stream-password");
+    }
+
+    [Theory]
     [InlineData("rtsp://viewer:p@ss:w0rd-41@192.0.2.10/main", "rtsp://192.0.2.10/main")]
     [InlineData("rtsp://192.0.2.10/main?user=viewer&pwd=p%40ss%3Aw0rd-41", "rtsp://192.0.2.10/main?user=%7Busername%7D&pwd=%7Bpassword%7D")]
     public async Task A_new_login_given_in_the_link_is_taken_out_of_it_like_in_the_wizard(string link, string stored)

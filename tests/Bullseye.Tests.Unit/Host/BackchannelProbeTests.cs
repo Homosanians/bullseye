@@ -37,6 +37,7 @@ public sealed class BackchannelProbeTests : IAsyncDisposable
     private readonly MediaControl _control;
     private readonly BackchannelResponder _camera = new(User, Secret, "127.0.0.1", 9);
     private int _sessions;
+    private RtspStreamOptions? _recordingOptions;
 
     public BackchannelProbeTests()
     {
@@ -60,6 +61,7 @@ public sealed class BackchannelProbeTests : IAsyncDisposable
     /// <summary>A recording session of the stand-in camera: a picture, then it runs until it is stopped.</summary>
     private RtspSessionRunner Session(RtspStreamOptions options, RtspStreamCallbacks callbacks) => async cancellation =>
     {
+        Volatile.Write(ref _recordingOptions, options);
         callbacks.Tracks(new RtspStreamTracks(VideoCodec.H264, null));
         callbacks.Video(Key(0));
         Interlocked.Increment(ref _sessions);
@@ -100,6 +102,40 @@ public sealed class BackchannelProbeTests : IAsyncDisposable
         Assert.Same(recording, _core.RunOf("gate", StreamRole.Main));
         Assert.False(recording!.IsCompleted);
         Assert.Equal(Wire.StreamStatusState.Receiving, Assert.Single(_control.Status().Streams).State);
+    }
+
+    [Fact]
+    public async Task Recording_sessions_and_the_probe_share_the_cores_one_record_of_the_cameras_that_offered_digest()
+    {
+        // One record for the process: a camera that offered Digest to one stream is never answered with Basic by another, nor by the probe.
+        var seen = new List<RtspStreamOptions>();
+        var control = new MediaControl(_core, new AppliedConfigurationFile(Path.Combine(_directory.Path, "probe-" + AppliedConfigurationFile.FileName), new SecretBox(new byte[32], SecretPurposes.AppliedConfiguration)),
+            _previews, () => (RetentionReport?)null, _log, TimeProvider.System, ServeStart.Clean)
+        {
+            Prober = (options, _) =>
+            {
+                seen.Add(options);
+                return Task.FromResult(new BackchannelFinding(true, null, RtspEndReason.Described));
+            },
+        };
+        await control.ProbeBackchannelAsync(Request(), CancellationToken.None);
+        _core.Start();
+        var desired = new Wire.DesiredConfiguration { Version = 1, SegmentSeconds = 2, SpaceLimitPercent = 90, GlobalRetention = new Wire.RetentionSettings { TotalDays = 30 } };
+        desired.Cameras.Add(new Wire.CameraSettings
+        {
+            Id = "gate",
+            UserName = User,
+            Password = Secret,
+            Retention = new Wire.RetentionSettings { TotalDays = 30 },
+            Streams = { new Wire.StreamSettings { Role = Wire.StreamRole.Main, Address = "rtsp://192.0.2.31/cam1/main", SilenceSeconds = 20, Recorded = true } },
+        });
+        await _control.ApplyAsync(desired);
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref _recordingOptions) is not null, Soon), "the recording session never started");
+
+        Assert.NotNull(_core.Services().DigestOffers);
+        Assert.Same(_core.Services().DigestOffers, Volatile.Read(ref _recordingOptions)!.DigestOffers);
+        Assert.Same(_core.Services().DigestOffers, _core.Services().DigestOffers);
+        Assert.Same(_core.Services().DigestOffers, Assert.Single(seen).DigestOffers);
     }
 
     [Fact]
