@@ -279,6 +279,68 @@ test('Not <name> that takes but whose sample removal fails updates the row at on
   expect(notPerson).toHaveBeenCalledTimes(1);
 });
 
+/** Makes `matchMedia` answer as a wide window with a touch screen: a coarse pointer. */
+function stubWideTouch(): void {
+  stubViewportWidth(1440);
+  const wide = window.matchMedia;
+  vi.stubGlobal('matchMedia', (query: string) => {
+    const answer = wide(query);
+    return query.includes('pointer: coarse') ? { ...answer, matches: true } : answer;
+  });
+}
+
+/** The Too small tile of Person A's Seen N times (face-4: an (i) and a manager's "⋯"). */
+async function unfitTile(user: User) {
+  await openPerson(user, 'Person A');
+  const { rest } = await seenLists('Person A');
+  const [tile] = within(rest).getAllByRole('listitem');
+  return tile as HTMLElement;
+}
+
+test.each([
+  ['a phone (under 600 px)', () => undefined],
+  ['a touch screen (a coarse pointer)', stubWideTouch],
+])("a tile's ⋯ opens its actions in a sheet on %s", async (_where, stub) => {
+  stub();
+  const api = await box();
+  const user = renderFaces(api);
+  const tile = await unfitTile(user);
+
+  await user.click(within(tile).getByRole('button', { name: 'More for this sighting' }));
+
+  const sheet = await screen.findByRole('dialog', { name: 'More for this sighting' });
+  expect(within(sheet).getByRole('menuitem', { name: 'Not Person A' })).toBeInTheDocument();
+  expect(within(sheet).getByRole('menuitem', { name: 'Move to…' })).toBeInTheDocument();
+  expect(tile).not.toContainElement(sheet);
+});
+
+test("on a desktop a tile's (i) and ⋯ sit under the face, and its menu opens there, not over it", async () => {
+  stubViewportWidth(1440);
+  const api = await box();
+  const user = renderFaces(api);
+  const tile = await unfitTile(user);
+  const face = within(tile).getByRole('link');
+  const why = within(tile).getByRole('button', { name: 'Why not a sample' });
+  const more = within(tile).getByRole('button', { name: 'More for this sighting' });
+
+  // Both after the face's link, outside it, in one line of their own (the tile's foot).
+  expect(face).not.toContainElement(why);
+  expect(face).not.toContainElement(more);
+  const foot = more.closest('li > span');
+  expect(foot).not.toBeNull();
+  expect(foot).toContainElement(why);
+  expect(
+    face.compareDocumentPosition(foot as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  await user.click(more);
+
+  // A popover anchored there, never a sheet.
+  const menu = await screen.findByRole('menu', { name: 'More for this sighting' });
+  expect(foot).toContainElement(menu);
+  expect(screen.queryByRole('dialog', { name: 'More for this sighting' })).toBeNull();
+});
+
 test('Move to… on a wide screen opens Identify beside the row, and it stays open', async () => {
   stubViewportWidth(1440);
   const api = await box();
