@@ -12,7 +12,14 @@ test('an event log that is off is one clear message, its reason in the (i), not 
   const user = userEvent.setup();
   render(
     <LoadFailure
-      error={new ApiError({ type: PROBLEM_LOGS_OFF, title: 'The event log is unavailable', status: 503, detail: REASON })}
+      error={
+        new ApiError({
+          type: PROBLEM_LOGS_OFF,
+          title: 'The event log is unavailable',
+          status: 503,
+          detail: REASON,
+        })
+      }
       onRetry={() => undefined}
     >
       <p>The people could not be loaded</p>
@@ -29,7 +36,14 @@ test('where data is shown beside it (quiet), the event log being off adds nothin
   render(
     <LoadFailure
       quiet
-      error={new ApiError({ type: PROBLEM_LOGS_OFF, title: 'The event log is unavailable', status: 503, detail: REASON })}
+      error={
+        new ApiError({
+          type: PROBLEM_LOGS_OFF,
+          title: 'The event log is unavailable',
+          status: 503,
+          detail: REASON,
+        })
+      }
       onRetry={() => undefined}
     >
       <p>Could not load more</p>

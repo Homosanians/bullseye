@@ -43,7 +43,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Button, useConfirmation } from '../components/Button';
 import { CopyButton } from '../components/CopyButton';
 import { ConnectionBar } from '../components/ConnectionBar';
-import { Unreachable } from '../components/LoadFailure';
+import { LogsOff, Unreachable } from '../components/LoadFailure';
 import { ConnectionContext, createConnection } from '../api/connection';
 import { ErrorAlert } from '../screens/ErrorAlert';
 import { NameChip } from '../components/NameChip';
@@ -3478,6 +3478,25 @@ function FeedPattern() {
                 </div>
               ),
               why: 'Red "server could not be reached" text on each screen while Bullseye restarts: alarming, said once per screen, and the user must press Try again on each.',
+            }}
+          />
+          <h3 className={styles.sub}>When the event log is off</h3>
+          <DoDont
+            good={{
+              example: (
+                <div className={styles.feedDemoNarrow}>
+                  <LogsOff reason="It has schema version 31 and this release knows 30: a newer release wrote it." />
+                </div>
+              ),
+              why: 'Bullseye refused its event log at the start and keeps it as it is: faces, events and smart search say it in one calm line, the reason in the (i), and System, Health says how to fix it (review of PR 571).',
+            }}
+            bad={{
+              example: (
+                <div className={styles.feedDemoNarrow}>
+                  <ErrorAlert>The people could not be loaded. Service Unavailable.</ErrorAlert>
+                </div>
+              ),
+              why: 'Each screen its own red error for one cause, with no reason and nothing to do about it.',
             }}
           />
           <h3 className={styles.sub}>One place says the connection is lost</h3>

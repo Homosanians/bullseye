@@ -1,9 +1,11 @@
-import { CloudOff } from 'lucide-react';
+import { CloudOff, DatabaseZap } from 'lucide-react';
 import { useContext, useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isNoAnswer, isUnreachable } from '../api/client';
+import { ApiError, isNoAnswer, isUnreachable } from '../api/client';
 import { ConnectionContext, useConnectionState, useReconnected } from '../api/connection';
+import { PROBLEM_LOGS_OFF } from '../api/types';
 import { EmptyState } from './EmptyState';
+import { InfoTip } from './InfoTip';
 import styles from './LoadFailure.module.css';
 
 export interface LoadFailureProps {
@@ -55,6 +57,10 @@ export function LoadFailure({
   useEffect(() => {
     if (noAnswer && connection !== null && connection.getState().reachable) retry.current();
   }, [noAnswer, connection, error]);
+  // The event log refused at the start (review of PR 571): one clear state on every screen that reads it, instead of its own error.
+  if (error instanceof ApiError && error.problem.type === PROBLEM_LOGS_OFF) {
+    return quiet ? null : <LogsOff reason={error.problem.detail} inline={inline} />;
+  }
   if (!unreachable) return <>{children}</>;
   if (quiet) return null;
   return <Unreachable onRetry={onRetry} inline={inline} />;
@@ -88,6 +94,29 @@ export function Unreachable({
         }}
       >
         {t('connection.unreachable')}
+      </EmptyState>
+    </div>
+  );
+}
+
+/**
+ * The event log is off (Bullseye refused its database at the start and keeps it as it is): faces, events and smart search have
+ * nothing to show until it is fixed. One calm line, the reason in its (i); System, Health says the rest. No retry: it holds
+ * until the next start.
+ */
+export function LogsOff({ reason, inline = false }: { reason?: string; inline?: boolean }) {
+  const { t } = useTranslation('core');
+  const title = t('connection.logsOff');
+  return (
+    <div className={inline ? undefined : styles.centre}>
+      <EmptyState icon={DatabaseZap}>
+        {title}
+        {reason !== undefined && reason !== '' && (
+          <>
+            {' '}
+            <InfoTip about={title}>{reason}</InfoTip>
+          </>
+        )}
       </EmptyState>
     </div>
   );
