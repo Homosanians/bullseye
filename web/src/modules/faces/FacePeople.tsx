@@ -1,17 +1,19 @@
 import { ChevronLeft, Plus, Upload } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ApiClient } from '../../api/client';
+import { ApiError, type ApiClient } from '../../api/client';
 import { useApi } from '../../api/context';
 import { usePermissions } from '../../api/permissions';
-import type {
-  FaceIdentity,
-  FaceIdentitySummary,
-  FaceList,
-  FacePhotoCheck,
-  FaceSeen,
-  FaceSighting,
-  FaceSightingsQuery,
+import {
+  PROBLEM_FACE_NOT_PERSON,
+  PROBLEM_FACE_SPLIT_FROM,
+  type FaceIdentity,
+  type FaceIdentitySummary,
+  type FaceList,
+  type FacePhotoCheck,
+  type FaceSeen,
+  type FaceSighting,
+  type FaceSightingsQuery,
 } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
@@ -333,24 +335,83 @@ function useAddAsSample(
   const { t } = useTranslation('core');
   const api = useApi();
   const [busy, setBusy] = useState(false);
+  // Bullseye's question before the add, as the picker asks it (a face split off from the person
+  // earlier, or said not to be them, perhaps in another tab), with the answers given so far.
+  const [question, setQuestion] = useState<{
+    text: string;
+    confirmed: { confirmSplit?: true; confirmNotPerson?: true };
+  } | null>(null);
   const failures = useSaveFailures();
   const label = t('faces.addAsSample');
 
-  async function add() {
+  async function add(confirmed: { confirmSplit?: true; confirmNotPerson?: true } = {}) {
     if (busy || refusal !== null) return;
     setBusy(true);
     failures.succeed('add');
     try {
-      await api.addFaceSample(person.id, { sightingId: sighting.id });
+      await api.addFaceSample(person.id, { sightingId: sighting.id, ...confirmed });
+      setQuestion(null);
       onAdded();
     } catch (refused) {
-      failures.fail('add', label, reasonOf(refused));
+      const problem = refused instanceof ApiError ? refused.problem : undefined;
+      if (problem?.type === PROBLEM_FACE_SPLIT_FROM && confirmed.confirmSplit !== true) {
+        setQuestion({
+          text: t('faces.splitFromAsk', { name: problem.splitFrom?.name ?? person.name }),
+          confirmed: { ...confirmed, confirmSplit: true },
+        });
+      } else if (problem?.type === PROBLEM_FACE_NOT_PERSON && confirmed.confirmNotPerson !== true) {
+        setQuestion({
+          text: t('faces.notPersonAsk', { name: problem.notPerson?.name ?? person.name }),
+          confirmed: { ...confirmed, confirmNotPerson: true },
+        });
+      } else {
+        failures.fail('add', label, reasonOf(refused));
+      }
     } finally {
       setBusy(false);
     }
   }
 
-  return { add, busy, label, failure: failures.of('add'), announcer: failures.announcer };
+  const asking =
+    question === null ? null : (
+      <Modal
+        title={label}
+        onClose={() => {
+          setQuestion(null);
+        }}
+        compact
+      >
+        <p className={styles.hint}>{question.text}</p>
+        <ModalActions>
+          <Button
+            block
+            onClick={() => {
+              setQuestion(null);
+            }}
+          >
+            {t('faces.goBack')}
+          </Button>
+          <Button
+            block
+            variant="primary"
+            busy={busy}
+            saveFailure={failures.of('add')}
+            onClick={() => void add(question.confirmed)}
+          >
+            {t('faces.addAnyway')}
+          </Button>
+        </ModalActions>
+      </Modal>
+    );
+
+  return {
+    add: () => add(),
+    busy,
+    label,
+    failure: failures.of('add'),
+    announcer: failures.announcer,
+    asking,
+  };
 }
 
 /**
@@ -444,6 +505,7 @@ function SightingTile({
       )}
       {refusal !== null && <span className={styles.tileReason}>{refusal}</span>}
       {adding.announcer}
+      {adding.asking}
     </li>
   );
 }
