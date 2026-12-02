@@ -120,7 +120,9 @@ public class FollowRuntimeTests
         FollowReply followed = await first.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Empty(followed.Refused);
 
-        // A re-pick of the other person, on a quiet feed, times out.
+        // A re-pick of the other person, on a quiet feed, times out. Quiet: the camera has finished its last unit, so it cannot take the re-pick
+        // there (taken, then given up, it would end every follow, 1k D2).
+        rig.Idle("gate");
         int timers = time.ActiveTimers;
         Task<FollowReply> second = rig.Runtime.FollowAsync(new FollowRequest { CameraId = "gate", X = 0.64f, Y = 0.6f });
         RuntimeRig.Until(() => time.ActiveTimers > timers, "the follow's wait to start");
