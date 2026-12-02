@@ -346,6 +346,31 @@ test("on a desktop a tile's (i) and ⋯ sit under the face, and its menu opens t
   expect(screen.queryByRole('dialog', { name: 'More for this sighting' })).toBeNull();
 });
 
+test('on Seen N times a Not whose sample removal fails takes the tile off at once and says so under the title', async () => {
+  const api = await box();
+  vi.spyOn(api, 'removeFaceSample').mockRejectedValue(
+    new ApiError({ type: 'about:blank', title: 'The disk is full', status: 500 }),
+  );
+  const user = renderFaces(api);
+  await openPerson(user, 'Person A');
+  const { seen, fit } = await seenLists('Person A');
+  const [tile] = within(fit).getAllByRole('listitem');
+
+  await command(user, tile as HTMLElement, 'Not Person A');
+  const dialog = await screen.findByRole('dialog', { name: 'Not Person A' });
+  await user.click(within(dialog).getByRole('checkbox', { name: 'Remove that sample too' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Not Person A' }));
+
+  // The tile has left (it names Person A no more); what did not take is said under the title.
+  await waitFor(() => {
+    expect(within(seen).queryByRole('list', { name: 'Can be a sample' })).toBeNull();
+  });
+  expect(screen.queryByRole('dialog', { name: 'Not Person A' })).toBeNull();
+  const note = within(seen).getByRole('alert');
+  expect(note).toHaveTextContent('Not Person A is done, but that sample was not removed.');
+  expect(note).toHaveTextContent('The disk is full');
+});
+
 test('Move to… on a wide screen opens Identify beside the row, and it stays open', async () => {
   stubViewportWidth(1440);
   const api = await box();
