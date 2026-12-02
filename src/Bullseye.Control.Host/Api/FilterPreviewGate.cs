@@ -6,7 +6,7 @@ namespace Bullseye.Control.Host.Api;
 /// </summary>
 public sealed class FilterPreviewGate : IDisposable
 {
-    /// <summary>Previews running at once at most (PR 137's review).</summary>
+    /// <summary>Previews running at once at most (PR 137).</summary>
     public const int MaxAtOnce = 2;
 
     /// <summary>How long one more preview waits for a slot.</summary>

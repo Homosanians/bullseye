@@ -208,7 +208,7 @@ public sealed class StreamPipeline
     /// </summary>
     public LiveHub Hub { get; }
 
-    /// <summary>The stream's audio for live listeners (D10): every audio frame of a session with audio, recorded or not.</summary>
+    /// <summary>The stream's audio for live listeners: every audio frame of a session with audio, recorded or not.</summary>
     public AudioHub AudioHub { get; }
 
     /// <summary>
@@ -355,7 +355,7 @@ public sealed class StreamPipeline
         Interlocked.Exchange(ref _silenceTicks, stream.SilenceTimeout.Ticks);
         _timelines.Policy = stream.Timestamps;
 
-        // Read by the recorder when its next segment opens (D3): the segment open now keeps what it has.
+        // Read by the recorder when its next segment opens: the segment open now keeps what it has.
         Recorder.RecordAudio = stream.RecordAudio;
         lock (_recording)
         {

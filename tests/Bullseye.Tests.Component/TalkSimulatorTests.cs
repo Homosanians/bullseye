@@ -21,7 +21,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Component;
 
 /// <summary>
-/// The talk path (Phase 1e, Task 18) against the simulator's two talk cameras: the control host's talk target from the check's facts, the
+/// The talk path against the simulator's two talk cameras: the control host's talk target from the check's facts, the
 /// media core's talk socket on a real connection, and the camera's speaker reached over its ONVIF backchannel (the talk camera) or its
 /// maker's HTTP audio API (the Dahua-shaped camera). A browser's 1 kHz tone, 16 kHz PCM in 20 ms frames, is heard at 1 kHz.
 /// </summary>

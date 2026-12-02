@@ -1,16 +1,16 @@
 /*
- * The mock's Smart search routes (1g Task 2): the ranked answer, an object's attributes, a scene
+ * The mock's Smart search routes: the ranked answer, an object's attributes, a scene
  * and the vocabulary. Kept in the module's folder (the open/closed rule) and served
- * through the Phase 1f mock, which owns `GET modules` and so knows where Smart search is on.
+ * through `mockPhase1f`, which owns `GET modules` and so knows where Smart search is on.
  *
  * The seed is made up: a person in a red jacket walks past Gate and then Yard, a white car parks
- * on the Dune (one scene of two and a half hours, the way D8 extends a still scene), and a busy
+ * on the Dune (one scene of two and a half hours, the way a still scene is extended), and a busy
  * moment at the Gate. Its "worker" is the one the box asks to read a sentence: when a test makes
  * it away, a sentence it never read before comes back with `textNotRead`, and one it read before
- * is still answered from the kept vectors (D11).
+ * is still answered from the kept vectors.
  *
  * The scores are not a model's: a sentence scores by the words it shares with an item's made-up
- * description, inside the bands a CLIP-class model gives (D13).
+ * description, inside the bands a CLIP-class model gives.
  */
 import type { Answer } from '../../api/mockPhase1f';
 import {
@@ -48,7 +48,7 @@ export interface SmartSearchMockEnv {
   /** The mock's clock, in Unix milliseconds. */
   now: number;
   cameraIds(): string[];
-  /** A camera's name, the words a sentence names it by (D16). */
+  /** A camera's name, the words a sentence names it by. */
   cameraName(cameraId: string): string;
   /** Whether the signed-in user may see the camera's recordings (everything here is read with them). */
   mayPlayBack(cameraId: string): boolean;
@@ -78,9 +78,9 @@ const DEFAULT_LIMIT = 50;
 const KEEP_MAX = 16;
 /** The most objects the other conditions admit to one search; older ones are named \	oo_many\. */
 const ADMITTED_MAX = 10_000;
-/** The made-up model's score bands (D13): a sentence's cosine at `good` or above matches. */
+/** The made-up model's score bands: a sentence's cosine at `good` or above matches. */
 const BANDS = { good: 0.24, strong: 0.3 };
-/** An attribute's word from its probability (D13); `good` from the placeholder minimum confidence. */
+/** An attribute's word from its probability; `good` from the placeholder minimum confidence. */
 const STRONG_CONFIDENCE = 0.8;
 const MIN_CONFIDENCE = 0.5;
 const MODEL = { image: 'image_embed-demo', version: '1' };
@@ -124,7 +124,7 @@ interface StoredScene {
   words: string[];
 }
 
-/** The vocabulary as the box ships it (`attributes.json`, D5 trimmed by Task 1), with English words. */
+/** The vocabulary as the box ships it (`attributes.json`, trimmed), with English words. */
 const COLOURS = [
   'black',
   'white',
@@ -163,13 +163,13 @@ const VOCABULARY: SmartSearchVocabularyEntry[] = [
   ),
 ];
 
-/** The probability from which an attribute reads strong (`StrengthWords.AttributeStrong`, D13). */
+/** The probability from which an attribute reads strong (`StrengthWords.AttributeStrong`). */
 const ATTRIBUTE_STRONG = 0.8;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-/** The day words the mock lifts out of a sentence (D16), English and Russian: how many days back. */
+/** The day words the mock lifts out of a sentence, English and Russian: how many days back. */
 const DAY_WORDS: Readonly<Record<string, number>> = {
   today: 0,
   yesterday: 1,
@@ -287,7 +287,7 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
   ];
   let objects = seedObjects();
   let scenes = seedScenes();
-  /** The sentences the worker has read: answered from these while it is away (D11). */
+  /** The sentences the worker has read: answered from these while it is away. */
   const kept = new Set<string>();
 
   const sentenceKey = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -306,7 +306,7 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
   };
 
   /**
-   * The sentence's camera names and day words as chips, in its order, less the phrases kept (D16);
+   * The sentence's camera names and day words as chips, in its order, less the phrases kept;
    * the rest is what is read. The mock's days are UTC days.
    */
   const split = (text: string, cameras: string[], keep: readonly string[]) => {
@@ -566,7 +566,7 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
         notSearched.push({ cameraId: camera, from: span.from, to: before, why: 'too_many' });
       }
     }
-    // Scenes join only for a sentence: they have no attributes (D15).
+    // Scenes join only for a sentence: they have no attributes.
     const sceneItems: SmartSearchItem[] = read
       ? scenes
           .filter((one) => on.includes(one.camera) && inSpan(one.fromMs))
@@ -671,7 +671,7 @@ export function createSmartSearchMock(env: SmartSearchMockEnv): SmartSearchMock 
             message: `Describe what to find in 1 to ${String(SMART_SEARCH_TEXT_MAX)} characters.`,
           },
         ];
-      // A saved sentence is read once (D11); with the worker away and no vector kept, it is refused.
+      // A saved sentence is read once; with the worker away and no vector kept, it is refused.
       if (!kept.has(sentenceKey(text)) && env.workerAway())
         return [
           {

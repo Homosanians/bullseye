@@ -12,9 +12,9 @@ using LiveAudioCodecs = Bullseye.Contracts.Media.LiveAudioCodecs;
 namespace Bullseye.Media.Host;
 
 /// <summary>
-/// Live audio beside the picture (Phase 1e, Task 5): <c>GET /live/{camera}/{stream}/audio?codec=&amp;from=</c> over a
-/// WebSocket, ticket use <c>live</c> with the route's <c>/audio</c> part in its stream (D12,
-/// <see cref="MediaTicket.AudioOf"/>). What is sent is <see cref="AudioSession"/>'s.
+/// Live audio beside the picture: <c>GET /live/{camera}/{stream}/audio?codec=&amp;from=</c> over a
+/// WebSocket, ticket use <c>live</c> with the route's <c>/audio</c> part in its stream
+/// (<see cref="MediaTicket.AudioOf"/>). What is sent is <see cref="AudioSession"/>'s.
 /// <list type="bullet">
 /// <item>Before the upgrade: 404 for a route that names no stream, 401 for a ticket that is not for exactly this, 400 for
 /// a plain request, a codec that is not served (<see cref="LiveAudioCodecs"/>: <c>pass</c> or <c>opus</c>), or a <c>from</c> that
@@ -143,7 +143,7 @@ public static class AudioEndpoints
     }
 
     /// <summary>
-    /// <c>GET /recordings/{camera}/{stream}/{startMs}?tracks=&amp;audio=&amp;after=</c>, ticket use <c>recordings</c>: D19's
+    /// <c>GET /recordings/{camera}/{stream}/{startMs}?tracks=&amp;audio=&amp;after=</c>, ticket use <c>recordings</c>: the
     /// views of a segment (<see cref="SegmentViews"/>).
     /// <list type="bullet">
     /// <item>No parameters, or <c>tracks=video</c>: a segment without audio is the file exactly as before audio existed; one
@@ -154,7 +154,7 @@ public static class AudioEndpoints
     /// SourceBuffer for both tracks refuses an init without the audio track.</item>
     /// <item><c>tracks=all&amp;audio=&lt;codec&gt;@&lt;rate&gt;/&lt;channels&gt;</c>: the video with the audio in that one
     /// format, passed through or silent; no Range, <c>after=n</c> for the fragments after the n-th, and
-    /// <c>Bullseye-Fragments</c> the running count. G.711 and G.726 asked for as <c>opus@&lt;rate&gt;/&lt;channels&gt;</c> are transcoded (Task 8), the rate being the
+    /// <c>Bullseye-Fragments</c> the running count. G.711 and G.726 asked for as <c>opus@&lt;rate&gt;/&lt;channels&gt;</c> are transcoded, the rate being the
     /// camera's. A segment whose audio cannot be brought to the format (an older G.711 segment in an AAC run) gets a silent track in it,
     /// as one without audio or with expired audio does, and <c>Bullseye-Audio: silent</c>; 415 only when no silence can be made in the format.</item>
     /// <item>400 for any other combination of the three.</item>
@@ -294,7 +294,7 @@ public static class AudioEndpoints
 
     /// <summary>
     /// The pipe from a segment's audio to the run's format: passed through when it is already in it, transcoded when the
-    /// run is Opus and the segment's audio G.711 or G.726 of the same channel count (Task 8), else none (415).
+    /// run is Opus and the segment's audio G.711 or G.726 of the same channel count, else none (415).
     /// </summary>
     internal static IAudioPipe? PipeFor(AudioFormat source, AudioFormat wanted)
     {

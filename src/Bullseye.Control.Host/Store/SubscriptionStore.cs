@@ -16,8 +16,8 @@ public sealed record FilterAudience(string FilterId, IReadOnlyList<string> Chann
 }
 
 /// <summary>
-/// The subscriptions (R4) in the control database: one user's "notify me about this filter". One per user and filter (R10). Read
-/// by the dispatcher's subscription path; written by the migration (F3) and, from F5, by the routes.
+/// The subscriptions in the control database: one user's "notify me about this filter". One per user and filter. Read
+/// by the dispatcher's subscription path; written by the migration and by the routes.
 /// </summary>
 public sealed class SubscriptionStore(ControlDatabase database, TimeProvider time)
 {
@@ -137,7 +137,7 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
                 return true;
             }
 
-            // A user who leaves the admin's subscription of a filter that notifies everyone stays out: never given it again (E2 review).
+            // A user who leaves the admin's subscription of a filter that notifies everyone stays out: never given it again.
             // Leaving one of their own remembers nothing.
             using SqliteCommand left = connection.CreateCommand();
             left.Transaction = transaction;
@@ -324,7 +324,7 @@ public sealed class SubscriptionStore(ControlDatabase database, TimeProvider tim
         Where("($user IS NULL OR user_id = $user) AND ($filter IS NULL OR filter_id = $filter)", ("$user", userId), ("$filter", filterId));
 
     /// <summary>
-    /// Writes the user's subscription to the filter (one per user and filter, R10): a new one with <paramref name="subscription"/>'s id, or the
+    /// Writes the user's subscription to the filter (one per user and filter): a new one with <paramref name="subscription"/>'s id, or the
     /// one they have changed in place, keeping its id. False when the user or the filter is gone.
     /// </summary>
     public (Subscription? Subscription, bool Made) Put(Subscription subscription, Func<SqliteConnection, SqliteTransaction, bool>? check = null)

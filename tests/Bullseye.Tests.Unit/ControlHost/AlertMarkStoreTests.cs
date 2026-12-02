@@ -5,7 +5,7 @@ using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>The per-user reviewed mark of the Alerts feed (D18), keyed on the feed row.</summary>
+/// <summary>The per-user reviewed mark of the Alerts feed, keyed on the feed row.</summary>
 public sealed class AlertMarkStoreTests : IDisposable
 {
     private readonly LogsHarness _harness = new();

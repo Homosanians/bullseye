@@ -73,7 +73,7 @@ function audioFragment(seconds: number, length: number): number[] {
 }
 
 /**
- * The both-tracks view of a recorded file (D19): an init with the video's track (1) and the
+ * The both-tracks view of a recorded file: an init with the video's track (1) and the
  * audio's (2), then for every group of pictures its video fragment and an audio fragment of the
  * same stretch.
  */

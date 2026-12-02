@@ -9,7 +9,7 @@ namespace Bullseye.Control.Domain.Faces;
 /// <param name="Settles">Whether it settles the track, so its second pass is not queued (<see cref="Tier2Tracks.Settles"/>).</param>
 public sealed record CoverageRead(string Job, int SizePx, double Quality, bool Settles);
 
-/// <summary>A person track: its camera, its box path as stored (D8) and its face reads in time order.</summary>
+/// <summary>A person track: its camera, its box path as stored and its face reads in time order.</summary>
 public sealed record CoverageTrack(string CameraId, byte[]? BoxPath, IReadOnlyList<CoverageRead> Reads);
 
 /// <summary>A spread of values: its median (null with none), and how many fall in each bucket the edges make, the lowest first.</summary>
@@ -21,7 +21,10 @@ public sealed record CoverageSpread(double? Median, IReadOnlyList<int> Buckets);
 /// estimated at each track's largest box (null when the camera's main stream size is unknown). The rest are counts of tracks.
 /// </summary>
 /// <param name="Face80">Tracks with a face read at least <see cref="FaceEnrolment.LeastSizePx"/> high.</param>
-/// <param name="CutNearest">Tracks whose largest box touched an edge, so their nearest moment was never a second-pass candidate.</param>
+/// <param name="CutNearest">
+/// Tracks whose largest box touched an edge. Before faces read a box cut at the bottom (2026-12), their nearest moment was never a
+/// second-pass candidate; the count is kept as it was, so tracks of before and after compare.
+/// </param>
 /// <param name="SecondSkipped">Tracks whose second pass was skipped because the first pass matched.</param>
 /// <param name="LostNotRead">Tracks whose estimated head was at least the floor while no read reached it: big enough, not read.</param>
 public sealed record CoverageCamera(
@@ -68,7 +71,7 @@ public static class FaceCoverage
         return (int)Math.Round((box.Y2 - box.Y1) * height * HeadRatio, MidpointRounding.AwayFromZero);
     }
 
-    /// <summary>Whether the path's largest box is cut at an edge (<see cref="Tier2Moments.Cut"/>): the moment the person was nearest was never a candidate.</summary>
+    /// <summary>Whether the path's largest box is cut at an edge (<see cref="Tier2Moments.Cut"/>), the bottom one too: where the person was nearest.</summary>
     public static bool NearestCut(byte[]? boxPath) => Largest(boxPath) is { } box && Tier2Moments.Cut(box);
 
     /// <summary>

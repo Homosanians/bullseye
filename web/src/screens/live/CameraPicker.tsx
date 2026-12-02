@@ -41,7 +41,7 @@ const STILL_FRESH_MS = 60_000;
 
 /**
  * The camera's name with a ▾ in the top bar of one camera's phone view, in the title's place
- *: there is no row of its own for the name. A press opens a
+ * there is no row of its own for the name. A press opens a
  * sheet of every camera as a tile, its name and its latest still, in two columns, the current
  * one marked; a press on another switches to it.
  */

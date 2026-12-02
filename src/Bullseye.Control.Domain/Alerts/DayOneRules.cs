@@ -20,12 +20,12 @@ public sealed record DayOneRow(string UserId, RuleSetting Row);
 public sealed record DayOneResult(IReadOnlyList<AlertRule> Rules, IReadOnlyList<DayOneRow> Rows);
 
 /// <summary>
-/// Day one of alert rules (1d Task 15a): today's alert zones, settings and matrix rows in, rules and matrix rows out, so that
+/// Day one of alert rules: today's alert zones, settings and matrix rows in, rules and matrix rows out, so that
 /// nothing pushes that did not and nothing stops that did.
 /// <list type="bullet">
 /// <item>Each alert zone becomes a rule named as the zone: that camera, that zone by id, its labels and schedule, Enters, normal, push on, the
 /// camera's <c>detection.ptz_away_alerts</c>. Where some user's detector rows differ across its labels, it is one rule per label
-/// ("Gate: people", "Gate: vehicles"; 1d question 1). An alert zone with no label never alerted: its rule is made switched off.</item>
+/// ("Gate: people", "Gate: vehicles"). An alert zone with no label never alerted: its rule is made switched off.</item>
 /// <item>Every camera with the detector on and no alert zone goes into one rule "Objects anywhere", split by label the same way.</item>
 /// <item>One built-in rule "Camera events ticked Alert".</item>
 /// <item>Each user's effective <c>server_analytics.&lt;label&gt;</c> row becomes an explicit row of each rule made from it.</item>
@@ -121,7 +121,7 @@ public static class DayOneRules
             RuleTrigger.Enters, null, null, NoticeLevel.Normal, Push: true, null, false, false, null, Triggers(some), at));
     }
 
-    /// <summary>The built-in rule "Camera events ticked Alert" (1d question 6): its conditions are the Event types tree's Alert column.</summary>
+    /// <summary>The built-in rule "Camera events ticked Alert": its conditions are the Event types tree's Alert column.</summary>
     public static AlertRule CameraEventsRule(string id, int position) => new(
         id, CameraEventsName, true, BuiltinRules.CameraEvents, RuleConditions.Any, RuleTrigger.Enters, null, null, NoticeLevel.Normal, Push: true,
         null, false, false, null, [], position);

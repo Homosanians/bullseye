@@ -6,8 +6,8 @@ using Bullseye.Ai.Domain.Pipeline;
 namespace Bullseye.Ai.Host;
 
 /// <summary>
-/// D22: a camera's latest-frame slot. The camera's thread copies a frame due for detection into a pooled buffer, once, and puts
-/// it in the slot; a newer frame replaces one the worker has not taken yet, and the replaced one counts as shed (D11). The worker
+/// A camera's latest-frame slot. The camera's thread copies a frame due for detection into a pooled buffer, once, and puts
+/// it in the slot; a newer frame replaces one the worker has not taken yet, and the replaced one counts as shed. The worker
 /// takes the buffer, and the camera's thread gives it back once it has used the detections on it, so the detections, the best
 /// frame's sharpness and its JPEG all come from the same picture. A few buffers per camera: the one being filled, the one
 /// waiting, the one being inferred and the one being used. Ahead of the waiting frame, a lane of frames from before a
@@ -48,7 +48,7 @@ public sealed class LatestFrameSlot
 
     public string CameraId { get; }
 
-    /// <summary>Frames replaced in the slot before the worker took them (D11's shed metric).</summary>
+    /// <summary>Frames replaced in the slot before the worker took them (the shed metric).</summary>
     public long Shed => Interlocked.Read(ref _shed);
 
     /// <summary>Of <see cref="Shed"/>, the frames replaced after waiting while a second-look frame was in the detector: the skips the second look caused.</summary>

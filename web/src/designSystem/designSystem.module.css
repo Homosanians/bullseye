@@ -909,7 +909,7 @@
   gap: var(--space-2);
 }
 
-/* The retention grid's Don't (look C, 2026-11-29): the outlined 2×2 boxes, drawn statically. */
+/* The retention grid's Don't (2026-11-29): the outlined 2×2 boxes, drawn statically. */
 .retentionBoxes {
   display: grid;
   grid-template-columns: max-content repeat(2, minmax(0, 1fr));

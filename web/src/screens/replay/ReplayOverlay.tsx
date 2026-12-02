@@ -65,7 +65,7 @@ function useZoneShapes(zones: readonly ReplayZone[]) {
 }
 
 /**
- * What the pipeline did with one frame, over the player's picture (Analysis replay, 9a): motion
+ * What the pipeline did with one frame, over the player's picture (Analysis replay): motion
  * as a light heat area on its 16 by 9 cells, each kept box in a solid line with the label and
  * score on it, each dropped box dashed and muted with its label and score on it too and its reason
  * in words on hover or a tap, weak detections dotted the same way (their own layer, off by default; on, each replaces the camera tracker's

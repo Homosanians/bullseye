@@ -14,8 +14,8 @@ import type { GlobalNote } from '../fieldSpecs';
 const sameThreshold = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
 /**
- * The match threshold's note on the faces tab (1h Tasks 9 and 14; PR 461 and
- * 477 reviews): "Not calibrated yet" until an administrator accepts a calibrated threshold; then
+ * The match threshold's note on the faces tab: "Not calibrated yet" until an
+ * administrator accepts a calibrated threshold; then
  * "Calibrated on" and the day while the threshold in force is the value accepted, or "Set by hand"
  * once it was changed since; and which rule the calibration says: a raise or a lowering it
  * suggests, with Accept, or how many more confirmed matches a lowering needs. Never a promise of

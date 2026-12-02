@@ -1,7 +1,7 @@
 namespace Bullseye.Ai.Domain.Decode;
 
 /// <summary>
-/// D4: turns a camera's encoded units into frames at the analysis size. It has one implementation on FFmpeg's libraries
+/// Turns a camera's encoded units into frames at the analysis size. It has one implementation on FFmpeg's libraries
 /// (software, or VA-API with the frames copied to the CPU) and a fake for tests. Run one decoder per camera, on that camera's
 /// thread. It is not thread-safe.
 /// </summary>

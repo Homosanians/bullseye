@@ -10,7 +10,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>
-/// The reads of event search over <c>events</c> in <c>logs.sqlite</c> (D3, D20). Each read is one bounded range of an
+/// The reads of event search over <c>events</c> in <c>logs.sqlite</c>. Each read is one bounded range of an
 /// index, ordered by id, with a <c>LIMIT</c>; no read sorts a large set and no value is ever put into the text of a
 /// statement (source, kind, camera and every bound are parameters). It opens its own read connections and never takes the writer lock.
 /// </summary>
@@ -27,7 +27,7 @@ public sealed class EventSearchStore(LogDatabase database)
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Read through the store the test used, as the plan's interface has it.")]
     internal int LastRowsRead => s_rowsRead;
 
-    /// <summary>At most <paramref name="take"/> closed rows of one lane, newest first, within the key bounds, ended at or after <paramref name="fromMs"/> (D20).</summary>
+    /// <summary>At most <paramref name="take"/> closed rows of one lane, newest first, within the key bounds, ended at or after <paramref name="fromMs"/>.</summary>
     public IReadOnlyList<BoxEvent> Lane(Lane lane, string lowerId, string upperId, long? fromMs, int take, IReadOnlyList<string>? cameraIn = null, ResolvedFilter? narrow = null, FilterClause? saved = null, TimeOfDayClause? timeOfDay = null)
     {
         ArgumentNullException.ThrowIfNull(lane);
@@ -191,9 +191,9 @@ public sealed class EventSearchStore(LogDatabase database)
 
     /// <summary>
     /// The  one filter beyond the lanes: what is left out, labels, and "In zone" through the event's objects (<c>objects_by_event</c>).
-    /// Empty when nothing is asked, so the lanes' plans are as they were. A saved filter (F5) is ANDed in as its query form
+    /// Empty when nothing is asked, so the lanes' plans are as they were. A saved filter is ANDed in as its query form
     /// over the same row (<see cref="FeedStore.SavedFilter"/>). Without one, only what passes the camera's threshold is read, as before weak
-    /// detections were kept (F7); a saved filter decides that itself (its label condition may ask for them).
+    /// detections were kept; a saved filter decides that itself (its label condition may ask for them).
     /// </summary>
     private static string Narrow(SqliteCommand command, ResolvedFilter? narrow, FilterClause? saved)
     {
@@ -238,7 +238,7 @@ public sealed class EventSearchStore(LogDatabase database)
 
     /// <summary>
     /// Open rows (end_ms IS NULL) of the given lanes that started before <paramref name="toMs"/> and sort below <paramref name="upperId"/>,
-    /// read through <c>events_open</c>; at most <paramref name="cap"/> (D20). A row is taken when any one lane holds it.
+    /// read through <c>events_open</c>; at most <paramref name="cap"/>. A row is taken when any one lane holds it.
     /// </summary>
     public IReadOnlyList<BoxEvent> Open(IReadOnlyList<Lane> lanes, long? toMs, string upperId, int cap, IReadOnlyList<string>? cameraIn = null, ResolvedFilter? narrow = null, FilterClause? saved = null, TimeOfDayClause? timeOfDay = null)
     {

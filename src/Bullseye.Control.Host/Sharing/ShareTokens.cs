@@ -5,7 +5,7 @@ using System.Text;
 namespace Bullseye.Control.Host.Sharing;
 
 /// <summary>
-/// The token of a share link (D12): <c>base64url(linkId[16] | mac[16])</c>, 43 characters, where the MAC is the first 16 bytes of
+/// The token of a share link: <c>base64url(linkId[16] | mac[16])</c>, 43 characters, where the MAC is the first 16 bytes of
 /// <c>HMAC-SHA256(key, "bullseye-share-v1" ‖ linkId)</c>. The key is the box's own (<see cref="KeyFileName"/>), so a token is made
 /// nowhere else; the MAC is checked before any row is read, so a guessed token costs no database read.
 /// </summary>

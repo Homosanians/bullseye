@@ -1,5 +1,5 @@
 #!/bin/sh
-# Block 1e, Task 1: V6 and the ffmpeg rows of V11 to V13. For each segment the tool made: what ffprobe sees, how many
+# V6 and the ffmpeg rows of V11 to V13. For each segment the tool made: what ffprobe sees, how many
 # packets each stream gives, whether a decode, a remux (-c copy to MP4) and a seek run clean.
 #   docker compose -p bullseye-dev -f tools/AudioSpike/compose.yaml run --rm ffmpeg /spike/probe.sh > probe.tsv
 set -u

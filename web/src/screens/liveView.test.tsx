@@ -58,6 +58,11 @@ function LiveRoute() {
 }
 
 beforeEach(() => {
+  // The clock stands still unless a test moves it: a playing stream is stalled once Date.now()
+  // is STALL_MS (3 s) past its last frame, and on a busy machine a test outlasts that. Timers
+  // still run; a test that needs them on a clock calls `freezeTimeouts`.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(Date.parse('2026-10-13T12:00:00Z'));
   window.location.hash = '#/live';
 });
 
@@ -224,7 +229,7 @@ test('a tile opens large on main, with its name as the heading, and Escape takes
   expect(screen.getByRole('status')).toHaveTextContent('Gate, shown large on the main stream.');
   expect(screen.queryByRole('button', { name: 'Back to all cameras' })).not.toBeInTheDocument();
   // The main socket is the one the press opened: one more socket in all, and the sub picture stays.
-  // The one-camera scroller's marks (Task 39) and its offline bands (where Bullseye or the camera
+  // The one-camera scroller's marks and its offline bands (where Bullseye or the camera
   // was down) hear the page's one events socket (events/eventChannel.ts), apart from the tiles'.
   const main = await socketOf('gate', 'main');
   expect(sockets.opened).toHaveLength(11);
@@ -232,7 +237,7 @@ test('a tile opens large on main, with its name as the heading, and Escape takes
     expect(sockets.events.filter((socket) => !socket.closed)).toHaveLength(1);
   });
   expect(sub.closed).toBe(false);
-  // The other tiles are the thumbnails beside it (Task 44): in the keyboard's reach, without
+  // The other tiles are the thumbnails beside it: in the keyboard's reach, without
   // their own stream switch.
   const yard = screen.getByRole('figure', { name: 'Yard' });
   expect(yard.closest('li')).not.toHaveAttribute('inert');
@@ -404,7 +409,7 @@ test('the view can be linked to: a reload opens the camera on main, and the thum
   await later(SHOW_DELAY_MS + 500);
   const urls = sockets.opened.map((socket) => bare(socket.url));
   expect(urls.filter((url) => url.endsWith('/live/main'))).toEqual([`${LIVE}/gate/live/main`]);
-  // The camera shown large was asked for its sub stream first, to show at once (Task 37's
+  // The camera shown large was asked for its sub stream first, to show at once (its
   // lead-in); the mocked box sends it no picture, so it was given up for main.
   expect(urls.filter((url) => url.endsWith('/live/sub'))).toHaveLength(10);
   const lead = sockets.opened.filter((socket) => bare(socket.url) === `${LIVE}/gate/live/sub`);
@@ -442,7 +447,7 @@ test('the thumbnails beside the view keep their streams, and keep them on the wa
   ).toHaveLength(1);
 });
 
-// ---------- The frame of the one-camera view (Task 44) ----------
+// ---------- The frame of the one-camera view ----------
 
 test('a thumbnail picked beside the view shows that camera large on its own tile, keeps the step back to the grid, and keeps the focus in the list', async () => {
   const user = userEvent.setup();

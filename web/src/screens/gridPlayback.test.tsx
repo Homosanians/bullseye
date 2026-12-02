@@ -17,7 +17,7 @@ import { LiveTile } from './LiveTile';
 import { TimeCell } from './playback';
 
 /*
- * The grid in Playback (Task 68): `#/live?at=<ms>`, every tile on one clock. The player of
+ * The grid in Playback: `#/live?at=<ms>`, every tile on one clock. The player of
  * recordings has no files here (the fetch waits for ever), so what is proven is the screen:
  * which tile is asked to play what, the address, the controls that act on all, the opening of
  * a tile. The clock's and the drift rule's own behaviour is in gridClock.test.ts, and the
@@ -405,7 +405,7 @@ test('a watched grid asks for the coverage at once, the same blocks for each cam
   );
   await screen.findByRole('figure', { name: 'Gate' });
 
-  // Watched, not touched: the scroller draws the footage all the same (Task 78), in blocks of
+  // Watched, not touched: the scroller draws the footage all the same, in blocks of
   // time: the same blocks for each camera.
   await waitFor(
     () => {

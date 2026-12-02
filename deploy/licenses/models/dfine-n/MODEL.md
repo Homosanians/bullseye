@@ -1,6 +1,6 @@
 # D-FINE N (the higher-accuracy alternative)
 
-As recorded by Phase 1d Task 1 (the 1d spike notes, "Candidates, exports, licences") and the entry
+As recorded when the detector was chosen, and by the entry
 `dfine-n` of `src/Bullseye.Ai.Inference/models.json`.
 
 - **File:** `dfine-n.onnx`, 15,464,177 bytes, SHA-256 `4a2d460edac45ab1d1e2c29214e082dae57bc4832c85d7b19715e00342d6586a`.

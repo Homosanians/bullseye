@@ -5,7 +5,7 @@ using Bullseye.Ai.Domain.Tier2;
 namespace Bullseye.Ai.Testing;
 
 /// <summary>
-/// The text tower of the e2e image (1g Task 17): a sentence in the space of <see cref="FakeSmartSearchFamily"/>'s vectors, so that the
+/// The text tower of the e2e image: a sentence in the space of <see cref="FakeSmartSearchFamily"/>'s vectors, so that the
 /// colours it names find the crops and scenes of those colours. Each colour word (<see cref="FakeSmartSearchFamily.Colours"/>) is that
 /// colour less its own grey, which is what sets it apart from a grey picture: a picture of the colour scores well, a grey or black one
 /// about nothing. The sentence's vector is the mean of its colours'. A sentence with no colour, or only black, white and grey, is the

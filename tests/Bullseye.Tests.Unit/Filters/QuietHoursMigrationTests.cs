@@ -42,31 +42,31 @@ public sealed class QuietHoursMigrationTests
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         WeekSchedule nights = Hours(hour => hour < 6);
         WeekSchedule evenings = Hours(hour => hour >= 22);
-        string anna = User(host, "anna"), ivan = User(host, "ivan"), olga = User(host, "olga"), petr = User(host, "petr"), vera = User(host, "vera");
+        string usera = User(host, "usera"), userb = User(host, "userb"), userd = User(host, "userd"), usere = User(host, "usere"), userf = User(host, "userf");
 
-        Subscribe(host, anna, AllEvents, nights);                                       // one: as it is
-        Subscribe(host, anna, Detections, null);
-        Subscribe(host, ivan, AllEvents, nights);                                       // all alike: as it is
-        Subscribe(host, ivan, Detections, Hours(hour => hour < 6));
-        Subscribe(host, olga, AllEvents, nights);                                       // different: the strictest, logged
-        Subscribe(host, olga, Detections, evenings);
-        Subscribe(host, petr, AllEvents, null);                                         // none: the defaults
-        Subscribe(host, vera, AllEvents, nights);                                       // her own already: kept
+        Subscribe(host, usera, AllEvents, nights);                                       // one: as it is
+        Subscribe(host, usera, Detections, null);
+        Subscribe(host, userb, AllEvents, nights);                                       // all alike: as it is
+        Subscribe(host, userb, Detections, Hours(hour => hour < 6));
+        Subscribe(host, userd, AllEvents, nights);                                       // different: the strictest, logged
+        Subscribe(host, userd, Detections, evenings);
+        Subscribe(host, usere, AllEvents, null);                                         // none: the defaults
+        Subscribe(host, userf, AllEvents, nights);                                       // her own already: kept
         DeliverySettingsStore delivery = host.Services.GetRequiredService<DeliverySettingsStore>();
-        delivery.Save(vera, DeliverySettings.Default with { QuietHours = evenings, TimeZone = "Europe/Berlin" });
+        delivery.Save(userf, DeliverySettings.Default with { QuietHours = evenings, TimeZone = "Europe/Berlin" });
         Again(host);
 
         QuietHoursMove move = host.Services.GetRequiredService<QuietHoursMigration>().Run()!;
 
         Assert.Equal(3, move.Moved);
-        Assert.Equal([(olga, 2)], move.Merged);
-        Assert.Equal(nights.Days, delivery.Of(anna).QuietHours!.Days);
-        Assert.Null(delivery.Of(anna).TimeZone);
-        Assert.Equal(nights.Days, delivery.Of(ivan).QuietHours!.Days);
-        Assert.Equal(Hours(hour => hour < 6 || hour >= 22).Days, delivery.Of(olga).QuietHours!.Days);
-        Assert.Equal(DeliverySettings.Default, delivery.Of(petr));
-        Assert.Equal(evenings.Days, delivery.Of(vera).QuietHours!.Days);
-        Assert.Equal("Europe/Berlin", delivery.Of(vera).TimeZone);
+        Assert.Equal([(userd, 2)], move.Merged);
+        Assert.Equal(nights.Days, delivery.Of(usera).QuietHours!.Days);
+        Assert.Null(delivery.Of(usera).TimeZone);
+        Assert.Equal(nights.Days, delivery.Of(userb).QuietHours!.Days);
+        Assert.Equal(Hours(hour => hour < 6 || hour >= 22).Days, delivery.Of(userd).QuietHours!.Days);
+        Assert.Equal(DeliverySettings.Default, delivery.Of(usere));
+        Assert.Equal(evenings.Days, delivery.Of(userf).QuietHours!.Days);
+        Assert.Equal("Europe/Berlin", delivery.Of(userf).TimeZone);
 
         // Once: a second run does nothing.
         Assert.Null(host.Services.GetRequiredService<QuietHoursMigration>().Run());

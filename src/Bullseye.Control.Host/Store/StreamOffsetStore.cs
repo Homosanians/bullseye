@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>
-/// The cameras' sub-to-main offsets (1f Task 8): <c>camera_stream_offsets</c> in the control database, one row per camera, the last
+/// The cameras' sub-to-main offsets: <c>camera_stream_offsets</c> in the control database, one row per camera, the last
 /// measurement and its drift from the one before. The core's, never a module's (<c>ModuleTableRules</c>).
 /// </summary>
 public sealed class StreamOffsetStore(ControlDatabase database)

@@ -10,7 +10,7 @@ export const UNREACHABLE_LABEL =
 export const CENTRE_HINT =
   'Double-click the picture to centre the camera, instead of zooming it. The magnifier is the digital zoom.';
 
-/** The Click to move toggle's tooltip (PTZ round 2). */
+/** The Click to move toggle's tooltip. */
 export const CLICK_TO_MOVE_HINT =
   'Click to move: while on, a click or a tap on the picture centres the camera there. Turn it off to zoom the picture or show its controls with a tap.';
 

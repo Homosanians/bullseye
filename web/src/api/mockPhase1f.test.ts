@@ -27,7 +27,7 @@ test('plates are off until their switch is on, and on for one camera is on', asy
   expect(await plates(api)).toMatchObject({ on: false, state: 'off', onCameras: [] });
 
   await api.updateCameraSettings('gate', { values: { 'analysis.plates': true } });
-  // On, and the demo box has no plate models yet (1f Q7): the box says it needs them.
+  // On, and the demo box has no plate models yet: the box says it needs them.
   expect(await plates(api)).toMatchObject({ on: true, state: 'needs_models', onCameras: ['gate'] });
 });
 
@@ -118,7 +118,7 @@ test('a text search says how each read matched; without a text there is nothing 
   const api = box();
   const exact = (await api.listPlateReads({ text: 'zz-1001' })).items;
   expect(exact.map((read) => [read.text, read.match])).toEqual([['ZZ1001', 'exact']]);
-  // O and 0 fold alike (1f Q4): the same plate, read with a similar character.
+  // O and 0 fold alike: the same plate, read with a similar character.
   const similar = (await api.listPlateReads({ text: 'ZZ1OO1' })).items;
   expect(similar.map((read) => [read.text, read.match])).toEqual([['ZZ1001', 'similar']]);
   expect((await api.listPlateReads()).items.every((read) => read.match === null)).toBe(true);

@@ -1,5 +1,5 @@
 /*
- * The maths of the time scroller's gestures (Task 71), as plain functions: panning the window by
+ * The maths of the time scroller's gestures, as plain functions: panning the window by
  * dragging the track, the momentum after a flick, the pinch and the Ctrl+wheel zoom, the
  * handle's time on a moving scale and the automatic scrolling at its ends. TimeScroller draws
  * and wires them; nothing here touches the DOM or a clock.

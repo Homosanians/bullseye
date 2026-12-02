@@ -43,6 +43,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Button, useConfirmation } from '../components/Button';
 import { CopyButton } from '../components/CopyButton';
 import { ConnectionBar } from '../components/ConnectionBar';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { Unreachable } from '../components/LoadFailure';
 import { ConnectionContext, createConnection } from '../api/connection';
 import { ErrorAlert } from '../screens/ErrorAlert';
@@ -194,6 +195,14 @@ import { PhoneRowSpecimen } from './PhoneRowSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
 import { PtzSwitchSpecimen } from './PtzSwitchSpecimen';
 import { SectionTabsSpecimen } from './SectionTabsSpecimen';
+import {
+  HairlineSpecimen,
+  LabelBudgetSpecimen,
+  TitleCountSpecimen,
+  SurfaceRadiusSpecimen,
+  TouchTargetSpecimen,
+  ZeroCountSpecimen,
+} from './ConsistencySpecimen';
 import { DeletedFootageSpecimen } from './DeletedFootageSpecimen';
 import { RemoveCameraFootageSpecimen } from './RemoveCameraFootageSpecimen';
 import {
@@ -890,6 +899,12 @@ export function DesignSystemPage() {
         <TopBarOrderPattern />
         <ModeButtonPattern />
         <ThemeMenuPattern />
+        <HairlinePattern />
+        <TouchTargetPattern />
+        <ZeroCountPattern />
+        <LabelBudgetPattern />
+        <TitleCountPattern />
+        <SurfaceRadiusPattern />
         <ModeSchedulePattern />
         <ModeAutotrackPattern />
         <ModeCaptionPattern />
@@ -1487,7 +1502,7 @@ function Molecules() {
               <p className={styles.caption}>Enter a plate.</p>
             </div>
           ),
-          why: 'a line the screen draws beside the field, in its own look and not tied to it (review of 1f Task 17: fix the shared component).',
+          why: 'a line the screen draws beside the field, in its own look and not tied to it (fix the shared component, never the screen).',
         }}
       />
     </Block>
@@ -1827,6 +1842,11 @@ function ExpandableTable() {
   );
 }
 
+/** A screen whose code could not be fetched; asked, the page's server names no newer build. */
+function CodeGoneSpecimen(): never {
+  throw new TypeError('Failed to fetch dynamically imported module: design-system specimen');
+}
+
 function SectionTabsPattern() {
   return (
     <Block
@@ -1923,7 +1943,7 @@ function EventTypesPattern() {
     <Block
       id="event-types"
       title="Event types table"
-      rule="One header row of words only: Type and Detect, aligned for every group; its help in the title's (i); the box column one target wide at the right, the name taking the rest (two lines at most, wrapping between words), the fold chevron before it and its (i) after it. Each group's (i) says where its events come from. Under the table one quiet line links to the filters on the Events page: alerts and kept footage are filters (F8 item 7), never columns here."
+      rule="One header row of words only: Type and Detect, aligned for every group; its help in the title's (i); the box column one target wide at the right, the name taking the rest (two lines at most, wrapping between words), the fold chevron before it and its (i) after it. Each group's (i) says where its events come from. Under the table one quiet line links to the filters on the Events page: alerts and kept footage are filters, never columns here."
     >
       <SettingGroup
         title="Event types"
@@ -2264,8 +2284,8 @@ const DS_PLATE_MODELS: readonly DsModel[] = [
 ];
 
 /**
- * The model library as the owner asked for it (2026-11-16: "Could they be a list, like the Cameras
- * page?"): a table row per model, grouped by what the models are for, each under its module's own
+ * The model library as the owner asked for it (2026-11-16: a list, like the Cameras page,
+ * not cards): a table row per model, grouped by what the models are for, each under its module's own
  * name; a row opens onto what it does, its licence and its speed. `modules` adds a module's group.
  */
 /** The camera health card as a camera's tab draws it: the five per-camera rows; `global` adds the two of the whole box. */
@@ -2385,8 +2405,8 @@ function ChosenModelRows({ truthful }: { truthful: boolean }) {
 
 /**
  * The model library until 2026-11-16, now the Don't: one big card per model, as many to a line as
- * fit, the facts and licence filling each (owner: "the models take a lot of space in the UI as card
- * rectangles").
+ * fit, the facts and licence filling each (as card rectangles the models took
+ * too much space).
  */
 function ModelCards() {
   const facts = (size: string, licence: string) => (
@@ -2438,7 +2458,8 @@ function ModelCards() {
 }
 
 /**
- * A module's models: each says how its module uses it, with the detector's Badge: "In use"
+ * A module's models (with several models installed, it was unclear how
+ * to choose the working one): each says how its module uses it, with the detector's Badge: "In use"
  * in the accent, "Not in use" (neutral: installed, another of its role used) with "Use this model" once per set, "Used when
  * needed" for an optional one with nothing to choose. The Don't is what the owner saw: every one
  * "Installed", and no way to tell or choose which one works. Rows of the library, as every model's.
@@ -2710,14 +2731,14 @@ function RetentionGridPattern() {
       <Block
         id="retention-grid"
         title="Retention grid"
-        rule="The four keep rules of footage and nothing else (retention grid, 2026-11-28; look C, 2026-11-29; components.md, Added for the retention grid): continuous and event footage, each in high and low quality, as plain rows with hairlines between them and no boxes (RetentionGrid), under the RetentionTimeline, on the Retention page and a camera's Retention panel. Presets above the rows in space mode only (Standard, Events only, Saver; Custom shown when the grid matches none; pressing it puts back the last Custom grid of the visit, disabled while there is none). Quiet subheadings, Continuous (with Kept at its right end: off, the continuous rows read Not kept (events only)) and Events, over their two rows each; they open nothing. Each cell is a row button: its name left (Continuous, high quality), its rule right (Max allocated, Up to 12 h, Same as continuous) and, under it, in the text colour at the body size, its reach, now of fits (27 of 144 d; one number at the limit; up to N when a cap binds; no figure on Same as continuous; never ≈); no chevron: the whole row is the button, the rule in the accent colour, and it opens in place. On a wide window where the widest row fits, the rules are the row: a SegmentedControl named by the cell at its right end, Up to's amount in place and the number beside them, the inset the same on both sides (A choice that fits is drawn in its row). Otherwise a row opens its rule in a Popover by it on a desktop window and in a BottomSheet with Done below 1024 px: a SegmentedControl of its rules (Same as continuous on event cells only; no Max allocated on a continuous cell in time mode), Up to with a DurationField in hours or days, the problem under it. It keeps no state and saves nothing itself: a screen drives it through useRetentionGridEdit, and the Save bar saves the drafts it reports. Don't: the outlined 2×2 boxes, each estimate repeated with other numbers."
+        rule="The four keep rules of footage and nothing else (2026-11-28, 2026-11-29; components.md, Added for the retention grid): continuous and event footage, each in high and low quality, as plain rows with hairlines between them and no boxes (RetentionGrid), under the RetentionTimeline, on the Retention page and a camera's Retention panel. Presets above the rows in space mode only (Standard, Events only, Saver; Custom shown when the grid matches none; pressing it puts back the last Custom grid of the visit, disabled while there is none). Quiet subheadings, Continuous (with Kept at its right end: off, the continuous rows read Not kept (events only)) and Events, over their two rows each; they open nothing. Each cell is a row button: its name left (Continuous, high quality), its rule right (Max allocated, Up to 12 h, Same as continuous) and, under it, in the text colour at the body size, its reach, now of fits (27 of 144 d; one number at the limit; up to N when a cap binds; no figure on Same as continuous; never ≈); no chevron: the whole row is the button, the rule in the accent colour, and it opens in place. On a wide window where the widest row fits, the rules are the row: a SegmentedControl named by the cell at its right end, Up to's amount in place and the number beside them, the inset the same on both sides (A choice that fits is drawn in its row). Otherwise a row opens its rule in a Popover by it on a desktop window and in a BottomSheet with Done below 1024 px: a SegmentedControl of its rules (Same as continuous on event cells only; no Max allocated on a continuous cell in time mode), Up to with a DurationField in hours or days, the problem under it. It keeps no state and saves nothing itself: a screen drives it through useRetentionGridEdit, and the Save bar saves the drafts it reports. Don't: the outlined 2×2 boxes, each estimate repeated with other numbers."
       >
         <RetentionGridSpecimen />
       </Block>
       <Block
         id="retention-timeline"
         title="Retention timeline"
-        rule="How long each kind of footage is kept, read only, between the presets and the retention grid's rows (RetentionTimeline; look C, his first option). Back by dates: today at the right end, the far end the farthest reach; linear to 60 days, then the older days pressed together and hatched. Ticks are calendar steps in the server's zone and date order, every step of the size chosen kept (month or coarser where days are pressed), the year once where it changes; today's and the far end's labels give way to a step. One lane per quality, named as the rows, its one short line a date (since Nov 25), last 12 h for a capped lane, or on the global page the cameras' range (12 h to 4 d); the numbers stay in the rows. A lane is one run of colours: continuous footage (a muted teal), then the events kept apart beyond it; solid is kept now, faint what more fits; continuous footage at least 14 px wide, nothing over it; By time: a dashed track to a dashed mark, 30 days set. A line for the shortest camera on the global page. A legend of at most three short keys, the marks short (Cap, Set, Older, Shortest camera), together and only when drawn. Each drawn thing but the hatching and the target has a tip, the shared ChartTooltip in its one-line form at the pointer's x, under its lane (above the low lane, off the dates), on hover or a tap until a tap elsewhere: its cell (Continuous, high quality) over one short line, 4 d, since Nov 25 on a solid continuous run, 7 d, Nov 9 to Nov 16 on a solid events run, Room for 9 d more on a faint one, Up to 12 h on a cap, Shortest camera over its reach; nothing takes the keyboard, the image's text says it all. Don't: ages turned into dates, darker and paler keys, a sentence of numbers in the lane, a tip of its own kind, a sentence in a tip, or a tip that repeats a drawn label."
+        rule="How long each kind of footage is kept, read only, between the presets and the retention grid's rows (RetentionTimeline). Back by dates: today at the right end, the far end the farthest reach; linear to 60 days, then the older days pressed together and hatched. Ticks are calendar steps in the server's zone and date order, every step of the size chosen kept (month or coarser where days are pressed), the year once where it changes; today's and the far end's labels give way to a step. One lane per quality, named as the rows, its one short line a date (since Nov 25), last 12 h for a capped lane, or on the global page the cameras' range (12 h to 4 d); the numbers stay in the rows. A lane is one run of colours: continuous footage (a muted teal), then the events kept apart beyond it; solid is kept now, faint what more fits; continuous footage at least 14 px wide, nothing over it; By time: a dashed track to a dashed mark, 30 days set. A line for the shortest camera on the global page. A legend of at most three short keys, the marks short (Cap, Set, Older, Shortest camera), together and only when drawn. Each drawn thing but the hatching and the target has a tip, the shared ChartTooltip in its one-line form at the pointer's x, under its lane (above the low lane, off the dates), on hover or a tap until a tap elsewhere: its cell (Continuous, high quality) over one short line, 4 d, since Nov 25 on a solid continuous run, 7 d, Nov 9 to Nov 16 on a solid events run, Room for 9 d more on a faint one, Up to 12 h on a cap, Shortest camera over its reach; nothing takes the keyboard, the image's text says it all. Don't: ages turned into dates, darker and paler keys, a sentence of numbers in the lane, a tip of its own kind, a sentence in a tip, or a tip that repeats a drawn label."
       >
         <RetentionTimelineSpecimen />
       </Block>
@@ -2738,7 +2759,7 @@ function RetentionGridPattern() {
       <Block
         id="retention-screens"
         title="Retention grid on its screens"
-        rule="On the global Retention page and a camera's Retention panel (retention grid, Task 6) the grid stands in place of the day rows, the event footage mode, its days and quality, and a camera's age limit, under a Kept footage heading whose (i) says the four kinds and the longer-of rule; the settings search files all of them under that one heading, and a refusal or a link to one of its settings (a refusal of retention.cap_event_hq) focuses the cell that writes it. Retention reads from the whole to the part: Keep footage, then, in space mode and on the global page only, the Cameras row right under it (Same days | Same space, how the disk is shared between the cameras), a form row in the same columns, always in sight; then the timeline and the rows; then Space split, collapsed, its summary the split at a glance (HQ by time 30%, events 25%), its (i) one short line for each part: the HQ split row (By space | By time, the slider under the choice in the right control column on a wide window, and a muted line, HQ keeps 30% of time), then Events share while events are kept Max allocated. Moving the slider previews the timeline and the rows from the draft; no estimate cards of their own. The global age limit stays under it, in space mode only. A camera says the strategy as text (By space, set on the Retention page) and shows the age limit row, with its reset, only while it has its own. The scope's drafts are the grid's one record, read at every render, so a remount loses nothing: every report clears the grid's paths and writes exactly what it reports, recording.mode with them; while a cell has a problem the held grid is a draft too: Save stays off, its description says why (never a line beside it), and Discard drops it. A camera's own cell has its reset after its row, an edit of the cell to its inherited rule read as the global grid has it; a reset never changes the other cell, except when keeping it would make the row refused: then the whole row resets. Don't: the strategy as a toggle on a camera, the split's rows open beside the grid, the Cameras choice hidden inside Space split, or a whole-disk choice placed under per-camera rows."
+        rule="On the global Retention page and a camera's Retention panel the grid stands in place of the day rows, the event footage mode, its days and quality, and a camera's age limit, under a Kept footage heading whose (i) says the four kinds and the longer-of rule; the settings search files all of them under that one heading, and a refusal or a link to one of its settings (a refusal of retention.cap_event_hq) focuses the cell that writes it. Retention reads from the whole to the part: Keep footage, then, in space mode and on the global page only, the Cameras row right under it (Same days | Same space, how the disk is shared between the cameras), a form row in the same columns, always in sight; then the timeline and the rows; then Space split, collapsed, its summary the split at a glance (HQ by time 30%, events 25%), its (i) one short line for each part: the HQ split row (By space | By time, the slider under the choice in the right control column on a wide window, and a muted line, HQ keeps 30% of time), then Events share while events are kept Max allocated. Moving the slider previews the timeline and the rows from the draft; no estimate cards of their own. The global age limit stays under it, in space mode only. A camera says the strategy as text (By space, set on the Retention page) and shows the age limit row, with its reset, only while it has its own. The scope's drafts are the grid's one record, read at every render, so a remount loses nothing: every report clears the grid's paths and writes exactly what it reports, recording.mode with them; while a cell has a problem the held grid is a draft too: Save stays off, its description says why (never a line beside it), and Discard drops it. A camera's own cell has its reset after its row, an edit of the cell to its inherited rule read as the global grid has it; a reset never changes the other cell, except when keeping it would make the row refused: then the whole row resets. Don't: the strategy as a toggle on a camera, the split's rows open beside the grid, the Cameras choice hidden inside Space split, or a whole-disk choice placed under per-camera rows."
       >
         <RetentionScreenSpecimen />
       </Block>
@@ -2963,7 +2984,7 @@ function SettingsPattern() {
               />
             </div>
           ),
-          why: 'a field\'s value spread over several lines: the field grows, and every row of its table with it.',
+          why: "a field's value spread over several lines: the field grows, and every row of its table with it (the selector was too tall).",
         }}
       />
     </Block>
@@ -3125,7 +3146,7 @@ function ModulesPattern() {
               Object detection is off on every camera
             </EmptyState>
           ),
-          why: 'detection off on every camera: Intelligence draws none of its cards, says so, and leads to its switch on the Modules settings page (1f Task 4).',
+          why: 'detection off on every camera: Intelligence draws none of its cards, says so, and leads to its switch on the Modules settings page.',
         }}
         bad={{
           example: (
@@ -3330,7 +3351,7 @@ const DS_FEED_CAMERAS = [
 ];
 
 /**
- * The narrow docked panel's rows: a long rule's name on
+ * The narrow docked panel's rows (layout issues): a long rule's name on
  * two lines, and a rule named as its camera said once, with how long it lasted.
  */
 const DS_NARROW_ALERTS: FeedRow[] = [
@@ -3451,7 +3472,7 @@ function FeedPattern() {
         <Block
           id="connection"
           title="Connection"
-          rule="While Bullseye cannot be reached (a restart, a deploy, the network), the app says it once, calmly, and tries again by itself (1, 2, 5, 10 s, then every 10 s). One place says the connection is lost: from 600 px up the top bar's health (Reconnecting), on a phone a muted strip under the top bar with a spinner (ConnectionBar), never both; one hidden live region says losing it and getting it back. The strip is a row of the shell's own: the screen starts under it, so it never covers the page or live video. The data a screen holds kept on screen, and where a screen has none a centred EmptyState (LoadFailure): Can't reach Bullseye, a muted line, a quiet Try now. When Bullseye answers every screen reads again. Back on another version: Bullseye was updated, with Reload, in the same strip (on a phone the one line Bullseye updated); never a reload by itself. A real error (a 4xx, a refused action) keeps its own message."
+          rule="While Bullseye cannot be reached (a restart, a deploy, the network), the app says it once, calmly, and tries again by itself (1, 2, 5, 10 s, then every 10 s). One place says the connection is lost: from 600 px up the top bar's health (Reconnecting), on a phone a muted strip under the top bar with a spinner (ConnectionBar), never both; one hidden live region says losing it and getting it back. The strip is a row of the shell's own: the screen starts under it, so it never covers the page or live video. The data a screen holds kept on screen, and where a screen has none a centred EmptyState (LoadFailure): Can't reach Bullseye, a muted line, a quiet Try now. When Bullseye answers every screen reads again. Back on another version: Bullseye was updated, with Reload, in the same strip (on a phone the one line Bullseye updated); never a reload by itself. The one exception: a screen whose code could not be fetched (a tab left open across an update) reloads the page by itself once, and only when the server sends a newer build; while Bullseye cannot be reached it says This screen could not be loaded, with Reload, and the shell stays. A real error (a 4xx, a refused action) keeps its own message."
         >
           <DoDont
             good={{
@@ -3478,6 +3499,27 @@ function FeedPattern() {
                 </div>
               ),
               why: 'Red "server could not be reached" text on each screen while Bullseye restarts: alarming, said once per screen, and the user must press Try again on each.',
+            }}
+          />
+          <h3 className={styles.sub}>A screen whose code could not be fetched</h3>
+          <DoDont
+            good={{
+              example: (
+                <div className={styles.feedDemoNarrow}>
+                  <ErrorBoundary>
+                    <CodeGoneSpecimen />
+                  </ErrorBoundary>
+                </div>
+              ),
+              why: 'The shell stays and the screen offers Reload. The page reloads by itself only when the server sends a newer build, and only once (staleBuild.ts).',
+            }}
+            bad={{
+              example: (
+                <div className={styles.feedDemoNarrow}>
+                  <p className={styles.caption}>No internet. ERR_INTERNET_DISCONNECTED</p>
+                </div>
+              ),
+              why: "A reload by itself while Bullseye is restarting or the phone is off its Wi-Fi: the installed app lands on the browser's offline page and stays there (PR 572 review, 2026-12-02).",
             }}
           />
           <h3 className={styles.sub}>One place says the connection is lost</h3>
@@ -3587,7 +3629,7 @@ const DS_ADMIN: Me = {
 const DS_PUBLIC_FILTER: SavedFilter = {
   ...DS_FILTER,
   id: 'ds-door',
-  name: 'Входная дверь',
+  name: 'Entrance door',
   visibility: 'public',
   ownerUserId: null,
   conditions: {
@@ -3686,7 +3728,7 @@ function AutotrackPattern() {
     <Block
       id="autotrack"
       title="Autotrack settings"
-      rule="A PTZ camera's Autotrack is its own card under PTZ (1k Task 9; patterns/settings.md, What a feature still needs): what the camera still needs is one warning Callout, its sentence and a link per need (ActionLinks); Measure response asks first in a ConfirmDialog (the camera moves for about twenty seconds, seen by everyone), closes on Start and is busy on its button, then its figures as a KeyValueList; a choice the camera has not shown it can do is not offered; the rare rows go under Advanced. Follow automatically (1k D13), for an admin, is a picker of the filters that cover the camera, saved at once as the filter's rule (patterns/settings.md, A choice that is a rule on a filter)."
+      rule="A PTZ camera's Autotrack is its own card under PTZ (patterns/settings.md, What a feature still needs): what the camera still needs is one warning Callout, its sentence and a link per need (ActionLinks); Measure response asks first in a ConfirmDialog (the camera moves for about twenty seconds, seen by everyone), closes on Start and is busy on its button, then its figures as a KeyValueList; a choice the camera has not shown it can do is not offered; the rare rows go under Advanced. Follow automatically, for an admin, is a picker of the filters that cover the camera, saved at once as the filter's rule (patterns/settings.md, A choice that is a rule on a filter)."
     >
       <AutotrackSpecimen />
     </Block>
@@ -3746,7 +3788,7 @@ function AnalysisBudgetPattern() {
     <Block
       id="analysis-budget"
       title="Background analysis and re-analysis"
-      rule="Settings › Intelligence › Background analysis, while a module of recorded footage is on (1f Task 19): the backlog per camera and module, and re-analysing footage in a card with its runs and a two-step dialog. Background work has no quota: no meter of a budget, no held count, no per-camera budget. A module's switch, state and resources are on its tab of Settings › Intelligence, whose rows are compact (patterns/settings.md, Background analysis; a module's own hint is in its specimens)."
+      rule="Settings › Intelligence › Background analysis, while a module of recorded footage is on: the backlog per camera and module, and re-analysing footage in a card with its runs and a two-step dialog. Background work has no quota: no meter of a budget, no held count, no per-camera budget. A module's switch, state and resources are on its tab of Settings › Intelligence, whose rows are compact (patterns/settings.md, Background analysis; a module's own hint is in its specimens)."
     >
       <Tier2Specimen />
     </Block>
@@ -3845,14 +3887,14 @@ function JurisdictionPattern() {
       <Block
         id="jurisdiction-preset"
         title="Jurisdiction preset"
-        rule="Settings, General (1h Task 14, D12; patterns/settings.md, A jurisdiction preset is a radio list, each marked Unverified), admins only: ChoiceSetting look radios, No preset first, then each preset the server lists, one per line, its warning Badge Unverified inside the label (Radio badge) until a qualified person has checked it, its (i) what it suggests and why. Once another preset is chosen, the row's note says what Save changes, a line per value (Keep faces of unknown people for: 14 days to 3 days), only values still at their starting value; the presets' notice is a SettingNote under the row. Don't: a Select (four choices that each need a sentence), Unverified only in the (i), or no word of what Save changes."
+        rule="Settings, General (patterns/settings.md, A jurisdiction preset is a radio list, each marked Unverified), admins only: ChoiceSetting look radios, No preset first, then each preset the server lists, one per line, its warning Badge Unverified inside the label (Radio badge) until a qualified person has checked it, its (i) what it suggests and why. Once another preset is chosen, the row's note says what Save changes, a line per value (Keep faces of unknown people for: 14 days to 3 days), only values still at their starting value; the presets' notice is a SettingNote under the row. Don't: a Select (four choices that each need a sentence), Unverified only in the (i), or no word of what Save changes."
       >
         <JurisdictionSpecimen />
       </Block>
       <Block
         id="beyond-preset"
         title="A save beyond a preset"
-        rule="Any settings save bar, global or a camera's panel (1h D12; patterns/settings.md, A save beyond a preset asks in the save bar): a 409 beyond-preset keeps the change unsaved and asks in the bar's notice, each value with what the preset suggests (also at its row), Save beyond the preset (primary, waiting on itself) and Keep editing. Confirmed, the same change is sent with confirmBeyondPreset and audited with both values. Don't: the value quietly put back to the preset, a status line, or a lock."
+        rule="Any settings save bar, global or a camera's panel (patterns/settings.md, A save beyond a preset asks in the save bar): a 409 beyond-preset keeps the change unsaved and asks in the bar's notice, each value with what the preset suggests (also at its row), Save beyond the preset (primary, waiting on itself) and Keep editing. Confirmed, the same change is sent with confirmBeyondPreset and audited with both values. Don't: the value quietly put back to the preset, a status line, or a lock."
       >
         <BeyondPresetSpecimen />
       </Block>
@@ -3865,7 +3907,7 @@ function UpdatesPattern() {
     <Block
       id="updates"
       title="Updates"
-      rule="Settings, System, Updates (release plumbing, 2026-11-26; patterns/system.md, Updates), admins only: a KeyValueList of the running version, the last check (Couldn't check for updates its muted second line, never a banner) and the newest release with its Release notes link to GitHub; then Update now, a primary Button asked first in a ConfirmDialog that says recording pauses, busy on the button while the updater works, or the steps by hand ready to copy, with why in a sentence. How the last update ended is one Callout in words for each of five: updated, rolled back (the earlier version is back and the backup is kept), interrupted (nothing changed, Try again in Update now's place), failed (danger) and refused (nothing stopped). Check now is busy on its button, never status text. A development build says Development build. Updates come from its own deploy, with no button. A newer release is said to admins in the shell's one strip (ShellStrip, after the connection): Bullseye 0.2.0 is available., Release notes, Details and a hide for that version; a failed update comes first (The update to Bullseye 0.2.0 failed., Details, hidden per attempt). Automatic updates (Task 10): a ChoiceSetting Off | Notify | Install under Check for updates, Notify by default, with Window starts at (ClockSetting) and Wait after a release (NumberSetting, days) under Install; without the updater Install is disabled, the row's own note saying Install needs the updater, which is not running.; Last automatic update is a KeyValueList row (Rolled back from 0.2.0, its time the muted second line), and an outcome the schedule asked for opens its Callout with Automatic update.; each automatic outcome (installed, rolled back, failed) is also a notice, Automatic update ended, for admins alone, never a strip or a toast of its own. Don't: status words beside the button or the choice, a Callout in place of the row's note, a second strip, the notice to anyone else, a reason joined to a time with a colon, a middle dot or the box."
+      rule="Settings, System, Updates (2026-11-26; patterns/system.md, Updates), admins only: a KeyValueList of the running version, the last check (Couldn't check for updates its muted second line, never a banner) and the newest release with its Release notes link to GitHub; then Update now, a primary Button asked first in a ConfirmDialog that says recording pauses, busy on the button while the updater works, or the steps by hand ready to copy, with why in a sentence. How the last update ended is one Callout in words for each of five: updated, rolled back (the earlier version is back and the backup is kept), interrupted (nothing changed, Try again in Update now's place), failed (danger) and refused (nothing stopped). Check now is busy on its button, never status text. A development build says Development build. Updates come from its own deploy, with no button. A newer release is said to admins in the shell's one strip (ShellStrip, after the connection): Bullseye 0.2.0 is available., Release notes, Details and a hide for that version; a failed update comes first (The update to Bullseye 0.2.0 failed., Details, hidden per attempt). Automatic updates: a ChoiceSetting Off | Notify | Install under Check for updates, Notify by default, with Window starts at (ClockSetting) and Wait after a release (NumberSetting, days) under Install; without the updater Install is disabled, the row's own note saying Install needs the updater, which is not running.; Last automatic update is a KeyValueList row (Rolled back from 0.2.0, its time the muted second line), and an outcome the schedule asked for opens its Callout with Automatic update.; each automatic outcome (installed, rolled back, failed) is also a notice, Automatic update ended, for admins alone, never a strip or a toast of its own. Don't: status words beside the button or the choice, a Callout in place of the row's note, a second strip, the notice to anyone else, a reason joined to a time with a colon, a middle dot or the box."
     >
       <UpdatesSpecimen />
     </Block>
@@ -3901,9 +3943,81 @@ function ModeButtonPattern() {
     <Block
       id="mode-button"
       title="Home and Away in the top bar"
-      rule="The mode button (modes plan, Task 2; components.md, ModeButton): in the top bar before the health indicator, a borderless button with the mode's icon and words, House Home mode or DoorOpen Away mode (never the bare name: a site may be called Home), its tooltip the reason (Away, switched by Anna, until 18:00); on a phone the icon alone, a 44 px target named Mode: Away. Its box is there from the first frame: skeletons while the mode is asked, and if it could not be read, the button disabled with the reason on its tooltip; never an empty gap that moves the health indicator. It is a mode, never a status: no dot, no warning tone. It opens a Popover (a BottomSheet on a phone): the state line; for a user who may switch, Home | Away (a SegmentedControl, the focus on it), How long (a RadioGroup: Until the schedule changes (18:00), the default, or Until I change it; hidden when no change is ahead), the primary Switch to Away, busy until Bullseye answers, the popup closing on success; a refusal is marked on the button that asked (saveFailure: its ring, the reason on its tooltip and in its description, its label kept), the popup staying open, never an ErrorBlock or a Try again; Back to the schedule while a switch holds, its refusal marked the same way. A view-only user sees the state line only. Don't: the mode as a coloured badge or dot beside the health indicator; a one-tap flip with no hold choice; Mode · Away."
+      rule="The mode button (components.md, ModeButton): in the top bar before the health indicator, a borderless button with the mode's icon and words, House Home mode or DoorOpen Away mode (never the bare name: a site may be called Home), its tooltip the reason (Away, switched by Usera, until 18:00); on a phone the icon alone, a 44 px target named Mode: Away. Its box is there from the first frame: skeletons while the mode is asked, and if it could not be read, the button disabled with the reason on its tooltip; never an empty gap that moves the health indicator. It is a mode, never a status: no dot, no warning tone. It opens a Popover (a BottomSheet on a phone): the state line; for a user who may switch, Home | Away (a SegmentedControl, the focus on it), How long (a RadioGroup: Until the schedule changes (18:00), the default, or Until I change it; hidden when no change is ahead), the primary Switch to Away, busy until Bullseye answers, the popup closing on success; a refusal is marked on the button that asked (saveFailure: its ring, the reason on its tooltip and in its description, its label kept), the popup staying open, never an ErrorBlock or a Try again; Back to the schedule while a switch holds, its refusal marked the same way. A view-only user sees the state line only. Don't: the mode as a coloured badge or dot beside the health indicator; a one-tap flip with no hold choice; Mode · Away."
     >
       <ModeButtonSpecimen />
+    </Block>
+  );
+}
+
+function HairlinePattern() {
+  return (
+    <Block
+      id="hairline"
+      title="A hairline is the hairline token"
+      rule="Every divider, rule and edge of one line takes --border-width (foundations.md, Lines); a sheet never writes 1px solid. designSystem.test.ts refuses it."
+    >
+      <HairlineSpecimen />
+    </Block>
+  );
+}
+
+function TouchTargetPattern() {
+  return (
+    <Block
+      id="touch-target"
+      title="A finger's target is the touch-target token"
+      rule="A target that is not a control (a chip's remove, a grip, a pad cell, a phone's menu row) is at least --size-touch-target, 44 px; a control grows by itself on touch (--size-control). Never 44px written out (README rule 10); designSystem.test.ts refuses it."
+    >
+      <TouchTargetSpecimen />
+    </Block>
+  );
+}
+
+function ZeroCountPattern() {
+  return (
+    <Block
+      id="zero-count"
+      title="A zero takes no state colour"
+      rule="A count of cameras or problems in a state takes that state's colour only while it is above zero; a zero is plain text (README rule 8: colour carries meaning)."
+    >
+      <ZeroCountSpecimen />
+    </Block>
+  );
+}
+
+function TitleCountPattern() {
+  return (
+    <Block
+      id="title-count"
+      title="A count follows its title"
+      rule="Every heading with a count is one part, TitleCount: the title in bold, then the count in regular weight, muted and tabular, --space-2 after it (Cameras 10, Health 3, Results 50+). Never in brackets, never the count first in words. A zero is said unless nothing to count is the calm state: then hideZero leaves the title alone (Health, not Health 0). A page title, a Card's count and a Collapsible's count all draw it, a row's count its Count figure; designSystem.test.ts refuses a class named like a count in any other sheet unless it only places a Count."
+    >
+      <TitleCountSpecimen />
+    </Block>
+  );
+}
+
+function LabelBudgetPattern() {
+  return (
+    <Block
+      id="label-budget"
+      title="A label is three words at most"
+      rule="A setting's label names it in three words at most, with one figure on its row; what it limits, its range and when it applies go in its (i) (writing.md, Short)."
+    >
+      <LabelBudgetSpecimen />
+    </Block>
+  );
+}
+
+function SurfaceRadiusPattern() {
+  return (
+    <Block
+      id="surface-radius"
+      title="One radius per surface kind"
+      rule="What groups or floats (setting group, System card, side panel, modal, toast, menu, popover, callout, sheet) takes --radius-card, 8 px; a control, tile, thumbnail or chip takes --radius-control, 4 px (foundations.md, Radii). designSystem.test.ts lists the surface classes."
+    >
+      <SurfaceRadiusSpecimen />
     </Block>
   );
 }
@@ -3937,7 +4051,7 @@ function ModeAutotrackPattern() {
     <Block
       id="mode-autotrack"
       title="Settings, Modes: automatic autotrack"
-      rule="Settings › Modes, Automatic autotrack (modes plan, Task 4; patterns/settings.md, Modes): after the Schedule, a row per mode (Home, Away), each a SegmentedControl As usual | Off | On of the mode's own autotrack.enabled; As usual is no value, so each camera's Autotrack decides. Only automatic follows (a filter's, Everything's) read it; a click on a picture follows in every mode, which the card's (i) says. The card's own Save in its footer, off until an edit, busy while Bullseye answers, a refusal its ring; Discard after it while edited. Don't: a switch per mode, which cannot say as without a mode."
+      rule="Settings › Modes, Automatic autotrack (patterns/settings.md, Modes): after the Schedule, a row per mode (Home, Away), each a SegmentedControl As usual | Off | On of the mode's own autotrack.enabled; As usual is no value, so each camera's Autotrack decides. Only automatic follows (a filter's, Everything's) read it; a click on a picture follows in every mode, which the card's (i) says. The card's own Save in its footer, off until an edit, busy while Bullseye answers, a refusal its ring; Discard after it while edited. Don't: a switch per mode, which cannot say as without a mode."
     >
       <ModeAutotrackSpecimen />
     </Block>
@@ -3949,7 +4063,7 @@ function ModeCaptionPattern() {
     <Block
       id="mode-caption"
       title="A mode's value on a setting's own row"
-      rule="A mode value changes what Bullseye does at a time the page cannot show, so the setting's own row says it (modes plan, Task 4; patterns/settings.md, Modes): the Autotrack row, on the global card and a camera's, keeps its stored value and gets a muted line under the switch, Home: off, Away: on., then Set in Modes, a link to Settings › Modes (ModeCaption). Drawn only when some mode sets the value, and only for admins, who alone read the modes. Don't: a mode's value edited inline on the Autotrack card; silent inheritance, the row saying only that it follows the global setting."
+      rule="A mode value changes what Bullseye does at a time the page cannot show, so the setting's own row says it (patterns/settings.md, Modes): the Autotrack row, on the global card and a camera's, keeps its stored value and gets a muted line under the switch, Home: off, Away: on., then Set in Modes, a link to Settings › Modes (ModeCaption). Drawn only when some mode sets the value, and only for admins, who alone read the modes. Don't: a mode's value edited inline on the Autotrack card; silent inheritance, the row saying only that it follows the global setting."
     >
       <ModeCaptionSpecimen />
     </Block>
@@ -3961,7 +4075,7 @@ function ModeTokensPattern() {
     <Block
       id="mode-tokens"
       title="Settings, Modes: switch from Home Assistant"
-      rule="Settings › Modes, Switch from Home Assistant (modes plan, Task 6; patterns/settings.md, Modes): for admins, a Table of the mode tokens in three columns that fit a phone (Name with Made and by whom under it, Last used or Never, Revoke), each with Revoke, a red ConfirmAction that names the token and asks first, Cancel focused; New token in the card's footer opens a Modal with the name (Home Assistant to start with) and Create, busy while Bullseye answers, a taken name said under the field. On success it closes and the secret is shown once, in a Modal of its own with Copy and the three addresses; closing it drops the secret, and Bullseye keeps only its hash. A token reads and switches the mode and nothing else. Don't: the secret shown again, in the list or anywhere after that dialog."
+      rule="Settings › Modes, Switch from Home Assistant (patterns/settings.md, Modes): for admins, a Table of the mode tokens in three columns that fit a phone (Name with Made and by whom under it, Last used or Never, Revoke), each with Revoke, a red ConfirmAction that names the token and asks first, Cancel focused; New token in the card's footer opens a Modal with the name (Home Assistant to start with) and Create, busy while Bullseye answers, a taken name said under the field. On success it closes and the secret is shown once, in a Modal of its own with Copy and the three addresses; closing it drops the secret, and Bullseye keeps only its hash. A token reads and switches the mode and nothing else. Don't: the secret shown again, in the list or anywhere after that dialog."
     >
       <ModeTokensSpecimen />
     </Block>
@@ -3973,7 +4087,7 @@ function ModeConditionPattern() {
     <Block
       id="mode-condition"
       title="Filters: the Mode condition"
-      rule="A filter's Mode card (modes plan, Task 3; patterns/filters.md, What): after the Schedule, always on the page, a tick per mode (Home, Away) in a CheckboxTree under All modes, Any or Any of these on the title line. Nothing ticked is no condition, any mode; one or more is the condition, which matches the mode the event started in (an event keeps it after a switch). All modes is not the same as none: events from before modes existed have no mode and match no tick. No Only | All except. Don't: Mode drawn as hours."
+      rule="A filter's Mode card (patterns/filters.md, What): after the Schedule, always on the page, a tick per mode (Home, Away) in a CheckboxTree under All modes, Any or Any of these on the title line. Nothing ticked is no condition, any mode; one or more is the condition, which matches the mode the event started in (an event keeps it after a switch). All modes is not the same as none: events from before modes existed have no mode and match no tick. No Only | All except. Don't: Mode drawn as hours."
     >
       <ModeConditionSpecimen />
     </Block>
@@ -3985,7 +4099,7 @@ function ModeFiltersPattern() {
     <Block
       id="mode-filters"
       title="Settings, Modes: the filters that check the mode"
-      rule="Settings › Modes, Filters that check the mode (modes plan, Task 3; patterns/settings.md, Modes): a read-only list of the filters with a Mode condition (in an OR group too; never other users' private ones), each a link to its editor on Events in ActionLinks; while they are read a skeleton line, a refusal a danger Callout with Try again, and none an EmptyState saying where a mode is ticked. Don't: a filter's mode edited here."
+      rule="Settings › Modes, Filters that check the mode (patterns/settings.md, Modes): a read-only list of the filters with a Mode condition (in an OR group too; never other users' private ones), each a link to its editor on Events in ActionLinks; while they are read a skeleton line, a refusal a danger Callout with Try again, and none an EmptyState saying where a mode is ticked. Don't: a filter's mode edited here."
     >
       <ModeFiltersSpecimen />
     </Block>
@@ -3997,7 +4111,7 @@ function SuggestedSetupPattern() {
     <Block
       id="mode-suggested"
       title="Settings, Modes: set up as suggested"
-      rule="Settings › Modes, Set up as suggested (modes plan, Task 5; the owner's O3; patterns/settings.md, Modes): in the foot of Filters that check the mode, a secondary button that asks first in a ConfirmDialog: what it makes (Perimeter at night: Home, 22:00 to 07:00, the places picked; Any person: Away, a person, its footage marked as event footage, and what that keeps now: its share by default, nothing longer while event footage is Same as continuous, or the fixed days; automatic autotrack off in Home and on in Away where unset), then the perimeter picked in CameraPlaces, required: Set up is off until then, the reason on it (confirmDisabledReason). Busy until Bullseye answers, a refusal on Set up, the dialog closing on success. Once both filters are there, a muted line says so in place of the button. Under it, always, the line that the notification matrix is not changed. Don't: a switch that hides the setup, or a perimeter guessed as every camera."
+      rule="Settings › Modes, Set up as suggested (patterns/settings.md, Modes): in the foot of Filters that check the mode, a secondary button that asks first in a ConfirmDialog: what it makes (Perimeter at night: Home, 22:00 to 07:00, the places picked; Any person: Away, a person, its footage marked as event footage, and what that keeps now: its share by default, nothing longer while event footage is Same as continuous, or the fixed days; automatic autotrack off in Home and on in Away where unset), then the perimeter picked in CameraPlaces, required: Set up is off until then, the reason on it (confirmDisabledReason). Busy until Bullseye answers, a refusal on Set up, the dialog closing on success. Once both filters are there, a muted line says so in place of the button. Under it, always, the line that the notification matrix is not changed. Don't: a switch that hides the setup, or a perimeter guessed as every camera."
     >
       <SuggestedSetupSpecimen />
     </Block>
@@ -4033,7 +4147,7 @@ function FollowPattern() {
     <Block
       id="follow"
       title="Follow on Live"
-      rule="A PTZ camera that follows (1k D12; patterns/live-timeline.md, Follow on Live): Pick a target (Lucide Target) is a picture mode beside Click to move, off whenever the page opens, and the two exclude each other; it never switches autotrack. In the badge's place, without opening PTZ, a chip says the camera's Follow automatically (Auto-follow: off, everything or the filter, an admin's read); while a follow runs the badge says Following once with Stop, and a chip beside it only the target and who started it (Person, started by Anna). The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ), Following (rule: Dune people) when a filter started it (1k D13); Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes. A camera that can't find its way home (no position, no working home, moved in a way Bullseye can't undo) says Position unknown, zones paused in the chip's place to a user with PTZ, with Camera is home beside it: never silently stuck away."
+      rule="A PTZ camera that follows (patterns/live-timeline.md, Follow on Live): Pick a target (Lucide Target) is a picture mode beside Click to move, off whenever the page opens, and the two exclude each other; it never switches autotrack. In the badge's place, without opening PTZ, a chip says the camera's Follow automatically (Auto-follow: off, everything or the filter, an admin's read); while a follow runs the badge says Following once with Stop, and a chip beside it only the target and who started it (Person, started by Usera). The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ), Following (rule: Dune people) when a filter started it; Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes. A camera that can't find its way home (no position, no working home, moved in a way Bullseye can't undo) says Position unknown, zones paused in the chip's place to a user with PTZ, with Camera is home beside it: never silently stuck away."
     >
       <FollowSpecimen />
       <FollowPickSpecimen />
@@ -4047,7 +4161,7 @@ function PhoneRowPattern() {
     <Block
       id="phone-row"
       title="One camera's phone row"
-      rule="One camera's bar on a phone held upright is one row that scrolls sideways; nothing is hidden behind “⋯” (“option A”). After back a step, play/pause, forward a step, the speed, talk and the speaker come PTZ, LQ/HQ, Talk settings, clip and add to case, debug, help, camera settings and the event filter, each a 44 px target. The row snaps to its controls, shows no scrollbar, and the next control peeks out under a short fade while more is hidden. Full screen is an icon at the picture's bottom-right corner («In the video corner»), never cut in half at the row's edge. The PTZ bar and a fallback's reason stand over the picture above the row, never inside it. patterns/live-timeline.md, The row of controls."
+      rule="One camera's bar on a phone held upright is one row that scrolls sideways; nothing is hidden behind “⋯”. After back a step, play/pause, forward a step, the speed, talk and the speaker come PTZ, LQ/HQ, Talk settings, clip and add to case, debug, help, camera settings and the event filter, each a 44 px target. The row snaps to its controls, shows no scrollbar, and the next control peeks out under a short fade while more is hidden. Full screen is an icon at the picture's bottom-right corner, never cut in half at the row's edge. The PTZ bar and a fallback's reason stand over the picture above the row, never inside it. patterns/live-timeline.md, The row of controls."
     >
       <PhoneRowSpecimen />
     </Block>
@@ -4168,7 +4282,7 @@ function CameraSwipePattern() {
     <Block
       id="camera-swipe"
       title="Swipe between cameras"
-      rule="On a phone held upright one camera's picture swipes to the next camera, live and in Playback (option A). A drag left goes to the next camera in the grid's order, right to the previous; it stops at the first and the last with a rubber-band, never wrapping. Only a drag past a quarter of the width and within 30 degrees of horizontal switches; a steeper one is the page scrolling. The picture follows the finger and slides out over --motion-switch-fade, cut under reduced motion. Zoomed in, in full screen, with one camera, or while a panel or calibration is open, a drag is not a swipe. Playback keeps its moment, live stays live. Dots at the picture's foot show where the camera is for 1.5 s after a switch or a drag; past nine cameras only a screen reader hears the position."
+      rule="On a phone held upright one camera's picture swipes to the next camera, live and in Playback. A drag left goes to the next camera in the grid's order, right to the previous; it stops at the first and the last with a rubber-band, never wrapping. Only a drag past a quarter of the width and within 30 degrees of horizontal switches; a steeper one is the page scrolling. The picture follows the finger and slides out over --motion-switch-fade, cut under reduced motion. Zoomed in, in full screen, with one camera, or while a panel or calibration is open, a drag is not a swipe. Playback keeps its moment, live stays live. Dots at the picture's foot show where the camera is for 1.5 s after a switch or a drag; past nine cameras only a screen reader hears the position."
     >
       <CameraSwipeSpecimen />
     </Block>
@@ -4180,7 +4294,7 @@ function CameraPickerPattern() {
     <Block
       id="camera-picker"
       title="Camera picker"
-      rule="On a phone held upright one camera's name stands in the top bar with a ▾, in the title's place, live and in Playback (option A): never a row of its own over the picture. A press opens a bottom sheet, Cameras, with every camera in the grid's order as a tile in two columns, its latest still over its name, the current one marked. A press on another closes the sheet and switches as a swipe does: Playback keeps its moment, live stays live. Escape gives the focus back to the name. The tablet, the desktop and a phone held sideways keep the page's title."
+      rule="On a phone held upright one camera's name stands in the top bar with a ▾, in the title's place, live and in Playback: never a row of its own over the picture. A press opens a bottom sheet, Cameras, with every camera in the grid's order as a tile in two columns, its latest still over its name, the current one marked. A press on another closes the sheet and switches as a swipe does: Playback keeps its moment, live stays live. Escape gives the focus back to the name. The tablet, the desktop and a phone held sideways keep the page's title."
     >
       <CameraPickerSpecimen />
       {/* patterns/live-timeline.md, Deleted cameras in Playback (2026-11-23). */}
@@ -4529,9 +4643,9 @@ function NotificationsDeliveryPattern() {
     <Block
       id="notifications-delivery"
       title="Notifications: how notices reach me"
-      rule="The Notifications settings page is HOW (devices, my address, channels for each level, quiet hours, pause all); the Events page is WHAT (filters and their Notify). Every control saves itself (patterns/settings.md)."
+      rule="Preferences › Account › Notifications is HOW (channels for each level, my address, quiet hours, pause, my devices); the Events page is WHAT (filters and their Notify). Every control saves itself; what each level does is in the Channels (i), not a line under each level (patterns/settings.md)."
     >
-      <h3 className={styles.sub}>Channels for each level</h3>
+      <h3 className={styles.sub}>Channels</h3>
       <DoDont
         good={{
           example: (
@@ -4541,12 +4655,9 @@ function NotificationsDeliveryPattern() {
                 <span className={notificationStyles.levelHead}>Push</span>
                 <span className={notificationStyles.levelHead}>E-mail</span>
               </div>
-              {levels.map(([level, info]) => (
+              {levels.map(([level]) => (
                 <div key={level} className={notificationStyles.levelRow}>
-                  <span className={notificationStyles.levelName}>
-                    {level}
-                    <span className={notificationStyles.levelInfo}>{info}</span>
-                  </span>
+                  <span className={notificationStyles.levelName}>{level}</span>
                   {['push', 'email'].map((channel) => (
                     <span key={channel} className={notificationStyles.levelCell}>
                       <Switch
@@ -4616,7 +4727,7 @@ function NotificationsDeliveryPattern() {
               {'Added 31/10/2026, 00:21 · Last sent 07/11/2026, 17:54 · Not getting through'}
             </span>,
           ]),
-          why: "Middle dots between facts, and a state hidden in the line.",
+          why: 'Middle dots between facts, and a state hidden in the line.',
         }}
       />
     </Block>
@@ -4811,7 +4922,7 @@ function FiltersDoDontPattern() {
       />
       <FilterDoDont
         title="No middle-dot separators"
-        why="A middle dot between facts says nothing about how they relate ('let's never use them')."
+        why="A middle dot between facts says nothing about how they relate."
         good={bad([
           <span key="a">Person, Bullseye detections</span>,
           <span key="b">Cameras: Gate, whole picture</span>,
@@ -5139,7 +5250,7 @@ function FiltersDoDontPattern() {
       />
       <FilterDoDont
         title="More results by Load more, never a cap"
-        why="Search stopped at 500 with 'Showing the first 500 results. Narrow the time range or filters to see more.'."
+        why="Search stopped at 500 with 'Showing the first 500 results. Narrow the time range or filters to see more.' (Load more instead)."
         good={
           <span className={styles.doDontSpecimen}>
             <span className={styles.doDontSpecimenRow}>
@@ -5267,7 +5378,7 @@ function FiltersDoDontPattern() {
       />
       <FilterDoDont
         title="A settings page's Save is always there"
-        why="The bar came with the first edit and said '1 unsaved change'."
+        why="The bar came with the first edit and said '1 unsaved change' (no text that shifts the layout)."
         good={bad([
           <span key="a">At rest: [Save] (off)</span>,
           <span key="b">After an edit: [Save] Discard</span>,

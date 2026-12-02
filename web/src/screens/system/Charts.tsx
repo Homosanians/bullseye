@@ -83,7 +83,7 @@ function build(spec: ChartSpec, series: Map<string, MetricsSeries>): BuiltChart 
 }
 
 /*
- * The six charts (spec, Goals 3). A series keeps its colour by what it is: the main or recording
+ * The six charts. A series keeps its colour by what it is: the main or recording
  * figure 1, detection 2, the rest 3, a lost frame 4, the right scale's line 5.
  */
 const CPU: ChartSpec = {
@@ -138,7 +138,7 @@ const DETECTOR: ChartSpec = {
   rightUnit: '%',
 };
 // Not stacked: skipping frames is detection's own budget, dropping one loses footage; each is read
-// from zero.
+// from zero (0% at the bottom).
 const LOST: ChartSpec = {
   title: 'Lost frames',
   areas: [

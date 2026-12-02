@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Phase 1g gate's figures (1g Task 18), in measure-1f.sh's shape: what smart search costs per feature (object jobs, scene jobs,
+# The Phase 1g gate's figures, in measure-1f.sh's shape: what smart search costs per feature (object jobs, scene jobs,
 # text queries, the index) on a live box, and the manifest's budget from them. Three modes:
 #
 #   rows    timed rows around the module's switch on the cameras the owner names (--cameras a,b; or --cameras all: the global
@@ -32,7 +32,7 @@
 # name and password. Results go to .superpowers/gate/1g/<UTC time>-<mode>/ in this repository (git-ignored), or under
 # BULLSEYE_GATE_OUT; the working files (the cookie jar, the restore list) are in that directory too and removed at the end.
 #
-# Run by the owner, never by an agent against the live box.
+# Run by hand, never by CI or an automated tool against a live server.
 #
 # usage: tools/gate/measure-1g.sh rows --cameras <id>[,<id>...] [--rows off,on] [--seconds 600] [--runs 3] [--settle 180]
 #                                      [--drop-backlog] [--module smart_search]

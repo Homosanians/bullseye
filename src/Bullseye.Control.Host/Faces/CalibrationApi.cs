@@ -23,7 +23,7 @@ public sealed record FaceVerdictRequest(string? Verdict);
 /// The reviews, the threshold proposed from them (null until there are enough, or when no rule proposes one), the global
 /// <see cref="SettingPaths.FaceMatchThreshold"/>, whether a calibrated one was accepted, the rule of the proposal (<c>lower</c>, <c>raise</c>,
 /// null for none), when nothing lowers it, how many more confirmed matches with none wrong would (null when not said), and when the latest
-/// calibrated threshold was accepted and its value (null while none was; 1h Task 14 shows "Calibrated on" while the threshold in force is
+/// calibrated threshold was accepted and its value (null while none was; the page shows "Calibrated on" while the threshold in force is
 /// that value, else "Set by hand").
 /// </summary>
 public sealed record FaceCalibrationModel(int Reviewed, int Wrong, double? Proposed, double Current, bool Calibrated, string? Rule, int? LowerNeeds,
@@ -33,7 +33,7 @@ public sealed record FaceCalibrationModel(int Reviewed, int Wrong, double? Propo
 public sealed record FaceCalibrationAcceptRequest(double? Threshold);
 
 /// <summary>
-/// The faces module's calibration (1h Task 9, D10), under its API prefix, for users with the faces feature at manage (admins have it;
+/// The faces module's calibration, under its API prefix, for users with the faces feature at manage (admins have it;
 /// <see cref="FaceReaders"/>), and a verdict only on a face of a camera whose recordings they may see:
 /// <list type="bullet">
 /// <item><c>sightings/{id}/verdict</c>: a manager marks the person a sighting named or suggested right or wrong, at the score it was named
@@ -110,7 +110,7 @@ public static class CalibrationApi
             return Problems.Invalid(new FieldError("verdict", "Only a face that names or suggests someone is reviewed."));
         }
 
-        // A person deleted (or being deleted, D11) keeps no review: their reviews went with them.
+        // A person deleted keeps no review: their reviews went with them.
         if (identities.Get(identity) is null)
         {
             return Problems.Invalid(new FieldError("verdict", "The person this face named was deleted."));

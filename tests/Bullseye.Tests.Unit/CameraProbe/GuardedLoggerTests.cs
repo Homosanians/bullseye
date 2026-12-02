@@ -24,7 +24,7 @@ public sealed class GuardedLoggerTests : IDisposable
     {
         var scrubber = new HostScrubber();
         scrubber.AddHost("192.0.2.10", "camera 1");
-        scrubber.SetLogin("ivan-the-installer", "Zx81-kettle-drum");
+        scrubber.SetLogin("userb-the-installer", "Zx81-kettle-drum");
         var console = new RuleConsoleLoggerProvider(new LogRuleSource(new LogRuleSet(level, rules)), _written, TimeProvider.System);
         ILoggerFactory factory = LoggerFactory.Create(builder => builder
             .SetMinimumLevel(LogLevel.Trace)
@@ -81,7 +81,7 @@ public sealed class GuardedLoggerTests : IDisposable
     [Fact]
     public void What_the_camera_said_is_shown_at_debug_only_and_cleaned()
     {
-        const string Said = "Not Found\u001b[2J at nvr.corp.example | x\nFAKE 12:00:00.000 WARN ok, user ivan-the-installer";
+        const string Said = "Not Found\u001b[2J at nvr.corp.example | x\nFAKE 12:00:00.000 WARN ok, user userb-the-installer";
 
         ILogger quiet = Logger(LogLevel.Information);
         IngestLog.Response(quiet, "DESCRIBE", 404, Said);

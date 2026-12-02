@@ -10,8 +10,7 @@ import { RecordedPlayer } from '../../video/recordedPlayer';
 import { CasePage } from './CasePage';
 
 /*
- * A case's clips as a line of rows or a grid of cards, each with its picture (
- * "cases has no grid like events when there are many records, and the list has no snapshot").
+ * A case's clips as a line of rows or a grid of cards, each with its picture.
  */
 
 afterEach(() => {

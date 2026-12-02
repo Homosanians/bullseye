@@ -119,7 +119,7 @@ if (!responders.TryAdd(clampPort, new OnvifResponder(SimulatedCamera.Clamp, Time
     return 2;
 }
 
-// The PTZ cameras (Task 65): seven in a row from the first port, which does not follow the first camera's port.
+// The PTZ cameras: seven in a row from the first port, which does not follow the first camera's port.
 int ptzFirstPort = int.Parse(Setting("CAMERASIM_ONVIF_PTZ_PORT", SimulatedCamera.PtzFirstPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
 foreach ((int offset, SimulatedCamera ptzCamera) in SimulatedCamera.PtzByPort.Select(pair => (pair.Key - SimulatedCamera.PtzFirstPort, pair.Value)))
 {
@@ -130,7 +130,7 @@ foreach ((int offset, SimulatedCamera ptzCamera) in SimulatedCamera.PtzByPort.Se
     }
 }
 
-// The two HTTPS PTZ cameras of Task 72: one slow to answer, one that names its PTZ service on plain HTTP, port 80.
+// The two HTTPS PTZ cameras: one slow to answer, one that names its PTZ service on plain HTTP, port 80.
 int ptzSlowPort = int.Parse(Setting("CAMERASIM_ONVIF_PTZ_SLOW_PORT", SimulatedCamera.PtzSlowHttpsPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
 int ptzAddressPort = int.Parse(Setting("CAMERASIM_ONVIF_PTZ_ADDRESS_PORT", SimulatedCamera.PtzWrongAddressPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
 if (!responders.TryAdd(ptzSlowPort, new OnvifResponder(SimulatedCamera.PtzSlowHttps, TimeProvider.System) { RtspPort = rtspPort, Secure = true })
@@ -140,7 +140,7 @@ if (!responders.TryAdd(ptzSlowPort, new OnvifResponder(SimulatedCamera.PtzSlowHt
     return 2;
 }
 
-// The PTZ cameras of Task 89: one that only takes steps, one whose controls go the wrong way.
+// The PTZ cameras of the PTZ component tests: one that only takes steps, one whose controls go the wrong way.
 int ptzRelativePort = int.Parse(Setting("CAMERASIM_ONVIF_PTZ_RELATIVE_PORT", SimulatedCamera.PtzRelativeOnlyPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
 int ptzSwappedPort = int.Parse(Setting("CAMERASIM_ONVIF_PTZ_SWAPPED_PORT", SimulatedCamera.PtzSwappedPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
 if (!responders.TryAdd(ptzRelativePort, new OnvifResponder(SimulatedCamera.PtzRelativeOnly, TimeProvider.System) { RtspPort = rtspPort })
@@ -150,7 +150,7 @@ if (!responders.TryAdd(ptzRelativePort, new OnvifResponder(SimulatedCamera.PtzRe
     return 2;
 }
 
-// The event cameras (Task 33): four in a row from the first port, which does not follow the first camera's port.
+// The event cameras: four in a row from the first port, which does not follow the first camera's port.
 using var notifier = new NotificationPoster();
 int eventsFirstPort = int.Parse(Setting("CAMERASIM_ONVIF_EVENTS_PORT", SimulatedCamera.EventsFirstPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
 foreach ((int offset, SimulatedCamera eventsCamera) in SimulatedCamera.EventsByPort.Select(pair => (pair.Key - SimulatedCamera.EventsFirstPort, pair.Value)))
@@ -171,7 +171,7 @@ if (!responders.TryAdd(widePort, new OnvifResponder(SimulatedCamera.Wide, TimePr
     return 2;
 }
 
-// The talk cameras (Phase 1e, Task 16): one with an ONVIF backchannel on the simulator's own RTSP responder (which passes every other
+// The talk cameras: one with an ONVIF backchannel on the simulator's own RTSP responder (which passes every other
 // session on to the RTSP server), and a Dahua-shaped one with the maker's HTTP audio API on its own port.
 int talkPort = int.Parse(Setting("CAMERASIM_ONVIF_TALK_PORT", SimulatedCamera.TalkPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);
 int dahuaTalkPort = int.Parse(Setting("CAMERASIM_ONVIF_DAHUA_TALK_PORT", SimulatedCamera.DahuaTalkPort.ToString(CultureInfo.InvariantCulture)), CultureInfo.InvariantCulture);

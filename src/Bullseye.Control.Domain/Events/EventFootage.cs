@@ -9,7 +9,7 @@ namespace Bullseye.Control.Domain.Events;
 /// <param name="Start">When it began.</param>
 /// <param name="End">When it ended; null while it is open.</param>
 /// <param name="Alert">
-/// Whether its footage, when it counts, is alert footage too: today, whether its review item is an alert; on the filters' rules (F4), whether a
+/// Whether its footage, when it counts, is alert footage too: today, whether its review item is an alert; on the filters' rules, whether a
 /// keep-footage rule's filter passed it.
 /// </param>
 /// <param name="EventId">The event's id, for the reader of the filters' rules; null where only the footage matters.</param>
@@ -113,7 +113,7 @@ public static class EventFootage
     }
 
     /// <summary>
-    /// The protected set. An event counts when its camera is stored and <paramref name="keeps"/> keeps it (F8 item 7: a keep-footage rule's
+    /// The protected set. An event counts when its camera is stored and <paramref name="keeps"/> keeps it (a keep-footage rule's
     /// filter passed it, or it counted in the retired <c>events.counted</c> before the conversion; null keeps every row given); an event of
     /// the box (no camera) never does. Ended events whose <c>end + post-roll</c> is older than the camera's
     /// <see cref="Horizon"/> plus <see cref="WindowSlack"/> are left out; open events are always kept. An open event protects

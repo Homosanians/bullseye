@@ -13,7 +13,7 @@ import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
 /*
- * A module's tab, Cameras that differ (module settings tabs, Task 3): the cameras that hold a value
+ * A module's tab, Cameras that differ: the cameras that hold a value
  * of their own of any of the module's camera-level settings, its switch included, each a link to
  * its block in the camera's panel. It reads the saved layers and the page's unsaved camera drafts.
  */

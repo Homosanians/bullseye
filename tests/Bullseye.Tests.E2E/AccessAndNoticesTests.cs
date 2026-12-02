@@ -5,22 +5,22 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Xunit.Abstractions;
 using Xunit.Sdk;
-using static Bullseye.Tests.E2E.Phase1bRig;
+using static Bullseye.Tests.E2E.BoxRig;
 
 namespace Bullseye.Tests.E2E;
 
 /// <summary>
-/// Phase 1b from the outside, through the real stack that deploy/e2e.sh starts: the live-only rule through the real relay,
+/// Access, notices and the camera clock from the outside, through the real stack that deploy/e2e.sh starts: the live-only rule through the real relay,
 /// e-mail through a real SMTP server with STARTTLS (mailpit), push through the real sender to a listener that decrypts
 /// it, camera events from CameraSim's event cameras, and the camera clock. The share link in a browser is
-/// web/e2e-full/phase-1b.spec.ts; that no log line holds a secret of the run is checked by deploy/e2e.sh after the tests,
-/// against the markers they write (<see cref="Phase1bRig.Marker"/>).
+/// web/e2e-full/people-and-sharing.spec.ts; that no log line holds a secret of the run is checked by deploy/e2e.sh after the tests,
+/// against the markers they write (<see cref="BoxRig.Marker"/>).
 /// <para>
 /// Each check adopts its own cameras under names of its own and removes them, and every setting it changes it puts back:
 /// <see cref="SmallRecorderTests"/> runs on the same box and expects it as it found it.
 /// </para>
 /// </summary>
-public class Phase1bTests(ITestOutputHelper output)
+public class AccessAndNoticesTests(ITestOutputHelper output)
 {
     /// <summary>The words of a GET route of the OpenAPI document that serves footage (the brief's list, and <c>/clip</c>, a footage download it does not name).</summary>
     private static readonly Regex FootagePath = new("coverage|footage|segments|recordings|download|shared|/clip$", RegexOptions.CultureInvariant);
@@ -77,7 +77,7 @@ public class Phase1bTests(ITestOutputHelper output)
         {
             Step("a camera of the check's own records");
             DateTimeOffset adopted = DateTimeOffset.UtcNow;
-            id = await AdoptAsync(admin, Box.Camera, "Phase 1b live only");
+            id = await AdoptAsync(admin, Box.Camera, "Walk live only");
             await WaitOnlineAsync(admin, id);
 
             Step("a case with a clip of it, shared by link: the link's token is a secret of the run");
@@ -86,7 +86,7 @@ public class Phase1bTests(ITestOutputHelper output)
                     .GetProperty("streams").EnumerateArray().Any(stream => stream.GetProperty("ranges").GetArrayLength() > 0),
                 "the camera to have footage",
                 TimeSpan.FromSeconds(60));
-            caseId = (await admin.SendAsync(HttpMethod.Post, "cases", new { title = "Phase 1b shared" }, HttpStatusCode.Created)).GetProperty("id").GetString()!;
+            caseId = (await admin.SendAsync(HttpMethod.Post, "cases", new { title = "Walk shared" }, HttpStatusCode.Created)).GetProperty("id").GetString()!;
             await admin.SendAsync(HttpMethod.Post, $"cases/{caseId}/clips", new { cameraId = id, stream = "main", start = adopted, end = DateTimeOffset.UtcNow, note = "e2e" }, HttpStatusCode.Created);
             JsonElement share = await admin.SendAsync(HttpMethod.Post, $"cases/{caseId}/shares", new { expiresIn = "1d", maxViewers = 1 }, HttpStatusCode.Created);
             string link = share.GetProperty("link").GetString()!;
@@ -177,7 +177,7 @@ public class Phase1bTests(ITestOutputHelper output)
 
     private async Task OfflineAsync(Box admin)
     {
-        string name = "Phase 1b offline " + Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(3));
+        string name = "Walk offline " + Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(3));
         string? id = null;
         string? deviceId = null;
         JsonElement me = (await admin.SendAsync(HttpMethod.Get, "session")).GetProperty("me");
@@ -248,7 +248,7 @@ public class Phase1bTests(ITestOutputHelper output)
 
     private async Task CameraEventAsync(Box admin)
     {
-        string name = "Phase 1b events " + Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(3));
+        string name = "Walk events " + Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(3));
         string? id = null;
         string? deviceId = null;
         string? motionFilter = null;
@@ -301,7 +301,7 @@ public class Phase1bTests(ITestOutputHelper output)
             Assert.True(push.Received.Count(received => received.Title == $"{name}: person") == 1, string.Join(" | ", push.Received.Select(received => received.Title)));
             Assert.DoesNotContain(push.Received, received => received.Title.EndsWith(": motion", StringComparison.Ordinal));
 
-            Step("a filter of the camera's motion with Notify by push (F8 item 7: alerts are filters): a second push, \": motion\"");
+            Step("a filter of the camera's motion with Notify by push (alerts are filters): a second push, \": motion\"");
             // Plain motion is not in "Camera alarms" by default; a filter of the admin's own makes it notify.
             string[] none = [];
             string[] profileT = ["onvif_profile_t"];
@@ -355,7 +355,7 @@ public class Phase1bTests(ITestOutputHelper output)
             await camera.ClockAsync(new { offsetSeconds = 12, refuseSet = false });
 
             Step("after adoption the box sets its clock: in-sync within 30 s, and CameraSim's clock agrees with real time");
-            id = await AdoptAsync(admin, EventCamera(4), "Phase 1b clock");
+            id = await AdoptAsync(admin, EventCamera(4), "Walk clock");
             await UntilAsync(async () => (await admin.SendAsync(HttpMethod.Get, $"devices/{id}/clock")).GetProperty("state").GetString() == "in-sync", "the camera's clock to be in sync", TimeSpan.FromSeconds(30));
             DateTimeOffset before = DateTimeOffset.UtcNow;
             DateTimeOffset cameraNow = await camera.ReadClockAsync();
@@ -420,7 +420,7 @@ public class Phase1bTests(ITestOutputHelper output)
         try
         {
             Step("event camera 3 has no Events service: its path is none, with the reason, and no alert");
-            noneId = await AdoptAsync(admin, EventCamera(3), "Phase 1b no events");
+            noneId = await AdoptAsync(admin, EventCamera(3), "Walk no events");
             JsonElement none = default;
             await UntilAsync(async () => (none = await admin.SendAsync(HttpMethod.Get, $"devices/{noneId}/events")).GetProperty("state").GetString() == "none", "camera 3's path to be none", TimeSpan.FromSeconds(60));
             // The route answers path null, state checking, for a camera its event loop has not heard from yet: only state none is settled.
@@ -429,7 +429,7 @@ public class Phase1bTests(ITestOutputHelper output)
             Assert.Empty(await AlertsAsync(admin, noneId, "camera-events-failing"));
 
             Step("event camera 2 has Basic Notification only: in a bridged Docker network it is reported as needing the server reachable, or it delivers");
-            basicId = await AdoptAsync(admin, EventCamera(2), "Phase 1b basic");
+            basicId = await AdoptAsync(admin, EventCamera(2), "Walk basic events");
             JsonElement basic = default;
             // A subscription that was made but has no first notification is given CameraEventLoop's FirstNotificationWithin (2 min).
             await UntilAsync(
@@ -443,7 +443,7 @@ public class Phase1bTests(ITestOutputHelper output)
             output.WriteLine($"camera 2's path: {basic.GetRawText()}");
             if (basic.GetProperty("state").GetString() == "blocked")
             {
-                // CameraEventPaths.BasicNeedsReachReason (the ruling of the Task 31 addendum: the camera cannot post to the server here). It has
+                // CameraEventPaths.BasicNeedsReachReason (the camera cannot post to the server here). It has
                 // events the server cannot take, so it is blocked with no path, never none (2026-11-01).
                 Assert.True(
                     basic.GetProperty("path").ValueKind == JsonValueKind.Null && basic.GetProperty("reason").GetString() == "This camera has no PullPoint, and Basic Notification needs the server reachable from the camera",

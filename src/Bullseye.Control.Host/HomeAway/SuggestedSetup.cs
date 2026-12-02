@@ -28,7 +28,7 @@ public sealed record SuggestedPlaces(IReadOnlyList<string> Whole, IReadOnlyDicti
 public sealed record SuggestedResult(IReadOnlyList<string> FilterIds, IReadOnlyList<Filter> Made, bool Already, bool NeedsPlaces = false);
 
 /// <summary>
-/// Set up as suggested (modes spec 2026-11-23, §4 card 3; the owner's O3): two ordinary public filters that an admin edits and deletes as any
+/// Set up as suggested (2026-11-23): two ordinary public filters that an admin edits and deletes as any
 /// other, never built in and never a hidden switch.
 /// <list type="bullet">
 /// <item>"Perimeter at night": Home, 22:00 to 07:00 every day, the places the admin picks (the perimeter is never guessed).</item>

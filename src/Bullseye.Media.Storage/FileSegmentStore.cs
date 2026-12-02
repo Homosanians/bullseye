@@ -434,7 +434,7 @@ public sealed class FileSegmentStore : ISegmentStore
     }
 
     /// <summary>
-    /// Overwrites each audio fragment in place with a <c>free</c> box of its size (D18), in the order that keeps the file
+    /// Overwrites each audio fragment in place with a <c>free</c> box of its size, in the order that keeps the file
     /// playable whenever the process stops:
     /// <list type="number">
     /// <item>every place is checked first, and nothing is written unless each holds a whole track-2 fragment (moof and

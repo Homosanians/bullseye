@@ -26,8 +26,8 @@ public static class Footage
     }
 
     /// <summary>
-    /// Marks a route that serves footage to whoever holds a share link, with no session: open on purpose. Task 19 (the shared
-    /// routes) maps them with this; <c>LiveOnlyReachTests</c> accepts an open footage route only when it carries it.
+    /// Marks a route that serves footage to whoever holds a share link, with no session: open on purpose. The shared
+    /// routes are mapped with this; <c>LiveOnlyReachTests</c> accepts an open footage route only when it carries it.
     /// </summary>
     public static RouteHandlerBuilder SharedFootage(this RouteHandlerBuilder route)
     {

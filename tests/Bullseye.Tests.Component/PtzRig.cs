@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Component;
 
 /// <summary>
-/// The control host's PTZ service against one simulated PTZ camera over HTTP or HTTPS, with its own database and settings, as the PTZ component tests of Task 89 use it.
+/// The control host's PTZ service against one simulated PTZ camera over HTTP or HTTPS, with its own database and settings, as the PTZ component tests use it.
 /// Dispose it to close the sessions and delete the database.
 /// </summary>
 internal sealed class PtzRig : IDisposable

@@ -1,8 +1,8 @@
 # arcface-mbf-w600k (the faces module's default embedder)
 
-As recorded by Phase 1h Task 1 (the 1h spike, "Candidates and licences" and "Box") and the entry `arcface-mbf-w600k` of
+As recorded when the face models were chosen, and by the entry `arcface-mbf-w600k` of
 `src/Bullseye.Ai.Inference/models.json`, family `arcface`. Not in the image: an admin installs it from the model library.
-The default embedder: 56 ms per face on a 4-vCPU server CPU without AVX2, one thread. The spike measured its
+The default embedder: 56 ms per face on a 4-vCPU server CPU without AVX2, one thread. That measurement put its
 cosine at a false-match rate of 1 in 10,000 on LFW as 0.284: `faces.match_threshold` starts at 0.28.
 
 - **File:** `w600k_mbf.onnx`, 13,616,099 bytes, SHA-256 `9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f`.

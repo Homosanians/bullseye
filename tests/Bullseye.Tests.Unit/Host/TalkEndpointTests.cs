@@ -19,7 +19,7 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Tests.Unit.Host;
 
 /// <summary>
-/// The media core's talk socket (Phase 1e, Task 18; D14, D15) over the test server: the first message, the 640-byte frames, one talker per
+/// The media core's talk socket over the test server: the first message, the 640-byte frames, one talker per
 /// camera, the 2 s idle end of a talk and the 5 s after the last frame that the way to the speaker stays open for the next press.
 /// </summary>
 public sealed class TalkEndpointTests : IAsyncDisposable

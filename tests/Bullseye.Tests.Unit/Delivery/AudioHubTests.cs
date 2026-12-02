@@ -3,7 +3,7 @@ using Bullseye.Media.Domain;
 
 namespace Bullseye.Tests.Unit.Delivery;
 
-/// <summary>The audio hub (D10): the last 10 s of a stream's audio, and the listeners it fans out to.</summary>
+/// <summary>The audio hub: the last 10 s of a stream's audio, and the listeners it fans out to.</summary>
 public class AudioHubTests
 {
     /// <summary>AAC-LC, 16 kHz, mono: what the simulator's cam2/main sends.</summary>

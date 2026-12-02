@@ -44,7 +44,7 @@ internal abstract class FeedLane
 }
 
 /// <summary>
-/// Turns the cameras' lanes into batches for the one multiplexed call of the analysis feed (Phase 1d, D3). A batch holds
+/// Turns the cameras' lanes into batches for the one multiplexed call of the analysis feed. A batch holds
 /// packets of many cameras, in order per camera; it is due <see cref="FlushInterval"/> after its first item went in, or
 /// full at <see cref="MaxBytes"/> of packets. The lanes are taken from in turn, a few items at a time and from another
 /// first at each fill, so that a camera with much to send does not keep the others out of a full batch. A codec goes in
@@ -63,7 +63,7 @@ internal sealed class FeedBatcher(TimeProvider time)
     /// <summary>How many items a lane gives at its turn before the next lane's turn.</summary>
     public const int ItemsPerTurn = 4;
 
-    /// <summary>How long after its first item a batch is sent at the latest (D3: between 10 and 20 ms).</summary>
+    /// <summary>How long after its first item a batch is sent at the latest (between 10 and 20 ms).</summary>
     public static readonly TimeSpan FlushInterval = TimeSpan.FromMilliseconds(15);
 
     private readonly List<(FeedLane Lane, FeedItem Item)> _taken = [];

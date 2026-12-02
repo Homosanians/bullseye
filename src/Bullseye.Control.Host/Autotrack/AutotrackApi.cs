@@ -42,9 +42,9 @@ public sealed record AutotrackStateModel(
     string? FilterName = null);
 
 /// <summary>
-/// Following a target with a PTZ camera (1k D12): a click on Live picks it, Stop ends it, and the follow's state and its boxes can be read. Every route is under
+/// Following a target with a PTZ camera: a click on Live picks it, Stop ends it, and the follow's state and its boxes can be read. Every route is under
 /// <c>devices/{id}/ptz/follow</c> and needs the Ptz permission on the camera (<see cref="AccessAction.MovePtz"/>), as moving it does. The follow itself is
-/// <see cref="AutotrackService"/>'s (1k Task 8).
+/// <see cref="AutotrackService"/>'s.
 /// </summary>
 public static class AutotrackApi
 {
@@ -366,7 +366,7 @@ public static class AutotrackApi
     }
 
     /// <summary>
-    /// <c>autotrack.move_mode</c> <c>continuous</c> on a camera whose response measurement found no continuous moves, as the field's error; null otherwise (1k D6).
+    /// <c>autotrack.move_mode</c> <c>continuous</c> on a camera whose response measurement found no continuous moves, as the field's error; null otherwise.
     /// The measurement is a fact about the camera, kept with its capabilities, so the settings' own validator cannot see it.
     /// </summary>
     internal static FieldError? ContinuousUnmeasured(Dictionary<string, JsonElement> values, PtzCapabilities? capabilities)

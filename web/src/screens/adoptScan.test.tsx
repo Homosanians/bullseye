@@ -9,7 +9,7 @@ import { AdoptModal, CONTAINER_HINT } from './AdoptModal';
 import { editableRanges, listAddresses, rangesProblem, scanTime } from './scanRanges';
 
 /*
- * The Add camera window after Task 53: help in tips, the scan range from the box's own network,
+ * The Add camera window: help in tips, the scan range from the box's own network,
  * and the confirm step above one /24.
  */
 

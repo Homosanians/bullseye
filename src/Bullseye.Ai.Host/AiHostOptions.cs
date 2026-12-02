@@ -30,7 +30,7 @@ public sealed record AiHostOptions
 
     /// <summary>
     /// <c>BULLSEYE_AI_WORKER_NAME</c>: a remote AI host's worker name, shown where a module runs. Null: an id made once and kept
-    /// under the data directory (1f D17).
+    /// under the data directory.
     /// </summary>
     public string? WorkerName { get; init; }
 
@@ -38,7 +38,7 @@ public sealed record AiHostOptions
     public string ControlPidFile { get; init; } = "/tmp/bullseye-control.pid";
 
     /// <summary>
-    /// <c>BULLSEYE_MEDIA_FEED_SOCKET</c>: the media core's analysis feed socket (D3), which the AI host dials. Default
+    /// <c>BULLSEYE_MEDIA_FEED_SOCKET</c>: the media core's analysis feed socket, which the AI host dials. Default
     /// <c>&lt;data&gt;/run/media-feed.sock</c>; <c>off</c> dials nothing (cameras then get no frames).
     /// </summary>
     public string? FeedSocketPath { get; init; }
@@ -70,7 +70,7 @@ public sealed record AiHostOptions
     public string BuiltInModels => ModelsDirectory ?? Path.Combine(AppContext.BaseDirectory, "models");
 
     /// <summary>
-    /// The models the control host sent from its library (1d Task 18b), <c>&lt;data&gt;/ai/models</c>: this host's own folder. The
+    /// The models the control host sent from its library, <c>&lt;data&gt;/ai/models</c>: this host's own folder. The
     /// control host holds the library in its <c>&lt;data&gt;/models</c>, which this host never reads, so it may run elsewhere.
     /// </summary>
     public string SentModels => Path.Combine(DataDirectory, "ai", "models");

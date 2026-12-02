@@ -101,7 +101,7 @@ export function conditionWords(
   }
 }
 
-/** A mode's name in the filters' words (Home and Away, spec 2026-11-23); another id as it is. */
+/** A mode's name in the filters' words (Home and Away, 2026-11-23); another id as it is. */
 export const modeName = (mode: string) =>
   mode === 'home' ? 'Home' : mode === 'away' ? 'Away' : mode;
 

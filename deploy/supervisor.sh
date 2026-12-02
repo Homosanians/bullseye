@@ -1,12 +1,12 @@
 #!/bin/sh
-# The supervisor of the one Bullseye image (decision D15). It starts the media core (serve mode)
+# The supervisor of the one Bullseye image. It starts the media core (serve mode)
 # and the control plane, restarts either one when it ends, and on SIGTERM stops them and waits
 # for them: the media core completes its open segments before it ends. It exits 0 only when both
 # stopped in order (exit code 0); otherwise with the media core's code, else the control plane's.
 # Priority under load: the media core keeps the default priority; the control plane is niced.
 #
 # A third keeper runs the AI host, but only while the marker file <data>/ai/run exists (a camera
-# uses our detector; Phase 1d decision D5). It is niced to 10, gets an oom_score_adj of 1000 so that
+# uses our detector). It is niced to 10, gets an oom_score_adj of 1000 so that
 # the kernel kills it before recording, and has its own heap limit (BULLSEYE_AI_HEAP_LIMIT). It is
 # stopped first when the box stops. Its exit code never changes the supervisor's, and its crashes
 # never touch the other two.

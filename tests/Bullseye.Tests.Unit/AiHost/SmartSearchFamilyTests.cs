@@ -17,7 +17,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Bullseye.Tests.Unit.AiHost;
 
-/// <summary>1g Task 4: the smart search family, its per-crop vectors and best-crop attributes (D3), zero-shot colours (D6) and its towers.</summary>
+/// <summary>The smart search family, its per-crop vectors and best-crop attributes, zero-shot colours and its towers.</summary>
 public sealed class SmartSearchFamilyTests : IDisposable
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 8, 10, 0, 0, TimeSpan.Zero);
@@ -47,7 +47,7 @@ public sealed class SmartSearchFamilyTests : IDisposable
         Tier2Reply reply = await _executor.RunAsync(Job("person", moments: [1000, 2000]), default);
 
         Assert.Equal(Tier2States.Done, reply.State);
-        // Task 6's shape: one "appearance" answer per kept crop, nothing else.
+        // The ingest's shape: one "appearance" answer per kept crop, nothing else.
         Assert.All(reply.Enrichments, e => Assert.Equal(SmartSearchModule.AppearanceKind, e.Kind));
         Assert.Equal(2, reply.Enrichments.Count);
         Assert.All(reply.Enrichments, crop =>
@@ -201,7 +201,7 @@ public sealed class SmartSearchFamilyTests : IDisposable
     [Fact]
     public void Small_crops_are_scaled_up_to_fill_the_input_as_the_spike_measured()
     {
-        // The plan's "crops are never upscaled" was reversed (Task 4 review): the spike scaled small crops up, and padding them cost
+        // The first design's "crops are never upscaled" was reversed: the spike scaled small crops up, and padding them cost
         // 7 to 8 points of R@10 on 64 px tall people. A white 20 x 40 crop fills the input's height: 112 x 224, centred, the rest the
         // mean's grey (0 after normalising).
         DecodedFrame frame = Frame(100, 100, (_, _) => (255, 255, 255));
@@ -296,7 +296,7 @@ public sealed class SmartSearchFamilyTests : IDisposable
     private static Dictionary<string, IReadOnlyDictionary<string, double>> Upper(params (string Value, double Probability)[] values) =>
         new() { ["upper_color"] = values.ToDictionary(v => v.Value, v => v.Probability) };
 
-    /// <summary>A crop answer's attributes as Task 6 reads them: <c>{"attributes":{"&lt;attr&gt;":{"&lt;value&gt;":p}}}</c>, by "attr:value".</summary>
+    /// <summary>A crop answer's attributes as the appearance ingest reads them: <c>{"attributes":{"&lt;attr&gt;":{"&lt;value&gt;":p}}}</c>, by "attr:value".</summary>
     private static Dictionary<string, double> Attributes(string valueJson)
     {
         using JsonDocument document = JsonDocument.Parse(valueJson);

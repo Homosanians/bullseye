@@ -1,20 +1,20 @@
 namespace Bullseye.Control.Domain.Filters;
 
 /// <summary>
-/// One step of a track as the fact writer sees it (F2): a change from the AI host, or a pass of the sweep.
+/// One step of a track as the fact writer sees it: a change from the AI host, or a pass of the sweep.
 /// </summary>
 /// <param name="NowMs">The moment of the step.</param>
 /// <param name="EndMs">The track's end, on its last change; null while it goes on.</param>
-/// <param name="Visits">The zone visits the step knows: a change's all (D10), the sweep's open ones. An out time of 0 is still inside.</param>
+/// <param name="Visits">The zone visits the step knows: a change's all, the sweep's open ones. An out time of 0 is still inside.</param>
 /// <param name="Entered">The zones that count as entered at this step: those entered now, and on the step the track is first seen moving
 /// those it is inside (as an alert rule's Enters counts them).</param>
 /// <param name="Moving">The track is moving (or has moved) by now.</param>
 /// <param name="FirstStep">This is the track's first confirmed step, for a label the detector looks for.</param>
-/// <param name="Away">A PTZ camera is away from home (D26): the zones pause, and their dwell with them.</param>
+/// <param name="Away">A PTZ camera is away from home: the zones pause, and their dwell with them.</param>
 /// <param name="LookedFor">The camera's detector is on and looks for the track's label: the dwell anywhere in the picture counts.</param>
 /// <param name="Thresholds">The distinct dwells the live filters ask for (<see cref="LiveFilters.Thresholds"/>).</param>
 /// <param name="OthersInside">How many other open objects of ours are inside a zone now.</param>
-/// <param name="Score">The track's best score by this step, as the alert rules read it at this step (F3: a least score at the match).</param>
+/// <param name="Score">The track's best score by this step, as the alert rules read it at this step (a least score at the match).</param>
 /// <param name="LeastScores">The distinct least scores the live filters ask for (<see cref="LiveFilters.LeastScores"/>): a better score is written
 /// only when it reaches one of them, so the writes follow those, never every rise.</param>
 public sealed record TrackStep(
@@ -36,7 +36,7 @@ public sealed record TrackStep(
 }
 
 /// <summary>
-/// The facts of one track as the box writes them into its event (R3; F2), kept between steps so that each step writes only what
+/// The facts of one track as the box writes them into its event, kept between steps so that each step writes only what
 /// changed. A dwell is written when it comes of age for one of the thresholds (each distinct one once, however many filters ask for it) and,
 /// final, when the visit or the track ends; never per filter, never every second. Pure.
 /// </summary>
@@ -209,7 +209,7 @@ public sealed class TrackFacts
         step.Visits.Where(visit => visit.OutMs == 0 && EventFacts.ZoneKey(visit.Zone) is not null).Select(visit => visit.Zone);
 
     /// <summary>
-    /// The steps with this one kept (F3), when it differs from the last in its zones, the camera away, moving or a score that reaches a least
+    /// The steps with this one kept, when it differs from the last in its zones, the camera away, moving or a score that reaches a least
     /// score asked for, or, while it moves
     /// with the camera away, starts another quarter of an hour; null when the last still stands for it.
     /// </summary>

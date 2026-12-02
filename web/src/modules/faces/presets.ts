@@ -1,7 +1,7 @@
 import type { PresetSetting } from '../../screens/settings/jurisdiction';
 
 /**
- * Faces' own settings a jurisdiction preset suggests (1h D12), found by file so the core names no
+ * Faces' own settings a jurisdiction preset suggests, found by file so the core names no
  * module: face vector retention is the module's, and 0 keeps them as long as
  * their objects, the longest.
  */

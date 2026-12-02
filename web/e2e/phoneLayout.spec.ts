@@ -173,7 +173,7 @@ for (const size of SIZES) {
       expect(row.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
       expect(Math.abs(row.y + row.height / 2 - (speedBox.y + speedBox.height / 2))).toBeLessThan(4);
       // Full screen is an icon over the picture's bottom right corner, a 44 px target (owner,
-      // 2026-11-20: «In the video corner»), never in the row.
+      // 2026-11-20), never in the row.
       expect(full.y + full.height).toBeLessThanOrEqual(row.y);
       expect(full.y).toBeGreaterThanOrEqual(picture.y);
       expect(full.x + full.width).toBeLessThanOrEqual(size.width);
@@ -211,7 +211,7 @@ for (const size of SIZES) {
       expect(order[1]?.name).toBe('Play');
       // The speed stands on the row.
       expect(order[3]?.name).toBe('Playback speed, 1×');
-      // Gate keeps sound: the speaker follows the speed (Task 13), a 44 px target.
+      // Gate keeps sound: the speaker follows the speed, a 44 px target.
       expect(order[4]?.name).toBe('Turn sound on');
       expect(order.map((each) => each.name)).not.toContain('Full screen');
       expect(order.length).toBeGreaterThan(5);
@@ -393,7 +393,7 @@ for (const size of SIZES) {
         'Turn sound on',
       ]);
       // Nothing behind "⋯": the rest follows the speaker in the same row, and
-      // Full screen is at the picture's corner («In the video corner»).
+      // Full screen is at the picture's corner.
       expect(order.map((each) => each.name)).not.toContain('More controls');
       expect(order.map((each) => each.name)).not.toContain('Full screen');
       expect(order.length).toBeGreaterThan(6);
@@ -856,7 +856,7 @@ for (const size of SIZES) {
       const scale = page.getByRole('slider', { name: 'Time on the scale' });
       await expect(scale).toBeHidden();
 
-      // On a phone View options are a row of the Live header's "⋯" menu (Task 5a).
+      // On a phone View options are a row of the Live header's "⋯" menu.
       await page.getByRole('button', { name: 'More Live options' }).tap();
       await page
         .getByRole('dialog', { name: 'More Live options' })

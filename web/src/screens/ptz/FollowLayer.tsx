@@ -16,7 +16,7 @@ type Translate = ReturnType<typeof useTranslation<'core'>>['t'];
 /** What the box says as `by` when a rule, not a person, took the camera. */
 const RULE = 'a rule';
 
-/** The words of a follow's end, said once (1k D12); null where the end is no news (this person's own Stop or take-over). */
+/** The words of a follow's end, said once; null where the end is no news (this person's own Stop or take-over). */
 export function followEndText(end: FollowEnd, t: Translate): string | null {
   if (end.mine) return null;
   switch (end.reason) {
@@ -48,7 +48,7 @@ export function followEndText(end: FollowEnd, t: Translate): string | null {
 }
 
 /**
- * The bracket on the followed target (1k D12): four corners around its box, in the picture's zoom layer so that it moves
+ * The bracket on the followed target: four corners around its box, in the picture's zoom layer so that it moves
  * and scales with a digital zoom, placed by `place` (a point of the picture, 0 to 1, to the layer's pixels). Dashed while
  * the box only predicts where the target is (`matched` false). It never takes the pointer.
  */
@@ -108,7 +108,7 @@ export function FollowBracket({
 }
 
 /**
- * The Following badge at the top right of a camera's tile (1k D12), for every viewer of the camera: the grid's tiles and
+ * The Following badge at the top right of a camera's tile, for every viewer of the camera: the grid's tiles and
  * the one-camera view alike, from the events socket's word. In the one-camera view a user who may move the camera
  * (`follow`) also has Stop beside it, busy on the button until the box has stopped, and the end of a follow said once in
  * its place. Nothing while nothing is followed.
@@ -135,7 +135,7 @@ export function FollowBadge({
   const following = said || follow?.following === true;
   const word = followWordOf(deviceId)?.change;
   const label = follow?.label ?? word?.label ?? '';
-  // A follow a filter started (1k D13) names its rule: "Following (rule: Dune people)"; one the camera's Everything started
+  // A follow a filter started names its rule: "Following (rule: Dune people)"; one the camera's Everything started
   // says so: "Following everything".
   const started = word?.state === 'started' ? word : undefined;
   const everything = started?.startedBy === 'everything';

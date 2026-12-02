@@ -26,7 +26,7 @@ export const TalkContext = createContext<TalkDeps>({
   startMicrophone,
 });
 
-/** The box's close codes of the talk socket (D15). */
+/** The box's close codes of the talk socket. */
 export const TALK_CLOSE_UNSUPPORTED = 4004;
 export const TALK_CLOSE_BUSY = 4009;
 export const TALK_CLOSE_SPEAKER_LOST = 4010;
@@ -48,7 +48,7 @@ export interface TalkSession {
 }
 
 /**
- * One press of "Hold to talk" (D15): the microphone first, then the socket, which says the rate
+ * One press of "Hold to talk": the microphone first, then the socket, which says the rate
  * in its first message and then takes a 640-byte frame every 20 ms. Frames before the socket is
  * open are dropped (the box holds the first second while the camera's speaker opens). `onEnd` is
  * called once if the talk ends by itself; never after `stop`.

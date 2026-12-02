@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { openMoreControls } from './layout';
 
 /*
- * The stats overlay (Task 88) in a real browser on the mocked box: Shift+D and the Stats button turn it on and
+ * The stats overlay in a real browser on the mocked box: Shift+D and the Stats button turn it on and
  * off, it floats over the picture without taking the controls' presses, the choice is kept for the browser,
  * Copy gives text, and on a phone it is a sheet. Nothing scrolls sideways at 375 px.
  */

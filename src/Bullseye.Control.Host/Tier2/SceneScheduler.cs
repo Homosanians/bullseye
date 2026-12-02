@@ -14,14 +14,14 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Tier2;
 
-/// <summary>A scene moment a re-index reads again: the camera and the moment (1g D18).</summary>
+/// <summary>A scene moment a re-index reads again: the camera and the moment.</summary>
 public sealed record SceneMoment(string Camera, DateTimeOffset At);
 
 /// <summary>
-/// Queues the scene jobs (1g D7) of every module whose manifest declares <c>scenes</c>, on every camera where that module is on and its
+/// Queues the scene jobs of every module whose manifest declares <c>scenes</c>, on every camera where that module is on and its
 /// models are present, so the core names no module. A scene job is a tier-2 job with no object, class <c>detection</c>, one moment and
 /// no box path: the whole frame. Its module's ingest makes the scene row from the answer (and extends the camera's last scene when the
-/// picture is still, D8); what made the job is held in <see cref="SceneJobOrigins"/>, never in the queue.
+/// picture is still); what made the job is held in <see cref="SceneJobOrigins"/>, never in the queue.
 /// <para>
 /// <b>Triggers</b>, each at most one per the module's <c>eventGap</c> setting since the camera's last scene:
 /// <list type="bullet">
@@ -146,7 +146,7 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
     }
 
     /// <summary>
-    /// The interval moments a re-index walks again (1g D18): for the module, on <paramref name="cameraId"/> (every camera of
+    /// The interval moments a re-index walks again: for the module, on <paramref name="cameraId"/> (every camera of
     /// <see cref="Cameras"/> when null) where its switch is on, one moment every interval setting from <paramref name="from"/> while
     /// before <paramref name="to"/>, not after now and before the camera's live moment (<see cref="LiveMoment"/>), so a walked moment
     /// and a live one never overlap, after a restart too; none on a camera whose interval is 0. Queues nothing and keeps nothing: the
@@ -409,7 +409,7 @@ public sealed class SceneScheduler : BackgroundService, ITrackListener
     }
 
     /// <summary>
-    /// How long before a new scene's moment the scene it extends may have ended (D8, 1g Task 12): one interval and one event gap, the
+    /// How long before a new scene's moment the scene it extends may have ended: one interval and one event gap, the
     /// module's settings (the floor's tick and the keyframe a moment is read at come a little after the interval). A scene that ended
     /// longer ago is never extended, so a still picture never spans a gap that was not read.
     /// </summary>

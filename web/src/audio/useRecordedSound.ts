@@ -8,9 +8,9 @@ import { useVolume } from './volume';
 
 /**
  * The sound of a player of recordings outside the one-camera view (the clip player of Search and
- * of a case), as Playback's bar has it (D6, D13, D19): muted until its speaker is pressed, one
+ * of a case), as Playback's bar has it: muted until its speaker is pressed, one
  * player or tile at a time, the volume shared. A muted player fetches no audio; with the sound on
- * it asks for the footage's recorded audio (`view.audio`) in the one format of D19, and its video
+ * it asks for the footage's recorded audio (`view.audio`) in one delivered format, and its video
  * is unmuted at the shared volume. Null `deviceId` (nothing to play) has no speaker.
  */
 export function useRecordedSound({

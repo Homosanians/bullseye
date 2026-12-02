@@ -12,7 +12,7 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Tests.Unit.Host;
 
 /// <summary>
-/// Recorded reads (Phase 1f D4) over a real volume: segments written by the real fMP4 writer into a <see cref="FileSegmentStore"/>,
+/// Recorded reads over a real volume: segments written by the real fMP4 writer into a <see cref="FileSegmentStore"/>,
 /// the index told what the recorder tells it (the growth events' fragment offsets), and the clock in the test's hand.
 /// Each GOP is one second of five frames, one fragment, as the recorder cuts them.
 /// </summary>

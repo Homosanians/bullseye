@@ -8,7 +8,7 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Analysis;
 
 /// <summary>
-/// Tier 0 from the camera's own events (1d Q5): on a camera with our detector on (<c>detection.enabled</c>) whose
+/// Tier 0 from the camera's own events: on a camera with our detector on (<c>detection.enabled</c>) whose
 /// <c>detection.wake</c> holds <c>camera_events</c>, the start of the camera's motion (<c>onvif_profile_t.motion</c>) or of one of its Profile
 /// M objects wakes the detector until <see cref="CameraWakeSchedule.Window"/> from now, renewed every <see cref="CameraWakeSchedule.RenewEvery"/>
 /// while the event is open; with <c>sound</c>, the start of its audio alarm does the same (<see cref="CameraWakeSchedule.WakeFor"/>). The

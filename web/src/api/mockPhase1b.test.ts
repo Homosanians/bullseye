@@ -304,7 +304,7 @@ test('the audit log has every action over two days, and one refusal counted four
 
 // ---------- Notifications ----------
 
-test('the notification defaults are those of D7 and D26, in their groups', async () => {
+test('the notification defaults are the designed ones, in their groups', async () => {
   const { client } = box();
 
   const { rules, cameras } = await client.getNotificationRules();
@@ -367,7 +367,7 @@ test('the notification defaults are those of D7 and D26, in their groups', async
     pushAvailable: false,
     emailAvailable: false,
   });
-  // Task 4: Bullseye being down is a system row, on by push and email for an admin (the server's defaults).
+  // Bullseye being down is a system row, on by push and email for an admin (the server's defaults).
   expect(rules.find((rule) => rule.trigger === 'bullseye_offline')).toMatchObject({
     group: 'system',
     push: true,

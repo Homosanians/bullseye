@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// <c>/api/v1/modes</c> (spec 2026-11-23): any signed-in user reads the mode; whoever holds SwitchMode (admins) switches it; admins alone save
+/// <c>/api/v1/modes</c> (2026-11-23): any signed-in user reads the mode; whoever holds SwitchMode (admins) switches it; admins alone save
 /// the schedule. The server stamps a switch's time.
 /// </summary>
 public sealed class ModesApiTests
@@ -25,13 +25,13 @@ public sealed class ModesApiTests
     {
         await UsersApiTests.CreateAsync(host.Client, new
         {
-            name = "Vera",
+            name = "Userf",
             level = "viewOnly",
             viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() },
             password = "a-long-enough-password",
         });
         HttpClient client = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        await UsersApiTests.SignInAndChooseOwnPasswordAsync(client, "Vera");
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(client, "Userf");
         return client;
     }
 
@@ -81,9 +81,9 @@ public sealed class ModesApiTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await UsersApiTests.SignInAdminAsync(host);
-        HttpClient vera = await ViewerAsync(host);
+        HttpClient userf = await ViewerAsync(host);
 
-        (HttpStatusCode status, JsonElement modes) = await UsersApiTests.ReadAsync(await vera.GetAsync(Modes));
+        (HttpStatusCode status, JsonElement modes) = await UsersApiTests.ReadAsync(await userf.GetAsync(Modes));
 
         Assert.Equal(HttpStatusCode.OK, status);
         JsonElement active = modes.GetProperty("active");
@@ -103,11 +103,11 @@ public sealed class ModesApiTests
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
         await UsersApiTests.SignInAdminAsync(host);
-        HttpClient vera = await ViewerAsync(host);
+        HttpClient userf = await ViewerAsync(host);
 
-        (HttpStatusCode refused, _) = await UsersApiTests.ReadAsync(await vera.PutAsJsonAsync(Active, new { mode = "away", hold = "indefinite" }));
-        (HttpStatusCode refusedBack, _) = await UsersApiTests.ReadAsync(await vera.DeleteAsync(Active));
-        (HttpStatusCode refusedSchedule, _) = await UsersApiTests.ReadAsync(await vera.PutAsJsonAsync(Schedule, new { hours = (string[]?)null }));
+        (HttpStatusCode refused, _) = await UsersApiTests.ReadAsync(await userf.PutAsJsonAsync(Active, new { mode = "away", hold = "indefinite" }));
+        (HttpStatusCode refusedBack, _) = await UsersApiTests.ReadAsync(await userf.DeleteAsync(Active));
+        (HttpStatusCode refusedSchedule, _) = await UsersApiTests.ReadAsync(await userf.PutAsJsonAsync(Schedule, new { hours = (string[]?)null }));
 
         Assert.Equal(HttpStatusCode.Forbidden, refused);
         Assert.Equal(HttpStatusCode.Forbidden, refusedBack);
@@ -141,10 +141,10 @@ public sealed class ModesApiTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await UsersApiTests.SignInAdminAsync(host);
-        HttpClient vera = await ViewerAsync(host);
+        HttpClient userf = await ViewerAsync(host);
 
         (_, JsonElement admin) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/session"));
-        (_, JsonElement viewer) = await UsersApiTests.ReadAsync(await vera.GetAsync("api/v1/session"));
+        (_, JsonElement viewer) = await UsersApiTests.ReadAsync(await userf.GetAsync("api/v1/session"));
 
         Assert.Contains("switchMode", admin.GetProperty("me").GetProperty("permissions").EnumerateArray().Select(item => item.GetString()));
         Assert.DoesNotContain("switchMode", viewer.GetProperty("me").GetProperty("permissions").EnumerateArray().Select(item => item.GetString()));

@@ -1,5 +1,5 @@
 /*
- * The mock's Phase 1c routes: event search and footage days. The still is a JPEG and the mock
+ * The mock's routes of event search and footage days. The still is a JPEG and the mock
  * serves none here: `footageStillUrl` gives the address, and the still loader is handed a fetch
  * that draws a picture in memory (`search/mockStills.ts`). Kept apart from mock.ts as mockPhase1b.ts
  * is. All data is made up, from a fixed seed (no `Math.random`).
@@ -53,7 +53,7 @@ export type Phase1cHandlers = {
 export interface Phase1cEnv {
   /** The mock's clock, in Unix milliseconds. */
   now: number;
-  /** The rule of `GET events`, from the 1b mock: system events for admins, camera events by Live and view scope. */
+  /** The rule of `GET events`, from `mockPhase1b`: system events for admins, camera events by Live and view scope. */
   maySeeEvent(event: Pick<BoxEventModel, 'cameraId' | 'source' | 'kind'>): boolean;
   /** Whether the signed-in user may play back this camera's footage. */
   mayPlayBack(cameraId: string): boolean;
@@ -64,7 +64,7 @@ export interface Phase1cEnv {
   /** The box's zone, the wall clock of `timeOfDayFrom` and `timeOfDayTo`; UTC when not given. */
   zone?: () => string;
   /**
-   * The modules' part of a search (1f Task 18): their read events, searched beside the demo's, and
+   * The modules' part of a search: their read events, searched beside the demo's, and
    * whether one passes the asked `text` and `list`; null while no module that asks them is on (the
    * box then refuses them at their field).
    */
@@ -73,7 +73,7 @@ export interface Phase1cEnv {
   feedEvent?: (eventId: string) => { event: BoxEventModel; details: EventDetails } | null;
 }
 
-/** What a search asks of the modules: a read's text and lists (1f Task 18), people and unknown faces (1h Task 13). */
+/** What a search asks of the modules: a read's text and lists, people and unknown faces. */
 export interface MockModuleAsk {
   text: string | null;
   lists: readonly string[];
@@ -106,7 +106,7 @@ const RECENT_ALERT_MS = 20_000;
 /** How long ago someone walked past two cameras at once: near now, and where Playback opens. */
 const WALKS_AGO_MS = [6 * 60_000, 3 * 3_600_000 + 5 * 60_000];
 
-/** The cameras of the search data, with the names the 1b mock gives them. */
+/** The cameras of the search data, with the names `mockPhase1b` gives them. */
 export const SEARCH_CAMERAS: Readonly<Record<string, string>> = {
   [GATE]: 'Gate',
   [YARD]: 'Yard',
@@ -369,10 +369,10 @@ export function createMockPhase1c(env: Phase1cEnv): {
           },
         ]);
       }
-      // A module's text and lists (1f Task 18): its read events too, refused while it is off.
+      // A module's text and lists: its read events too, refused while it is off.
       const text = query.get('text')?.trim() ?? '';
       const lists = query.getAll('list');
-      // 1h Task 13: people and unknown faces, the faces module's.
+      // People and unknown faces, the faces module's.
       const people = query.getAll('person');
       const unknownFaces = query.get('unknownFaces') === 'true';
       const asksModules = text !== '' || lists.length > 0 || people.length > 0 || unknownFaces;

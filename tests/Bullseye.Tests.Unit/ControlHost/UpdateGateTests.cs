@@ -9,7 +9,7 @@ using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-// The update gate (spec D2-c), run by the updater inside the container with `--update-check`. Before anything stops, `preflight`
+// The update gate, run by the updater inside the container with `--update-check`. Before anything stops, `preflight`
 // refuses a release that would break the install, each reason with its own exit code; after the switch, `verify` passes only when
 // the new release runs and every camera that recorded before records again. Neither writes anything.
 public sealed class UpdateGateTests
@@ -446,7 +446,7 @@ public sealed class UpdateGateTests
         Write(data.Path, ".hidden", 1);
         File.SetAttributes(Path.Combine(data.Path, ".hidden"), FileAttributes.Hidden);
 
-        // The recordings index is never copied (spec D2-b): a rollback makes it again from the files.
+        // The recordings index is never copied: a rollback makes it again from the files.
         Write(data.Path, "index.sqlite", 3_000);
         Write(data.Path, "index.sqlite-wal", 300);
 

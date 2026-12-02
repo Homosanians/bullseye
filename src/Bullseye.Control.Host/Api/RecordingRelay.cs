@@ -17,7 +17,7 @@ public static class RecordingRelay
     /// <param name="limitKey">Whose files are counted against <see cref="RecordingRelayLimit.PerSession"/>; null is turned away with 429, as a request with no place to count against.</param>
     /// <param name="who">Who asked, for the log line: a user's name, or <c>share</c>.</param>
     /// <param name="opened">Called once the media core has the file, before the first byte: the route's audit.</param>
-    /// <param name="view">One of D19's views (Phase 1e), or null for the default one: the video only.</param>
+    /// <param name="view">One of the playback views, or null for the default one: the video only.</param>
     public static async Task<IResult> RelayAsync(HttpContext context, string cameraId, string stream, long start, string? limitKey, string who, Action opened, RecordingView? view = null)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -75,7 +75,7 @@ public static class RecordingRelay
                     ControlLog.RecordingServed(logger, cameraId, stream, start, status, who);
                     return Problems.Missing("The recording");
                 case StatusCodes.Status415UnsupportedMediaType:
-                    // The view asked for audio in a format the media core cannot make of this segment (D19).
+                    // The view asked for audio in a format the media core cannot make of this segment.
                     measurements.RecordingAnswered(status);
                     ControlLog.RecordingServed(logger, cameraId, stream, start, status, who);
                     return Problems.Of(status, Problems.AudioFormatUnavailable, "The recording's audio cannot be played in that format", "Play it without sound, or in a format Bullseye can make of it.");

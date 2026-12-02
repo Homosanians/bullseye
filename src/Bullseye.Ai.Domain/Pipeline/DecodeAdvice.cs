@@ -1,7 +1,7 @@
 namespace Bullseye.Ai.Domain.Pipeline;
 
 /// <summary>
-/// Decode cost follows the sub stream's frame rate (Q5, D11): where a camera's decoding takes a large share of what the box has for
+/// Decode cost follows the sub stream's frame rate: where a camera's decoding takes a large share of what the box has for
 /// it, the advice is to lower that camera's sub stream to 5–10 fps on the camera. Advice to show, never acted on.
 /// </summary>
 public static class DecodeAdvice

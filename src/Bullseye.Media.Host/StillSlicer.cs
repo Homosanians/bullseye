@@ -83,7 +83,7 @@ public static class StillSlicer
     /// before the moment. The time of a fragment is the segment's start and its distance from the first fragment's decode time,
     /// which is what the recorder wrote as the keyframe's offset. Null when the file has no such fragment.
     /// The video is the track of the first fragment, which the recorder always writes first; the fragments of any other
-    /// track (a segment's audio, D3) are passed over with their mdat, as are <c>free</c> boxes.
+    /// track (a segment's audio) are passed over with their mdat, as are <c>free</c> boxes.
     /// </summary>
     /// <param name="file">The segment's file, seekable.</param>
     /// <param name="segment">The segment, as the index has it.</param>

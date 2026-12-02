@@ -1,7 +1,7 @@
 namespace Bullseye.Ai.Domain.Plates;
 
 /// <summary>
-/// The vote across a job's frames (1f Task 11, D19). A fixed-slot reader puts a plate's characters left-aligned in its slots, so a frame
+/// The vote across a job's frames. A fixed-slot reader puts a plate's characters left-aligned in its slots, so a frame
 /// that misses or adds one character shifts every slot after it: reads are not voted slot by slot but by character, each aligned to an
 /// anchor first.
 /// <list type="bullet">
@@ -20,7 +20,7 @@ namespace Bullseye.Ai.Domain.Plates;
 /// all the weight there).</item>
 /// </list>
 /// One read, or reads that all agree, keep exactly the reader's own confidence, so the per-read calibration of
-/// <c>plates.min_confidence</c> (Task 1) carries over; a dissenting frame lowers it by its weight only, so a doubtful frame costs little
+/// <c>plates.min_confidence</c> carries over; a dissenting frame lowers it by its weight only, so a doubtful frame costs little
 /// and a sure one that disagrees costs much. The voted text's confidence is the lowest of its characters' (<see cref="PlateRead.Confidence"/>).
 /// Pure.
 /// </summary>

@@ -23,7 +23,7 @@ Everything they print or save also passes through a scrub that replaces RTSP URL
 
 The logs database names people in its events, so the `day` step streams it out of the container into Python's memory on your machine and reads it there. It is never written to a file. Its queries read single keys and counts. While it reads, it takes about twice the database's size in memory on your machine.
 
-Results are saved under `.superpowers/gate/1h/<time>-<step>/` in your checkout, which git ignores. Set `BULLSEYE_GATE_OUT` to save them elsewhere.
+Results are saved in a folder of your checkout that git ignores, one per run and step; the script prints where. Set `BULLSEYE_GATE_OUT` to save them elsewhere.
 
 ## What you need
 

@@ -8,7 +8,7 @@ import { compareKinds, isCameraStatus, kindLabelsInGroup } from '../../events/ev
  * sources in one group, and the setting each row edits, Detect:
  * `events.record.<source>.<kind>`, one setting per row. Off makes no event at all.
  *
- * What alerts and what keeps footage is no longer here (F8 item 7): the Alert
+ * What alerts and what keeps footage is no longer here: the Alert
  * and Keep footage columns became the "Camera alarms" filters on the Events page, with their Notify
  * and Keep footage.
  */

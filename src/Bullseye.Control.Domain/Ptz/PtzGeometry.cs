@@ -84,7 +84,7 @@ public readonly record struct PtzStepSpaces(bool Fov, bool Relative, bool Absolu
 }
 
 /// <summary>
-/// The move modes (PTZ round 2): FOV-relative and absolute, and auto, the best the camera has. Autotracking will send its corrections through the same choice.
+/// The move modes: FOV-relative and absolute, and auto, the best the camera has. Autotracking will send its corrections through the same choice.
 /// The generic mode (a short velocity move towards the point) was removed by the owner on 2026-10-29: absolute does the same job on a camera that cannot move
 /// diagonally, and FOV and absolute cover every camera that can be clicked to move.
 /// </summary>
@@ -234,7 +234,8 @@ public static class PtzGeometry
     public const double MinCalibrationScale = 0.1;
 
     /// <summary>
-    /// The largest scale of a calibration step: the fine measurement turns by 1.2 (the old middle lands about 30% of the picture away). Even at a share of 1 a step of 1.5 is 0.375 of the range, which fits on the side with more room.
+    /// The largest scale of a calibration step: the fine measurement turns by 1.2 (the old middle lands about 30% of the picture away; the old steps moved too little,
+    /// ). Even at a share of 1 a step of 1.5 is 0.375 of the range, which fits on the side with more room.
     /// </summary>
     public const double MaxCalibrationScale = 1.5;
 

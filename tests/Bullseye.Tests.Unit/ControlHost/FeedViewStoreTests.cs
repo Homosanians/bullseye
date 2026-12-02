@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>The users' own views of the Alerts feed (1d Task 15d): saved filters, without admin rights.</summary>
+/// <summary>The users' own views of the Alerts feed: saved filters, without admin rights.</summary>
 public sealed class FeedViewStoreTests
 {
     private const string Views = "api/v1/feed-views";

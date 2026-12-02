@@ -12,7 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// The filters routes (F5a) against the in-memory host: who reads and writes filters, places, subscriptions, rules and the notice
+/// The filters routes against the in-memory host: who reads and writes filters, places, subscriptions, rules and the notice
 /// log; the 422s; the camera scope; the revision; the audit.
 /// </summary>
 public sealed class FiltersApiTests
@@ -93,7 +93,7 @@ public sealed class FiltersApiTests
         Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.PutAsJsonAsync($"{Filters}/{vicsOwn}", new { name = "Taken", conditions = Everything })).StatusCode);
         JsonElement vicList = await JsonOf(await vic.GetAsync(Filters));
         Assert.False(vicList.TryGetProperty("others", out JsonElement others) && others.ValueKind != JsonValueKind.Null);
-        // The built-ins, the camera alarms conversion's two (F8 item 7: the Alert and Keep footage columns, made in one moment, in either
+        // The built-ins, the camera alarms conversion's two (the Alert and Keep footage columns, made in one moment, in either
         // order), then in the order they came: her own, then the public one an admin made after it.
         string[] listed =
         [

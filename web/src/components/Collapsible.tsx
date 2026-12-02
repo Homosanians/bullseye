@@ -5,9 +5,12 @@ import { cx } from './cx';
 import { Icon } from './Icon';
 import { InfoTip } from './InfoTip';
 import styles from './Collapsible.module.css';
+import { TitleCount, type CountValue } from './TitleCount';
 
 export interface CollapsibleProps {
   title: string;
+  /** How many rows it holds, after its title (`TitleCount`), seen whether open or not. */
+  count?: CountValue;
   /** Text under the title, shown whether open or not (a collapsible card's summary). */
   description?: ReactNode;
   /**
@@ -49,6 +52,7 @@ export interface CollapsibleProps {
  */
 export function Collapsible({
   title,
+  count,
   description,
   info,
   defaultOpen = false,
@@ -98,7 +102,9 @@ export function Collapsible({
             onOpenChange?.(!open);
           }}
         >
-          <span className={styles.title}>{title}</span>
+          <span className={styles.title}>
+            {count === undefined ? title : <TitleCount title={title} count={count} />}
+          </span>
           {info === undefined && end}
         </button>
         {info !== undefined && (

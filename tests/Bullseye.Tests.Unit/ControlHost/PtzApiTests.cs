@@ -187,7 +187,7 @@ public partial class PtzApiTests
         JsonElement home = await PostAsync(rig, "home/go", null, HttpStatusCode.UnprocessableEntity);
         Assert.Equal("This camera has a privacy mask", home.GetProperty("title").GetString());
 
-        // Nor is Follow offered, or zoom while following (1k Task 12): every turn and zoom they would send is refused.
+        // Nor is Follow offered, or zoom while following: every turn and zoom they would send is refused.
         JsonElement offer = (await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"))).GetProperty("offer");
         Assert.False(offer.GetProperty("follow").GetBoolean());
         Assert.False(offer.GetProperty("followZoom").GetBoolean());
@@ -303,9 +303,9 @@ public partial class PtzApiTests
         RouteEndpoint[] routes = [.. rig.Host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Where(endpoint => (endpoint.RoutePattern.RawText ?? string.Empty).Contains("/ptz/", StringComparison.Ordinal))];
         string[] moves = ["/capabilities", "/move", "/stop", "/center", "/zoom", "/nudge", "/go", "/follow", "/follow/stream", "/home/confirm"];
 
-        // Fifteen (with the preset rewrite), the four of the view calibration (start, step, point, end), the response measurement (1k), and the follow's
+        // Fifteen (with the preset rewrite), the four of the view calibration (start, step, point, end), the response measurement, and the follow's
         // five (start, stop, its state, and its socket over HTTP/1.1 and HTTP/2). And "Try steps again" (2026-11-15), a change to the camera's setup, and
-        // the camera's follow rule, read and set, an admin's (1k D13). And "Camera is home" (2026-11-22), a person's word with the Ptz permission.
+        // the camera's follow rule, read and set, an admin's. And "Camera is home" (2026-11-22), a person's word with the Ptz permission.
         Assert.Equal(29, routes.Length);
         var viewer = new User("v", Role.Viewer, CameraScope.All, CameraScope.All) { Permissions = PermissionRules.Preset(AccessLevel.ViewOnly) };
         foreach (RouteEndpoint route in routes)
@@ -678,7 +678,7 @@ public partial class PtzApiTests
         Assert.Equal("session", leases.Current("gate")!.Holder.Kind.ToString().ToLowerInvariant());
     }
 
-    // ---- autotrack (1k): its moves take the camera at their own priority
+    // ---- autotrack: its moves take the camera at their own priority
 
     [Fact]
     public async Task Busy_answer_says_heldBy_autotrack()

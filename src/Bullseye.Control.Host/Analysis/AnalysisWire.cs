@@ -3,7 +3,7 @@ using Wire = Bullseye.Contracts.Ai;
 
 namespace Bullseye.Control.Host.Analysis;
 
-/// <summary>The <see cref="AnalysisPlan"/> in the AI host's contract. Field for field: everything it carries comes from the plan.</summary>
+/// <summary>The <see cref="AnalysisPlan"/> in the AI host's contract. Field for field: everything it carries comes from the analysis plan.</summary>
 public static class AnalysisWire
 {
     public static Wire.AnalysisConfiguration ToWire(AnalysisPlan plan, long version)

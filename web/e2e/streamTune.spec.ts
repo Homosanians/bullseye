@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 
 /*
- * Stream tuning (Task 58) against the mocked API: a camera's panel gets a Streams tab with a card
+ * Stream tuning against the mocked API: a camera's panel gets a Streams tab with a card
  * per stream, read from the camera. The mocked camera holds a frame rate above 20 fps down to 20
  * without saying so; the read-back shows it.
  */

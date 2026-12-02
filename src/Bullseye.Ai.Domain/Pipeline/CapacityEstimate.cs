@@ -1,8 +1,8 @@
 namespace Bullseye.Ai.Domain.Pipeline;
 
 /// <summary>
-/// "This box can analyse about N cameras" (Q8), from what the box measured: each camera's decode cost and the worker's inference
-/// cost. A figure to show, never a control input (D11). Every camera counts at its full rate cap, which is what a camera woken
+/// "This box can analyse about N cameras", from what the box measured: each camera's decode cost and the worker's inference
+/// cost. A figure to show, never a control input. Every camera counts at its full rate cap, which is what a camera woken
 /// always costs all the time and a camera woken by motion or events costs while it is awake.
 /// </summary>
 public static class CapacityEstimate

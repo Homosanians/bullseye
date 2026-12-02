@@ -29,7 +29,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
    */
   confirmed?: string | null;
   /**
-   * The action is running: a small spinner over the label, which stays (hidden) so the button keeps its
+   * The action is running: a small spinner over the label, which stays (hidden)
+   * so the button keeps its
    * width; `aria-busy`, and its clicks are ignored. Never a status line beside it.
    */
   busy?: boolean;

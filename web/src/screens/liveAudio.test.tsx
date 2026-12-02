@@ -12,7 +12,7 @@ import { fakeSockets, initSegment, keyframe, type FakeSocket } from '../video/fa
 import { LiveTile, soundSwitchAfter, type TileStage } from './LiveTile';
 
 /*
- * The speaker on a live tile (Task 13, D6 and D13), on the mocked box: Gate's camera sends AAC on
+ * The speaker on a live tile, on the mocked box: Gate's camera sends AAC on
  * both streams, Yard's G.711. The player's own hand-over with the sound is in
  * livePlayerAudio.test.ts; here it is the tile around it.
  */

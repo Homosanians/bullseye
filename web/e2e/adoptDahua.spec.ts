@@ -2,7 +2,7 @@ import { MOCK_ONVIF_PASSWORD, MOCK_ONVIF_USERNAME } from '../src/api/mock';
 import { expect, openDevices, test } from './fixtures';
 
 /*
- * Task 56: a Dahua-shaped camera (ONVIF over HTTPS on 443, one H.265 main profile named as Dahua names
+ * A Dahua-shaped camera (ONVIF over HTTPS on 443, one H.265 main profile named as Dahua names
  * it) is added through the wizard, and a camera that lists nothing the box can record says why.
  */
 
@@ -14,14 +14,14 @@ test('adds a Dahua-shaped HTTPS camera by its address: certificate, login, its o
 
   await page.getByRole('button', { name: 'Add camera' }).click();
   const find = page.getByRole('dialog', { name: 'Add camera' });
-  await find.getByLabel('Add by address').fill('10.0.9.10');
+  await find.getByLabel('Add by address').fill('203.0.113.10');
   await find.getByRole('button', { name: 'Find' }).click();
 
   const trust = page.getByRole('dialog', { name: "Check the camera's certificate" });
   await trust.getByRole('button', { name: 'Trust this certificate' }).click();
 
   const login = page.getByRole('dialog', { name: 'New camera found' });
-  await expect(login).toContainText('10.0.9.10');
+  await expect(login).toContainText('203.0.113.10');
   await login.getByLabel('Username').fill(MOCK_ONVIF_USERNAME);
   await login.getByLabel('Password', { exact: true }).fill(MOCK_ONVIF_PASSWORD);
   await login.getByRole('button', { name: 'Proceed' }).click();
@@ -51,7 +51,7 @@ test('a camera with a snapshot profile only says that its video format is the re
   await openDevices(page);
   await page.getByRole('button', { name: 'Add camera' }).click();
   const find = page.getByRole('dialog', { name: 'Add camera' });
-  await find.getByLabel('Add by address').fill('10.0.9.20');
+  await find.getByLabel('Add by address').fill('203.0.113.20');
   await find.getByRole('button', { name: 'Find' }).click();
 
   const login = page.getByRole('dialog', { name: 'New camera found' });

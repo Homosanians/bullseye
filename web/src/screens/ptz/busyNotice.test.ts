@@ -1,5 +1,5 @@
 /*
- * PTZ round 2: "another user is controlling" was shown for the box's own work, with nobody else there. It is said only for another person now.
+ * "another user is controlling" was shown for the box's own work, with nobody else there. It is said only for another person now.
  */
 import { expect, test } from 'vitest';
 import { BUSY_NOTICE, busyNotice } from './usePtz';

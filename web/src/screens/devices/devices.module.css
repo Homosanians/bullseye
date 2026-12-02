@@ -45,11 +45,6 @@
   outline: 2px solid var(--color-focus-ring);
 }
 
-/* Small text takes the darker tertiary; the lighter one is for icons. */
-.count {
-  color: var(--color-text-tertiary-small);
-}
-
 .toolbarEnd {
   display: flex;
   align-items: center;
@@ -192,7 +187,7 @@
   }
 }
 
-/* ---------- Phone: the cameras as rows, sort and filter in a sheet (Task 60; rows 2026-11-28) ---------- */
+/* ---------- Phone: the cameras as rows, sort and filter in a sheet (rows 2026-11-28) ---------- */
 
 .phoneTools {
   display: flex;
@@ -223,7 +218,7 @@
 }
 
 /*
- * The cameras on a phone (variant A): one dense row each in a bordered list,
+ * The cameras on a phone: one dense row each in a bordered list,
  * hairlines between, as the other phone lists. The rows share the list's columns (subgrid), so
  * every name, status and detail starts where the one above does.
  */

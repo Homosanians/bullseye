@@ -11,7 +11,7 @@ namespace Bullseye.Control.Host.Events;
 /// <c>logs.event_days</c> ago and the oldest ended ones beyond <see cref="RowCap"/> rows. The number of days is read from the
 /// resolved settings at each run, so a change applies at the next purge without a restart.
 /// <para>
-/// An event that counts on its camera stays while its footage can be protected (F8 item 7: one a keep-footage rule's
+/// An event that counts on its camera stays while its footage can be protected (one a keep-footage rule's
 /// filter passed, or one that counted in the retired <c>events.counted</c> before the camera alarms conversion): for
 /// <see cref="EventFootage.Protection"/> since its end, with that camera's settings at the time of the purge (off, no
 /// longer than the log keeps it; days, its event days; a share under automatic retention, as long as the age limit, or without one
@@ -49,7 +49,7 @@ public sealed class EventLogPurge(EventStore events, SettingsStore settings, Tim
 
     /// <summary>
     /// The most rows the event log keeps, whatever <c>logs.event_days</c> says; events whose footage is protected stay beyond it. Weak
-    /// detections (F7) are not counted: <c>detection.weak_days</c> bounds them.
+    /// detections are not counted: <c>detection.weak_days</c> bounds them.
     /// </summary>
     public const int RowCap = 500_000;
 
@@ -83,7 +83,7 @@ public sealed class EventLogPurge(EventStore events, SettingsStore settings, Tim
             int days = snapshot.ResolveGlobal().Settings.LogsEventDays;
             EffectiveSettings global = snapshot.ResolveGlobal().Settings;
 
-            // F7: weak detections age out after their own days, and never count toward the row cap.
+            // Weak detections age out after their own days, and never count toward the row cap.
             int removed = events.Purge(now - TimeSpan.FromDays(days), RowCap, Kept(snapshot, now), now - TimeSpan.FromDays(Math.Min(global.DetectionWeakDays, days)));
             ControlLog.LogPurged(_logger, "event", removed, days, RowCap);
         }

@@ -162,14 +162,14 @@ public static class ControlApp
             services.GetRequiredService<RecordingWatch>(),
             services.GetRequiredService<EventRules>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<MediaLink>());
-        // The video relay (Task 28): the tickets it hands the media core, signed with the key file the core checks them with.
+        // The video relay: the tickets it hands the media core, signed with the key file the core checks them with.
         builder.Services.AddSingleton(services => new MediaTickets(
             Path.Combine(options.Keys, MediaTickets.FileName),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new VideoMeasurements(services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton(_ => new RecordingRelayLimit());
-        // Stills for search (Phase 1c Task 5): a picture of a recorded keyframe, made by a short ffmpeg run, kept in a capped folder.
+        // Stills for search: a picture of a recorded keyframe, made by a short ffmpeg run, kept in a capped folder.
         builder.Services.AddSingleton(_ => new StillRelayLimit());
         builder.Services.AddSingleton(_ => new KeyframeRelayLimit());
         builder.Services.AddSingleton(services => new StillCache(
@@ -204,7 +204,7 @@ public static class ControlApp
         // A camera event's notice asks whether its still can be made before it carries the picture's address.
         builder.Services.AddSingleton<IStillReadiness>(services => services.GetRequiredService<StillService>());
         builder.Services.AddHostedService<StillSweeper>();
-        // What the open live sockets have done, and the box's own CPU, for the stats overlay (task 88).
+        // What the open live sockets have done, and the box's own CPU, for the stats overlay.
         builder.Services.AddSingleton(services => new RelayRegistry(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new CpuMeter(services.GetRequiredService<TimeProvider>()));
         // The system page: the figures over time, the file that keeps their minutes over a restart, the latest facts, and the
@@ -258,7 +258,7 @@ public static class ControlApp
         builder.Services.AddHostedService(services => services.GetRequiredService<AiLoad.AiLoadSampler>());
         builder.Services.AddSingleton(_ => new ViewAuditThrottle());
         builder.Services.AddSingleton(_ => new RefusedSignInFold());
-        // Keyframe requests to cameras when a picture hands over to a stream (Task 49).
+        // Keyframe requests to cameras when a picture hands over to a stream.
         builder.Services.AddSingleton(services => new KeyframeRequests(
             services.GetRequiredService<CameraStore>(),
             services.GetRequiredService<OnvifConnector>(),
@@ -283,11 +283,11 @@ public static class ControlApp
             services.GetRequiredService<AiLoad.AiLoadSampler>(),
             services.GetRequiredService<OpenEvents>()));
 
-        // Cases (Phase 1b, Task 18): the cases and clips, and the reader that copies their segments into the archive.
+        // Cases: the cases and clips, and the reader that copies their segments into the archive.
         builder.Services.AddSingleton(services => new CaseStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new SegmentReader(services.GetRequiredService<IMediaCore>(), services.GetRequiredService<MediaTickets>()));
 
-        // Share links (Phase 1b, Task 19): the box's own key signs the tokens; the devices, the tickets and the guard against guessing.
+        // Share links: the box's own key signs the tokens; the devices, the tickets and the guard against guessing.
         builder.Services.AddSingleton(_ => new ShareTokens(KeyFile.LoadOrCreate(Path.Combine(options.Keys, ShareTokens.KeyFileName))));
         builder.Services.AddSingleton(services => new ShareLinkStore(services.GetRequiredService<ControlDatabase>()));
         builder.Services.AddSingleton(services => new ShareViewers(services.GetRequiredService<ShareLinkStore>()));
@@ -333,7 +333,7 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AdoptionCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<CameraCertificateWatch>());
 
-        // The scans the wizard offers when discovery and the known ports find nothing (Task 47).
+        // The scans the wizard offers when discovery and the known ports find nothing.
         // A test swaps PortOpener, UnicastDiscovery and ScanNetworkFacts, so no test scans a network.
         builder.Services.AddSingleton(services => CameraScanner.TcpOpener(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<UnicastDiscovery>(services => services.GetRequiredService<WsDiscoveryClient>().ProbeUnicastAsync);
@@ -374,14 +374,14 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AdoptionCategory),
             services.GetRequiredService<CameraClockWatch>()));
 
-        // A camera stream's encoder over ONVIF (Task 58): through the connector that judges certificates, at most one set per camera every two seconds.
+        // A camera stream's encoder over ONVIF: through the connector that judges certificates, at most one set per camera every two seconds.
         builder.Services.AddSingleton(services => new StreamTuning(
             services.GetRequiredService<OnvifConnector>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton(services => new StreamTuneLimit(services.GetRequiredService<TimeProvider>()));
 
-        // A camera's audio over ONVIF (Phase 1e, Task 9): read at adoption and at each refresh, and the audio encoder of each stream.
+        // A camera's audio over ONVIF: read at adoption and at each refresh, and the audio encoder of each stream.
         builder.Services.AddSingleton(services => new AudioFactsReader(
             services.GetRequiredService<OnvifConnector>(),
             services.GetRequiredService<TimeProvider>(),
@@ -397,7 +397,7 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<TalkCheck>()));
 
-        // Talk (Phase 1e, Task 16): the check at adoption, by the backchannel probe and the built-in talk profiles.
+        // Talk: the check at adoption, by the backchannel probe and the built-in talk profiles.
         builder.Services.AddSingleton(_ => TalkProfiles.Builtin());
         builder.Services.AddSingleton(services => new TalkCheck(
             services.GetRequiredService<IMediaCore>().ProbeBackchannelAsync,
@@ -406,7 +406,7 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
 
-        // PTZ (Task 65): leases, one open session per camera driven, moves held to ten a second, the self-test and the presets.
+        // PTZ: leases, one open session per camera driven, moves held to ten a second, the self-test and the presets.
         builder.Services.AddSingleton(new PtzOptions());
         builder.Services.AddSingleton<PtzStopAlerts>();
         builder.Services.AddSingleton<PtzRoundTrips>();
@@ -428,7 +428,7 @@ public static class ControlApp
                     client.SetCredentials(target.UserName, target.Password);
                     if (target.Reuse is { } plan)
                     {
-                        // Opened before (PTZ round 2): the service, the profile and the node are not asked again; the first command shows whether they hold.
+                        // Opened before: the service, the profile and the node are not asked again; the first command shows whether they hold.
                         return new OpenedPtz(client.UsePtz(plan.Service, plan.ProfileToken, plan.Node), http) { Plan = plan };
                     }
 
@@ -451,16 +451,16 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new PtzSessions(services.GetRequiredService<PtzConnect>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<PtzOptions>()));
         builder.Services.AddSingleton(services => new PtzReadGate(services.GetRequiredService<TimeProvider>(), services.GetRequiredService<PtzOptions>()));
         builder.Services.AddSingleton(services => new PtzStore(services.GetRequiredService<ControlDatabase>()));
-        // 1d D9: each camera's zones.
+        // Each camera's zones.
         // The alert rules, their matches, the zone editor's write-through to them, and day one, which runs before the
         // configuration pusher and the dispatcher start.
         builder.Services.AddSingleton(services => new AlertRuleStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new AlertMatchStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
 
-        // 1d Task 15b: "Mute this rule for 1 h" and the preview of a drafted rule over what is stored.
+        // "Mute this rule for 1 h" and the preview of a drafted rule over what is stored.
         builder.Services.AddSingleton(services => new RuleMuteStore(services.GetRequiredService<ControlDatabase>()));
 
-        // 1d Task 15d: the Alerts feed, its reviewed marks, the wrong-detection dataset of "False alarm" (D29) and the users' own views.
+        // The Alerts feed, its reviewed marks, the wrong-detection dataset of "False alarm" and the users' own views.
         builder.Services.AddSingleton(services => new FeedStore(services.GetRequiredService<LogDatabase>(), () =>
         {
             FilterPaths paths = services.GetRequiredService<FilterPaths>();
@@ -506,7 +506,7 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<DayOneMigration>());
 
-        // A project decision, filters rework F1: the filters, and the one-shot copy of today's rules and views into them, after day one.
+        // The filters, and the one-shot copy of today's rules and views into them, after day one.
         builder.Services.AddSingleton(services => new FilterStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new FilterQuery(services.GetRequiredService<LogDatabase>()));
         // The filter groups: the core's four and any registered beside them (an additive extension point; none is today).
@@ -519,14 +519,14 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<FilterMigration>());
 
-        // F2: the rule filters get the facts they lacked, once, right after the copy.
+        // The rule filters get the facts they lacked, once, right after the copy.
         builder.Services.AddSingleton(services => new FilterFactsBackfill(
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<FilterFactsBackfill>());
 
-        // F3: the subscriptions, and the one-shot move of today's matrix, mutes and rule pushes into them, right after the backfill.
+        // The subscriptions, and the one-shot move of today's matrix, mutes and rule pushes into them, right after the backfill.
         builder.Services.AddSingleton(services => new SubscriptionStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new NoticeLogStore(services.GetRequiredService<LogDatabase>()));
         builder.Services.AddSingleton(services => new SubscriptionMigration(
@@ -544,8 +544,8 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<QuietHoursMigration>());
 
-        // F4: the rules on filters, the one-shot move of today's rules' priority, and footage keeping into them (mutes stay notifications only), right after the
-        // subscriptions; and their reader, which stays on today's path (RulePaths.Live) until F5.
+        // The rules on filters, the one-shot move of today's rules' priority, and footage keeping into them (mutes stay notifications only), right after the
+        // subscriptions; and their reader, which stays on today's path (RulePaths.Live) until the switch below.
         builder.Services.AddSingleton(services => new FilterRuleStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new FilterRuleMigration(
             services.GetRequiredService<ControlDatabase>(),
@@ -553,7 +553,7 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<FilterRuleMigration>());
 
-        // F5b: the switch. The re-run of F3's and F4's copies, right after them, writes the keys that let the box take the new paths
+        // The switch. The re-run of the subscription and rule copies, right after them, writes the keys that let the box take the new paths
         // (NotificationPaths.Live, RulePaths.Live); a test's choice of path is taken as it is. The filters, subscriptions and rules are
         // cached by their stamp; the rules' verdicts are kept in the log database.
         builder.Services.AddSingleton(services => new Switchover(
@@ -562,7 +562,7 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<Switchover>());
 
-        // F8 item 7: the Alert column and the built-in camera events rule become the "Camera alarms" filters, once, right after the switch;
+        // The Alert column and the built-in camera events rule become the "Camera alarms" filters, once, right after the switch;
         // events.counted is taken first, before anything can drop it. A test may hold the conversion back (CameraAlarmsChoice).
         builder.Services.AddSingleton(services => new CameraAlarmsMigration(
             services.GetRequiredService<ControlDatabase>(),
@@ -615,7 +615,7 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
 
-        // 1f Task 14: the lists made before their filters get one at start, every admin subscribed; idempotent.
+        // The lists made before their filters get one at start, every admin subscribed; idempotent.
         builder.Services.AddSingleton(services => new Modules.ListFilterBackfill(
             services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddHostedService(services => services.GetRequiredService<Modules.ListFilterBackfill>());
@@ -646,7 +646,7 @@ public static class ControlApp
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<EventRules>());
 
-        // 1d Task 12b: the AI host, local on its socket or remote over mutual TLS, dialled only while a camera uses the
+        // The AI host, local on its socket or remote over mutual TLS, dialled only while a camera uses the
         // detector; the marker that has the supervisor run a local one; the pusher that keeps it at the configuration (a test swaps in its fake).
         builder.Services.AddSingleton(services => new AnalysisSupervisorMarker(
             options.AiAddress is null ? options.AiMarker : null,
@@ -657,13 +657,13 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>(),
             services.GetRequiredService<Meter>()));
-        // Analysis replay (Task 7): the box's one replay at a time, its call to the AI host and the queue its socket sends.
+        // Analysis replay: the box's one replay at a time, its call to the AI host and the queue its socket sends.
         builder.Services.AddSingleton(services => new ReplaySessions(
             services.GetRequiredService<IAiHost>(),
             services.GetRequiredService<AnalysisSupervisorMarker>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>().Value.SerializerOptions));
-        // 1d Task 13: the results of the pusher's one watch become events, objects, links and best frames; the best frames are swept.
+        // The results of the pusher's one watch become events, objects, links and best frames; the best frames are swept.
         builder.Services.AddSingleton(services => new AnalysisResultsIngest(
             services.GetRequiredService<ObjectStore>(),
             services.GetRequiredService<OpenEvents>(),
@@ -678,14 +678,14 @@ public static class ControlApp
         {
             Skipped = span => services.GetRequiredService<Tier2.RecheckSweep>().Take(span),
 
-            // 1f Task 12: a vehicle's plate jobs are queued as its track is stored. 1g Task 6: an ended track's direction is written.
-            // 1g Task 7: a newly confirmed track is a scene trigger.
+            // A vehicle's plate jobs are queued as its track is stored. An ended track's direction is written.
+            // A newly confirmed track is a scene trigger.
             Tracks = new TrackListeners([
                 services.GetRequiredService<Tier2.Tier2Enqueuer>(), .. services.GetRequiredService<IReadOnlyList<AppearanceIngest>>(), services.GetRequiredService<Tier2.SceneScheduler>()]),
         });
-        // 1d Task 15c: the stays rules' clock, each second.
+        // The stays rules' clock, each second.
         builder.Services.AddHostedService(services => new Alerts.StaysSweep(services.GetRequiredService<AnalysisResultsIngest>(), services.GetRequiredService<TimeProvider>()));
-        // 1d: the camera's own motion and objects wake the detector of a camera that takes the camera's word; started with the logs' services.
+        // The camera's own motion and objects wake the detector of a camera that takes the camera's word; started with the logs' services.
         builder.Services.AddSingleton(services => new CameraEventWake(
             services.GetRequiredService<IEventBus>(),
             services.GetRequiredService<IAiHost>(),
@@ -699,7 +699,7 @@ public static class ControlApp
             services.GetRequiredService<IMediaCore>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
-        // 1g Task 5: the scenes of the module whose manifest declares them (D7), the encoded queries, and the sweep that follows the
+        // The scenes of the module whose manifest declares them, the encoded queries, and the sweep that follows the
         // footage and the module's vector_days setting. None when no module declares scenes.
         builder.Services.AddSingleton<IReadOnlyList<SceneStore>>(services =>
             services.GetRequiredService<ModuleRegistry>().All.FirstOrDefault(module => module.Scenes is not null) is { } withScenes
@@ -718,7 +718,7 @@ public static class ControlApp
                 Index = services.GetRequiredService<IReadOnlyList<VectorSearch>>() is [{ } index] ? index : null,
             }
             : new NothingToRun());
-        // 1g Task 8 (D12): the vector index of the module whose tier-2 answers are image vectors (its manifest's tier2.kind), built on
+        // The vector index of the module whose tier-2 answers are image vectors (its manifest's tier2.kind), built on
         // its first query while the module is on; the events purge and a source's deletion drop the objects they delete. None when no
         // manifest declares that kind.
         builder.Services.AddSingleton<IReadOnlyList<VectorSearch>>(services =>
@@ -730,7 +730,7 @@ public static class ControlApp
             }
 
             var search = new VectorSearch(services.GetRequiredService<LogDatabase>(), images.Id, () => ModuleGate.IsOn(services, registry, images));
-            // The rows in memory on the AI load, when the module's manifest declares the figure (1g Task 18).
+            // The rows in memory on the AI load, when the module's manifest declares the figure.
             services.GetRequiredService<AiLoad.ModuleFigureIntake>().Watch(images.Id, VectorSearch.ResidentRowsFigure, () => search.ResidentRows);
             services.GetRequiredService<EventStore>().ObjectsGone += ids =>
             {
@@ -767,7 +767,7 @@ public static class ControlApp
             services.GetRequiredService<CameraStore>().Changed += Recheck;
             return [search];
         });
-        // 1g Task 9 (D14): what a filter's describes condition reads, for the module that contributes the kind and whose image vectors the
+        // What a filter's describes condition reads, for the module that contributes the kind and whose image vectors the
         // index searches: a sentence's kept vectors with its model's bands, and an object's best score. None when no module contributes it.
         builder.Services.AddSingleton<IReadOnlyList<FilterVectors>>(services =>
             services.GetRequiredService<ModuleRegistry>().All
@@ -781,7 +781,7 @@ public static class ControlApp
                         : 1,
                 }]
                 : []);
-        // 1g Task 10 (D11): the one reader of sentences, for the ranked search and for a filter's describes when it is saved, over the same
+        // The one reader of sentences, for the ranked search and for a filter's describes when it is saved, over the same
         // module's vectors. The worker is the AI host's link, unless a runner of its own is registered (tests).
         builder.Services.AddSingleton<IReadOnlyList<SentenceReader>>(services =>
             services.GetRequiredService<IReadOnlyList<FilterVectors>>() is [{ } vectors]
@@ -816,7 +816,7 @@ public static class ControlApp
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<AnalysisConfigurationPusher>());
 
-        // The model library (1d Task 18b): this host owns <data>/models and sends the AI host each model over its link.
+        // The model library: this host owns <data>/models and sends the AI host each model over its link.
         builder.Services.AddSingleton(_ => new Library.ModelLibrary(Path.Combine(options.DataDirectory, "models"), Library.ModelCatalogue.Builtin()));
         builder.Services.AddSingleton(services => new Library.ModelSender(
             services.GetRequiredService<Library.ModelLibrary>(),
@@ -825,7 +825,7 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(Library.LibraryLog.Category))
         {
-            // 1g Task 17: a module's models go only while it is on somewhere (off costs nothing).
+            // A module's models go only while it is on somewhere (off costs nothing).
             TaskNeeded = task => TaskNeededFor(services.GetRequiredService<ModuleRegistry>(), services.GetRequiredService<SettingsStore>().Snapshot(), task),
             // 2026-11-16: only the module models used go, so the AI host loads the one the admin chose.
             NotUsed = () => NotUsedByModules(services.GetRequiredService<Library.ModelLibrary>(), services.GetRequiredService<ModuleRegistry>(), services.GetRequiredService<SettingsStore>()),
@@ -856,7 +856,7 @@ public static class ControlApp
         builder.Services.AddHostedService(services => new PtzShutdown(services.GetRequiredService<PtzService>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<PtzIdleHome>());
 
-        // 1d Task 12c: whether each PTZ camera is at home and moving, for the AI host (D26).
+        // Whether each PTZ camera is at home and moving, for the AI host.
         builder.Services.AddSingleton(services => new PtzHomeTracker(
             services.GetRequiredService<PtzService>(),
             services.GetRequiredService<PtzStore>(),
@@ -872,7 +872,7 @@ public static class ControlApp
         builder.Services.AddSingleton<PtzSwitchWatch>();
         builder.Services.AddHostedService(services => services.GetRequiredService<PtzSwitchWatch>());
 
-        // 1k Task 8: autotrack, one loop per followed camera, fed the AI host's target boxes by the pusher's watch through its signals.
+        // Autotrack, one loop per followed camera, fed the AI host's target boxes by the pusher's watch through its signals.
         builder.Services.AddSingleton<Autotrack.AutotrackSignals>();
         builder.Services.AddSingleton(services => new Autotrack.AutotrackService(
             services.GetRequiredService<PtzService>(),
@@ -888,7 +888,7 @@ public static class ControlApp
             services.GetRequiredService<IAuditLog>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<Autotrack.AutotrackService>());
 
-        // 1k Task 11: a filter's follow rule starts a follow of the track it matched on its PTZ camera.
+        // A filter's follow rule starts a follow of the track it matched on its PTZ camera.
         builder.Services.AddSingleton(services => new Autotrack.AutotrackRuleStarter(
             services.GetRequiredService<FilterCache>(),
             services.GetService<ObjectStore>(),
@@ -905,7 +905,7 @@ public static class ControlApp
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Autotrack.AutotrackRuleStarter>());
 
-        // The box's time and the cameras' clocks (Phase 1b, Task 34). A test swaps NtpQuery, so no test sends to a network.
+        // The box's time and the cameras' clocks. A test swaps NtpQuery, so no test sends to a network.
         builder.Services.AddSingleton(services => new SntpClient(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<NtpQuery>(services =>
         {
@@ -926,14 +926,14 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddHostedService<ClockServices>();
 
-        // The event log, the event bus, the system events and the audit writer (Phase 1b, Task 10): logs.sqlite, beside the control database.
+        // The event log, the event bus, the system events and the audit writer: logs.sqlite, beside the control database.
         builder.Services.AddSingleton(services => LogDatabase.Open(
             Path.Combine(options.DataDirectory, LogDatabase.FileName),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
-        // 1d Task 13: the one owner of <data>/objects/, whose files the purge deletes after it commits.
+        // The one owner of <data>/objects/, whose files the purge deletes after it commits.
         builder.Services.AddSingleton(services => new BestFrameStore(options.DataDirectory, services.GetRequiredService<ILoggerFactory>()));
-        // 1f Task 12: the one owner of <data>/crops/, a folder per module, each capped by its manifest's tier2.cropCapMiB (D12); every
+        // The one owner of <data>/crops/, a folder per module, each capped by its manifest's tier2.cropCapMiB; every
         // delete of an enrichment's or a sample's row deletes its crop through it after the commit, and its sweep takes the files no row names.
         builder.Services.AddSingleton(services => new EnrichmentCropStore(options.DataDirectory, services.GetRequiredService<ILoggerFactory>(),
             services.GetRequiredService<ModuleRegistry>().All
@@ -951,15 +951,15 @@ public static class ControlApp
         {
             Places = services.GetRequiredService<StaticPlaceStore>(),
         });
-        // 1f Task 10: the purge deletes the crops of the enrichments it removes through IEnrichmentCrops.
+        // The purge deletes the crops of the enrichments it removes through IEnrichmentCrops.
         builder.Services.AddSingleton(services => new EventStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<BestFrameStore>(),
             services.GetService<IEnrichmentCrops>()));
         builder.Services.AddSingleton(services => new AuditStore(services.GetRequiredService<LogDatabase>()));
         builder.Services.AddSingleton(services => new AuditRenderer(services.GetRequiredService<IdentityStore>(), services.GetRequiredService<Modules.ListReaders>()));
-        // 1f Task 4: detection's data is our source's rows in the core's tables, deleted by its own owner.
+        // Detection's data is our source's rows in the core's tables, deleted by its own owner.
         builder.Services.AddSingleton<IModuleDataOwner>(services => new DetectionData(services.GetRequiredService<EventStore>(), services.GetRequiredService<WrongDetectionStore>())
         {
-            // 1f Task 12: the modules' events of our source (their tier2.event, and those they retired) go with ours, counted as theirs.
+            // The modules' events of our source (their tier2.event, and those they retired) go with ours, counted as theirs.
             ModuleKinds = services.GetRequiredService<ModuleRegistry>().All
                 .SelectMany(module => module.RetiredEventKinds.Select(RetiredEventKinds.Parts)
                     .Concat(module.Tier2?.Event is null ? Array.Empty<(string Source, string Kind)>() : [module.Tier2.EventParts])
@@ -973,7 +973,7 @@ public static class ControlApp
             EnrichmentDeleted = key => services.GetRequiredService<OpenEvents>().DropEnrichment(key),
         });
         builder.Services.AddSingleton(services => new SeenKindStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
-        // 1f Task 10: the modules' enrichments, identities and lists (Q2), one schema for plates and faces.
+        // The modules' enrichments, identities and lists, one schema for plates and faces.
         builder.Services.AddSingleton(services => new EnrichmentStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>(), services.GetService<IEnrichmentCrops>()));
         builder.Services.AddSingleton(services => new IdentityStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new ListStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
@@ -981,12 +981,12 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new TextReadStore(services.GetRequiredService<LogDatabase>()));
         // The reads there were before the trigram index of read keys go into it after the box is open (log migration 22).
         builder.Services.AddHostedService<TextIndexFill>();
-        // 1h Task 3: the vectors of objects and scenes, the face data of sightings, and the faces module's galleries.
+        // The vectors of objects and scenes, the face data of sightings, and the faces module's galleries.
         builder.Services.AddSingleton(services => new EmbeddingStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
-        // Its deletes take only files in the faces module's own crop folder (1h Task 8).
+        // Its deletes take only files in the faces module's own crop folder.
         builder.Services.AddSingleton(services => new FaceSightingStore(services.GetRequiredService<LogDatabase>(), services.GetService<IEnrichmentCrops>(),
             FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>())));
-        // 1h Task 8: unknown faces and face vectors per camera, hourly; nothing when no module owns the galleries (its manifest failed).
+        // Unknown faces and face vectors per camera, hourly; nothing when no module owns the galleries (its manifest failed).
         builder.Services.AddSingleton<IHostedService>(services => FaceSampleStore.OwnerOf(services.GetRequiredService<ModuleRegistry>()) is null
             ? new NothingToRun()
             : new Faces.FaceRetentionSweep(services.GetRequiredService<FaceSightingStore>(),
@@ -995,16 +995,16 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new FaceSampleStore(services.GetRequiredService<ControlDatabase>(),
             FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>()), services.GetRequiredService<TimeProvider>(),
             services.GetService<IEnrichmentCrops>(), services.GetRequiredService<LogDatabase>(), services.GetRequiredService<IdentityStore>()));
-        // 1h Task 6: the enrolled galleries in memory, read again on every gallery change.
+        // The enrolled galleries in memory, read again on every gallery change.
         builder.Services.AddSingleton(services => new Faces.FaceIndex(services.GetRequiredService<FaceSampleStore>()));
         builder.Services.AddSingleton(services => new FaceCalibrationStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
-        // 1h Task 12: one naming of a group of unknown faces at a time, and the groups just named, so a double submit makes one person.
+        // One naming of a group of unknown faces at a time, and the groups just named, so a double submit makes one person.
         builder.Services.AddSingleton<Faces.FaceGroupNaming>();
         builder.Services.AddSingleton<Faces.FacePhotoHolds>();
-        // 1h Task 7: a person's samples and enrolment from a sighting, behind the people API.
+        // A person's samples and enrolment from a sighting, behind the people API.
         builder.Services.AddSingleton(services => new Faces.FacePeople(FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>()),
             services.GetRequiredService<IdentityStore>(), services.GetRequiredService<FaceSampleStore>()));
-        // 1h Task 16 (D11): a person's delete across both databases, and its finish at start when a stop cut it short. The finish runs
+        // A person's delete across both databases, and its finish at start when a stop cut it short. The finish runs
         // as the host starts, in its own start-up step, before the tier-2 enqueuer below queues new face jobs; nothing runs
         // when no module owns the galleries (its manifest failed). Later it tries every minute a delete whose logs a reader kept busy.
         // The face decisions and the delete's last pass share one gate (FaceDecisionGate), so no name of a deleted person is written after.
@@ -1017,7 +1017,7 @@ public static class ControlApp
                 services.GetRequiredService<FaceSightingStore>(), services.GetRequiredService<EventStore>(), services.GetRequiredService<IEventBus>(),
                 services.GetRequiredService<IAuditLog>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<Faces.FaceDecisionGate>());
         });
-        // 1h Task 16b: merging two people, under the same gate for its whole run; a person being deleted is not merged.
+        // Merging two people, under the same gate for its whole run; a person being deleted is not merged.
         builder.Services.AddSingleton(services =>
         {
             Domain.Modules.ModuleManifest module = services.GetRequiredService<ModuleRegistry>().Find(FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>()))!;
@@ -1040,7 +1040,7 @@ public static class ControlApp
                 services.GetRequiredService<TimeProvider>());
         });
 
-        // 1f Task 9: the persistent tier-2 queue, its dispatcher, and the read grants it sends with each job (key rotated at start).
+        // The persistent tier-2 queue, its dispatcher, and the read grants it sends with each job (key rotated at start).
         builder.Services.AddSingleton(services => new Tier2.Tier2JobStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services =>
         {
@@ -1050,8 +1050,8 @@ public static class ControlApp
             grants.TryRotate();
             return grants;
         });
-        // 1f Task 12: the modules with tier-2 work (their manifests' tier2): their tracks' jobs are queued, and their reads stored.
-        // 1g Task 6: a module whose tier-2 kind is appearance has its answers stored as vectors and attributes, told on the object's own
+        // The modules with tier-2 work (their manifests' tier2): their tracks' jobs are queued, and their reads stored.
+        // A module whose tier-2 kind is appearance has its answers stored as vectors and attributes, told on the object's own
         // event, and its ended tracks get their direction. None when no manifest declares that kind.
         builder.Services.AddSingleton<IReadOnlyList<AppearanceIngest>>(services =>
             services.GetRequiredService<ModuleRegistry>().All.FirstOrDefault(module => module.Tier2?.Kind == AppearanceIngest.Tier2Kind) is { } smartSearch
@@ -1066,7 +1066,7 @@ public static class ControlApp
                 {
                     ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
                     Index = services.GetRequiredService<IReadOnlyList<VectorSearch>>() is [{ } index] ? index : null,
-                    // 1g Task 7: scene jobs' answers make or extend the module's scenes.
+                    // Scene jobs' answers make or extend the module's scenes.
                     Scenes = services.GetRequiredService<IReadOnlyList<SceneStore>>().FirstOrDefault(scenes => scenes.Module == smartSearch.Id),
                     Embeddings = services.GetRequiredService<EmbeddingStore>(),
                     SceneOrigins = services.GetRequiredService<Tier2.SceneJobOrigins>(),
@@ -1085,11 +1085,11 @@ public static class ControlApp
                 return new NothingToRun();
             }
 
-            // The scenes extended on the AI load, when the module's manifest declares the figure (1g Task 18).
+            // The scenes extended on the AI load, when the module's manifest declares the figure.
             services.GetRequiredService<AiLoad.ModuleFigureIntake>().Watch(appearance.ModuleId, AppearanceIngest.ScenesExtendedFigure, () => appearance.ScenesExtended);
             return appearance;
         });
-        // 1g Task 11: a privacy mask drawn, changed or removed later takes what the module made under it, and queues a re-index.
+        // A privacy mask drawn, changed or removed later takes what the module made under it, and queues a re-index.
         builder.Services.AddSingleton<IHostedService>(services =>
         {
             if (services.GetRequiredService<IReadOnlyList<AppearanceIngest>>() is not [{ } ingest])
@@ -1133,7 +1133,7 @@ public static class ControlApp
         builder.Services.AddSingleton<IReadOnlyList<Tier2.ITier2Results>>(services =>
         [
             .. services.GetRequiredService<IReadOnlyList<AppearanceIngest>>(),
-            // 1h Task 6: the module whose tier-2 kind is a face (by its manifest) matches its crops against the enrolled galleries.
+            // The module whose tier-2 kind is a face (by its manifest) matches its crops against the enrolled galleries.
             .. services.GetRequiredService<ModuleRegistry>().All.Where(module => module.Tier2?.Kind == FaceSightingStore.Kind).Select(module => new Faces.FaceIngest(
                 module,
                 services.GetRequiredService<FaceSightingStore>(),
@@ -1163,7 +1163,7 @@ public static class ControlApp
                 services.GetRequiredService<TimeProvider>(),
                 services.GetRequiredService<ILoggerFactory>())
             {
-                // 1f Task 14: a module with identities matches its reads against its lists.
+                // A module with identities matches its reads against its lists.
                 Lists = module.Identities is not null ? services.GetRequiredService<ListStore>() : null,
                 Places = module.Tier2!.StaticPlaces ? services.GetRequiredService<StaticPlaceStore>() : null,
             }),
@@ -1179,12 +1179,15 @@ public static class ControlApp
         {
             ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
             ModelsPresent = module => ModelsPresentFor(services.GetRequiredService<Library.ModelLibrary>(), module),
-            // 1g Task 9: a track on a camera some live filter with the module's condition kinds covers is alert work (D2).
+            // A track on a camera some live filter with the module's condition kinds covers is alert work.
             RulesOn = (camera, module) => RulesOnFor(services.GetRequiredService<ModuleRegistry>(), services.GetRequiredService<FilterCache>().Current(), camera, module,
                 services.GetRequiredService<TimeProvider>().GetUtcNow()),
+            // A module whose answers have their own rule of when a track is settled (faces) decides whether its second pass is queued.
+            ModuleSettles = (module, objectId) => services.GetRequiredService<IReadOnlyList<Tier2.ITier2Results>>()
+                .FirstOrDefault(results => results.ModuleId == module)?.Settles(objectId),
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Enqueuer>());
-        // 1g Task 7: the scene jobs of every module whose manifest declares scenes (D7): a review item's start (ours or the camera's), a
+        // The scene jobs of every module whose manifest declares scenes: a review item's start (ours or the camera's), a
         // confirmed track, a server-motion episode's end, a changed picture at a tick, and the interval floor.
         builder.Services.AddSingleton(_ => new Tier2.SceneJobOrigins());
         builder.Services.AddSingleton(services =>
@@ -1204,7 +1207,7 @@ public static class ControlApp
                 CameraLive = camera => CameraLiveFor(services, camera),
                 Picture = (camera, cancellation) => services.GetRequiredService<IAiHost>().PictureAsync(camera, cancellation),
                 Bus = services.GetRequiredService<IEventBus>(),
-                // 1g Task 12: the camera's newest scene bounds a re-index's walk, after a restart too.
+                // The camera's newest scene bounds a re-index's walk, after a restart too.
                 NewestScene = (module, camera) => services.GetRequiredService<IReadOnlyList<AppearanceIngest>>()
                     .FirstOrDefault(each => each.ModuleId == module)?.Scenes?.NewestStart(camera),
             };
@@ -1215,7 +1218,7 @@ public static class ControlApp
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.SceneScheduler>());
         builder.Services.AddSingleton(services => new Tier2.StreamOffsetRecorder(new StreamOffsetStore(services.GetRequiredService<ControlDatabase>()), services.GetRequiredService<TimeProvider>()));
-        // 1f Task 15: the re-index runs; their jobs go through the dispatcher with the run's audited wide grant.
+        // The re-index runs; their jobs go through the dispatcher with the run's audited wide grant.
         builder.Services.AddSingleton(services => new Tier2.ReindexJobs(
             services.GetRequiredService<ControlDatabase>(),
             services.GetRequiredService<LogDatabase>(),
@@ -1226,7 +1229,7 @@ public static class ControlApp
         {
             ModuleOn = (camera, module) => ModuleOnFor(services, camera, module),
             UserName = user => services.GetRequiredService<AccountStore>().FindUser(user)?.Name,
-            // 1g Task 12 (D18): a module's reads are the rows of its results' kind; a module with scenes has its interval moments walked
+            // A module's reads are the rows of its results' kind; a module with scenes has its interval moments walked
             // again (each answer replaces its slot's older interval scenes), and its scenes of an older model counted.
             KindOf = module => services.GetRequiredService<IReadOnlyList<Tier2.ITier2Results>>()
                 .FirstOrDefault(results => results.ModuleId == module)?.ReadKind,
@@ -1322,7 +1325,7 @@ public static class ControlApp
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Dispatcher>());
 
-        // Search (Phase 1c, Task 2): it only reads. The footage state of a result is asked of the media core once per camera in 30 s.
+        // Search: it only reads. The footage state of a result is asked of the media core once per camera in 30 s.
         builder.Services.AddSingleton(services => new EventSearchStore(services.GetRequiredService<LogDatabase>()));
         builder.Services.AddSingleton(services => new FootageExtents(services.GetRequiredService<IMediaCore>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new SearchMeasurements(services.GetRequiredService<Meter>()));
@@ -1339,7 +1342,7 @@ public static class ControlApp
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
 
-        // Home and Away (spec 2026-11-23): the stored schedule and switch, and the clock that keeps the active mode, logs each change and
+        // Home and Away: the stored schedule and switch, and the clock that keeps the active mode, logs each change and
         // stamps each new event with it.
         builder.Services.AddSingleton(services => new ModeStore(services.GetRequiredService<ControlDatabase>()));
         builder.Services.AddSingleton(services => new HomeAway.ModeTokens(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
@@ -1354,7 +1357,7 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<HomeAway.ModeClock>());
 
-        // Task 14: an object and a review item for each Profile M event that names an object class. Started with the logs' services.
+        // An object and a review item for each Profile M event that names an object class. Started with the logs' services.
         builder.Services.AddSingleton(services => new ObjectStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new ProfileMObjects(
             services.GetRequiredService<ObjectStore>(),
@@ -1419,7 +1422,7 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new CatalogChain(services.GetServices<ICatalogLayer>()));
         builder.Services.AddSingleton<ILocalizer, MessageFormatLocalizer>();
         builder.Services.AddSingleton(services => new CatalogResponses(services.GetRequiredService<CatalogChain>()));
-        // Camera events by PullPoint (Task 35). Events are dated by the offsets the camera clock watch (Task 34) measures; a camera whose offset is
+        // Camera events by PullPoint. Events are dated by the offsets the camera clock watch measures; a camera whose offset is
         // not known yet has its events dated by their arrival, and their data says so.
         builder.Services.AddSingleton(TopicMaps.Builtin());
         builder.Services.AddSingleton(new CameraEventOptions());
@@ -1431,7 +1434,7 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>()));
         builder.Services.AddSingleton<CameraEventsConnect>(services => services.GetRequiredService<OnvifCameraEvents>().OpenAsync);
 
-        // Basic Notification for a camera with no PullPoint (Task 36): cameras post to the plain-HTTP port, which takes them when the box is
+        // Basic Notification for a camera with no PullPoint: cameras post to the plain-HTTP port, which takes them when the box is
         // reached directly. Behind a proxy the plain port serves the proxy alone, so there is none.
         builder.Services.AddSingleton(_ => new BasicNotificationSubscriptions(
             () => options.Listen && !options.ProxyMode ? options.HttpPort : null,
@@ -1467,7 +1470,7 @@ public static class ControlApp
             services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton<IAuditLog>(services => services.GetRequiredService<AuditLog>());
 
-        // The notification core (Phase 1b, Task 15). The channels (e-mail, push) register themselves as INotificationChannel; the
+        // The notification core. The channels (e-mail, push) register themselves as INotificationChannel; the
         // dispatcher is started with the logs' services, after the audit writer and before the system event watch.
         builder.Services.AddSingleton(services => new NotificationStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new LiveViewStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
@@ -1479,6 +1482,7 @@ public static class ControlApp
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new DeliverySettingsStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new UserPreferencesStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<SubscriptionTestGate>();
         // PR 458 review: who reads a module's lists beyond its feature; the faces module decides it in FaceReaders (its feature and the camera).
         builder.Services.AddSingleton(services => new Modules.ListReaders([.. services.GetRequiredService<ModuleRegistry>().All
@@ -1512,7 +1516,7 @@ public static class ControlApp
             services.GetRequiredService<DeliverySettingsStore>(),
             services.GetRequiredService<DeliveryPipeline>())
         {
-            // 1f Task 14: a read on a module's list, told through the filters with its list_match, held by the list's own cooldown.
+            // A read on a module's list, told through the filters with its list_match, held by the list's own cooldown.
             Lists = services.GetRequiredService<ListStore>(),
             Cooldowns = services.GetRequiredService<ListCooldowns>(),
             Registry = services.GetRequiredService<ModuleRegistry>(),
@@ -1521,12 +1525,12 @@ public static class ControlApp
         });
         builder.Services.AddHostedService<LogServices>();
 
-        // Task 22: the network page. One named client for the connectivity check: 15 s to connect, 60 s a request, no redirect, no cookie.
+        // The network page. One named client for the connectivity check: 15 s to connect, 60 s a request, no redirect, no cookie.
         builder.Services.AddHttpClient(ConnectivityCheck.ClientName, client => client.Timeout = TimeSpan.FromSeconds(60))
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(15), AllowAutoRedirect = false, UseCookies = false })
             .RemoveAllLoggers();
 
-        // Release plumbing, Task 8: the version check and the updater's shared folder. One named client, "github": no cookie, no
+        // The version check and the updater's shared folder. One named client, "github": no cookie, no
         // credentials, 15 s to connect, 30 s a request. It sends a plain User-Agent with the version and nothing else.
         builder.Services.AddHttpClient(Updates.UpdateCheck.ClientName, client =>
             {
@@ -1544,11 +1548,11 @@ public static class ControlApp
             return link;
         });
 
-        // Task 10: automatic updates, off unless an admin turns on updates.auto; in its window it writes the same request as Update now.
+        // Automatic updates, off unless an admin turns on updates.auto; in its window it writes the same request as Update now.
         builder.Services.AddSingleton(Updates.AutoUpdate.Create);
         builder.Services.AddHostedService(services => services.GetRequiredService<Updates.AutoUpdate>());
 
-        // Task 16: the mail server, its sender and the e-mail channel. The mail check connects only after the host and the addresses
+        // The mail server, its sender and the e-mail channel. The mail check connects only after the host and the addresses
         // it resolves to are judged by MailTargets (the host is an admin's choice). A test swaps MailTargets, IMailSender or the channel.
         builder.Services.AddSingleton(services => new MailServerStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>(), MailKey(options)));
         builder.Services.AddSingleton(_ => new MailTargets());
@@ -1578,7 +1582,7 @@ public static class ControlApp
                 });
         });
 
-        // Task 17: browser push. The box's VAPID key is made once (push-vapid.key) and kept. One named client, "push": 5 s to connect,
+        // Browser push. The box's VAPID key is made once (push-vapid.key) and kept. One named client, "push": 5 s to connect,
         // 10 s in all, no redirect, no cookie, so a hung push service cannot stall the notifications behind it.
         builder.Services.AddSingleton(services => new VapidSigner(VapidKey(options), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddHttpClient(WebPushSender.ClientName, client => client.Timeout = WebPushSender.Limit)
@@ -1652,7 +1656,7 @@ public static class ControlApp
                     };
                 }
 
-                // R9: the old alert rules and feed views routes answer for one release, marked deprecated.
+                // The old alert rules and feed views routes answer for one release, marked deprecated.
                 if (context.Description.ActionDescriptor.EndpointMetadata.OfType<Deprecation.Metadata>().Any())
                 {
                     operation.Deprecated = true;
@@ -1811,6 +1815,7 @@ public static class ControlApp
         MailApi.Map(api);
         PushApi.Map(api);
         DeliveryApi.Map(api);
+        PreferencesApi.Map(api);
         NetworkApi.Map(api);
         SearchApi.Map(api);
         CasesApi.Map(api);
@@ -1872,13 +1877,13 @@ public static class ControlApp
             AccountStore accounts = app.Services.GetRequiredService<AccountStore>();
             app.Services.GetRequiredService<SignInService>();
 
-            // Phase 1e: existing Full and editor sets gain Talk, once, each with an audit note (queued until the writer starts).
+            // Existing Full and editor sets gain Talk, once, each with an audit note (queued until the writer starts).
             TalkAudit.GrantToExistingUsers(accounts, app.Services.GetRequiredService<IAuditLog>());
 
             // Then admins and editors gain Ptz, once, the same way: after Talk, whose grant matches stored sets exactly.
             PtzGrant.GrantToExistingUsers(accounts, app.Services.GetRequiredService<IAuditLog>());
 
-            // 1d Task 15d: the reviewed marks of users deleted while the log database was not told go now.
+            // The reviewed marks of users deleted while the log database was not told go now.
             AlertMarkStore marks = app.Services.GetRequiredService<AlertMarkStore>();
             accounts.UserDeleted += marks.ForgetUser;
             marks.ForgetUsersExcept(accounts.ListUsers().Select(user => user.Id).ToHashSet(StringComparer.Ordinal));
@@ -2055,7 +2060,7 @@ public static class ControlApp
     }
 
     /// <summary>
-    /// Whether the library has a present model of every task the module's manifest names (1f: its jobs need them on the AI host). An
+    /// Whether the library has a present model of every task the module's manifest names (its jobs need them on the AI host). An
     /// optional model (<see cref="Library.CatalogueModel.Optional"/>) does not count: it cannot do its task alone.
     /// </summary>
     internal static bool ModelsPresentFor(Library.ModelLibrary library, Domain.Modules.ModuleManifest module)
@@ -2066,7 +2071,7 @@ public static class ControlApp
     }
 
     /// <summary>
-    /// The text model as the library holds it (1g D11): the family of the catalogue's text task (<see cref="Domain.Modules.ModuleContributions.TextModelTask"/>)
+    /// The text model as the library holds it: the family of the catalogue's text task (<see cref="Domain.Modules.ModuleContributions.TextModelTask"/>)
     /// and whether a model of it is installed; null when the catalogue has none.
     /// </summary>
     internal static TextModelState? TextModelOf(Library.ModelLibrary library)
@@ -2120,7 +2125,7 @@ public static class ControlApp
     }
 
     /// <summary>
-    /// Whether the AI host needs a module task's models now (1g Task 17, off costs nothing): a working module whose manifest names the task
+    /// Whether the AI host needs a module task's models now (off costs nothing): a working module whose manifest names the task
     /// is on, globally or for some camera. A task no module names is needed as before. Core code names no module: the tasks are the manifests'.
     /// </summary>
     internal static bool TaskNeededFor(ModuleRegistry registry, StoredSettings stored, string task)
@@ -2135,7 +2140,7 @@ public static class ControlApp
     }
 
     /// <summary>
-    /// Whether a live filter could fire on a module's read on a camera (1f Q3, 1g D2): the filter of a subscription not paused, or of a rule
+    /// Whether a live filter could fire on a module's read on a camera: the filter of a subscription not paused, or of a rule
     /// that acts now, holds a condition kind the module contributes (its manifest's <c>contributes.filterConditions</c>) and covers the
     /// camera. Its tier-2 work there is then alert work, first in the queue. Core code names no module: the kinds are the manifest's.
     /// </summary>

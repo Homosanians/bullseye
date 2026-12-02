@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.Analysis;
 
 /// <summary>
-/// The labels the detector reports (1d D2: every model's classes are mapped to these three). A camera's
+/// The labels the detector reports (every model's classes are mapped to these three). A camera's
 /// <c>detection.labels</c> and an alert zone's labels are each a list of them.
 /// </summary>
 public static class DetectorLabels

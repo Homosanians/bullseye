@@ -12,7 +12,7 @@ using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Ai.Host;
 
-/// <summary>How the feed client behaves; the defaults are the plan's (D3, Task 8).</summary>
+/// <summary>How the feed client behaves; the defaults are the design's.</summary>
 public sealed record FeedClientOptions
 {
     /// <summary>Packets waiting for a camera's reader. Past this, the camera's packets are dropped until its next keyframe.</summary>
@@ -31,8 +31,8 @@ public sealed record FeedClientOptions
 }
 
 /// <summary>
-/// The AI host's side of the analysis feed (D3): one <c>OpenAnalysisFeed</c> call over the media core's Unix socket, with the AI
-/// host's token (D21), split into one <see cref="IAnalysisFeed"/> per camera.
+/// The AI host's side of the analysis feed: one <c>OpenAnalysisFeed</c> call over the media core's Unix socket, with the AI
+/// host's token, split into one <see cref="IAnalysisFeed"/> per camera.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -127,7 +127,7 @@ public sealed class FeedClient : IAsyncDisposable, IFeedSource
                 }
             },
         };
-        // Recorded reads (Phase 1f D4) send a keyframe whole in one batch: up to RecordedReadLimits.MaxMessageBytes, above gRPC's 4 MB default.
+        // Recorded reads send a keyframe whole in one batch: up to RecordedReadLimits.MaxMessageBytes, above gRPC's 4 MB default.
         return GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions
         {
             HttpHandler = handler,

@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Bullseye.Tests.Unit.Filters;
 
-/// <summary>The filters table (R1, R10): the 100 private filters limit, names, places, and the reader's scope on a public filter.</summary>
+/// <summary>The filters table: the 100 private filters limit, names, places, and the reader's scope on a public filter.</summary>
 public sealed class FilterStoreTests : IDisposable
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 5, 9, 0, 0, TimeSpan.Zero);
@@ -23,7 +23,7 @@ public sealed class FilterStoreTests : IDisposable
     {
         _database = ControlDatabase.Open(Path.Combine(_directory.Path, ControlDatabase.FileName));
         _filters = new FilterStore(_database, _time);
-        Execute("INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('anna', 'anna', 'anna', 'x', 'viewer', 0), ('ivan', 'ivan', 'ivan', 'x', 'viewer', 0);");
+        Execute("INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('usera', 'usera', 'usera', 'x', 'viewer', 0), ('userb', 'userb', 'userb', 'x', 'viewer', 0);");
     }
 
     public void Dispose()
@@ -39,20 +39,20 @@ public sealed class FilterStoreTests : IDisposable
     {
         for (int n = 0; n < FilterLimits.MaxPrivatePerUser; n++)
         {
-            Assert.Equal(FilterRefusal.None, _filters.AddPrivate("anna", $"Mine {n}", People).Refusal);
+            Assert.Equal(FilterRefusal.None, _filters.AddPrivate("usera", $"Mine {n}", People).Refusal);
         }
 
-        (Filter? refused, FilterRefusal refusal, int count) = _filters.AddPrivate("anna", "One more", People);
+        (Filter? refused, FilterRefusal refusal, int count) = _filters.AddPrivate("usera", "One more", People);
 
         Assert.Null(refused);
         Assert.Equal((FilterRefusal.TooMany, 100), (refusal, count));
-        Assert.Equal(100, _filters.PrivateCount("anna"));
+        Assert.Equal(100, _filters.PrivateCount("usera"));
 
         // The limit is per user, and the database keeps it whoever writes.
-        Assert.Equal(FilterRefusal.None, _filters.AddPrivate("ivan", "Mine 0", People).Refusal);
+        Assert.Equal(FilterRefusal.None, _filters.AddPrivate("userb", "Mine 0", People).Refusal);
         SqliteException raw = Assert.Throws<SqliteException>(() => _database.Write((connection, transaction) =>
         {
-            FilterStore.Insert(connection, transaction, new Filter("f-raw", "Raw", "anna", FilterVisibility.Private, null, People, 1, "anna", Now, Now));
+            FilterStore.Insert(connection, transaction, new Filter("f-raw", "Raw", "usera", FilterVisibility.Private, null, People, 1, "usera", Now, Now));
             return 0;
         }));
         Assert.Contains("At most 100 private filters", raw.Message, StringComparison.Ordinal);
@@ -60,7 +60,7 @@ public sealed class FilterStoreTests : IDisposable
         // Public filters do not count.
         _database.Write((connection, transaction) =>
         {
-            FilterStore.Insert(connection, transaction, new Filter("f-public", "Shared", null, FilterVisibility.Public, null, People, 1, "anna", Now, Now));
+            FilterStore.Insert(connection, transaction, new Filter("f-public", "Shared", null, FilterVisibility.Public, null, People, 1, "usera", Now, Now));
             return 0;
         });
     }
@@ -68,26 +68,26 @@ public sealed class FilterStoreTests : IDisposable
     [Fact]
     public void A_private_name_is_unique_per_owner_whatever_the_case_and_a_built_in_name_is_free()
     {
-        Assert.Equal(FilterRefusal.None, _filters.AddPrivate("anna", "Cars", People).Refusal);
-        Assert.Equal(FilterRefusal.NameTaken, _filters.AddPrivate("anna", "CARS", People).Refusal);
-        Assert.Equal(FilterRefusal.None, _filters.AddPrivate("ivan", "cars", People).Refusal);
-        Assert.Equal(FilterRefusal.None, _filters.AddPrivate("anna", "Detections", People).Refusal);
+        Assert.Equal(FilterRefusal.None, _filters.AddPrivate("usera", "Cars", People).Refusal);
+        Assert.Equal(FilterRefusal.NameTaken, _filters.AddPrivate("usera", "CARS", People).Refusal);
+        Assert.Equal(FilterRefusal.None, _filters.AddPrivate("userb", "cars", People).Refusal);
+        Assert.Equal(FilterRefusal.None, _filters.AddPrivate("usera", "Detections", People).Refusal);
     }
 
     [Fact]
     public void A_new_private_filter_is_placed_last_for_its_owner_only()
     {
-        Filter mine = _filters.AddPrivate("anna", "Mine", People).Filter!;
+        Filter mine = _filters.AddPrivate("usera", "Mine", People).Filter!;
 
-        Assert.Equal(new FilterPlace(mine.Id, 2, false, false), _filters.Places("anna")[^1]);
-        Assert.Equal((1, "anna", "anna"), (mine.Revision, mine.OwnerUserId, mine.CreatedBy));
-        Assert.DoesNotContain(_filters.Usable("ivan"), filter => filter.Id == mine.Id);
+        Assert.Equal(new FilterPlace(mine.Id, 2, false, false), _filters.Places("usera")[^1]);
+        Assert.Equal((1, "usera", "usera"), (mine.Revision, mine.OwnerUserId, mine.CreatedBy));
+        Assert.DoesNotContain(_filters.Usable("userb"), filter => filter.Id == mine.Id);
 
-        SqliteException refused = Assert.Throws<SqliteException>(() => _database.Write((connection, transaction) => FilterStore.Place(connection, transaction, "ivan", mine.Id)));
+        SqliteException refused = Assert.Throws<SqliteException>(() => _database.Write((connection, transaction) => FilterStore.Place(connection, transaction, "userb", mine.Id)));
         Assert.Contains("placed by its owner only", refused.Message, StringComparison.Ordinal);
 
         // Nor moved to someone else.
-        SqliteException moved = Assert.Throws<SqliteException>(() => Execute($"UPDATE filter_places SET user_id = 'ivan' WHERE filter_id = '{mine.Id}';"));
+        SqliteException moved = Assert.Throws<SqliteException>(() => Execute($"UPDATE filter_places SET user_id = 'userb' WHERE filter_id = '{mine.Id}';"));
         Assert.Contains("placed by its owner only", moved.Message, StringComparison.Ordinal);
     }
 
@@ -96,16 +96,16 @@ public sealed class FilterStoreTests : IDisposable
     {
         _database.Write((connection, transaction) =>
         {
-            FilterStore.Insert(connection, transaction, new Filter("f-public", "Shared", null, FilterVisibility.Public, null, People, 1, "anna", Now, Now));
+            FilterStore.Insert(connection, transaction, new Filter("f-public", "Shared", null, FilterVisibility.Public, null, People, 1, "usera", Now, Now));
             return 0;
         });
-        Filter annas = _filters.AddPrivate("anna", "Mine", People).Filter!;
+        Filter annas = _filters.AddPrivate("usera", "Mine", People).Filter!;
 
-        Execute("INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('olga', 'olga', 'olga', 'x', 'viewer', 0);");
+        Execute("INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('userd', 'userd', 'userd', 'x', 'viewer', 0);");
 
-        Assert.Equal([BuiltInFilters.AllEventsId, BuiltInFilters.DetectionsId, "f-public"], _filters.Places("olga").Select(place => place.FilterId));
-        Assert.Equal([0, 1, 2], _filters.Places("olga").Select(place => place.Position));
-        Assert.DoesNotContain(_filters.Places("olga"), place => place.FilterId == annas.Id);
+        Assert.Equal([BuiltInFilters.AllEventsId, BuiltInFilters.DetectionsId, "f-public"], _filters.Places("userd").Select(place => place.FilterId));
+        Assert.Equal([0, 1, 2], _filters.Places("userd").Select(place => place.Position));
+        Assert.DoesNotContain(_filters.Places("userd"), place => place.FilterId == annas.Id);
     }
 
     [Fact]

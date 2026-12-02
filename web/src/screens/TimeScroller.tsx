@@ -596,12 +596,12 @@ export interface TimeScrollerProps {
   /** The coverage on the scale, for the view's control bar and the player's jumps. */
   onCoverage?: (loaded: LoadedCoverage | null) => void;
   /**
-   * Events (Phase 2) draw as small dots in the lane beside the track, and as thumbnails at close
+   * Events will draw as small dots in the lane beside the track, and as thumbnails at close
    * zoom. Nothing draws them yet: the lane is kept and this is the interface.
    */
   events?: readonly ScrollerEvent[];
   /**
-   * The one-camera view: the camera's events (Task 39) are drawn as marks in the lane beside the
+   * The one-camera view: the camera's events are drawn as marks in the lane beside the
    * track, from the box and its events socket, with a legend and a filter in the header.
    */
   eventMarks?: boolean;
@@ -887,7 +887,7 @@ export function TimeScroller({
   // devices), so that the window is asked for again only when a camera is added or removed.
   const footageKey =
     cameras === undefined ? deviceId : gridCoverageId(cameras.map((camera) => camera.id));
-  // The coverage is asked for as soon as the scroller is shown, the grid's too (Task 78: a watched
+  // The coverage is asked for as soon as the scroller is shown, the grid's too (a watched
   // grid with an empty track read as no footage at all; it is at most four calls at a time, and
   // kept for a minute). Only the oldest footage waits for a touch (a press, a key, the wheel, the
   // focus): it bounds how far back the window scrolls.
@@ -1103,7 +1103,8 @@ export function TimeScroller({
   };
   const menuEvents = cameraEvents;
   // Where the strip has the room (a phone held upright, the full-width scroller under the picture
-  // of an upright tablet) the pictures are bigger than the desktop column's but no wider than `--size-phone-picture`, so that
+  // of an upright tablet) the pictures are bigger than the desktop column's but no wider than
+  // `--size-phone-picture`, so that
   // three or four show at once on the short scale, as in his reference; never wider than the strip
   // but its gutter, nor smaller than the usual size. A strip as wide as its pictures (the desktop
   // column) keeps the usual size. The overlap merge uses that size.
@@ -1139,7 +1140,8 @@ export function TimeScroller({
     };
   }, [roomy, stripOpen]);
   const thumbPx = roomy ? roomyThumbPx : STRIP_THUMB_PX;
-  // On a phone the scale is as wide as its widest label: the bar right beside the labels, whatever the clock. The longest of a
+  // On a phone the scale is as wide as its widest label: the bar right beside the labels, whatever the clock.
+  // The longest of a
   // day's labels, held unseen in the scale, sets its width, so the width never moves with a pan.
   const widestLabel = useMemo(() => {
     if (!phone) return null;
@@ -1603,7 +1605,7 @@ export function TimeScroller({
 
   // The rest of the scroller (its head, the zoom and jump buttons) consumes the wheel too, so the
   // page or grid behind it never scrolls under a pointer that is over the scroller. The Feed tab's
-  // list scrolls by the wheel itself;
+  // list scrolls by the wheel itself (the feed on Live would not scroll);
   // its own overscroll containment keeps the grid behind it still.
   useEffect(() => {
     const node = root.current;
@@ -2340,7 +2342,7 @@ export function TimeScroller({
                   style={place(tick.top)}
                 />
               ))}
-              {/* Phase 2: the dots of events, and thumbnails at close zoom, go in this lane. */}
+              {/* Later: the dots of events, and thumbnails at close zoom, go in this lane. */}
               <span
                 className={styles.scrollerEvents}
                 data-testid="events-lane"

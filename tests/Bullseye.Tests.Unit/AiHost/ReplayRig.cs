@@ -22,6 +22,9 @@ internal sealed class ReplayRig : IDisposable
 {
     public static readonly DateTimeOffset Start = RuntimeRig.Start;
 
+    // Completed and replaced at each unit a decoder is given (UntilDecodedAsync).
+    private TaskCompletionSource _decodedMore = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     /// <param name="model">The model in force on the rig's own worker, as a configuration push names it; null for a box with none yet.</param>
     public ReplayRig(FakeDetectorFactory? factory = null, InferenceWorker? worker = null, bool startWorker = true, string? model = "blob-a", TimeProvider? time = null)
     {
@@ -79,6 +82,26 @@ internal sealed class ReplayRig : IDisposable
         lock (Decoded)
         {
             return [.. Decoded];
+        }
+    }
+
+    /// <summary>Completes once the replay's decoders were given at least <paramref name="count"/> units: told by each one, never polled.</summary>
+    public async Task UntilDecodedAsync(int count)
+    {
+        while (true)
+        {
+            Task more;
+            lock (Decoded)
+            {
+                if (Decoded.Count >= count)
+                {
+                    return;
+                }
+
+                more = _decodedMore.Task;
+            }
+
+            await more.WaitAsync(TimeSpan.FromSeconds(30));
         }
     }
 
@@ -222,10 +245,20 @@ internal sealed class ReplayRig : IDisposable
 
         public DecodedFrame? Decode(in EncodedUnit unit)
         {
+            // A replay decodes on a thread lowered below the detector on purpose. On a busy machine such a thread waits seconds for each slice of CPU,
+            // and these tests check what a replay finds, not how the system schedules it: the rig's decoder puts its thread back to normal. The
+            // lowering of a tier-2 job thread has its own test (Tier2PriorityTests); the replay's decoding thread has none.
+            Thread.CurrentThread.Priority = ThreadPriority.Normal;
+
+            TaskCompletionSource told;
             lock (rig.Decoded)
             {
                 rig.Decoded.Add(unit);
+                told = rig._decodedMore;
+                rig._decodedMore = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             }
+
+            told.TrySetResult();
 
             return _renderer.Frame(unit.At, rig.Scene((unit.At - Start).TotalSeconds));
         }

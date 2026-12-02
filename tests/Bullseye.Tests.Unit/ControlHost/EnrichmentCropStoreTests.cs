@@ -3,7 +3,7 @@ using Bullseye.Control.Host.Tier2;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>1f Task 12 (D12): the one owner of the modules' crop files, its cap, its refs and its orphan sweep. Crops are placeholder bytes.</summary>
+/// <summary>The one owner of the modules' crop files, its cap, its refs and its orphan sweep. Crops are placeholder bytes.</summary>
 public sealed class EnrichmentCropStoreTests : IDisposable
 {
     private static readonly DateTimeOffset Day = LogsHarness.Start;

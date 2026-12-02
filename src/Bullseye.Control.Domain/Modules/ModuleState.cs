@@ -13,7 +13,7 @@ public interface ISettingsView
 }
 
 /// <summary>
-/// Whether a module is on (D2). A module is on where its switch is on; "on" for the UI is on globally or for any camera.
+/// Whether a module is on. A module is on where its switch is on; "on" for the UI is on globally or for any camera.
 /// Reads the switch by its path, so no module needs code here.
 /// </summary>
 public static class ModuleState

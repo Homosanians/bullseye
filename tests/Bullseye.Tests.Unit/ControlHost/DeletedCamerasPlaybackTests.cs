@@ -107,7 +107,7 @@ public class DeletedCamerasPlaybackTests
     public async Task Someone_kept_out_of_the_camera_before_it_was_deleted_is_kept_out_of_its_footage_after()
     {
         await using ControlHostFixture host = await HostAsync();
-        HttpClient outside = await SignedInAsync(host, "olga", CameraScope.AllExcept("nvt-3"));
+        HttpClient outside = await SignedInAsync(host, "userd", CameraScope.AllExcept("nvt-3"));
         await DeleteAsync(host, "nvt-3");
 
         Assert.Empty(await ListedAsync(outside));
@@ -129,7 +129,7 @@ public class DeletedCamerasPlaybackTests
     public async Task A_user_whose_scope_keeps_a_deleted_camera_can_still_be_edited()
     {
         await using ControlHostFixture host = await HostAsync();
-        string id = await new ScopedUser("olga", Role.Viewer, PermissionRules.Preset(AccessLevel.ViewOnly), CameraScope.AllExcept("nvt-3"), CameraScope.None).SignInAsync(host, host.NewBrowser());
+        string id = await new ScopedUser("userd", Role.Viewer, PermissionRules.Preset(AccessLevel.ViewOnly), CameraScope.AllExcept("nvt-3"), CameraScope.None).SignInAsync(host, host.NewBrowser());
         await DeleteAsync(host, "nvt-3");
 
         using var patch = new HttpRequestMessage(HttpMethod.Patch, $"api/v1/users/{id}") { Content = JsonContent.Create(new { viewScope = new { kind = "allExcept", cameras = Deleted } }) };

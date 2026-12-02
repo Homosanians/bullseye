@@ -7,7 +7,7 @@ using Bullseye.Tools.CameraSim.Onvif;
 namespace Bullseye.Tests.Unit.CameraSim;
 
 /// <summary>
-/// The simulator's talk cameras (Phase 1e, Task 16) as a talk test will use them: what reaches the speaker, by the ONVIF backchannel (RTP
+/// The simulator's talk cameras as a talk test will use them: what reaches the speaker, by the ONVIF backchannel (RTP
 /// over the RTSP connection) and by the Dahua-shaped HTTP post, is G.711 A-law decoded, and a 1 kHz tone shows in its Goertzel power.
 /// </summary>
 public sealed class TalkSimulatorTests

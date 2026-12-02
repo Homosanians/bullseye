@@ -11,7 +11,7 @@ using Bullseye.Diagnostics;
 
 namespace Bullseye.Control.Host.Events;
 
-/// <summary>The times and sizes of the event loop. The defaults are the plan's; a test sets them short.</summary>
+/// <summary>The times and sizes of the event loop. The defaults are the design's; a test sets them short.</summary>
 public sealed class CameraEventOptions
 {
     /// <summary>
@@ -64,7 +64,7 @@ public sealed class CameraEventOptions
 
     /// <summary>
     /// How long after the synchronization point a Basic Notification subscription waits for the camera's first notification. None by then:
-    /// the camera cannot reach the box, and its path says so (Task 36).
+    /// the camera cannot reach the box, and its path says so.
     /// </summary>
     public TimeSpan FirstNotificationWithin { get; init; } = TimeSpan.FromMinutes(2);
 
@@ -306,7 +306,7 @@ internal sealed class CameraEventLoop(
 
         if (point is null)
         {
-            // No PullPoint: the camera is asked to post its notifications to the box instead (Basic Notification, Task 36).
+            // No PullPoint: the camera is asked to post its notifications to the box instead (Basic Notification).
             (point, string? unavailable) = await SubscribeBasicAsync(session, stopping).ConfigureAwait(false);
             if (point is null)
             {
@@ -736,14 +736,14 @@ internal sealed class CameraEventLoop(
         await Task.Delay(options.RecheckNone, time, stopping).ConfigureAwait(false);
     }
 
-    // A Basic Notification subscription for a camera with no PullPoint (Task 36): a new id, the box's address on the camera's network and the
+    // A Basic Notification subscription for a camera with no PullPoint: a new id, the box's address on the camera's network and the
     // plain-HTTP port make the consumer address the camera posts to. The point is null when there is none, with the reason the path shows, or
     // with no reason when the camera refused it. The id lives as long as the subscription: it ends before the camera is asked to let go.
     private async Task<(IEventPullPoint? Point, string? Unavailable)> SubscribeBasicAsync(ICameraEventSession session, CancellationToken stopping)
     {
         if (basic is null || camera.DeviceService is not { } deviceService)
         {
-            // A watch made without Basic Notification takes none: the camera is one that refused PullPoint, as before Task 36.
+            // A watch made without Basic Notification takes none: the camera is one that refused PullPoint, as before.
             return (null, null);
         }
 
@@ -1227,7 +1227,7 @@ internal sealed class CameraEventLoop(
 
         if (rule.Kind == CameraEventKinds.LineCross && data.GetValueOrDefault(CameraEventData.Rule) is { Length: > 0 } line)
         {
-            // R3: the camera's own line crossing is a fact of its event, written with it, read by the "line crossed" condition.
+            // The camera's own line crossing is a fact of its event, written with it, read by the "line crossed" condition.
             // ONVIF names no way of crossing, so none is kept: a condition asking one way never matches a camera's crossing. A crossing that
             // names no line is no fact: no condition could name it.
             data[EventFacts.LinesKey] = EventFacts.LinesJson([new LineFact(line, LineCrossedCondition.FromCamera, null, time.At.ToUnixTimeMilliseconds())]);

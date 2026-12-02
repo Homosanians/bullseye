@@ -206,7 +206,7 @@ public static class DeviceApi
             ? model with { PrivacyMasks = [.. masks.Select(mask => (IReadOnlyList<ZonePointModel>)[.. mask.Select(point => new ZonePointModel(point.X, point.Y))])] }
             : model;
 
-    /// <summary>One device as the API shows it. Also what confirming an adoption answers with (Task 26).</summary>
+    /// <summary>One device as the API shows it. Also what confirming an adoption answers with.</summary>
     /// <param name="camera">The stored camera.</param>
     /// <param name="status">What the media core said; null while it does not answer.</param>
     /// <param name="settings">The camera's resolved settings.</param>

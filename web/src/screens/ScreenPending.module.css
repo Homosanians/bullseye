@@ -1,0 +1,4 @@
+/* A screen's code on its way (`ScreenPending`): its skeleton lines where its content will start. */
+.pending {
+  padding: var(--space-4);
+}

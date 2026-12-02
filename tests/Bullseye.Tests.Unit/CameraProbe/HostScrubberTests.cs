@@ -41,7 +41,7 @@ public class HostScrubberTests
     {
         Assert.Equal(
             "Could not reach http://camera 2/onvif/device_service and rtsp://camera 2/Streaming/Channels/101",
-            Scrubber().Scrub("Could not reach http://192.0.2.10:8080/onvif/device_service and rtsp://ivan:Zx81-kettle@192.0.2.10:554/Streaming/Channels/101"));
+            Scrubber().Scrub("Could not reach http://192.0.2.10:8080/onvif/device_service and rtsp://userb:Zx81-kettle@192.0.2.10:554/Streaming/Channels/101"));
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public class HostScrubberTests
         Assert.Equal("got header Basic *** back", scrubber.Scrub("got header Basic aXZhbjpaeDgxLWtldHRsZQ== back"));
         Assert.Equal(
             "sent Digest ***",
-            scrubber.Scrub("sent Digest username=\"ivan\", realm=\"IP Camera(C1234)\", nonce=\"abc\", uri=\"rtsp://192.0.2.10/a\", response=\"0123\""));
+            scrubber.Scrub("sent Digest username=\"userb\", realm=\"IP Camera(C1234)\", nonce=\"abc\", uri=\"rtsp://192.0.2.10/a\", response=\"0123\""));
         Assert.Equal(
             "bare username=\"***\", realm=\"x\", response=\"***\"",
             scrubber.Scrub("bare username=\"ubt\", realm=\"x\", response=\"0123abcd\""));
@@ -167,8 +167,8 @@ public class HostScrubberTests
     public void The_login_packed_for_a_basic_header_is_masked_even_without_the_word_before_it()
     {
         HostScrubber scrubber = Scrubber();
-        scrubber.SetLogin("ivan-the-installer", "Zx81-kettle drum/&<p");
-        string packed = Convert.ToBase64String(Encoding.UTF8.GetBytes("ivan-the-installer:Zx81-kettle drum/&<p"));
+        scrubber.SetLogin("userb-the-installer", "Zx81-kettle drum/&<p");
+        string packed = Convert.ToBase64String(Encoding.UTF8.GetBytes("userb-the-installer:Zx81-kettle drum/&<p"));
 
         Assert.Equal("sent *** to camera", scrubber.Scrub($"sent {packed} to camera"));
         Assert.Equal("sent *** to camera", scrubber.Scrub($"sent {packed.TrimEnd('=')} to camera"));

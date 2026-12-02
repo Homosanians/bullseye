@@ -4,7 +4,7 @@ import { expect, test } from './fixtures';
 import { expectNoSidewaysScroll, openMoreControls } from './layout';
 
 /*
- * Camera events on the mocked box (Task 39): the marks on the one-camera view's scroller with
+ * Camera events on the mocked box: the marks on the one-camera view's scroller with
  * their legend and filter, the Events tab of the Logs screen with its source and kind filters in
  * the address, the two camera-event groups of the notification matrix, and the camera panel's
  * line on how events arrive. The mock's Gate has a person, a tamper, a vehicle and motion.

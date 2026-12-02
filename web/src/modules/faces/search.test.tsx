@@ -15,7 +15,7 @@ import { READ } from './reads';
 import { SEARCH_FILTERS } from './searchFilters';
 
 /*
- * 1h Task 13: Search's Person and Unknown faces (drawn by the faces module only while it is on),
+ * Search's Person and Unknown faces (drawn by the faces module only while it is on),
  * a face's claim on a result, a feed row and the event's details, and a manager's Identify and
  * Right person / Wrong person there. The mock's people are made up ("Person A", "Person B").
  */

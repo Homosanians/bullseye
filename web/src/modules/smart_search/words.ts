@@ -3,11 +3,11 @@ import type { ExplainCondition, FilterCondition, SmartSearchReasonWord } from '.
 import type { ConditionWords } from '../conditions';
 
 /*
- * Smart search's words for its attributes, their values and its two filter conditions (1g D5, D13,
- * D14), from its own catalog (`locales/<lang>/smart_search.json`). The vocabulary's codes
+ * Smart search's words for its attributes, their values and its two filter conditions,
+ * from its own catalog (`locales/<lang>/smart_search.json`). The vocabulary's codes
  * (`upper_color`, `long_sleeve`) are never shown: each has its words here, and a code a newer box
  * sends that this app does not know yet reads as the box's own word for it. The box ships the
- * attributes of `attributes.json` (Task 1 trimmed D5); the words of the rest of D5 are kept under
+ * attributes of `attributes.json` (the shipped, trimmed vocabulary); the words of the rest are kept under
  * `reserved` in the catalog, for when a model reads them, and no screen offers them before.
  */
 

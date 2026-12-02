@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Phase 1h gate's figures (1h Task 17), in measure-1f.sh's and measure-1g.sh's shape: what face recognition costs and how well it
+# The Phase 1h gate's figures, in measure-1f.sh's and measure-1g.sh's shape: what face recognition costs and how well it
 # names, on the owner's own server and cameras. Four modes:
 #
 #   day      read-only. The faces module's day from GET system/ai-load/series (a point a minute: CPU, accelerator, memory while loaded,
@@ -33,7 +33,7 @@
 # gate-common.sh's scrub (rtsp URLs, user:password@, IP addresses, the server's host, the admin's name and password). Results go to
 # .superpowers/gate/1h/<UTC time>-<mode>/ in this repository (git-ignored), or under BULLSEYE_GATE_OUT.
 #
-# Run by the owner, never by an agent against the live server.
+# Run by hand, never by CI or an automated tool against a live server.
 #
 # usage: tools/gate/measure-1h.sh day [--days 1]
 #        tools/gate/measure-1h.sh quality

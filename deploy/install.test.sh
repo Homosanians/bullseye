@@ -590,7 +590,7 @@ if [ "$rc" -eq 0 ] && grep -q "TAMPER PROTECTION IS OFF" "$STUB/stderr" && grep 
 else fail "skip signature" "rc=$rc out=$(cat "$STUB/stdout") err=$(cat "$STUB/stderr")"; fi
 
 # test_never_prints_real_addresses: the address found is offered only when private; 192.0.2.10 (documentation) is not.
-# Address detection: the private address of the default route (the owner's test range, 172.16.250.0/24) is written with --yes,
+# Address detection: the private address of the default route (the test range, 172.16.250.0/24) is written with --yes,
 # and offered as the default when asked.
 box address-private
 echo 172.16.250.10 >"$STUB/address"
@@ -674,7 +674,7 @@ else fail "commented updater" "matched"; fi
 if grep -q -e secretbox -e tester "$work/all-output"; then
   fail "secrets" "the output names the machine or the user: $(grep -e secretbox -e tester "$work/all-output" | head -n 3)"
 else pass "no output names the machine or its user"; fi
-# Private addresses only from the test range the owner chose, 172.16.250.0/24; none in the script.
+# Private addresses only from the test range, 172.16.250.0/24; none in the script.
 if grep -qE "\b(10|172|192\.168)\.[0-9]+\.[0-9]+" "$script" \
   || grep -oE "\b(10|172|192\.168)\.[0-9]+\.[0-9]+(\.[0-9]+)?" "$0" | grep -qvE '^172\.16\.250\.[0-9]+$'; then
   fail "addresses" "a private address outside 172.16.250.0/24 in the script or its test"

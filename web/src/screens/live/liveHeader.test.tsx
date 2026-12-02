@@ -11,7 +11,7 @@ import { fakeSockets, fakeSourceClass } from '../../video/fakes';
 import { Live } from '../Live';
 
 /*
- * The Live header in the app's top bar (Task 5a): View options and Full screen are in the top
+ * The Live header in the app's top bar: View options and Full screen are in the top
  * bar's end slot on a wide screen, in the "⋯" menu on a phone, and there is no toolbar row.
  */
 

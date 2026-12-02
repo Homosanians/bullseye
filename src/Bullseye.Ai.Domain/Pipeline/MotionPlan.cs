@@ -1,7 +1,7 @@
 namespace Bullseye.Ai.Domain.Pipeline;
 
 /// <summary>
-/// One stretch of the image motion a PTZ command should cause (1k D2, D4), on the frames' own timeline (<see cref="AnalysisFrame"/>'s
+/// One stretch of the image motion a PTZ command should cause, on the frames' own timeline (<see cref="AnalysisFrame"/>'s
 /// time, the camera's clock corrected by its offset): from <see cref="From"/> to <see cref="To"/> every box moves by
 /// <see cref="DxPerS"/> and <see cref="DyPerS"/> (fractions of the frame per second, the motion of the picture, not of the camera),
 /// and its size grows by <see cref="ScalePerS"/>, a rate of the logarithm of the size: over t seconds the size is multiplied by
@@ -18,7 +18,7 @@ public readonly record struct MotionShift(float Dx, float Dy, float Scale)
 }
 
 /// <summary>
-/// The expected image motion of autotrack's own commands (1k D4), from the control host. A new set of segments replaces
+/// The expected image motion of autotrack's own commands, from the control host. A new set of segments replaces
 /// what was planned from its first segment's start on (a new command supersedes the rest of the one before), and segments wholly
 /// before a time the pipeline has stepped past are dropped. Segments are expected to start in the future: motion before the last
 /// detector step is not applied. The pipeline clears the plan when its tracks end (a move that is not ours, new settings, the feed's

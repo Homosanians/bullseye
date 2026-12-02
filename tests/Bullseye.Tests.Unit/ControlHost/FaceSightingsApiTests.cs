@@ -22,7 +22,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The Faces screen's Recent sightings and Unknown faces on a real host (1h Task 12's server side). Every route goes through
+/// The Faces screen's Recent sightings and Unknown faces on a real host (the server side). Every route goes through
 /// <see cref="FaceReaders"/>: the faces feature at view and the cameras whose recordings the user may watch; naming a group needs manage.
 /// Faces are synthetic: placeholder JPEG bytes and made-up unit vectors, one axis per made-up person; no real face or name.
 /// </summary>

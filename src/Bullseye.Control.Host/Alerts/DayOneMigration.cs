@@ -10,7 +10,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Alerts;
 
 /// <summary>
-/// Day one of alert rules (1d Task 15a), once, at the first start of a release that has them, before the dispatcher and the
+/// Day one of alert rules, once, at the first start of a release that has them, before the dispatcher and the
 /// configuration pusher start: today's alert zones, settings and matrix become rules and rows (<see cref="DayOneRules"/>), and
 /// <c>detection.ptz_away_alerts</c> moves into the rules, removed from every layer that stored it. All of it is one transaction of the
 /// control database, with the <c>meta</c> key <see cref="DoneKey"/> that says it ran: it runs once, and a failure leaves everything as it

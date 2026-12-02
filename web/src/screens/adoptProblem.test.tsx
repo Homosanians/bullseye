@@ -10,7 +10,7 @@ import { AdoptProblem } from './AdoptProblem';
 import { describeError } from './errors';
 
 /*
- * Task 56: a camera that answers ONVIF and still cannot be added says which check failed. The mock's
+ * A camera that answers ONVIF and still cannot be added says which check failed. The mock's
  * Dahua (HTTPS on 443, one H.265 main profile) is adopted like any camera; its Snapshot lists a
  * JPEG profile only and gets the no-stream problem with the profile's reason.
  */

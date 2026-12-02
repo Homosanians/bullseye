@@ -3,10 +3,10 @@ using Bullseye.Ai.Domain.Tier2;
 namespace Bullseye.Ai.Domain.SmartSearch;
 
 /// <summary>
-/// An image tower's input from a part of a frame (1g Task 4), as the spike's bench made it (<c>letterbox</c>): the part letterboxed
+/// An image tower's input from a part of a frame, as the model comparison's bench made it (<c>letterbox</c>): the part letterboxed
 /// into the model's square, centred, scaled to fit, down by area averaging and up by bilinear sampling (OpenCV's INTER_AREA and
 /// INTER_LINEAR), the padding the colour of the model's mean (so it is 0 after normalising), then RGB planes of
-/// <c>(value / 255 - mean) / std</c>. Small crops are scaled up: on the spike's set shrunk to distant people, scaling up kept SigLIP 2's
+/// <c>(value / 255 - mean) / std</c>. Small crops are scaled up: on the comparison's set shrunk to distant people, scaling up kept SigLIP 2's
 /// R@10 at EN 0.608 and RU 0.576 for 64 px tall crops, where padding them fell to 0.541 and 0.501. Pure.
 /// </summary>
 public static class EmbedInput

@@ -1,3 +1,4 @@
+import { Info } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
@@ -13,6 +14,9 @@ import { DoDont } from '../../designSystem/DoDont';
 import { CountBars } from '../../components/CountBars';
 import { MenuButton } from '../../components/MenuButton';
 import { SearchField } from '../../components/SearchField';
+import { Icon } from '../../components/Icon';
+import { InfoTip } from '../../components/InfoTip';
+import { FacePicture } from './parts';
 import styles from './faces.module.css';
 import people from './people.module.css';
 import picker from './whoIsThis.module.css';
@@ -157,7 +161,7 @@ function ThresholdSpecimen({ broken }: { broken: boolean }) {
 }
 
 /**
- * "Merge into…" as its dialog draws it (1h Task 16b), inline: the other people told apart by their
+ * "Merge into…" as its dialog draws it, inline: the other people told apart by their
  * samples, both named and what happens, and Merge carrying its own wait.
  */
 function MergeSpecimen({ broken }: { broken: boolean }) {
@@ -342,7 +346,7 @@ function PersonSpecimen({ broken }: { broken: boolean }) {
 }
 
 /**
- * A face list's break between pushes (1h Task 11): the list's card says it in words, and Change
+ * A face list's break between pushes: the list's card says it in words, and Change
  * break opens a short dialog with a DurationField whose empty value follows Bullseye's setting.
  */
 function BreakSpecimen({ broken }: { broken: boolean }) {
@@ -818,6 +822,144 @@ function PersonConditionSpecimen({ broken }: { broken: boolean }) {
   );
 }
 
+const noop = () => undefined;
+const MENU = [
+  { value: 'not', label: 'Not Person A' },
+  { value: 'move', label: 'Move to…' },
+];
+
+/** A tile of Seen N times, its (i) and "⋯" on the words line (the rule) or over the face (the Don't). */
+function Tile({ why, over }: { why: string | null; over: boolean }) {
+  const foot = (why === null ? 0 : 1) + 1;
+  const tip =
+    why === null ? null : (
+      <InfoTip about={why} buttonLabel="Why not a sample" placement="bottom">
+        {why}
+      </InfoTip>
+    );
+  const menu = (
+    <MenuButton
+      rowAction
+      label="More for this sighting"
+      menuLabel="More for this sighting"
+      align="end"
+      options={MENU}
+      onChoose={noop}
+    />
+  );
+  return (
+    <li className={people.tileItem} data-foot={over ? undefined : foot}>
+      <span className={people.tile}>
+        <FacePicture url={null} who="Face on Gate" when="Today 09:41" />
+        <span className={people.tileWords}>
+          <span className={people.tileCamera}>Gate</span>
+          <span className={people.muted}>09:41</span>
+        </span>
+      </span>
+      {over ? (
+        <>
+          {why !== null && (
+            <span
+              style={{
+                position: 'absolute',
+                top: 'var(--space-1)',
+                left: 'var(--space-1)',
+                display: 'inline-flex',
+                padding: 'var(--space-1)',
+                borderRadius: 'var(--radius-control)',
+                background: 'var(--color-accent)',
+                color: 'var(--color-text-on-accent)',
+              }}
+            >
+              <Icon icon={Info} size="sm" />
+            </span>
+          )}
+          <span
+            style={{
+              position: 'absolute',
+              top: 'var(--space-1)',
+              right: 'var(--space-1)',
+              borderRadius: 'var(--radius-control)',
+              background: 'var(--color-surface-raised)',
+            }}
+          >
+            {menu}
+          </span>
+        </>
+      ) : (
+        <span className={people.tileFoot}>
+          {tip}
+          {menu}
+        </span>
+      )}
+    </li>
+  );
+}
+
+function Grid({ over }: { over: boolean }) {
+  return (
+    <ul className={people.foundGrid} aria-label="Too small or unclear" style={{ maxWidth: 260 }}>
+      <Tile why="Too small: 70 px, needs 80" over={over} />
+      <Tile why="Turned away" over={over} />
+    </ul>
+  );
+}
+
+/** Seen N times: the (i) and the "⋯" of a tile sit under the face, never over it. */
+function FaceTileSpecimen() {
+  return (
+    <DoDont
+      good={{
+        example: <Grid over={false} />,
+        why: 'the (i) and the "⋯" end the words line under the face: what they open drops below the tile, and the face stays whole.',
+      }}
+      bad={{
+        example: <Grid over />,
+        why: 'the "⋯" at the face\'s corner opens its menu over the tile, and the (i) is a boxed blue square instead of the app\'s info icon.',
+      }}
+    />
+  );
+}
+
+/** "Add to X?" for a face Bullseye would refuse as a sample: Add off, with why. */
+function Confirm({ refused }: { refused: boolean }) {
+  return (
+    <div className={picker.picker} style={{ maxWidth: 320 }}>
+      <p className={picker.ask}>Add to Person B?</p>
+      <p className={picker.hint}>Also removes it from Person A&rsquo;s samples</p>
+      {refused ? (
+        <p className={picker.hint}>Too small: 70 px, needs 80</p>
+      ) : (
+        <p className={picker.hint} role="alert">
+          Not added. This face is too small to be a sample.
+        </p>
+      )}
+      <div className={picker.answers}>
+        <Button onClick={noop}>Back</Button>
+        <Button variant="primary" disabled={refused} onClick={noop}>
+          Add
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** An Add the server would refuse is never offered: it is off, and the picker says why first. */
+function RefusedAddSpecimen() {
+  return (
+    <DoDont
+      good={{
+        example: <Confirm refused />,
+        why: "Bullseye said the face cannot be a sample (the sighting's own check): Add is off and the reason is there before any press.",
+      }}
+      bad={{
+        example: <Confirm refused={false} />,
+        why: 'Add offered on a face Bullseye refuses, so the press only brings back a refusal.',
+      }}
+    />
+  );
+}
+
 export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-conditions',
@@ -839,7 +981,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-claim',
     title: "Face recognition: a face's claim on a result",
-    rule: '1h Task 13: wherever a face is shown outside the Faces screen (a search result, a review item in the feed, the event\'s details), the person it names is bold with its claim on the line under it: the method, the whole percent (formatPercent) and the word, "face 82%, likely", from faceClaimWords. A face that names no one is Unknown, a middle-tier suggestion a muted line of its own under it, never in the name\'s place. A face under the recognition floor is Face unclear, with no claim or suggestion; the details add Face quality, "0.42", or "0.06, too unclear to recognise: turned away" (faceQualityWords), and offer an unclear face no Identify and no review. Only a user with the faces feature sees it, and only a face from a camera whose recordings they may watch. In the details a manager has Right person and Wrong person (two Buttons, each busy on itself while Bullseye saves the review, pressed once saved, a refusal marked on it; a viewer has neither) and Add to list on any face, named or not: the faces naming dialog (a name and the face lists), never AddToListDialog, because a face may be a new person. A face that names someone, or is one of their samples, asks first (409): Add to Person A or Make a new person.',
+    rule: 'Wherever a face is shown outside the Faces screen (a search result, a review item in the feed, the event\'s details), the person it names is bold with its claim on the line under it: the method, the whole percent (formatPercent) and the word, "face 82%, likely", from faceClaimWords. A face that names no one is Unknown, a middle-tier suggestion a muted line of its own under it, never in the name\'s place. A face under the recognition floor is Face unclear, with no claim or suggestion; the details add Face quality, "0.42", or "0.06, too unclear to recognise: turned away" (faceQualityWords), and offer an unclear face no Identify and no review. Only a user with the faces feature sees it, and only a face from a camera whose recordings they may watch. In the details a manager has Right person and Wrong person (two Buttons, each busy on itself while Bullseye saves the review, pressed once saved, a refusal marked on it; a viewer has neither) and Add to list on any face, named or not: the faces naming dialog (a name and the face lists), never AddToListDialog, because a face may be a new person. A face that names someone, or is one of their samples, asks first (409): Add to Person A or Make a new person.',
     draw: () => (
       <DoDont
         good={{
@@ -856,7 +998,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-who-is-this',
     title: 'Face recognition: Identify',
-    rule: "One picker names every face a manager is shown: a group of unknown faces, a Recent sightings row (after the row's link, outside it), a face in the event's details, and a sample cut from a sighting on a person's card (Select, then one sample). Identify is a link button; it opens WhoIsThis in a Popover beside it, or a BottomSheet on a phone. A search field (a combobox; its placeholder Name or new person) over the people: Looks like first, the person Bullseye links the face to (a group's linkedPerson, or the person a sighting names with its word; never a suggestion), then People, everyone else with their face; typed words narrow them, each with its samples, and the last row is New person: and the words. The words highlight a person only on their whole name, any case, else the new person (\"Ann\" never picks \"Anna\"); the arrows move the highlight, Enter picks it, a press picks any. A person picked asks once in place, Add to Person A? with Back and Add; New person names the faces at once, and faces that look like someone ask first: Make a new person or Add to Person A. A refusal is said in Bullseye's words in an ErrorBlock in the picker, which stays open; it closes on success. The lists are not asked here: they are the person card's In lists, Change.",
+    rule: "One picker names every face a manager is shown: a group of unknown faces, a Recent sightings row (after the row's link, outside it), a face in the event's details, and a sample cut from a sighting on a person's card (Select, then one sample). Identify is a link button; it opens WhoIsThis in a Popover beside it, or a BottomSheet on a phone. A search field (a combobox; its placeholder Name or new person) over the people: Looks like first, the person Bullseye links the face to (a group's linkedPerson, or the person a sighting names with its word; never a suggestion), then People, everyone else with their face; typed words narrow them, each with its samples, and the last row is New person: and the words. The words highlight a person only on their whole name, any case, else the new person (\"Person\" never picks \"Person A\"); the arrows move the highlight, Enter picks it, a press picks any. A person picked asks once in place, Add to Person A? with Back and Add; New person names the faces at once, and faces that look like someone ask first: Make a new person or Add to Person A. A refusal is said in Bullseye's words in an ErrorBlock in the picker, which stays open; it closes on success. The lists are not asked here: they are the person card's In lists, Change.",
     draw: () => (
       <DoDont
         good={{
@@ -890,7 +1032,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-photo',
     title: 'Face recognition: enrolling from a photo',
-    rule: "1h Q6: Upload photo (a Button over the person's face on their card) opens FacePhotoDialog, and New person holds the same FacePhotoPicker under its name. Choose a photo is a Button over a hidden file input, busy while the browser decodes the photo and Bullseye reads its pixels; the face found is then shown as the square crop that would be kept (96 px), beside Choose another photo and a muted hint that only the face is kept, with no metadata. Save (Create in New person) is disabled until a face is shown, busy on itself, and closes the dialog on success. A refused photo (no face, two faces, a face too small or blurred) says why under Choose a photo in the danger text, as a refused field, and nothing is held. The photo itself is never drawn and its file name never shown: only the pixels go to Bullseye.",
+    rule: "Upload photo (a Button over the person's face on their card) opens FacePhotoDialog, and New person holds the same FacePhotoPicker under its name. Choose a photo is a Button over a hidden file input, busy while the browser decodes the photo and Bullseye reads its pixels; the face found is then shown as the square crop that would be kept (96 px), beside Choose another photo and a muted hint that only the face is kept, with no metadata. Save (Create in New person) is disabled until a face is shown, busy on itself, and closes the dialog on success. A refused photo (no face, two faces, a face too small or blurred) says why under Choose a photo in the danger text, as a refused field, and nothing is held. The photo itself is never drawn and its file name never shown: only the pixels go to Bullseye.",
     draw: () => (
       <DoDont
         good={{
@@ -907,7 +1049,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-sightings',
     title: 'Face recognition: recent sightings',
-    rule: '1h Task 12: a sighting is a row of a bordered list with hairlines, as a plate read, never a wide Table. The row is a link that plays its moment from Bullseye\'s lead-in. It shows the face (a square StillImage, no time chip), then the person it names in bold, or Unknown. A name always comes with its method, whole percent and word on the line under it ("face 82%, likely", formatPercent). A middle-tier suggestion is a muted line of its own, "Might be Person A, face crops + body 47%", with no word, and never stands in the name\'s place. A person without the score and word that named them (a small face or a body link only links a track) is drawn as Unknown. A face under the recognition floor reads Face unclear in the name\'s place, with no claim, no suggestion and no Identify; its quality and why it is unclear are in the event\'s details only, never on the row. Then the camera and the time, and the lists of a named person as neutral Badges.',
+    rule: 'A sighting is a row of a bordered list with hairlines, as a plate read, never a wide Table. The row is a link that plays its moment from Bullseye\'s lead-in. It shows the face (a square StillImage, no time chip), then the person it names in bold, or Unknown. A name always comes with its method, whole percent and word on the line under it ("face 82%, likely", formatPercent). A middle-tier suggestion is a muted line of its own, "Might be Person A, face crops + body 47%", with no word, and never stands in the name\'s place. A person without the score and word that named them (a small face or a body link only links a track) is drawn as Unknown. A face under the recognition floor reads Face unclear in the name\'s place, with no claim, no suggestion and no Identify; its quality and why it is unclear are in the event\'s details only, never on the row. Then the camera and the time, and the lists of a named person as neutral Badges.',
     draw: () => (
       <DoDont
         good={{
@@ -941,13 +1083,13 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'module-choice',
     title: 'Face recognition: a choice of a few',
-    rule: "Module settings tabs, Task 5: a module's setting of two to four values is a `choice` field spec, drawn as ChoiceSetting's segmented capsule on its tab and in a camera's block (Middle tier: Automatic, On, Off); a number of days is a number with its unit, its (i) the server's description (Keep face vectors of unknown people for: 0 keeps them as long as their objects). Unknown faces' own days are not drawn.",
+    rule: "Module settings tabs: a module's setting of two to four values is a `choice` field spec, drawn as ChoiceSetting's segmented capsule on its tab and in a camera's block (Middle tier: Automatic, On, Off); a number of days is a number with its unit, its (i) the server's description (Keep face vectors of unknown people for: 0 keeps them as long as their objects). Unknown faces' own days are not drawn.",
     draw: () => <ChoiceSpecimen />,
   },
   {
     id: 'face-threshold',
     title: 'Face recognition: a proposed threshold',
-    rule: "1h Task 14: the match threshold's row on the module's tab says its calibration in its own note: Not calibrated yet until a threshold is accepted, then Calibrated on and the day; a proposal in words (Raise to 35% suggested, Lower to 23% suggested) with a text Button Accept 35% beside it. Accept writes at once, outside the Save bar and audited: waiting on itself, a refusal marked on itself, and the page reads its settings again. It is disabled while the threshold has an unsaved edit. Accept is the row's noteAction, never in the field's description; it sends the value it shows (409 if the proposal moved), and waits with its reason while the row holds an edit or a Save is on its way. Calibrated on shows only while the value in force is the one accepted, else Set by hand. A camera's own row says none of it.",
+    rule: "The match threshold's row on the module's tab says its calibration in its own note: Not calibrated yet until a threshold is accepted, then Calibrated on and the day; a proposal in words (Raise to 35% suggested, Lower to 23% suggested) with a text Button Accept 35% beside it. Accept writes at once, outside the Save bar and audited: waiting on itself, a refusal marked on itself, and the page reads its settings again. It is disabled while the threshold has an unsaved edit. Accept is the row's noteAction, never in the field's description; it sends the value it shows (409 if the proposal moved), and waits with its reason while the row holds an edit or a Save is on its way. Calibrated on shows only while the value in force is the one accepted, else Set by hand. A camera's own row says none of it.",
     draw: () => (
       <DoDont
         good={{
@@ -996,9 +1138,21 @@ export const SPECIMENS: readonly Specimen[] = [
     ),
   },
   {
+    id: 'face-tile',
+    title: "Face recognition: a face tile's (i) and ⋯",
+    rule: "Seen N times is two grids: Can be a sample, and Too small or unclear. A tile is the face, then a words line, the camera and the time. Its InfoTip (Why not a sample: Too small: 70 px, needs 80, Turned away, Blurred, Face unclear or No face kept, the app's own info icon, no box) and a manager's ⋯ (MenuButton rowAction: Add as sample where it can be one, Not <name>, Move to…) end that words line, never over the face, so the tip and the menu open below the tile (2026-12-02). An edited tile is put back in place, or leaves the grid once it no longer names the person; a Recent sightings row likewise leaves a filtered list it no longer matches. Don't: the ⋯ at the face's corner, its menu over the tile, or the (i) as a boxed blue square.",
+    draw: () => <FaceTileSpecimen />,
+  },
+  {
+    id: 'refused-add',
+    title: 'Face recognition: an Add Bullseye would refuse',
+    rule: "Every Identify, Move to… and Add as sample on one face follows Bullseye's own check of that face (its sample check): where it would refuse, the Add is disabled and the reason is said before any press (Too small: 70 px, needs 80), in the picker's confirm and on the row. Bullseye's questions still come after a press: a face that looks like someone else, one split off from the person earlier, and one said not to be them (You said this is not <name>. Add anyway?), each asked once with Back and Add anyway. A Move of a face that is the person's own sample says Also removes it from <name>'s samples. Don't: an enabled Add that only brings back a refusal.",
+    draw: () => <RefusedAddSpecimen />,
+  },
+  {
     id: 'face-merge',
     title: 'Face recognition: merging two people',
-    rule: '1h Task 16b: a person\'s card has Merge into… in its "…" menu beside the name, for a faces manager. It opens a compact Modal: a Select of the other people the manager is shown, each with their samples so two of the same name are told apart, then a muted line that names both people with their samples and says what happens: the person merged in goes, the one kept keeps their name and gets the samples of both, every list either was on, and the sightings, reviews and saved filters of the one merged in; how many samples are dropped, only when the two together hold more than 20; and that it cannot be undone. Merge is destructive, busy on itself while Bullseye answers, closes the dialog on success and marks a refusal on itself (a manager who may not watch every camera of either person\'s data is refused).',
+    rule: 'A person\'s card has Merge into… in its "…" menu beside the name, for a faces manager. It opens a compact Modal: a Select of the other people the manager is shown, each with their samples so two of the same name are told apart, then a muted line that names both people with their samples and says what happens: the person merged in goes, the one kept keeps their name and gets the samples of both, every list either was on, and the sightings, reviews and saved filters of the one merged in; how many samples are dropped, only when the two together hold more than 20; and that it cannot be undone. Merge is destructive, busy on itself while Bullseye answers, closes the dialog on success and marks a refusal on itself (a manager who may not watch every camera of either person\'s data is refused).',
     draw: () => (
       <DoDont
         good={{
@@ -1015,7 +1169,7 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'face-list-break',
     title: "Face recognition: a list's break between pushes",
-    rule: "1h Task 11: a face list's card says its break between pushes about one person on one camera in words (Bullseye's setting, none, or its own such as 5 min) beside a Change break link. The link opens a short Modal with a DurationField (a number and its unit, the empty field's placeholder \"Bullseye's setting\"), Cancel and Save. Save is busy on itself, closes the dialog on success and marks a refusal on itself; nothing is written under the card. Empty follows faces.list_cooldown; 0 is no break; a day at most.",
+    rule: "A face list's card says its break between pushes about one person on one camera in words (Bullseye's setting, none, or its own such as 5 min) beside a Change break link. The link opens a short Modal with a DurationField (a number and its unit, the empty field's placeholder \"Bullseye's setting\"), Cancel and Save. Save is busy on itself, closes the dialog on success and marks a refusal on itself; nothing is written under the card. Empty follows faces.list_cooldown; 0 is no break; a day at most.",
     draw: () => (
       <DoDont
         good={{

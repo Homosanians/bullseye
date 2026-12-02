@@ -34,15 +34,6 @@ vi.mock('../../push/pushSetup', async (importOriginal) => {
   };
 });
 
-const LIVE_ONLY: Me = {
-  ...ADMIN_ME,
-  id: 'ben',
-  name: 'Ben',
-  isAdmin: false,
-  level: 'custom',
-  permissions: ['live'],
-};
-
 beforeEach(() => {
   push.state = 'off';
   push.device = null;
@@ -288,27 +279,8 @@ test('the Notifications page is in the settings, with the offline time for an ad
     await screen.findByRole('spinbutton', { name: 'Stream counts as down after' }),
   ).toBeVisible();
   expect(screen.getByRole('heading', { name: 'Mail server' })).toBeVisible();
-  expect(screen.getByRole('heading', { name: 'Your e-mail address' })).toBeVisible();
-});
-
-test('a user who is not an admin opens the Notifications page: their own subscriptions, no server settings', async () => {
-  // The server-wide settings are for admins only (403 to others): the page must not wait on them.
-  const harness = setup({ as: 'live', me: LIVE_ONLY });
-  const forbidden: Fetch = (input, init) =>
-    input.replace(/^api\/v1\//, '') === 'settings' && (init?.method ?? 'GET') === 'GET'
-      ? Promise.resolve(
-          new Response(JSON.stringify({ status: 403, title: 'Forbidden' }), {
-            status: 403,
-            headers: { 'content-type': 'application/problem+json' },
-          }),
-        )
-      : harness.box.fetch(input, init);
-  show(<Routed />, { ...harness, api: createApiClient({ fetch: forbidden }) });
-
-  expect(await screen.findByRole('heading', { name: 'Your e-mail address' })).toBeVisible();
-  expect(screen.queryByText('Loading settings…')).toBeNull();
-  expect(screen.queryByRole('heading', { name: 'Mail server' })).toBeNull();
-  expect(screen.queryByRole('spinbutton', { name: 'Stream counts as down after' })).toBeNull();
+  // How notices reach one person is in Preferences.
+  expect(screen.queryByText('E-mail address')).toBeNull();
 });
 
 /** The settings save bar's Save: the button beside the unsaved count, not a card's own. */
@@ -351,15 +323,9 @@ test('the break between pushes starts at a minute, saves seconds through the sav
   });
 });
 
-test('the break between pushes is for admins only', async () => {
-  show(<Routed />, setup({ as: 'live', me: LIVE_ONLY }));
-
-  expect(await screen.findByRole('heading', { name: 'Your e-mail address' })).toBeVisible();
-  expect(screen.queryByRole('spinbutton', { name: 'Break between pushes' })).toBeNull();
-});
-
 test.each([
-  ['push', 'Notifications › This device'],
+  // How push reaches one person is in Preferences: found as its link.
+  ['push', 'Preferences › Push notifications'],
   ['e-mail', 'Notifications › Mail server'],
   ['offline', 'Notifications › Camera health'],
   ['flapping', 'Notifications › Camera health'],

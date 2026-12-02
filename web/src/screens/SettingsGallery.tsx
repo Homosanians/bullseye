@@ -74,7 +74,7 @@ function RetentionGridDemo({ start }: { start: GridState }) {
       if (!report.blocked) setDrafted(report.grid);
     },
   });
-  // The one source of the numbers (look C, Task 7): 4 days of HQ and 14 of LQ fit, events reach 7 and 9 days.
+  // The one source of the numbers: 4 days of HQ and 14 of LQ fit, events reach 7 and 9 days.
   const numbers = cellNumbers(
     edit.grid,
     {
@@ -97,7 +97,7 @@ function RetentionGridDemo({ start }: { start: GridState }) {
   );
 }
 
-/** The retention grid (retention grid plan, Task 5): the three presets, Custom, and a cell in error. */
+/** The retention grid: the three presets, Custom, and a cell in error. */
 function RetentionGrids() {
   return (
     <section
@@ -124,7 +124,7 @@ function RetentionGrids() {
 }
 
 /**
- * The settings-area components (Task 42) and the list and panel parts of Devices (Task 43) on one page, at `#/gallery/settings`: a development
+ * The settings-area components and the list and panel parts of Devices on one page, at `#/gallery/settings`: a development
  * page next to design-system/index.html. It is apart from `#/gallery`, whose names the e2e
  * dimension check looks up.
  */
@@ -374,7 +374,7 @@ export function SettingsGallery() {
           </Button>
         </div>
 
-        {/* Task 43: the filter column of a list, and a panel overview's readings and soft link. */}
+        {/* The filter column of a list, and a panel overview's readings and soft link. */}
         <div style={{ display: 'flex', gap: 'var(--space-4)', alignItems: 'flex-start' }}>
           <FilterColumn
             label="Example filters"

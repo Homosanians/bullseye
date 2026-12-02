@@ -1,5 +1,5 @@
 /*
- * A tile's sound (D13): every tile starts muted, one tile at a time is unmuted (unmuting one mutes
+ * A tile's sound: every tile starts muted, one tile at a time is unmuted (unmuting one mutes
  * the one that was playing), and nothing remembers it across reloads: the state lives in this
  * module only.
  */

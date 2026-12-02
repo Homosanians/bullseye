@@ -5,7 +5,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>
-/// One face in a person's gallery (D8): the aligned crop's file, its vector with the model and version that made it, where it came
+/// One face in a person's gallery: the aligned crop's file, its vector with the model and version that made it, where it came
 /// from (a sighting's object, or an uploaded photo) and its quality.
 /// </summary>
 /// <param name="Source"><c>sighting</c> or <c>upload</c>.</param>
@@ -25,7 +25,7 @@ public sealed record FaceSample(
     string? CameraId = null);
 
 /// <summary>
-/// The galleries of the faces module's people: <c>faces_samples</c> in <c>control.sqlite</c> (1h Task 3), the module's own table. A
+/// The galleries of the faces module's people: <c>faces_samples</c> in <c>control.sqlite</c>, the module's own table. A
 /// sample is kept until it is removed or replaced, or its person is deleted; the events purge never reaches it, so a gallery vector
 /// outlives the sighting it came from. Every delete takes the rows in one transaction and the crop files they named after it commits.
 /// A person with samples is deleted here (<see cref="DeleteIdentity"/>): the identity row alone cannot be deleted while it has samples,
@@ -58,7 +58,7 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
         return registry.All.SingleOrDefault(manifest => manifest.Tables.Any(table => !table.Shared && table.Database == "control" && table.Table == Table))?.Id;
     }
 
-    /// <summary>The most samples one person has (D8); a better one replaces the lowest quality.</summary>
+    /// <summary>The most samples one person has; a better one replaces the lowest quality.</summary>
     public const int MostPerIdentity = 20;
 
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
@@ -74,87 +74,12 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     public FaceSample? Add(string identityId, string cropRef, string source, string? sourceObjectId, double quality, string model,
         string modelVersion, IReadOnlyList<float> vector, string addedBy, string? cameraId = null)
     {
-        ArgumentNullException.ThrowIfNull(identityId);
-        ArgumentException.ThrowIfNullOrEmpty(cropRef);
-        ArgumentNullException.ThrowIfNull(source);
-        ArgumentNullException.ThrowIfNull(model);
-        ArgumentNullException.ThrowIfNull(modelVersion);
-        ArgumentNullException.ThrowIfNull(addedBy);
-        if (source is not ("sighting" or "upload"))
-        {
-            throw new ArgumentException($"A sample comes from a sighting or an upload, not {source}.", nameof(source));
-        }
-
-        byte[] encoded = EmbeddingVectors.Encode(vector);
-        DateTimeOffset now = time.GetUtcNow();
-        var sample = new FaceSample(GlobalIds.New(now, Random), identityId, cropRef, source, sourceObjectId, quality, model, modelVersion,
-            [.. vector], addedBy, now, cameraId);
+        FaceSample sample = Unsaved(identityId, cropRef, source, sourceObjectId, quality, model, modelVersion, vector, addedBy, cameraId);
         var files = new List<string>();
         bool added = database.Write((connection, transaction) =>
         {
             files.Clear();
-            using (SqliteCommand person = connection.CreateCommand())
-            {
-                person.Transaction = transaction;
-                person.CommandText = "SELECT 1 FROM identities WHERE id = $identity AND module = $module AND kind = 'person';";
-                person.Parameters.AddWithValue("$identity", identityId);
-                person.Parameters.AddWithValue("$module", module);
-                if (person.ExecuteScalar() is null)
-                {
-                    return false;
-                }
-            }
-
-            using (SqliteCommand count = connection.CreateCommand())
-            {
-                count.Transaction = transaction;
-                count.CommandText = "SELECT count(*), min(quality) FROM faces_samples WHERE identity_id = $identity;";
-                count.Parameters.AddWithValue("$identity", identityId);
-                using SqliteDataReader reader = count.ExecuteReader();
-                reader.Read();
-                if (reader.GetInt64(0) >= MostPerIdentity)
-                {
-                    if (quality <= reader.GetDouble(1))
-                    {
-                        return false;
-                    }
-
-                    reader.Close();
-                    using SqliteCommand lowest = connection.CreateCommand();
-                    lowest.Transaction = transaction;
-                    lowest.CommandText = """
-                        DELETE FROM faces_samples WHERE id IN (
-                            SELECT id FROM faces_samples WHERE identity_id = $identity ORDER BY quality, added_ms, id
-                            LIMIT (SELECT count(*) FROM faces_samples WHERE identity_id = $identity) - $most + 1)
-                        RETURNING crop_ref;
-                        """;
-                    lowest.Parameters.AddWithValue("$identity", identityId);
-                    lowest.Parameters.AddWithValue("$most", MostPerIdentity);
-                    ReadFiles(lowest, files);
-                }
-            }
-
-            using SqliteCommand insert = connection.CreateCommand();
-            insert.Transaction = transaction;
-            insert.CommandText = $"""
-                INSERT INTO faces_samples ({Columns})
-                VALUES ($id, $identity, $crop, $source, $object, $quality, $model, $version, $dim, $vector, $by, $at, $camera);
-                """;
-            insert.Parameters.AddWithValue("$id", sample.Id);
-            insert.Parameters.AddWithValue("$identity", identityId);
-            insert.Parameters.AddWithValue("$crop", cropRef);
-            insert.Parameters.AddWithValue("$source", source);
-            insert.Parameters.AddWithValue("$object", (object?)sourceObjectId ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$camera", (object?)cameraId ?? DBNull.Value);
-            insert.Parameters.AddWithValue("$quality", quality);
-            insert.Parameters.AddWithValue("$model", model);
-            insert.Parameters.AddWithValue("$version", modelVersion);
-            insert.Parameters.AddWithValue("$dim", vector.Count);
-            insert.Parameters.AddWithValue("$vector", encoded);
-            insert.Parameters.AddWithValue("$by", addedBy);
-            insert.Parameters.AddWithValue("$at", now.ToUnixTimeMilliseconds());
-            insert.ExecuteNonQuery();
-            return true;
+            return Insert(connection, transaction, sample, files);
         });
 
         if (!added)
@@ -173,8 +98,163 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     }
 
     /// <summary>
+    /// A sample made but not yet written, for <see cref="Move"/>: its crop is the caller's file until then, and goes when it is not
+    /// written. The arguments are <see cref="Add"/>'s.
+    /// </summary>
+    internal FaceSample Unsaved(string identityId, string cropRef, string source, string? sourceObjectId, double quality, string model,
+        string modelVersion, IReadOnlyList<float> vector, string addedBy, string? cameraId = null)
+    {
+        ArgumentNullException.ThrowIfNull(identityId);
+        ArgumentException.ThrowIfNullOrEmpty(cropRef);
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(model);
+        ArgumentNullException.ThrowIfNull(modelVersion);
+        ArgumentNullException.ThrowIfNull(addedBy);
+        if (source is not ("sighting" or "upload"))
+        {
+            throw new ArgumentException($"A sample comes from a sighting or an upload, not {source}.", nameof(source));
+        }
+
+        DateTimeOffset now = time.GetUtcNow();
+        return new FaceSample(GlobalIds.New(now, Random), identityId, cropRef, source, sourceObjectId, quality, model, modelVersion,
+            [.. vector], addedBy, now, cameraId);
+    }
+
+    /// <summary>
+    /// Moves a track's face off one person as one change of <c>control.sqlite</c> (Move to…, 2026-12-02): <paramref name="newPerson"/>
+    /// written when given (<see cref="IdentityStore.Unsaved"/>); <paramref name="sample"/> added to its person by <see cref="Add"/>'s rule
+    /// (none when null: they hold the face already); every sample of <paramref name="fromId"/> cut from <paramref name="objectId"/>
+    /// removed, by both ids; and last <paramref name="alongside"/>, the part kept in the other database, before the commit. Anything that
+    /// throws undoes all of it and the sample's crop goes, so no person, sample or crop is left half made. Once committed, the crops of the
+    /// samples removed or replaced go and the galleries are read again. False when the sample was not added (no such person, or not better
+    /// than their <see cref="MostPerIdentity"/>): nothing is written then, and <paramref name="alongside"/> is not run.
+    /// </summary>
+    public bool Move(string fromId, string objectId, FaceSample? sample, Identity? newPerson, Action alongside)
+    {
+        ArgumentNullException.ThrowIfNull(fromId);
+        ArgumentNullException.ThrowIfNull(objectId);
+        ArgumentNullException.ThrowIfNull(alongside);
+        List<string> own = sample is null ? [] : [sample.CropRef];
+        var files = new List<string>();
+        bool moved;
+        try
+        {
+            moved = database.Write((connection, transaction) =>
+            {
+                files.Clear();
+                if (newPerson is not null)
+                {
+                    IdentityStore.Insert(connection, transaction, newPerson);
+                }
+
+                if (sample is not null && !Insert(connection, transaction, sample, files))
+                {
+                    // Undone by the throw, with a person written above.
+                    throw new NotAdded();
+                }
+
+                DeleteCutFrom(connection, transaction, fromId, objectId, files);
+                alongside();
+                return true;
+            });
+        }
+        catch (NotAdded)
+        {
+            moved = false;
+        }
+        catch
+        {
+            DeleteFiles(own);
+            throw;
+        }
+
+        if (!moved)
+        {
+            DeleteFiles(own);
+            return false;
+        }
+
+        DeleteFiles(files);
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>A move's sample that was not added: its transaction is undone.</summary>
+    private sealed class NotAdded : Exception;
+
+    /// <summary>
+    /// Writes a sample inside the caller's transaction by the cap's rule: a full gallery's lowest-quality sample replaced (its crop added
+    /// to <paramref name="files"/>); false, nothing written, when the sample is no better or its person is no person of this module.
+    /// </summary>
+    private bool Insert(SqliteConnection connection, SqliteTransaction transaction, FaceSample sample, List<string> files)
+    {
+        using (SqliteCommand person = connection.CreateCommand())
+        {
+            person.Transaction = transaction;
+            person.CommandText = "SELECT 1 FROM identities WHERE id = $identity AND module = $module AND kind = 'person';";
+            person.Parameters.AddWithValue("$identity", sample.IdentityId);
+            person.Parameters.AddWithValue("$module", module);
+            if (person.ExecuteScalar() is null)
+            {
+                return false;
+            }
+        }
+
+        using (SqliteCommand count = connection.CreateCommand())
+        {
+            count.Transaction = transaction;
+            count.CommandText = "SELECT count(*), min(quality) FROM faces_samples WHERE identity_id = $identity;";
+            count.Parameters.AddWithValue("$identity", sample.IdentityId);
+            using SqliteDataReader reader = count.ExecuteReader();
+            reader.Read();
+            if (reader.GetInt64(0) >= MostPerIdentity)
+            {
+                if (sample.Quality <= reader.GetDouble(1))
+                {
+                    return false;
+                }
+
+                reader.Close();
+                using SqliteCommand lowest = connection.CreateCommand();
+                lowest.Transaction = transaction;
+                lowest.CommandText = """
+                    DELETE FROM faces_samples WHERE id IN (
+                        SELECT id FROM faces_samples WHERE identity_id = $identity ORDER BY quality, added_ms, id
+                        LIMIT (SELECT count(*) FROM faces_samples WHERE identity_id = $identity) - $most + 1)
+                    RETURNING crop_ref;
+                    """;
+                lowest.Parameters.AddWithValue("$identity", sample.IdentityId);
+                lowest.Parameters.AddWithValue("$most", MostPerIdentity);
+                ReadFiles(lowest, files);
+            }
+        }
+
+        using SqliteCommand insert = connection.CreateCommand();
+        insert.Transaction = transaction;
+        insert.CommandText = $"""
+            INSERT INTO faces_samples ({Columns})
+            VALUES ($id, $identity, $crop, $source, $object, $quality, $model, $version, $dim, $vector, $by, $at, $camera);
+            """;
+        insert.Parameters.AddWithValue("$id", sample.Id);
+        insert.Parameters.AddWithValue("$identity", sample.IdentityId);
+        insert.Parameters.AddWithValue("$crop", sample.CropRef);
+        insert.Parameters.AddWithValue("$source", sample.Source);
+        insert.Parameters.AddWithValue("$object", (object?)sample.SourceObjectId ?? DBNull.Value);
+        insert.Parameters.AddWithValue("$camera", (object?)sample.CameraId ?? DBNull.Value);
+        insert.Parameters.AddWithValue("$quality", sample.Quality);
+        insert.Parameters.AddWithValue("$model", sample.Model);
+        insert.Parameters.AddWithValue("$version", sample.ModelVersion);
+        insert.Parameters.AddWithValue("$dim", sample.Vector.Count);
+        insert.Parameters.AddWithValue("$vector", EmbeddingVectors.Encode(sample.Vector));
+        insert.Parameters.AddWithValue("$by", sample.AddedBy);
+        insert.Parameters.AddWithValue("$at", sample.Added.ToUnixTimeMilliseconds());
+        insert.ExecuteNonQuery();
+        return true;
+    }
+
+    /// <summary>
     /// Raised after a sample was added, removed or replaced, or a person's gallery deleted, once the change is committed: the face index
-    /// reads the galleries again (1h Task 6, D4).
+    /// reads the galleries again.
     /// </summary>
     public event Action? Changed;
 
@@ -190,7 +270,7 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     }
 
     /// <summary>
-    /// Every enrolled person's samples, by person, best quality first: the galleries matching compares with (1h D4). Only people of this
+    /// Every enrolled person's samples, by person, best quality first: the galleries matching compares with. Only people of this
     /// module, of kind <c>person</c>.
     /// </summary>
     public IReadOnlyList<FaceSample> All()
@@ -207,8 +287,8 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     }
 
     /// <summary>
-    /// The crop of every sample, of any person and any module: files face retention never deletes, whatever a sighting's row names (1h
-    /// Task 8).
+    /// The crop of every sample, of any person and any module: files face retention never deletes, whatever a sighting's row
+    /// names.
     /// </summary>
     public IReadOnlySet<string> CropRefs()
     {
@@ -281,9 +361,24 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     }
 
     /// <summary>
+    /// Deletes the samples of one person cut from one track, inside the caller's transaction (<see cref="Move"/>: the face a move takes off
+    /// a person leaves their gallery too), naming their crops in <paramref name="files"/>. By both ids, so another person's sample or
+    /// another track's is never reached; none there deletes nothing.
+    /// </summary>
+    private static void DeleteCutFrom(SqliteConnection connection, SqliteTransaction transaction, string identityId, string objectId, List<string> files)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM faces_samples WHERE identity_id = $identity AND source_object_id = $object RETURNING crop_ref;";
+        command.Parameters.AddWithValue("$identity", identityId);
+        command.Parameters.AddWithValue("$object", objectId);
+        ReadFiles(command, files);
+    }
+
+    /// <summary>
     /// Deletes a person of the faces module from <c>control.sqlite</c> in one transaction: the gallery (samples and their vectors), then
     /// the identity with its members, list memberships, cooldowns and reviewed matches (ON DELETE CASCADE); then the gallery's crop files.
-    /// The sightings in <c>logs.sqlite</c> are <see cref="FaceSightingStore.DeleteObjects"/>'s (<see cref="Faces.IdentityDeletion"/> runs both, D11).
+    /// The sightings in <c>logs.sqlite</c> are <see cref="FaceSightingStore.DeleteObjects"/>'s (<see cref="Faces.IdentityDeletion"/> runs both).
     /// False when there was no such person.
     /// </summary>
     public bool DeleteIdentity(string identityId)
@@ -328,7 +423,7 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
 
         // The person's gallery folder is named by their id. A stop after the rows committed and before their files went left files no
         // row names: they are found by the id's folder and go (none another sample names), then the folder once empty, also when this
-        // call found no person (a retry after that stop, 1h Task 16, PR 486 review).
+        // call found no person (a retry after that stop, PR 486).
         SweepGallery(identityId);
 
         if (deleted)
@@ -343,7 +438,7 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     }
 
     /// <summary>
-    /// The last step of a merge of two people (1h Task 16b), both people of this module: every sample of <paramref name="fromId"/> becomes
+    /// The last step of a merge of two people, both people of this module: every sample of <paramref name="fromId"/> becomes
     /// one of <paramref name="intoId"/>'s and the person merged in goes. Each crop is copied into the kept person's gallery folder first (a
     /// second run copies over the first); then, in one transaction, the rows move by sample id, the kept person keeps at most
     /// <see cref="MostPerIdentity"/> (the lowest quality go, as in <see cref="Add"/>'s replace) and the merged person's identity row goes, with

@@ -7,7 +7,7 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1g Task 18: the index's costs the plan's reviews left to measure, timed on the machine that runs them (CI's unit stage leaves
+/// The index's costs left to measure, timed on the machine that runs them (CI's unit stage leaves
 /// Category=Measurement out; <c>tools/gate/measure-1g.sh bench</c> runs them): Pack's memory peak, the older hours read from SQLite past
 /// the resident cap, the camera hours behind the not-searched spans over a month, and the saved filter's best cosine per object. Each
 /// records its figures through <see cref="BenchOutput"/> and checks one only when the owner's figure for it is in the environment: none is
@@ -157,7 +157,7 @@ public sealed class VectorIndexMeasurementTests : IDisposable
     }
 
     /// <summary>
-    /// A saved filter's <c>describes</c> condition over a long span asks each candidate object's best cosine (D14), one read of its rows
+    /// A saved filter's <c>describes</c> condition over a long span asks each candidate object's best cosine, one read of its rows
     /// a candidate: its time an object, over 5,000 objects of 3 crops each.
     /// </summary>
     [Fact]

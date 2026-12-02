@@ -1,6 +1,6 @@
 /*
  * The coverage a time scroller draws, in blocks of time kept in the browser (timeline/timeBlocks.ts):
- * one camera's, or each camera of the grid's (Task 68), joined into the one window the scroller
+ * one camera's, or each camera of the grid's, joined into the one window the scroller
  * and the player read (`LoadedCoverage`).
  */
 import { useEffect, useMemo, useSyncExternalStore } from 'react';

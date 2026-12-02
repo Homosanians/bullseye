@@ -1,13 +1,13 @@
 # ModelExport
 
-The build-machine container that makes the detector models' ONNX files (plan decision D25). Python lives only here;
+The build-machine container that makes the detector models' ONNX files. Python lives only here;
 it is never part of the product image. Its output is a set of `.onnx` files in a git-ignored folder. Weights are never
 committed; each file is pinned by its SHA-256 where the image build uses it.
 
 - `Dockerfile`: a Python image pinned by digest, the packages of `requirements.txt` (every one pinned), and the
   RT-DETR and D-FINE repositories at pinned commits.
 - `export.sh`: one function per model family. One fixed opset (17). Each run ends by printing every file's SHA-256, its opset,
-  and its input and output names and shapes, which decide the model family (`detr` against `detr-post`, decision D2).
+  and its input and output names and shapes, which decide the model family (`detr` against `detr-post`).
 - `compose.yaml`: runs it as a one-off container of the `bullseye-dev` project.
 
 ```
@@ -18,12 +18,12 @@ MODELS_OUT=<folder> docker compose -p bullseye-dev -f tools/ModelExport/compose.
 Models: `yolo11n`, `yolo11s`, `yolo26n`, `yolo26s`, `rtdetr-r18`, `rfdetr-n`, `rfdetr-s`, `dfine-n`, `dfine-s`, or `all`. YOLOX's own ONNX file
 needs no export; take `yolox_s.onnx` from the YOLOX `0.1.1rc0` release.
 
-The numbers and licences of each model are in the 1d spike notes.
+The licence of each shipped model is in `deploy/licenses/models/`.
 
-## Smart search (1g Task 4)
+## Smart search
 
-`smart_search.py` makes the four smart search files of `src/Bullseye.Ai.Inference/models.json` from the 1g spike's fp32 exports of
-each model's two towers (`embed_bench.py export`): SigLIP 2 B/16-224 and MobileCLIP2-S0. It runs in this image with the spike's
+`smart_search.py` makes the four smart search files of `src/Bullseye.Ai.Inference/models.json` from fp32 exports of
+each model's two towers, made when the smart search models were chosen: SigLIP 2 B/16-224 and MobileCLIP2-S0. It runs in this image with that comparison's
 Python libraries (open_clip) on `EXTRA_PATH` and the models' Hugging Face cache offline; nothing is downloaded.
 
 - `text <tokenizer.json> <text.onnx> <out> fp16 --trim`: SigLIP 2's text tower with its 256,000-row vocabulary table cut to the
@@ -34,11 +34,11 @@ Python libraries (open_clip) on `EXTRA_PATH` and the models' Hugging Face cache 
   its metadata.
 - `ids siglip|clip <sentence>...`: the upstream tokenizer's ids, for the component test's parity check.
 
-Recall on the spike's public set (R@10 at k = 3, EN / RU) and the text file's size: fp32 0.670 / 0.602, 1,077 MiB; the full vocabulary
+Recall on that comparison's public set (R@10 at k = 3, EN / RU) and the text file's size: fp32 0.670 / 0.602, 1,077 MiB; the full vocabulary
 at int8 0.668 / 0.601, 529 MiB (over the cache's 512 MiB a file); trimmed fp32 0.670 / 0.602, 679 MiB; **trimmed fp16 0.670 / 0.602,
 508 MiB (shipped)**; trimmed int8 0.668 / 0.601, 422 MiB.
 
-## Body re-ID (1h Task 5)
+## Body re-ID
 
 `osnet_reid.py` exports torchreid's `osnet_x0_25` (MSMT17, `combineall=True`, from torchreid's model zoo) to ONNX at `[1, 3, 256, 128]`,
 checks it against PyTorch, and prints the SHA-256 and size of the weights and of the export. It runs in its own virtual environment

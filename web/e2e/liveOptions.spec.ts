@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
- * Task 63 in a real browser, on the mocked box: the View options on the live page, and what
+ * In a real browser, on the mocked box: the View options on the live page, and what
  * they do to the tiles. The mocked box has no picture (src/video/mockLive.ts), so no tile is
  * ever "Live": every tile is in a state besides Live, which the labels setting must always
  * show. That a live tile hides its name until pointed at is tested in liveDisplay.test.tsx,
@@ -10,7 +10,7 @@ import { expect, test } from './fixtures';
  */
 
 async function openOptions(page: Page) {
-  // In the top bar; on a phone, a row of the Live header's "⋯" menu (Task 5a).
+  // In the top bar; on a phone, a row of the Live header's "⋯" menu.
   const button = page.getByRole('button', { name: 'View options' });
   const more = page.getByRole('button', { name: 'More Live options' });
   await expect(button.or(more).first()).toBeVisible();

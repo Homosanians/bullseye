@@ -16,7 +16,7 @@ namespace Bullseye.Control.Host.Autotrack;
 
 /// <summary>
 /// The events socket's word of a follow (<c>{"type":"autotrack","autotrack":…}</c>): started or ended, with the reason and the person where one did it. A follow
-/// a filter started (1k D13) names the filter: Live's badge says "Following (rule: <c>filterName</c>)".
+/// a filter started names the filter: Live's badge says "Following (rule: <c>filterName</c>)".
 /// </summary>
 public sealed record AutotrackChangeModel(
     string CameraId,
@@ -30,7 +30,7 @@ public sealed record AutotrackChangeModel(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FilterId = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FilterName = null);
 
-/// <summary>What a filter's start of a follow came to (1k D13). Every one but <see cref="Started"/> starts nothing and is never queued.</summary>
+/// <summary>What a filter's start of a follow came to. Every one but <see cref="Started"/> starts nothing and is never queued.</summary>
 public enum AutotrackRuleOutcome
 {
     Started,
@@ -54,7 +54,7 @@ public enum AutotrackRuleOutcome
 /// <summary>A filter's start and what it came to; <paramref name="FollowedTrackId"/> is the track followed (the one kept, when <see cref="AutotrackRuleOutcome.Running"/>).</summary>
 public sealed record AutotrackRuleStart(AutotrackRuleOutcome Outcome, string? FollowedTrackId = null);
 
-/// <summary>A text message of the event stream about a follow. Added in 1k; a reader ignores a type it does not know.</summary>
+/// <summary>A text message of the event stream about a follow. Added later; a reader ignores a type it does not know.</summary>
 public sealed record AutotrackStreamMessage(string Type, AutotrackChangeModel Autotrack);
 
 /// <summary>A message of a camera's follow socket: the target's box at a detector step.</summary>
@@ -64,22 +64,22 @@ public sealed record AutotrackBoxMessage(string Type, string TrackId, string Lab
 public sealed record AutotrackEndMessage(string Type, string Reason);
 
 /// <summary>
-/// Server-driven autotrack (1k D1, D5, D7, D9, D10): one loop per followed camera, in the control host. A follow starts from a click on Live (or, in Task 11, a
+/// Server-driven autotrack: one loop per followed camera, in the control host. A follow starts from a click on Live (or a
 /// filter): the AI host picks the track at the point and streams its box at every detector step. On each box the loop predicts, runs the controller, sends the
 /// move through <see cref="PtzService"/> at autotrack's priority, and tells the AI host the image motion the move should cause, so its tracker keeps the
 /// track across our own moves. A tick between boxes runs the lost window and the longest follow on.
 /// <para>
-/// Leases (D5): autotrack holds the camera below a person and a rule. Its lease is short, so a timer of the follow renews it every second for the follow's
+/// Leases: autotrack holds the camera below a person and a rule. Its lease is short, so a timer of the follow renews it every second for the follow's
 /// whole life, the return included, whatever its loop is waiting on; the loop also renews it at each box and tick, which is where a take-over shows first. A
 /// person's command takes the camera at once, and the follow ends as taken over, with the camera left where the person has it.
 /// </para>
 /// <para>
-/// Ends (D9): lost for <c>autotrack.lost_after</c>, the longest follow, detection off and the AI host gone bring the camera back to
+/// Ends: lost for <c>autotrack.lost_after</c>, the longest follow, detection off and the AI host gone bring the camera back to
 /// <c>autotrack.return_preset</c> (home when unset or gone); Stop and a take-over leave it where it is; a camera gone lets it go. Automatic autotrack
-/// going off under a filter's or Everything's follow (the mode switched to Home; modes spec 2026-11-23) stops it, then brings it back as well, unless its
+/// going off under a filter's or Everything's follow (the mode switched to Home; 2026-11-23) stops it, then brings it back as well, unless its
 /// position is unknown; a person's follow never reads the mode. The camera is dealt with
 /// first and the AI host told after, so a slow AI host never holds the camera up. A follow is the camera's until its end is wholly done: a new click during
-/// the return cancels the return (a person wins) and starts once the old follow has ended. In memory (D10): a restart ends every follow and resumes none.
+/// the return cancels the return (a person wins) and starts once the old follow has ended. In memory: a restart ends every follow and resumes none.
 /// </para>
 /// </summary>
 public sealed class AutotrackService : BackgroundService
@@ -251,7 +251,7 @@ public sealed class AutotrackService : BackgroundService
     }
 
     /// <summary>
-    /// A filter's start (1k D13): follows the track <paramref name="trackId"/> that the filter matched, through the same follow as a click, at autotrack's
+    /// A filter's start: follows the track <paramref name="trackId"/> that the filter matched, through the same follow as a click, at autotrack's
     /// priority. A follow running or ending on the camera keeps its target; after a follow, nothing starts until the camera is back at its return point and
     /// <c>autotrack.cooldown</c> has passed; a person's or a rule's hold of the camera skips it. Nothing is queued, and nothing throws but a cancellation: the
     /// outcome says what it came to.
@@ -549,7 +549,7 @@ public sealed class AutotrackService : BackgroundService
         return new AutotrackFollowModel(reply.TrackId, label);
     }
 
-    /// <summary>Whether a filter may start a follow on the camera now (1k D13): no follow has ended there yet, or it is back at its return point and the cooldown passed.</summary>
+    /// <summary>Whether a filter may start a follow on the camera now: no follow has ended there yet, or it is back at its return point and the cooldown passed.</summary>
     private bool MayAutoStart(string cameraId, TimeSpan cooldown)
     {
         if (!_cooldowns.TryGetValue(cameraId, out AutoStartCooldown? state))
@@ -572,9 +572,9 @@ public sealed class AutotrackService : BackgroundService
         }
     }
 
-    /// <summary>A go-home the camera took brings it back (1k D13): after a Stop or a take-over the camera stays put until it is sent home.</summary>
+    /// <summary>A go-home the camera took brings it back: after a Stop or a take-over the camera stays put until it is sent home.</summary>
     /// <summary>
-    /// A go-to-preset the camera took, by anyone: at <c>autotrack.return_preset</c> the camera is back (1k D13), as a go-home brings it back. A Stop or a take-over
+    /// A go-to-preset the camera took, by anyone: at <c>autotrack.return_preset</c> the camera is back, as a go-home brings it back. A Stop or a take-over
     /// leaves the camera where it is, and a person sending it to its return point is what lets filters start follows again.
     /// </summary>
     private void PresetReached(string cameraId, string key)
@@ -586,7 +586,7 @@ public sealed class AutotrackService : BackgroundService
     }
 
     /// <summary>
-    /// Whether a filter's start waits for the camera to come back to its return point (1k D13): a follow ended and the camera has not been back since. The
+    /// Whether a filter's start waits for the camera to come back to its return point: a follow ended and the camera has not been back since. The
     /// camera's Autotrack card says so, as nothing else would show why its rule starts nothing.
     /// </summary>
     public bool WaitingForReturn(string cameraId)
@@ -676,7 +676,7 @@ public sealed class AutotrackService : BackgroundService
     }
 
     /// <summary>
-    /// Each follow under way as its start, for an events socket that has just opened (1k D12): a viewer who opens Live during a follow
+    /// Each follow under way as its start, for an events socket that has just opened: a viewer who opens Live during a follow
     /// sees its Following badge. A follow already ending is left out; its end comes as a change.
     /// </summary>
     public IReadOnlyList<AutotrackChangeModel> Running()
@@ -797,7 +797,7 @@ public sealed class AutotrackService : BackgroundService
     }
 
     /// <summary>
-    /// A restart ends every follow and resumes none (D10): the loops and their renewals end where they are, with no return, so autotrack's short lease lets the
+    /// A restart ends every follow and resumes none: the loops and their renewals end where they are, with no return, so autotrack's short lease lets the
     /// camera go within 5 s (and an expired lease stops it). The AI host is asked, briefly, to follow nothing.
     /// </summary>
     public override async Task StopAsync(CancellationToken cancellationToken)
@@ -873,7 +873,7 @@ public sealed class AutotrackService : BackgroundService
         }
         catch (OperationCanceledException) when (runner.Cancel.IsCancellationRequested)
         {
-            // The box is stopping: nothing more is sent, and nothing is resumed (D10).
+            // The box is stopping: nothing more is sent, and nothing is resumed.
         }
         catch (Exception error)
         {
@@ -899,7 +899,7 @@ public sealed class AutotrackService : BackgroundService
 
     /// <summary>
     /// The settings, the cameras or the active mode changed: the end it comes to (the camera deleted, detection off, autotrack or PTZ controls off), or null.
-    /// A person's follow reads autotrack without the mode, so "Home: off" never ends it (O1). An automatic follow (a filter's, Everything's) reads it as the
+    /// A person's follow reads autotrack without the mode, so "Home: off" never ends it. An automatic follow (a filter's, Everything's) reads it as the
     /// active mode has it, and when that is off it stops and goes back to its return point (<see cref="Input.End.Return"/>): no one drives it, and a camera
     /// left looking away keeps its zones paused, Home's own filters among them. PTZ controls off end every follow where it is, and take the camera home
     /// themselves (<see cref="PtzService.ReturnSwitchedOffAsync"/>).
@@ -1086,7 +1086,7 @@ public sealed class AutotrackService : BackgroundService
                 case AutotrackStep step:
                     // A step whose kind has not been seen to work yet is checked first (the click chain), so its motion reaches the AI host only once the
                     // check is done, a few seconds late, for that one step: sent before, it would shift every box by a turn the camera may not have made,
-                    // which breaks retakes worse than one late shift (1k Task 8). From then on the record decides at once and nothing waits.
+                    // which breaks retakes worse than one late shift. From then on the record decides at once and nothing waits.
                     PtzActionResult stepped = await _ptz.CenterAsync(cameraId, runner.Holder, step.X, step.Y, null, PtzLeases.AutotrackPriority, token).ConfigureAwait(false);
                     if (stepped.Method == "pulse" && _ptz.Route(cameraId) == PtzStepRoute.None)
                     {
@@ -1115,7 +1115,7 @@ public sealed class AutotrackService : BackgroundService
                         cameraId, runner.Holder, velocity.Pan, velocity.Tilt, 0, velocity.Timeout, PtzLeases.AutotrackPriority, token, grace: TimeSpan.Zero).ConfigureAwait(false);
                     break;
                 case AutotrackZoom zoom:
-                    // 1k Task 12: a timed zoom while the camera is otherwise still, by continuous zoom whatever turns it (steps, pulses or continuous moves).
+                    // A timed zoom while the camera is otherwise still, by continuous zoom whatever turns it (steps, pulses or continuous moves).
                     // The call returns once the zoom is over, so its motion goes to the AI host as soon as the camera took the zoom, while it still lies
                     // ahead (the camera starts after its delay), and never for a zoom it refused. A zoom cut short (a person's command, the box stopping
                     // the script) is cut at the AI host too, and the zoom read again.
@@ -1161,7 +1161,7 @@ public sealed class AutotrackService : BackgroundService
         }
         catch (PtzProblemException problem) when (problem.Type == Problems.PtzBusy)
         {
-            // A person's take-over shows here as a 409 on our next command (1k): the follow ends, and the camera stays theirs.
+            // A person's take-over shows here as a 409 on our next command: the follow ends, and the camera stays theirs.
             return new Input.End(FollowEnd.TakenOver, HolderName(cameraId), null);
         }
         catch (PtzProblemException problem) when (problem.Status == StatusCodes.Status404NotFound)
@@ -1199,7 +1199,7 @@ public sealed class AutotrackService : BackgroundService
         // right after the command, before its delay has passed: the watch learns an end only from reads a delay past the asking (2026-11-22, Dune).
         if (await _ptz.ReadPlaceAsync(cameraId, token).ConfigureAwait(false) is { } place)
         {
-            // And how far it is zoomed: zoomed in, its speeds turn the picture faster, and a zoom goes no further than the range (1k Task 12).
+            // And how far it is zoomed: zoomed in, its speeds turn the picture faster, and a zoom goes no further than the range.
             runner.Follow.Controller.ReadZoom(place.ZoomLevel, settled: command is AutotrackZoom);
             EffectiveSettings settings = AutotrackApi.Effective(_settings.Resolve(cameraId), _store.Capabilities(cameraId));
             var axes = new PtzAxes(settings.PtzSwapAxes, settings.PtzInvertPan, settings.PtzInvertTilt);
@@ -1358,7 +1358,7 @@ public sealed class AutotrackService : BackgroundService
         follow.Session.Stop(reason, now);
         if (!runner.Replaced)
         {
-            // 1k D13: no filter starts the next follow until the camera is back at its return point and the cooldown has passed.
+            // No filter starts the next follow until the camera is back at its return point and the cooldown has passed.
             CooldownOf(cameraId, state => state.Ended(now));
         }
 
@@ -1631,7 +1631,7 @@ public sealed class AutotrackService : BackgroundService
         /// <summary>The ends already logged in this follow (the camera's axis and end), so each is logged once.</summary>
         public HashSet<(string Axis, int End)> EndsLogged { get; } = [];
 
-        /// <summary>The zoom was read once at the start of a follow that zooms (1k Task 12): a target small in the middle asks for no move to read it after.</summary>
+        /// <summary>The zoom was read once at the start of a follow that zooms: a target small in the middle asks for no move to read it after.</summary>
         public bool ZoomRead { get; set; }
 
         /// <summary>The last command the follow sent, for the log: the same command sent again (a continuous move renewed) is logged at Debug.</summary>

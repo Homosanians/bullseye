@@ -35,7 +35,7 @@ public static class HealthApi
                 For(context.Principal(), WithoutDismissed(report.Now(analysis.Last), openEvents.Open()), cameras.List().Select(camera => camera.Id)))
             .WithName("GetHealth").WithTags("Health")
 
-            // UseApp: any signed-in user, who is told of the cameras they may watch and of the recorder not answering (Q3), and
+            // UseApp: any signed-in user, who is told of the cameras they may watch and of the recorder not answering, and
             // not of the rest of the box.
             .RequireAccess(AccessAction.UseApp)
             .Produces<HealthModel>();
@@ -124,7 +124,7 @@ public static class HealthApi
 
     /// <summary>
     /// Health as <paramref name="who"/> may see it. An admin sees all of it. Anyone else keeps an alert about a camera they may
-    /// watch and the recorder not answering (Q3: their live view stops with it), and drops every other alert, the camera-less ones
+    /// watch and the recorder not answering (their live view stops with it), and drops every other alert, the camera-less ones
     /// too; the status is that of the alerts kept, so a dropped error does not colour it. The storage figures stay (they are the
     /// box's), without the per-stream rows of cameras the user may not watch.
     /// </summary>
@@ -358,7 +358,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
             }
         }
 
-        // A camera's clock: its name and what is wrong, never the camera's own words or its address (Task 34).
+        // A camera's clock: its name and what is wrong, never the camera's own words or its address.
         foreach (CameraRecord camera in all)
         {
             if (clocks?.StatusOf(camera.Id) is not { } clock)

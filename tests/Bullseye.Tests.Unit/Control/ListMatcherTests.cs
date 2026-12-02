@@ -3,8 +3,8 @@ using Bullseye.Control.Domain.Tier2;
 namespace Bullseye.Tests.Unit.Control;
 
 /// <summary>
-/// 1f Task 14: a read is on a list when one of a listed identity's texts matches it on the folded forms, an entry's own <c>?</c> standing
-/// for one character, never by an edit distance (Q4). Texts are synthetic strings in a made-up format.
+/// A read is on a list when one of a listed identity's texts matches it on the folded forms, an entry's own <c>?</c> standing
+/// for one character, never by an edit distance. Texts are synthetic strings in a made-up format.
 /// </summary>
 public sealed class ListMatcherTests
 {

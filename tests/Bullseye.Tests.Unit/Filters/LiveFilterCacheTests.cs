@@ -5,7 +5,7 @@ using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 
 namespace Bullseye.Tests.Unit.Filters;
 
-/// <summary>A camera's live filters are mapped once while its rules and zones stay the same (F2 review, L2).</summary>
+/// <summary>A camera's live filters are mapped once while its rules and zones stay the same.</summary>
 public sealed class LiveFilterCacheTests
 {
     private static Rule Stays(int seconds, bool enabled = true) => new("r", "Loitering", enabled, null,

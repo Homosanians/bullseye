@@ -25,7 +25,7 @@ public enum FirstAdminOutcome
 public sealed record FirstAdminResult(FirstAdminOutcome Outcome, UserRecord? User, IReadOnlyList<string> Problems);
 
 /// <summary>
-/// The first admin from <c>BULLSEYE_ADMIN_USER</c> and <c>BULLSEYE_ADMIN_PASSWORD</c> (decision D13),
+/// The first admin from <c>BULLSEYE_ADMIN_USER</c> and <c>BULLSEYE_ADMIN_PASSWORD</c>,
 /// made at the first start, while there is no account. Once an account exists the variables do
 /// nothing: a later start with other values changes no name and no password, so the password
 /// variable should be removed from the environment (the <c>.env</c> file, the compose file) after

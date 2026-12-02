@@ -7,7 +7,7 @@ namespace Bullseye.Control.Host.Modules;
 
 /// <summary>
 /// Checks a document against <c>module.schema.json</c> (embedded from <c>src/Bullseye.Contracts</c>), so the schema is the one statement
-/// of a manifest's shape: the registry refuses a manifest it does not pass, and Phase 3 checks a plugin's the same way.
+/// of a manifest's shape: the registry refuses a manifest it does not pass, and a plugin's is checked the same way later.
 /// <para>
 /// Reads the part of JSON Schema 2020-12 the schema uses: <c>type</c>, <c>const</c>, <c>enum</c>, <c>properties</c>, <c>required</c>,
 /// <c>additionalProperties: false</c>, <c>items</c>, <c>minItems</c>, <c>maxItems</c>, <c>uniqueItems</c>, <c>minLength</c>, <c>maxLength</c>,

@@ -290,7 +290,7 @@ public sealed class OutageRecorderTests
     [InlineData(Wire.OutageReason.Updated, true)]
     public async Task A_quiet_unreachable_of_a_start_quiets_only_an_update_and_a_crash_or_power_loss_is_still_told(Wire.OutageReason reason, bool quiet)
     {
-        // F3 review: a recorder silent since our own start is recorded quiet (a planned restart). It told no one, so it makes the outage quiet
+        // A recorder silent since our own start is recorded quiet (a planned restart). It told no one, so it makes the outage quiet
         // only when the outage was an update; after a crash or a power loss that took over a minute to come back, the outage is told.
         using var rig = new Rig();
         rig.Media.Down = true;

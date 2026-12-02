@@ -25,7 +25,7 @@ import { forgetFollowWords } from './ptz/followWords';
 import { FOLLOW_END_MS, TAKEN_OVER_WAIT_MS } from './ptz/useFollow';
 
 /*
- * Follow on Live (1k Task 10, D12): the Follow toggle beside Click to move, a click that starts a follow, the bracket on the
+ * Follow on Live: the Follow toggle beside Click to move, a click that starts a follow, the bracket on the
  * target from the follow socket, Stop busy on its button, the Following badge from the events socket for every viewer, and
  * the end said once. The mocked box follows its person standing in the middle of Yard's picture (MOCK_FOLLOW_TARGET).
  */
@@ -458,13 +458,13 @@ test('a take-over waits for who took control, then says it once', async () => {
   expect(screen.queryByTestId('follow-end')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   expect(screen.queryByTestId('follow-bracket')).toBeNull();
-  say(events, endedWord('taken_over', 'Anna'));
+  say(events, endedWord('taken_over', 'Usera'));
   await flush();
 
-  expect(screen.getByTestId('follow-end')).toHaveTextContent('Anna took control');
+  expect(screen.getByTestId('follow-end')).toHaveTextContent('Usera took control');
   await flush(FOLLOW_END_MS + 100);
   expect(screen.queryByTestId('follow-end')).toBeNull();
-  expect(said()).toEqual(['Anna took control']);
+  expect(said()).toEqual(['Usera took control']);
 });
 
 test('a name that comes in the same moment as the end is not missed', async () => {
@@ -473,13 +473,13 @@ test('a name that comes in the same moment as the end is not missed', async () =
   // Both sockets speak before the page draws again.
   act(() => {
     socket.text({ type: 'end', reason: 'taken_over' });
-    events.text(endedWord('taken_over', 'Anna'));
+    events.text(endedWord('taken_over', 'Usera'));
   });
   await flush(100);
 
-  expect(screen.getByTestId('follow-end')).toHaveTextContent('Anna took control');
+  expect(screen.getByTestId('follow-end')).toHaveTextContent('Usera took control');
   await flush(TAKEN_OVER_WAIT_MS + 100);
-  expect(said()).toEqual(['Anna took control']);
+  expect(said()).toEqual(['Usera took control']);
 });
 
 test('another person’s Stop waits for their name, then says it once', async () => {
@@ -488,12 +488,12 @@ test('another person’s Stop waits for their name, then says it once', async ()
   say(socket, { type: 'end', reason: 'stopped' });
   await flush(300);
   expect(screen.queryByTestId('follow-end')).toBeNull();
-  say(events, endedWord('stopped', 'Anna'));
+  say(events, endedWord('stopped', 'Usera'));
   await flush();
 
-  expect(screen.getByTestId('follow-end')).toHaveTextContent('Anna stopped following');
+  expect(screen.getByTestId('follow-end')).toHaveTextContent('Usera stopped following');
   await flush(FOLLOW_END_MS + 100);
-  expect(said()).toEqual(['Anna stopped following']);
+  expect(said()).toEqual(['Usera stopped following']);
 });
 
 test('this person’s own Stop from another tab says nothing', async () => {
@@ -539,7 +539,7 @@ test('a take-over whose name never comes is said without one, once, and a late n
   say(socket, { type: 'end', reason: 'taken_over' });
   await flush(TAKEN_OVER_WAIT_MS + 100);
   expect(screen.getByTestId('follow-end')).toHaveTextContent('Someone else took control');
-  say(events, endedWord('taken_over', 'Anna'));
+  say(events, endedWord('taken_over', 'Usera'));
   await flush();
 
   expect(screen.getByTestId('follow-end')).toHaveTextContent('Someone else took control');
@@ -557,10 +557,10 @@ test('a Stop that found the follow over does not hide the end of the next one', 
   say(socket, boxMessage());
   await flush();
   say(socket, { type: 'end', reason: 'stopped' });
-  say(events, endedWord('stopped', 'Anna'));
+  say(events, endedWord('stopped', 'Usera'));
   await flush();
 
-  expect(screen.getByTestId('follow-end')).toHaveTextContent('Anna stopped following');
+  expect(screen.getByTestId('follow-end')).toHaveTextContent('Usera stopped following');
 });
 
 /** The open-time read held until the test answers it. */
@@ -653,7 +653,7 @@ test('a follow already under way when the view opens shows at once', async () =>
 });
 
 /*
- * The pick toggle and the auto-follow status ("Follow" read as an autotrack switch that was always off).
+ * The pick toggle and the auto-follow status (the word "Follow" read as an autotrack switch that was always off).
  * The toggle is "Pick a target": a mode of a click, off whenever the page opens. The status stands in the badge's place at the
  * top right of the big tile, without opening PTZ: while nothing is followed, what the camera's Follow automatically is set to;
  * while a follow runs, the badge and Stop, and beside them only the target and who started it.
@@ -749,12 +749,12 @@ test('while a person follow runs: Following and Stop once, beside them only the 
       trackId: 'track-1',
       label: 'person',
       startedBy: 'person',
-      by: 'Anna',
+      by: 'Usera',
       at: new Date().toISOString(),
     },
   });
   await waitFor(() => {
-    expect(screen.getByTestId('follow-detail')).toHaveTextContent('Person, started by Anna');
+    expect(screen.getByTestId('follow-detail')).toHaveTextContent('Person, started by Usera');
   });
   const group = screen.getByTestId('follow-badge-group');
   expect(within(group).getAllByText(/Following/)).toHaveLength(1);

@@ -16,7 +16,7 @@ import { MIC_CONSTRAINTS } from './micCapture';
 import { TalkContext } from './talkSession';
 
 /*
- * "Hold to talk" (Task 19, D15) over a fake microphone and a fake talk socket: the microphone
+ * "Hold to talk" over a fake microphone and a fake talk socket: the microphone
  * code (micCapture.ts) runs for real on top of them.
  */
 

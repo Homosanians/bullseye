@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 37;
+    public const int SchemaVersion = 38;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -137,13 +137,13 @@ public sealed class ControlDatabase : IDisposable
         ALTER TABLE cameras ADD COLUMN offered_certificate TEXT;
         """,
 
-        // 3: a counter per stream, raised when the camera's encoder was set and the stream must be connected to again (Task 58).
+        // 3: a counter per stream, raised when the camera's encoder was set and the stream must be connected to again.
         """
         ALTER TABLE cameras ADD COLUMN main_generation INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE cameras ADD COLUMN sub_generation INTEGER NOT NULL DEFAULT 0;
         """,
 
-        // 4: what a camera's PTZ was found to do, and the presets Bullseye names (Task 65). Both go with the camera.
+        // 4: what a camera's PTZ was found to do, and the presets Bullseye names. Both go with the camera.
         """
         CREATE TABLE ptz_capabilities (
             camera_id TEXT PRIMARY KEY REFERENCES cameras (id) ON DELETE CASCADE,
@@ -166,7 +166,7 @@ public sealed class ControlDatabase : IDisposable
         ) WITHOUT ROWID;
         """,
 
-        // 5: Phase 1b. Users with permissions, notifications, mail, cases, share links.
+        // 5: Users with permissions, notifications, mail, cases, share links.
         """
         ALTER TABLE users ADD COLUMN permissions TEXT NOT NULL DEFAULT '';
         ALTER TABLE users ADD COLUMN view_scope TEXT NOT NULL DEFAULT '{"kind":"allExcept","cameras":[]}';
@@ -271,7 +271,7 @@ public sealed class ControlDatabase : IDisposable
         ) WITHOUT ROWID;
         """,
 
-        // 6: Phase 1d. What the box is, for good: its site id, written once by SiteId() at the first start.
+        // 6: What the box is, for good: its site id, written once by SiteId() at the first start.
         """
         CREATE TABLE system_identity (
             key TEXT PRIMARY KEY,
@@ -279,7 +279,7 @@ public sealed class ControlDatabase : IDisposable
         ) WITHOUT ROWID;
         """,
 
-        // 7: Phase 1j. Live views, their filled slots, and each user's order of All cameras. The first migration with a trigger.
+        // 7: A project decision. Live views, their filled slots, and each user's order of All cameras. The first migration with a trigger.
         """
         CREATE TABLE live_views (
             id TEXT PRIMARY KEY,
@@ -322,7 +322,7 @@ public sealed class ControlDatabase : IDisposable
         END;
         """,
 
-        // 8: Phase 1e (Task 9). What each camera said of its audio over ONVIF when it was last read, as JSON. Goes with the camera.
+        // 8: What each camera said of its audio over ONVIF when it was last read, as JSON. Goes with the camera.
         """
         CREATE TABLE camera_audio (
             camera_id TEXT PRIMARY KEY REFERENCES cameras (id) ON DELETE CASCADE,
@@ -336,7 +336,7 @@ public sealed class ControlDatabase : IDisposable
         ALTER TABLE retired_camera_ids ADD COLUMN name TEXT;
         """,
 
-        // 10: Phase 1d (D9). Each camera's zones; ZoneStore keeps them, and a camera's removal deletes them in its own transaction.
+        // 10: Each camera's zones; ZoneStore keeps them, and a camera's removal deletes them in its own transaction.
         """
         CREATE TABLE zones (
             id TEXT PRIMARY KEY,
@@ -346,7 +346,7 @@ public sealed class ControlDatabase : IDisposable
             points TEXT NOT NULL,          -- JSON [[x,y],…], fractions 0..1
             labels TEXT NOT NULL DEFAULT '[]',
             schedule TEXT,                 -- JSON array of 7 strings of 24 '0'/'1', or null
-            min_box_height REAL,           -- percent of the frame height, or null for the camera's value (D27)
+            min_box_height REAL,           -- percent of the frame height, or null for the camera's value: smaller detections are dropped before the tracker
             color TEXT NOT NULL,
             updated_ms INTEGER NOT NULL,
             UNIQUE (camera_id, name)
@@ -354,7 +354,7 @@ public sealed class ControlDatabase : IDisposable
         CREATE INDEX zones_by_camera ON zones (camera_id);
         """,
 
-        // 11: Phase 1d. detection.wake replaces detection.motion_source at every layer that stored it: server is motion, camera is the
+        // 11: detection.wake replaces detection.motion_source at every layer that stored it: server is motion, camera is the
         // camera's events, both is the two. A value no release wrote is dropped, so the layer inherits. A touched layer takes a new revision.
         """
         UPDATE settings
@@ -443,7 +443,7 @@ public sealed class ControlDatabase : IDisposable
         END;
         """,
 
-        // 15: A project decision, 1d Task 15b. "Mute this rule for 1 h", per user (question 9): the user's notices of the rule wait until until_ms; the
+        // 15: A project decision. "Mute this rule for 1 h", per user: the user's notices of the rule wait until until_ms; the
         // feed still collects. A mute goes with its user and with its rule.
         """
         CREATE TABLE rule_mutes (
@@ -454,7 +454,7 @@ public sealed class ControlDatabase : IDisposable
         ) WITHOUT ROWID;
         """,
 
-        // 16: A project decision, 1d Task 15d. Personal views of the Alerts feed: a user's own saved filters, the feed's tabs. A view has no priority,
+        // 16: A project decision. Personal views of the Alerts feed: a user's own saved filters, the feed's tabs. A view has no priority,
         // review state or actions; it goes with its user. At most 20 per user, names unique per user whatever the case.
         """
         CREATE TABLE feed_views (
@@ -473,13 +473,13 @@ public sealed class ControlDatabase : IDisposable
         END;
         """,
 
-        // 17: A project decision, filters rework F1. One entity, the filter: conditions as typed JSON with a version, a revision raised on every change
+        // 17: A project decision, the filters copy. One entity, the filter: conditions as typed JSON with a version, a revision raised on every change
         // of them. A private filter has its owner and goes with them (the key cascades); a public one belongs to the box (no owner) and keeps
         // created_by for the record, with no key, so it stays when its creator goes. Built-in filters are rows with fixed ids, never deleted.
         // Each user places filters for themselves (filter_places: order, pin, hide), never someone else's private one. At most 100 private
-        // filters per user (R10). A new user is placed the built-in and public filters. (F5: making a public filter private must clear the other
+        // filters per user. A new user is placed the built-in and public filters. (making a public filter private must clear the other
         // users' places of it; the place triggers only guard new and moved places.) Today's rules and views are copied in by the one-shot FilterMigration (SQL cannot read their JSON or know
-        // day one has run); alert_rules and feed_views stay, read by their routes until F5.
+        // day one has run); alert_rules and feed_views stay, read by their routes until the filters sync.
         """
         CREATE TABLE filters (
             id TEXT PRIMARY KEY,
@@ -550,10 +550,10 @@ public sealed class ControlDatabase : IDisposable
                 CAST(strftime('%s', 'now') AS INTEGER) * 1000, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
         """,
 
-        // 18: A project decision, filters rework F3. A subscription is one user's "notify me about this filter" (R4): its channels (a JSON array of
+        // 18: A project decision, the subscriptions copy. A subscription is one user's "notify me about this filter": its channels (a JSON array of
         // channel names), level, break between notices (null: the camera's notifications.break_time), quiet hours (seven days of 24 hours, as a
-        // schedule), who set it, whether its user may leave it, and until when it is paused. One per user and filter (R10); it goes with its
-        // user and with its filter. There is no "only while armed" (Armed is deferred). The system filters (R8, built_in 'system:<trigger>')
+        // schedule), who set it, whether its user may leave it, and until when it is paused. One per user and filter; it goes with its
+        // user and with its filter. There is no "only while armed" (Armed is deferred). The system filters (built_in 'system:<trigger>')
         // are made by the one-shot SubscriptionMigration (their ids are hashes SQL cannot make); like the other built-ins they are never deleted,
         // and they are no one's place in the feed: a new user is placed the public filters but not them.
         """
@@ -589,7 +589,7 @@ public sealed class ControlDatabase : IDisposable
         END;
         """,
 
-        // 19: A project decision, filters rework F4. A rule on a filter (R5) is an admin's record on top of it: its kind, its params (typed JSON
+        // 19: A project decision, the rules copy. A rule on a filter is an admin's record on top of it: its kind, its params (typed JSON
         // with a version), on or off, off until a moment (then on again by itself), and who made it (null: the migration). It goes with its
         // filter. The kind has no CHECK: a later action (ptz_autotrack, webhook, mqtt, siren) is a new kind, never a change of this table.
         // The one-shot FilterRuleMigration fills it from today's alert rules.
@@ -608,7 +608,7 @@ public sealed class ControlDatabase : IDisposable
         CREATE INDEX filter_rules_by_filter ON filter_rules (filter_id);
         """,
 
-        // 20: A project decision, filters rework F5b. One stamp for the filters, the subscriptions and the rules on filters: every write of any of
+        // 20: A project decision, the switchover. One stamp for the filters, the subscriptions and the rules on filters: every write of any of
         // them, by whatever path (a store, a sync inside an old route's write, a migration, a cascade), raises it. The readers at event time
         // (the dispatcher's subscriptions, the rules' reader) keep them in memory and read them again only when the stamp has moved.
         """
@@ -625,13 +625,13 @@ public sealed class ControlDatabase : IDisposable
         CREATE TRIGGER filter_rules_stamp_delete AFTER DELETE ON filter_rules BEGIN UPDATE filter_stamp SET stamp = stamp + 1; END;
         """,
 
-        // 21: A project decision, F5b (owner's ruling): a filter's note, a short line about how it came to be, for example the limits a feed view
+        // 21: A project decision, the switchover (owner's decision): a filter's note, a short line about how it came to be, for example the limits a feed view
         // had that filters dropped ("Rule limit removed: open the Front door filter instead."). Null for most filters.
         """
         ALTER TABLE filters ADD COLUMN note TEXT;
         """,
 
-        // 22: E2. A public filter's audience "everyone": a user
+        // 22: A user who signs up after a filter notifies everyone is covered too. A public filter's audience "everyone": a user
         // made later is given the admin's subscription (may leave) at these channels and level. No row: the chosen users, the subscriptions
         // as they stand. A user who left an "everyone" subscription is kept out: never given it again, by an arrival or the audience set again.
         """
@@ -678,13 +678,13 @@ public sealed class ControlDatabase : IDisposable
         ALTER TABLE subscriptions ADD COLUMN follows_level INTEGER NOT NULL DEFAULT 0 CHECK (follows_level IN (0, 1));
         """,
 
-        // 24: Phase 1f Task 10 (Q2, D13, D14, D15): the identities and lists of the modules (plates now, faces in 1h, one schema), the
-        // per-list cooldowns, the re-index runs, and the sub-to-main offset of each camera (Task 8). Every table but the offsets carries
+        // 24: The identities and lists of the modules (plates and faces, one schema), the
+        // per-list cooldowns, the re-index runs, and the sub-to-main offset of each camera. Every table but the offsets carries
         // the module that made its rows, so "delete this module's data" is one WHERE module = ? each (ModuleTableRules.Shared); a child
         // row also goes with its parent (ON DELETE CASCADE), and the manifests name the children first so the audited counts are each
         // table's own. A child's keys name its parent and its module together, so a row can only hang from a parent of its own module and
         // no cascade of one module reaches another's rows. The offsets are the camera's, measured for every tier-2 module, and are the
-        // core's. A list with no cooldown of its own follows notifications.break_time. The re-index runs are swept by their task (Task 15).
+        // core's. A list with no cooldown of its own follows notifications.break_time. The re-index runs are swept by their task.
         """
         CREATE TABLE identities (
             id TEXT PRIMARY KEY,
@@ -762,13 +762,13 @@ public sealed class ControlDatabase : IDisposable
         CREATE INDEX reindex_runs_by_module ON reindex_runs (module, requested_ms);
         """,
 
-        // 25: Phase 1h Task 3 (D8, D10, D11): the face recognition module's own tables (ModuleTableRules: named after its id), so its
+        // 25: The face recognition module's own tables (ModuleTableRules: named after its id), so its
         // data delete takes every row of them and no module column is needed. faces_samples is a person's gallery: the aligned crop's file
         // and its vector (little-endian float16, with its model and version), kept until the person is deleted, so no events purge reaches
         // it. Its key to the identity does not cascade: a sample's crop file has to be deleted with its row, so a person with samples is
         // deleted only through FaceSampleStore, never by deleting the identity row alone. The reviewed matches (faces_verdicts) go with
         // their identity. faces_identity_deletions records a person's delete across both databases step by
-        // step, so it outlives the identity row and a restart resumes it (Task 16).
+        // step, so it outlives the identity row and a restart resumes it.
         """
         CREATE TABLE IF NOT EXISTS faces_samples (
             id TEXT PRIMARY KEY,
@@ -813,7 +813,7 @@ public sealed class ControlDatabase : IDisposable
         ALTER TABLE filter_audiences ADD COLUMN nudge INTEGER CHECK (nudge IS NULL OR nudge BETWEEN -2 AND 2);
         """,
 
-        // 27: Phase 1f Task 15 review: a re-index run's jobs that failed or were dropped (module off, invalid, purged with their tracks),
+        // 27: A re-index run's jobs that failed or were dropped (module off, invalid, purged with their tracks),
         // and those read with nothing found (they keep their rows), so done, gone, failed and unchanged add up to the total.
         """
         ALTER TABLE reindex_runs ADD COLUMN failed INTEGER NOT NULL DEFAULT 0;
@@ -822,7 +822,7 @@ public sealed class ControlDatabase : IDisposable
 
         // 28: One urgency scale, its words in the store: an alert rule's priority is its urgency, and urgent is critical. A new
         // column, not a rebuild: the old one's CHECK knows only normal and urgent, and dropping the table would cascade to its rows elsewhere.
-        // The notes F5b wrote on views that had an urgency list say Critical too: users read them.
+        // The notes the switchover wrote on views that had an urgency list say Critical too: users read them.
         """
         ALTER TABLE alert_rules ADD COLUMN urgency TEXT NOT NULL DEFAULT 'normal' CHECK (urgency IN ('normal', 'critical'));
         UPDATE alert_rules SET urgency = CASE priority WHEN 'urgent' THEN 'critical' ELSE 'normal' END;
@@ -921,7 +921,7 @@ public sealed class ControlDatabase : IDisposable
         ALTER TABLE case_clips ADD COLUMN event_id TEXT;
         """,
 
-        // 33: Home and Away (spec 2026-11-23). The one row of the mode state: the weekly schedule (JSON, 168 mode ids, or null for none) and
+        // 33: Home and Away (2026-11-23). The one row of the mode state: the weekly schedule (JSON, 168 mode ids, or null for none) and
         // the manual switch with who made it, and the active mode as last worked out (to log a change that fell while the server was
         // stopped). No row is the first run: no schedule and no switch, so Home all week. And each mode's layer of
         // settings; version 1 writes only the box-wide one (camera_id NULL).
@@ -947,7 +947,7 @@ public sealed class ControlDatabase : IDisposable
         CREATE UNIQUE INDEX mode_layers_key ON mode_layers (mode_id, ifnull(camera_id, ''));
         """,
 
-        // 34: Home Assistant mode tokens (modes plan, Task 6): a named secret that may only read and switch the mode. Only the secret's
+        // 34: Home Assistant mode tokens: a named secret that may only read and switch the mode. Only the secret's
         // SHA-256 is kept (lower-case hex); the secret itself is shown once, when the token is made. created_by is the admin's user id,
         // created_by_name their name then. A revoked token (by an admin, or with the admin who made it) keeps its row, for the audit.
         """
@@ -963,7 +963,7 @@ public sealed class ControlDatabase : IDisposable
         );
         """,
 
-        // 35: Phase 1h Task 9 (D10): each match threshold an admin accepted from reviewed matches, the threshold before it and what it was
+        // 35: Each match threshold an admin accepted from reviewed matches, the threshold before it and what it was
         // proposed from. Any row makes the threshold calibrated, so a name may be called high. The faces module's own table (its data delete
         // takes it, and the threshold is uncalibrated again).
         """
@@ -977,7 +977,7 @@ public sealed class ControlDatabase : IDisposable
             at_ms INTEGER NOT NULL);
         """,
 
-        // 36: Faces access (PR 463 review): the camera a gallery sample's face was seen on, so its picture is shown only
+        // 36: Faces access (PR 463): the camera a gallery sample's face was seen on, so its picture is shown only
         // to a viewer of that camera after retention took its track. Null for an uploaded photo and for every sample from before: such a
         // picture is shown only to a user who sees every camera (FaceReaders).
         """
@@ -1017,6 +1017,18 @@ public sealed class ControlDatabase : IDisposable
             vx2 REAL,
             vy2 REAL,
             PRIMARY KEY (place_id, object_id)
+        ) WITHOUT ROWID;
+        """,
+
+        // 38: Preferences: what follows one person from browser to browser, one row per user, none until they save one.
+        // The theme (system, light or dark; null: never saved, so the first browser's own choice is moved here once) and the language
+        // (null: the browser's). Only the user's own row is read or written (PreferencesApi); it goes with the user.
+        """
+        CREATE TABLE user_preferences (
+            user_id TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+            theme TEXT CHECK (theme IN ('system', 'light', 'dark')),
+            language TEXT,
+            updated_ms INTEGER NOT NULL
         ) WITHOUT ROWID;
         """,
     ];
@@ -1122,7 +1134,7 @@ public sealed class ControlDatabase : IDisposable
             // Not kept in the file: every connection has to be told.
             Execute(connection, null, "PRAGMA synchronous = FULL;");
 
-            // 1h Task 3: a deleted row's bytes are overwritten with zeros, so a deleted person's gallery vector is not left in a free page.
+            // A deleted row's bytes are overwritten with zeros, so a deleted person's gallery vector is not left in a free page.
             Execute(connection, null, "PRAGMA secure_delete = ON;");
             return connection;
         }

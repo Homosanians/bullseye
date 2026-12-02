@@ -11,7 +11,7 @@ import { modulePanelOf } from '../modulePanels';
 import { ModulePanel } from './modulePanel';
 
 /*
- * Plates precision, Task 5: the Licence plates tab's "On-screen text" panel (Settings ›
+ * The Licence plates tab's "On-screen text" panel (Settings ›
  * Intelligence), against the mock, whose Dune has two learned places and whose Gate has a
  * spot a real plate blocked. Only learned places are listed, by camera, each with Forget.
  */

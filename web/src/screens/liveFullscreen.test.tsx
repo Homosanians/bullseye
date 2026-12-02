@@ -13,7 +13,7 @@ import { Live, WALL_IDLE_MS } from './Live';
 import { wallColumns } from './wallFit';
 
 /*
- * Full screen for the live grid (Task 81): the browser's Fullscreen API is mocked on the page
+ * Full screen for the live grid: the browser's Fullscreen API is mocked on the page
  * element, the way jsdom lacks it.
  */
 

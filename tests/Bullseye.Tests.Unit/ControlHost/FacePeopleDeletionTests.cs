@@ -7,7 +7,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1h Task 7: the two deletes the people API makes, a person's sample and a whole person (since Task 16 through <see cref="IdentityDeletion"/>).
+/// The two deletes the people API makes, a person's sample and a whole person (through <see cref="IdentityDeletion"/>).
 /// Each is scoped by ids from the stores, never by a path, and is idempotent. What must never go: another person's samples (even one
 /// cut from a sighting that also named the deleted person), and the events of the sightings. Vectors are synthetic; crops are
 /// placeholder bytes.

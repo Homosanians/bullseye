@@ -6,7 +6,7 @@ namespace Bullseye.Control.Domain.Modules;
 
 /// <summary>
 /// A module's own settings (its manifest's <c>settings</c>) as one camera has them, by path, in invariant text: what a tier-2 job carries
-/// to the module's family on the AI host (1f Task 11), so the core passes them on without naming one. Pure.
+/// to the module's family on the AI host, so the core passes them on without naming one. Pure.
 /// </summary>
 public static class ModuleSettingValues
 {

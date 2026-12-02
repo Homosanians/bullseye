@@ -9,8 +9,8 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 namespace Bullseye.Ai.Inference.SmartSearch;
 
 /// <summary>
-/// The smart search module's text tower of one model (1g D11, Task 4), the <c>embed-text</c> family: a sentence through its tokenizer
-/// (<see cref="TextTokenizer"/>, from the file's metadata) into <c>input_ids</c>, and an <c>attention_mask</c> of all ones where the graph takes one (as the spike ran
+/// The smart search module's text tower of one model, the <c>embed-text</c> family: a sentence through its tokenizer
+/// (<see cref="TextTokenizer"/>, from the file's metadata) into <c>input_ids</c>, and an <c>attention_mask</c> of all ones where the graph takes one (as the comparison ran
 /// it), out as <c>vector</c>. Found in the AI host's cache of sent models at every load, never at start (<see cref="SmartSearchModelFiles.Text"/>),
 /// so making one reads nothing. The tier-2 pool loads it on the first sentence and unloads it after idle.
 /// </summary>

@@ -11,7 +11,7 @@ import type { SettingsScope } from './useSettingsScope';
 const PATH = 'privacy.jurisdiction';
 
 /**
- * Settings › General, the jurisdiction preset (1h D12, Task 14): No preset, then each preset the box
+ * Settings › General, the jurisdiction preset: No preset, then each preset the box
  * lists, one per line, each marked Unverified until a qualified person has checked it, its (i) what
  * it suggests and why. Under it, once another preset is chosen, what Save will change: only the
  * values still at their starting value (`presetChanges`). The presets' notice (not legal advice, the

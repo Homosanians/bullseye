@@ -9,7 +9,7 @@ export function firstHeard(
 }
 
 /**
- * D19: the one delivered format of an unmuted playback run, from its first segment with audio that
+ * The one delivered format of an unmuted playback run, from its first segment with audio that
  * has not expired: its own codec when the browser plays it, else the transcode target, at that rate
  * and channel count ('aac@16000/1', 'alaw@8000/1'); null when the run has no audio or nothing
  * plays.

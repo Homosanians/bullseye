@@ -8,7 +8,7 @@ namespace Bullseye.Control.Host.Sharing;
 public sealed record ShareViewer(string Hash);
 
 /// <summary>
-/// The devices of a share link (D13): a link opens on at most its number of devices. A device is a browser's viewer cookie, 16
+/// The devices of a share link: a link opens on at most its number of devices. A device is a browser's viewer cookie, 16
 /// random bytes kept by the browser; the box keeps only their SHA-256. One browser keeps one cookie across links and is let in per link.
 /// </summary>
 public sealed class ShareViewers(ShareLinkStore store)
@@ -18,14 +18,14 @@ public sealed class ShareViewers(ShareLinkStore store)
     /// <summary>The path the cookie is sent to: the shared routes only.</summary>
     public const string CookiePath = "/api/v1/shared";
 
-    /// <summary>The fewest and the most devices a link may open on (D13).</summary>
+    /// <summary>The fewest and the most devices a link may open on.</summary>
     public const int MinViewers = 1;
 
     public const int MaxViewers = 6;
 
     private const int ViewerBytes = 16;
 
-    /// <summary>How long a link may last (Q6): the owner's choices.</summary>
+    /// <summary>How long a link may last: the owner's choices.</summary>
     public static IReadOnlyDictionary<string, TimeSpan> Durations { get; } = new Dictionary<string, TimeSpan>(StringComparer.Ordinal)
     {
         ["1h"] = TimeSpan.FromHours(1),

@@ -15,8 +15,8 @@ import {
 } from './types';
 
 /*
- * One test per Phase 1b method of the client: the method, the path, the body and the answer's
- * guard; then the cases the plan pins (the share token, the mail password, the events socket).
+ * One test per method of the client in this group: the method, the path, the body and the answer's
+ * guard; then the special cases (the share token, the mail password, the events socket).
  */
 
 interface Sent {
@@ -576,7 +576,7 @@ test('an answer that is not the shape promised is refused for each new route', a
   }
 });
 
-test('a session answer without me, from a server before Phase 1b, reads as no one', async () => {
+test('a session answer without me, from an older server, reads as no one', async () => {
   const server = recording(200, { state: 'signedOut', userName: null });
 
   expect(await createApiClient({ fetch: server.fetch }).getSession()).toEqual({

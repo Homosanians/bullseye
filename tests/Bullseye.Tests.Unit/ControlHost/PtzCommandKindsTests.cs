@@ -6,7 +6,7 @@ using Bullseye.Tests.Unit.Media;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>Which PTZ commands move a camera and which end a move, so that the AI host is never told a moved camera is at home or a held one is still (1d D26).</summary>
+/// <summary>Which PTZ commands move a camera and which end a move, so that the AI host is never told a moved camera is at home or a held one is still.</summary>
 public class PtzCommandKindsTests
 {
     private static IEnumerable<MethodInfo> Commands() => typeof(IPtz).GetMethods().Where(method => !method.IsSpecialName);

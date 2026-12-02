@@ -28,10 +28,24 @@ const ENCODED: readonly string[] = [
   "cebgrpg'f",
   'nf cebgrpg',
   'yvxr cebgrpg',
+  // Their apps, and other recorders, open source ones too (neutral wording, no product compared).
+  'fznegcff',
+  'qzff',
+  'uvx-pbaarpg',
+  'haie',
+  'ak jvgarff',
+  'nivtvyba',
+  'rknpdivfvba',
+  'flabybtl fheirvyynapr',
+  'sevtngr',
+  'mbarzvaqre',
+  'fuvabov',
+  'ntrag qie',
+  'fpelcgrq',
 ];
 
 /**
- * The owner's own instruction files for coding agents (their names in rot13 too, since the private-term commit hook
+ * The owner's own instruction files for coding tools (their names in rot13 too, since the private-term commit hook
  * refuses one of them) and the internal notes, never shipped, are not scanned. None of them is tracked today.
  */
 const EXEMPT_NAMES: readonly string[] = ['NTRAGF.zq', 'PYNHQR.zq'].map(rot13);

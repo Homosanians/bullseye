@@ -4,7 +4,8 @@ using Bullseye.Media.Retention;
 namespace Bullseye.Tests.Unit.Retention;
 
 /// <summary>
-/// The space audit: the planner's cases the other retention tests do not pin yet, each from the spec's Retention section.
+/// The space audit (space handling is critical, so every case gets a failing test
+/// first): the planner's cases the other retention tests do not pin yet, each a rule of the retention design.
 /// </summary>
 public class SpaceAuditTests
 {

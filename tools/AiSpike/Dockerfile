@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Block 1d, Task 1: the spike image. It is built like the product image will be: the same aspnet base (digest), the
+# The spike image. It is built like the product image will be: the same aspnet base (digest), the
 # build stages download and check everything, and the final stage has no RUN. Build it only on the build machine.
 #
 #   docker build -t bullseye-dev/aispike:<short sha> -f tools/AiSpike/Dockerfile \
@@ -9,7 +9,7 @@
 # image; Compose mounts them at /app/fixtures.
 
 # The published spike (linux-x64), with the native libraries of ONNX Runtime and of the OpenVINO plugin split out so
-# that the final stage copies each component in a layer of its own (the sizes are the image growth, verdict V4).
+# that the final stage copies each component in a layer of its own (the sizes are the image growth).
 FROM mcr.microsoft.com/dotnet/sdk:10.0.401@sha256:e70cdb7f80b0348f5cb85f19a8f670fca061f033d57eed12fa003d58b0e06317 AS build
 WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props ./
@@ -21,7 +21,7 @@ RUN dotnet publish tools/AiSpike/AiSpike.csproj --configuration Release --runtim
  && mv /out/app/libopenvino* /out/app/libtbb* /out/app/libhwloc* /out/app/libonnxruntime_providers_openvino_plugin* /out/app/cache.json /out/app/third-party-programs.txt /out/ov/ \
  && ls -la /out/ort /out/ov
 
-# BtbN's LGPL shared FFmpeg 9.0 (the same release as 1c D21): the libraries and the ffmpeg binary.
+# BtbN's LGPL shared FFmpeg 9.0 (the product image's release): the libraries and the ffmpeg binary.
 FROM mcr.microsoft.com/dotnet/sdk:10.0.401@sha256:e70cdb7f80b0348f5cb85f19a8f670fca061f033d57eed12fa003d58b0e06317 AS ffmpeg
 ARG FFMPEG_TAR=ffmpeg-n9.0.2-17-g2a571b6068-linux64-lgpl-shared-9.0.tar.xz
 ARG FFMPEG_SHA256=7a1ba2af36e5beeb98151e766a903b1d115f2206a86571f17f873cd7292c424f

@@ -21,14 +21,14 @@
  * lines the next picture up with the one on screen and changes places without a blank frame
  * and without a step back. Each stream's timeline is anchored apart on the server, so where
  * both connections also know the camera's clock (and the two agree within
- * CLOCK_AGREEMENT_MS, which a camera that keeps one clock does), they are lined up on that. A server that does not say it gets what Task 33 did: the two change
+ * CLOCK_AGREEMENT_MS, which a camera that keeps one clock does), they are lined up on that. A server that does not say it gets the older way: the two change
  * places when the next element has its first picture (`loadeddata`).
  *
  * With nothing on screen there is nothing to line up with, and the server's first burst starts
  * at a keyframe that may be a whole group of pictures old. So the first picture is the live
  * moment: where the burst ends (`backlogMs`), less the live edge, decoded out of sight from that
  * keyframe (`MsePlayer`'s `startAt`); never the old keyframe shown as live and then a jump
- * (Task 37). A big stream with a long group of pictures takes long to decode that far; a
+ *. A big stream with a long group of pictures takes long to decode that far; a
  * `leadIn` (the camera's sub stream) is shown first then, and the stream asked for takes over
  * from it by the hand-over.
  */
@@ -48,7 +48,7 @@ export const SWITCH_START_MS = 3000;
 /**
  * How long a switch may take in all, lining up included, before it is given up (`timeout`). A
  * long group of pictures decoded beside other cameras on a busy page takes seconds, and a view
- * asked for main is for main (owner ruling 2026-10-16): about 30 s.
+ * asked for main is for main: about 30 s.
  */
 export const SWITCH_LIMIT_MS = 30_000;
 
@@ -75,7 +75,7 @@ export const RETIRE_MS = 250;
 export const FIRST_PICTURE_SKIP_SECONDS = 0.05;
 /**
  * A lead-in without a picture after this long is given up and the stream asked for starts by
- * itself. Measured: a sub lead-in shows in 27-76 ms median, 156 ms at most (Task 37).
+ * itself. Measured: a sub lead-in shows in 27-76 ms median, 156 ms at most.
  */
 export const LEAD_IN_LIMIT_MS = 1000;
 
@@ -92,9 +92,9 @@ export type SwitchFailure =
 const MAX_SEGMENTS = 8;
 
 /**
- * A tile's sound (D6): every connection the tile opens while it is set gets an audio socket of
+ * A tile's sound: every connection the tile opens while it is set gets an audio socket of
  * its own beside the video's, into a second SourceBuffer of the connection's fresh MediaSource.
- * The player adds `from`, the start of the video backlog the connection asked for (D10), so that
+ * The player adds `from`, the start of the video backlog the connection asked for, so that
  * the two buffers begin together; and opens the socket again with a new `from` after the video's
  * timeline is anchored again (`shift`), whose time zero the audio socket's timeline would no
  * longer share.
@@ -298,7 +298,7 @@ export class LivePlayer {
     return this.shown?.url ?? null;
   }
 
-  /** How far behind real time the picture on screen is, in seconds (Task 73's delivery lead); null while it is not known. For the stats overlay. */
+  /** How far behind real time the picture on screen is, in seconds (its delivery lead); null while it is not known. For the stats overlay. */
   liveLatencySeconds(): number | null {
     return this.current?.player.liveLatencySeconds() ?? null;
   }
@@ -359,7 +359,7 @@ export class LivePlayer {
       }, LEAD_IN_LIMIT_MS);
     }
     // Not asked for a keyframe: a cached group decodes to a first picture in about 0.1 s for one
-    // tile, and a wait for the camera would take 0.3-0.5 s (Task 49).
+    // tile, and a wait for the camera would take 0.3-0.5 s.
     this.shown = this.line(first, false);
     this.options.onShowing?.(first);
     this.shown.stream.start();
@@ -428,7 +428,7 @@ export class LivePlayer {
    * Turns the tile's sound on (an audio feed beside every connection from now on) or off (null).
    * MSE takes no new SourceBuffer once the element has metadata, so the change is a new pair of
    * the stream on screen, or of the one being switched to, handed over to as a quality change is
-   * (D6): the picture on screen plays on until the new pair is lined up with it. A hand-over that
+   *: the picture on screen plays on until the new pair is lined up with it. A hand-over that
    * fails says so by `onSwitchFailed` with that stream's address, and the picture stays as it was.
    *
    * True when it began such a hand-over; false when none is under way for it (nothing on screen,
@@ -653,7 +653,7 @@ export class LivePlayer {
       live: true,
       steered: !cold,
       startAt,
-      // A playhead behind frames that are current (a burst after a gap) catches up without saying so (Task 73).
+      // A playhead behind frames that are current (a burst after a gap) catches up without saying so.
       deliveryLead: this.options.sayEveryCatchUp === true ? undefined : new DeliveryLead(),
       // Called only once `attached`, below, exists: after its first frames are in.
       onCaughtUp: () => {

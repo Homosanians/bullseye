@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import { History as HistoryIcon, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { countOf } from '../../components/TitleCount';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { BoxEventModel, EventSeverity, HealthProblem } from '../../api/types';
@@ -196,7 +197,13 @@ function ActiveProblems({ names }: { names: ReadonlyMap<string, string> }): JSX.
 
   const shown = problems?.filter((row) => !row.dismissed) ?? [];
   return (
-    <Card title={t('healthProblems.title')}>
+    <Card
+      title={t('healthProblems.title')}
+      // How many hold now, once read: never a count before the first answer, and none at all
+      // while nothing is wrong ("Health", not "Health 0").
+      {...(problems === null ? {} : { count: shown.length })}
+      hideZero
+    >
       {failed !== null ? (
         <LoadFailure
           quiet={problems !== null}
@@ -566,7 +573,11 @@ function ProblemHistory({
   );
 
   return (
-    <Card title={t('healthProblems.history')}>
+    <Card
+      title={t('healthProblems.history')}
+      // The rows shown, with a "+" while Load more has more to bring.
+      {...(rows === null ? {} : { count: countOf(rows.length, next !== null) })}
+    >
       <div className={styles.historyFilters}>
         <Select
           label={t('healthProblems.camera')}

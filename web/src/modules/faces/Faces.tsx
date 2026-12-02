@@ -20,7 +20,7 @@ const tabOf = (path: string): Tab => {
 };
 
 /**
- * `#/faces` (1h Tasks 7 and 12): the faces module's screen, for faces viewers, drawn only once the
+ * `#/faces`: the faces module's screen, for faces viewers, drawn only once the
  * module is available and on (`screens.ts`). People and their samples, the face lists, the recent
  * sightings and the unknown faces grouped by likeness. Managers see the changes.
  */

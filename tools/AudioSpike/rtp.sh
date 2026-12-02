@@ -1,5 +1,5 @@
 #!/bin/sh
-# Block 1e, Task 1: V7 (which G.726 bit packing ffmpeg's RTP muxer names) and V9 (what the pinned MediaMTX answers to a
+# V7 (which G.726 bit packing ffmpeg's RTP muxer names) and V9 (what the pinned MediaMTX answers to a
 # DESCRIBE that requires the ONVIF backchannel). Runs in CameraSim's ffmpeg image, beside CameraSim's camera.
 #   docker compose -p bullseye-dev -f tools/AudioSpike/compose.yaml run --rm ffmpeg /spike/rtp.sh
 set -u

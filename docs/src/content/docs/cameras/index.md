@@ -2,7 +2,7 @@
 title: Streams, codecs and audio
 ---
 
-This page says what the recorder takes from a camera today. It describes the code as it is, not the plan.
+This page says what the recorder takes from a camera today. It describes the code as it is, not what is planned.
 
 ## Summary
 

@@ -7,7 +7,7 @@ using Bullseye.Tests.Unit.Contracts;
 
 namespace Bullseye.Tests.Unit.AiHost;
 
-/// <summary>Q1: the replay's "Main stream at full size" runs the detector on the whole frame and on 2×2 overlapping tiles.</summary>
+/// <summary>The replay's "Main stream at full size" runs the detector on the whole frame and on 2×2 overlapping tiles.</summary>
 public class TiledDetectorTests
 {
     private const float Iou = 0.45f;

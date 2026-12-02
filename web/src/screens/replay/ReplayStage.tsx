@@ -24,7 +24,7 @@ interface Frame {
 /**
  * The box over the big picture that a replay's overlay lies in: the picture's drawn frame (the
  * bars of `contain` and the crop of `cover` left out), moved and scaled with the digital zoom, so
- * a box's fractions land on the frame at every zoom (9a). Unlike the zone editor's host it never
+ * a box's fractions land on the frame at every zoom. Unlike the zone editor's host it never
  * holds the zoom: the picture is still zoomed and panned while a replay is on. It lies over the
  * picture region, so a reason's button is never a pan; the rest lets the pointer through.
  */
@@ -115,7 +115,7 @@ export function ReplayPicture({
   zones: readonly ReplayZone[];
 }) {
   const at = useTime(time);
-  // The tracks on the trace's own clock, for the confirmed and reported marks (9a).
+  // The tracks on the trace's own clock, for the confirmed and reported marks.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const tracks = useMemo(() => trace.series().tracks, [trace, version]);
   const frame = at === null ? null : trace.at(at, playerStream);

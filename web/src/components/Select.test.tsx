@@ -4,6 +4,8 @@ import axe from 'axe-core';
 import { expect, test, vi } from 'vitest';
 import { chooseOption } from '../test/chooseOption';
 import { Select } from './Select';
+import { cssClass } from '../test/cssClass';
+import styles from './Select.module.css';
 
 const OPTIONS = [
   { value: 'outdoor', label: 'Outdoor' },
@@ -304,11 +306,11 @@ test('is reached with Tab, and keeps its name with a hidden label and can be dis
 test('renders the outline and the filled variant', () => {
   const { rerender } = render(<Select label="Tag" options={OPTIONS} />);
   const box = () => screen.getByRole('combobox').parentElement;
-  expect(box()).toHaveClass('select');
-  expect(box()).not.toHaveClass('filled');
+  expect(box()).toHaveClass(cssClass(styles, 'select'));
+  expect(box()).not.toHaveClass(cssClass(styles, 'filled'));
 
   rerender(<Select label="Tag" options={OPTIONS} variant="filled" />);
-  expect(box()).toHaveClass('filled');
+  expect(box()).toHaveClass(cssClass(styles, 'filled'));
 });
 
 test('says it is refused and what describes it', () => {

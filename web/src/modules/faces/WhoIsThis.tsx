@@ -13,6 +13,8 @@ import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
 import {
   PROBLEM_FACE_GROUP_LINKED,
+  PROBLEM_FACE_NOT_PERSON,
+  PROBLEM_FACE_SPLIT_FROM,
   type FaceIdentityRef,
   type FaceGroupResolve,
   type FaceIdentitySummary,
@@ -37,8 +39,16 @@ import { useDismiss } from '../../screens/useDismiss';
 import { FacePicture, fieldRefusal, reasonOf } from './parts';
 import styles from './whoIsThis.module.css';
 
-/** What is being named: a group of unknown faces, or one face (a sighting, a sample cut from one). */
-export type FaceTarget = { kind: 'group'; id: string } | { kind: 'sighting'; id: string };
+/**
+ * What is being named: a group of unknown faces, one face (a sighting, a sample cut from one), or
+ * a sighting moved off the person `from` (Move to…). A move of a face that is one
+ * of `from`'s own samples names them in `alsoRemovesFrom`: the move takes that sample off them too,
+ * and the confirm says so.
+ */
+export type FaceTarget =
+  | { kind: 'group'; id: string }
+  | { kind: 'sighting'; id: string }
+  | { kind: 'move'; id: string; from: string; alsoRemovesFrom?: string };
 
 export interface WhoIsThisProps {
   target: FaceTarget;
@@ -67,6 +77,12 @@ type Row =
 
 const rowKey = (row: Row) => (row.kind === 'new' ? 'new' : row.person.id);
 
+/** The add's questions already answered yes: split off earlier, said not to be them. */
+interface Confirmed {
+  split?: boolean;
+  notPerson?: boolean;
+}
+
 /**
  * The calls each answer makes, byte for byte the old dialogs': a person picked
  * adds the faces to them (a group's agreeing faces, or a face as a sample), and a 409 for a face
@@ -74,16 +90,24 @@ const rowKey = (row: Row) => (row.kind === 'new' ? 'new' : row.person.id);
  */
 function answers(api: ReturnType<typeof useApi>, target: FaceTarget) {
   return {
-    add: (identityId: string, resolve?: FaceSampleResolve) =>
-      target.kind === 'group'
-        ? api.addFaceGroupToPerson(target.id, {
+    add: (identityId: string, resolve?: FaceSampleResolve, confirmed: Confirmed = {}) => {
+      const answered = {
+        ...(resolve === undefined ? {} : { resolve }),
+        ...(confirmed.split === true ? { confirmSplit: true } : {}),
+        ...(confirmed.notPerson === true ? { confirmNotPerson: true } : {}),
+      };
+      switch (target.kind) {
+        case 'group':
+          return api.addFaceGroupToPerson(target.id, {
             identityId,
             ...(resolve === undefined ? {} : { resolve }),
-          })
-        : api.addFaceSample(identityId, {
-            sightingId: target.id,
-            ...(resolve === undefined ? {} : { resolve }),
-          }),
+          });
+        case 'move':
+          return api.moveFaceSighting(target.id, { from: target.from, identityId, ...answered });
+        default:
+          return api.addFaceSample(identityId, { sightingId: target.id, ...answered });
+      }
+    },
     /** Asked plain first; once Bullseye said whom the faces look like, with the answer. */
     create: (name: string, resolve?: FaceGroupResolve, identityId?: string) => {
       const request = {
@@ -92,9 +116,19 @@ function answers(api: ReturnType<typeof useApi>, target: FaceTarget) {
         ...(resolve === undefined ? {} : { resolve }),
         ...(identityId === undefined ? {} : { identityId }),
       };
-      return target.kind === 'group'
-        ? api.nameFaceGroup(target.id, request)
-        : api.addFaceToList(target.id, request);
+      switch (target.kind) {
+        case 'group':
+          return api.nameFaceGroup(target.id, request);
+        case 'move':
+          return api.moveFaceSighting(target.id, {
+            from: target.from,
+            name,
+            ...(resolve === undefined ? {} : { resolve }),
+            ...(identityId === undefined ? {} : { identityId }),
+          });
+        default:
+          return api.addFaceToList(target.id, request);
+      }
     },
   };
 }
@@ -140,6 +174,14 @@ export function WhoIsThis({
   );
   // A new person whose faces look like someone (409): asked to add to them or make a new person.
   const [naming, setNaming] = useState<{ name: string; linked: FaceIdentityRef } | null>(null);
+  // A face split off from the person picked earlier (409), or said not to be them
+  // (409, 2026-12-02, perhaps in another tab): asked once, with the answers given so far.
+  const [split, setSplit] = useState<{
+    asked: FaceIdentityRef;
+    resolve: FaceSampleResolve | undefined;
+    question: string;
+    confirmed: Confirmed;
+  } | null>(null);
   const failures = useSaveFailures();
   const calls = answers(api, target);
 
@@ -195,7 +237,7 @@ export function WhoIsThis({
     }
   }
   // Words typed highlight a person only when they are that person's whole name (any case); else
-  // the new person, so "Ann" never adds a face to "Anna" (PR 546 review).
+  // the new person, so "Person" never adds a face to "Person A" (PR 546 review).
   const exact = rows.findIndex(
     (row) =>
       row.kind === 'person' && row.person.name.toLocaleLowerCase() === typed.toLocaleLowerCase(),
@@ -216,13 +258,14 @@ export function WhoIsThis({
     label: string,
     person: FaceIdentityRef,
     resolve?: FaceSampleResolve,
+    confirmed: Confirmed = {},
   ) {
     if (busy !== null) return;
     setRefusal(null);
     failures.succeed(key);
     setBusy(key);
     try {
-      await calls.add(person.id, resolve);
+      await calls.add(person.id, resolve, confirmed);
       onDone();
     } catch (refused) {
       setBusy(null);
@@ -235,11 +278,34 @@ export function WhoIsThis({
         setLinked({ asked: person, linked: other });
         return;
       }
+      // Asked once each, the answers given before kept: split off earlier, said not to be them.
+      const problem = refused instanceof ApiError ? refused.problem : undefined;
+      const question =
+        problem?.type === PROBLEM_FACE_SPLIT_FROM &&
+        problem.splitFrom !== undefined &&
+        confirmed.split !== true
+          ? {
+              question: t('faces.splitFromAsk', { name: problem.splitFrom.name }),
+              confirmed: { ...confirmed, split: true },
+            }
+          : problem?.type === PROBLEM_FACE_NOT_PERSON &&
+              problem.notPerson !== undefined &&
+              confirmed.notPerson !== true
+            ? {
+                question: t('faces.notPersonAsk', { name: problem.notPerson.name }),
+                confirmed: { ...confirmed, notPerson: true },
+              }
+            : undefined;
+      if (question !== undefined) {
+        setLinked(null);
+        setSplit({ asked: person, resolve, ...question });
+        return;
+      }
       const reason =
         fieldRefusal(refused, 'sightingId') ??
         fieldRefusal(refused, 'identityId') ??
         reasonOf(refused);
-      if (linked === null) setRefusal(reason);
+      if (linked === null && split === null) setRefusal(reason);
       else failures.fail(key, label, reason);
     }
   }
@@ -296,6 +362,34 @@ export function WhoIsThis({
       event.preventDefault();
       choose(rows[highlighted]);
     }
+  }
+
+  if (split !== null) {
+    return (
+      <div className={styles.picker}>
+        <p className={styles.ask}>{split.question}</p>
+        {failures.announcer}
+        <div className={styles.answers}>
+          <Button
+            onClick={() => {
+              setSplit(null);
+            }}
+          >
+            {t('faces.goBack')}
+          </Button>
+          <Button
+            variant="primary"
+            busy={busy === 'split'}
+            saveFailure={failures.of('split')}
+            onClick={() =>
+              void add('split', t('faces.addAnyway'), split.asked, split.resolve, split.confirmed)
+            }
+          >
+            {t('faces.addAnyway')}
+          </Button>
+        </div>
+      </div>
+    );
   }
 
   if (linked !== null) {
@@ -360,6 +454,11 @@ export function WhoIsThis({
     return (
       <div className={styles.picker}>
         <p className={styles.ask}>{t('faces.addToAsk', { name: confirming.name })}</p>
+        {target.kind === 'move' && target.alsoRemovesFrom !== undefined && (
+          <p className={styles.hint}>
+            {t('faces.moveAlsoRemoves', { name: target.alsoRemovesFrom })}
+          </p>
+        )}
         {blocked !== null && <p className={styles.hint}>{blocked}</p>}
         <div className={styles.answers}>
           <Button
@@ -550,15 +649,6 @@ export function WhoIsThisButton({
   );
   useDismiss(open && !phone, root, close);
   const title = t('faces.whoIsThis');
-  const content = (
-    <WhoIsThis
-      {...picker}
-      onDone={() => {
-        setOpen(false);
-        picker.onDone();
-      }}
-    />
-  );
 
   return (
     <span
@@ -580,31 +670,65 @@ export function WhoIsThisButton({
         {title}
         {look !== 'link' && <Icon icon={ChevronDown} size="sm" />}
       </Button>
-      {open && phone && (
-        <BottomSheet
-          title={title}
-          onClose={() => {
-            close(true);
-          }}
-        >
-          {content}
-        </BottomSheet>
-      )}
-      {open && !phone && (
-        <Popover
+      {open && (
+        <WhoIsThisPanel
+          {...picker}
           anchor={trigger}
           id={panelId}
-          placement="bottom-start"
-          role="dialog"
-          aria-label={title}
-          className={styles.popover}
-          onTabOut={() => {
-            close(true);
+          onClose={close}
+          onDone={() => {
+            setOpen(false);
+            picker.onDone();
           }}
-        >
-          {content}
-        </Popover>
+        />
       )}
     </span>
+  );
+}
+
+/**
+ * The picker opened by something other than its own button (Move to…, a command of a face's "⋯",
+ * ): a `Popover` under `anchor` on a wider screen, a `BottomSheet` on a phone. The
+ * host closes it on Escape and a press outside (`useDismiss` on its own root); it closes itself on
+ * Tab out and once Bullseye took the answer.
+ */
+export function WhoIsThisPanel({
+  anchor,
+  id,
+  onClose,
+  ...picker
+}: WhoIsThisProps & {
+  anchor: HTMLElement | null;
+  /** The panel's id, for the opener's `aria-controls`. */
+  id: string;
+  onClose: (byKeyboard: boolean) => void;
+}) {
+  const { t } = useTranslation('core');
+  const phone = useMediaQuery(PHONE_QUERY);
+  const title = t('faces.whoIsThis');
+  const content = <WhoIsThis {...picker} />;
+  return phone ? (
+    <BottomSheet
+      title={title}
+      onClose={() => {
+        onClose(true);
+      }}
+    >
+      {content}
+    </BottomSheet>
+  ) : (
+    <Popover
+      anchor={anchor}
+      id={id}
+      placement="bottom-start"
+      role="dialog"
+      aria-label={title}
+      className={styles.popover}
+      onTabOut={() => {
+        onClose(true);
+      }}
+    >
+      {content}
+    </Popover>
   );
 }

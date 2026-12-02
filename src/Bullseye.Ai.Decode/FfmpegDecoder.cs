@@ -6,7 +6,7 @@ using FFmpeg.AutoGen;
 
 namespace Bullseye.Ai.Decode;
 
-/// <summary><c>analysis.hw_decode</c> (D4, D20).</summary>
+/// <summary><c>analysis.hw_decode</c>.</summary>
 public enum HardwareDecode
 {
     /// <summary>VA-API when the device opens, else software.</summary>
@@ -19,9 +19,9 @@ public enum HardwareDecode
 }
 
 /// <summary>
-/// <see cref="IDecoder"/> on FFmpeg's libraries (D4): libavcodec decodes the hub's Annex-B units, and libswscale converts each frame
+/// <see cref="IDecoder"/> on FFmpeg's libraries: libavcodec decodes the hub's Annex-B units, and libswscale converts each frame
 /// to BGR24 at the analysis size and to a grey plane 160 px wide. The Annex-B parameter sets are the extradata, and the units
-/// go in unchanged (spike V7). Software decode uses one thread. VA-API sits behind the same calls. No demuxer, no process.
+/// go in unchanged (as measured in the decoder comparison). Software decode uses one thread. VA-API sits behind the same calls. No demuxer, no process.
 /// </summary>
 /// <remarks>
 /// The pixel buffers are made when the decoder opens and reused for every frame. The <see cref="DecodedFrame"/> object itself
@@ -29,7 +29,7 @@ public enum HardwareDecode
 /// </remarks>
 public sealed unsafe class FfmpegDecoder : IDecoder
 {
-    /// <summary>The width of the grey plane for server motion (D12).</summary>
+    /// <summary>The width of the grey plane for server motion.</summary>
     public const int GreyWidth = 160;
 
     private const string VaapiDevice = "/dev/dri/renderD128";
@@ -78,7 +78,7 @@ public sealed unsafe class FfmpegDecoder : IDecoder
 
     public long Failures { get; private set; }
 
-    /// <summary>Why the last failed unit failed, in FFmpeg's words; kept for the camera's status (Task 8's N3).</summary>
+    /// <summary>Why the last failed unit failed, in FFmpeg's words; kept for the camera's status.</summary>
     public string? LastError { get; private set; }
 
     /// <summary>The size of the frames, once opened.</summary>
@@ -327,7 +327,7 @@ public sealed unsafe class FfmpegDecoder : IDecoder
 
         if (length == 0)
         {
-            // The hub's keyframes carry their sets in-band too (spike V7, b0).
+            // The hub's keyframes carry their sets in-band too (seen in the decoder comparison).
             return;
         }
 

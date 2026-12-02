@@ -203,7 +203,7 @@ export function ZoomMinimap({
 }
 
 /**
- * The corner badge of a zoomed tile in the grid (Task 76) and of the event player's picture: the level, "LQ" where the tile could
+ * The corner badge of a zoomed tile in the grid and of the event player's picture: the level, "LQ" where the tile could
  * not be given the main stream for it, and a button that puts the tile back to 1×. It subscribes
  * itself, so the tile does not render with every turn of the wheel.
  */

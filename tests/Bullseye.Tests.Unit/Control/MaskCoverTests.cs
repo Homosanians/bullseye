@@ -6,8 +6,8 @@ using Bullseye.Control.Domain.Tier2;
 namespace Bullseye.Tests.Unit.Control;
 
 /// <summary>
-/// 1g Task 11: the control host's share of a box under a camera's privacy masks, which decides what a mask drawn later removes. It is the
-/// worker's measure (<see cref="MaskFrame.Covered"/>, D17's skip), so both hosts call the same box masked.
+/// The control host's share of a box under a camera's privacy masks, which decides what a mask drawn later removes. It is the
+/// worker's measure (<see cref="MaskFrame.Covered"/>, the masked box's skip), so both hosts call the same box masked.
 /// </summary>
 public sealed class MaskCoverTests
 {

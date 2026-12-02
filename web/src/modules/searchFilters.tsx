@@ -3,7 +3,7 @@ import type { EventHit, ModuleInfo, SavedFilter } from '../api/types';
 import { isModuleOn } from './useModules';
 
 /*
- * The search-filter and read contribution points (1f Task 18): additive, found by file
+ * The search-filter and read contribution points: additive, found by file
  * like the screens (`screens.ts`) and the field specs (`fieldSpecs.ts`), so adding a module adds no
  * import to the core and the core names no module.
  *
@@ -34,7 +34,7 @@ export interface ModuleSearch {
   /** List ids: a read on any of them. */
   lists?: readonly string[];
   /**
-   * People (identity ids, 1h Task 13): a face that named any of them (`person=`), read by the box as
+   * People: a face that named any of them (`person=`), read by the box as
    * the filter's `identity_match`, only on cameras whose faces the user may see.
    */
   people?: readonly string[];
@@ -151,7 +151,7 @@ export interface RankedHit {
 }
 
 /**
- * A module's ranked results (1g Task 13): what a module whose search ranks (a sentence, a filter's
+ * A module's ranked results: what a module whose search ranks (a sentence, a filter's
  * attributes) shows in place of the newest-first results while `asks` holds. Its `Results` reads
  * the module's own route and draws one result per object, best first, with why each is there.
  */

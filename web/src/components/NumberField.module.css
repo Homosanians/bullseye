@@ -61,8 +61,16 @@
   cursor: default;
 }
 
-/* Touch: the number is typed on the numeric keyboard; two 22 px steppers are no target. */
+/*
+ * Touch: the number is typed on the numeric keyboard; two 22 px steppers are no target. The field
+ * gives their room back (their column and its edge): the controls grow to 44 px there, and a field
+ * sized for its steppers stuck out of a table cell (Intelligence's Rate cap at 768 px).
+ */
 @media (pointer: coarse) {
+  .number {
+    width: calc(var(--number-field-width, 160px) - var(--space-6) - var(--border-width));
+  }
+
   .steppers {
     display: none;
   }

@@ -1,7 +1,7 @@
 syntax = "proto3";
 
-// The shape of Task 7's OpenAnalysisFeed (plan: "media_core.proto addition"), copied here so that the spike
-// does not edit media_core.proto, which Task 7 owns. Throwaway: not part of the product's contract.
+// The planned shape of the media core's OpenAnalysisFeed, copied here so that the spike
+// does not edit media_core.proto. Throwaway: not part of the product's contract.
 option csharp_namespace = "Bullseye.Tools.AiSpike.Feed";
 
 package aispike;

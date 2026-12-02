@@ -16,7 +16,7 @@ public sealed record StoredLiveView(
     long Revision,
     DateTimeOffset UpdatedAt);
 
-/// <summary>A view as one viewer may see it (D6). <paramref name="View"/> carries the same slots as <paramref name="Slots"/>, so it leaks no hidden camera.</summary>
+/// <summary>A view as one viewer may see it. <paramref name="View"/> carries the same slots as <paramref name="Slots"/>, so it leaks no hidden camera.</summary>
 public sealed record ViewerLiveView(StoredLiveView View, IReadOnlyList<string?> Slots, bool Mine, bool MayEdit);
 
 public sealed record LiveViewDraft(

@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { expectBoxesKept, fontsReady, settledBoxes } from './boxes';
 
 /*
- * Task 52 in a real browser, on the mocked box (which has no picture): a switch of quality
+ * In a real browser, on the mocked box (which has no picture): a switch of quality
  * leaves one picture, in a tile whose size and label do not move; the folded column gives its
  * width back; seamless tiles close the grid up. That the old picture is gone from behind the new
  * one is the opaque background of the front video (see liveQuality.test.ts for the rule).

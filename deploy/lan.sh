@@ -203,7 +203,7 @@ update() {
   check_compose_version
 
   # A clean copy of the commit, kept under .superpowers (git-ignored, outside %TEMP%) and removed on exit, with the detector
-  # model files its models.json names (they are not in git, D25). They are fetched before anything on the machine changes,
+  # model files its models.json names (they are not in git). They are fetched before anything on the machine changes,
   # and kept between updates in lan-models beside it, so that only a new or changed file is downloaded.
   lan_src="$root/.superpowers/ci/lan-src"
   local src="$lan_src" models="$root/.superpowers/ci/lan-models" file

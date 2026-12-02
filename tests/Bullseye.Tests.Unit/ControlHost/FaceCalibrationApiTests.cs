@@ -15,7 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1h Task 9 (D10): an admin marks face matches right or wrong, and once enough are reviewed the box proposes a match threshold the admin
+/// An admin marks face matches right or wrong, and once enough are reviewed the box proposes a match threshold the admin
 /// accepts, audited with both values. The face events are as <see cref="FaceIngest"/> writes them; scores are made up, no real face.
 /// </summary>
 public sealed class FaceCalibrationApiTests
@@ -309,7 +309,7 @@ public sealed class FaceCalibrationApiTests
         string person = await PersonAsync(host);
         string named = Sighting(host, person, 0.6);
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.72"));
-        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+        await ScopedUser.ViewOnly("userf", "gate").SignInAsync(host, viewer);
 
         Assert.Equal(HttpStatusCode.Forbidden, await VerdictAsync(viewer, named, "wrong"));
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync(Calibration)).StatusCode);

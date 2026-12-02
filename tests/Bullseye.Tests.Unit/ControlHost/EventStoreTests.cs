@@ -72,7 +72,7 @@ public sealed class EventStoreTests
     [Fact]
     public void The_footage_rows_carry_the_event_id_only_when_the_filters_rules_ask_for_it()
     {
-        // F4 review: today's path never reads the id (about 100 B a row on every rebuild); the filters' rules read it to look up the verdict.
+        // Today's path never reads the id (about 100 B a row on every rebuild); the filters' rules read it to look up the verdict.
         using var harness = new LogsHarness();
         string id = Id(0);
         harness.Events.Insert(LogsHarness.Event(id, T0, T0.AddMinutes(1), camera: "gate", source: "onvif_profile_m", kind: "person"));
@@ -438,7 +438,7 @@ public sealed class EventStoreTests
         Assert.DoesNotContain(linkPlan, step => step.StartsWith("SCAN", StringComparison.Ordinal));
     }
 
-    /// <summary>F7: a weak detection's event, as the detector ingest writes it.</summary>
+    /// <summary>A weak detection's event, as the detector ingest writes it.</summary>
     private static BoxEvent Weak(string id, DateTimeOffset start, string camera = "gate", string kind = "animal") =>
         new(id, "server_analytics", kind, camera, EventSeverity.Info, start, start.AddMinutes(1), "Detector: animal",
             new Dictionary<string, string> { [Bullseye.Control.Domain.Analysis.WeakDetections.Data] = Bullseye.Control.Domain.Analysis.WeakDetections.Yes });

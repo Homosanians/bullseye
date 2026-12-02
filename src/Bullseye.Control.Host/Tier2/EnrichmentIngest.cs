@@ -17,13 +17,13 @@ using Wire = Bullseye.Contracts.Ai;
 namespace Bullseye.Control.Host.Tier2;
 
 /// <summary>
-/// The reads of a module's done tier-2 job, by what its manifest declares (<see cref="ModuleTier2"/>; licence plates in 1f: D11, D12, Q4,
-/// Q5), so the core names no module:
+/// The reads of a module's done tier-2 job, by what its manifest declares (<see cref="ModuleTier2"/>; licence
+/// plates first), so the core names no module:
 /// <list type="bullet">
 /// <item>Each read of the module's kind is one <c>enrichments</c> row of the module: its model and version, and <c>low</c> in its value
 /// when below the module's confidence setting (kept, never alerts). With <see cref="ModuleTier2.Text"/>, its <c>text</c> is normalized
 /// and its folded form is the search key (<see cref="EnrichmentText"/>). Its crop is a file of the crop store; the job's best read also
-/// keeps its context picture beside it. A re-index job replaces the object's reads (D15).</item>
+/// keeps its context picture beside it. A re-index job replaces the object's reads.</item>
 /// <item>The track has one event of the module's <see cref="ModuleTier2.Event"/>, made by its first read and rewritten when a later pass
 /// reads better (higher confidence). For a module that pools its frames (<see cref="ModuleTier2.ConsensusKey"/>) the event takes a job's
 /// consensus read over its surer voted one, which is kept as the raw record and drives nothing; of two consensus reads one not low wins,
@@ -35,7 +35,7 @@ namespace Bullseye.Control.Host.Tier2;
 /// not yet calibrated, is stored and searchable at its own confidence and named on its lists as any read, and its event says so
 /// (<see cref="Domain.Filters.FilterEvent.UncalibratedKey"/>): no read condition alerts on it (<see cref="Domain.Filters.ReadAlerting"/>). A re-index's lists are marked <c>listsQuiet</c>: old footage pushes no one. Its kind is a decision-67 switch like every kind: off, the reads are
 /// kept and no event is.</item>
-/// <item>Reads go with their object, and the event with its age, in the events purge: they follow event retention (Q5).</item>
+/// <item>Reads go with their object, and the event with its age, in the events purge: they follow event retention.</item>
 /// </list>
 /// A read's text never reaches a log line unredacted (<see cref="EnrichmentText.Redact"/>).
 /// </summary>
@@ -80,7 +80,7 @@ public sealed class EnrichmentIngest : ITier2Results
 
     public string ModuleId => _module.Id;
 
-    /// <summary>The module's lists a read is matched against (1f Task 14); null: no read is on a list.</summary>
+    /// <summary>The module's lists a read is matched against; null: no read is on a list.</summary>
     public ListStore? Lists { get; init; }
 
     /// <summary>

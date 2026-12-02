@@ -64,7 +64,7 @@ public partial class ContractTextGuardTests
         "string text = undesired.ToString() + $\"{predesired}\";",
     };
 
-    /// <summary>A file as Task 23 will write them: the contract under an alias, beside a type of the core with a contract type's name.</summary>
+    /// <summary>A file written this way: the contract under an alias, beside a type of the core with a contract type's name.</summary>
     private static string InAFile(string line) => $$"""
         using Wire = Bullseye.Contracts.Media;
 

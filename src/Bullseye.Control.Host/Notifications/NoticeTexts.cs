@@ -15,8 +15,8 @@ namespace Bullseye.Control.Host.Notifications;
 /// </summary>
 public static class NoticeTexts
 {
-    /// <summary>The in-app route of the test notice.</summary>
-    public const string TestPath = "#/settings/notifications";
+    /// <summary>The in-app route of the test notice: Preferences, where a person's devices and channels are.</summary>
+    public const string TestPath = "#/preferences";
 
     /// <summary>
     /// The in-app route of an event's preview (<c>eventHref</c> in the web app): the Events page with that event playing. A camera event's,
@@ -105,7 +105,7 @@ public static class NoticeTexts
     }
 
     /// <summary>
-    /// The notice of our detector's alert with its picture (D28): the best frame of the object that alerted, which the device fetches with the
+    /// The notice of our detector's alert with its picture: the best frame of the object that alerted, which the device fetches with the
     /// user's session (the route checks playback on the camera). None when the event names no object.
     /// </summary>
     public static Notice WithBestFrame(Notice notice, BoxEvent e)
@@ -298,10 +298,10 @@ public static class NoticeTexts
     }
 
     /// <summary>
-    /// The notice of a list match (1f Task 14): "QX7KZ93 on Banned" with the camera, the time and how sure the read was in the body. A match
-    /// whose reads have no text names its identity ("Person A on Staff", 1h Task 11), and its body ends in the method, its number
-    /// as a whole percent, rounded down, and its word ("face 82%, likely"; 1h Task 9; a plate's "82% sure", both by WholePercent); one with neither says "A match on Banned". Its picture is the read's crop, an address the device fetches with the user's
-    /// session (the read's route checks recordings on the camera), never the picture itself (1d Q17).
+    /// The notice of a list match: "QX7KZ93 on Banned" with the camera, the time and how sure the read was in the body. A match
+    /// whose reads have no text names its identity ("Person A on Staff"), and its body ends in the method, its number
+    /// as a whole percent, rounded down, and its word ("face 82%, likely"; a plate's "82% sure", both by WholePercent); one with neither says "A match on Banned". Its picture is the read's crop, an address the device fetches with the user's
+    /// session (the read's route checks recordings on the camera), never the picture itself.
     /// </summary>
     /// <param name="crop">The crop's address relative to the app; null for none.</param>
     public static Notice ListMatch(string trigger, BoxEvent e, EventPhase phase, string listName, string cameraName, TimeZoneInfo zone, ClockFormat clock, string? crop)
@@ -317,7 +317,7 @@ public static class NoticeTexts
         string sure;
         if (e.Data.GetValueOrDefault(Domain.Filters.ListMatchCondition.MethodKey) is { Length: > 0 } method)
         {
-            // An identity claim (1h Task 11, the fusion rule): its method, its number and its word; never a number without its word.
+            // An identity claim (the fusion rule): its method, its number and its word; never a number without its word.
             string? word = e.Data.GetValueOrDefault(Domain.Filters.ListMatchCondition.WordKey) is { Length: > 0 } said ? said : null;
             sure = known && word is not null
                 ? $", {method} {Domain.Localization.WholePercent.Of(confidence)}, {word}"

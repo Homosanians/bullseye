@@ -12,7 +12,7 @@ import { differingCameras } from './CamerasThatDiffer';
 import type { SettingsScope } from './useSettingsScope';
 
 /*
- * A module's tab, Cameras that differ (module settings tabs, Task 3): the cameras holding a value
+ * A module's tab, Cameras that differ: the cameras holding a value
  * of their own of the module's settings, its switch included, each a link to its block in the
  * camera's panel; and that block's link back to the tab.
  */

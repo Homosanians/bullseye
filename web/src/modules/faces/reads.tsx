@@ -19,7 +19,7 @@ const OWN_EVENTS: ReadonlySet<string> = new Set(manifest.eventKinds);
 const READ_LABELS: ReadonlySet<string> = new Set(manifest.tier2.labels);
 
 /**
- * A manager's review of a face's claim (1h D10): Right person and Wrong person, each busy on
+ * A manager's review of a face's claim: Right person and Wrong person, each busy on
  * itself while Bullseye saves it and pressed once saved; a refusal is marked on the button that
  * asked. Reviews feed the calibration of the threshold.
  */

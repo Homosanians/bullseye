@@ -11,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// F8 item 7: <c>events.counted</c> is retired the way Armed was (PR 150): no setting of it is left, a stored value is read without a problem
+/// The camera alarms conversion: <c>events.counted</c> is retired the way Armed was (PR 150): no setting of it is left, a stored value is read without a problem
 /// and dropped at the next save, and a change to it is refused. After the conversion "Camera alarms" is an ordinary public filter.
 /// </summary>
 public sealed class CountedRetiredTests

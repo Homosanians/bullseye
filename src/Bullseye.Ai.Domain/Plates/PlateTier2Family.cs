@@ -6,7 +6,7 @@ using Bullseye.Ai.Domain.Tier2;
 namespace Bullseye.Ai.Domain.Plates;
 
 /// <summary>
-/// The licence-plate module's tier-2 family (1f Task 11): in each frame's cut-out the plate detector finds the plates, the track's own
+/// The licence-plate module's tier-2 family: in each frame's cut-out the plate detector finds the plates, the track's own
 /// (<see cref="Pick"/>: one lying on the car, its centre in the track's reach over the frame's time slack and most of it on the box,
 /// never the camera's clock beside it) of those at least <c>plates.min_height</c> high is read by the fixed-slot OCR and decoded into the best-fitting of
 /// the formats <c>plates.formats</c> enables (<see cref="PlateDecoder"/>); a read that fits none of them is read again by the CTC reader
@@ -253,7 +253,7 @@ public sealed class PlateTier2Family : ITier2Family
         // output (10 x 37 values), so a job's memory grows with its frames only.
         private readonly ConditionalWeakTable<Tier2Finding, Decoded> _reads = [];
 
-        // The finder and the fixed-slot reader only: the reindex counts every read of another model or version as stale (D15), so a CTC
+        // The finder and the fixed-slot reader only: the reindex counts every read of another model or version as stale, so a CTC
         // reader installed for another script must not make every Russian read stale. A read the CTC reader made is recorded under them
         // too, until a finding can name its own reader.
         public string Model { get; } = stages.Finder.Model + "+" + stages.Reader.Model;

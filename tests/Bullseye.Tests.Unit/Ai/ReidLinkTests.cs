@@ -3,7 +3,7 @@ using static Bullseye.Tests.Unit.Ai.ReidVectors;
 
 namespace Bullseye.Tests.Unit.Ai;
 
-/// <summary>1h Task 5 (amendment 2026-11-24): the link rule, a score at or above T and a margin of 0.1 over the next live track.</summary>
+/// <summary>The link rule, a score at or above T and a margin of 0.1 over the next live track.</summary>
 public sealed class ReidLinkTests
 {
     private const double T = 0.67;

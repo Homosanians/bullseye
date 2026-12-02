@@ -6,7 +6,7 @@ using Bullseye.Control.Host.Hosting;
 namespace Bullseye.Control.Host.Stills;
 
 /// <summary>
-/// Makes a JPEG of a recorded fragment by starting ffmpeg (decision D8). The slice goes in on stdin and the picture comes out on
+/// Makes a JPEG of a recorded fragment by starting ffmpeg. The slice goes in on stdin and the picture comes out on
 /// stdout: ffmpeg is given no file path at all, so it never reads the recordings directory. The run is bounded: at most
 /// <see cref="MaxRuns"/> at once, up to eight more wait two seconds for a place and the rest are told <see cref="StillEncoding.Busy"/>;
 /// a run that takes longer than <see cref="Timeout"/> is killed, by the PID of the process this started and its own children.
@@ -22,7 +22,7 @@ public sealed class FfmpegStillEncoder : IStillEncoder, IDisposable
     /// <summary>How long a request waits for a place to run.</summary>
     public static readonly TimeSpan WaitForPlace = TimeSpan.FromSeconds(2);
 
-    /// <summary>How long a run may take. Unverified: Task 13 sets it from the box.</summary>
+    /// <summary>How long a run may take. Unverified: still to be measured on the box.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
     /// <summary>The width of a picture unless one is asked for (<see cref="StillWidths"/>); the height keeps the aspect ratio and is even.</summary>

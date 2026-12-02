@@ -4,12 +4,12 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Xunit.Abstractions;
 using Xunit.Sdk;
-using static Bullseye.Tests.E2E.Phase1bRig;
+using static Bullseye.Tests.E2E.BoxRig;
 
 namespace Bullseye.Tests.E2E;
 
 /// <summary>
-/// The licence plates from the outside (1f Task 21), through the real stack deploy/e2e.sh starts, with the e2e image's fakes: CameraSim's
+/// The licence plates from the outside, through the real stack deploy/e2e.sh starts, with the e2e image's fakes: CameraSim's
 /// walker camera, whose cyan block the colorblob detector takes for a car, and the fake plate family, which reads one invented text
 /// (<see cref="Invented"/>) in the middle of each car. Two checks in one camera's life:
 /// <list type="number">
@@ -18,7 +18,7 @@ namespace Bullseye.Tests.E2E;
 /// <item>The alert path: the read on a list, the list's filter followed by push, the push at the test's listener.</item>
 /// </list>
 /// The camera and the list are the check's own and removed; every global setting it changes it puts back (other checks share the box).
-/// It prints the dev stack's capture-to-read and capture-to-push delays: not gate figures (those come from the box, Task 22).
+/// It prints the dev stack's capture-to-read and capture-to-push delays: not gate figures (those come from the box).
 /// </summary>
 public class PlatesTests(ITestOutputHelper output)
 {

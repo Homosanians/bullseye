@@ -9,6 +9,7 @@ using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Onvif;
 using Bullseye.Tests.Unit.CameraSim;
+using Bullseye.Tests.Unit.Delivery;
 using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
 using Bullseye.Tools.CameraSim.Onvif;
@@ -23,7 +24,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// Camera events by ONVIF Basic Notification (Task 36): the one route a camera's network reaches without a session. The id, the sender
+/// Camera events by ONVIF Basic Notification: the one route a camera's network reaches without a session. The id, the sender
 /// check, the size limit and the identical refusals are each pinned here, against the real host with a fake camera, and once end to end
 /// over real sockets with the simulator's camera that has no PullPoint.
 /// </summary>
@@ -190,7 +191,7 @@ public sealed class BasicNotificationTests
 
         string accessTests = await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "tests", "Bullseye.Tests.Unit", "ControlHost", "AccessTests.cs"));
         Assert.Contains("\"POST api/v1/camera-events/{subscriptionId}\",", accessTests, StringComparison.Ordinal);
-        Assert.Contains("<c>POST camera-events/{subscriptionId}</c> (Task 36)", accessTests, StringComparison.Ordinal);
+        Assert.Contains("<c>POST camera-events/{subscriptionId}</c>", accessTests, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -378,73 +379,82 @@ public sealed class BasicNotificationTests
         Assert.Equal(HttpStatusCode.OK, byNew.StatusCode);
     }
 
-    [Fact]
-    public async Task A_camera_with_no_pull_point_gets_a_basic_subscription_and_events_arrive()
+    /// <summary>
+    /// End to end over real sockets, which run by themselves as the tests that measure time do. The simulator gives each post five seconds
+    /// of wall time, as a camera does, and drops it after. Beside the parallel classes the thread pool was starved, the box had not read
+    /// the body when those five seconds ran out, and the one motion raised never became an event.
+    /// </summary>
+    [Collection(MeasuredAlone.Name)]
+    public sealed class OverRealSockets
     {
-        // The real host on Kestrel, plain HTTP and HTTPS on loopback, and the simulator's camera that has Basic Notification only behind the
-        // real ONVIF client. The simulator posts with its own poster, which never follows a redirect, to the address it was given.
-        using var directory = new TempDirectory();
-        var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero));
-        var logs = new CapturedLogs();
-        using var poster = new NotificationPoster();
-        var responder = new OnvifResponder(SimulatedCamera.EventsBasicOnly, TimeProvider.System) { NotificationSender = poster.PostAsync };
-        WebApplication? started = null;
-        ControlOptions options = ControlHostFixture.OptionsFor(directory.Path, withAdmin: true) with
+        [Fact]
+        public async Task A_camera_with_no_pull_point_gets_a_basic_subscription_and_events_arrive()
         {
-            Listen = true,
-            BindAddress = IPAddress.Loopback,
-            HttpPort = 0,
-            HttpsPort = 0,
-            PublicHttpsPort = 9443,
-        };
-        await using WebApplication app = ControlApp.Build(options, builder => ControlHostFixture.Configure(builder, time, logs, services =>
-        {
-            services.RemoveAll<OnvifConnector>();
-            services.AddSingleton<OnvifConnector>(_ => _ => new SimulatedCameraHandler(responder));
-            services.RemoveAll<CameraEventOptions>();
-            services.AddSingleton(new CameraEventOptions { Jitter = 0, StartSpread = TimeSpan.Zero });
-            services.RemoveAll<BasicNotificationSubscriptions>();
-            services.AddSingleton(_ => new BasicNotificationSubscriptions(
-                () => new Uri(Bound(started!, "http://")).Port,
-                (_, _) => Task.FromResult<CameraRoute?>(new CameraRoute(IPAddress.Loopback, IPAddress.Loopback))));
-        }, testServer: false));
-        started = app;
-        await ListenSetup.StartAsync(app);
-        var watch = app.Services.GetRequiredService<CameraEventWatch>();
-        var paths = app.Services.GetRequiredService<CameraEventPaths>();
-        var events = app.Services.GetRequiredService<EventStore>();
-        AddCamera(app.Services.GetRequiredService<CameraStore>(), new Uri("http://127.0.0.1:8460/onvif/device_service"), SimulatedCamera.EventsBasicOnly.UserName, SimulatedCamera.EventsBasicOnly.Password);
-        try
-        {
-            watch.Pass();
-            // Until the first notification the camera is still checking, with no path: the live subscription is what is waited on.
-            await Rig.UntilAsync(() => responder.CameraEvents.LiveSubscriptions > 0);
+            // The real host on Kestrel, plain HTTP and HTTPS on loopback, and the simulator's camera that has Basic Notification only behind the
+            // real ONVIF client. The simulator posts with its own poster, which never follows a redirect, to the address it was given.
+            using var directory = new TempDirectory();
+            var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero));
+            var logs = new CapturedLogs();
+            using var poster = new NotificationPoster();
+            var responder = new OnvifResponder(SimulatedCamera.EventsBasicOnly, TimeProvider.System) { NotificationSender = poster.PostAsync };
+            WebApplication? started = null;
+            ControlOptions options = ControlHostFixture.OptionsFor(directory.Path, withAdmin: true) with
+            {
+                Listen = true,
+                BindAddress = IPAddress.Loopback,
+                HttpPort = 0,
+                HttpsPort = 0,
+                PublicHttpsPort = 9443,
+            };
+            await using WebApplication app = ControlApp.Build(options, builder => ControlHostFixture.Configure(builder, time, logs, services =>
+            {
+                services.RemoveAll<OnvifConnector>();
+                services.AddSingleton<OnvifConnector>(_ => _ => new SimulatedCameraHandler(responder));
+                services.RemoveAll<CameraEventOptions>();
+                services.AddSingleton(new CameraEventOptions { Jitter = 0, StartSpread = TimeSpan.Zero });
+                services.RemoveAll<BasicNotificationSubscriptions>();
+                services.AddSingleton(_ => new BasicNotificationSubscriptions(
+                    () => new Uri(Bound(started!, "http://")).Port,
+                    (_, _) => Task.FromResult<CameraRoute?>(new CameraRoute(IPAddress.Loopback, IPAddress.Loopback))));
+            }, testServer: false));
+            started = app;
+            await ListenSetup.StartAsync(app);
+            var watch = app.Services.GetRequiredService<CameraEventWatch>();
+            var paths = app.Services.GetRequiredService<CameraEventPaths>();
+            var events = app.Services.GetRequiredService<EventStore>();
+            AddCamera(app.Services.GetRequiredService<CameraStore>(), new Uri("http://127.0.0.1:8460/onvif/device_service"), SimulatedCamera.EventsBasicOnly.UserName, SimulatedCamera.EventsBasicOnly.Password);
+            try
+            {
+                watch.Pass();
+                // Until the first notification the camera is still checking, with no path: the live subscription is what is waited on.
+                await Rig.UntilAsync(() => responder.CameraEvents.LiveSubscriptions > 0);
 
-            await responder.CameraEvents.RaiseAsync(SimEvent.Motion(true));
-            await Rig.UntilAsync(() => events.List(new EventQuery(null, null, null, null, null, null, 10)).Count == 1);
-            await responder.CameraEvents.RaiseAsync(SimEvent.Motion(false));
-            await Rig.UntilAsync(() => events.List(new EventQuery(null, null, null, null, null, null, 10)).Single().EndUtc is not null);
+                await responder.CameraEvents.RaiseAsync(SimEvent.Motion(true));
+                await Rig.UntilAsync(() => events.List(new EventQuery(null, null, null, null, null, null, 10)).Count == 1);
+                await responder.CameraEvents.RaiseAsync(SimEvent.Motion(false));
+                await Rig.UntilAsync(() => events.List(new EventQuery(null, null, null, null, null, null, 10)).Single().EndUtc is not null);
 
-            BoxEvent motion = Assert.Single(events.List(new EventQuery(null, null, null, null, null, null, 10)));
-            Assert.Equal((CameraEventSources.ProfileT, CameraEventKinds.Motion), (motion.Source, motion.Kind));
-            Assert.Equal(("basic", "receiving"), (paths.Find(CameraId)!.Path, paths.Find(CameraId)!.State));
+                BoxEvent motion = Assert.Single(events.List(new EventQuery(null, null, null, null, null, null, 10)));
+                Assert.Equal((CameraEventSources.ProfileT, CameraEventKinds.Motion), (motion.Source, motion.Kind));
+                Assert.Equal(("basic", "receiving"), (paths.Find(CameraId)!.Path, paths.Find(CameraId)!.State));
 
-            // Every other plain-HTTP request still only redirects.
-            using var client = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
-            Uri http = new(Bound(app, "http://"));
-            using HttpResponseMessage page = await client.GetAsync(new Uri(http, "/"));
-            using HttpResponseMessage session = await client.PostAsync(new Uri(http, "api/v1/session"), new StringContent("{}", Encoding.UTF8, "application/json"));
-            using HttpResponseMessage listing = await client.GetAsync(new Uri(http, "api/v1/camera-events/" + NewId()));
-            using HttpResponseMessage deeper = await client.PostAsync(new Uri(http, "api/v1/camera-events/" + NewId() + "/more"), new StringContent(Motion(true), Encoding.UTF8, "application/soap+xml"));
-            Assert.Equal(HttpStatusCode.Found, page.StatusCode);
-            Assert.Equal(HttpStatusCode.TemporaryRedirect, session.StatusCode);
-            Assert.Equal(HttpStatusCode.Found, listing.StatusCode);
-            Assert.Equal(HttpStatusCode.TemporaryRedirect, deeper.StatusCode);
-            Assert.DoesNotContain(logs.Lines.Where(line => !line.Category.StartsWith("Microsoft", StringComparison.Ordinal) || line.Level >= Microsoft.Extensions.Logging.LogLevel.Warning), line => line.ToString().Contains("camera-events/", StringComparison.Ordinal) && !line.ToString().Contains("{subscriptionId}", StringComparison.Ordinal));
-        }
-        finally
-        {
-            await watch.StopLoopsAsync();
+                // Every other plain-HTTP request still only redirects.
+                using var client = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+                Uri http = new(Bound(app, "http://"));
+                using HttpResponseMessage page = await client.GetAsync(new Uri(http, "/"));
+                using HttpResponseMessage session = await client.PostAsync(new Uri(http, "api/v1/session"), new StringContent("{}", Encoding.UTF8, "application/json"));
+                using HttpResponseMessage listing = await client.GetAsync(new Uri(http, "api/v1/camera-events/" + NewId()));
+                using HttpResponseMessage deeper = await client.PostAsync(new Uri(http, "api/v1/camera-events/" + NewId() + "/more"), new StringContent(Motion(true), Encoding.UTF8, "application/soap+xml"));
+                Assert.Equal(HttpStatusCode.Found, page.StatusCode);
+                Assert.Equal(HttpStatusCode.TemporaryRedirect, session.StatusCode);
+                Assert.Equal(HttpStatusCode.Found, listing.StatusCode);
+                Assert.Equal(HttpStatusCode.TemporaryRedirect, deeper.StatusCode);
+                Assert.DoesNotContain(logs.Lines.Where(line => !line.Category.StartsWith("Microsoft", StringComparison.Ordinal) || line.Level >= Microsoft.Extensions.Logging.LogLevel.Warning), line => line.ToString().Contains("camera-events/", StringComparison.Ordinal) && !line.ToString().Contains("{subscriptionId}", StringComparison.Ordinal));
+            }
+            finally
+            {
+                await watch.StopLoopsAsync();
+            }
         }
     }
 

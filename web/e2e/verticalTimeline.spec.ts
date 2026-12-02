@@ -3,7 +3,8 @@ import { expect, test } from './fixtures';
 import { expectNoSidewaysScroll } from './layout';
 
 /*
- * The time scroller always stands: at every width and orientation, one camera's and the grid's, the scale runs
+ * The time scroller always stands: at every width and orientation, one camera's
+ * and the grid's, the scale runs
  * down with now at the top, nothing lies on its side, and nothing scrolls sideways.
  */
 

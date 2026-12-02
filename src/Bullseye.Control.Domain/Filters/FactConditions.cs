@@ -5,7 +5,7 @@ using Bullseye.Control.Domain.Events;
 namespace Bullseye.Control.Domain.Filters;
 
 /// <summary>
-/// The conditions on the stateful facts of a project decision (F2, R3): each reads what the box wrote once into the event's data
+/// The conditions on the stateful facts of each reads what the box wrote once into the event's data
 /// (<see cref="EventFacts"/>), never works it out per filter. A schedule given to one is read at the moment of the fact (when the visit came
 /// of age, when the track entered moving, its first confirmed step), not at the event's start: an alert rule's "the schedule at the moment of
 /// the match".
@@ -52,7 +52,7 @@ internal static class Facts
     public static IEnumerable<ZoneVisitFact> Visits(FilterEvent e, FilterContext context, IReadOnlyList<ZonePick> zones) =>
         context.ZoneIds(zones).SelectMany(zone => EventFacts.Visits(e.Data, zone));
 
-    /// <summary>F3: the score the fact kept at its moment reaches the least; no least passes, a score not written fails.</summary>
+    /// <summary>The score the fact kept at its moment reaches the least; no least passes, a score not written fails.</summary>
     public static bool Reaches(double? least, double? score) => least is not { } min || score is { } at && at >= min;
 
     /// <summary>The query form of <see cref="Reaches"/> over the SQL expression <paramref name="score"/>; "" when there is no least.</summary>
@@ -62,7 +62,7 @@ internal static class Facts
     /// <summary>Zero for a NULL, so a missing fact fails under NOT and OR alike.</summary>
     public static string Sure(string condition) => $"COALESCE({condition}, 0)";
 
-    /// <summary>The visits of the zones, those of the zones left out aside (F3: today's rule takes them out of its own zones).</summary>
+    /// <summary>The visits of the zones, those of the zones left out aside (today's rule takes them out of its own zones).</summary>
     public static IEnumerable<ZoneVisitFact> Visits(FilterEvent e, FilterContext context, IReadOnlyList<ZonePick> zones, IReadOnlyList<ZonePick> leaveOut)
     {
         IReadOnlyList<string> left = context.ZoneIds(leaveOut);
@@ -134,10 +134,10 @@ internal static class Facts
 }
 
 /// <summary>
-/// The track stayed in one of the zones at least <see cref="Seconds"/> in one visit (the zones' inertia, D10, keeps a short occlusion from
+/// The track stayed in one of the zones at least <see cref="Seconds"/> in one visit (the zones' inertia keeps a short occlusion from
 /// ending a visit); with no zones, it was seen in the picture that long from its start. With <see cref="Hours"/>, the visit must come of age
 /// (its in time and N) within them: an alert rule's Stays.
-/// <para>F3, read at the moment of the match as a Stays rule's sweep reads it:</para>
+/// <para>Read at the moment of the match as a Stays rule's sweep reads it:</para>
 /// <list type="bullet">
 /// <item><see cref="MinScore"/>: in a zone, the track's best score while inside the visit; anywhere, its score at some step from N on;</item>
 /// <item><see cref="LeaveOut"/>: in a zone, those zones' visits do not count; anywhere, some step from N on is inside none of them.</item>
@@ -196,14 +196,14 @@ public sealed record DwellCondition(IReadOnlyList<ZonePick> Zones, int Seconds, 
 /// <summary>
 /// The track entered one of the zones moving (an alert rule's Enters: an object that stood there never entered it); with no zones, it was
 /// seen moving at all. With <see cref="WholeFrameWhenPtzAway"/> (the default since 2026-11-22), a track seen moving while its PTZ camera was
-/// turned away from home passes too (D26), on the cameras that own one of the zones; off, the filter stays silent while the camera is turned.
+/// turned away from home passes too, on the cameras that own one of the zones; off, the filter stays silent while the camera is turned.
 /// With <see cref="Hours"/>, the entry (or the move) must fall within them.
-/// <para>F3, read at the moment of the match as an Enters rule reads it:</para>
+/// <para>Read at the moment of the match as an Enters rule reads it:</para>
 /// <list type="bullet">
 /// <item><see cref="MinScore"/>: the track's score when it entered the zone moving, or at the step it moved while away;</item>
 /// <item><see cref="LeaveOut"/>: those zones' visits do not count;</item>
 /// <item>the whole picture is read at each step it moved while away, each with its own hour (one kept per quarter of an hour); an event written
-/// before F3 has no steps, and its first such moment stands for them.</item>
+/// before steps were kept has no steps, and its first such moment stands for them.</item>
 /// </list>
 /// </summary>
 public sealed record MovingCondition(IReadOnlyList<ZonePick> Zones, WeekSchedule? Hours = null, bool WholeFrameWhenPtzAway = true, double? MinScore = null,
@@ -268,7 +268,7 @@ public sealed record MovingCondition(IReadOnlyList<ZonePick> Zones, WeekSchedule
 /// <summary>
 /// The track's first confirmed step, for a label the camera's detector looked for (an alert rule with no zone matched there, and only there).
 /// With <see cref="Hours"/>, the step must fall within them.
-/// <para>F3: with <see cref="MinScore"/>, the track's score at that step must reach it; with <see cref="LeaveOut"/>, it was inside none of those
+/// <para>With <see cref="MinScore"/>, the track's score at that step must reach it; with <see cref="LeaveOut"/>, it was inside none of those
 /// zones at that step (a rule with no zone read both there).</para>
 /// </summary>
 public sealed record FirstStepCondition(WeekSchedule? Hours = null, double? MinScore = null, IReadOnlyList<ZonePick>? LeaveOut = null) : EventCondition
@@ -327,8 +327,8 @@ public sealed record CountCondition(IReadOnlyList<ZonePick> Zones, int AtLeast) 
 
 /// <summary>
 /// A line was crossed: one of the lines included (none is any), none left out, by name; the way it was crossed (<see cref="AToB"/>,
-/// <see cref="BToA"/>; null is either, or not said); whose line (<see cref="FromCamera"/>, the camera's own analytics, or <see cref="Ours"/>,
-/// F2b; null is both).
+/// <see cref="BToA"/>; null is either, or not said); whose line (<see cref="FromCamera"/>, the camera's own analytics, or <see cref="Ours"/>;
+/// null is both).
 /// </summary>
 public sealed record LineCrossedCondition(Pick<string> Lines, string? Direction = null, string? Source = null) : EventCondition
 {
@@ -363,7 +363,7 @@ public sealed record LineCrossedCondition(Pick<string> Lines, string? Direction 
 
 /// <summary>
 /// A camera's own event that its camera counts (<c>events.counted</c>) and that our detector's gate lets alert (<see cref="CameraEventGate"/>:
-/// on a camera with our detector on, the camera's objects and motion do not): the built-in rule "Camera events" (1d question 6), read
+/// on a camera with our detector on, the camera's objects and motion do not): the built-in rule "Camera events", read
 /// against <see cref="FilterContext.Cameras"/>. An event about no camera, or a camera not given, is not counted.
 /// </summary>
 public sealed record CountedCondition : EventCondition

@@ -13,7 +13,7 @@ using Bullseye.Tests.Unit.Contracts;
 
 namespace Bullseye.Tests.Unit.Ai;
 
-/// <summary>1h Task 5: the <c>osnet</c> family's input, and the faces module's <c>reid</c> requirement.</summary>
+/// <summary>The <c>osnet</c> family's input, and the faces module's <c>reid</c> requirement.</summary>
 public sealed class ReidFamilyTests
 {
     /// <summary>The entry the owner's export will carry (the file, hash and size are his export's).</summary>

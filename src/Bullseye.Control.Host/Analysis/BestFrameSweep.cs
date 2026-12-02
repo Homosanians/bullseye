@@ -6,14 +6,14 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Control.Host.Analysis;
 
 /// <summary>
-/// Every <see cref="Every"/>, deletes the best frames taken before each camera's oldest sub-stream footage (D15), or its main stream's when
+/// Every <see cref="Every"/>, deletes the best frames taken before each camera's oldest sub-stream footage, or its main stream's when
 /// the sub stream has none: the frame of an object whose footage is gone goes too. Each camera's refs are cleared in one transaction and
 /// their files deleted; then its day folders before the day of that footage, which also takes the files no row refers to. A camera with
 /// no footage at all, and one the media core does not answer for, are left as they are. The folder is then held under its cap.
 /// </summary>
 public sealed class BestFrameSweep(ObjectStore objects, BestFrameStore frames, IMediaCore media, TimeProvider time, ILoggerFactory loggers) : BackgroundService
 {
-    /// <summary>How often the sweep runs (D15: 10 min), a constant of the plan, not a setting.</summary>
+    /// <summary>How often the sweep runs (10 min), a fixed constant, not a setting.</summary>
     public static readonly TimeSpan Every = TimeSpan.FromMinutes(10);
 
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.AiCategory);

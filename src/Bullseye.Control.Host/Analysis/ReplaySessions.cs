@@ -7,7 +7,7 @@ using Bullseye.Contracts.Ai;
 namespace Bullseye.Control.Host.Analysis;
 
 /// <summary>
-/// The box's one analysis replay at a time (analysis replay D10, D11, D14): who runs it, its call to the AI host, and the queue of
+/// The box's one analysis replay at a time: who runs it, its call to the AI host, and the queue of
 /// messages its socket sends. <see cref="TryReserve"/> takes the box's place, <see cref="StartAsync"/> starts the AI host's call and
 /// waits for its first batch (so a request the AI host refuses is refused before the 201), and <see cref="Bind"/> gives the queue to
 /// the one socket the starting session opens for it. The replay ends when the AI host ends it, when it is cancelled
@@ -17,17 +17,17 @@ namespace Bullseye.Control.Host.Analysis;
 /// </summary>
 public sealed class ReplaySessions : IDisposable
 {
-    /// <summary>A replay no socket binds within this long after its 201 is dropped (D11).</summary>
+    /// <summary>A replay no socket binds within this long after its 201 is dropped.</summary>
     public static readonly TimeSpan BindWithin = TimeSpan.FromSeconds(10);
 
-    /// <summary>How long a replay waits for the AI host to start with a model in force, and for its first batch (D14).</summary>
+    /// <summary>How long a replay waits for the AI host to start with a model in force, and for its first batch.</summary>
     public static readonly TimeSpan StartWithin = TimeSpan.FromSeconds(60);
 
     /// <summary>How long a new replay waits for the call of the one before to finish on the AI host, which frees its own place.</summary>
     public static readonly TimeSpan PreviousWithin = TimeSpan.FromSeconds(5);
 
     /// <summary>
-    /// How many messages wait for the socket. A full queue waits rather than closing the socket (D11): the wait backs up the AI host's
+    /// How many messages wait for the socket. A full queue waits rather than closing the socket: the wait backs up the AI host's
     /// stream, which slows the replay. A reader that stops for good is cut off by the socket's own send limit.
     /// </summary>
     public const int QueueLength = 8;
@@ -107,7 +107,7 @@ public sealed class ReplaySessions : IDisposable
     }
 
     /// <summary>
-    /// Holds the AI host for the replay (the supervisor marker, D14) and waits up to <see cref="StartWithin"/> for it to answer with a
+    /// Holds the AI host for the replay and waits up to <see cref="StartWithin"/> for it to answer with a
     /// model in force. Null when it did not: the API's 503.
     /// </summary>
     /// <returns>The model in force, which the request names.</returns>
@@ -521,7 +521,7 @@ public sealed class ReplaySessions : IDisposable
         /// <summary>It replaced its user's replay before it: the AI host's "busy" may be that call still ending, and is asked again.</summary>
         internal bool TookOver { get; set; }
 
-        /// <summary>Whether it holds the AI host (D14); read and written under the sessions' gate.</summary>
+        /// <summary>Whether it holds the AI host; read and written under the sessions' gate.</summary>
         internal bool HoldsMarker { get; set; }
 
         internal long Reached { get; set; }

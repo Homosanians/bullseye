@@ -143,7 +143,7 @@ public sealed class VideoRelayKestrelTests : IAsyncLifetime, IDisposable
         return socket;
     }
 
-    /// <summary>A stand-in for the media core's ticket check: the key file as it is now, the bound check of Task 24.</summary>
+    /// <summary>A stand-in for the media core's ticket check: the key file as it is now, the bound check.</summary>
     private bool Admitted(HttpContext context, string id, string stream, string use)
     {
         var signer = new MediaTicketSigner(File.ReadAllBytes(TicketKeyFile), _time);

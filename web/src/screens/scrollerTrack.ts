@@ -197,7 +197,7 @@ export function lowQualityAt(
   return within(q.sub, ms);
 }
 
-/** A small thing that happened at a moment (Phase 2: motion, a person, a doorbell). */
+/** A small thing that happened at a moment (later: motion, a person, a doorbell). */
 export interface ScrollerEvent {
   timeMs: number;
   /** The event source's kind; sources are never merged into one category. */

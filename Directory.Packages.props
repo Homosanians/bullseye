@@ -21,7 +21,7 @@
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.12" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.12" />
     <!-- 1.30.0, not 1.31.0: Intel.ML.OnnxRuntime.EP.OpenVINO 1.8.0 fails to create a session on 1.31.0
-         (OrtEpApi_ReleaseEpContextConfig_SinceV28 is not available). See the 1d spike notes, V6. -->
+         (OrtEpApi_ReleaseEpContextConfig_SinceV28 is not available), as found when the detector was chosen. -->
     <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.30.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageVersion Include="SharpRTSP" Version="1.11.1" />

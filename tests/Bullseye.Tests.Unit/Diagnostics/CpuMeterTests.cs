@@ -3,7 +3,7 @@ using Bullseye.Tests.Unit.Media;
 
 namespace Bullseye.Tests.Unit.Diagnostics;
 
-/// <summary>CPU figures from counters over a clock the test moves (task 88).</summary>
+/// <summary>CPU figures from counters over a clock the test moves.</summary>
 public class CpuMeterTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 10, 24, 8, 0, 0, TimeSpan.Zero);

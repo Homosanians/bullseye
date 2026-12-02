@@ -4,7 +4,7 @@ using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 
 namespace Bullseye.Tests.Unit.Control;
 
-/// <summary>The limits of alert rules (1d question 13).</summary>
+/// <summary>The limits of alert rules.</summary>
 public class AlertRuleRulesTests
 {
     private static Rule NewRule(int n, string? name = null) =>

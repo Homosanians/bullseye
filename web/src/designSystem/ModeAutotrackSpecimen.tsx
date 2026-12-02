@@ -10,7 +10,7 @@ import { ModeCaption } from '../screens/settings/ModeCaption';
 import { DoDont } from './DoDont';
 
 /*
- * Home and Away (modes plan, Task 4) on the design-system page: Settings › Modes' Automatic
+ * Home and Away on the design-system page: Settings › Modes' Automatic
  * autotrack card, and the line a mode's value gets on the Autotrack card's own row, drawn from
  * made-up values with no server: Home off, Away on.
  */

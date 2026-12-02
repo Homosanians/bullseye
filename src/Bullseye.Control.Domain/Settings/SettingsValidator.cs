@@ -145,39 +145,39 @@ public static class SettingLimits
 
     public const double MaxPtzViewShare = 1;
 
-    /// <summary><c>autotrack.dead_zone</c>: 0.05 to 0.4 of the picture from its middle (1k).</summary>
+    /// <summary><c>autotrack.dead_zone</c>: 0.05 to 0.4 of the picture from its middle.</summary>
     public const double MinAutotrackDeadZone = 0.05;
 
     public const double MaxAutotrackDeadZone = 0.4;
 
-    /// <summary><c>autotrack.lost_after</c>: 1 to 60 seconds (1k).</summary>
+    /// <summary><c>autotrack.lost_after</c>: 1 to 60 seconds.</summary>
     public static TimeSpan MinAutotrackLostAfter { get; } = TimeSpan.FromSeconds(1);
 
     public static TimeSpan MaxAutotrackLostAfter { get; } = TimeSpan.FromSeconds(60);
 
-    /// <summary><c>autotrack.cooldown</c>: 0 to 600 seconds (1k).</summary>
+    /// <summary><c>autotrack.cooldown</c>: 0 to 600 seconds.</summary>
     public static TimeSpan MaxAutotrackCooldown { get; } = TimeSpan.FromSeconds(600);
 
-    /// <summary><c>autotrack.max_duration</c>: 0 (no limit) to an hour (1k).</summary>
+    /// <summary><c>autotrack.max_duration</c>: 0 (no limit) to an hour.</summary>
     public static TimeSpan MaxAutotrackDuration { get; } = TimeSpan.FromSeconds(3600);
 
-    /// <summary><c>smart_search.scene_interval</c>: 0 (no interval scenes), or 60 seconds to an hour (1g).</summary>
+    /// <summary><c>smart_search.scene_interval</c>: 0 (no interval scenes), or 60 seconds to an hour.</summary>
     public static TimeSpan MinSceneInterval { get; } = TimeSpan.FromSeconds(60);
 
     public static TimeSpan MaxSceneInterval { get; } = TimeSpan.FromSeconds(3600);
 
-    /// <summary><c>smart_search.scene_event_gap</c>: 0 to 600 seconds (1g).</summary>
+    /// <summary><c>smart_search.scene_event_gap</c>: 0 to 600 seconds.</summary>
     public static TimeSpan MaxSceneEventGap { get; } = TimeSpan.FromSeconds(600);
 
-    /// <summary><c>smart_search.scene_change</c>: 0 (off) to 255, a mean grey difference (1g).</summary>
+    /// <summary><c>smart_search.scene_change</c>: 0 (off) to 255, a mean grey difference.</summary>
     public const int MaxSceneChange = 255;
 
-    /// <summary><c>smart_search.min_confidence</c>: from the attribute floor 0.2 (nothing weaker is stored) to 0.99 (1g).</summary>
+    /// <summary><c>smart_search.min_confidence</c>: from the attribute floor 0.2 (nothing weaker is stored) to 0.99.</summary>
     public const double MinSmartSearchConfidence = 0.2;
 
     public const double MaxSmartSearchConfidence = 0.99;
 
-    /// <summary><c>smart_search.vector_days</c>: up to ten years; 0 keeps them as long as their objects or footage (1g).</summary>
+    /// <summary><c>smart_search.vector_days</c>: up to ten years; 0 keeps them as long as their objects or footage.</summary>
     public const int MaxSmartSearchVectorDays = 3650;
 
     /// <summary><c>updates.check_interval</c>: from an hour, far inside GitHub's anonymous limit, to a week.</summary>
@@ -185,30 +185,30 @@ public static class SettingLimits
 
     public static TimeSpan MaxUpdatesCheckInterval { get; } = TimeSpan.FromDays(7);
 
-    /// <summary><c>detection.motion_sensitivity</c> and <c>detection.motion_event_sensitivity</c>: 1 to 100 (1d D20).</summary>
+    /// <summary><c>detection.motion_sensitivity</c> and <c>detection.motion_event_sensitivity</c>: 1 to 100.</summary>
     public const int MinMotionSensitivity = 1;
 
     public const int MaxMotionSensitivity = 100;
 
-    /// <summary><c>detection.rate_fps</c>: 1 to 10 frames a second, the cap of D11.</summary>
+    /// <summary><c>detection.rate_fps</c>: 1 to 10 frames a second, the rate cap.</summary>
     public const int MinDetectionRateFps = 1;
 
     public const int MaxDetectionRateFps = 10;
 
-    /// <summary><c>detection.min_score</c>: 0.3 to 0.85, narrowed so that the tracker's new-track threshold stays below 0.95 (D13).</summary>
+    /// <summary><c>detection.min_score</c>: 0.3 to 0.85, narrowed so that the tracker's new-track threshold stays below 0.95.</summary>
     public const double MinDetectionScore = 0.3;
 
     public const double MaxDetectionScore = 0.85;
 
     /// <summary>
-    /// <c>detection.weak_floor</c>: from the tracker's low threshold (0.1, D13: the detector reports nothing below it) to the least
+    /// <c>detection.weak_floor</c>: from the tracker's low threshold (0.1: the detector reports nothing below it) to the least
     /// <c>detection.min_score</c>, so the floor is never above any camera's threshold.
     /// </summary>
     public const double MinWeakFloor = 0.1;
 
     public const double MaxWeakFloor = MinDetectionScore;
 
-    /// <summary>The smallest object kept, in percent of the frame height: <c>detection.min_box_height</c> and a zone's own minimum (D27).</summary>
+    /// <summary>The smallest object kept, in percent of the frame height: <c>detection.min_box_height</c> and a zone's own minimum.</summary>
     public const double MinBoxHeightPercent = 0;
 
     public const double MaxBoxHeightPercent = 30;
@@ -671,9 +671,9 @@ public static class SettingsValidator
     /// the save, for every camera the save touches.
     /// </summary>
     /// <remarks>
-    /// <c>recording.audio_retention_days</c>, when set, must not exceed the video's retention (D18): see
+    /// <c>recording.audio_retention_days</c>, when set, must not exceed the video's retention: see
     /// <see cref="AudioRetention"/>. The two rules of tiering apply only while the resolved <c>retention.tiered</c>
-    /// is on (owner ruling, 2026-10-13); with tiering off the high-quality days are unused and block nothing.
+    /// is on; with tiering off the high-quality days are unused and block nothing.
     /// <list type="bullet">
     /// <item><c>retention.high_quality_days</c> must not exceed <c>retention.total_days</c>.</item>
     /// <item>The camera must record both main and sub, because tiering keeps each for a
@@ -836,7 +836,7 @@ public static class SettingsValidator
             : new SettingSource(SettingLayer.Default, path);
 
     /// <summary>
-    /// <c>recording.audio_retention_days</c> can only be shorter than the video's retention (D18): at most
+    /// <c>recording.audio_retention_days</c> can only be shorter than the video's retention: at most
     /// <c>retention.total_days</c> under the days strategy, and at most <c>retention.max_days</c> under the space strategy
     /// when that is set (the space strategy has no other fixed age).
     /// </summary>
@@ -1337,7 +1337,7 @@ public static class SettingsValidator
         }
 
         /// <summary>
-        /// <c>detection.model</c>: the shape of a model's name only. Which models may be named is the model library's to say (1d Task 18b):
+        /// <c>detection.model</c>: the shape of a model's name only. Which models may be named is the model library's to say:
         /// the settings API refuses a name the library does not offer, and the AI host still refuses one it cannot load.
         /// </summary>
         public void ModelName(string? name)

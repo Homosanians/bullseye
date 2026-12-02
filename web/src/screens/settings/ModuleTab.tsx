@@ -48,7 +48,7 @@ import { spanWords } from './spanWords';
 import type { SettingsScope } from './useSettingsScope';
 
 /*
- * A module's tab on Settings › Intelligence (module settings tabs, Task 2): its one home. Its switch
+ * A module's tab on Settings › Intelligence: its one home. Its switch
  * and the cameras it runs on, its own settings, what it shares with other modules (links to the core
  * tabs, never a copy of their settings), what it is, what it may touch, and the deletion of its
  * data. While it is off its settings and what it shares are not drawn and their
@@ -125,7 +125,7 @@ const SIGNING_WORDS: Readonly<Record<string, string>> = {
 
 /**
  * The modules whose manifest declares tier-2 work: they share the analysis budget. Read from the
- * manifests the app ships with until the settings schema is in `GET modules` (Task 6); a module
+ * manifests the app ships with until the settings schema is in `GET modules`; a module
  * without a copy here is not said to share it.
  */
 const TIER2_MODULES: ReadonlySet<string> = new Set(
@@ -150,7 +150,7 @@ function onForCamera(camera: SettingsScope | undefined, global: SettingsScope, p
   return current(global, path) === true;
 }
 
-/** Where it runs: the worker it is placed on, this server (a null worker), or no worker (1f D17). */
+/** Where it runs: the worker it is placed on, this server (a null worker), or no worker. */
 export const runsOn = (t: TFunction, module: ModuleInfo) =>
   module.state === 'no_worker'
     ? t('modulePlacement.noWorker')
@@ -224,7 +224,7 @@ function CamerasList({
   const reach = useReach(module, global, devices);
   const path = module.switch;
   const ids = devices.map((device) => device.id);
-  // A module read a keyframe gap late says so of the ticked cameras whose gap is long (1f Task 1).
+  // A module read a keyframe gap late says so of the ticked cameras whose gap is long.
   const hint = keyframeHintOf(module.id);
   if (reach === null) return null;
   const ticked = reach.map((device) => device.id);
@@ -284,7 +284,7 @@ function CamerasList({
  * runs on any camera, and names the cameras when that is some but not all; Off turns it off on
  * every camera (the global value off, each camera's own value back to it), and On, with no camera
  * picked, on for all. The Cameras card is where the cameras are picked. Its state other than on or
- * off is a badge beside it, why it cannot run its note, and while it needs models (1f Q7) the way to
+ * off is a badge beside it, why it cannot run its note, and while it needs models the way to
  * them under it at the card's width. Nothing while the module has no switch the settings list.
  *
  * `devices`: the cameras whose layers the page holds (`CameraScopesProvider`). Without them (a
@@ -388,8 +388,8 @@ export function ModuleSwitch({
 }
 
 /**
- * What a module costs (1f Task 19): the memory, CPU and accelerator time its manifest declares,
- * marked estimated until they were measured on a server (1f D6b), and its restarts. A figure that
+ * What a module costs: the memory, CPU and accelerator time its manifest declares,
+ * marked estimated until they were measured on a server, and its restarts. A figure that
  * is not declared, or that the system does not report, says so.
  */
 export function ModuleResources({ module }: { module: ModuleInfo }) {

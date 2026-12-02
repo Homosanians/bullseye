@@ -4,7 +4,7 @@ using Bullseye.Media.Audio;
 namespace Bullseye.Media.Host.Talk;
 
 /// <summary>
-/// The browser's voice in what the camera takes (Phase 1e, talk; D15): 20 ms frames of 16 kHz mono signed 16-bit little-endian PCM in,
+/// The browser's voice in what the camera takes: 20 ms frames of 16 kHz mono signed 16-bit little-endian PCM in,
 /// the camera's rate and codec out (G.711 A-law or µ-law, or 16-bit PCM in network order). Below 16 kHz the voice is smoothed first
 /// (a [1 2 1]/4 low-pass, which leaves speech and a 1 kHz tone as they are and halves what would fold back), then resampled by linear
 /// interpolation, the position carried from frame to frame so that nothing clicks at a frame's edge. Before all that each sample is
@@ -13,13 +13,13 @@ namespace Bullseye.Media.Host.Talk;
 /// </summary>
 public sealed class TalkEncoder
 {
-    /// <summary>The browser's rate (D15).</summary>
+    /// <summary>The browser's rate.</summary>
     public const int InputRate = 16_000;
 
     /// <summary>Samples in one browser frame: 20 ms at 16 kHz.</summary>
     public const int FrameSamples = InputRate / 50;
 
-    /// <summary>Bytes in one browser frame (D15): 640, with no header.</summary>
+    /// <summary>Bytes in one browser frame: 640, with no header.</summary>
     public const int FrameBytes = FrameSamples * 2;
 
     private readonly string _codec;

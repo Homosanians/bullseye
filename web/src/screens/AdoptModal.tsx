@@ -72,7 +72,7 @@ import { AdoptProblem } from './AdoptProblem';
 import styles from './screens.module.css';
 
 /**
- * The adoption wizard as one modal (tech spec, "Discovery and adoption"): find a camera (or
+ * The adoption wizard as one modal: find a camera (or
  * add one by its stream addresses), log in with its ONVIF credential, assign the main and sub
  * streams, then test them. Recording starts only from a test that passed.
  */
@@ -82,14 +82,14 @@ type Step =
   // A camera over HTTPS whose certificate the box does not know yet.
   | { name: 'trust'; cameraId: string; certificate: CameraCertificate; changed: boolean }
   | { name: 'manual' }
-  // Several found cameras adopted with one login (Task 53).
+  // Several found cameras adopted with one login.
   | { name: 'many'; cameras: DiscoveredCamera[]; names: Record<string, string> }
   | { name: 'roles'; adoption: Adoption; manual: boolean }
-  // Optional: the streams' codec, resolution, frame rate and bitrate, as the camera offers them (Task 58).
+  // Optional: the streams' codec, resolution, frame rate and bitrate, as the camera offers them.
   | { name: 'tune'; adoption: Adoption }
   // `from` is where Back goes: a camera added by address with one stream has no roles to assign.
   | { name: 'test'; adoption: Adoption; from: 'roles' | 'manual'; manual: boolean }
-  // Optional, after the camera is added: a camera that reports PTZ is offered its self-test (Task 66).
+  // Optional, after the camera is added: a camera that reports PTZ is offered its self-test.
   | { name: 'ptz'; device: Device };
 
 export interface AdoptModalProps {

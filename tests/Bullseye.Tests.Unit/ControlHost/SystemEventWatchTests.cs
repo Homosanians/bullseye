@@ -206,7 +206,7 @@ public sealed class SystemEventWatchTests
     [Fact]
     public async Task A_wall_clock_stepped_back_at_boot_does_not_stretch_the_planned_start()
     {
-        // F3 review: the planned start is timed on the monotonic clock, so an NTP step back right after boot cannot keep the recorder quiet.
+        // The planned start is timed on the monotonic clock, so an NTP step back right after boot cannot keep the recorder quiet.
         using var rig = new Rig();
         rig.Logs.Time.StepWallClock(TimeSpan.FromHours(-1));
         rig.Media.Down = true;

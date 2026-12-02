@@ -42,7 +42,7 @@ type Answer<Body> =
 
 export const MOCK_REPLAY_SECONDS = 30;
 const FRAME_MS = 100;
-/** The canned zone's id; its name comes from the camera's zones in the mock (Task 9a's overlay). */
+/** The canned zone's id; its name comes from the camera's zones in the mock (the replay overlay's). */
 export const MOCK_REPLAY_ZONE = 'zone-dune';
 
 const box = (
@@ -288,7 +288,7 @@ export interface MockReplay {
   cameraId: string;
   messages: ReplayTraceMessage[];
   cancelled: boolean;
-  /** The socket played the last message or closed (which cancels it, D11): its box is free again. */
+  /** The socket played the last message or closed: its box is free again. */
   finish(): void;
 }
 

@@ -221,7 +221,7 @@ export function wheelFactor(deltaY: number, pinch: boolean): number {
 }
 
 /*
- * How a picture fills its tile (`liveview.fit`, Task 63). The picture's own element is always
+ * How a picture fills its tile (`liveview.fit`). The picture's own element is always
  * the whole box and the browser draws the picture into it (`object-fit`), so the zoom, a
  * transform of the box, works within whatever is drawn:
  *

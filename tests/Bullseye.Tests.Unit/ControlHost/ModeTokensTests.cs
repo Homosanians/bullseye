@@ -15,7 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// Home Assistant mode tokens (modes plan, Task 6): an admin makes a named token, shown once and stored as a hash; the token reads the mode
+/// Home Assistant mode tokens: an admin makes a named token, shown once and stored as a hash; the token reads the mode
 /// and switches it, and every other route refuses it with 401. A revoked token stops at once; failed tokens are throttled per source.
 /// </summary>
 public sealed class ModeTokensTests

@@ -9,7 +9,7 @@ using Xunit.Abstractions;
 namespace Bullseye.Tests.Component;
 
 /// <summary>
-/// Task 73: a camera that delivers in bursts and whose timestamps jump (leap/main: 8 s forward every 140 frames) makes the
+/// A camera that delivers in bursts and whose timestamps jump (leap/main: 8 s forward every 140 frames) makes the
 /// timeline re-anchor to the clock. A live viewer's time must not step with it, while the recording keeps the timeline's own times.
 /// </summary>
 [Collection(SimulatorTestGroup.Name)]

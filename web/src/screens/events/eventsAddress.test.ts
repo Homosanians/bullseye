@@ -52,7 +52,7 @@ test('the shell redirects both old areas and the renamed rules, and leaves the r
 });
 
 test('the old Rules tab goes: a rule opens its filter (same id), the tab the list chosen last', () => {
-  // F5's sync makes each rule its public filter with the same id.
+  // The server's sync makes each rule its public filter with the same id.
   expect(parseEvents('rules/rule%20gate').list).toBe('filter:rule gate');
   expect(parseEvents('rules').list).toBeNull();
   expect(parseEvents('rules/new').list).toBeNull();

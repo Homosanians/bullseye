@@ -3,7 +3,7 @@ using Bullseye.Control.Domain.Faces;
 namespace Bullseye.Tests.Unit.Control;
 
 /// <summary>
-/// 1h Task 7: which face of a sighting may become an enrolment sample. Only a face of at least 80 px (the owner's floor, whatever
+/// Which face of a sighting may become an enrolment sample. Only a face of at least 80 px (the owner's floor, whatever
 /// <c>faces.min_size</c> says) that passes quality; the best of them.
 /// </summary>
 public sealed class FaceEnrolmentTests

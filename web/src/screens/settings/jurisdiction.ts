@@ -1,7 +1,7 @@
 import type { PrivacyPreset, SettingData } from '../../api/types';
 
 /*
- * The jurisdiction presets' settings in words (1h D12, `JurisdictionPresets`): what each is called,
+ * The jurisdiction presets' settings in words (`JurisdictionPresets`): what each is called,
  * how its values read, and what choosing a preset changes, worked out as the box works it out.
  */
 

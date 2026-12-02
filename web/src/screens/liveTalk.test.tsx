@@ -16,7 +16,7 @@ import { fakeSockets, initSegment, keyframe, type FakeSocket } from '../video/fa
 import { LiveTile } from './LiveTile';
 
 /*
- * "Hold to talk" in the one-camera view's bar (Task 19), on the mocked box: Gate takes the voice
+ * "Hold to talk" in the one-camera view's bar, on the mocked box: Gate takes the voice
  * over its ONVIF backchannel, Porch has sound but takes no voice.
  */
 

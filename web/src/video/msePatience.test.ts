@@ -1,6 +1,6 @@
 /*
  * MsePlayer patience (every live player: by speed, never by a jump while live), and
- * its keyframes after a moment (Task 49).
+ * its keyframes after a moment.
  */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { FakeVideo, deltaFrame, fakeSourceClass, keyframe } from './fakes';

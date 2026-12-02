@@ -1,7 +1,7 @@
 /*
- * The mock's Phase 1d routes: zones, the review feed and intelligence. The best frames and the
+ * The mock's routes of zones, the review feed and intelligence. The best frames and the
  * snapshots are JPEGs and the mock serves none: `bestFrameUrl` and `snapshotUrl` give the address,
- * and the image loader shows its empty state, as it does for 1c's stills. Kept apart from mock.ts as
+ * and the image loader shows its empty state, as it does for the search stills. Kept apart from mock.ts as
  * mockPhase1b.ts and mockPhase1c.ts are. All data is made up, from a fixed seed (no `Math.random`),
  * and the 200 review items hang off the mock's clock, so a test with a fixed clock sees the same feed.
  *
@@ -15,7 +15,7 @@
  *   objects, some from `server_analytics` and some from `onvif_profile_m`; the two sources are never
  *   pooled: an item's labels count each source and label apart, and a pair of objects of the two
  *   sources at one moment is linked;
- * - what a user may see is the 1b mock's own rule (passed in as `maySeeCamera`), so the live-only
+ * - what a user may see is `mockPhase1b`'s own rule (passed in as `maySeeCamera`), so the live-only
  *   user (`?as=live`, `ben`) sees `gate` items only;
  * - reviewed marks and wrong-detection marks are kept per user; `ann` has marked three items wrong;
  * - intelligence is for administrators (`ManageSystem`): the host runs on `openvino-gpu`, `gantry`
@@ -84,7 +84,7 @@ export type Phase1dHandlers = {
 export interface Phase1dEnv {
   /** The mock's clock, in Unix milliseconds. */
   now: number;
-  /** The 1b mock's own rule for what the signed-in user sees of a camera (`GET events`). */
+  /** `mockPhase1b`'s own rule for what the signed-in user sees of a camera (`GET events`). */
   maySeeCamera(cameraId: string): boolean;
   /** Whether the signed-in user may play back this camera's footage (`ViewRecordings`). */
   mayPlayBack(cameraId: string): boolean;
@@ -129,7 +129,7 @@ const NAME_MAX = 40;
 const MIN_BOX_HEIGHT_MAX = 30;
 const SCHEDULE_DAY = /^[01]{24}$/;
 const CAMERA_IDS = Object.keys(SEARCH_CAMERAS);
-/** The camera the mock calls a PTZ one in the intelligence figures (the 1b mock's own). */
+/** The camera the mock calls a PTZ one in the intelligence figures (`mockPhase1b`'s own). */
 const PTZ_CAMERA = 'yard';
 
 const GATE_ZONES: readonly Zone[] = [
@@ -335,7 +335,7 @@ const anyPick = (): { include: string[]; leaveOut: string[] } => ({ include: [],
 
 /**
  * The demo's rules as day one made them (the matrix's `MOCK_ALERT_RULES`), and "Camera alarms": the
- * built-in camera events rule as the camera alarms conversion left it (F8 item 7), an ordinary rule
+ * built-in camera events rule as the camera alarms conversion left it, an ordinary rule
  * whose filter names the kinds the Alert column ticked (the camera's analytics and its tamper).
  */
 function makeRules(): AlertRule[] {
@@ -427,7 +427,7 @@ export function createMockPhase1d(env: Phase1dEnv): {
   zoneName: (zoneId: string) => string;
   /** A camera's privacy masks, as `GET devices` answers them; null for none. */
   privacyMasksOf: (cameraId: string) => ZonePoint[][] | null;
-  /** Whether the model library has a model present for every task (1f Q7). */
+  /** Whether the model library has a model present for every task. */
   modelsPresent: (tasks: readonly string[]) => boolean;
   /** Whether the model catalogue has a model of every task, present or not. */
   modelsCatalogued: (tasks: readonly string[]) => boolean;
@@ -967,7 +967,7 @@ export function createMockPhase1d(env: Phase1dEnv): {
             ]
           : [base];
       });
-      // A saved filter's events keep the critical lane (E2 review): critical when its urgency rule says so.
+      // A saved filter's events keep the critical lane: critical when its urgency rule says so.
       const lane =
         savedId !== null && show === 'all'
           ? (row: FeedRow): FeedRow => ({

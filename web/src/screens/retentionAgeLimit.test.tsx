@@ -84,13 +84,13 @@ test('the camera tip speaks of room for footage, not of what the camera keeps no
 test('on a camera with its own age limit, the line under it says how many days its space has room for and what the limit cuts it to', async () => {
   const user = userEvent.setup();
   const box = createMockControlPlane();
-  // The row is there only while the camera has its own limit (retention grid plan, Task 6).
+  // The row is there only while the camera has its own limit.
   await createApiClient({ fetch: box.fetch }).updateCameraSettings('gate', {
     values: { 'retention.max_days': 3650 },
   });
   renderSettings(box);
   const form = await openGate(user);
-  // One source (look C, PR 533 review): the room is the low quality row's "fits", in the same format.
+  // One source: the room is the low quality row's "fits", in the same format.
   const fitsOf = () => {
     const name =
       within(form)

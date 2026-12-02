@@ -17,7 +17,7 @@ public sealed class AnalysisResultsIngestTests : IDisposable
 {
     private const string Site = "0123456789abcdef";
 
-    /// <summary>Two start ids of the AI host, global ids (D30), the first older.</summary>
+    /// <summary>Two start ids of the AI host, global ids, the first older.</summary>
     internal const string S1 = "019a1111111100000000000000000001", S2 = "019a2222222200000000000000000002";
     private const string Camera = "gate";
 
@@ -87,7 +87,7 @@ public sealed class AnalysisResultsIngestTests : IDisposable
 
     private BoxEvent[] EventsOf(string source) => [.. _harness.Events.List(new EventQuery(null, null, source, null, null, null, 100))];
 
-    /// <summary>A Profile M object of the camera, with its event, as 1c makes it.</summary>
+    /// <summary>A Profile M object of the camera, with its event, as the camera's ingest makes it.</summary>
     private ObjectRow CameraObject(string label, DateTimeOffset start, DateTimeOffset end)
     {
         string eventId = EventIds.Prefix(start) + "000000000000000000ff";
@@ -314,7 +314,7 @@ public sealed class AnalysisResultsIngestTests : IDisposable
         Assert.Equal(BoxPath(400), AnalysisResultsIngest.Append(null, BoxPath(400)));
     }
 
-    /// <summary>A box path in D8's encoding with one record per millisecond mark.</summary>
+    /// <summary>A box path in the path encoding with one record per millisecond mark.</summary>
     private static byte[] BoxPath(params int[] ms) =>
         Bullseye.Ai.Domain.Paths.PathCodec.WriteBoxes([.. ms.Select(at => (at, new Bullseye.Ai.Domain.Detection.Box(0.1f, 0.2f, 0.3f, 0.4f + (at / 100_000f))))]);
 
@@ -440,7 +440,7 @@ public sealed class AnalysisResultsIngestTests : IDisposable
 
         Assert.True(_objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!.PtzAway);
         Assert.False(_objects.ByTrack(Camera, $"{Site}:{S1}:2", B)!.PtzAway);
-        // ptz_away is the table's last column but one; F7's weak is the last.
+        // ptz_away is the table's last column but one; weak is the last.
         Assert.EndsWith("|1|0", _harness.Rows("objects")[_objects.ByTrack(Camera, $"{Site}:{S1}:1", B)!.Id], StringComparison.Ordinal);
     }
 

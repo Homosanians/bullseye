@@ -25,7 +25,7 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// Analysis replay Task 7: the control host's replay API, its one replay per box, its grant and audit, the wakes and values it sends,
+/// The control host's replay API, its one replay per box, its grant and audit, the wakes and values it sends,
 /// and the socket it forwards the AI host's batches on.
 /// </summary>
 public sealed class ReplayApiTests

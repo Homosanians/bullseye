@@ -8,7 +8,7 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Analysis;
 
 /// <summary>
-/// Tells the AI host whether each PTZ camera is at its home preset and whether it moves (1d D26, Q20), so that it pauses the camera's zones while it is
+/// Tells the AI host whether each PTZ camera is at its home preset and whether it moves, so that it pauses the camera's zones while it is
 /// away and keeps detecting. The facts are the commands the box sends (<see cref="PtzService.CommandSent"/>) and, for cameras that report where they point, a
 /// read every <see cref="PollEvery"/> that catches moves made by others (the camera's own app, its patrol). Only PTZ cameras with detection on matter to the AI
 /// host: only theirs are sent and only they are read. A change goes once; a send that fails is tried once more on the next pass, and every state goes again
@@ -16,7 +16,7 @@ namespace Bullseye.Control.Host.Analysis;
 /// </summary>
 public sealed class PtzHomeTracker : BackgroundService
 {
-    /// <summary>How often a camera that reports its position is read (the plan's D26 constant; no setting holds it).</summary>
+    /// <summary>How often a camera that reports its position is read (a PTZ constant; no setting holds it).</summary>
     public static readonly TimeSpan PollEvery = TimeSpan.FromSeconds(30);
 
     /// <summary>How late a wait may fire for the clock having moved while its timer was armed: far below anything the tracker times.</summary>
@@ -96,7 +96,7 @@ public sealed class PtzHomeTracker : BackgroundService
 
     /// <summary>
     /// A fact from the box's own PTZ commands. Called on the sending thread: a move only notes the fact, with no read of the store, since a joystick send
-    /// waits for it (Task 89), and wakes the loop only when the AI host has yet to hear the camera's state. A go-home is rare and reads whether the camera
+    /// waits for it, and wakes the loop only when the AI host has yet to hear the camera's state. A go-home is rare and reads whether the camera
     /// reports its position, which its read-back depends on.
     /// </summary>
     public void Record(PtzCommandFact fact)
@@ -140,7 +140,7 @@ public sealed class PtzHomeTracker : BackgroundService
         }
     }
 
-    /// <summary>The last move the box sent a camera, with its origin (block 1k tells its own moves by it); null before any.</summary>
+    /// <summary>The last move the box sent a camera, with its origin (autotrack tells its own moves by it); null before any.</summary>
     public PtzCommandFact? LastMove(string cameraId)
     {
         lock (_gate)
@@ -150,8 +150,8 @@ public sealed class PtzHomeTracker : BackgroundService
     }
 
     /// <summary>
-    /// The camera's last move is autotrack's own (1k D4): a step or a continuous move it sent under its lease, whose image motion it told the AI host, so the
-    /// end of the move keeps the tracks. Its return home or to its return preset is not: no motion was planned for it, and D26 ends the tracks as for any move.
+    /// The camera's last move is autotrack's own: a step or a continuous move it sent under its lease, whose image motion it told the AI host, so the
+    /// end of the move keeps the tracks. Its return home or to its return preset is not: no motion was planned for it, and the move ends the tracks as for any move.
     /// </summary>
     public bool OwnMove(string cameraId) =>
         LastMove(cameraId) is { Holder.Kind: PtzHolderKind.Autotrack, Operation: PtzOperation.Move or PtzOperation.Center or PtzOperation.Stop };

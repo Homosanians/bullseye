@@ -392,7 +392,7 @@ public sealed class FaceCoverageRunTests : IDisposable
         using var directory = new Storage.TempDirectory();
         string path = Path.Combine(directory.Path, LogDatabase.FileName);
         Tier2QueuedJob kept;
-        using (LogDatabase old = LogDatabase.Open(path, _harness.Time, NullLogger.Instance, [.. LogDatabase.Migrations.SkipLast(1)]))
+        using (LogDatabase old = LogDatabase.Open(path, _harness.Time, NullLogger.Instance, [.. LogDatabase.Migrations.TakeWhile(migration => !migration.Contains("'measure'", StringComparison.Ordinal))]))
         {
             kept = new Tier2JobStore(old, _harness.Time).Enqueue(null, Gate, "faces", Tier2Classes.Catchup, B, B.AddSeconds(1), [B]);
             Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(() => new Tier2JobStore(old, _harness.Time).Enqueue(null, Gate, "faces", Tier2Classes.Measure, B, B.AddSeconds(1)));

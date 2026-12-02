@@ -6,7 +6,7 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Control.Host.Cases;
 
 /// <summary>
-/// Reads segments from the media core for the case archive (and, in Task 19, for a shared link): the list of the segments that
+/// Reads segments from the media core for the case archive (and for a shared link): the list of the segments that
 /// overlap a span, and one segment file as a stream. Opens a file with a recordings ticket and, when the media core refuses the
 /// ticket, asks once more with the key read again, as the video routes do.
 /// </summary>

@@ -2,7 +2,7 @@ using Bullseye.Media.Domain;
 
 namespace Bullseye.Tests.Unit.Media;
 
-/// <summary>A camera whose media clock runs at the wrong rate (Task 69): measured, corrected, and left alone when it is right.</summary>
+/// <summary>A camera whose media clock runs at the wrong rate: measured, corrected, and left alone when it is right.</summary>
 public class ClockRateCorrectionTests
 {
     private static readonly TimeSpan Second = TimeSpan.FromSeconds(1);

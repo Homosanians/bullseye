@@ -15,7 +15,7 @@ const comingLater = vi.hoisted(() => new Set<string>());
 vi.mock('../../modules/comingLater', () => ({ COMING_LATER: comingLater }));
 
 /*
- * A module's tab on Settings › Intelligence (module settings tabs, Task 2): its one home. Its switch
+ * A module's tab on Settings › Intelligence: its one home. Its switch
  * reads On while the module runs on any camera (it read Off while plates ran on
  * three cameras), its Cameras list picks them, its own settings and what it shares are drawn while
  * it is on, and what it is and its data stay while it is off.
@@ -188,7 +188,7 @@ test('shared names the other tier2 modules', async () => {
   });
   cleanup();
 
-  // Faces reads recorded footage too (1h Task 6): it names the others, and its models.
+  // Faces reads recorded footage too: it names the others, and its models.
   await renderApp('#/settings/intelligence/faces', platesOn, smartOn);
   const faces = await tab('Face recognition');
   await waitFor(() => {

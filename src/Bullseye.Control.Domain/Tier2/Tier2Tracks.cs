@@ -3,8 +3,8 @@ using Bullseye.Control.Domain.Modules;
 namespace Bullseye.Control.Domain.Tier2;
 
 /// <summary>
-/// Which tracks get a module's tier-2 jobs, and their windows (1f D8): a confirmed track of one of the labels its manifest names
-/// (<see cref="ModuleTier2.Labels"/>), never a weak one (F7: it never passed the camera's threshold). The first pass reads
+/// Which tracks get a module's tier-2 jobs, and their windows: a confirmed track of one of the labels its manifest names
+/// (<see cref="ModuleTier2.Labels"/>), never a weak one (it never passed the camera's threshold). The first pass reads
 /// [start - <see cref="FirstPassBefore"/>, confirmation + <see cref="FirstPassAfter"/>]; the second, at the end, the track's best moments.
 /// </summary>
 public static class Tier2Tracks
@@ -15,10 +15,10 @@ public static class Tier2Tracks
     /// <summary>What a value made from the track itself is made from (its paths, as a direction): no job's answer.</summary>
     public const string TrackSource = "track";
 
-    /// <summary>How far before the track's start the first pass reads (D8).</summary>
+    /// <summary>How far before the track's start the first pass reads.</summary>
     public static readonly TimeSpan FirstPassBefore = TimeSpan.FromMilliseconds(500);
 
-    /// <summary>How far past the confirmation the first pass reads (D8).</summary>
+    /// <summary>How far past the confirmation the first pass reads.</summary>
     public static readonly TimeSpan FirstPassAfter = TimeSpan.FromSeconds(1);
 
     /// <summary>

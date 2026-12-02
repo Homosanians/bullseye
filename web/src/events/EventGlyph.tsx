@@ -60,7 +60,8 @@ const Plate = createLucideIcon({
 });
 
 /**
- * A kind this app has no picture for: a generic event pictogram, so every kind in a list has one and the column stays aligned.
+ * A kind this app has no picture for: a generic event pictogram, so every kind in a list has
+ * one and the column stays aligned.
  */
 const Generic = Activity;
 
@@ -97,9 +98,8 @@ function Swatch({ className }: { className?: string }) {
 }
 
 /**
- * The glyph of a kind: its pictogram alone, in the kind's tone, never filled (
- * "Dots on the bottom right are cringe. Get rid of them. They make understanding the icon
- * harder"). The source is said in words where the event is (the dialog's Source row, the
+ * The glyph of a kind: its pictogram alone, in the kind's tone, never filled. The source is
+ * said in words where the event is (the dialog's Source row, the
  * filter). Decorative: the control or the row around it says it in words.
  */
 export function EventGlyph({ look, small = false, className }: EventGlyphProps) {

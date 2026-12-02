@@ -145,7 +145,7 @@ public class CameraPipelineTests
 
         rig.Run(0, 20, s => Walking(s));
 
-        // D10: entered after the third detection in a row with the ground point inside. The change goes with that frame.
+        // Entered after the third detection in a row with the ground point inside. The change goes with that frame.
         DateTimeOffset third = rig.DetectorCalls.Where(at =>
         {
             double left = 0.05 + ((at - PipelineRig.Start).TotalSeconds * 0.1);

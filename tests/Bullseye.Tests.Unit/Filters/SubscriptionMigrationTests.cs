@@ -15,10 +15,10 @@ using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// F3: today's matrix becomes subscriptions, once, in one transaction. Every row a user has in effect today (their own, or the
+/// A project decision, the subscriptions copy: today's matrix becomes subscriptions, once, in one transaction. Every row a user has in effect today (their own, or the
 /// default of their role, or an alert rule's row taken from the rows it was made from) that sends by some channel becomes a subscription to
 /// that row's filter with the same channels and break; a mute becomes a pause; the rules that pushed only while armed are audited and
-/// counted for the admins' one-time notice at the flip (F5).
+/// counted for the admins' one-time notice at the flip.
 /// </summary>
 public sealed class SubscriptionMigrationTests : IDisposable
 {
@@ -60,7 +60,7 @@ public sealed class SubscriptionMigrationTests : IDisposable
         var notifications = new NotificationStore(_database);
         IReadOnlyList<Subscription> all = new SubscriptionStore(_database, _time).All();
         int expected = 0;
-        foreach ((string user, bool admin) in new[] { ("ada", true), ("anna", false), ("ivan", false) })
+        foreach ((string user, bool admin) in new[] { ("ada", true), ("usera", false), ("userb", false) })
         {
             foreach (RuleSetting row in notifications.Rules(user, admin).Where(row => row.Push || row.Email))
             {
@@ -90,7 +90,7 @@ public sealed class SubscriptionMigrationTests : IDisposable
         Assert.Equal(expected, copy.Made);
 
         // The rule's own break and its level: an urgent rule's start important.
-        Subscription door = Assert.Single(all, subscription => subscription.UserId == "anna" && subscription.FilterId == "r-door");
+        Subscription door = Assert.Single(all, subscription => subscription.UserId == "usera" && subscription.FilterId == "r-door");
         Assert.Equal((NoticeLevel.Important, (TimeSpan?)TimeSpan.FromMinutes(5)), (door.Level, door.Break));
         Assert.All(all.Where(subscription => subscription.FilterId != "r-door"), subscription => Assert.Null(subscription.Break));
 
@@ -99,8 +99,8 @@ public sealed class SubscriptionMigrationTests : IDisposable
             && subscription.Channels.SequenceEqual(["push", "email"]));
         Assert.Contains(all, subscription => subscription.UserId == "ada" && subscription.FilterId == "r-door" && subscription.Channels.SequenceEqual(["push"]));
 
-        // Anna turned camera offline off: none.
-        Assert.DoesNotContain(all, subscription => subscription.UserId == "anna" && subscription.FilterId == SystemFilters.IdOf(NotificationTriggers.CameraOffline));
+        // Usera turned camera offline off: none.
+        Assert.DoesNotContain(all, subscription => subscription.UserId == "usera" && subscription.FilterId == SystemFilters.IdOf(NotificationTriggers.CameraOffline));
     }
 
     [Fact]
@@ -109,14 +109,14 @@ public sealed class SubscriptionMigrationTests : IDisposable
         Migration().Run();
         IReadOnlyList<Subscription> all = new SubscriptionStore(_database, _time).All();
 
-        // Anna muted the door rule: her subscription to its filter is paused until then.
-        Assert.Equal(Now.AddHours(1), Assert.Single(all, subscription => subscription.UserId == "anna" && subscription.FilterId == "r-door").PausedUntil);
+        // Usera muted the door rule: her subscription to its filter is paused until then.
+        Assert.Equal(Now.AddHours(1), Assert.Single(all, subscription => subscription.UserId == "usera" && subscription.FilterId == "r-door").PausedUntil);
 
-        // Ivan muted the built-in camera events rule: every camera event subscription of his is paused; his camera offline is not.
-        Subscription[] ivanEvents = [.. all.Where(subscription => subscription.UserId == "ivan" && SystemFilters.IsCameraEvent(TriggerOf(subscription.FilterId)))];
+        // Userb muted the built-in camera events rule: every camera event subscription of his is paused; his camera offline is not.
+        Subscription[] ivanEvents = [.. all.Where(subscription => subscription.UserId == "userb" && SystemFilters.IsCameraEvent(TriggerOf(subscription.FilterId)))];
         Assert.NotEmpty(ivanEvents);
         Assert.All(ivanEvents, subscription => Assert.Equal(Now.AddMinutes(30), subscription.PausedUntil));
-        Assert.Null(Assert.Single(all, subscription => subscription.UserId == "ivan" && subscription.FilterId == SystemFilters.IdOf(NotificationTriggers.CameraOffline)).PausedUntil);
+        Assert.Null(Assert.Single(all, subscription => subscription.UserId == "userb" && subscription.FilterId == SystemFilters.IdOf(NotificationTriggers.CameraOffline)).PausedUntil);
 
         // Ada's mute had ended: nothing paused.
         Assert.All(all.Where(subscription => subscription.UserId == "ada"), subscription => Assert.Null(subscription.PausedUntil));
@@ -142,7 +142,7 @@ public sealed class SubscriptionMigrationTests : IDisposable
     [Fact]
     public void An_audit_that_fails_after_the_commit_leaves_the_subscriptions_made_and_says_so()
     {
-        // F3 review: the armed-only audit is written once the subscriptions are stored; its failure is the audit's alone.
+        // The armed-only audit is written once the subscriptions are stored; its failure is the audit's alone.
         var migration = new SubscriptionMigration(_database, new NotificationStore(_database), new ThrowingAudit(), _time, NullLogger.Instance);
 
         SubscriptionCopy? copy = migration.Run();
@@ -190,16 +190,16 @@ public sealed class SubscriptionMigrationTests : IDisposable
     {
         Migration().Run();
         var store = new SubscriptionStore(_database, _time);
-        var set = new Subscription("s-admin", "ivan", "r-door", ["email"], NoticeLevel.Critical, null, null, SubscriptionSetBy.Admin, "ada", SubscriptionPolicy.MayLeave, null);
-        Execute("DELETE FROM subscriptions WHERE user_id = 'ivan' AND filter_id = 'r-door';");
+        var set = new Subscription("s-admin", "userb", "r-door", ["email"], NoticeLevel.Critical, null, null, SubscriptionSetBy.Admin, "ada", SubscriptionPolicy.MayLeave, null);
+        Execute("DELETE FROM subscriptions WHERE user_id = 'userb' AND filter_id = 'r-door';");
         Assert.True(store.Add(set));
         Assert.False(store.Add(set with { Id = "s-again" }));
-        Assert.True(store.Leave("ivan", "s-admin"));
+        Assert.True(store.Leave("userb", "s-admin"));
         Assert.DoesNotContain(store.All(), subscription => subscription.Id == "s-admin");
 
         // Mandatory exists in the model (the enterprise package's), and no route sets it: such a one is not left.
         Assert.True(store.Add(set with { Id = "s-must", Policy = SubscriptionPolicy.Mandatory }));
-        Assert.False(store.Leave("ivan", "s-must"));
+        Assert.False(store.Leave("userb", "s-must"));
         Assert.Contains(store.All(), subscription => subscription.Id == "s-must");
         Assert.Equal(NoticeLevel.Important, NoticeLevels.ForChannel(NoticeLevel.Critical, "push"));
         Assert.Equal(NoticeLevel.Important, NoticeLevels.ForChannel(NoticeLevel.Critical, "email"));
@@ -216,7 +216,7 @@ public sealed class SubscriptionMigrationTests : IDisposable
         {
             Run(connection, transaction, """
                 INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES
-                    ('ada', 'ada', 'ada', 'x', 'admin', 0), ('anna', 'anna', 'anna', 'x', 'viewer', 0), ('ivan', 'ivan', 'ivan', 'x', 'viewer', 0);
+                    ('ada', 'ada', 'ada', 'x', 'admin', 0), ('usera', 'usera', 'usera', 'x', 'viewer', 0), ('userb', 'userb', 'userb', 'x', 'viewer', 0);
                 """);
             var rules = new AlertRuleStore(_database, _time);
             foreach (Rule rule in Rules)
@@ -227,10 +227,10 @@ public sealed class SubscriptionMigrationTests : IDisposable
             Run(connection, transaction, $"""
                 INSERT INTO meta (key, value) VALUES ('{DayOneMigration.DoneKey}', '1');
                 INSERT INTO notification_rules (user_id, trigger, push, email) VALUES
-                    ('anna', 'camera_offline', 0, 0), ('anna', 'onvif_profile_t.motion', 1, 0), ('anna', 'alert_rule.r-door', 1, 0),
-                    ('ivan', 'alert_rule.r-quiet', 1, 1);
+                    ('usera', 'camera_offline', 0, 0), ('usera', 'onvif_profile_t.motion', 1, 0), ('usera', 'alert_rule.r-door', 1, 0),
+                    ('userb', 'alert_rule.r-quiet', 1, 1);
                 INSERT INTO rule_mutes (user_id, rule_id, until_ms) VALUES
-                    ('anna', 'r-door', {Now.AddHours(1).ToUnixTimeMilliseconds()}), ('ivan', 'r-events', {Now.AddMinutes(30).ToUnixTimeMilliseconds()}),
+                    ('usera', 'r-door', {Now.AddHours(1).ToUnixTimeMilliseconds()}), ('userb', 'r-events', {Now.AddMinutes(30).ToUnixTimeMilliseconds()}),
                     ('ada', 'r-door', {Now.AddMinutes(-1).ToUnixTimeMilliseconds()});
                 """);
             FilterMigration.Copy(connection, transaction, Now, new Dictionary<string, string>());

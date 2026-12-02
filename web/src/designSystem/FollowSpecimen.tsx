@@ -13,7 +13,7 @@ import { DoDont } from './DoDont';
 import styles from './designSystem.module.css';
 
 /*
- * Follow on Live (1k Task 10) on the design-system page: the real bracket, badge and Stop on a tile, and the end said once in
+ * Follow on Live on the design-system page: the real bracket, badge and Stop on a tile, and the end said once in
  * the badge's place, beside the counter-example.
  */
 
@@ -90,7 +90,7 @@ function FollowTile({
   );
 }
 
-/** The events socket's word of a follow a filter started (1k D13), for the grid tile beside the others. */
+/** The events socket's word of a follow a filter started, for the grid tile beside the others. */
 const RULE_TILE = 'ds-follow-rule';
 noteAutotrack({
   cameraId: RULE_TILE,
@@ -172,7 +172,7 @@ export function FollowSpecimen() {
 }
 
 /*
- * The pick mode and the auto-follow status ("Follow" looked like an autotrack switch, off at every open).
+ * The pick mode and the auto-follow status (the word "Follow" looked like an autotrack switch, off at every open).
  */
 
 const EVERYTHING: CameraFollowRule = {
@@ -188,15 +188,15 @@ const EVERYTHING: CameraFollowRule = {
 
 const IDLE: FollowControl = { ...ENDED, ended: null };
 
-/** A follow Anna started from Live, as the events socket says it, for the status line's "started by". */
-const ANNA_TILE = 'ds-follow-anna';
+/** A follow Usera started from Live, as the events socket says it, for the status line's "started by". */
+const ANNA_TILE = 'ds-follow-usera';
 noteAutotrack({
   cameraId: ANNA_TILE,
   state: 'started',
   trackId: 'track-4',
   label: 'person',
   startedBy: 'person',
-  by: 'Anna',
+  by: 'Usera',
   at: '2026-11-16T08:00:00.000Z',
 });
 
@@ -228,7 +228,7 @@ function PickRight() {
       />
       <FollowTile
         follow={following(false)}
-        name="Yard, following what Anna picked"
+        name="Yard, following what Usera picked"
         deviceId={ANNA_TILE}
         autoFollow={EVERYTHING}
       />

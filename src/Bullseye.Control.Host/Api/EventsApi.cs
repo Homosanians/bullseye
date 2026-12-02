@@ -63,7 +63,7 @@ public sealed record EventStreamMessage(string Type, BoxEventModel Event);
 /// <summary>A stream of a camera started writing its recordings (<c>started</c>), or stopped (<c>stopped</c>), as the recorder's status showed it at <c>At</c>.</summary>
 public sealed record RecordingChangeModel(string CameraId, string Role, string State, DateTimeOffset At);
 
-/// <summary>A text message of the event stream about recording: <c>{"type":"recording","recording":…}</c>. Added in 1d; a reader ignores a type it does not know.</summary>
+/// <summary>A text message of the event stream about recording: <c>{"type":"recording","recording":…}</c>. Added later; a reader ignores a type it does not know.</summary>
 public sealed record RecordingStreamMessage(string Type, RecordingChangeModel Recording);
 
 /// <summary>One entry of a camera's counted list: a source, and one kind of it or (no kind) every kind.</summary>
@@ -76,7 +76,7 @@ public sealed record CameraCountedModel(string Camera, IReadOnlyList<CountedType
 public sealed record CountedListModel(IReadOnlyList<CameraCountedModel> Items);
 
 /// <summary>
-/// The event list and the live event stream (D7, Q3). Every route needs a session (<see cref="AccessAction.UseApp"/>)
+/// The event list and the live event stream. Every route needs a session (<see cref="AccessAction.UseApp"/>)
 /// and every row is filtered for the user on the server, before it is sent, never in the browser: an event about a
 /// camera goes to a user whose view scope holds that camera and who has Live (<see cref="AccessAction.ViewEvents"/>),
 /// an event about the whole box to admins only.
@@ -134,7 +134,7 @@ public static class EventsApi
     {
         ArgumentNullException.ThrowIfNull(viewer);
         ArgumentNullException.ThrowIfNull(e);
-        // Q3: the recorder not answering, and Bullseye having been down, are the box-wide events everyone sees, because their live view stops too.
+        // The recorder not answering, and Bullseye having been down, are the box-wide events everyone sees, because their live view stops too.
         // Every other event about the whole box is for admins; an event about a camera follows the camera.
         // A change of mode is about the whole box too, and everyone sees the mode.
         if (e.Source == EventSources.System && e.Kind is SystemEventKinds.RecorderUnreachable or SystemEventKinds.BullseyeOffline or SystemEventKinds.ModeChanged)
@@ -275,7 +275,7 @@ public static class EventsApi
 
     /// <summary>
     /// Which event types are Alerts on each camera the user may see the events of: the effective <c>events.counted</c>, global
-    /// with the camera's override. Deprecated (F8 item 7): the setting is retired, and alerts are filters ("Camera alarms"). Until the box
+    /// with the camera's override. Deprecated: the setting is retired, and alerts are filters ("Camera alarms"). Until the box
     /// converted it answers the lists as they stood; after, every camera's list is empty.
     /// </summary>
     private static IResult ListCounted(HttpContext context, CameraStore cameras, Alerts.CameraAlarmsState alarms)
@@ -353,7 +353,7 @@ public static class EventsApi
         ILogger logger = loggers.CreateLogger(ControlLog.ApiCategory);
 
         // A stream lives no longer than the session that opened it: sign-out, a password change and expiry end it. The viewer is read once, at the
-        // upgrade, and not again: a change of the user's scope or permissions ends their sessions (Task 9), which closes this stream with 4401.
+        // upgrade, and not again: a change of the user's scope or permissions ends their sessions, which closes this stream with 4401.
         using var session = new SessionWatch(accounts, SessionMiddleware.SessionToken(context), time);
         using var done = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping, session.Ended);
 
@@ -440,11 +440,11 @@ public static class EventsApi
     /// <summary>How often the event stream says <c>{"type":"heartbeat"}</c>: the page takes 45 s without a message for a dead socket.</summary>
     public static readonly TimeSpan StreamHeartbeat = TimeSpan.FromSeconds(20);
 
-    /// <summary>The query that binds the socket to one analysis replay (analysis replay D11).</summary>
+    /// <summary>The query that binds the socket to one analysis replay.</summary>
     public const string ReplayQuery = "replay";
 
     /// <summary>
-    /// How long one message of a replay's socket may take to go out. A slow reader is waited for (D11), but a browser that stops
+    /// How long one message of a replay's socket may take to go out. A slow reader is waited for, but a browser that stops
     /// reading for this long is let go and its replay cancelled, so it cannot hold the box's one replay.
     /// </summary>
     public static readonly TimeSpan ReplaySendWithin = TimeSpan.FromSeconds(30);
@@ -467,7 +467,7 @@ public static class EventsApi
     }
 
     /// <summary>
-    /// The socket of one analysis replay (D11): only the session that started it binds it, once. It carries only that replay's
+    /// The socket of one analysis replay: only the session that started it binds it, once. It carries only that replay's
     /// <c>replayTrace</c> messages, from a queue that waits for a slow reader rather than closing it, then the end the control host
     /// wrote itself, if any. The socket closing, whoever closes it, cancels the replay.
     /// </summary>
@@ -602,7 +602,7 @@ internal sealed class EventStreamFeed : IDisposable
         _outbox = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(capacity) { FullMode = BoundedChannelFullMode.Wait, SingleReader = true });
         _subscription = bus.Subscribe("event-stream", (change, _) =>
         {
-            // F7: a weak detection is not streamed: every screen shows only what passes the camera's threshold.
+            // A weak detection is not streamed: every screen shows only what passes the camera's threshold.
             if (Volatile.Read(ref _tooSlow) == 0 && EventsApi.MaySee(viewer, change.Event) && !Domain.Analysis.WeakDetections.Of(change.Event.Data))
             {
                 byte[] message = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new EventStreamMessage("event", EventsApi.Model(change.Event)), json));
@@ -629,7 +629,7 @@ internal sealed class EventStreamFeed : IDisposable
             }
         });
 
-        // A follow's start and end (1k D12), for the Following badge: every viewer who may see the camera's live picture hears of it.
+        // A follow's start and end, for the Following badge: every viewer who may see the camera's live picture hears of it.
         void TellFollow(Autotrack.AutotrackChangeModel change)
         {
             if (Volatile.Read(ref _tooSlow) == 0 && AccessControl.Decide(viewer, AccessAction.ViewLive, change.CameraId).Allowed)

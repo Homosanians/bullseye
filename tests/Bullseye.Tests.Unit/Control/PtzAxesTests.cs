@@ -4,7 +4,7 @@ using Bullseye.Control.Host.Ptz;
 
 namespace Bullseye.Tests.Unit.Control;
 
-/// <summary>The person's axis corrections and the pad's nudge (Task 89).</summary>
+/// <summary>The person's axis corrections and the pad's nudge.</summary>
 public class PtzAxesTests
 {
     [Theory]

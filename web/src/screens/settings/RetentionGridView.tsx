@@ -40,9 +40,9 @@ import { EventLogCap } from './EventLogCap';
 import styles from './RetentionGridView.module.css';
 
 /*
- * The retention grid (retention grid plan, Tasks 5 and 7; design-system/components.md, "Added for
+ * The retention grid (design-system/components.md, "Added for
  * the retention grid"): the four keep rules of footage, regular and event footage in high and low
- * quality, as four rows under the presets, hairlines between them and no boxes (look C, owner,
+ * quality, as four rows under the presets, hairlines between them and no boxes (owner,
  * 2026-11-29: the outlined 2×2 grid read as cheap). `RetentionTimeline` draws the picture above
  * it. It draws a `GridState` and hands back the next one; it keeps no state and saves nothing.
  */
@@ -60,7 +60,7 @@ export interface RetentionGridProps {
   estimates: Record<CellKey, CellEstimate>;
   /** Per cell: overridden on this camera (shows the reset), error text. */
   marks?: Partial<Record<CellKey, { overridden?: boolean; error?: string }>>;
-  /** False under Fixed days (Q7): presets fill Automatic cells only. */
+  /** False under Fixed days: presets fill Automatic cells only. */
   presets: boolean;
   /** Every edit, valid or not: `useRetentionGridEdit`'s `change`. */
   onChange: (next: GridState) => void;

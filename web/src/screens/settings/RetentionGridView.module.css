@@ -1,5 +1,5 @@
 /*
- * The retention grid (look C, 2026-11-29): the presets, the screen's timeline (`header`), then plain
+ * The retention grid (2026-11-29): the presets, the screen's timeline (`header`), then plain
  * rows with hairlines between them and no boxes, under two quiet subheadings, Regular (with Kept) and
  * Events: each row its quality left, its rule (accent) and its reach right; no chevron, as the rule
  * opens in place (PR 535).
@@ -229,7 +229,8 @@
 }
 
 /*
- * A wide window's row whose rules fit: its quality left, then at its right end the rules as a SegmentedControl, Up to's
+ * A wide window's row whose rules fit: its quality left, then at its right end the rules as a
+ * SegmentedControl, Up to's
  * amount in place and the row's number beside them. Not a button: no hover band. The same inset as
  * a pressed row, on both sides.
  */

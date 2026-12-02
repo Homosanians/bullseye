@@ -48,7 +48,7 @@ public enum CopyEnd
 /// Pipes video from the media core to a browser without looking at it (but for a look at a live
 /// stream's description, its first message, when the caller asks for one). One hop on the loopback
 /// interface: the cost is a copy per message, the gain is that the browser has one origin and
-/// the media core never sees a user (decision D6).
+/// the media core never sees a user.
 /// <para>
 /// Nothing is buffered here beyond one message part: the next message is read from one side only
 /// after the last was handed to the other side. A browser that reads slowly therefore slows the
@@ -97,7 +97,7 @@ public static class VideoRelay
     public static Task<RelayOutcome> PumpAsync(WebSocket browser, WebSocket upstream, TimeProvider time, CancellationToken aborted, CancellationToken ending, CancellationToken sessionEnded = default) =>
         PumpAsync(browser, upstream, time, null, aborted, ending, sessionEnded);
 
-    /// <summary>The header of a both-tracks recording view (D19): the running count of the file's fragments the browser has, its next <c>after</c>.</summary>
+    /// <summary>The header of a both-tracks recording view: the running count of the file's fragments the browser has, its next <c>after</c>.</summary>
     public const string FragmentsHeader = "Bullseye-Fragments";
 
     /// <summary>The header of a both-tracks recording view whose audio is silence (<c>silent</c>), relayed as it comes.</summary>
@@ -173,7 +173,7 @@ public static class VideoRelay
             response.Headers.AcceptRanges = acceptRanges.ToString();
         }
 
-        // A both-tracks view's running count of fragments (D19): the browser's next request starts after it.
+        // A both-tracks view's running count of fragments: the browser's next request starts after it.
         if (upstream.Headers.NonValidated.TryGetValues(FragmentsHeader, out HeaderStringValues fragments))
         {
             response.Headers[FragmentsHeader] = fragments.ToString();

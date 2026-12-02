@@ -7,7 +7,7 @@ namespace Bullseye.Ai.Inference.Faces;
 public sealed record ScrfdLevel(int Stride, float[] Scores, float[] Boxes, float[] Points);
 
 /// <summary>
-/// SCRFD's outputs as faces (the 1h spike's <c>Detector.decode_scrfd</c>, as insightface's <c>scrfd.py</c>): at each stride (8, 16, 32)
+/// SCRFD's outputs as faces (as insightface's <c>scrfd.py</c>): at each stride (8, 16, 32)
 /// the canvas is a grid of cells with <see cref="Anchors"/> anchors at each cell's top left corner; a box is the anchor's point less and
 /// plus its four distances times the stride, a landmark the point plus its offset times the stride. Anchors at or above
 /// <see cref="ScoreFloor"/> are kept, overlaps above <see cref="NmsOverlap"/> dropped, and the rest brought back from the canvas to the
@@ -21,10 +21,10 @@ public static class ScrfdDecoder
     /// <summary>Its strides, finest first.</summary>
     public static readonly IReadOnlyList<int> Strides = [8, 16, 32];
 
-    /// <summary>The least score a face is kept at: the spike's (and insightface's) 0.5, at which SCRFD-500M found the owner's faces (V4).</summary>
+    /// <summary>The least score a face is kept at: the face comparison's (and insightface's) 0.5, at which SCRFD-500M found the owner's faces.</summary>
     public const float ScoreFloor = 0.5f;
 
-    /// <summary>The overlap (intersection over union) above which a weaker box of the same face is dropped: the spike's 0.4.</summary>
+    /// <summary>The overlap (intersection over union) above which a weaker box of the same face is dropped: the face comparison's 0.4.</summary>
     public const float NmsOverlap = 0.4f;
 
     /// <summary>The faces, best first, in the frame's pixels.</summary>
@@ -88,7 +88,7 @@ public static class ScrfdDecoder
         foreach (var face in kept)
         {
             // Clamped to the frame: SCRFD may put a box past the edge for a face the edge cuts. The landmarks are not: the alignment
-            // reads black outside the frame, as the spike's did.
+            // reads black outside the frame, as the face comparison's did.
             int x1 = Math.Clamp(region.X + (int)MathF.Round(face.X1 / scale), 0, frameWidth);
             int y1 = Math.Clamp(region.Y + (int)MathF.Round(face.Y1 / scale), 0, frameHeight);
             int x2 = Math.Clamp(region.X + (int)MathF.Round(face.X2 / scale), 0, frameWidth);

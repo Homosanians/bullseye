@@ -59,7 +59,7 @@ test('turning Motion off for Gate stops its new motion marks and leaves its othe
   const panel = page.getByRole('dialog', { name: 'Gate' });
   await panel.getByRole('tab', { name: 'Settings' }).click();
   const kinds = panel.getByRole('region', { name: 'Events' });
-  // Detect only (F8 item 7): no Alert column, its alerts are the filters' on the Events page.
+  // Detect only: no Alert column, its alerts are the filters' on the Events page.
   await expect(kinds.getByRole('checkbox', { name: 'Detect Motion', exact: true })).toBeVisible();
   await expect(kinds.getByRole('checkbox', { name: /^Alert / })).toHaveCount(0);
   await expect(kinds.getByRole('link', { name: 'the filters on the Events page' })).toBeVisible();
@@ -110,7 +110,7 @@ test('an input signal makes no event until its Detect is ticked on for Gate', as
 });
 
 /*
- * Settings › Events: one table whose header row is Type and Detect (F8 item 7: alerts
+ * Settings › Events: one table whose header row is Type and Detect (alerts
  * and kept footage are filters now), every group's boxes centred under the same header, at a desk
  * and on a phone, with no sideways scroll.
  */

@@ -1,5 +1,5 @@
 /*
- * One tile of the grid in Playback (Task 68): the recorded player of its camera, kept on the
+ * One tile of the grid in Playback: the recorded player of its camera, kept on the
  * grid's shared clock (gridClock.ts). The hook is the tile's side of the clock: it starts the
  * player at the moment picked, joins when the camera's footage starts and stops where it has
  * none, follows the clock's pause and speed, and seeks to the clock when the picture falls

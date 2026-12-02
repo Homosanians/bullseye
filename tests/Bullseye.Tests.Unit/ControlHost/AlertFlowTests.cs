@@ -21,7 +21,7 @@ using Zone = Bullseye.Control.Domain.Analysis.Zone;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The alert flow on a real host (1d D10, D26, Q6): the AI host's track changes, as the fake AI host would replay a walk, go
+/// The alert flow on a real host: the AI host's track changes, as the fake AI host would replay a walk, go
 /// through the ingest, which asks the alert rule, onto the bus, and through the notification dispatcher and its matrix to a push channel.
 /// </summary>
 public sealed class AlertFlowTests
@@ -108,18 +108,18 @@ public sealed class AlertFlowTests
         await using AlertWalk walk = await AlertWalk.StartAsync();
         AccountStore accounts = walk.Host.Services.GetRequiredService<AccountStore>();
         string admin = accounts.ListUsers().Single(user => user.Role == Role.Admin).Id;
-        UserRecord vera = accounts.CreateUser(new NewUser("Vera", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        UserRecord userf = accounts.CreateUser(new NewUser("Userf", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
         walk.Host.Services.GetRequiredService<NotificationStore>().Save(admin, [new RuleSetting(walk.RuleTrigger(AlertWalk.GateZone), Push: false, Email: false)], CameraScope.All);
 
         await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
 
-        Assert.Equal([vera.Id], walk.Push.Calls.Select(call => call.UserId));
+        Assert.Equal([userf.Id], walk.Push.Calls.Select(call => call.UserId));
     }
 
     [Fact]
     public async Task A_person_beside_the_zone_with_only_the_head_over_it_is_a_detection_that_alerts_nobody()
     {
-        // The AI host tests the ground point (D10): a box that only overlaps the zone enters nothing, so no change names the zone.
+        // The AI host tests the ground point: a box that only overlaps the zone enters nothing, so no change names the zone.
         await using AlertWalk walk = await AlertWalk.StartAsync();
 
         await walk.WalkAsync(walk.Track("confirmed", 1), walk.Track("updated", 1), walk.Track("ended", 1, ended: true));
@@ -462,7 +462,7 @@ public sealed class AlertFlowTests
         await walk.RaiseAsync(CameraEventSources.ProfileT, CameraEventKinds.Tamper, "gate");
         await walk.RaiseAsync(CameraEventSources.ProfileM, CameraEventKinds.Person, "yard");
 
-        // The yard has no detector of ours: its camera's person keeps the 1b row.
+        // The yard has no detector of ours: its camera's person keeps the matrix row.
         Assert.Equal(
             [("onvif_profile_t.tamper", "gate"), ("onvif_profile_m.person", "yard")],
             walk.Push.Calls.Select(call => (call.Notice.Trigger, call.Notice.CameraId!)));
@@ -615,7 +615,7 @@ public sealed class AlertFlowTests
     [Fact]
     public async Task Drawing_a_zone_keeps_the_camera_in_objects_anywhere_and_makes_no_rule_of_its_own()
     {
-        // A project decision and 1d question 2: "Objects anywhere" lists the camera and keeps it when a zone is drawn later,
+        // The "Objects anywhere" lists the camera and keeps it when a zone is drawn later,
         // where PR 27 ended the whole picture's alerts at the first alert zone. Since zones are places the new zone notifies
         // nobody by itself: only a filter that refers to it would.
         await using AlertWalk walk = await AlertWalk.StartAsync(alertZones: false);
@@ -726,7 +726,7 @@ public sealed class AlertFlowTests
         ZonePoint[] square = [new(0.2, 0.5), new(0.8, 0.5), new(0.8, 1), new(0.2, 1)];
         Assert.True(walk.Host.Services.GetRequiredService<ZoneStore>().Replace("gate",
             [new Zone(AlertWalk.GateZone, "the Gate", ZoneKind.Zone, square, ["person"], null, null, "zone-1")]));
-        // The Gate's rule looks for vehicles too, edited in Rules (the zone no longer writes its labels, 1d Task 15f).
+        // The Gate's rule looks for vehicles too, edited in Rules (the zone no longer writes its labels).
         walk.EditRule(AlertWalk.GateZone, rule => rule with { Conditions = rule.Conditions with { Labels = new Pick<string>(["person", "vehicle"], []) } });
         await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
 
@@ -799,7 +799,7 @@ internal sealed class AlertWalk : IAsyncDisposable
     public FakeNotificationChannel? Email { get; }
 
     /// <param name="alertZones">False: the camera has the exclusion zone only, no alert zone.</param>
-    /// <param name="path">The dispatcher's path (F3's gate test runs both); today's by default.</param>
+    /// <param name="path">The dispatcher's path (the subscriptions copy's gate test runs both); today's by default.</param>
     /// <param name="email">Register an e-mail channel too.</param>
     public static async Task<AlertWalk> StartAsync(bool ptzAwayAlerts = false, IReadOnlyList<string>? wake = null, bool alertZones = true,
         NotificationPath path = NotificationPath.Matrix, bool email = false, RulePath rules = RulePath.AlertRules, Action<IServiceCollection>? services = null)
@@ -817,7 +817,7 @@ internal sealed class AlertWalk : IAsyncDisposable
             collection.AddSingleton(new NotificationPathChoice(path));
             collection.AddSingleton(new RulePathChoice(rules));
 
-            // The walk's box is upgraded by the test, step by step: the camera alarms conversion (F8 item 7) and the delivery channels move
+            // The walk's box is upgraded by the test, step by step: the camera alarms conversion and the delivery channels move
             // run when a test asks.
             CountedBox.Held(collection);
             collection.AddSingleton(new DeliveryChannelsChoice(Hold: true));

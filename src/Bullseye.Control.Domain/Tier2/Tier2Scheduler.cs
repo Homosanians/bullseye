@@ -4,8 +4,8 @@ namespace Bullseye.Control.Domain.Tier2;
 public sealed record Tier2Candidate(string Id, string CameraId, string Module, string Klass, DateTimeOffset Enqueued);
 
 /// <summary>
-/// Which job runs next (1f D5, D6b). Pure. By class first (<see cref="Tier2Classes.InOrder"/>): a higher class always goes before a lower one;
-/// within one class the module that used the least in the rolling hour goes first, so no module starves another (D6b); then the oldest. A module
+/// Which job runs next. Pure. By class first (<see cref="Tier2Classes.InOrder"/>): a higher class always goes before a lower one;
+/// within one class the module that used the least in the rolling hour goes first, so no module starves another; then the oldest. A module
 /// with a job in flight is passed over (one job in flight per module per worker). Nothing is held for a quota: the hourly cap and the overnight
 /// budget were removed, and background work is paced by the live load on the AI host.
 /// </summary>

@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace Bullseye.Control.Domain.Tier2;
 
 /// <summary>
-/// The moments a track's second pass reads (1f): the times its box was largest while wholly inside the picture. A
+/// The moments a track's second pass reads: the times its box was largest while wholly inside the picture. A
 /// detail a module reads (a plate) is largest, so most legible, when the vehicle is nearest; the best frame is not that moment, since
 /// its score stops growing once the box covers 5 % of the picture and halves a box at the edge, which put every moment of an arriving
 /// car at a distance where its plate cannot be read. Pure.
@@ -16,20 +16,23 @@ public static class Tier2Moments
     /// <summary>The least time between two moments, so that they are not one moment read twice: the first pass's scan step.</summary>
     public static readonly TimeSpan Spacing = TimeSpan.FromMilliseconds(500);
 
-    /// <summary>The path's version byte and the size of one box record (D8: int32 ms, then four uint16 fractions × 65535).</summary>
+    /// <summary>The path's version byte and the size of one box record (int32 ms, then four uint16 fractions × 65535).</summary>
     private const byte PathVersion = 1;
 
     private const int BoxRecord = 12;
 
     /// <summary>
-    /// Up to <paramref name="count"/> moments of the track, largest box first: the path's records whose box is off every edge, by area,
+    /// Up to <paramref name="count"/> moments of the track, largest box first: the path's records whose box is off every edge (or, with
+    /// <paramref name="bottomCut"/>, off every edge but the bottom: a person nearest the camera is cut at the feet), by area,
     /// each at least <see cref="Spacing"/> from those taken, and none within <see cref="Spacing"/> of the window the first pass read
     /// already (a leaving car is largest at its start, where the first pass read and fell short). Empty when the path has no such record.
     /// </summary>
-    /// <param name="boxPath">The track's box path as stored (D8's encoding), or null.</param>
+    /// <param name="boxPath">The track's box path as stored (the path codec's encoding), or null.</param>
     /// <param name="start">The track's start, which the path's milliseconds count from.</param>
     /// <param name="read">The first pass's window, when known.</param>
-    public static IReadOnlyList<DateTimeOffset> Largest(byte[]? boxPath, DateTimeOffset start, int count, (DateTimeOffset From, DateTimeOffset To)? read = null)
+    /// <param name="bottomCut">A box cut at the bottom edge only counts too (<see cref="Modules.ModuleTier2.BottomCutMoments"/>).</param>
+    public static IReadOnlyList<DateTimeOffset> Largest(byte[]? boxPath, DateTimeOffset start, int count, (DateTimeOffset From, DateTimeOffset To)? read = null,
+        bool bottomCut = false)
     {
         if (count <= 0)
         {
@@ -37,7 +40,7 @@ public static class Tier2Moments
         }
 
         var taken = new List<DateTimeOffset>(count);
-        foreach ((int ms, float area) in Boxes(boxPath).Where(box => !Cut(box)).Select(box => (box.Ms, Area(box))).OrderByDescending(each => each.Item2).ThenBy(each => each.Ms))
+        foreach ((int ms, float area) in Boxes(boxPath).Where(box => !Unread(box, bottomCut)).Select(box => (box.Ms, Area(box))).OrderByDescending(each => each.Item2).ThenBy(each => each.Ms))
         {
             DateTimeOffset at = start.AddMilliseconds(ms);
             if (read is { } window && at > window.From - Spacing && at < window.To + Spacing)
@@ -87,6 +90,9 @@ public static class Tier2Moments
     private static float Area((int Ms, float X1, float Y1, float X2, float Y2) box) => Math.Max(0f, box.X2 - box.X1) * Math.Max(0f, box.Y2 - box.Y1);
 
     /// <summary>Whether a box of the path lies within <see cref="EdgeMargin"/> of an edge of the picture: such a box is never a moment.</summary>
-    internal static bool Cut((int Ms, float X1, float Y1, float X2, float Y2) box) =>
-        box.X1 <= EdgeMargin || box.Y1 <= EdgeMargin || box.X2 >= 1f - EdgeMargin || box.Y2 >= 1f - EdgeMargin;
+    internal static bool Cut((int Ms, float X1, float Y1, float X2, float Y2) box) => Unread(box, bottomCut: false);
+
+    /// <summary>Whether a box is never a moment: cut at an edge, the bottom one left out when <paramref name="bottomCut"/>.</summary>
+    private static bool Unread((int Ms, float X1, float Y1, float X2, float Y2) box, bool bottomCut) =>
+        box.X1 <= EdgeMargin || box.Y1 <= EdgeMargin || box.X2 >= 1f - EdgeMargin || (!bottomCut && box.Y2 >= 1f - EdgeMargin);
 }

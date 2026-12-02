@@ -1,6 +1,6 @@
 /*
  * The time scroller of the grid in Playback draws the footage of all the cameras as one track
- * (Task 68): where at least one camera has footage, and, in the shade, the best quality any
+ *: where at least one camera has footage, and, in the shade, the best quality any
  * camera has there. The union is made as one Coverage so that the scroller's own maths draws it.
  */
 import type { Coverage, StreamRole, TimeRange } from '../api/types';

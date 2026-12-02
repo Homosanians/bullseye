@@ -188,7 +188,7 @@ public sealed class PushChannel(PushSubscriptionStore subscriptions, IPushSender
 
         if (notice.Alert is { } alert)
         {
-            // D28: an alert names its camera, label and zone besides its words; never a picture's bytes.
+            // An alert names its camera, label and zone besides its words; never a picture's bytes.
             payload["cameraId"] = notice.CameraId;
             payload["camera"] = alert.CameraName;
             payload["label"] = alert.Label;

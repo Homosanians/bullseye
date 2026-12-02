@@ -10,7 +10,7 @@ using Bullseye.Tests.Unit.Mp4;
 namespace Bullseye.Tests.Unit.AiHost;
 
 /// <summary>
-/// The analysis bench (1f Task 21) on fakes: the fake plate family with an invented text, the executor's fake recording and decoders,
+/// The analysis bench on fakes: the fake plate family with an invented text, the executor's fake recording and decoders,
 /// readings that step by fixed amounts. Never a real clip or a real plate.
 /// </summary>
 public sealed class AnalysisBenchTests : IDisposable

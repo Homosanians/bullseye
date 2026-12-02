@@ -3,7 +3,7 @@ namespace Bullseye.Control.Domain.Events;
 /// <summary>
 /// The one "best picture" rule of an event: which recorded moment its still is of. The web app's <c>stillMomentOf</c>
 /// (<c>web/src/search/stills.ts</c>) is the same rule, and both are checked against one table,
-/// <c>web/src/search/stillMoment.vectors.json</c>. Phase 1d's best frame replaces it here and there.
+/// <c>web/src/search/stillMoment.vectors.json</c>. The best frame replaces it where one exists.
 /// </summary>
 public static class StillMoment
 {

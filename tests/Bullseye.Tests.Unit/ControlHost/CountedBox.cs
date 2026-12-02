@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The retired <c>events.counted</c> on a test's box (F8 item 7): what it held when the box took it, as the old paths read it until the camera
+/// The retired <c>events.counted</c> on a test's box: what it held when the box took it, as the old paths read it until the camera
 /// alarms conversion. A test of those paths holds the conversion back (<see cref="Held"/>) and sets the lists here.
 /// </summary>
 internal static class CountedBox

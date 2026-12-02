@@ -22,7 +22,7 @@ public sealed class NotificationRulesTests
     [Fact]
     public void The_defaults_are_the_plans_for_admins_and_for_everyone_else()
     {
-        // Q20. Admins: offline by push and e-mail, back online by push, the recorder and storage by push and e-mail.
+        // Admins: offline by push and e-mail, back online by push, the recorder and storage by push and e-mail.
         IReadOnlyList<RuleSetting> admin = NotificationRules.Defaults(isAdmin: true);
         Assert.Equal(NotificationTriggers.All, admin.Select(rule => rule.Trigger));
         Assert.Equal(new RuleSetting("camera_offline", true, true), admin[0]);
@@ -30,7 +30,7 @@ public sealed class NotificationRulesTests
         Assert.Equal(new RuleSetting("recorder_unreachable", true, true), admin[2]);
         Assert.Equal(new RuleSetting("storage_problem", true, true), admin[4]);
 
-        // Everyone else: a camera offline by push, and the camera-event rows of D26.
+        // Everyone else: a camera offline by push, and the camera-event rows.
         IReadOnlyList<RuleSetting> user = NotificationRules.Defaults(isAdmin: false);
         Assert.Equal(NotificationTriggers.All, user.Select(rule => rule.Trigger));
         Assert.Equal(new RuleSetting("camera_offline", true, false), user[0]);
@@ -419,7 +419,7 @@ public sealed class NotificationRulesTests
     [Fact]
     public void The_recorder_not_answering_reaches_everyone_because_their_live_view_stops_too()
     {
-        // Q3: the one box-wide event everyone is told of.
+        // The one box-wide event everyone is told of.
         Assert.True(NotificationRules.MayReceive(User.Viewer("a", CameraScope.NoneExcept("gate")), NotificationTriggers.RecorderUnreachable, null));
         Assert.True(NotificationRules.MayReceive(User.Admin("root"), NotificationTriggers.RecorderUnreachable, null));
     }

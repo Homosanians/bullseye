@@ -28,7 +28,7 @@ public sealed record UserFeature(string Id, FeatureDefaults Defaults);
 /// <summary>Pure rules over feature levels: the defaults, a user's level, the wire names.</summary>
 public static class FeatureRules
 {
-    /// <summary>The core's cases (D10): view is the user's own cases (make, change, share, delete), manage is every case.</summary>
+    /// <summary>The core's cases: view is the user's own cases (make, change, share, delete), manage is every case.</summary>
     public static UserFeature Cases { get; } = new("cases", new FeatureDefaults(FeatureLevel.View, FeatureLevel.None));
 
     /// <summary>The features the core declares itself; the modules' come from their manifests.</summary>

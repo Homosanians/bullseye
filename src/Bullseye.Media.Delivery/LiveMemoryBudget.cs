@@ -17,7 +17,7 @@ namespace Bullseye.Media.Delivery;
 /// frame holds at least as much as every other is it the one ended.
 /// </para>
 /// <para>
-/// The analysis feed's subscriptions (<see cref="LiveSubscriptionKind.Feed"/>, Phase 1d) share the budget and give way first:
+/// The analysis feed's subscriptions (<see cref="LiveSubscriptionKind.Feed"/>) share the budget and give way first:
 /// while a feed holds anything, no viewer is ended for memory, and a frame offered to a feed ends only a feed, never a viewer.
 /// </para>
 /// <para>
@@ -114,7 +114,7 @@ public sealed class LiveMemoryBudget
 
     /// <summary>
     /// Who gives way for a frame offered to <paramref name="than"/>, or null when it is <paramref name="than"/> itself. The
-    /// analysis feed gives way before any viewer (Phase 1d, D3): a feed that holds anything is ended before a viewer is,
+    /// analysis feed gives way before any viewer: a feed that holds anything is ended before a viewer is,
     /// and a frame offered to a feed never ends a viewer, only a feed that holds more than this one. Among viewers, the
     /// one that holds the most, when it holds more than <paramref name="than"/>.
     /// </summary>
@@ -157,7 +157,7 @@ public sealed class LiveMemoryBudget
     }
 
     /// <summary>
-    /// Charges <paramref name="bytes"/> an audio hub holds (Phase 1e, D10) when they fit, and ends nobody when they do not:
+    /// Charges <paramref name="bytes"/> an audio hub holds when they fit, and ends nobody when they do not:
     /// audio gives way to live video, so the hub keeps less audio instead. Not counted in <see cref="Refusals"/>, which is
     /// the viewers'. Given back with <see cref="Release"/>.
     /// </summary>

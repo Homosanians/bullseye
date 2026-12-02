@@ -242,7 +242,7 @@ public sealed class WriteQueueBudget
     }
 
     /// <summary>
-    /// Takes <paramref name="bytes"/> for an audio frame of a stream, or refuses and takes nothing (D5: audio gives way before
+    /// Takes <paramref name="bytes"/> for an audio frame of a stream, or refuses and takes nothing (audio gives way before
     /// any video, whatever the priority). Audio is taken only while, with it, all the queues hold at most half the budget and
     /// the frame's class at most half of what it may hold. A video frame is refused only when the budget is full or its class is
     /// at its share, so audio of either class is refused well before any video frame is. The bytes count for the class and are

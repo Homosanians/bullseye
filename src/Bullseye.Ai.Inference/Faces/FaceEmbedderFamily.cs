@@ -7,10 +7,10 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 namespace Bullseye.Ai.Inference.Faces;
 
 /// <summary>
-/// The <c>arcface</c> family (1h Task 4): an ArcFace embedder as the insightface packs ship it (MobileFaceNet of <c>buffalo_sc</c>, the
+/// The <c>arcface</c> family: an ArcFace embedder as the insightface packs ship it (MobileFaceNet of <c>buffalo_sc</c>, the
 /// default on a server without AVX2; ResNet-50 of <c>buffalo_l</c> for the AI tier). Input: one float RGB aligned crop of
 /// <see cref="FaceAlign.Size"/> px, <c>(value * scale - mean) / std</c> of the entry (insightface's <c>(x - 127.5) / 127.5</c>), as the
-/// spike's bench fed it. Output: one vector (512 values for both). It runs where the detector would (<see cref="PlateSessions"/>).
+/// comparison's bench fed it. Output: one vector (512 values for both). It runs where the detector would (<see cref="PlateSessions"/>).
 /// </summary>
 public static class FaceEmbedderFamily
 {

@@ -1,10 +1,10 @@
 namespace Bullseye.Control.Domain.Tier2;
 
 /// <summary>
-/// The recorded extents a tier-2 job reads, per stream: what its <c>job</c> read grant covers, exactly (spec "Recorded reads by the AI
-/// host"). Computed from the finished job, the same values the AI host is sent, so the grant and the reads cannot drift apart:
+/// The recorded extents a tier-2 job reads, per stream: what its <c>job</c> read grant covers, exactly.
+/// Computed from the finished job, the same values the AI host is sent, so the grant and the reads cannot drift apart:
 /// <list type="bullet">
-/// <item>An offset measurement (Task 8) reads what <see cref="StreamOffsets.Reads"/> says: the sub stream over its window, the main
+/// <item>An offset measurement reads what <see cref="StreamOffsets.Reads"/> says: the sub stream over its window, the main
 /// stream widened by <see cref="StreamOffsets.MaxLag"/> either way.</item>
 /// <item>A module's job reads the main stream: without moments its window moved by the offset; with moments each one as
 /// [moment + offset, moment + offset + 1 ms), or, on an unmeasured camera, scanned over [moment - widen, moment + widen] (the job

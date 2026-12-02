@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { expect, test, vi } from 'vitest';
 import { SegmentedControl, type SegmentedControlProps } from './SegmentedControl';
+import { cssClass } from '../test/cssClass';
+import styles from './SegmentedControl.module.css';
 
 type Range = '1d' | '1w' | '1m';
 
@@ -31,11 +33,15 @@ function Ranges(
 test('is a named group of options with one selected', () => {
   render(<Ranges />);
 
-  expect(screen.getByRole('radiogroup', { name: 'Range' })).toHaveClass('track');
+  expect(screen.getByRole('radiogroup', { name: 'Range' })).toHaveClass(cssClass(styles, 'track'));
   expect(screen.getByRole('radio', { name: '1D' })).toBeChecked();
   expect(screen.getByRole('radio', { name: '1W' })).not.toBeChecked();
-  expect(screen.getByRole('radio', { name: '1D' }).parentElement).toHaveClass('selected');
-  expect(screen.getByRole('radio', { name: '1W' }).parentElement).not.toHaveClass('selected');
+  expect(screen.getByRole('radio', { name: '1D' }).parentElement).toHaveClass(
+    cssClass(styles, 'selected'),
+  );
+  expect(screen.getByRole('radio', { name: '1W' }).parentElement).not.toHaveClass(
+    cssClass(styles, 'selected'),
+  );
 });
 
 test('names an icon-only option', () => {
@@ -74,7 +80,10 @@ test('Tab reaches the selected option and the arrow keys move the choice', async
 test('renders the track variant and the full-width layout', () => {
   render(<Ranges fill />);
 
-  expect(screen.getByRole('radiogroup')).toHaveClass('track', 'fill');
+  expect(screen.getByRole('radiogroup')).toHaveClass(
+    cssClass(styles, 'track'),
+    cssClass(styles, 'fill'),
+  );
 });
 
 test('an option can carry a mark and a reason, and the chosen one picked again is a retry', async () => {

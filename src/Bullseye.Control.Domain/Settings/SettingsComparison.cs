@@ -20,11 +20,11 @@ public sealed record SettingChange(string Path, ChangeImpact Impact, IReadOnlyLi
 /// applying each change costs.
 ///
 /// Retention, storage, alert, privacy and analysis settings never touch a stream
-/// session. Choices, since the spec does not yet say which settings restart a session:
+/// session. Choices, since the design does not yet say which settings restart a session:
 /// <list type="bullet">
 /// <item>Recorded streams: a stream that starts or stops being recorded has its
 /// session restarted; the other stream's session is untouched.</item>
-/// <item>Audio (<c>recording.audio</c>): live (D3). Every session receives the camera's audio
+/// <item>Audio (<c>recording.audio</c>): live. Every session receives the camera's audio
 /// already, for live listeners; the recorder starts or stops writing it at its next segment.</item>
 /// <item>Everything else applies live, including the segment length (from the next
 /// segment) and the silence timeouts (the watchdog reads them on each check).</item>
@@ -47,13 +47,13 @@ public static class SettingsComparison
             Restart(SettingPaths.Streams, role => before.Streams.Includes(role) != after.Streams.Includes(role));
         }
 
-        // D3: the recorder reads it when its next segment opens; the session already receives the audio for live listeners.
+        // The recorder reads it when its next segment opens; the session already receives the audio for live listeners.
         Live(SettingPaths.Audio, before.Audio == after.Audio);
         Live(SettingPaths.PreferVideoCodecs, before.PreferVideoCodecs.SequenceEqual(after.PreferVideoCodecs, StringComparer.Ordinal));
         Live(SettingPaths.PreferAudioCodecs, before.PreferAudioCodecs.SequenceEqual(after.PreferAudioCodecs, StringComparer.Ordinal));
         Live(SettingPaths.TalkVolume, before.TalkVolume.Equals(after.TalkVolume));
 
-        // D18: the retention executor reads it at its next pass.
+        // The retention executor reads it at its next pass.
         Live(SettingPaths.AudioRetentionDays, before.AudioRetentionDays == after.AudioRetentionDays);
 
         Live(SettingPaths.SegmentLength, before.SegmentLength == after.SegmentLength);

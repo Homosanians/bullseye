@@ -24,7 +24,7 @@ export interface OfflineBand {
 
 /**
  * Why Bullseye was down, in the band's words (the outage's `reason`) and in its details' past
- * tense ("Server restarting" or "Server updating", whichever the data can
+ * tense (the words "Server restarting" or "Server updating", whichever the data can
  * tell). A clean stop that came back was a restart; one still open is "Server stopped".
  */
 export const OFFLINE_REASON_LABELS: Readonly<Record<string, { label: string; detail: string }>> = {

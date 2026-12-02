@@ -46,14 +46,14 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
 
     internal static FilterContext FixtureContext => Context;
 
-    /// <summary>1g Task 9: the sentence the fixture's box has read, its model's bands (English), and the module whose vectors these are.</summary>
+    /// <summary>The sentence the fixture's box has read, its model's bands (English), and the module whose vectors these are.</summary>
     private const string Sentence = "a person in a red jacket", EmbedModel = "embed-fixture", EmbedVersion = "1", Module = "m";
 
     private static readonly Bullseye.Control.Domain.SmartSearch.ScoreBands Bands =
         Bullseye.Control.Domain.SmartSearch.ScoreBands.Parse(System.Text.Json.Nodes.JsonNode.Parse("""{ "en": { "good": 0.2, "strong": 0.5 } }"""))!;
 
     /// <summary>
-    /// 1g Task 9: each object's crops (several per object, scored by the best, never the mean), of the fixture's model or another version.
+    /// Each object's crops (several per object, scored by the best, never the mean), of the fixture's model or another version.
     /// The sentence's vector is (1, 0, 0, 0).
     /// </summary>
     private static readonly (string ObjectId, string Version, float[] Vector)[] Crops =
@@ -327,7 +327,7 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
     [Fact]
     public void A_person_passes_only_where_a_face_named_them_with_its_word_and_an_unknown_face_only_where_one_named_no_one()
     {
-        // 1h Task 13: a name without its word, a suggestion and a plate naming an id are never the person; a suggestion is an unknown face.
+        // A name without its word, a suggestion and a plate naming an id are never the person; a suggestion is an unknown face.
         Assert.Equal(["f00"], Query(sql => Of(new IdentityMatchCondition(["p-a"])).Sql(sql, Context)));
         Assert.Equal(["f00"], [.. Events.Where(e => Of(new IdentityMatchCondition(["p-a"])).Passes(e, Context)).Select(e => e.Id)]);
         Assert.Equal(["f01"], Query(sql => Of(new IdentityMatchCondition(["p-a", "p-b"]) { Cameras = new HashSet<string>(["yard"]) }).Sql(sql, Context)));
@@ -469,7 +469,7 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
             });
         }
 
-        // F7: two weak detections, kept below the camera's threshold (detection.keep_weak): a person in the Porch at 0.25 and a car at 0.15.
+        // Two weak detections, kept below the camera's threshold (detection.keep_weak): a person in the Porch at 0.25 and a car at 0.15.
         Dictionary<string, string> Weak(Dictionary<string, string> facts)
         {
             facts[WeakDetections.Data] = WeakDetections.Yes;
@@ -482,7 +482,7 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
         events.Add(new FilterEvent("w01", "yard", AnalysisSources.ServerAnalytics, "car", late.AddMinutes(47),
             [new("car", 0.15, [], Weak: true)], Weak(TrackFactsOf(6, late.AddMinutes(47), [], away: false))));
 
-        // 1h Task 13: a faces module's face events, one per track, as its ingest writes them: a name with its word, another person's, a name
+        // A faces module's face events, one per track, as its ingest writes them: a name with its word, another person's, a name
         // without its word (never a name), a suggestion (unknown, never a name), an unknown face, and a plate read naming a person's id with
         // no face at all.
         DateTimeOffset faces = late.AddMinutes(94);
@@ -527,7 +527,7 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
             }
         }
 
-        // Home and Away (Task 3): each event's mode as it started, a third from before modes existed (none).
+        // Home and Away: each event's mode as it started, a third from before modes existed (none).
         return [.. events.Select((e, i) => e with { Mode = (i % 3) switch { 0 => null, 1 => BuiltInModes.Home, _ => BuiltInModes.Away } })];
     }
 
@@ -581,7 +581,7 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
     }
 
     /// <summary>
-    /// F3: the track's steps, varied with <paramref name="i"/>: inside some of its zones or none, away or home, moving or not, a score that rises;
+    /// The track's steps, varied with <paramref name="i"/>: inside some of its zones or none, away or home, moving or not, a score that rises;
     /// some 40 min apart, so that a step falls past 22:00 or after N.
     /// </summary>
     private static List<StepFact> StepsOf(int i, long startMs, string[] zones, bool away)
@@ -599,7 +599,7 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
     }
 
     /// <summary>
-    /// 1f Task 13: the lists a read matched (<see cref="ListMatchCondition.DataKey"/>), varied with <paramref name="i"/>: one list, two, none,
+    /// The lists a read matched (<see cref="ListMatchCondition.DataKey"/>), varied with <paramref name="i"/>: one list, two, none,
     /// unreadable, not an array, or not written at all.
     /// </summary>
     private static Dictionary<string, string> WithLists(IReadOnlyDictionary<string, string> facts, int i)
@@ -619,7 +619,7 @@ public sealed class FilterConditionEquivalenceTests : IDisposable
             data[ListMatchCondition.DataKey] = lists;
         }
 
-        // 1f Task 18: the read the event shows, by its text and its enrichments row: as read, with a similar character (Z read as 2), one
+        // The read the event shows, by its text and its enrichments row: as read, with a similar character (Z read as 2), one
         // character short, another plate, or none.
         string? text = (i / 5 % 5) switch
         {

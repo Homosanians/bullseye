@@ -23,7 +23,7 @@ public sealed record SharedCaseModel(string Title, string Summary, DateTimeOffse
 public sealed record SharedDownloadModel(string Url);
 
 /// <summary>
-/// The shared case (D12, D13, Q6, Q7): what a share link's recipient, who has no account, reaches. Every route is open
+/// The shared case: what a share link's recipient, who has no account, reaches. Every route is open
 /// (<see cref="Access.AllowWithoutSession"/>) and carries <see cref="Footage.SharedRouteMetadata"/>; the proof is the token in
 /// <see cref="Header"/>, which is never in an address. Each route, in this order:
 /// <list type="number">
@@ -201,7 +201,7 @@ public static class SharedApi
         string viewer = "share:" + entered.Viewer.Hash;
         return await RecordingRelay.RelayAsync(context, found.CameraId, found.Stream, start, viewer, "share", () =>
         {
-            // One row per device, camera and stream in ten minutes, as for a user (D18).
+            // One row per device, camera and stream in ten minutes, as for a user.
             if (viewed.ShouldWrite(viewer, found.CameraId, found.Stream, time.GetUtcNow()))
             {
                 string camera = cameras.Find(found.CameraId)?.Name ?? "a removed camera";

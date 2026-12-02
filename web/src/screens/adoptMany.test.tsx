@@ -20,7 +20,7 @@ import { BATCH_CONCURRENCY, chooseNames } from './AdoptMany';
 import { fingerprintLines } from './CertificateFacts';
 
 /*
- * Adopting several found cameras with one ONVIF login (Task 53). The mock answers the single
+ * Adopting several found cameras with one ONVIF login. The mock answers the single
  * flow's calls; the tests break single calls on purpose.
  */
 

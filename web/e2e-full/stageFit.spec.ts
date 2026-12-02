@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /*
- * The one-camera view's picture stays inside its stage (Task 61), with a real camera whose main
+ * The one-camera view's picture stays inside its stage, with a real camera whose main
  * (16:9, 2560 x 1440) and sub (4:3, 640 x 480) differ in shape (CameraSim's `wide`, port 8447),
  * through the real box and the real players. At each window size it goes through Live, a
  * quality switch each way, a pause, Playback, and back to live, and after each step measures,

@@ -16,7 +16,8 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// Which model each module uses: every card of the library says how its model is used, a module whose manifest names a model choice lets the admin pick among
+/// Which model each module uses (with several models installed, it must be plain
+/// which one works): every card of the library says how its model is used, a module whose manifest names a model choice lets the admin pick among
 /// the complete sets installed, and the AI host is sent only what the modules use.
 /// </summary>
 public sealed class ModuleModelChoiceTests : IDisposable

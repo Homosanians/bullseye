@@ -45,7 +45,7 @@ public class CutOutTests
     [Fact]
     public void Above_the_families_largest_side_the_cut_out_takes_the_lower_part_of_the_box()
     {
-        // A 1000 px vehicle on a 4K frame: 2000 px would lose the plate (Task 1), so 800 px around the vehicle's lower part.
+        // A 1000 px vehicle on a 4K frame: 2000 px would lose the plate, so 800 px around the vehicle's lower part.
         CutOutArea area = CutOut.Around(Pixels(1000, 600, 2000, 1600, 3840, 2160), 3840, 2160, 384, maxSide: 800);
         Assert.Equal(800, area.Source.Width);
         Assert.Equal(1500, area.Source.X + 400);

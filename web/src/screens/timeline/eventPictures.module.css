@@ -33,6 +33,27 @@
   cursor: pointer;
 }
 
+/*
+ * The still's zoom (useStageZoom, the grid's way): a pinch or Ctrl+wheel zooms it inside its own
+ * edges. The finger's pinch is the still's, never the page's; zoomed, a drag pans it.
+ */
+.previewZoom {
+  display: block;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  contain: paint;
+  touch-action: none;
+}
+
+.previewZoomLayer {
+  display: block;
+  transform-origin: 0 0;
+}
+
+.previewZoom[data-zoomed] .previewZoomLayer {
+  will-change: transform;
+}
+
 .previewKind {
   display: flex;
   align-items: center;

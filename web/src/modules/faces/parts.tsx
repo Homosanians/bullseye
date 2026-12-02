@@ -19,7 +19,7 @@ import { StillImage } from '../../search/StillImage';
 import styles from './faces.module.css';
 
 /*
- * What the Faces screen's tabs share (1h Tasks 7 and 12): Bullseye's refusals in its words, a
+ * What the Faces screen's tabs share: Bullseye's refusals in its words, a
  * face's picture, the words of a face's claim, and the dialog that asks a name.
  */
 
@@ -52,6 +52,33 @@ export function sampleRefusalWords(check: FaceSampleCheck, t: TFunction): string
   }
 }
 
+/**
+ * Why a face of "Too small or unclear" cannot be a sample, short: "Too small:
+ * 70 px, needs 80", "Turned away", "Face unclear".
+ */
+export function unfitWords(
+  sighting: Pick<FaceSighting, 'sample' | 'unclear'>,
+  t: TFunction,
+): string {
+  switch (sighting.sample.reason) {
+    case 'too_small':
+      return t('faces.notSampleTooSmall', {
+        size: sighting.sample.sizePx ?? 0,
+        needed: sighting.sample.neededPx,
+      });
+    case 'marked_small':
+      return t('faces.whyMarkedSmall');
+    case 'low_quality':
+      return sighting.unclear === 'turned'
+        ? t('faces.whyTurned')
+        : sighting.unclear === 'blurred'
+          ? t('faces.whyBlurred')
+          : t('faces.unclear');
+    default:
+      return t('faces.notSampleNoFace');
+  }
+}
+
 /** What a face says of who it is, in words: the name it gives, or none, and how. */
 export interface FaceClaimWords {
   /** The person it names, or null: an unknown or unclear face. */
@@ -70,7 +97,7 @@ export interface FaceClaimWords {
 }
 
 /**
- * A face's claim in words (1h Global Constraints: every identity claim shows its method and
+ * A face's claim in words (every identity claim shows its method and
  * confidence). It names a person only with the score and the word that named them, so a crop that
  * only linked a track (a small face, a body link) is never drawn as a named match; a suggestion is
  * its own words, never the name. Shared by every place a face is shown.

@@ -1,4 +1,4 @@
-# The 1d spike as a one-off container of the bullseye-dev project (build machine only; never part of a release).
+# AiSpike as a one-off container of the bullseye-dev project (build machine only; never part of a release).
 #   docker compose -p bullseye-dev -f tools/AiSpike/compose.yaml build
 #   docker compose -p bullseye-dev -f tools/AiSpike/compose.yaml run --rm aispike --env --ldd
 # With an Intel GPU (a render node on the host), add the GPU file and your render group id:

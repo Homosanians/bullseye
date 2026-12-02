@@ -13,7 +13,7 @@ import type { EventSearchState } from '../screens/search/searchAddress';
 import { isPlacesGroup, isPlacesSwitch } from './places';
 
 /*
- * A filter's conditions as the editor edits them (R2). The editor works on the stored
+ * A filter's conditions as the editor edits them. The editor works on the stored
  * list itself: each change replaces one condition, spread from what was read, so that what the
  * editor does not show (an `any_of` group, the built-in rule's `counted`, `hidden`, a fact's own
  * zones left out) goes back as it came.
@@ -336,7 +336,7 @@ export function withSearch(
     'kind',
     search.types.map((type) => type.slice(type.indexOf('.') + 1)),
   );
-  // A module's part of the search (1f Task 18) is the same filter's conditions: a copy keeps it.
+  // A module's part of the search is the same filter's conditions: a copy keeps it.
   if (search.text !== undefined && search.text !== '') {
     all.push({ kind: 'text_match', text: search.text });
   }

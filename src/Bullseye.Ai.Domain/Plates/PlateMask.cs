@@ -1,7 +1,7 @@
 namespace Bullseye.Ai.Domain.Plates;
 
 /// <summary>
-/// An own format's mask, one simple syntax the settings page documents:
+/// An own format's mask (an admin may enter any format), one simple syntax the settings page documents:
 /// <list type="bullet">
 /// <item>a capital letter, <c>A</c> to <c>Z</c>: one character of the format's set of that name;</item>
 /// <item><c>9</c>: one digit, 0 to 9;</item>

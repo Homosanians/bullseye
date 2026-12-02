@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 
 /*
- * When a tile shows its label: the camera's name and its state (`liveview.labels`, Task 63).
+ * When a tile shows its label: the camera's name and its state (`liveview.labels`).
  *
  * - always: both, all the time.
  * - hover: the name and "Live" while the pointer is over the tile, it has the keyboard focus, or

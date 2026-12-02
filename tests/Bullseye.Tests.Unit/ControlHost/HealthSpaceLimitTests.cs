@@ -75,7 +75,7 @@ public sealed class HealthSpaceLimitTests
     [Fact]
     public async Task A_size_with_no_record_of_fitting_counts_as_over_when_saved_and_is_no_health_warning()
     {
-        // The ruling: the owner's 512 GB was saved before any record was kept, so it counts as over when saved.
+        // As decided: a 512 GB limit saved before any record was kept counts as over when saved.
         await using ControlHostFixture host = await HostAsync(Holds);
         host.Services.GetRequiredService<SettingsStore>().UpdateGlobal(new Dictionary<string, JsonElement> { [SettingPaths.SpaceLimitBytes] = JsonSerializer.SerializeToElement(Over) });
 
@@ -127,7 +127,7 @@ public sealed class HealthSpaceLimitTests
     [Fact]
     public async Task No_room_at_all_beside_the_other_data_is_a_health_warning_whatever_size_was_saved()
     {
-        // Finding 1: the disk keeps nothing for recordings. That is never the size being too big; it is the disk.
+        // The disk keeps nothing for recordings. That is never the size being too big; it is the disk.
         await using ControlHostFixture host = await HostAsync(Holds);
         host.Services.GetRequiredService<SettingsStore>().UpdateGlobal(new Dictionary<string, JsonElement> { [SettingPaths.SpaceLimitBytes] = JsonSerializer.SerializeToElement(Over) });
 

@@ -1,4 +1,4 @@
-"""Plate detector and OCR bench (1f Task 1). Throwaway until it proves useful.
+"""Plate detector and OCR bench. Throwaway until it proves useful.
 
 python pb.py accuracy  /fx/plates500       -> detector recall, OCR exact match by plate height, end to end
 python pb.py speed                          -> ms per inference, ORT CPU 1 and 4 threads, OpenVINO CPU
@@ -231,7 +231,7 @@ def e2e(folder, det, ocr):
         b = by.setdefault(bucket(h), [0, 0])
         b[0] += ok
         b[1] += 1
-    print(f"e2e {det} + {ocr}: exact {exact}/{len(data)}, folded (Q4) {folded}/{len(data)}", {k: f"{v[0]}/{v[1]}" for k, v in sorted(by.items())})
+    print(f"e2e {det} + {ocr}: exact {exact}/{len(data)}, folded (look-alike characters as one) {folded}/{len(data)}", {k: f"{v[0]}/{v[1]}" for k, v in sorted(by.items())})
     # Precision of reads kept at each confidence threshold
     for t in (0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95):
         kept = [p for p in pairs if p[0] >= t]

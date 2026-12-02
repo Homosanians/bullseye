@@ -131,7 +131,7 @@ export function SpeakerButton({
     <span
       ref={root}
       className={styles.speaker}
-      // The bar's slot of the speaker (the mute of 1j's L10b).
+      // The bar's slot of the speaker (its mute).
       data-slot={size === 'bar' ? 'speaker' : undefined}
       onPointerEnter={
         slider

@@ -17,7 +17,7 @@ public enum FeedViewRefusal
     NameTaken,
     TooMany,
 
-    /// <summary>The user has the most private filters already, and a view is one of them (R10).</summary>
+    /// <summary>The user has the most private filters already, and a view is one of them.</summary>
     TooManyFilters,
 }
 

@@ -1,7 +1,7 @@
 namespace Bullseye.Ai.Domain.Faces;
 
 /// <summary>
-/// The faces module's body re-ID (1h Task 5, amended and owner-approved on 2026-11-24): is the person in this crop the person of the
+/// The faces module's body re-ID (amended and owner-approved on 2026-11-24): is the person in this crop the person of the
 /// track? Each track keeps a bounded gallery of separate body vectors (<see cref="ReidGallery"/>), crops pass quality gates first
 /// (<see cref="ReidGates"/>), and a crop is linked to a track only by score and margin (<see cref="ReidLink"/>). A track is never
 /// averaged into one vector (owner rule). The values here are the amendment's starting points: named constants, not settings
@@ -34,8 +34,8 @@ public static class BodyReid
     public static ReadOnlySpan<float> Std => [0.229f, 0.224f, 0.225f];
 
     /// <summary>
-    /// T of OSNet x0.25: a crop links to a track only when its score is at or above it. Not calibrated for this model: 0.67 is the 1h
-    /// spike's threshold for OpenVINO's OSNet-class person-reidentification-retail-0288 with a medoid anchor (same person p50 0.88,
+    /// T of OSNet x0.25: a crop links to a track only when its score is at or above it. Not calibrated for this model: 0.67 is the face
+    /// comparison's threshold for OpenVINO's OSNet-class person-reidentification-retail-0288 with a medoid anchor (same person p50 0.88,
     /// anyone 0.10, a look-alike 0.26), the nearest measured figure. To be calibrated on the owner's clips.
     /// </summary>
     public const double OsnetX025Threshold = 0.67;

@@ -25,15 +25,15 @@ internal sealed record SimulatedStream(string Camera, StreamRole Role, string Pa
     /// </summary>
     public static readonly SimulatedStream SmartMain = new("smart", StreamRole.Main, "smart/main", "h264", 1280, 720, Silence: TimeSpan.FromSeconds(20));
 
-    /// <summary>A camera whose main stream stops for about 1.5 s every 20 s while the connection stays up (Task 86). Its sub stream has no stall.</summary>
+    /// <summary>A camera whose main stream stops for about 1.5 s every 20 s while the connection stays up. Its sub stream has no stall.</summary>
     public static readonly SimulatedStream StallMain = new("stall", StreamRole.Main, "stall/main", "h264", 1280, 720, Silence: TimeSpan.FromSeconds(20));
 
     public static readonly SimulatedStream StallSub = new("stall", StreamRole.Sub, "stall/sub", "h264", 640, 360, Silence: TimeSpan.FromSeconds(20));
 
-    /// <summary>smart/main whose timestamps jump forward 8 s every 140 frames, as an encoder that restarts its counter does (Task 73).</summary>
+    /// <summary>smart/main whose timestamps jump forward 8 s every 140 frames, as an encoder that restarts its counter does.</summary>
     public static readonly SimulatedStream LeapMain = new("leap", StreamRole.Main, "leap/main", "h264", 1280, 720, Silence: TimeSpan.FromSeconds(20));
 
-    /// <summary>H.264 with a 1 kHz tone in G.726 at 32 kbit/s, 8 kHz, mono (Phase 1e).</summary>
+    /// <summary>H.264 with a 1 kHz tone in G.726 at 32 kbit/s, 8 kHz, mono.</summary>
     public static readonly SimulatedStream Audio726Main = new("audio726", StreamRole.Main, "audio726/main", "h264", 640, 360);
 
     public static IReadOnlyList<SimulatedStream> Three { get; } = [Cam1Main, Cam1Sub, Cam2Main];

@@ -159,3 +159,139 @@ test('spacing comes from the space tokens: no margin, padding, gap or inset of 3
     .filter((line) => !SPACING_KNOWN.some((known) => line.startsWith(known)));
   expect(found).toEqual([]);
 });
+
+/** Hairlines written out before this guard, in files an open change owns; each goes with it. */
+const HAIRLINE_KNOWN = [
+  // Faces' correction PR (#562) rewrites this sheet; its three hairlines move to the token there.
+  'modules/faces/faces.module.css: border-top: 1px solid var(--color-border)',
+  'modules/faces/faces.module.css: border: 1px solid var(--color-border)',
+];
+
+test('a hairline is --border-width: no border written as 1px', () => {
+  const found = all
+    .filter((d) =>
+      /^border(-(top|right|bottom|left|block|inline)(-(start|end))?)?$/.test(d.property),
+    )
+    .filter((d) => /(^|\s)1px\s+(solid|dashed|dotted)\b/.test(d.value))
+    .map((d) => `${d.file}: ${d.property}: ${d.value}`)
+    .filter((line) => !HAIRLINE_KNOWN.includes(line));
+  expect(found).toEqual([]);
+});
+
+/**
+ * 44 px written out that is not a finger's target, or sits in a sheet an open change owns.
+ * Keep it short: a new entry needs its reason.
+ */
+const TOUCH_KNOWN = [
+  // A toast's row height: a layout height, not a target (Toast.module.css says so).
+  'components/Toast.module.css: height: 44px',
+  // The click-to-move ring: a mark drawn where the picture was clicked; it takes no pointer.
+  'screens/ptz/ptz.module.css: width: 44px',
+  'screens/ptz/ptz.module.css: height: 44px',
+  // The timeline's note box and the badge beside the stage's corner button: #565, #568 and #569
+  // all edit screens.module.css; these move to tokens after them.
+  'screens/screens.module.css: min-height: 44px',
+  'screens/screens.module.css: right: calc(44px + var(--space-1))',
+  'screens/screens.module.css: max-width: calc(100% - 44px - 2 * var(--space-1))',
+  // The scroller's event marks: #561 edits this sheet; its two targets move to the token after it.
+  'screens/timeline/eventMarks.module.css: width: 44px',
+  'screens/timeline/eventMarks.module.css: height: 44px',
+];
+
+test('a finger-sized target is --size-touch-target: no 44 px written out', () => {
+  const found = all
+    .filter((d) => /(^|[^\d.])44px\b/.test(d.value))
+    .map((d) => `${d.file}: ${d.property}: ${d.value}`)
+    .filter((line) => !TOUCH_KNOWN.includes(line));
+  expect(found).toEqual([]);
+});
+
+/**
+ * Counts named like one that are not a count after a title or at a row's end: a badge, a readout,
+ * a chip's figure, a sentence. Keep it short: a new entry needs its reason.
+ */
+const COUNT_KNOWN = [
+  // A badge over a face tile's picture.
+  'modules/faces/faces.module.css: .faceTileCount',
+  // A badge on the Sort & filter button: how many filters are set.
+  'screens/devices/devices.module.css: .toolsCount',
+  // The Live card's large figures of the cameras in each state (a readout).
+  'screens/screens.module.css: .cardStateCount',
+  // The bold figure inside an alert chip.
+  'screens/screens.module.css: .alertChipCount',
+  // How many filters are set, on the Logs filter button.
+  'screens/screens.module.css: .logFilterCount',
+  // The figure in a timeline pill that folds several events.
+  'screens/timeline/eventMarks.module.css: .foldCount',
+  // The skeleton in the place of the count over the results.
+  'screens/search/search.module.css: .skeletonCount',
+  // A spoken sentence over the settings search's results, not a count after a title.
+  'screens/settings/settings.module.css: .resultCount',
+  // A sentence under the time zone search.
+  'screens/settings/time.module.css: .zoneCount',
+];
+
+const components = files(SRC, '.tsx')
+  .filter((path) => !path.includes('.test.'))
+  .map((path) => readFileSync(path, 'utf8'));
+
+/** Every element the class is put on is a `Count`: the class only places the part's figure. */
+function placesCount(name: string): boolean {
+  const on = new RegExp(`className=\\{(?:cx\\()?\\w+\\.${name}\\b`, 'g');
+  const onCount = new RegExp(`<Count\\b[^<>]*className=\\{\\w+\\.${name}\\}`, 'g');
+  const uses = components.reduce((sum, text) => sum + (text.match(on)?.length ?? 0), 0);
+  const counts = components.reduce((sum, text) => sum + (text.match(onCount)?.length ?? 0), 0);
+  return uses > 0 && uses === counts;
+}
+
+/**
+ * A count beside a title is drawn by one part, `TitleCount`, and a row's count by its figure,
+ * `Count` (design-system/components.md): "Cameras 10", "Results 50+". A sheet with its own class
+ * named like a count (`.count`, `.listCount`, `.camerasCount`) is a screen drawing it again, in its
+ * own grey and weight (the audit's "Cameras (10)" beside "Users 3"). A host's class that only places
+ * a `Count` (the row's end) passes.
+ */
+test('a title count is TitleCount: no other style sheet has a class named like a count', () => {
+  const found = sheets
+    .filter((path) => !path.endsWith('TitleCount.module.css'))
+    .flatMap((path) => {
+      const css = readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      const file = relative(SRC, path).replaceAll('\\', '/');
+      // "Account" is no count.
+      const names = [...css.matchAll(/\.(\w*(?<!c)[cC]ount)(?![\w-])/g)].map((m) => m[1] ?? '');
+      return [...new Set(names)].map((name) => ({ file, name }));
+    })
+    .filter(({ file, name }) => !COUNT_KNOWN.includes(`${file}: .${name}`) && !placesCount(name))
+    .map(({ file, name }) => `${file}: .${name}`);
+  expect(found).toEqual([]);
+});
+
+/**
+ * One radius per surface kind (foundations.md, Radii): what groups or floats takes
+ * --radius-card, a control, tile, thumbnail or chip takes --radius-control. Listed per class.
+ */
+const CARD_SURFACES: { file: string; selector: string }[] = [
+  { file: 'components/Card.module.css', selector: '.card' },
+  { file: 'components/Modal.module.css', selector: '.modal' },
+  { file: 'components/Toast.module.css', selector: '.toast' },
+  { file: 'components/ListMenu.module.css', selector: '.menu' },
+  { file: 'components/Callout.module.css', selector: '.callout' },
+  { file: 'components/ChartTooltip.module.css', selector: '.tooltip' },
+  { file: 'components/SettingRow.module.css', selector: '.group' },
+  { file: 'components/SettingRow.module.css', selector: '.choicePopover' },
+];
+
+function radiusOf(file: string, selector: string): string | undefined {
+  const css = readFileSync(join(SRC, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const start = `\n${css}`.indexOf(`\n${selector} {`);
+  if (start < 0) return undefined;
+  const block = css.slice(start, css.indexOf('}', start));
+  return /border-radius:\s*([^;]+);/.exec(block)?.[1]?.trim();
+}
+
+test('a surface that groups or floats takes --radius-card, never --radius-control', () => {
+  const found = CARD_SURFACES.filter(
+    (s) => radiusOf(s.file, s.selector) !== 'var(--radius-card)',
+  ).map((s) => `${s.file}: ${s.selector}: ${radiusOf(s.file, s.selector) ?? 'no radius'}`);
+  expect(found).toEqual([]);
+});

@@ -9,8 +9,8 @@ import { expectNoSidewaysScroll } from './layout';
  * 2026-11-03, a phone screenshot), so words are measured line by line with a range, and a button
  * by its icon (on touch an (i)'s 44 px button reaches over its neighbours by design).
  *
- * The headers are words only, and the column's help sits on the title's line at its right (on PR 51's one-line headers: "It cant stay the
- * same, layout shifted"). A name wraps only between words, on two lines at most.
+ * The headers are words only, and the column's help sits on the title's line at its right (one-line headers with icons shifted
+ * the layout). A name wraps only between words, on two lines at most.
  */
 
 /** The most the centres of two neighbouring box columns may be apart, in pixels. */

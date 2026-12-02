@@ -20,7 +20,7 @@ public sealed record User(string Id, Role Role, CameraScope ViewScope, CameraSco
     // equality is used in tests only.
     private readonly Permissions? _permissions;
 
-    /// <summary>What the user may do. When nobody sets it, it follows the role (Phase 1's rights).</summary>
+    /// <summary>What the user may do. When nobody sets it, it follows the role (the original rights).</summary>
     public Permissions Permissions
     {
         get => _permissions ?? PermissionRules.DefaultFor(Role);

@@ -11,44 +11,44 @@ namespace Bullseye.Ai.Domain.Pipeline;
 
 /// <summary>
 /// One camera's tiers 0 and 1, pure: no thread, no clock but the frames' own times, no I/O. Its stages
-/// (<see cref="IFrameProcessor"/>, D14) run in a fixed order, each once per frame of its kind:
+/// (<see cref="IFrameProcessor"/>) run in a fixed order, each once per frame of its kind:
 /// <list type="number">
-/// <item><b>Motion</b> on the grey plane (D12), when the camera's motion source includes the server: one measure with two
+/// <item><b>Motion</b> on the grey plane, when the camera's motion source includes the server: one measure with two
 /// cutoffs, the wake sensitivity for the gate and the event sensitivity for the motion changes sent to the sink.</item>
 /// <item><b>The gate:</b> a frame is due for the detector at the camera's cap while tier 0 is active (server motion, a trigger
-/// not yet expired, or a PTZ camera that is moving, D26), and at 1 fps while a reported track is alive (D11's floor).</item>
-/// <item><b>Tracking</b>, when the detections come back: the labels and D27's minimum size, then D23's stationary memory for a
-/// detection that matches no live track, the tracker, the zones while they apply (D9, D10, D26) and D23's moved test.</item>
-/// <item><b>Best frame and path:</b> D15's score, a JPEG at most once per 2 s per track when it beats the best by 10 %, and D8's
-/// path.</item>
+/// not yet expired, or a PTZ camera that is moving), and at 1 fps while a reported track is alive (the floor).</item>
+/// <item><b>Tracking</b>, when the detections come back: the labels and the minimum size, then the stationary memory for a
+/// detection that matches no live track, the tracker, the zones while they apply and the moved test.</item>
+/// <item><b>Best frame and path:</b> the best-frame score, a JPEG at most once per 2 s per track when it beats the best by 10 %, and
+/// the path.</item>
 /// </list>
 /// A track is reported once it is confirmed, has moved and is not excluded. A reported track's change is sent at once on a zone
 /// entry or exit, at most every 2 s otherwise, and with its whole path when it ends. Not thread-safe: one per camera, on its thread.
 /// </summary>
 public sealed class CameraPipeline
 {
-    /// <summary>D11's floor: the detector's rate while a reported track is alive and tier 0 is not.</summary>
+    /// <summary>The floor: the detector's rate while a reported track is alive and tier 0 is not.</summary>
     public static readonly TimeSpan FloorInterval = TimeSpan.FromSeconds(1);
 
     /// <summary>How often a reported track's path tail is sent while it is updated (zone entries and exits are not held).</summary>
     public static readonly TimeSpan UpdateEvery = TimeSpan.FromSeconds(2);
 
-    /// <summary>D15: a track's best frame is encoded at most this often.</summary>
+    /// <summary>A track's best frame is encoded at most this often.</summary>
     public static readonly TimeSpan BestFrameEvery = TimeSpan.FromSeconds(2);
 
-    /// <summary>D15: a new best frame must score this much above the best so far.</summary>
+    /// <summary>A new best frame must score this much above the best so far.</summary>
     public const float BestFrameGain = 1.1f;
 
-    /// <summary>D23: the ground point must move this far (a fraction of the frame) before the track is reported.</summary>
+    /// <summary>The ground point must move this far (a fraction of the frame) before the track is reported.</summary>
     public const float MovedDistance = 0.02f;
 
-    /// <summary>The detector's floor: the tracker's low threshold (D13).</summary>
+    /// <summary>The detector's floor: the tracker's low threshold.</summary>
     public const float DetectorFloor = 0.1f;
 
-    /// <summary>F7: the first weak track number less one (2^40): the AI host's shared counter never reaches it.</summary>
+    /// <summary>The first weak track number less one (2^40): the AI host's shared counter never reaches it.</summary>
     public const long WeakNumbersFrom = 1L << 40;
 
-    /// <summary>F7: a weak track's one picture is at most this many pixels on its long side.</summary>
+    /// <summary>A weak track's one picture is at most this many pixels on its long side.</summary>
     public const int WeakThumbnailSide = 320;
 
     /// <summary>A detection overlapping a live track of its label at least this much (the tracker's matching IoU) belongs to it.</summary>
@@ -56,12 +56,12 @@ public sealed class CameraPipeline
 
     /// <summary>
     /// The label whose confirmed track is never dropped unreported when a PTZ move ends it: a person in the picture when the camera turned away was seen,
-    /// whether or not D23's moved test had passed yet (a person always leaves an object and an event). A parked car stays D23's.
+    /// whether or not the moved test had passed yet (a person always leaves an object and an event). A parked car keeps the moved test.
     /// </summary>
     public const string KeptAtPtzEnd = "person";
 
     /// <summary>
-    /// A confirmed track seen this long without passing D23's moved test stands (a person seated in view): a PTZ move that ends it does not keep it. Far longer
+    /// A confirmed track seen this long without passing the moved test stands (a person seated in view): a PTZ move that ends it does not keep it. Far longer
     /// than someone who walks in and is caught by a move, far shorter than a patrol's stop.
     /// </summary>
     public static readonly TimeSpan StandingAfter = TimeSpan.FromSeconds(10);
@@ -73,11 +73,11 @@ public sealed class CameraPipeline
     private readonly IPipelineTrace? _trace;
     private readonly StationaryMemory _stationary = new();
 
-    // 1k D4: the image motion of autotrack's own moves, and the time of the last tracker step it was applied up to.
+    // The image motion of autotrack's own moves, and the time of the last tracker step it was applied up to.
     private readonly MotionPlan _plan = new();
     private DateTimeOffset? _lastStepAt;
 
-    // 1k D2, D3: the followed track's number while autotrack follows one; tier 0 stays on, and its box goes out at every detector step.
+    // The followed track's number while autotrack follows one; tier 0 stays on, and its box goes out at every detector step.
     private long? _follow;
 
     // The token of the request that made the follow: only that request's undo (UndoFollow) ends it.
@@ -85,7 +85,7 @@ public sealed class CameraPipeline
     private readonly List<FollowCandidate> _candidates = [];
     private readonly Dictionary<long, TrackState> _tracks = [];
 
-    // F7 (detection.keep_weak): the weak tracker and its tracks, apart from the camera's own, which they never touch.
+    // detection.keep_weak: the weak tracker and its tracks, apart from the camera's own, which they never touch.
     private readonly Dictionary<long, TrackState> _weakTracks = [];
     private readonly List<Detection.Detection> _weakInput = [];
     private readonly List<TrackState> _touched = [];
@@ -105,7 +105,7 @@ public sealed class CameraPipeline
     private ByteTracker _tracker = null!;
     private ByteTracker? _weakTracker;
 
-    // F7: the weak tracker numbers its tracks itself, from far above any number of the AI host's counter, so the camera's track numbers are
+    // The weak tracker numbers its tracks itself, from far above any number of the AI host's counter, so the camera's track numbers are
     // the same with weak detections kept or not. Track ids are looked up per camera, and this counter is the camera's, never reset.
     private long _weakNumbers = WeakNumbersFrom;
     private MotionDetector? _motion;
@@ -133,7 +133,7 @@ public sealed class CameraPipeline
     // Rings replaced by new settings with frames still lent: each is dropped once its last frame is back.
     private readonly List<LookbackRing> _retired = [];
 
-    /// <param name="nextTrackNumber">The AI host's one counter of track numbers (D30's <c>n</c>), shared by every camera.</param>
+    /// <param name="nextTrackNumber">The AI host's one counter of track numbers (the <c>n</c> of track ids), shared by every camera.</param>
     /// <param name="trace">The verdicts' observer, with the reason of each; null in live analysis. It changes nothing the sink gets.</param>
     public CameraPipeline(CameraSettings settings, Func<long> nextTrackNumber, IPipelineSink sink, IPipelineTrace? trace = null)
     {
@@ -183,16 +183,16 @@ public sealed class CameraPipeline
     /// <summary>The motion detector, once the first frame has made it; null before, or with the camera's own motion.</summary>
     internal MotionDetector? Motion => _motion;
 
-    /// <summary>1k D2: the number of the track autotrack follows; null while none is.</summary>
+    /// <summary>The number of the track autotrack follows; null while none is.</summary>
     public long? Followed => _follow;
 
     /// <summary>Confirmed tracks alive now, reported or not.</summary>
     public int LiveTracks => _tracks.Count;
 
-    /// <summary>Detections dropped under the minimum size since the start (D27's <c>bullseye.ai.detect.too_small</c>).</summary>
+    /// <summary>Detections dropped under the minimum size since the start (<c>bullseye.ai.detect.too_small</c>).</summary>
     public long TooSmall => _tooSmallBefore + _size.Dropped;
 
-    /// <summary>The boxes D23's memory holds now.</summary>
+    /// <summary>The boxes the stationary memory holds now.</summary>
     public int Stationary => _stationary.Count;
 
     /// <summary>Called with each stage's name just before it runs: the tests' view of the order.</summary>
@@ -255,7 +255,7 @@ public sealed class CameraPipeline
         return _verdict;
     }
 
-    /// <summary>Step 3: the detections the worker found on <paramref name="frame"/>, the copy the slot held (D22).</summary>
+    /// <summary>Step 3: the detections the worker found on <paramref name="frame"/>, the copy the slot held.</summary>
     public void OnDetections(DecodedFrame frame, IReadOnlyList<Detection.Detection> detections, DetectorIdentity model)
     {
         ArgumentNullException.ThrowIfNull(frame);
@@ -280,7 +280,7 @@ public sealed class CameraPipeline
         Report(frame.At);
     }
 
-    /// <summary>A camera event wakes tier 1 until <paramref name="until"/> (Q5).</summary>
+    /// <summary>A camera event wakes tier 1 until <paramref name="until"/>.</summary>
     public void Trigger(DateTimeOffset until)
     {
         if (until > _triggerUntil)
@@ -290,8 +290,8 @@ public sealed class CameraPipeline
     }
 
     /// <summary>
-    /// D26: where the PTZ camera is. When a move ends, the live tracks end and the stationary memory is cleared, because boxes jump.
-    /// When the move that ends is autotrack's own (<paramref name="ownMove"/>, 1k D4), its image motion was applied to the boxes
+    /// Where the PTZ camera is. When a move ends, the live tracks end and the stationary memory is cleared, because boxes jump.
+    /// When the move that ends is autotrack's own (<paramref name="ownMove"/>), its image motion was applied to the boxes
     /// (<see cref="SetMotion"/>), so the tracks go on; the stationary memory is cleared all the same.
     /// </summary>
     public void SetPtz(bool atHome, bool moving, bool ownMove = false)
@@ -316,15 +316,15 @@ public sealed class CameraPipeline
     }
 
     /// <summary>
-    /// 1k D4: the image motion autotrack's commands should cause, on the frames' timeline. Before each tracker step the pipeline adds up
-    /// the motion since the step before and shifts every live box, of the camera's tracker and the weak one, by it, and D23's moved test
+    /// The image motion autotrack's commands should cause, on the frames' timeline. Before each tracker step the pipeline adds up
+    /// the motion since the step before and shifts every live box, of the camera's tracker and the weak one, by it, and the moved test
     /// by the same, so it compares places in the scene. The segments replace what was planned from their first start on.
     /// </summary>
     public void SetMotion(IReadOnlyList<MotionSegment> segments) => _plan.Set(segments);
 
     /// <summary>
-    /// 1k D2: autotrack follows the track picked at (<paramref name="x"/>, <paramref name="y"/>) among the camera's confirmed tracks of
-    /// <paramref name="labels"/> (<see cref="FollowTarget.Pick"/>). From then on tier 0 stays on (D3) and each detector step sends the
+    /// Autotrack follows the track picked at (<paramref name="x"/>, <paramref name="y"/>) among the camera's confirmed tracks of
+    /// <paramref name="labels"/> (<see cref="FollowTarget.Pick"/>). From then on tier 0 stays on and each detector step sends the
     /// track's box (<see cref="IPipelineSink.Target"/>). Every follow ends with exactly one lost box: its track ended, another pick
     /// replaced it, <see cref="StopFollow"/>, or <see cref="UndoFollow"/>. Refused <see cref="FollowTarget.NothingThere"/> when no track
     /// is picked; the follow before it then goes on. Picking the track followed already keeps its follow, with the new token.
@@ -343,7 +343,7 @@ public sealed class CameraPipeline
     }
 
     /// <summary>
-    /// 1k Task 11: autotrack follows the confirmed track numbered <paramref name="number"/> (a filter's start names the track it matched), as
+    /// Autotrack follows the confirmed track numbered <paramref name="number"/> (a filter's start names the track it matched), as
     /// <see cref="Follow(float, float, IReadOnlyCollection{string}, long)"/> does the one at a point. Refused <see cref="FollowTarget.NothingThere"/>
     /// when that track is gone, not confirmed, or of none of <paramref name="labels"/>.
     /// </summary>
@@ -381,15 +381,15 @@ public sealed class CameraPipeline
 
         followed.Followed = true;
 
-        // A lost follow's pickup takes a standing track only when it began after the target was last seen (D23's moved test, the track's start).
+        // A lost follow's pickup takes a standing track only when it began after the target was last seen (the moved test, the track's start).
         return new FollowOutcome(target.Number, target.Label, target.SubLabel, target.Box, Refused: null) { Unmoved = !followed.Moved, Start = followed.Start };
     }
 
-    /// <summary>1k D2: autotrack follows nothing any more (its lost box goes out); the detector's gate is the camera's own again.</summary>
+    /// <summary>Autotrack follows nothing any more (its lost box goes out); the detector's gate is the camera's own again.</summary>
     public void StopFollow() => EndFollow(FollowTarget.Stopped);
 
     /// <summary>
-    /// 1k D2: the request <paramref name="token"/> made a follow its caller never learnt of (it gave up waiting): when that follow is still
+    /// The request <paramref name="token"/> made a follow its caller never learnt of (it gave up waiting): when that follow is still
     /// the one in force, it ends, with its lost box. Otherwise (the request was refused, or its follow was replaced, stopped or ended)
     /// nothing changes: no follow is ever put back.
     /// </summary>
@@ -486,10 +486,10 @@ public sealed class CameraPipeline
         stage.OnFrame(frame);
     }
 
-    /// <param name="byPtz">A PTZ move ended them (D26): the trace says so.</param>
+    /// <param name="byPtz">A PTZ move ended them: the trace says so.</param>
     private void EndAll(bool remember, bool byPtz = false)
     {
-        // 1k D4: no track is left to shift, and a new track must never take motion planned for the boxes before it.
+        // No track is left to shift, and a new track must never take motion planned for the boxes before it.
         _plan.Clear();
         foreach (TrackUpdate update in _tracker.EndAll(_lastFrameAt))
         {
@@ -509,7 +509,7 @@ public sealed class CameraPipeline
         _touched.Clear();
     }
 
-    /// <summary>Ends every weak track (F7); a weak track is never put in the stationary memory.</summary>
+    /// <summary>Ends every weak track; a weak track is never put in the stationary memory.</summary>
     private void EndWeak(bool byPtz)
     {
         if (_weakTracker is not null)
@@ -558,7 +558,7 @@ public sealed class CameraPipeline
     private void Gate(in AnalysisFrame frame)
     {
         DateTimeOffset at = frame.At;
-        // 1k D3: a followed camera runs at its rate whatever motion says. The trace names no cause of its own (a replay never follows).
+        // A followed camera runs at its rate whatever motion says. The trace names no cause of its own (a replay never follows).
         bool tierZero = _settings.Always || MotionActive || at < _triggerUntil || _ptz is { IsPtz: true, Moving: true } || _follow is not null;
         bool woke = tierZero && !_awake;
         if (tierZero && !_wakeOpen)
@@ -759,7 +759,7 @@ public sealed class CameraPipeline
         SendTarget(at);
     }
 
-    /// <summary>1k D2: the followed track's box at this step, while one is followed (its end sends the last one, lost).</summary>
+    /// <summary>The followed track's box at this step, while one is followed (its end sends the last one, lost).</summary>
     private void SendTarget(DateTimeOffset at)
     {
         if (_follow is not { } number || !_tracks.TryGetValue(number, out TrackState? track))
@@ -772,7 +772,7 @@ public sealed class CameraPipeline
     }
 
     /// <summary>
-    /// 1k D4: the image motion of our own moves since the last step, applied to every live box before this step: the trackers' predictions,
+    /// The image motion of our own moves since the last step, applied to every live box before this step: the trackers' predictions,
     /// the tracks' last boxes, and the first box the moved test measures from. A time that does not go forward shifts nothing.
     /// </summary>
     private void ApplyMotion(DateTimeOffset at)
@@ -804,7 +804,7 @@ public sealed class CameraPipeline
     }
 
     /// <summary>
-    /// F7: the weak tracker steps on the detections below the camera's threshold (<c>detection.min_score</c>) that the camera's tracker did
+    /// The weak tracker steps on the detections below the camera's threshold (<c>detection.min_score</c>) that the camera's tracker did
     /// not take, so the camera's tracks are exactly as without it. A weak track is never in the stationary memory, never keeps the detector
     /// awake and never counts for its priority.
     /// </summary>
@@ -858,7 +858,7 @@ public sealed class CameraPipeline
     }
 
     /// <summary>
-    /// F7: a weak track over a live track of the camera's, of its label, is that object seen less surely, so it is not kept apart: it ends
+    /// A weak track over a live track of the camera's, of its label, is that object seen less surely, so it is not kept apart: it ends
     /// (if it was reported) and its later changes are dropped.
     /// </summary>
     private void MatchedWeak(TrackState track, TrackUpdate update, DateTimeOffset at)
@@ -872,7 +872,7 @@ public sealed class CameraPipeline
         }
     }
 
-    /// <summary>F7: whether a weak track lies over a live track of the camera's, of its label.</summary>
+    /// <summary>Whether a weak track lies over a live track of the camera's, of its label.</summary>
     private bool OverStrong(TrackState weak)
     {
         foreach (TrackState track in _tracks.Values)
@@ -958,7 +958,7 @@ public sealed class CameraPipeline
         {
             if (track.Weak)
             {
-                // F7: one small picture per weak track, the first time it is seen, never a full best frame.
+                // One small picture per weak track, the first time it is seen, never a full best frame.
                 if (track.BestAt is null)
                 {
                     track.PendingJpeg = _sink.EncodeBestFrame(FrameThumbnail.Of(frame.Frame, WeakThumbnailSide));
@@ -1024,14 +1024,14 @@ public sealed class CameraPipeline
 
     /// <param name="at">When it ended: the step that ended it, or the last frame for an end between frames.</param>
     /// <param name="byPtz">A PTZ move ended it (the trace's reason).</param>
-    /// <param name="merged">F7: a weak track ended because it lay over a live track (the trace's reason).</param>
+    /// <param name="merged">A weak track ended because it lay over a live track (the trace's reason).</param>
     private void End(TrackState track, bool remember, DateTimeOffset at, bool byPtz = false, bool merged = false)
     {
         bool lateKept = !track.Reported && Kept(track, byPtz);
         if (lateKept)
         {
             // A track autotrack followed at any time, or a person a PTZ move ended, is reported now, whole (the ended report makes its object and event at
-            // once): the camera turned for it, or away from it, before D23's moved test passed, and nothing of it would be left otherwise. Its path was not
+            // once): the camera turned for it, or away from it, before the moved test passed, and nothing of it would be left otherwise. Its path was not
             // read live, so the report says it is late: it alerts no one.
             track.Reported = true;
             _trace?.Track(at, track.Number, TrackEvent.Reported, byPtz ? TrackHold.EndedByPtz : TrackHold.None, track.Weak);
@@ -1039,7 +1039,7 @@ public sealed class CameraPipeline
 
         if (!track.Weak && _follow == track.Number)
         {
-            // 1k D2: the followed track ended (unseen, a move not ours, new settings, the feed's end): its last box, lost, ends the follow.
+            // The followed track ended (unseen, a move not ours, new settings, the feed's end): its last box, lost, ends the follow.
             _follow = null;
             _followToken = 0;
             _sink.Target(new TargetReport(CameraId, track.Number, track.LastBox, 0f, 0f, at, Matched: false, Lost: true, FollowTarget.Ended));
@@ -1062,7 +1062,7 @@ public sealed class CameraPipeline
 
     /// <summary>
     /// Whether an unreported track is kept as it ends: one autotrack followed at any time (the camera turned for it, whether or not that follow is still on),
-    /// or a confirmed person a PTZ move ended. Never a weak track (F7), nor one an exclusion zone held back at its last step at home: a step away from home
+    /// or a confirmed person a PTZ move ended. Never a weak track, nor one an exclusion zone held back at its last step at home: a step away from home
     /// reads no zone, so it does not clear that.
     /// </summary>
     private bool Kept(TrackState track, bool byPtz) =>
@@ -1070,7 +1070,7 @@ public sealed class CameraPipeline
         && (track.Followed || byPtz && string.Equals(track.Label, KeptAtPtzEnd, StringComparison.Ordinal) && !Standing(track));
 
     /// <summary>
-    /// D23's standing person, not kept at a PTZ end: seen in place for <see cref="StandingAfter"/> or longer, or on a box the stationary memory holds (read before the
+    /// A standing person, not kept at a PTZ end: seen in place for <see cref="StandingAfter"/> or longer, or on a box the stationary memory holds (read before the
     /// move clears it). Someone seated in view would otherwise make an event at every patrol stop or manual move; someone who came and went around the move is kept.
     /// </summary>
     private bool Standing(TrackState track) => track.LastMatchedAt - track.Start >= StandingAfter || _stationary.Holds(track.LastBox);
@@ -1090,7 +1090,7 @@ public sealed class CameraPipeline
         byte[] boxes = whole ? track.Path.Boxes() : PathCodec.WriteBoxes(track.Tail);
         byte[] ground = whole ? track.Path.Ground() : PathCodec.WriteGround([.. track.Tail.Select(r => (r.Ms, r.Box.GroundPoint.X, r.Box.GroundPoint.Y))]);
         IReadOnlyList<string> entered = track.Entered.Count > 0 ? [.. track.Entered] : [];
-        // The camera's state at this change (PR 396 review: a filter's zone stands for the whole picture only while it is turned); a track reported only
+        // The camera's state at this change (a filter's zone stands for the whole picture only while it is turned); a track reported only
         // as it ends says whether it was ever seen turned, all there is.
         bool away = lateKept ? track.PtzAway : track.PtzAway && _ptz.Away;
         var report = new TrackReport(
@@ -1124,7 +1124,7 @@ public sealed class CameraPipeline
 
         public long Number { get; }
 
-        /// <summary>F7: a track of the weak tracker, below the camera's threshold for its whole life.</summary>
+        /// <summary>A track of the weak tracker, below the camera's threshold for its whole life.</summary>
         public bool Weak { get; init; }
 
         public string Label { get; }
@@ -1133,7 +1133,7 @@ public sealed class CameraPipeline
 
         public DetectorIdentity Model { get; }
 
-        /// <summary>The box the track was confirmed with, shifted by our own moves since (1k D4): D23's moved test measures from its ground point.</summary>
+        /// <summary>The box the track was confirmed with, shifted by our own moves since: the moved test measures from its ground point.</summary>
         public Box FirstBox { get; set; }
 
         public string? SubLabel { get; set; }
@@ -1155,7 +1155,7 @@ public sealed class CameraPipeline
         /// <summary>An exclusion zone held the track back at its last step at home; steps away from home, which read no zone, leave it as it was.</summary>
         public bool HomeExcluded { get; set; }
 
-        /// <summary>Autotrack followed the track at some time (1k D2): it stays so after the follow ends, which clears the follow before the track ends.</summary>
+        /// <summary>Autotrack followed the track at some time: it stays so after the follow ends, which clears the follow before the track ends.</summary>
         public bool Followed { get; set; }
 
         public bool Reported { get; set; }

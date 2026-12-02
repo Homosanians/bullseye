@@ -26,13 +26,13 @@ public interface IFaceDetector : IDisposable
 
     /// <summary>
     /// The same on a canvas of up to <paramref name="maxSide"/> (a multiple of <see cref="FaceCanvas.Multiple"/>) instead of the model's
-    /// own input: an uploaded photo's faces counted again on a larger one (1h Q6). A model exported at one size, or a detector that has
+    /// own input: an uploaded photo's faces counted again on a larger one. A model exported at one size, or a detector that has
     /// no other, uses its own.
     /// </summary>
     IReadOnlyList<FaceBox> Detect(DecodedFrame frame, PixelRect region, int maxSide, CancellationToken cancellation) => Detect(frame, region, cancellation);
 }
 
-/// <summary>Models that can count the faces of a whole picture on a larger canvas than their own (an uploaded photo, 1h Q6).</summary>
+/// <summary>Models that can count the faces of a whole picture on a larger canvas than their own.</summary>
 public interface IFacePhotoCount
 {
     /// <summary>How many faces the detector finds in the whole frame on a canvas of up to <paramref name="maxSide"/>, whatever their size.</summary>
@@ -54,7 +54,7 @@ public interface IFaceEmbedder : IDisposable
 
 /// <summary>
 /// The faces module's models, loaded together: the detector and the embedder; and the body re-ID model's loader, run only at the first
-/// job of a camera with the middle tier on (1h Task 6).
+/// job of a camera with the middle tier on.
 /// </summary>
 public sealed record FaceStages(IFaceDetector Detector, IFaceEmbedder Embedder)
 {
@@ -66,7 +66,7 @@ public sealed record FaceStages(IFaceDetector Detector, IFaceEmbedder Embedder)
 }
 
 /// <summary>
-/// The face detector's square canvas for a region (the spike's <c>ADAPT</c>): the region's longer side rounded up to a multiple of 32, at
+/// The face detector's square canvas for a region (as the face comparison sized it): the region's longer side rounded up to a multiple of 32, at
 /// most the model's input; the region placed at its top left, scaled down when larger and never up. Pure.
 /// </summary>
 public static class FaceCanvas

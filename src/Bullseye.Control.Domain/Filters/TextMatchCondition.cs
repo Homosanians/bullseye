@@ -4,9 +4,9 @@ using Bullseye.Control.Domain.Tier2;
 namespace Bullseye.Control.Domain.Filters;
 
 /// <summary>
-/// The event's read text matches <see cref="Text"/> (1f D9, Task 18): a module's read event (one per track) whose data's <see cref="DataKey"/>
+/// The event's read text matches <see cref="Text"/>: a module's read event (one per track) whose data's <see cref="DataKey"/>
 /// is within <see cref="EnrichmentText.Distance"/> of it. <c>?</c> is one character and <c>*</c> any run; the characters a reader confuses
-/// are folded alike (Q4), and without a wildcard a text one character off matches too. The query form finds the read through the event's
+/// are folded alike, and without a wildcard a text one character off matches too. The query form finds the read through the event's
 /// <see cref="ReadKey"/> and the read's folded, indexed search key. An event with no read text matches nothing. Search's own text also
 /// finds a read that holds it as a part or is one edit off a part of it (<see cref="Parts"/>); a saved filter's never does.
 /// </summary>

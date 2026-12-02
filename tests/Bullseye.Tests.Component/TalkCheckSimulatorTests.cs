@@ -13,7 +13,7 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Tests.Component;
 
 /// <summary>
-/// The talk check (Phase 1e, Task 16) against the simulator's two talk cameras: the real ONVIF client reads each camera's maker, outputs
+/// The talk check against the simulator's two talk cameras: the real ONVIF client reads each camera's maker, outputs
 /// and stream address; the media core's own backchannel probe (DESCRIBE only, its own session, the digest login) asks the stream; and the
 /// Dahua-shaped camera's HTTP audio API is read over the network with HTTP digest. The talk camera's other sessions are passed on to the
 /// RTSP server, so a DESCRIBE without the backchannel's header gets cam1's description.

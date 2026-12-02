@@ -12,7 +12,7 @@ namespace Bullseye.Tests.Component;
 /// <summary>
 /// The camera event watch of the control host against the simulator's event cameras, over real HTTP and real SQLite: it subscribes by
 /// PullPoint, takes what the simulator raises into the event log, finds its way back when the camera forgets the subscription, and
-/// says plainly when a camera sends no events. Pulls are short (two seconds) so that a test does not wait for the plan's twenty.
+/// says plainly when a camera sends no events. Pulls are short (two seconds) so that a test does not wait for the product's twenty.
 /// </summary>
 [Collection(SimulatorTestGroup.Name)]
 public sealed class CameraEventsComponentTests

@@ -12,6 +12,7 @@ import {
   type Session,
 } from '../api/types';
 import { Button } from '../components/Button';
+import { SourceCode } from '../components/SourceCode';
 import { Status } from '../components/Status';
 import { TextInput } from '../components/TextInput';
 import { describeError } from './errors';
@@ -38,7 +39,7 @@ function tooManyAttempts(t: TFunction, seconds: number | undefined): string {
 /**
  * What to tell the user about a refused sign-in or setup. Nothing in it comes from the input. A
  * validation problem and an unreachable server are still told in the server's and the shared
- * error words: they move to catalog keys with the server's texts (phase 2).
+ * error words: they move to catalog keys with the server's texts later.
  */
 function describeFailure(t: TFunction, error: unknown): string {
   if (error instanceof ApiError) {
@@ -250,6 +251,9 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
         )}
         <ErrorAlert className={styles.signInAlert}>{failure}</ErrorAlert>
       </form>
+      <footer className={styles.signInFooter}>
+        <SourceCode />
+      </footer>
     </div>
   );
 }

@@ -5,7 +5,7 @@ using Bullseye.Ai.Domain.Tier2;
 namespace Bullseye.Ai.Testing;
 
 /// <summary>
-/// The plate module's family with no model (1f Task 11), for tests and e2e builds: the real <see cref="PlateTier2Family"/> (least height,
+/// The plate module's family with no model, for tests and e2e builds: the real <see cref="PlateTier2Family"/> (least height,
 /// one plate per frame, the formats, the vote) over a fake detector that finds one plate in the middle of each cut-out and a fake reader
 /// that reads the next of <see cref="Reads"/>, round and round: each character at its confidence, the rest of each slot spread over the
 /// other characters. Synthetic texts only; the default fits no shipped format, so it is kept as unknown format.

@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Tests.Unit.Host;
 
 /// <summary>
-/// The vendor HTTP talk path (Phase 1e, Task 18; D16) against the simulator's Dahua-shaped audio API, served by Kestrel on the loopback
+/// The vendor HTTP talk path against the simulator's Dahua-shaped audio API, served by Kestrel on the loopback
 /// interface: a real connection, the camera's digest challenge and .NET's own digest answer, and the voice as one streamed post.
 /// </summary>
 public sealed class HttpTalkSenderTests : IAsyncLifetime

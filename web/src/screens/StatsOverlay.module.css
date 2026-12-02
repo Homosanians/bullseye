@@ -1,4 +1,4 @@
-/* The stats overlay (Task 88): a translucent panel over the picture's top-left, a sheet on a phone. */
+/* The stats overlay: a translucent panel over the picture's top-left, a sheet on a phone. */
 .overlay {
   position: absolute;
   z-index: 4;

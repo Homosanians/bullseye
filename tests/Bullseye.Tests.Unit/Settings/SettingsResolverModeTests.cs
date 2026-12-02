@@ -5,7 +5,7 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Tests.Unit.Settings;
 
 /// <summary>
-/// The mode layer of <c>autotrack.enabled</c> (modes plan, Task 4): read only by automatic follows, it wins over the global and the camera values. The
+/// The mode layer of <c>autotrack.enabled</c>: read only by automatic follows, it wins over the global and the camera values. The
 /// settings that are edited and shown resolve without it.
 /// </summary>
 public sealed class SettingsResolverModeTests

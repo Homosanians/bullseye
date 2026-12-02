@@ -46,7 +46,7 @@ public sealed class MediaControl
     /// <summary>The most reads of the index one footage lookup makes past ranges that drops took whole.</summary>
     internal const int FootagePasses = 4;
 
-    /// <summary>How long a slow disk or failing writes are still said after the last time they were seen (the Task 21 rule).</summary>
+    /// <summary>How long a slow disk or failing writes are still said after the last time they were seen.</summary>
     internal static readonly TimeSpan AlertLinger = TimeSpan.FromMinutes(5);
 
     /// <summary>How long a rebuilt index is said, at least, after the start: until it accounts for everything, and an hour.</summary>
@@ -115,7 +115,7 @@ public sealed class MediaControl
     internal AudioTranscodes? AudioTranscodes { get; init; }
 
     /// <summary>
-    /// Where the analysis feed (Phase 1d Task 7) finds a camera's stream: whether the configuration that runs has the camera
+    /// Where the analysis feed finds a camera's stream: whether the configuration that runs has the camera
     /// and the stream, and the hub of the pipeline that runs it now. A stream that is started again is a new pipeline with
     /// a new hub, so the feed asks again each time its subscription ends. Reads only; subscribes to nothing.
     /// </summary>
@@ -748,7 +748,7 @@ public sealed class MediaControl
     internal Func<RtspStreamOptions, CancellationToken, Task<BackchannelFinding>>? Prober { get; init; }
 
     /// <summary>
-    /// Whether a stream address offers an ONVIF audio backchannel (Phase 1e, talk): a session of its own that only asks for the description,
+    /// Whether a stream address offers an ONVIF audio backchannel (talk): a session of its own that only asks for the description,
     /// never the recording session, and never SETUP or PLAY. The address is dialled under the rule every stream connect is
     /// (<see cref="StreamPipelineServices.MayConnectTo"/>). A camera that was not reached answers <c>answered</c> false, not an error.
     /// </summary>

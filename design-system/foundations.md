@@ -21,6 +21,9 @@ Pick by role, never by look. Every role has a light and a dark value.
 
 Contrast is tested (`tokens.test.ts`). A new text colour passes 4.5:1 on page, bar, control and selected; a new edge or dot 3:1 on the page.
 
+- **A hairline is `--border-width`** (2026-12-02): every divider, rule and one-line edge; `designSystem.test.ts` refuses `1px solid`. **Do:** `border-top: var(--border-width) solid var(--color-border)`. **Don't:** `border-top: 1px solid var(--color-border)`.
+- **A zero takes no state colour** (2026-12-02): a count of cameras or problems in a state is coloured only while above zero (the Live card's states). **Do:** "2 Needs attention" in danger, "0 With warnings" plain. **Don't:** a red or amber "0".
+
 ## Type
 
 Lato, two weights, tracking `--font-tracking`. Figures that change in place use `font-variant-numeric: tabular-nums`.
@@ -37,7 +40,7 @@ Lato, two weights, tracking `--font-tracking`. Figures that change in place use 
 
 One line, cut with an ellipsis (`Truncate`), for names in rows, tiles and chips. Body text never runs wider than about 70 characters.
 
-- **A caret only where one can type**. The page draws none (`caret-color: transparent` on `body`, `web/src/styles/base.css`); inputs, text areas and editable text draw their own. Even with the browser's caret browsing on, headings, labels and tiles show no blinking line.
+- **A caret only where one can type** (a caret showed in settings, on plain text and even on Live's cameras). The page draws none (`caret-color: transparent` on `body`, `web/src/styles/base.css`); inputs, text areas and editable text draw their own. Even with the browser's caret browsing on, headings, labels and tiles show no blinking line.
 
 ## Spacing and grouping
 
@@ -47,9 +50,13 @@ One line, cut with an ellipsis (`Truncate`), for names in rows, tiles and chips.
 
 Controls, rows and buttons `--size-control` (32; 44 on touch), compact `--size-control-sm`, table rows `--size-row`, list rows `--size-list-row` / `-dense` (28 / 24; 36 on touch), setting rows `--size-setting-row`, menu items `--size-menu-item`. Icons `--size-icon` (20), rail `--size-icon-rail` (24), touch targets `--size-touch`. Columns and panels: `--size-settings-*`, `--size-side-panel`, `--size-filter-sidebar`, `--size-modal` / `-wide`, `--size-tooltip`. A new fixed width gets a `--size-*` token.
 
+- **A finger's target is `--size-touch-target`** (44 px, 2026-12-02): a target that is not a control (a chip's remove, a grip, a pad cell, a phone's menu row); a control grows by itself through `--size-control`. `designSystem.test.ts` refuses `44px` written out. **Do:** `min-height: var(--size-touch-target)`. **Don't:** `min-height: 44px`.
+
 ## Radii
 
-`--radius-control` (controls, tiles, thumbnails, small cards), `--radius-card` (setting groups, panels, popovers, callouts, capsule tracks), `--radius-round` (pills, dots, avatars). A radius is never bigger than its box's half-height.
+`--radius-control` (controls, tiles, thumbnails, chips), `--radius-card` (everything that groups or floats: setting groups, System cards, panels, modals, toasts, menus, popovers, callouts, sheets, capsule tracks), `--radius-round` (pills, dots, avatars). A radius is never bigger than its box's half-height.
+
+- **One radius per surface kind** (2026-12-02): a surface that groups or floats is `--radius-card` (8 px), a control, tile, thumbnail or chip `--radius-control` (4 px); `designSystem.test.ts` lists the surface classes. **Do:** a modal or a System card with `border-radius: var(--radius-card)`. **Don't:** a card, modal or toast with `var(--radius-control)`.
 
 ## Elevation, blur, effects
 
@@ -57,7 +64,7 @@ Controls, rows and buttons `--size-control` (32; 44 on touch), compact `--size-c
 - Shadows only on what floats: `--shadow-pill` (selected pill), `--shadow-popover` (tips, menus), `--shadow-toast`, `--shadow-panel`, `--shadow-modal`. A ring (`0 0 0 2px`) or an inset edge may be written out.
 - Blur only on chrome over a picture (`--blur-chrome`, with `thumb-overlay`) or behind a dialog (`--blur-scrim`), inside `@supports (backdrop-filter: blur(1px))`. Never on a page surface: it costs frames over live video.
 - No gradients, glows or pulses in the UI chrome.
-- Scrollbars: a 4 px thumb (`--size-scrollbar-thumb`) in a `--size-scrollbar` room, `--color-scrollbar`, the full width and `--color-scrollbar-hover` under the pointer; no track, no arrows (`base.css`). Never style one scrollbar on its own.
+- Scrollbars (thinner, no arrows, wider on hover, less contrast): a 4 px thumb (`--size-scrollbar-thumb`) in a `--size-scrollbar` room, `--color-scrollbar`, the full width and `--color-scrollbar-hover` under the pointer; no track, no arrows (`base.css`). Never style one scrollbar on its own.
 
 ## Layers
 

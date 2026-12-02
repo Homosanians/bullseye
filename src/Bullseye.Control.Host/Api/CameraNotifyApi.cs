@@ -10,7 +10,7 @@ using Microsoft.Net.Http.Headers;
 namespace Bullseye.Control.Host.Api;
 
 /// <summary>
-/// <c>POST camera-events/{subscriptionId}</c> (Task 36): where a camera with no PullPoint posts its Basic Notifications. It is open (a camera
+/// <c>POST camera-events/{subscriptionId}</c>: where a camera with no PullPoint posts its Basic Notifications. It is open (a camera
 /// has no session) and it is the only route plain HTTP lets through (<see cref="IsNotification"/>): cameras cannot be expected to trust the
 /// box's certificate. What keeps it shut to anyone else:
 /// <list type="bullet">

@@ -3,7 +3,7 @@ namespace Bullseye.Ai.Domain.Detection.Decoders;
 /// <summary>Class-wise non-maximum suppression: of two boxes of one class that overlap by at least the IoU, the higher score stays.</summary>
 public static class Nms
 {
-    /// <summary>The IoU of Task 1's conventions for the YOLO and YOLOX families.</summary>
+    /// <summary>The IoU of the conventions for the YOLO and YOLOX families.</summary>
     public const float DefaultIoU = 0.45f;
 
     /// <summary>Suppresses in place; the boxes that stay are left in descending score order (ties in their first order).</summary>

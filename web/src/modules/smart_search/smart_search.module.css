@@ -5,7 +5,7 @@
   min-width: 0;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--color-border);
+  border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-card);
   list-style: none;
 }
@@ -16,7 +16,7 @@
 }
 
 .card + .card {
-  border-top: 1px solid var(--color-border);
+  border-top: var(--border-width) solid var(--color-border);
 }
 
 /* What Smart search read of the event's object, in the event's details. */
@@ -37,7 +37,7 @@
   align-self: stretch;
 }
 
-/* ---------- Search's description and ranked results (1g Task 13) ---------- */
+/* ---------- Search's description and ranked results ---------- */
 
 /* The description field and its (i), on one line in the filter column. */
 .describe {

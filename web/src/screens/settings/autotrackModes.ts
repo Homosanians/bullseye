@@ -1,5 +1,5 @@
 /*
- * The ways autotrack may move a camera (`autotrack.move_mode`, 1k D6; per camera only), as the camera's Autotrack group offers them.
+ * The ways autotrack may move a camera (`autotrack.move_mode`; per camera only), as the camera's Autotrack group offers them.
  * Pure, so that it is tested on its own; the words come from the caller (the core catalog's `autotrackSettings.*`).
  */
 import type { PtzResponse } from '../../api/types';

@@ -134,13 +134,13 @@ services:
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_EVENTS_PUBLISH:-8607-8610}:8460-8463"
       # The Hikvision-shaped event camera (holds empty pulls, two motion topics, status properties), 8613 on the host.
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_EVENTS_HOLD_PUBLISH:-8613}:8464"
-      # The two HTTPS PTZ cameras of Task 72 (slow to answer; names its PTZ service on plain HTTP, port 80).
+      # The two HTTPS PTZ cameras (slow to answer; names its PTZ service on plain HTTP, port 80).
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_SLOW_PUBLISH:-8605}:8448"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_ADDRESS_PUBLISH:-8606}:8449"
-      # The two PTZ cameras of Task 89 (only takes steps; controls go the wrong way).
+      # The two PTZ cameras of the PTZ component tests (only takes steps; controls go the wrong way).
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_RELATIVE_PUBLISH:-8611}:8450"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_PTZ_SWAPPED_PUBLISH:-8612}:8451"
-      # The talk cameras of Task 16 (ONVIF backchannel; Dahua-shaped HTTP audio API), and the backchannel's RTSP responder.
+      # The talk cameras (ONVIF backchannel; Dahua-shaped HTTP audio API), and the backchannel's RTSP responder.
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_TALK_PUBLISH:-8614}:8465"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_DAHUA_TALK_PUBLISH:-8615}:8466"
       - "${CAMERASIM_BIND:-127.0.0.1}:${CAMERASIM_ONVIF_BACKCHANNEL_PORT:-8467}:8467"

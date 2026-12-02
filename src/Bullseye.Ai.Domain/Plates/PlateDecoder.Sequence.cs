@@ -1,18 +1,18 @@
 namespace Bullseye.Ai.Domain.Plates;
 
 /// <summary>
-/// The CTC path (the plate scripts spike, 2026-11-14: <c>constrained.py::viterbi</c>), beside the fixed-slot one, which it leaves as it
+/// The CTC path (the plate scripts comparison, 2026-11-14), beside the fixed-slot one, which it leaves as it
 /// was. A CTC reader gives one row of class probabilities per frame, its blank first, so a format is fitted by an exact CTC Viterbi through
 /// each of its templates:
 /// <list type="bullet">
 /// <item>One state per (position, allowed character), and a blank state before the first position and after each. A position keeps one
 /// character over all of its frames, and two equal neighbours need a blank between them, as CTC reads them. (One state per position, the
 /// best of its set on each frame, could switch characters within a position and silently drop one between templates of different
-/// lengths: the spike's first correction.)</item>
+/// lengths: the comparison's first correction.)</item>
 /// <item>The reader's characters that fold onto one count for it, each upper-cased first (<see cref="PlateReaders.Characters"/>): a
 /// lower-case <c>а</c> counts for a Cyrillic format's Latin <c>A</c>.</item>
 /// <item>The blank state also takes every class in none of the template's sets: a separator dot or dash, or a border read as <c>|</c>, is
-/// no character of the plate (the spike's second correction).</item>
+/// no character of the plate (the comparison's second correction).</item>
 /// <item>The template's score is its best path's log-probability; the format's is its best template's. Its gap is the reader's own best
 /// path (each frame's likeliest class) less the format's, over the frames. The least gap through the reader's own gate wins, the admin's
 /// order breaking a tie within <see cref="TieMargin"/>, as on the fixed-slot path.</item>
@@ -113,7 +113,7 @@ public static partial class PlateDecoder
         return best;
     }
 
-    /// <summary>The exact CTC Viterbi through one template (the spike's <c>viterbi</c>): the best path's read and score, null when there is none.</summary>
+    /// <summary>The exact CTC Viterbi through one template: the best path's read and score, null when there is none.</summary>
     private static (PlateRead Read, double Score)? Viterbi(double[] p, int frames, int classes, Dictionary<char, List<int>> pool, IReadOnlyList<string> template)
     {
         int positions = template.Count;

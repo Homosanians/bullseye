@@ -113,6 +113,17 @@ internal sealed class RuntimeRig : IAsyncDisposable
     public static void Until(Func<bool> condition, string what) =>
         Assert.True(SpinWait.SpinUntil(condition, TimeSpan.FromSeconds(30)), "timed out waiting for " + what);
 
+    /// <summary>
+    /// Waits until the camera's thread has read every unit written so far, each through its frame and the commands it took there: a request sent
+    /// after this waits for the next unit. <see cref="Pump"/> alone returns once the last unit is decoded, when its frame may still take one.
+    /// </summary>
+    public void Idle(string camera)
+    {
+        CameraRunner runner = Runtime.Runner(camera) ?? throw new InvalidOperationException(camera + " has no runner.");
+        long written = (long)_sequence[camera];
+        Until(() => runner.UnitsRead >= written, $"{camera} to read unit {written}");
+    }
+
     /// <summary>Writes the camera's units at 10 a second from <paramref name="from"/> to <paramref name="to"/> seconds, each once the previous frame is handled.</summary>
     public void Pump(string camera, double from, double to)
     {

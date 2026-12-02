@@ -1,5 +1,5 @@
 #!/bin/sh
-# Block 1e, Task 1: the elementary streams the spike's segments are made from, encoded by CameraSim's ffmpeg
+# The elementary streams the spike's segments are made from, encoded by CameraSim's ffmpeg
 # (bluenviron/mediamtx:1.21.2-ffmpeg). Synthetic only: testsrc2 with a white flash, and the tool's own tones
 # (audiospike synth writes tone8k.wav and tone16k.wav first).
 #   docker compose -p bullseye-dev -f tools/AudioSpike/compose.yaml run --rm ffmpeg /spike/inputs.sh
@@ -8,7 +8,7 @@ cd /work/inputs
 ffmpeg -version | head -1
 
 # Ten seconds at 25 fps, a keyframe every second; the whole picture flashes white for one frame at 1, 3, 5, 7 and 9 s,
-# when the tone has its click (V5).
+# when the tone has its click.
 flash="drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='lt(mod(t+1\,2)\,0.039)*gte(t\,0.99)'"
 ffmpeg -y -v error -f lavfi -i "testsrc2=s=640x360:r=25:d=10,$flash" -c:v libx264 -profile:v baseline -bf 0 -g 25 -keyint_min 25 \
   -sc_threshold 0 -x264-params aud=1 -pix_fmt yuv420p -f h264 video.h264

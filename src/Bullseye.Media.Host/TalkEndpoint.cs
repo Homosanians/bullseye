@@ -9,7 +9,7 @@ using Bullseye.Security;
 namespace Bullseye.Media.Host;
 
 /// <summary>
-/// The talk socket (Phase 1e, talk; D15): <c>GET /talk/{camera}</c> over a WebSocket, ticket use <c>talk</c> for the camera's
+/// The talk socket: <c>GET /talk/{camera}</c> over a WebSocket, ticket use <c>talk</c> for the camera's
 /// <see cref="MediaTicket.TalkStream"/>. The browser first sends the text <c>{"sampleRate":16000}</c>, then binary messages of 20 ms of
 /// 16 kHz mono signed 16-bit little-endian PCM, 640 bytes each, with no header. Each frame is encoded in the camera's codec and rate
 /// (<see cref="TalkEncoder"/>) and sent to its speaker on its talk line (<see cref="TalkLines"/>).
@@ -52,7 +52,7 @@ public static class TalkEndpoint
     /// </summary>
     public const int OpeningFrames = 50;
 
-    /// <summary>A talk ends after this long with no frame (D15: 2 s). No setting holds it (SettingCatalog has no talk setting).</summary>
+    /// <summary>A talk ends after this long with no frame (2 s). No setting holds it (SettingCatalog has no talk setting).</summary>
     public static readonly TimeSpan Idle = TimeSpan.FromSeconds(2);
 
     /// <summary>The longest a first message may be: <c>{"sampleRate":16000}</c> with room to spare.</summary>

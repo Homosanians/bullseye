@@ -15,10 +15,10 @@ public interface IDetectorFamily
     IDetector Create(ModelEntry entry, string modelsDirectory, CancellationToken cancellation);
 }
 
-/// <summary>Loads the model the setting names, through its family (D2).</summary>
+/// <summary>Loads the model the setting names, through its family.</summary>
 public interface IDetectorFactory
 {
-    /// <summary>Loads the entry named by detection.model through its family, on the first device of D1's order that works.</summary>
+    /// <summary>Loads the entry named by detection.model through its family, on the first device of the device order that works.</summary>
     /// <exception cref="DetectorLoadException">The name is not a usable entry, or no device could load it.</exception>
     IDetector Load(string modelName, CancellationToken cancellation);
 

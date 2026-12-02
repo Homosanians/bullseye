@@ -10,7 +10,7 @@ namespace Bullseye.Tools.CameraSim.Onvif;
 public sealed record BackchannelRequest(string Method, bool AsksBackchannel, bool LoggedIn);
 
 /// <summary>
-/// The RTSP side of the simulator's talk camera (Phase 1e, talk; spike V9: the pinned MediaMTX ignores the backchannel's <c>Require</c>
+/// The RTSP side of the simulator's talk camera (talk; the pinned MediaMTX ignores the backchannel's <c>Require</c>
 /// header). A minimal RTSP server: a DESCRIBE that carries <c>Require: www.onvif.org/ver20/backchannel</c> is answered here, with cam1's
 /// video track and one <c>sendonly</c> audio track (the backchannel, as the camera writes it) that offers L16/8000 first, then PCMA and
 /// PCMU, as a Dahua does; its SETUP and PLAY are taken, and the RTP that then comes on the connection is decoded into <see cref="Speaker"/>

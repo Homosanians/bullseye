@@ -31,7 +31,10 @@ const DONTS: Readonly<Record<string, readonly string[]>> = {
   'designSystem/HealthStripSpecimen.tsx': ['96.9% · 45 min lost'],
   'designSystem/LowQualitySpecimen.tsx': ['Low quality only · main lost'],
   'designSystem/UpdatesSpecimen.tsx': ['Rolled back · yesterday'],
-  'modules/faces/specimens.tsx': ['face crops + body · 47%'],
+  'modules/faces/specimens.tsx': [
+    'face crops + body · 47%',
+    'First 11/24/2026 · last 11/26/2026, Gate',
+  ],
   'modules/plates/specimens.tsx': ['Dune · x 0.76, y 0.02, w 0.20, h 0.05'],
 };
 

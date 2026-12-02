@@ -460,7 +460,7 @@ export function PlaybackControls({
    * with no name row: back a step, play/pause, forward a step, the speed, the speaker, then, with
    * no "⋯", LQ/HQ, clip, case, stats, help and the event filter
    * in the same row, which scrolls sideways (StageRow). Full screen is an icon at the picture's
-   * bottom right corner («In the video corner»). The zoom button is not shown (a pinch
+   * bottom right corner. The zoom button is not shown (a pinch
    * zooms) but stays mounted, so that the level is still said.
    */
   const phoneStage = compact && caseCamera !== undefined;

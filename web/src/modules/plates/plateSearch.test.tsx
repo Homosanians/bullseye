@@ -13,7 +13,7 @@ import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
 
 /*
- * 1f Task 18: the Events page's Plate and List filters (drawn by the plates module while it is
+ * The Events page's Plate and List filters (drawn by the plates module while it is
  * on), the read on a result, and an administrator's Add to list from it. The mock box's plates are
  * made up.
  */

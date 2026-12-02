@@ -23,7 +23,7 @@ public static class CameraEventReach
 
     /// <summary>
     /// Whether an event of this source and kind may alert at all: a camera source only when <paramref name="counted"/> (before the camera
-    /// alarms conversion, its place in the retired <c>events.counted</c>; after it, always: a filter and its subscriptions decide, F8 item 7);
+    /// alarms conversion, its place in the retired <c>events.counted</c>; after it, always: a filter and its subscriptions decide);
     /// the box's own sources always may. Our detector's sources never asked <c>events.counted</c>: their alerts come from the zone rule, so
     /// they may alert while their kind is recorded (<c>events.record.&lt;source&gt;.&lt;kind&gt;</c>).
     /// </summary>

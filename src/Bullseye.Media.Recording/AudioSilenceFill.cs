@@ -4,7 +4,7 @@ using Bullseye.Media.Domain;
 namespace Bullseye.Media.Recording;
 
 /// <summary>
-/// Silent frames for a hole in a recording's audio (D9), in the camera's codec, so a recorded segment's audio track covers it
+/// Silent frames for a hole in a recording's audio, in the camera's codec, so a recorded segment's audio track covers it
 /// with no hole that would stall a player. A hole is filled when it is longer than two of the camera's frames or longer than
 /// 100 ms; a shorter one is left as it is (a step in the track's decode time). Pure: no clock, no I/O.
 /// </summary>

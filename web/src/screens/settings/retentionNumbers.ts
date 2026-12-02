@@ -14,7 +14,7 @@ import {
 import { sharedBudgets, type PreviewOptions } from './retentionPreview';
 
 /*
- * The numbers of kept footage (retention grid plan, Task 7, look C): one source for the timeline,
+ * The numbers of kept footage: one source for the timeline,
  * the four rows and the per-camera table, in one format, "now of fits".
  *
  * - **Now** is the age of the oldest footage of that stream and kind: the stream's `eventOldest` for event footage, its
@@ -97,7 +97,7 @@ function reached(numbers: KeptNumbers): boolean {
 }
 
 /**
- * The one format, built from ICU messages (`retentionTimeline.of`):
+ * The one format (as in "5 of 23 d"), built from ICU messages (`retentionTimeline.of`):
  * "27 of 144 d", "20 h of 6 d", one number at the limit ("144 d"), "8 h of up to 12 h" and "up to 12 h" under a cap,
  * "– of 144 d" with no age known, "5 d of –" with nothing estimated; Fixed days with the space short adds its reason,
  * "4 of 5 d, space runs out first".

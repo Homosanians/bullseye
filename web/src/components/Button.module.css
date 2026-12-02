@@ -38,7 +38,7 @@
   color: var(--color-text-on-accent-disabled);
 }
 
-/* Tightened (Task 42): the near-white fill could not be seen on white or on the dark page. */
+/* Tightened: the near-white fill could not be seen on white or on the dark page. */
 .secondary {
   background: var(--color-surface-bar);
   color: var(--color-text-primary);

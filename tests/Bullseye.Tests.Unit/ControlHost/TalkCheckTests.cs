@@ -11,7 +11,7 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The talk check at adoption (Phase 1e, Task 16): the backchannel first (the media core's DESCRIBE-only probe, faked here), else the first
+/// The talk check at adoption: the backchannel first (the media core's DESCRIBE-only probe, faked here), else the first
 /// talk profile of the manufacturer whose read says there is an audio output (the simulator's Dahua-shaped API, in process), else not
 /// supported; and what could not be checked is never taken for "not supported".
 /// </summary>

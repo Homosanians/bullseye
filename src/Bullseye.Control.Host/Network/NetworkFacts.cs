@@ -46,7 +46,7 @@ public static class CertificateSources
 }
 
 /// <summary>
-/// The network as the container sees it (decision D22): read through <c>System.Net.NetworkInformation</c>
+/// The network as the container sees it: read through <c>System.Net.NetworkInformation</c>
 /// and <c>Environment</c>, and from the options the box started with. Nothing here is written.
 /// </summary>
 public static class NetworkFacts

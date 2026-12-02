@@ -5,7 +5,7 @@ using Bullseye.Tests.Unit.Audio;
 
 namespace Bullseye.Tests.Unit.Delivery;
 
-/// <summary>The transcoding pipe (Phase 1e, Task 8): G.711 and G.726 decoded and encoded to Opus, timed from the camera's frames.</summary>
+/// <summary>The transcoding pipe: G.711 and G.726 decoded and encoded to Opus, timed from the camera's frames.</summary>
 public class TranscodingPipeTests
 {
     internal static readonly AudioFormat Pcma = new(AudioCodecs.Pcma, 8000, 1, ReadOnlyMemory<byte>.Empty);

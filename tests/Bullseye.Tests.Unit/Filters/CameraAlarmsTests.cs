@@ -9,8 +9,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// F8 item 7: the Alert column of Settings › Events and the built-in rule "Camera events ticked
-/// Alert" become ordinary public filters, "Camera alarms", once, in one transaction, after F5b's switch.
+/// The camera alarms conversion (ordinary filters): the Alert column of Settings › Events and the built-in rule "Camera events ticked
+/// Alert" become ordinary public filters, "Camera alarms", once, in one transaction, after the switch.
 /// </summary>
 public sealed class CameraAlarmsTests
 {
@@ -80,7 +80,7 @@ public sealed class CameraAlarmsTests
 
         Conversion(box).Run();
 
-        // One "Camera alarms" (the controller's ruling): an OR group, the global list's cameras (the yard left out) and the yard's own.
+        // One "Camera alarms": an OR group, the global list's cameras (the yard left out) and the yard's own.
         Filter alarms = Assert.Single(Alarms(box));
         AnyOfCondition groups = Assert.IsType<AnyOfCondition>(Assert.Single(alarms.Conditions!.All));
         Assert.Equal(2, groups.Groups.Count);
@@ -116,24 +116,24 @@ public sealed class CameraAlarmsTests
         using SwitchoverBox box = Box();
         var subscriptions = new SubscriptionStore(box.Database, box.Time);
         var filters = new FilterStore(box.Database, box.Time);
-        // Ivan subscribed to the built-in itself (the Events page's Notify) by e-mail, and hid it from his list.
-        box.Execute($"INSERT INTO subscriptions (id, user_id, filter_id, channels, level, set_by, policy, created_ms, updated_ms) VALUES ('s-ivan', 'ivan', '{Builtin}', '[\"email\"]', 'important', 'self', 'may_leave', 0, 0);");
-        box.Execute($"UPDATE filter_places SET hidden = 1 WHERE user_id = 'ivan' AND filter_id = '{Builtin}';");
+        // Userb subscribed to the built-in itself (the Events page's Notify) by e-mail, and hid it from his list.
+        box.Execute($"INSERT INTO subscriptions (id, user_id, filter_id, channels, level, set_by, policy, created_ms, updated_ms) VALUES ('s-userb', 'userb', '{Builtin}', '[\"email\"]', 'important', 'self', 'may_leave', 0, 0);");
+        box.Execute($"UPDATE filter_places SET hidden = 1 WHERE user_id = 'userb' AND filter_id = '{Builtin}';");
         string[] rulesBefore = [.. box.FilterRules().Where(line => line.Contains($" {Builtin} ", StringComparison.Ordinal))];
-        Subscription annaTamper = subscriptions.Of("anna", SystemFilters.IdOf("onvif_profile_t.tamper"))!;
+        Subscription annaTamper = subscriptions.Of("usera", SystemFilters.IdOf("onvif_profile_t.tamper"))!;
 
         Conversion(box).Run();
 
-        // Anna had tamper and the analytics by push (her role's defaults): one subscription to Camera alarms, as her rows were (her motion
+        // Usera had tamper and the analytics by push (her role's defaults): one subscription to Camera alarms, as her rows were (her motion
         // row is not a kind of Camera alarms here).
-        Subscription anna = subscriptions.Of("anna", Builtin)!;
-        Assert.Equal(annaTamper.Channels, anna.Channels);
-        Assert.Equal(annaTamper.Level, anna.Level);
-        // Ivan's own (by e-mail, important) joins his rows' push.
-        Subscription ivan = subscriptions.Of("ivan", Builtin)!;
-        Assert.Equal(["email", "push"], ivan.Channels.Order(StringComparer.Ordinal));
-        Assert.Equal(NoticeLevel.Important, ivan.Level);
-        Assert.True(filters.Places("ivan").Single(place => place.FilterId == Builtin).Hidden);
+        Subscription usera = subscriptions.Of("usera", Builtin)!;
+        Assert.Equal(annaTamper.Channels, usera.Channels);
+        Assert.Equal(annaTamper.Level, usera.Level);
+        // Userb's own (by e-mail, important) joins his rows' push.
+        Subscription userb = subscriptions.Of("userb", Builtin)!;
+        Assert.Equal(["email", "push"], userb.Channels.Order(StringComparer.Ordinal));
+        Assert.Equal(NoticeLevel.Important, userb.Level);
+        Assert.True(filters.Places("userb").Single(place => place.FilterId == Builtin).Hidden);
 
         // The priority rule stays as it was, and a keep-footage rule joins it.
         string[] rulesAfter = [.. box.FilterRules().Where(line => line.Contains($" {Builtin} ", StringComparison.Ordinal))];
@@ -152,10 +152,10 @@ public sealed class CameraAlarmsTests
     public void A_subscription_that_follows_its_level_is_copied_as_an_override_with_the_channels_it_went_by()
     {
         using SwitchoverBox box = Box();
-        // Anna's camera rows follow her level (a following subscription stores no channels), and her normal level is
+        // Usera's camera rows follow her level (a following subscription stores no channels), and her normal level is
         // e-mail only: they went by e-mail.
-        box.Execute("UPDATE subscriptions SET follows_level = 1, channels = '[]' WHERE user_id = 'anna';");
-        new DeliverySettingsStore(box.Database, box.Time).Save("anna", DeliverySettings.Default with
+        box.Execute("UPDATE subscriptions SET follows_level = 1, channels = '[]' WHERE user_id = 'usera';");
+        new DeliverySettingsStore(box.Database, box.Time).Save("usera", DeliverySettings.Default with
         {
             Off = new Dictionary<NoticeLevel, IReadOnlySet<string>> { [NoticeLevel.Normal] = new HashSet<string> { "push" } },
         });
@@ -163,9 +163,9 @@ public sealed class CameraAlarmsTests
         Conversion(box).Run();
 
         var subscriptions = new SubscriptionStore(box.Database, box.Time);
-        Subscription anna = subscriptions.Of("anna", Builtin)!;
-        Assert.False(anna.FollowsLevel);
-        Assert.Equal(["email"], anna.Channels);
+        Subscription usera = subscriptions.Of("usera", Builtin)!;
+        Assert.False(usera.FollowsLevel);
+        Assert.Equal(["email"], usera.Channels);
         Assert.DoesNotContain(subscriptions.All(), subscription => subscription.FilterId == Builtin && subscription.FollowsLevel);
     }
 
@@ -173,52 +173,52 @@ public sealed class CameraAlarmsTests
     public void A_following_subscription_copied_as_an_override_keeps_a_channel_the_box_registered_later()
     {
         using SwitchoverBox box = Box();
-        box.Execute("UPDATE subscriptions SET follows_level = 1, channels = '[]' WHERE user_id = 'anna';");
+        box.Execute("UPDATE subscriptions SET follows_level = 1, channels = '[]' WHERE user_id = 'usera';");
 
-        // The box sends by a third channel (the native app, say); Anna's level has every channel on.
+        // The box sends by a third channel (the native app, say); Usera's level has every channel on.
         new CameraAlarmsMigration(box.Database, box.Time, NullLogger.Instance, channels: ["push", "email", "app"]).Run();
 
-        Subscription anna = new SubscriptionStore(box.Database, box.Time).Of("anna", Builtin)!;
-        Assert.False(anna.FollowsLevel);
-        Assert.Equal(["app", "email", "push"], anna.Channels.Order(StringComparer.Ordinal));
+        Subscription usera = new SubscriptionStore(box.Database, box.Time).Of("usera", Builtin)!;
+        Assert.False(usera.FollowsLevel);
+        Assert.Equal(["app", "email", "push"], usera.Channels.Order(StringComparer.Ordinal));
     }
 
     [Fact]
     public void A_users_channels_that_differed_by_kind_become_their_own_private_filters_named_by_kind()
     {
         using SwitchoverBox box = Box();
-        // Ivan e-mails tamper too; his other rows push. Camera alarms carries what every kind had for him (push); tamper's e-mail is his own
-        // private filter, "Camera alarms, tamper", seen by no one else. Anna, all push, has Camera alarms alone.
-        box.Execute($"UPDATE subscriptions SET channels = '[\"email\",\"push\"]' WHERE user_id = 'ivan' AND filter_id = '{SystemFilters.IdOf("onvif_profile_t.tamper")}';");
+        // Userb e-mails tamper too; his other rows push. Camera alarms carries what every kind had for him (push); tamper's e-mail is his own
+        // private filter, "Camera alarms, tamper", seen by no one else. Usera, all push, has Camera alarms alone.
+        box.Execute($"UPDATE subscriptions SET channels = '[\"email\",\"push\"]' WHERE user_id = 'userb' AND filter_id = '{SystemFilters.IdOf("onvif_profile_t.tamper")}';");
 
         Conversion(box).Run();
 
         var filters = new FilterStore(box.Database, box.Time);
         var subscriptions = new SubscriptionStore(box.Database, box.Time);
         Filter alarms = Assert.Single(Alarms(box), filter => filter.Visibility == FilterVisibility.Public);
-        Assert.Equal(["push"], subscriptions.Of("ivan", alarms.Id)!.Channels);
-        Filter tamper = Assert.Single(filters.All(), filter => filter.OwnerUserId == "ivan");
+        Assert.Equal(["push"], subscriptions.Of("userb", alarms.Id)!.Channels);
+        Filter tamper = Assert.Single(filters.All(), filter => filter.OwnerUserId == "userb");
         Assert.Equal("Camera alarms, tamper", tamper.Name);
         Assert.Equal(FilterVisibility.Private, tamper.Visibility);
         Assert.Equal(new FilterConditions([new SourceCondition(Pick.Only("onvif_profile_t")), new KindCondition(Pick.Only("tamper"))]).ToJson(), Conditions(tamper));
-        Assert.Equal(["email", "push"], subscriptions.Of("ivan", tamper.Id)!.Channels);
-        Assert.Equal(["push"], subscriptions.Of("anna", alarms.Id)!.Channels);
-        Assert.DoesNotContain(filters.All(), filter => filter.OwnerUserId == "anna");
+        Assert.Equal(["email", "push"], subscriptions.Of("userb", tamper.Id)!.Channels);
+        Assert.Equal(["push"], subscriptions.Of("usera", alarms.Id)!.Channels);
+        Assert.DoesNotContain(filters.All(), filter => filter.OwnerUserId == "usera");
     }
 
     [Fact]
     public void A_user_who_had_a_kinds_row_off_has_no_Camera_alarms_subscription_and_a_private_filter_of_the_rest()
     {
         using SwitchoverBox box = Box();
-        box.Execute($"DELETE FROM subscriptions WHERE user_id = 'anna' AND filter_id = '{SystemFilters.IdOf("onvif_profile_m.line_cross")}';");
+        box.Execute($"DELETE FROM subscriptions WHERE user_id = 'usera' AND filter_id = '{SystemFilters.IdOf("onvif_profile_m.line_cross")}';");
 
         Conversion(box).Run();
 
         var subscriptions = new SubscriptionStore(box.Database, box.Time);
-        Assert.Null(subscriptions.Of("anna", Builtin));
-        Filter rest = Assert.Single(new FilterStore(box.Database, box.Time).All(), filter => filter.OwnerUserId == "anna");
+        Assert.Null(subscriptions.Of("usera", Builtin));
+        Filter rest = Assert.Single(new FilterStore(box.Database, box.Time).All(), filter => filter.OwnerUserId == "usera");
         Assert.Equal("Camera alarms, except line crossing", rest.Name);
-        Assert.Equal(["push"], subscriptions.Of("anna", rest.Id)!.Channels);
+        Assert.Equal(["push"], subscriptions.Of("usera", rest.Id)!.Channels);
     }
 
     [Fact]
@@ -255,7 +255,7 @@ public sealed class CameraAlarmsTests
         string footage = filters.All().Single(filter => filter.Name == CameraAlarmsPlan.FootageName).Id;
 
         Assert.False(filters.Places("ada").Single(place => place.FilterId == footage).Hidden);
-        Assert.True(filters.Places("anna").Single(place => place.FilterId == footage).Hidden);
+        Assert.True(filters.Places("usera").Single(place => place.FilterId == footage).Hidden);
 
         box.Execute("INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('vic', 'vic', 'vic', 'x', 'viewer', 9);");
         box.Database.Write((connection, transaction) =>
@@ -270,8 +270,8 @@ public sealed class CameraAlarmsTests
     public void A_filter_that_still_held_the_retired_counted_condition_has_the_kinds_written_out()
     {
         using SwitchoverBox box = Box();
-        var copy = new Filter("copy", "My camera events", "anna", FilterVisibility.Private, null,
-            new FilterConditions([new CameraCondition(Pick.Only("gate")), new CountedCondition()]), 1, "anna", SwitchoverBox.Now, SwitchoverBox.Now);
+        var copy = new Filter("copy", "My camera events", "usera", FilterVisibility.Private, null,
+            new FilterConditions([new CameraCondition(Pick.Only("gate")), new CountedCondition()]), 1, "usera", SwitchoverBox.Now, SwitchoverBox.Now);
         box.Database.Write((connection, transaction) =>
         {
             FilterStore.Insert(connection, transaction, copy);
@@ -359,9 +359,9 @@ public sealed class CameraAlarmsTests
     {
         using SwitchoverBox box = Box();
         var subscriptions = new SubscriptionStore(box.Database, box.Time);
-        // A project decision ran first: Anna's tamper row (a system filter, normal) went at important, a nudge of +1; the built-in is critical.
+        // A project decision ran first: Usera's tamper row (a system filter, normal) went at important, a nudge of +1; the built-in is critical.
         Assert.NotNull(new Bullseye.Control.Host.Notifications.UrgencyMigration(box.Database, NullLogger.Instance, afterCameraAlarms: false).Run());
-        string tamper = subscriptions.Of("anna", SystemFilters.IdOf("onvif_profile_t.tamper"))!.Id;
+        string tamper = subscriptions.Of("usera", SystemFilters.IdOf("onvif_profile_t.tamper"))!.Id;
         box.Execute($"UPDATE subscriptions SET nudge = 1, nudge_kept = 1 WHERE id = '{tamper}';");
         box.Execute($$"""UPDATE filter_rules SET params = '{"version":1,"level":"critical"}' WHERE filter_id = '{{Builtin}}' AND kind = 'urgency';""");
 
@@ -370,8 +370,8 @@ public sealed class CameraAlarmsTests
         // Her Camera alarms subscription goes at important still: its nudge is worked out again against Camera alarms (critical), kept, so a
         // quieter one does not gain the guarantee either.
         IReadOnlyList<FilterRule> rules = new FilterRuleStore(box.Database, box.Time).All();
-        Subscription anna = Urgencies.Effective(subscriptions.Of("anna", Builtin)!, FilterRuleReader.UrgencyOf(rules, Builtin));
-        Assert.Equal((NoticeLevel.Important, -1, true, false), (anna.Level, anna.Nudge, anna.NudgeKept, anna.Guaranteed));
+        Subscription usera = Urgencies.Effective(subscriptions.Of("usera", Builtin)!, FilterRuleReader.UrgencyOf(rules, Builtin));
+        Assert.Equal((NoticeLevel.Important, -1, true, false), (usera.Level, usera.Nudge, usera.NudgeKept, usera.Guaranteed));
     }
 
     [Fact]
@@ -379,11 +379,11 @@ public sealed class CameraAlarmsTests
     {
         using SwitchoverBox box = Box();
         long until = SwitchoverBox.Now.AddHours(2).ToUnixTimeMilliseconds();
-        box.Execute($"UPDATE subscriptions SET paused_until_ms = {until} WHERE user_id = 'anna' AND filter_id IN ({string.Join(", ", NotificationTriggers.All.Where(CameraAlarmsMigration.IsCameraOwn).Select(trigger => $"'{SystemFilters.IdOf(trigger)}'"))});");
+        box.Execute($"UPDATE subscriptions SET paused_until_ms = {until} WHERE user_id = 'usera' AND filter_id IN ({string.Join(", ", NotificationTriggers.All.Where(CameraAlarmsMigration.IsCameraOwn).Select(trigger => $"'{SystemFilters.IdOf(trigger)}'"))});");
 
         Conversion(box).Run();
 
-        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(until), new SubscriptionStore(box.Database, box.Time).Of("anna", Builtin)!.PausedUntil);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(until), new SubscriptionStore(box.Database, box.Time).Of("usera", Builtin)!.PausedUntil);
     }
 
     [Fact]

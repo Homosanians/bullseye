@@ -421,7 +421,7 @@ export function useModelLibrary() {
           setLibrary((last) => (JSON.stringify(last) === JSON.stringify(next) ? last : next));
           setFailure(null);
           const now = presentModels(next);
-          // The box reports "Needs models" (1f Q7): the modules are read again, with no reload.
+          // The box reports "Needs models": the modules are read again, with no reload.
           if (present.current !== null && present.current !== now) {
             window.dispatchEvent(new Event(MODULES_CHANGED));
           }
@@ -1385,7 +1385,7 @@ function CustomModelDialog({
 }
 
 /**
- * The model library on Settings › Intelligence (1d Task 18b): a compact list, a table
+ * The model library on Settings › Intelligence: a compact list, a table
  * row per model, grouped by what
  * the models are for, Detection then each module that is on under its own name. A row
  * says its name, version and output format, its use, its state, its size and its main action; it
@@ -1432,7 +1432,7 @@ export function ModelLibrarySection({
   family?: string | null;
   /**
    * The detector's row (its models, "Add a custom model"): drawn while detection is on. Off, only
-   * the modules' models show, so a module that needs models can get them (1f Q7, Task 19).
+   * the modules' models show, so a module that needs models can get them.
    */
   detector?: boolean;
 }) {

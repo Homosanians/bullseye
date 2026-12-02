@@ -11,11 +11,11 @@ using Microsoft.Net.Http.Headers;
 namespace Bullseye.Media.Host;
 
 /// <summary>
-/// Video out of the media core (decisions D6, D7, D8): live over WebSocket and segment files over HTTP, on the
+/// Video out of the media core: live over WebSocket and segment files over HTTP, on the
 /// listener the control plane's gRPC calls use, which takes no caller without the shared identity's certificate. The
 /// media core does not know users: each request carries a ticket the control plane signed (<c>Authorization: Bearer</c>),
 /// naming one camera (or preview), one stream and one use, for a minute. A request whose route says anything else is
-/// 401, before any upgrade. The control host relays these to the browser (Task 28) and passes their statuses and close
+/// 401, before any upgrade. The control host relays these to the browser and passes their statuses and close
 /// codes through.
 /// <list type="bullet">
 /// <item><c>GET /live/{camera}/{stream}</c>: a configured camera's stream, ticket use <c>live</c>. With
@@ -24,7 +24,7 @@ namespace Bullseye.Media.Host;
 /// <item><c>GET /preview/{id}/{stream}</c>: a stream of a preview of the wizard, ticket use <c>preview</c>. Kept apart
 /// from the cameras' route: a preview id may be spelled like a camera id, and neither ever falls through to the other.</item>
 /// <item><c>GET /recordings/{camera}/{stream}/{startMs}</c>: the segment that starts at that Unix millisecond, ticket
-/// use <c>recordings</c>; <c>video/mp4</c> with single-range support. Its playback views (D19, <c>tracks</c>, <c>audio</c>
+/// use <c>recordings</c>; <c>video/mp4</c> with single-range support. Its playback views (<c>tracks</c>, <c>audio</c>
 /// and <c>after</c>) are <see cref="AudioEndpoints.RecordingAsync"/>'s.</item>
 /// </list>
 /// </summary>

@@ -6,7 +6,7 @@ namespace Bullseye.Security;
 
 /// <summary>
 /// The one certificate, with its private key, that every Bullseye process on a box presents to
-/// the others and accepts from them (decision D2). Holding the file is the proof of belonging:
+/// the others and accepts from them. Holding the file is the proof of belonging:
 /// each end compares the certificate it is shown with its own and accepts nothing else, so no
 /// certificate authority and no host name is involved. Made on first start, valid for ten years.
 /// <para>

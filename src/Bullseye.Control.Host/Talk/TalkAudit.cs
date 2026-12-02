@@ -8,9 +8,9 @@ using Bullseye.Security;
 namespace Bullseye.Control.Host.Talk;
 
 /// <summary>
-/// Talk's access and audit (Phase 1e, Task 17): the talk ticket, refused and audited as <c>talk_refused</c> when the user may not
+/// Talk's access and audit: the talk ticket, refused and audited as <c>talk_refused</c> when the user may not
 /// talk on the camera; the one <c>talk_session</c> row a session leaves at its end; and the audit note of the one-time grant of
-/// Talk to existing users. The talk relay (Task 18) uses these and maps no check of its own: <c>RequireAccess</c> would write an
+/// Talk to existing users. The talk relay uses these and maps no check of its own: <c>RequireAccess</c> would write an
 /// <c>access_refused</c> row as well, two rows for one refusal.
 /// </summary>
 public static class TalkAudit

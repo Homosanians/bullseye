@@ -15,7 +15,7 @@ internal readonly record struct Detection(float X1, float Y1, float X2, float Y2
     }
 }
 
-/// <summary>The output decoders of the four families (decision D2), each with the switches Step 2.3 tries.</summary>
+/// <summary>The output decoders of the four families, each with the switches the conventions check tries.</summary>
 internal static class Decoders
 {
     public const float ScoreFloor = 0.3f;

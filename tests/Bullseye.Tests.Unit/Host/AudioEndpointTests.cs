@@ -19,7 +19,7 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Tests.Unit.Host;
 
 /// <summary>
-/// The media core's live audio socket (Phase 1e, Task 5) over the test server: the stand-in camera's session describes
+/// The media core's live audio socket over the test server: the stand-in camera's session describes
 /// an AAC track, and its audio frames reach the stream's audio hub as the pipeline maps them.
 /// </summary>
 public sealed class AudioEndpointTests : IAsyncLifetime, IAsyncDisposable

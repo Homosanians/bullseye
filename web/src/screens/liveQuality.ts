@@ -7,7 +7,7 @@ import { DEFAULT_FIT, asFit, type PictureFit } from '../video/zoom';
 import { DEFAULT_LABELS, asLabelMode, type LabelMode } from './tileLabels';
 
 /*
- * Which stream the live view plays (`liveview.quality`, Task 52). One global value with a
+ * Which stream the live view plays (`liveview.quality`). One global value with a
  * per-camera override; the camera's own settings answer already has the two merged, so the
  * browser never has to layer them itself.
  *
@@ -70,7 +70,7 @@ export function preparesMain(quality: LiveQuality): boolean {
   return quality === 'auto';
 }
 
-/** The global settings of the live view that the View options popover edits (Task 63). */
+/** The global settings of the live view that the View options popover edits. */
 export type GlobalLivePath =
   | 'liveview.seamless_tiles'
   | 'liveview.quality'

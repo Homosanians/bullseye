@@ -45,7 +45,7 @@ public sealed record ReplayValuesModel(double MinScore, double MinBoxHeight, int
 public sealed record ReplayStartedModel(string ReplayId, string Stream, long? OffsetMs, IReadOnlyList<string> Notes, ReplayValuesModel Settings, string Model, string LiveModel);
 
 /// <summary>
-/// The analysis replay's API (analysis replay Task 7). An admin (<see cref="AccessAction.ChangeSystemSettings"/>) who may watch the
+/// The analysis replay's API. An admin (<see cref="AccessAction.ChangeSystemSettings"/>) who may watch the
 /// camera's recordings runs one span of it through its tier 0 and tier 1 analysis on the AI host, one replay at a time per box.
 /// The records come on the events socket bound to the replay (<c>events/stream?replay=</c>). Nothing of it is stored: the read grant's
 /// audit line is its one trace.
@@ -169,7 +169,7 @@ public static class ReplayApi
         EffectiveSettings global, HttpContext context, ReplaySessions sessions, ZoneStore zones, PtzStore ptz, ControlDatabase database, EventStore events,
         IMediaCore media, ReadGrants grants, CancellationToken cancellation)
     {
-        // The stream read, by what was recorded over the span (D12): never by recording.streams, which may have changed since.
+        // The stream read, by what was recorded over the span: never by recording.streams, which may have changed since.
         string stream;
         try
         {
@@ -194,7 +194,7 @@ public static class ReplayApi
         TimeSpan preroll = global.ReplayPreroll;
         TimeSpan? offset = new StreamOffsetStore(database).Find(id)?.Offset;
 
-        // The span as picked on the player's stream, on the clock of the stream read (D13: main = sub + offset), and on the sub
+        // The span as picked on the player's stream, on the clock of the stream read (main = sub + offset), and on the sub
         // stream's clock, the one live compared camera events with. Left out, the player's stream is the one read.
         string player = playerStream ?? (stream == ReplayPlan.Sub ? ReplayPlan.Sub : ReplayPlan.Main);
         (DateTimeOffset subFrom, DateTimeOffset subTo) = (ReplayPlan.OnClockOf(from, player, ReplayPlan.Sub, offset), ReplayPlan.OnClockOf(to, player, ReplayPlan.Sub, offset));

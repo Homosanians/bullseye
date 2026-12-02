@@ -1,5 +1,5 @@
 /*
- * The seeks of a preview, while the handle of the time scroller is dragged (Task 71): at most one
+ * The seeks of a preview, while the handle of the time scroller is dragged: at most one
  * in flight, at most one every 120 ms, a newer target replacing the one waiting, and a longer
  * wait after a seek that was slow. Pure, with its clock and timers given, so that a test can
  * drive it.

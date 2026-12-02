@@ -17,7 +17,7 @@ import { ModeFiltersCard } from '../screens/settings/ModeFiltersCard';
 import { DoDont } from './DoDont';
 
 /*
- * Home and Away (modes plan, Task 3) on the design-system page: a filter's Mode card, and Settings ›
+ * Home and Away on the design-system page: a filter's Mode card, and Settings ›
  * Modes' list of the filters that check the mode, drawn from made-up filters with no server.
  */
 
@@ -107,7 +107,7 @@ export function SuggestedSetupSpecimen() {
             </SettingRow>
           </SettingGroup>
         ),
-        why: 'a hidden switch: nothing to edit or delete, the perimeter guessed as every camera, and no word of the filters it makes (owner’s O3).',
+        why: 'a hidden switch: nothing to edit or delete, the perimeter guessed as every camera, and no word of the filters it makes.',
       }}
     />
   );

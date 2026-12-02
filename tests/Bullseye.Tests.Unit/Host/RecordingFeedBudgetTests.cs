@@ -386,7 +386,7 @@ public class RecordingFeedBudgetTests
     [Fact]
     public async Task On_a_disk_steadily_too_slow_with_room_for_about_one_group_every_group_written_is_whole()
     {
-        // The reviewer's case: room for a keyframe and 30 delta frames, a group being a keyframe and 24.
+        // The tight case: room for a keyframe and 30 delta frames, a group being a keyframe and 24.
         var budget = new WriteQueueBudget(KeyBytes + (30L * DeltaBytes), WriteQueuePriority.Equal);
         RecordingFeed feed = Feed(StreamRole.Main, budget);
 

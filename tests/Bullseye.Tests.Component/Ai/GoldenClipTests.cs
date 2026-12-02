@@ -7,14 +7,14 @@ using Bullseye.Ai.Inference;
 namespace Bullseye.Tests.Component.Ai;
 
 /// <summary>
-/// The golden regression test (D19, Review Focus 6): each shipped model, on ONNX Runtime's CPU execution provider with one
-/// thread, over the owner's four clips at 5 fps, tracked by the 1d tracker at the default <c>detection.min_score</c> of 0.5,
+/// The golden regression test: each shipped model, on ONNX Runtime's CPU execution provider with one
+/// thread, over the owner's four clips at 5 fps, tracked by our tracker at the default <c>detection.min_score</c> of 0.5,
 /// against that model's <c>tests/fixtures/detect/&lt;model&gt;.tracks.json</c>. Within tolerance: the track count per clip exact,
 /// each track matched by one of its label whose first and last frames are within 2, no track left over, and on every frame
 /// where both are alive the same frames matched, at an IoU of at least 0.5. The clips are checked against <c>clips.sha256</c>
 /// and never leave this machine; the expected tracks are boxes
 /// and labels only. Set <c>BULLSEYE_GOLDEN_RECORD=1</c> to record the expected tracks again (the owner checks them by eye).
-/// The frames come from the <c>ffmpeg</c> binary until Task 8's <c>FfmpegDecoder</c> exists; the tolerance absorbs the difference.
+/// The frames come from the <c>ffmpeg</c> binary until <c>FfmpegDecoder</c> exists; the tolerance absorbs the difference.
 /// </summary>
 public class GoldenClipTests
 {

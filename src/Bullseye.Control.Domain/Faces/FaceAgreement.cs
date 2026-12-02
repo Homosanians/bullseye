@@ -14,7 +14,7 @@ public sealed record Agreement(IReadOnlyList<string> Tracks, IReadOnlyList<strin
 
 /// <summary>
 /// Which faces of a group of unknown faces may become one person's samples (a named group enrolled another person's
-/// faces; PR 532 reviews). A group is linked by single link, so two people can chain into one through a face alike to both.
+/// faces; PR 532). A group is linked by single link, so two people can chain into one through a face alike to both.
 /// <list type="bullet">
 /// <item>Naming a new person: the group's best face is the anchor.</item>
 /// <item>Adding to someone with samples: a face is eligible when it scores at least the match threshold to one of their samples (the

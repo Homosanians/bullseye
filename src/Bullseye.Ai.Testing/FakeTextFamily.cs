@@ -3,7 +3,7 @@ using Bullseye.Ai.Domain.Tier2;
 namespace Bullseye.Ai.Testing;
 
 /// <summary>
-/// A text model with no model (1g D11), for tests: each sentence gives a vector of 8 made from its characters, not unit length, so the
+/// A text model with no model, for tests: each sentence gives a vector of 8 made from its characters, not unit length, so the
 /// pool's scaling shows.
 /// </summary>
 public sealed class FakeTextFamily(string module = "smart_search", string model = "fake-text") : ITextEmbedFamily

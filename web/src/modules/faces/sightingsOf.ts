@@ -13,7 +13,7 @@ interface Waiting {
 
 /**
  * The face of each track a page of results or feed rows shows, asked in one request per page
- * (`GET faces/sightings?object=…`, 1h Task 13), not one per row: the ids asked in one render are
+ * (`GET faces/sightings?object=…`), not one per row: the ids asked in one render are
  * gathered and sent together after it. Only the asks on their way are shared; an answer is not
  * kept, so a row drawn again asks again (a person renamed or added to a list shows).
  */

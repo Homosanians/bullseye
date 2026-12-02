@@ -8,7 +8,7 @@ using Bullseye.Control.Host.Updates;
 namespace Bullseye.Control.Host.Api;
 
 /// <summary>
-/// Updates as an admin sees them (release plumbing, Task 8):
+/// Updates as an admin sees them:
 /// <list type="bullet">
 /// <item><paramref name="Running"/>: this server's version, <c>X.Y.Z[-pre]+commit</c>;</item>
 /// <item><paramref name="Note"/>: <c>development build: updates come from its own deploy</c> on a <c>0.0.0-*</c> build, which is never
@@ -23,7 +23,7 @@ namespace Bullseye.Control.Host.Api;
 /// <item><paramref name="LastResult"/>: how the last update ended, or null;</item>
 /// <item><paramref name="ManualSteps"/>: what to do by hand for the release on offer, ready to copy, or null with none;</item>
 /// <item><paramref name="LastAutomatic"/>: how the last update automatic updates asked for ended, from the updater's history (no
-/// reason: that is in <paramref name="LastResult"/> while it is the last one), or null when there was none (Task 10).</item>
+/// reason: that is in <paramref name="LastResult"/> while it is the last one), or null when there was none.</item>
 /// </list>
 /// Never a token, a path or anything the updater could be told beyond a version.
 /// </summary>

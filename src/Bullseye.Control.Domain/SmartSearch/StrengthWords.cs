@@ -2,11 +2,11 @@ using System.Text.Json.Nodes;
 
 namespace Bullseye.Control.Domain.SmartSearch;
 
-/// <summary>The cosines from which a match of one model reads "good" and "strong" (1g D13), for one query language.</summary>
+/// <summary>The cosines from which a match of one model reads "good" and "strong", for one query language.</summary>
 public sealed record ScoreBand(double Good, double Strong);
 
 /// <summary>
-/// One embedding model's bands per query language (1g D13, amended): the catalogue entry's <c>scoreBands</c>,
+/// One embedding model's bands per query language: the catalogue entry's <c>scoreBands</c>,
 /// <c>{ "&lt;language&gt;": { "good": g, "strong": s }, ... }</c>, measured per model and version. A query takes its language's band; a
 /// query whose language is mixed, unknown or not measured for the model takes <see cref="Lower"/>.
 /// </summary>
@@ -60,7 +60,7 @@ public sealed class ScoreBands
         node is JsonValue value && value.TryGetValue(out double number) && double.IsFinite(number) ? number : null;
 }
 
-/// <summary>A query's language, read from its letters alone (1g D13, amended): any Cyrillic letter makes it Russian, else any Latin letter English.</summary>
+/// <summary>A query's language, read from its letters alone: any Cyrillic letter makes it Russian, else any Latin letter English.</summary>
 public static class QueryLanguage
 {
     public const string English = "en";
@@ -94,7 +94,7 @@ public static class QueryLanguage
 }
 
 /// <summary>
-/// The word a vector score earns (1g D13): <see cref="Strong"/>, <see cref="Good"/>, or none; shown with the number. A ranked result under
+/// The word a vector score earns: <see cref="Strong"/>, <see cref="Good"/>, or none; shown with the number. A ranked result under
 /// good that its query's floor let through reads <see cref="Possible"/> (<see cref="OfRanked"/>); a condition never does.
 /// </summary>
 public static class StrengthWords
@@ -106,7 +106,7 @@ public static class StrengthWords
     public const string Possible = "possible";
 
     /// <summary>
-    /// The probability from which an attribute's value reads "strong" (D13, a constant of the plan); from the camera's least confidence it
+    /// The probability from which an attribute's value reads "strong" (a fixed constant); from the camera's least confidence it
     /// reads "good", and below it the value passes nothing.
     /// </summary>
     public const double AttributeStrong = 0.8;

@@ -9,7 +9,7 @@ namespace Bullseye.Control.Domain.Ptz;
 /// Nothing stored is changed: a camera switched on before stays on. Only the camera's own layer counts, as the page reads it (a setting's <c>source</c> is
 /// <c>camera</c>).
 /// <para>
-/// The active mode's layer (modes spec 2026-11-23) is read by automatic follows alone (<see cref="Automatic"/>); a person's click and every screen read
+/// The active mode's layer (2026-11-23) is read by automatic follows alone (<see cref="Automatic"/>); a person's click and every screen read
 /// <see cref="Enabled"/>, resolved without it.
 /// </para>
 /// </summary>

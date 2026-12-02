@@ -5,7 +5,7 @@ using Bullseye.Control.Domain.Notifications;
 namespace Bullseye.Control.Domain.Filters;
 
 /// <summary>
-/// The kinds of rule on a filter (R5): "a new action is a new rule kind, never a filter field". The table keeps any kind as text,
+/// The kinds of rule on a filter: "a new action is a new rule kind, never a filter field". The table keeps any kind as text,
 /// so a later kind is a new constant and a new <see cref="FilterRuleParams"/> record, never a change of the table.
 /// </summary>
 public static class FilterRuleKinds
@@ -26,7 +26,7 @@ public static class FilterRuleKinds
     public const string KeepFootage = "keep_footage";
 
     /// <summary>
-    /// 1k D13: a confirmed track on the PTZ camera of <see cref="PtzAutotrackParams.CameraId"/> that the filter matches starts a follow of that
+    /// A confirmed track on the PTZ camera of <see cref="PtzAutotrackParams.CameraId"/> that the filter matches starts a follow of that
     /// track, at autotrack's priority. The filter gives the zone and the object types; a camera has at most one such rule.
     /// </summary>
     public const string PtzAutotrack = "ptz_autotrack";
@@ -127,7 +127,7 @@ public sealed record KeepFootageParams : FilterRuleParams
     }
 }
 
-/// <summary>The params of a <see cref="FilterRuleKinds.PtzAutotrack"/> rule (1k D13): the PTZ camera that follows what the filter matches on it.</summary>
+/// <summary>The params of a <see cref="FilterRuleKinds.PtzAutotrack"/> rule: the PTZ camera that follows what the filter matches on it.</summary>
 public sealed record PtzAutotrackParams(string CameraId) : FilterRuleParams
 {
     protected override void Write(Utf8JsonWriter json)
@@ -138,9 +138,9 @@ public sealed record PtzAutotrackParams(string CameraId) : FilterRuleParams
 }
 
 /// <summary>
-/// A rule on a filter (R5): an admin's record on top of the filter, never a field of it. Only admins write rules.
+/// A rule on a filter: an admin's record on top of the filter, never a field of it. Only admins write rules.
 /// </summary>
-/// <param name="Id">A global id (D30); a migrated rule's is made from its alert rule's id and its kind, so every box names it alike.</param>
+/// <param name="Id">A global id; a migrated rule's is made from its alert rule's id and its kind, so every box names it alike.</param>
 /// <param name="FilterId">The filter it acts on; it goes with its filter.</param>
 /// <param name="Kind">One of <see cref="FilterRuleKinds"/>, or a later kind this release keeps but does not act on.</param>
 /// <param name="Params">Null when the stored text is one this release cannot read: such a rule does nothing.</param>
@@ -174,8 +174,8 @@ public readonly record struct RuleVerdict(NoticeLevel Urgency, bool KeepsFootage
 }
 
 /// <summary>
-/// The reader of the rules on filters (F4): an event's urgency and whether it keeps footage. Only the filters that carry a rule
-/// that acts are checked (R7), each once, in memory against the event. Pure.
+/// The reader of the rules on filters: an event's urgency and whether it keeps footage. Only the filters that carry a rule
+/// that acts are checked, each once, in memory against the event. Pure.
 /// </summary>
 public static class FilterRuleReader
 {

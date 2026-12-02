@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.Tier2;
 
 /// <summary>
-/// What made a scene (1g D7): the interval timer, an event (a review item's start or a newly confirmed track), the end of a motion
+/// What made a scene: the interval timer, an event (a review item's start or a newly confirmed track), the end of a motion
 /// episode, or a picture change at an interval tick. The scene scheduler queues a scene job for one of them, and its module's ingest
 /// stores the scene with it.
 /// </summary>

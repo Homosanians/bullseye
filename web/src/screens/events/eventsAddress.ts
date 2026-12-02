@@ -8,7 +8,7 @@ import {
 } from '../search/searchAddress';
 
 /*
- * The Events page's addresses (the events page plan, E-R1):
+ * The Events page's addresses:
  * - `#/events?show=detections`, `?show=all` or `?filter=<id>`: a list as it is;
  * - the conditions after it (`range`, `camera`, `source`, `type`, as Search wrote them): a search;
  * - `#/events` alone: the list this user chose last on this browser;
@@ -143,7 +143,7 @@ export function eventsHref(list: FeedChoice, conditions: EventSearchState = LIST
 export const filterHref = (filterId: string) => eventsHref(`filter:${filterId}`);
 
 /**
- * The Detections search of one camera's people (1k D13): where "Make a filter for this camera" goes from the camera's
+ * The Detections search of one camera's people: where "Make a filter for this camera" goes from the camera's
  * Autotrack card, its camera and Person already chosen, for Save as filter.
  */
 export const cameraPeopleHref = (cameraId: string) =>
@@ -154,7 +154,7 @@ export const cameraPeopleHref = (cameraId: string) =>
   });
 
 /**
- * The Events page's address for an old one (E-R1), or null when `areaId` is not one of them. An
+ * The Events page's address for an old one, or null when `areaId` is not one of them. An
  * old bookmark, an open tab or a link lands on the same results:
  * - `#/search?…` is the same search: its list (`show`, All events when it named none) and its
  *   conditions, the last 24 hours when it named no range, as Search read it. Its Footage tab was

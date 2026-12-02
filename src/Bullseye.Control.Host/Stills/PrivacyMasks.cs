@@ -12,8 +12,8 @@ namespace Bullseye.Control.Host.Stills;
 /// frames, crops and exports. Read from <see cref="ZoneStore"/> once and kept until the camera's zones change. Nobody is shown what is
 /// under a mask in this release, an admin neither: one who may edit the camera can remove the mask, which the audit log keeps.
 /// <para>
-/// Live video and recorded segments go to the browser as the camera sent them, and the browser lays the masks over them at display (the
-/// spec masks "at display"; inside the recording later). A raw segment route therefore still carries what is under a mask.
+/// Live video and recorded segments go to the browser as the camera sent them, and the browser lays the masks over them at display (masked
+/// at display; inside the recording later). A raw segment route therefore still carries what is under a mask.
 /// </para>
 /// May be used from several threads at once.
 /// </summary>
@@ -43,7 +43,7 @@ public sealed class PrivacyMasks
     /// <summary>A short name of the camera's masks as they are now: equal names, equal masks. Empty for none.</summary>
     public string Revision(string cameraId) => Get(cameraId).Revision;
 
-    /// <summary>The camera's masks and their revision read together, so a save in between cannot pair one with the other (1g D17).</summary>
+    /// <summary>The camera's masks and their revision read together, so a save in between cannot pair one with the other.</summary>
     public PrivacyMaskSet Set(string cameraId)
     {
         Kept kept = Get(cameraId);

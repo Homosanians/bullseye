@@ -5,7 +5,7 @@ import type { CameraFollowRule } from '../../api/types';
 import { followRuleOf, noteFollowRule, useFollowRuleOf } from './followRules';
 
 /*
- * The auto-follow status of the one-camera view ("Follow" read as an autotrack switch that was always
+ * The auto-follow status of the one-camera view (the word "Follow" read as an autotrack switch that was always
  * off). It lives in the Following badge's place at the top right of the big tile (`FollowBadge`), shown without opening
  * PTZ: while nothing is followed, a quiet chip with what the camera's Follow automatically is set to; while a follow runs,
  * the badge and Stop, and beside them only what the badge does not say: the target and who started it.

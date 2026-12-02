@@ -1,13 +1,13 @@
 namespace Bullseye.Ai.Inference;
 
 /// <summary>
-/// Where the detector runs (D1): the device order is data, so another vendor's runtime is one more name in the list and
+/// Where the detector runs: the device order is data, so another vendor's runtime is one more name in the list and
 /// no change to <see cref="Bullseye.Ai.Domain.Detection.IDetector"/>. The first device that loads the model and answers a
 /// warm-up inference wins.
 /// </summary>
 public sealed record DetectorOptions
 {
-    /// <summary>D1's order: OpenVINO on the GPU, then OpenVINO on the CPU, then ONNX Runtime's own CPU execution provider.</summary>
+    /// <summary>The device order: OpenVINO on the GPU, then OpenVINO on the CPU, then ONNX Runtime's own CPU execution provider.</summary>
     public static readonly IReadOnlyList<string> DefaultDeviceOrder = [InferenceRuntimes.OpenVinoGpu, InferenceRuntimes.OpenVinoCpu, InferenceRuntimes.Cpu];
 
     /// <summary><c>BULLSEYE_AI_DEVICES</c> (comma-separated): the devices to try, in order.</summary>

@@ -37,7 +37,7 @@ public sealed record PendingDelivery(string EventId, string Phase, string UserId
 /// secret. May be used from several threads at once.
 /// </summary>
 /// <remarks>
-/// <paramref name="time"/>: the clock of the subscriptions a matrix write keeps in step once the box has switched to them (F5b); the system
+/// <paramref name="time"/>: the clock of the subscriptions a matrix write keeps in step once the box has switched to them; the system
 /// clock when none is given.
 /// </remarks>
 public sealed class NotificationStore(ControlDatabase database, TimeProvider? time = null)
@@ -57,7 +57,7 @@ public sealed class NotificationStore(ControlDatabase database, TimeProvider? ti
     public IReadOnlyList<RuleSetting> Defaults(string userId, bool isAdmin) => Read(userId, isAdmin).Defaults;
 
     /// <summary>
-    /// The user's matrix as the notification-matrix route shows it (R9, F5b): before the switch, <see cref="Rules(string, bool)"/>; once
+    /// The user's matrix as the notification-matrix route shows it: before the switch, <see cref="Rules(string, bool)"/>; once
     /// switched, each row that has a filter (a system filter, or a rule's public filter) says what the user's subscription to it sends by,
     /// nothing when there is none: the subscriptions are the truth, however they were written.
     /// </summary>
@@ -87,7 +87,7 @@ public sealed class NotificationStore(ControlDatabase database, TimeProvider? ti
                 string filter = NotificationTriggers.AlertRuleOf(row.Trigger) ?? Domain.Notifications.SystemFilters.IdOf(row.Trigger);
                 if (!filters.Contains(filter))
                 {
-                    // A camera's own row whose system filter the camera alarms conversion retired (F8 item 7) reads as stored: its
+                    // A camera's own row whose system filter the camera alarms conversion retired reads as stored: its
                     // notices are the "Camera alarms" filters' now, which this route does not show.
                     return row;
                 }
@@ -192,7 +192,7 @@ public sealed class NotificationStore(ControlDatabase database, TimeProvider? ti
             scope.Parameters.AddWithValue("$cameras", CameraScopeJson.Write(cameras));
             int written = scope.ExecuteNonQuery();
 
-            // F5b (R9): once switched, the subscriptions are the truth; the matrix route writes them in the same step.
+            // Once switched, the subscriptions are the truth; the matrix route writes them in the same step.
             if (switched)
             {
                 Notifications.SubscriptionSync.Changed(connection, transaction, userId, was, (time ?? TimeProvider.System).GetUtcNow());

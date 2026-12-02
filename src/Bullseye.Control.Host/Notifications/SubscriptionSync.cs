@@ -11,7 +11,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Notifications;
 
 /// <summary>
-/// The matrix in effect kept in step with the subscriptions (F5b; R9): F5b's re-run of F3's copy, and, after the switch, every
+/// The matrix in effect kept in step with the subscriptions: the switchover's re-run of the subscriptions copy, and, after the switch, every
 /// write the old routes still make (a user's matrix, a user made or their role changed, an alert rule made or changed). For each row of the
 /// user's matrix in effect (<see cref="NotificationStore.Rules(SqliteConnection, SqliteTransaction?, string, bool)"/>) with a filter (a system
 /// filter, or a rule's public filter):
@@ -20,7 +20,7 @@ namespace Bullseye.Control.Host.Notifications;
 /// one starts at the rule's cooldown as its break (other rows: the camera's), at the level the filter's urgency rule starts it at (critical:
 /// important), and paused while the user's mute of the rule lasts. An existing one keeps its level, break, pause and quiet hours, which the user
 /// may have set through <c>filters/{id}/subscription</c>; only a change of the rule itself through the old route (<see cref="RuleBefore"/>)
-/// carries its new cooldown and urgency to the subscriptions still at the old ones. F5b's one-time re-run sets them all, as F3's copy did.</item>
+/// carries its new cooldown and urgency to the subscriptions still at the old ones. The switchover's one-time re-run sets them all, as the subscriptions copy did.</item>
 /// <item><b>It does not send:</b> the user's own subscription to that filter goes.</item>
 /// <item><b>A subscription an admin set</b> is never touched: the matrix never knew it.</item>
 /// </list>
@@ -44,7 +44,7 @@ public static class SubscriptionSync
 
     /// <summary>Every user's subscriptions to the matrix's filters, as their matrix in effect is now; <paramref name="onlyFilter"/>: that filter's only.</summary>
     /// <returns>How many subscriptions were made, changed or removed.</returns>
-    /// <param name="rerun">True for F5b's re-run: every subscription's level and break are set from the rule, as F3's copy set them.</param>
+    /// <param name="rerun">True for the switchover's re-run: every subscription's level and break are set from the rule, as the subscriptions copy set them.</param>
     /// <param name="before">The rule as it was before an old route changed it: subscriptions still at its cooldown and urgency follow the new ones.</param>
     public static int Everyone(SqliteConnection connection, SqliteTransaction transaction, DateTimeOffset now, string? onlyFilter = null, bool rerun = false,
         RuleBefore? before = null)
@@ -65,7 +65,7 @@ public static class SubscriptionSync
 
     /// <summary>
     /// After a write of the user's matrix rows (or their role), only the rows whose value in effect changed between <paramref name="before"/> and
-    /// now reach their subscriptions (review finding 2): an unrelated save never touches a subscription the user set through the new routes.
+    /// now reach their subscriptions: an unrelated save never touches a subscription the user set through the new routes.
     /// </summary>
     public static int Changed(SqliteConnection connection, SqliteTransaction transaction, string userId, IReadOnlyList<RuleSetting> before, DateTimeOffset now)
     {
@@ -89,7 +89,7 @@ public static class SubscriptionSync
 
     /// <summary>One user's subscriptions to the matrix's filters, as their matrix in effect is now; <paramref name="onlyFilter"/>: that filter's only.</summary>
     /// <returns>How many subscriptions were made, changed or removed.</returns>
-    /// <param name="onlyTriggers">Live (review finding 2): only these rows of the matrix, the ones that changed; null: every row.</param>
+    /// <param name="onlyTriggers">Live: only these rows of the matrix, the ones that changed; null: every row.</param>
     public static int User(SqliteConnection connection, SqliteTransaction transaction, string userId, bool isAdmin, DateTimeOffset now, string? onlyFilter = null,
         bool rerun = false, RuleBefore? before = null, IReadOnlySet<string>? onlyTriggers = null)
     {
@@ -147,7 +147,7 @@ public static class SubscriptionSync
                 continue;
             }
 
-            // The re-run (review finding 3): a subscription its user wrote after F3's copy, through the new routes, is theirs.
+            // The re-run: a subscription its user wrote after the subscriptions copy, through the new routes, is theirs.
             if (rerun && had is not null && copiedAt is { } copied && UpdatedMs(connection, transaction, had.Id) > copied)
             {
                 continue;
@@ -318,5 +318,5 @@ public static class SubscriptionSync
     }
 }
 
-/// <summary>An alert rule's cooldown and urgency before an old route changed it (F5b's live sync: what the subscriptions may still be at).</summary>
+/// <summary>An alert rule's cooldown and urgency before an old route changed it (the live sync: what the subscriptions may still be at).</summary>
 public sealed record RuleBefore(string RuleId, TimeSpan? Cooldown, NoticeLevel Urgency);

@@ -6,7 +6,7 @@ using Bullseye.Contracts.Ai;
 namespace Bullseye.Ai.Host;
 
 /// <summary>
-/// The AI host's cache of the models the control host sent it (1d Task 18b): <c>&lt;data&gt;/ai/models</c>, its own folder,
+/// The AI host's cache of the models the control host sent it: <c>&lt;data&gt;/ai/models</c>, its own folder,
 /// with a <c>models.json</c> the registry reads beside the image's. The control host holds the library and sends each model over its link
 /// (<c>PutModel</c>), so an AI host in another container or on another machine needs no shared folder and never downloads.
 /// <para>

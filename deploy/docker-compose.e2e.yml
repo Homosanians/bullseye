@@ -1,6 +1,6 @@
 # Only for the end-to-end test (deploy/e2e.sh): puts the box on CameraSim's network, where the
 # simulated cameras are the host "camera", and keeps the recordings where the test can read them.
-# Phase 1b adds a mail server with STARTTLS (mailpit) and a way to the tests' push listener on the
+# AccessAndNoticesTests add a mail server with STARTTLS (mailpit) and a way to the tests' push listener on the
 # machine that runs them, both behind a test CA that e2e.sh makes for the run in BULLSEYE_E2E_TLS.
 services:
   bullseye:

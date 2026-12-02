@@ -97,13 +97,13 @@ service MediaCoreControl {
   // The oldest start and the newest end of a camera's footage, per stream, from the index.
   rpc GetExtent(ExtentRequest) returns (ExtentReply);
 
-  // The footage of one camera per bucket of time, for search's days (Phase 1c). One pass over the
+  // The footage of one camera per bucket of time, for search's days. One pass over the
   // segments of [boundaries[0], boundaries[last]); no zone is known here: the caller makes the buckets.
   rpc GetFootageDays(FootageDaysRequest) returns (FootageDaysReply);
 
-  // The sub streams of a set of cameras, multiplexed on one call (Phase 1d, D3). The client adds and
+  // The sub streams of a set of cameras, multiplexed on one call. The client adds and
   // removes cameras with FeedControl messages; the server sends batches. On one machine it runs over
-  // the Unix socket /data/run/media-feed.sock; only the AI host's identity (D21) may call it, and that
+  // the Unix socket /data/run/media-feed.sock; only the AI host's identity may call it, and that
   // identity may call nothing else but ReadRecorded. A second call ends the first. A camera that falls behind is cut
   // alone (FeedEnded "slow"); the media core never waits for the reader, and the recording never
   // waits for the feed.
@@ -120,18 +120,18 @@ service MediaCoreControl {
   // than this method answers UNIMPLEMENTED; it never offered any outage, so none is acknowledged.
   rpc AcknowledgeOutages(AcknowledgeOutagesRequest) returns (AcknowledgeOutagesReply);
 
-  // Whether a camera's stream offers an ONVIF audio backchannel (Phase 1e, talk): one RTSP session of
+  // Whether a camera's stream offers an ONVIF audio backchannel (talk): one RTSP session of
   // its own, which sends DESCRIBE with "Require: www.onvif.org/ver20/backchannel", reads the description
   // and closes. It never sends SETUP or PLAY, so the camera plays nothing, and it never touches a stream
   // session that runs. The address is judged by the rule every stream connect is.
   rpc ProbeBackchannel(BackchannelProbeRequest) returns (BackchannelProbeReply);
 
-  // The recorded access units of one camera's stream over a window (Phase 1f D4, tier 2): from the
+  // The recorded access units of one camera's stream over a window (tier 2): from the
   // keyframe at or before from_unix_ms up to to_unix_ms, out of the closed segments and the fragments
   // of the open one written so far. Files only: nothing is decoded and the writer is never waited on.
   // At most two reads run at once on a box and one per camera; one past that is answered at once with
   // a single batch that ends with reason "busy". The reads of a box share a bounded rate. Served on
-  // the analysis feed's socket to the AI host's identity only (D21), never on the control endpoint,
+  // the analysis feed's socket to the AI host's identity only, never on the control endpoint,
   // and only for cameras the applied configuration marks with CameraSettings.tier2_reads; any other
   // camera, or one no longer configured, is answered at once with a single batch ending "not_allowed".
   rpc ReadRecorded(RecordedRead) returns (stream RecordedBatch);
@@ -194,7 +194,7 @@ message RetentionSettings {
   // Under the space strategy only: what high_quality_percent divides. Unspecified or a value the
   // reader does not know: by space, which is what a sender that predates the field meant.
   QualitySplit quality_split = 7;
-  // recording.audio_retention_days resolved (D18): past this many days a closed segment's audio
+  // recording.audio_retention_days resolved: past this many days a closed segment's audio
   // is overwritten in place and its picture is kept. Absent: the video's retention, so audio goes
   // with its segment. 1 to 100000; outside that, no audio is expired early.
   optional int32 audio_retention_days = 8;
@@ -350,7 +350,7 @@ message StreamSettings {
   // stream without a new session.
   TimestampPolicy timestamps = 6;
   // True: a recorded stream writes the camera's audio into its segments as a second track
-  // (recording.audio, D3). Read when a segment opens: a change reaches a running stream from its
+  // (recording.audio). Read when a segment opens: a change reaches a running stream from its
   // next segment, without a new session. False or absent: video only, as before.
   bool record_audio = 7;
 }
@@ -372,11 +372,11 @@ message CameraSettings {
   // This camera's retention with every layer applied. Absent: global_retention of the
   // configuration it is in.
   RetentionSettings retention = 5;
-  // How the voice of a talk reaches this camera (Phase 1e, talk). Absent: the camera takes no
+  // How the voice of a talk reaches this camera (talk). Absent: the camera takes no
   // talk. A change of it alone restarts no stream.
   TalkTarget talk = 6;
   // True: a tier-2 module reads this camera's recordings (analysis.plates on for it), so
-  // ReadRecorded serves it (Phase 1f, the interim scope until signed grants). Absent or
+  // ReadRecorded serves it (the interim scope until signed grants). Absent or
   // false: ReadRecorded refuses it with "not_allowed". A change of it alone restarts no stream.
   bool tier2_reads = 7;
 }
@@ -551,7 +551,7 @@ message StreamStatus {
   int32 audio_sample_rate = 24;
   // The audio's channels; 0 when there is none that is received.
   int32 audio_channels = 25;
-  // Audio frames dropped before the disk (D5).
+  // Audio frames dropped before the disk.
   int64 audio_frames_dropped = 26;
   // Audio frames received from the camera since the stream was started. Absent or 0: none, or a
   // media core older than the field.
@@ -559,7 +559,7 @@ message StreamStatus {
   // The audio's bits per second over the last seconds. Absent until two audio frames were
   // received, and from a media core older than the field.
   optional double audio_bits_per_second = 28;
-  // Silent audio frames written into recordings where the camera sent none (D9), since the
+  // Silent audio frames written into recordings where the camera sent none, since the
   // stream was started.
   int64 audio_frames_filled = 29;
   // True while the segment being written has an audio track: recording.audio is in effect for
@@ -599,7 +599,7 @@ enum StreamClockCorrection {
   STREAM_CLOCK_CORRECTION_ARRIVAL_STAMPED = 2;
 }
 
-// One live audio transcode of a stream (D8): what it makes, for how many listeners, at what cost.
+// One live audio transcode of a stream: what it makes, for how many listeners, at what cost.
 message AudioTranscodeStatus {
   // The MSE codec string it encodes to, such as opus.
   string target = 1;
@@ -690,7 +690,7 @@ message StorageStatus {
   // only, with budget_bytes 0 and no estimated_days. A media core older than that sends none
   // under days.
   repeated StreamEstimate estimates = 11;
-  // Whether expiring audio in place (recording.audio_retention_days, D18) gave its space back to
+  // Whether expiring audio in place (recording.audio_retention_days) gave its space back to
   // the filesystem: true when its last expiry punched the bodies out, false when the filesystem
   // refused (expired audio then frees no space until its segment goes). Absent: no audio was
   // expired since the media core started.
@@ -850,7 +850,7 @@ enum DropCause {
   DROP_CAUSE_LONE_KEYFRAME = 5;
 }
 
-// How a camera takes the voice of a talk (Phase 1e, talk).
+// How a camera takes the voice of a talk (talk).
 enum TalkMethod {
   // Not said: the camera takes no talk.
   TALK_METHOD_UNSPECIFIED = 0;
@@ -965,14 +965,14 @@ message Segment {
   int64 size_bytes = 3;
   // True: the segment is still being written, and its duration and size grow.
   bool open = 4;
-  // The segment's audio track, when one was recorded (track 2, Phase 1e D3): PCMA | PCMU | AAC |
+  // The segment's audio track, when one was recorded (track 2): PCMA | PCMU | AAC |
   // OPUS | G726-16 … G726-40. Empty otherwise.
   string audio_codec = 5;
   // The audio's sample rate in hertz; 0 without audio.
   int32 audio_sample_rate = 6;
   // The audio's channels; 0 without audio.
   int32 audio_channels = 7;
-  // Set when the audio was expired in place (D18); absent otherwise.
+  // Set when the audio was expired in place; absent otherwise.
   optional int64 audio_expired_unix_ms = 8;
 }
 
@@ -1149,7 +1149,7 @@ message FeedCodec {
   bytes configuration_record = 5;
   // The sequence of the first packet this configuration applies to.
   uint64 from_sequence = 6;
-  // VPS (H.265), SPS, PPS as Annex-B NAL units, start codes included: the decoder's extradata (Task 1, V7).
+  // VPS (H.265), SPS, PPS as Annex-B NAL units, start codes included: the decoder's extradata.
   repeated bytes annexb_parameter_sets = 7;
 }
 
@@ -1201,7 +1201,7 @@ message CameraEventFootage {
 message EventFootageReply {
 }
 
-// One stream address to ask for a backchannel (Phase 1e, talk).
+// One stream address to ask for a backchannel (talk).
 message BackchannelProbeRequest {
   // rtsp:// only (the probe does not speak RTSP over TLS; rtsps:// is refused), never with a login in
   // it. Absent is refused.
@@ -1271,7 +1271,7 @@ message AcknowledgeOutagesRequest {
 message AcknowledgeOutagesReply {
 }
 
-// How the voice of a talk reaches one camera (Phase 1e, talk; D14, D15, D16). Holds a camera
+// How the voice of a talk reaches one camera. Holds a camera
 // login. A media core that does not know it ignores it: talk is then refused, and nothing
 // recorded changes.
 message TalkTarget {

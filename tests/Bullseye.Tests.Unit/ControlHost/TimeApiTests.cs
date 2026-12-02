@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>The box's time and the camera clocks over the API (Task 34).</summary>
+/// <summary>The box's time and the camera clocks over the API.</summary>
 public sealed class TimeApiTests
 {
     private const int Port = 8581;

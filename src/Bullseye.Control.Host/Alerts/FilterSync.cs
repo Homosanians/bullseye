@@ -9,7 +9,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Alerts;
 
 /// <summary>
-/// The old routes keep their filters in step for one release (R9; F5's ruling): <c>alert-rules*</c>, the zone editor's rules and
+/// The old routes keep their filters in step for one release: <c>alert-rules*</c>, the zone editor's rules and
 /// <c>feed-views*</c> keep reading and writing their own tables, and each write also writes the matching filter and its rules, inside the same
 /// transaction:
 /// <list type="bullet">
@@ -17,18 +17,18 @@ namespace Bullseye.Control.Host.Alerts;
 /// conditions' text changes, a name taken by another public filter given " (2)"), with its urgency rule and, but for the built-in rule, its
 /// keep-footage rule, both on or off with the rule; a deleted rule takes its filter with it;</item>
 /// <item>a new or changed view becomes its owner's private filter (same id, <see cref="FilterMigrationMap.FromView"/>); a view with a rule or
-/// urgency list has no filter form and stays pending, as F1 left it; a deleted view takes its filter;</item>
+/// urgency list has no filter form and stays pending, as the filters copy left it; a deleted view takes its filter;</item>
 /// <item>a mute pauses only the muting user's own subscription to the rule's filter, admins' too: a mute is notifications only (owner,
 /// 2026-11-06), never the filter's rules.</item>
 /// </list>
 /// Nothing is synced before the copy that would make it has run (its <c>meta</c> key), so a one-shot migration never meets a row it would make.
 /// Who gets notices of a rule (its push, its matrix rows) is synced here once the box has switched (<see cref="SubscriptionSync"/>); before it,
-/// F5b's re-run of the subscriptions copy does it.
+/// the switchover's re-run of the subscriptions copy does it.
 /// </summary>
 public static class FilterSync
 {
     /// <summary>
-    /// A new or changed rule: its public filter and its rules. Once switched (F5b, review finding 1) the new tables are the truth: a change of
+    /// A new or changed rule: its public filter and its rules. Once switched the new tables are the truth: a change of
     /// an existing rule (<paramref name="before"/> given) carries only the fields it changed (the name, the conditions, the urgency, on or off),
     /// never re-copying the others over what the new routes wrote. Before the switch, and for a new rule, everything is copied.
     /// </summary>
@@ -104,9 +104,9 @@ public static class FilterSync
             }
         }
 
-        // F5b (R9): once switched, who gets the rule's notices (its push, the matrix rows it is made from, its cooldown as the break, its
+        // Once switched, who gets the rule's notices (its push, the matrix rows it is made from, its cooldown as the break, its
         // urgency as the starting level) is the subscriptions' too, written in the same step.
-        // Only when what decides the notices changed (review finding 2): a rename never touches anyone's subscription.
+        // Only when what decides the notices changed: a rename never touches anyone's subscription.
         if (switched && (before is null || before.Push != rule.Push || before.Cooldown != rule.Cooldown || before.Urgency != rule.Urgency
             || !before.MatrixFrom.SequenceEqual(rule.MatrixFrom, StringComparer.Ordinal)))
         {
@@ -154,7 +154,7 @@ public static class FilterSync
                 return;
             }
 
-            // Once switched (owner's ruling), the lists are dropped with a note, as the re-run does for the pending views.
+            // Once switched (owner's decision), the lists are dropped with a note, as the re-run does for the pending views.
             (view, note) = Dropped(connection, transaction, view);
         }
 
@@ -179,7 +179,7 @@ public static class FilterSync
     }
 
     /// <summary>
-    /// F5b (owner's ruling: "we have a better replacement": each rule is its own filter, and critical has its own lane): every pending view with a
+    /// The switchover (owner's decision: each rule is its own filter, and critical has its own lane, a better replacement): every pending view with a
     /// rule or urgency list becomes its owner's private filter with its other conditions, the lists dropped, and a note that says so. A view
     /// whose owner already has 100 private filters stays pending (logged by the caller's count). Inside the re-run's transaction.
     /// </summary>
@@ -294,7 +294,7 @@ public static class FilterSync
     /// only the pause it made, never one set through <c>filters/{id}/subscription</c>. A mute is notifications only, for everyone, admins
     /// included: it never turns the filter's rules off; that is the admin's explicit <c>filters/{id}/rules</c>
     /// route. The built-in camera events rule (<paramref name="cameraEvents"/>) stood for every camera event's row, so its mute pauses the user's
-    /// subscriptions to the camera events' system filters, as F3's copy read it.
+    /// subscriptions to the camera events' system filters, as the subscriptions copy read it.
     /// </summary>
     public static void Muted(
         SqliteConnection connection, SqliteTransaction transaction, string userId, string ruleId, bool cameraEvents, DateTimeOffset? until, DateTimeOffset? ended,

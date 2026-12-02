@@ -90,7 +90,7 @@ public sealed class AiIdentity
     /// <summary>The length of the key in bytes.</summary>
     public const int KeyLength = 32;
 
-    /// <summary>The AI host's own certificate with its private key, in its key directory (D21): what it presents over mutual TLS.</summary>
+    /// <summary>The AI host's own certificate with its private key, in its key directory: what it presents over mutual TLS.</summary>
     public const string CertificateFileName = "ai-host.pfx";
 
     /// <summary>

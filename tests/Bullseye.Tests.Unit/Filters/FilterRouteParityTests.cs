@@ -13,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// The feed and Search take a filter (F5a): <c>feed?filter=</c> and <c>search/events?filter=</c> answer with the filter's query form,
+/// The feed and Search take a filter: <c>feed?filter=</c> and <c>search/events?filter=</c> answer with the filter's query form,
 /// and what they answer is what the filter's in-memory form (<see cref="FilterEvents.Read"/>, the live reader) lets through on the same events,
 /// for an admin and for a user who sees one camera.
 /// </summary>
@@ -115,7 +115,7 @@ public sealed class FilterRouteParityTests
 
     /// <summary>
     /// The listed difference: an event that holds two objects. The query form reads every object of the event; the live reader
-    /// (<see cref="FilterEvents.Read"/>, F3's and F4's) reads its first only (<c>ObjectStore.FullByEvent</c>). Our detector writes one object
+    /// (<see cref="FilterEvents.Read"/>, the copies') reads its first only (<c>ObjectStore.FullByEvent</c>). Our detector writes one object
     /// per event, so live events never differ; this pins the difference so that a change to either side is seen.
     /// </summary>
     [Fact]

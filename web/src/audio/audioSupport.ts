@@ -10,7 +10,7 @@
  *   and refuses the rest), and a recorded view's format, which names a camera's own AAC 'aac'.
  *
  * The browser decides what plays: Chrome plays AAC and Opus and not G.711; an iPhone plays AAC
- * and G.711 and not Opus (the spike, Task 1). G.726 plays nowhere. A camera's AAC plays as it
+ * and G.711 and not Opus. G.726 plays nowhere. A camera's AAC plays as it
  * came, with no transcode.
  */
 import { mediaSourceClass } from '../video/codecs';

@@ -7,7 +7,7 @@ namespace Bullseye.Ai.Host;
 
 /// <summary>
 /// One camera's decode stage: it reads the camera's <see cref="IAnalysisFeed"/> on a thread of its own and hands each decoded frame
-/// on. A new format flushes the decoder and opens it again. One decoder per camera. Task 10a puts motion and the detector's slot
+/// on. A new format flushes the decoder and opens it again. One decoder per camera. Motion and the detector's slot sit
 /// behind <c>onFrame</c>.
 /// </summary>
 /// <remarks>
@@ -98,7 +98,7 @@ public sealed class CameraDecoding : IDisposable
     /// <summary>The camera's decoding ended on an exception (logged); it does not start again by itself.</summary>
     public bool Failed { get; private set; }
 
-    /// <summary>The decoder's last error, kept from the unit it failed on (Task 8's N3); null before any.</summary>
+    /// <summary>The decoder's last error, kept from the unit it failed on; null before any.</summary>
     public string? LastDecoderError => Volatile.Read(ref _lastError);
 
     /// <summary>The format in force on the feed, for a stage started again on it; null before the first.</summary>
@@ -299,7 +299,7 @@ public sealed class CameraDecoding : IDisposable
         }
     }
 
-    // Q5: a camera whose own motion is its gate reads its units without decoding them until something wakes it. Then the decoder
+    // A camera whose own motion is its gate reads its units without decoding them until something wakes it. Then the decoder
     // starts again at the newest keyframe at or before the wake, from the packet buffer, and decodes forward to the newest unit in
     // one burst, so detection starts at once rather than at the camera's next keyframe.
     private void Take(in EncodedUnit unit)
@@ -422,7 +422,7 @@ public sealed class CameraDecoding : IDisposable
     // The model's input width, never past the stream's own: a picture is scaled down to the model, never up.
     private int WidthFor(StreamFormat format) => Math.Min(Volatile.Read(ref _analysisWidth), format.Width);
 
-    // Task 8's N3: the decoder's last error is kept for the status, and said at most once a minute per camera.
+    // The decoder's last error is kept for the status, and said at most once a minute per camera.
     private void Said(string error, long failures)
     {
         Volatile.Write(ref _lastError, error);

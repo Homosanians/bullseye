@@ -20,17 +20,17 @@ public enum TextSearchMatch
 public readonly record struct TextSearchHit(TextSearchMatch Match, int Start, int Length);
 
 /// <summary>
-/// The text of a module's read (a module whose manifest's <c>tier2.text</c> is on: licence plates in 1f) as the box keeps, matches and
-/// logs it (1f Q4, D9):
+/// The text of a module's read (a module whose manifest's <c>tier2.text</c> is on: licence plates) as the box keeps, matches and
+/// logs it:
 /// <list type="bullet">
 /// <item><see cref="Normalize"/>: upper case, letters and digits only (spaces, dashes and dots dropped), each script's look-alikes of a
 /// Latin capital as their Latin twins (<see cref="LookAlikes"/>): what a read is stored as.</item>
 /// <item><see cref="Fold"/>: the normalized text with the characters an OCR confuses folded to one (0/O/D/Q, 1/I/L, 2/Z, 5/S, 8/B,
-/// 6/G): the search key, and what alerts match on, never an edit distance (Q4).</item>
+/// 6/G): the search key, and what alerts match on, never an edit distance.</item>
 /// <item><see cref="Matches"/>: a pattern with <c>?</c> (one character) and <c>*</c> (any run, none included), on the folded forms.</item>
-/// <item><see cref="Distance"/> and <see cref="Rank{T}"/>: Search's tolerance (D9): without a wildcard, the reads within one edit of the
+/// <item><see cref="Distance"/> and <see cref="Rank{T}"/>: Search's tolerance: without a wildcard, the reads within one edit of the
 /// folded query are found too, ranked after the exact ones, newest first within each.</item>
-/// <item><see cref="Redact"/>: every such text in a log line (<c>A1***45</c>): it is personal data (1f Global Constraints).</item>
+/// <item><see cref="Redact"/>: every such text in a log line (<c>A1***45</c>): it is personal data.</item>
 /// </list>
 /// </summary>
 public static class EnrichmentText
@@ -54,7 +54,7 @@ public static class EnrichmentText
         return FoldNormal(normal);
     }
 
-    /// <summary>A pattern normalized, its <c>?</c> and <c>*</c> kept: a list entry with a character it cannot read (Q4), as stored.</summary>
+    /// <summary>A pattern normalized, its <c>?</c> and <c>*</c> kept: a list entry with a character it cannot read, as stored.</summary>
     public static string NormalizePattern(string? pattern) => Clean(pattern, wildcards: true);
 
     /// <summary>A pattern normalized and folded, its <c>?</c> and <c>*</c> kept.</summary>
@@ -65,7 +65,7 @@ public static class EnrichmentText
 
     /// <summary>
     /// True when <paramref name="text"/> matches <paramref name="pattern"/> on their folded forms: <c>?</c> is one character, <c>*</c> any
-    /// run. A pattern without a wildcard matches its folded text exactly (a list entry, Q4).
+    /// run. A pattern without a wildcard matches its folded text exactly.
     /// </summary>
     public static bool Matches(string? pattern, string? text)
     {
@@ -108,7 +108,7 @@ public static class EnrichmentText
     /// <summary>
     /// The folded keys and <c>GLOB</c> patterns that find every text within <see cref="Distance"/> of <paramref name="query"/> in one look-up
     /// of the search key: the folded pattern itself with a wildcard; without one, the folded text, each character changed (<c>?</c> in its
-    /// place), each one left out, and one more anywhere (D9). Empty when the query has no letter or digit.
+    /// place), each one left out, and one more anywhere. Empty when the query has no letter or digit.
     /// </summary>
     public static IReadOnlyList<string> SearchPatterns(string? query)
     {
@@ -149,7 +149,8 @@ public static class EnrichmentText
     }
 
     /// <summary>
-    /// The shortest folded query a search looks for as a part of a text. Three: plates are six to nine characters over an alphabet the fold shrinks to about thirty, so two characters sit in
+    /// The shortest folded query a search looks for as a part of a text (a part of a plate must find
+    /// something). Three: plates are six to nine characters over an alphabet the fold shrinks to about thirty, so two characters sit in
     /// about one plate in a hundred or more (thousands of a busy box's reads), while three narrow that some thirty times; and three is what
     /// a person remembers of a plate (its digits). Shorter queries keep the whole-text search (<see cref="Distance"/>).
     /// </summary>
@@ -179,7 +180,7 @@ public static class EnrichmentText
 
     /// <summary>
     /// Pairs of folded characters a reader swaps that the fold keeps apart, so a swap of them is a cheaper edit than any other: 1 and 7 (the
-    /// owner's own example, and a swap the plates consensus spike saw on its synthetic set; its 7/9 and 0/9 it showed come from the test
+    /// owner's own example, and a swap the plates consensus comparison saw on its synthetic set; its 7/9 and 0/9 it showed come from the test
     /// font, not plates). The fold already makes 0/O/D/Q, 1/I/L, 2/Z, 5/S, 8/B and 6/G one character, so those cost nothing.
     /// </summary>
     public static IReadOnlyList<(char A, char B)> LookAlikeSwaps { get; } = [('1', '7')];
@@ -188,7 +189,7 @@ public static class EnrichmentText
     /// How a search's query finds a text and where. With <paramref name="parts"/> and a <see cref="PartQuery"/>: the text
     /// itself, a text that starts with it, one that holds it, and from <see cref="FuzzyMinLength"/> characters one edit off a part of the
     /// text: a character of the query missing, one extra, or one swapped. A swap of <see cref="LookAlikeSwaps"/>, and the query's last
-    /// character missing at the text's end (the one confusion the plates consensus spike saw on real reads: a region's last digit dropped),
+    /// character missing at the text's end (the one confusion the plates consensus comparison saw on real reads: a region's last digit dropped),
     /// are <see cref="TextSearchMatch.LookAlike"/>; any other edit is <see cref="TextSearchMatch.Near"/>. Otherwise (a wildcard, fewer than
     /// three characters, or no <paramref name="parts"/>, as watch-lists and alerts match) it is <see cref="Distance"/> over the whole text:
     /// 0 exact, 1 near. Null when it does not find it.
@@ -310,7 +311,7 @@ public static class EnrichmentText
     /// <summary>
     /// The items a search's query finds (<see cref="Find"/>, parts and one edit off included), in <see cref="TextSearchMatch"/> order: the
     /// text itself, then the texts that start with it, those that hold it, then one look-alike off, then one other edit off; newest first
-    /// within each. The one pure function Search ranks by (D9).
+    /// within each. The one pure function Search ranks by.
     /// </summary>
     public static IReadOnlyList<T> Rank<T>(string? query, IEnumerable<T> items, Func<T, string?> text, Func<T, DateTimeOffset> at)
     {

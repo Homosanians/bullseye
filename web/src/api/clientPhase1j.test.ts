@@ -4,7 +4,7 @@ import { isLiveView, isLiveViewsResponse } from './shapes';
 import { PROBLEM_LIVE_VIEW_CHANGED, type SaveLiveViewRequest } from './types';
 
 /*
- * Phase 1j methods of the client: the method, the path, the body, and the answer's guard.
+ * The live views methods of the client: the method, the path, the body, and the answer's guard.
  */
 
 interface Sent {

@@ -10,13 +10,13 @@ using Bullseye.Tests.Unit.ControlHost;
 namespace Bullseye.Tests.Unit.HomeAway;
 
 /// <summary>
-/// The mode clock (spec 2026-11-23): the active mode on the <c>time.zone</c> clock, one <c>mode_changed</c> event per real change, the audit
+/// The mode clock (2026-11-23): the active mode on the <c>time.zone</c> clock, one <c>mode_changed</c> event per real change, the audit
 /// of a switch, and the mode on each new event. Times are in Berlin: 12 October 2026 is a Monday, +02:00; the clocks go back on 25 October.
 /// </summary>
 public sealed class ModeClockTests
 {
     private static readonly DateTimeOffset MondayTen = new(2026, 10, 12, 8, 0, 0, TimeSpan.Zero);
-    private static readonly ModeActor Anna = new(ModeActor.User, "u-anna", "Anna");
+    private static readonly ModeActor Usera = new(ModeActor.User, "u-usera", "Usera");
 
     /// <summary>Away from 18:00 to 22:00 every day, Home the rest.</summary>
     private static readonly ModeSchedule EveningsAway = Schedule((_, hour) => hour is >= 18 and < 22);
@@ -65,19 +65,19 @@ public sealed class ModeClockTests
         using var rig = new Rig(MondayTen);
         rig.SaveSchedule(EveningsAway);
 
-        ActiveMode after = rig.Clock.Switch(BuiltInModes.Away, ManualHold.UntilNextScheduledChange, Anna);
+        ActiveMode after = rig.Clock.Switch(BuiltInModes.Away, ManualHold.UntilNextScheduledChange, Usera);
 
         Assert.Equal(BuiltInModes.Away, after.Mode);
         Assert.Equal(ActiveModeReason.ManualUntil, after.Reason);
         Assert.Equal(Berlin(12, 18), after.Until);
         BoxEvent logged = Assert.Single(rig.ModeEvents());
-        AssertText("Away, switched by Anna, until 18:00.", logged.Message);
+        AssertText("Away, switched by Usera, until 18:00.", logged.Message);
         Assert.Equal("manual_until", logged.Data[ModeClock.Data.Reason]);
-        Assert.Equal("Anna", logged.Data[ModeClock.Data.ByName]);
+        Assert.Equal("Usera", logged.Data[ModeClock.Data.ByName]);
         AuditEntry audit = Assert.Single(rig.Audit.Entries);
         Assert.Equal(AuditActions.SwitchedMode, audit.Action);
-        Assert.Equal("u-anna", audit.ActorId);
-        AssertText("Anna switched the mode to Away until 18:00.", audit.Description);
+        Assert.Equal("u-usera", audit.ActorId);
+        AssertText("Usera switched the mode to Away until 18:00.", audit.Description);
     }
 
     [Fact]
@@ -89,13 +89,13 @@ public sealed class ModeClockTests
         AssertText("Away, by the schedule.", Assert.Single(rig.ModeEvents()).Message);
         rig.Time.Advance(TimeSpan.FromMinutes(1));
 
-        rig.Clock.Switch(BuiltInModes.Home, ManualHold.UntilNextScheduledChange, Anna);
+        rig.Clock.Switch(BuiltInModes.Home, ManualHold.UntilNextScheduledChange, Usera);
         rig.Time.Advance(TimeSpan.FromHours(8) - TimeSpan.FromMinutes(1));
 
         Assert.Equal(new ActiveMode(BuiltInModes.Home, ActiveModeReason.Schedule), rig.Clock.Current);
         IReadOnlyList<BoxEvent> logged = rig.ModeEvents();
         Assert.Equal(3, logged.Count);
-        AssertText("Home, switched by Anna, until 18:00.", logged[1].Message);
+        AssertText("Home, switched by Usera, until 18:00.", logged[1].Message);
         AssertText("Home, the hold ended at 18:00.", logged[2].Message);
         Assert.Equal(Berlin(12, 18), logged[2].StartUtc);
     }
@@ -104,17 +104,17 @@ public sealed class ModeClockTests
     public void BackToScheduleLogsWhoAndAudits()
     {
         using var rig = new Rig(MondayTen);
-        rig.Clock.Switch(BuiltInModes.Away, ManualHold.Indefinite, Anna);
+        rig.Clock.Switch(BuiltInModes.Away, ManualHold.Indefinite, Usera);
         rig.Time.Advance(TimeSpan.FromMinutes(1));
 
-        rig.Clock.BackToSchedule(Anna);
+        rig.Clock.BackToSchedule(Usera);
 
         Assert.Equal(new ActiveMode(BuiltInModes.Home, ActiveModeReason.Schedule), rig.Clock.Current);
         IReadOnlyList<BoxEvent> logged = rig.ModeEvents();
-        AssertText("Away, switched by Anna, until changed.", logged[0].Message);
-        AssertText("Home, by the schedule, after Anna went back to it.", logged[1].Message);
+        AssertText("Away, switched by Usera, until changed.", logged[0].Message);
+        AssertText("Home, by the schedule, after Usera went back to it.", logged[1].Message);
         Assert.Equal(2, rig.Audit.Entries.Count);
-        AssertText("Anna went back to the mode schedule.", rig.Audit.Entries[1].Description);
+        AssertText("Usera went back to the mode schedule.", rig.Audit.Entries[1].Description);
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public sealed class ModeClockTests
     {
         using var rig = new Rig(MondayTen);
         rig.SaveSchedule(EveningsAway);
-        rig.Clock.Switch(BuiltInModes.Away, ManualHold.UntilNextScheduledChange, Anna);
+        rig.Clock.Switch(BuiltInModes.Away, ManualHold.UntilNextScheduledChange, Usera);
         rig.Time.Advance(TimeSpan.FromHours(1));
 
         // The new schedule changes mode at 14:00, before the 18:00 the switch was holding to.
@@ -144,7 +144,7 @@ public sealed class ModeClockTests
     public void ScheduleSaveThatEndsTheHoldAtOnceLogsTheSchedule()
     {
         using var rig = new Rig(MondayTen);
-        rig.Clock.Switch(BuiltInModes.Away, ManualHold.UntilNextScheduledChange, Anna);
+        rig.Clock.Switch(BuiltInModes.Away, ManualHold.UntilNextScheduledChange, Usera);
         Assert.Equal(ActiveModeReason.ManualNoScheduledChange, rig.Clock.Current.Reason);
         rig.Time.Advance(TimeSpan.FromHours(2));
 
@@ -160,7 +160,7 @@ public sealed class ModeClockTests
     {
         using var rig = new Rig(MondayTen);
         rig.SaveSchedule(EveningsAway);
-        rig.Clock.Switch(BuiltInModes.Away, ManualHold.UntilNextScheduledChange, Anna);
+        rig.Clock.Switch(BuiltInModes.Away, ManualHold.UntilNextScheduledChange, Usera);
         DateTimeOffset? before = rig.Clock.Current.Until;
 
         // London is an hour behind: the hold's end moves, the mode and the reason do not, so nothing is logged.
@@ -172,7 +172,7 @@ public sealed class ModeClockTests
         Assert.Single(rig.ModeEvents());
 
         // Back to the schedule, then to Auckland, where it is 21:00: a real change, logged once.
-        rig.Clock.BackToSchedule(Anna);
+        rig.Clock.BackToSchedule(Usera);
         int count = rig.ModeEvents().Count;
         rig.Time.Advance(TimeSpan.FromMinutes(1));
         rig.SetZone("Pacific/Auckland");
@@ -208,7 +208,7 @@ public sealed class ModeClockTests
     {
         using var rig = new Rig(new DateTimeOffset(2026, 10, 24, 20, 0, 0, TimeSpan.Zero));
         rig.SaveSchedule(Schedule((day, hour) => day == 6 && hour >= 6));
-        rig.Clock.Switch(BuiltInModes.Away, ManualHold.UntilNextScheduledChange, Anna);
+        rig.Clock.Switch(BuiltInModes.Away, ManualHold.UntilNextScheduledChange, Usera);
 
         // Saturday 22:00 to Sunday 06:00 on the local clock is nine hours, one of them repeated.
         rig.Time.Advance(TimeSpan.FromHours(9) - TimeSpan.FromSeconds(1));
@@ -229,13 +229,13 @@ public sealed class ModeClockTests
         BoxEvent home = LogsHarness.Event("e-home", rig.Time.GetUtcNow(), rig.Time.GetUtcNow());
         rig.Logs.Events.Insert(home);
 
-        rig.Clock.Switch(BuiltInModes.Away, ManualHold.Indefinite, Anna);
+        rig.Clock.Switch(BuiltInModes.Away, ManualHold.Indefinite, Usera);
         BoxEvent away = LogsHarness.Event("e-away", rig.Time.GetUtcNow(), null);
         rig.Logs.Events.Insert(away);
 
         // An update after the switch back keeps the mode the event started in.
         rig.Time.Advance(TimeSpan.FromMinutes(1));
-        rig.Clock.BackToSchedule(Anna);
+        rig.Clock.BackToSchedule(Usera);
         rig.Logs.Events.Insert(away with { EndUtc = rig.Time.GetUtcNow() });
 
         Assert.Equal(BuiltInModes.Home, rig.Logs.Events.ModeOf("e-home"));
@@ -248,14 +248,14 @@ public sealed class ModeClockTests
     {
         using var rig = new Rig(MondayTen);
         rig.SaveSchedule(EveningsAway);
-        rig.Clock.Switch(BuiltInModes.Away, ManualHold.UntilNextScheduledChange, Anna);
+        rig.Clock.Switch(BuiltInModes.Away, ManualHold.UntilNextScheduledChange, Usera);
         ActiveMode before = rig.Clock.Current;
 
         rig.Restart();
 
         Assert.Equal(before, rig.Clock.Current);
         Assert.Equal(EveningsAway, rig.Clock.State.Schedule);
-        Assert.Equal(Anna with { Address = null }, rig.Clock.State.By);
+        Assert.Equal(Usera with { Address = null }, rig.Clock.State.By);
         Assert.Equal(ManualHold.UntilNextScheduledChange, rig.Clock.State.Manual!.Hold);
         Assert.Single(rig.ModeEvents());
 
@@ -269,7 +269,7 @@ public sealed class ModeClockTests
     {
         using var rig = new Rig(MondayTen);
         rig.SaveSchedule(EveningsAway);
-        rig.Clock.Switch(BuiltInModes.Away, ManualHold.UntilNextScheduledChange, Anna);
+        rig.Clock.Switch(BuiltInModes.Away, ManualHold.UntilNextScheduledChange, Usera);
 
         // The server's clock is set two hours back: the switch now lies in its future.
         rig.Time.StepWallClock(TimeSpan.FromHours(-2));
@@ -302,7 +302,7 @@ public sealed class ModeClockTests
         using var rig = new Rig(MondayTen);
         rig.SaveSchedule(DaysAway);
         rig.Time.Advance(TimeSpan.FromMinutes(1));
-        rig.Clock.Switch(BuiltInModes.Home, ManualHold.UntilNextScheduledChange, Anna);
+        rig.Clock.Switch(BuiltInModes.Home, ManualHold.UntilNextScheduledChange, Usera);
 
         rig.Restart(downFor: TimeSpan.FromHours(9));
 
@@ -315,11 +315,11 @@ public sealed class ModeClockTests
     public void TheEventNamesWhoSwitchedButNotTheirId()
     {
         using var rig = new Rig(MondayTen);
-        rig.Clock.Switch(BuiltInModes.Away, ManualHold.Indefinite, Anna);
+        rig.Clock.Switch(BuiltInModes.Away, ManualHold.Indefinite, Usera);
 
         BoxEvent logged = Assert.Single(rig.ModeEvents());
-        Assert.Equal("Anna", logged.Data[ModeClock.Data.ByName]);
-        Assert.DoesNotContain(logged.Data.Values, value => value == Anna.Id);
+        Assert.Equal("Usera", logged.Data[ModeClock.Data.ByName]);
+        Assert.DoesNotContain(logged.Data.Values, value => value == Usera.Id);
     }
 
     [Fact]

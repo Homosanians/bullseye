@@ -8,7 +8,7 @@ import { ModeTokensCard } from '../screens/settings/ModeTokensCard';
 import { DoDont } from './DoDont';
 
 /*
- * Home and Away (modes plan, Task 6) on the design-system page: Settings › Modes' Switch from Home
+ * Home and Away on the design-system page: Settings › Modes' Switch from Home
  * Assistant card, drawn from a made-up token with no server. The secret is never in a list.
  */
 
@@ -16,7 +16,7 @@ const DS_TOKENS: ModeToken[] = [
   {
     id: 'ds-token',
     name: 'Home Assistant',
-    createdBy: 'Anna',
+    createdBy: 'Usera',
     created: '2026-11-20T10:00:00Z',
     lastUsed: '2026-11-23T18:00:00Z',
   },
@@ -30,7 +30,7 @@ const DS_TOKENS_API = {
       token: {
         id: `ds-${name}`,
         name,
-        createdBy: 'Anna',
+        createdBy: 'Usera',
         created: new Date().toISOString(),
         lastUsed: null,
       },

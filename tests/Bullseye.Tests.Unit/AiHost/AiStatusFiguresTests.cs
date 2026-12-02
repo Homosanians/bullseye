@@ -8,7 +8,7 @@ using Bullseye.Tests.Unit.Media;
 
 namespace Bullseye.Tests.Unit.AiHost;
 
-/// <summary>Task 17: the AI host's status says how each camera decodes, what the box decodes in hardware, and its own CPU.</summary>
+/// <summary>The AI host's status says how each camera decodes, what the box decodes in hardware, and its own CPU.</summary>
 public class AiStatusFiguresTests
 {
     private static readonly string NoRenderNode = Path.Combine(Path.GetTempPath(), "no-such-dri", "renderD128");

@@ -8,8 +8,8 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 namespace Bullseye.Ai.Inference.Plates;
 
 /// <summary>
-/// The <c>plate-ocr-slots</c> family (1f Task 11, D19): a fixed-slot plate reader as fast-plate-ocr exports it (fpo-cct-xs-v2 since the
-/// reader spike of 2026-11-10). Input: the plate, a little wider than the detector's box, stretched to the entry's size as uint8 RGB, rows
+/// The <c>plate-ocr-slots</c> family: a fixed-slot plate reader as fast-plate-ocr exports it (fpo-cct-xs-v2 since the
+/// reader comparison of 2026-11-10). Input: the plate, a little wider than the detector's box, stretched to the entry's size as uint8 RGB, rows
 /// of pixels (<c>[1, height, width, 3]</c>). Output: one probability per slot and character of the entry's <c>alphabet</c> (<c>slots</c> ×
 /// its length), the entry's <c>pad</c> marking an empty slot; the formats are decoded from all of them (<see cref="PlateDecoder"/>). A
 /// model with more outputs (cct-xs-v2 adds a region head) names the plate's first in the entry's <c>outputNames</c>; with none named, the
@@ -26,7 +26,7 @@ public static class PlateOcrFamily
 
     public const string CalibratedOutput = "plate";
 
-    /// <summary>How much of the box's size is added on each side before reading: Task 1's end-to-end figure was measured with 4 %.</summary>
+    /// <summary>How much of the box's size is added on each side before reading: the comparison's end-to-end figure was measured with 4 %.</summary>
     public const double CropMargin = 0.04;
 
     /// <summary>Loads the entry's file. Throws <see cref="DetectorLoadException"/> when the entry lacks its alphabet, slots or pad, or no device takes it.</summary>
@@ -66,7 +66,7 @@ public static class PlateOcrFamily
 
     /// <summary>
     /// Stretches a part of a packed BGR frame to <paramref name="width"/> × <paramref name="height"/> packed RGB bytes, bilinear with the
-    /// pixel centres where OpenCV's <c>INTER_LINEAR</c> puts them (the spike's resize).
+    /// pixel centres where OpenCV's <c>INTER_LINEAR</c> puts them (the comparison's resize).
     /// </summary>
     public static void Stretch(ReadOnlySpan<byte> bgr, int frameWidth, PixelRect part, Span<byte> rgb, int width, int height)
     {

@@ -9,8 +9,8 @@ import settingsStyles from '../screens/settings/settings.module.css';
 import { DoDont } from './DoDont';
 
 /*
- * The jurisdiction picker and a save beyond its preset on the design-system page (1h Task 14;
- * patterns/settings.md, A jurisdiction preset is a radio list, each marked Unverified, and A save
+ * The jurisdiction picker and a save beyond its preset on the design-system page
+ * (patterns/settings.md, A jurisdiction preset is a radio list, each marked Unverified, and A save
  * beyond a preset asks in the save bar). Development-only words, as the page's own are.
  */
 

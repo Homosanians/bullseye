@@ -14,7 +14,7 @@ import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
 
 /*
- * 1g Task 13: Search with a sentence. The describe field (drawn by Smart search while it is on),
+ * Search with a sentence. The describe field (drawn by Smart search while it is on),
  * its ranked results best first with their reasons, the day and camera words as removable chips,
  * scenes, and a sentence the worker could not read. The mock box's objects and scenes are made up
  * (`modules/smart_search/mock.ts`): a person in a red jacket at Gate then Yard two hours ago, a

@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace Bullseye.Media.Mp4;
 
 /// <summary>
-/// The init segments with audio (D3, D6): video as track 1 exactly as <see cref="FragmentedMp4Writer"/>'s init
+/// The init segments with audio: video as track 1 exactly as <see cref="FragmentedMp4Writer"/>'s init
 /// writes it plus audio as track 2; audio alone as track 1; and the video-only view of a muxed init.
 /// </summary>
 public static class MuxedInitSegment
@@ -47,12 +47,12 @@ public static class MuxedInitSegment
     }
 
     /// <summary>
-    /// The same init with track 2 removed: the video-only view of a muxed segment (D19). For an init made by
+    /// The same init with track 2 removed: the video-only view of a muxed segment. For an init made by
     /// <see cref="Create"/> it is byte for byte the init <see cref="FragmentedMp4Writer"/> writes for the same video.
     /// An init without a track 2 comes back unchanged.
     /// <para>
     /// Only valid with the audio fragments removed too: Chromium and ffmpeg refuse a fragment whose track the init
-    /// does not have (Task 1, V12). <see cref="TopLevelBoxes.Walk"/> gives each fragment's track for that.
+    /// does not have. <see cref="TopLevelBoxes.Walk"/> gives each fragment's track for that.
     /// </para>
     /// </summary>
     /// <exception cref="InvalidDataException">The bytes are not a sequence of whole boxes with one moov.</exception>
@@ -114,7 +114,7 @@ public static class MuxedInitSegment
 
     /// <summary>
     /// The init with its track 2 replaced by (or, for a video-only init, given) <paramref name="audio"/>: the both-tracks
-    /// view of a segment whose audio is delivered in another format, or filled with silence (D19). For an init made by
+    /// view of a segment whose audio is delivered in another format, or filled with silence. For an init made by
     /// <see cref="Create"/> from the same video it is byte for byte what <see cref="Create"/> writes for this audio.
     /// </summary>
     /// <exception cref="InvalidDataException">The bytes are not a sequence of whole boxes with one moov.</exception>

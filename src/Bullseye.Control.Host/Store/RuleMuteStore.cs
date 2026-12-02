@@ -3,7 +3,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>
-/// "Mute this rule for 1 h" (1d Task 15b; question 9): per user, in the control database (<c>rule_mutes</c>). While a mute
+/// "Mute this rule for 1 h" (question 9): per user, in the control database (<c>rule_mutes</c>). While a mute
 /// lasts, the user's notices of the rule are held; the feed still collects its matches. A mute goes with its user and its rule. Nothing here
 /// is secret. May be used from several threads at once.
 /// </summary>
@@ -39,7 +39,7 @@ public sealed class RuleMuteStore(ControlDatabase database)
     }
 
     /// <summary>
-    /// Mutes the rule for the user inside a caller's transaction (the old route writes the mute and its pause together, R9): the end of the mute
+    /// Mutes the rule for the user inside a caller's transaction (the old route writes the mute and its pause together): the end of the mute
     /// it replaced, or null.
     /// </summary>
     public static DateTimeOffset? Mute(SqliteConnection connection, SqliteTransaction transaction, string userId, string ruleId, DateTimeOffset until)

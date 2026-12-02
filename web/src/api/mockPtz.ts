@@ -1,5 +1,5 @@
 /*
- * The mock control plane's PTZ (Task 65): two cameras that have it and behave as real ones do. `yard` reports
+ * The mock control plane's PTZ: two cameras that have it and behave as real ones do. `yard` reports
  * where it points and goes to a position, so its presets are positions Bullseye keeps; `orchard` has fixed
  * slots that drop the name they are given and reports no position, so its presets are slots of the camera and
  * it cannot remove one. Every other camera has no PTZ. Pure state, so the mock router stays a router.

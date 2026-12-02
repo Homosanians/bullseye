@@ -37,7 +37,7 @@ public sealed record LibraryEntry(CatalogueModel Model, bool Custom, bool Confir
 public sealed record SendItem(string Name, string Task, string Sha256, long Size, JsonObject Entry, string? Path);
 
 /// <summary>
-/// The model library (1d Task 18b): the catalogue's models and the custom ones, with their files in <c>&lt;data&gt;/models</c>,
+/// The model library: the catalogue's models and the custom ones, with their files in <c>&lt;data&gt;/models</c>,
 /// which this host owns. Nothing here fetches: <see cref="InstallAsync"/> and <see cref="AddCustomAsync"/> take a stream an admin's action
 /// opened (a download from the catalogue's address, or an upload).
 /// <para>
@@ -49,7 +49,7 @@ public sealed record SendItem(string Name, string Task, string Sha256, long Size
 /// <para>
 /// The custom models are entries of the library's <c>models.json</c>, marked <c>custom</c>, with their own hash and family. One waits for the
 /// admin's confirmation (<see cref="Confirm"/>) before <c>detection.model</c> may name it. An entry put there by hand before the library
-/// (D2) counts as a confirmed custom model.
+/// counts as a confirmed custom model.
 /// </para>
 /// </summary>
 public sealed class ModelLibrary : IDisposable
@@ -468,7 +468,7 @@ public sealed class ModelLibrary : IDisposable
 
             long size = entry["size"] is JsonValue s && s.TryGetValue(out long bytes) ? bytes : 0;
 
-            // An entry put here by hand before the library (D2) has no mark: its admin placed it, so it counts as confirmed.
+            // An entry put here by hand before the library has no mark: its admin placed it, so it counts as confirmed.
             bool confirmed = entry["confirmed"] is not JsonValue c || !c.TryGetValue(out bool value) || value;
             yield return (new CatalogueModel(
                 name!, Text(entry, "version") ?? string.Empty, Text(entry, "task") ?? ModelCatalogue.DetectTask, family, file,

@@ -5,10 +5,10 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Tier2;
 
 /// <summary>
-/// Every <see cref="Every"/>, deletes the crop files no row names (1f D12): a crash between a delete's commit and its file delete, or
+/// Every <see cref="Every"/>, deletes the crop files no row names: a crash between a delete's commit and its file delete, or
 /// between a file's write and its row. A file counts as named while <c>logs.enrichments.crop_ref</c> or
 /// <c>control.faces_samples.crop_ref</c> holds its ref; a file written within <see cref="Grace"/> is left alone, its row may be on its
-/// way. Then each capped module is held under its cap. Crops of rows follow their objects in the events purge (Q5), so this only
+/// way. Then each capped module is held under its cap. Crops of rows follow their objects in the events purge, so this only
 /// tidies what a crash left. Beside it, the static places no longer used are forgotten (<see cref="Places"/>); no crop or read goes with them.
 /// </summary>
 public sealed class EnrichmentCropSweep(EnrichmentCropStore crops, LogDatabase logs, ControlDatabase control, TimeProvider time, ILoggerFactory loggers) : BackgroundService

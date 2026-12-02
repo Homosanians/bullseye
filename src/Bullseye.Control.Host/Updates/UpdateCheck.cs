@@ -32,7 +32,7 @@ public sealed record AvailableRelease(string Tag, ReleaseSummary Facts);
 public sealed record UpdateCheckSnapshot(DateTimeOffset? LastCheck, CheckResult? Result, AvailableRelease? Available);
 
 /// <summary>
-/// The version check (release plumbing, Task 8; spec D2-a). Once per <c>updates.check_interval</c> (a day by default), the
+/// The version check. Once per <c>updates.check_interval</c> (a day by default), the
 /// first a random 0 to 6 hours after the start so that installs do not all ask at one hour, it reads GitHub's list of releases and the
 /// picked release's <c>release.json</c>. Each request is a plain GET with <c>User-Agent: Bullseye/X.Y.Z</c> and nothing about the server:
 /// no site id, no cookie, no token. With <c>updates.check</c> off nothing is sent.

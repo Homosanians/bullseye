@@ -3,7 +3,7 @@ using Bullseye.Ai.Domain.SmartSearch;
 
 namespace Bullseye.Tests.Unit.Ai;
 
-/// <summary>1g Task 4: the text towers' tokenizers on tiny vocabularies (the real ones' parity is checked on the model files, in the component tests).</summary>
+/// <summary>The text towers' tokenizers on tiny vocabularies (the real ones' parity is checked on the model files, in the component tests).</summary>
 public sealed class TextTokenizerTests
 {
     private static readonly string[][] SentencePieceMerges = [["a", "b"], ["▁", "ab"]];

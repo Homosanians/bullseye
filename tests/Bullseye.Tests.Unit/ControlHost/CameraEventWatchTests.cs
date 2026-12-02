@@ -200,7 +200,7 @@ public sealed class CameraEventWatchTests
     [Fact]
     public async Task A_line_the_camera_saw_crossed_is_a_fact_of_its_event()
     {
-        // R3 (F2): the crossing is written with the event, once, and the "line crossed" condition reads it.
+        // The crossing is written with the event, once, and the "line crossed" condition reads it.
         using var rig = new Rig();
         FakeCamera camera = rig.AddCamera("gate", "Gate", manufacturer: "CameraSim");
         rig.Watch.Pass();
@@ -1907,7 +1907,7 @@ public sealed class CameraEventWatchTests
     private sealed class Rig : IDisposable
     {
         public const string Host = "192.0.2.10";
-        public const string User = "ivan-the-installer";
+        public const string User = "userb-the-installer";
         public const string Password = "Zx81-kettle-drum";
         public const string Marker = "MARKER-3f9a1c";
         public const string TopicMarker = "TOPIC-7d2e04";

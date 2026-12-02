@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Writes a release's manifest, release.json (spec D2-d), to standard output. The release job in .github/workflows/publish.yml runs
+# Writes a release's manifest, release.json, to standard output. The release job in .github/workflows/publish.yml runs
 # it on a version tag, with the digest it pushed and what the built image's two hosts say with --release-facts; the version
 # check and the updater read the result from the release's assets.
 #
@@ -10,10 +10,10 @@
 #
 # - Every value is checked before anything is written, so nothing reaches the JSON unchecked and no JSON tool is needed.
 # - --updater-digest none: no updater image is published yet; the manifest says null.
-# - compose is the compose file's x-bullseye-compose contract (spec D6), never given by hand.
+# - compose is the compose file's x-bullseye-compose contract, never given by hand.
 # - The facts files are the hosts' one-line output, {"control":N,"contracts":{"api":"vN","mediaControl":N,"aiHost":N}} and
 #   {"index":N} (ReleaseFacts, MediaReleaseFacts); any other shape is refused, so a new fact needs this script changed too.
-# - A breaking release needs its upgrade notes: --notes-file with an "## Upgrade notes" heading (spec D5).
+# - A breaking release needs its upgrade notes: --notes-file with an "## Upgrade notes" heading.
 #
 # Exit codes: 0 = written; 1 = a release check failed (the reason is on standard error); 2 = an argument is missing or malformed.
 set -euo pipefail
@@ -82,7 +82,7 @@ fi
 n='(0|[1-9][0-9]*)'
 
 contracts="$(sed -n 's/^x-bullseye-compose:[[:space:]]*\([^[:space:]]*\)[[:space:]]*$/\1/p' "$compose_file" | tr -d '\r')"
-[ -n "$contracts" ] || refuse "$compose_file has no x-bullseye-compose: N line (the compose contract, spec D6)"
+[ -n "$contracts" ] || refuse "$compose_file has no x-bullseye-compose: N line (the version of the compose contract, which an update checks before it installs)"
 [ "$(wc -l <<<"$contracts")" -eq 1 ] || refuse "$compose_file has more than one x-bullseye-compose line"
 [[ "$contracts" =~ ^${n}$ ]] || refuse "$compose_file's x-bullseye-compose is '$contracts', not a number"
 compose="$contracts"

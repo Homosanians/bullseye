@@ -13,7 +13,7 @@ import { PLACES_SNAPSHOT_WIDTH, PlacesPicture } from './PlacesPicture';
 import { placeWords } from './placeWords';
 
 /*
- * The Licence plates tab's own panel (plates precision, Task 5; Settings › Intelligence ›
+ * The Licence plates tab's own panel (Settings › Intelligence ›
  * Licence plates, after its settings): "On-screen text", the places Bullseye learned on each
  * camera's picture and sets plate boxes aside on, by camera, each with Forget. Administrators
  * only; nothing at all while no place is learned. Forget is busy on its button while it runs, the

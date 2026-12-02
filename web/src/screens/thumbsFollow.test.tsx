@@ -14,7 +14,7 @@ import { SharedClock } from './gridClock';
 import { Live } from './Live';
 
 /*
- * The thumbnails beside the large view follow the playback time (Task 84): in Playback each of
+ * The thumbnails beside the large view follow the playback time: in Playback each of
  * them plays its own camera's recording at the large picture's moment, on the grid's shared
  * clock. The player has no files here (the fetch waits for ever), so what is proven is which
  * player is asked what, and what the tiles say. The clock's rules are in gridClock.test.ts.

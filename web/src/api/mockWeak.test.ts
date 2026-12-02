@@ -14,7 +14,7 @@ const weak = {
 
 const of = (...all: FilterConditions['all']): FilterConditions => ({ version: 1, all });
 
-describe('weak detections in the mock (F7)', () => {
+describe('weak detections in the mock', () => {
   test('pass only a filter whose label condition asks for a confidence of its own', () => {
     expect(mockPasses(of(), weak)).toBe(false);
     expect(mockPasses(of({ kind: 'camera', include: ['cam-1'], leaveOut: [] }), weak)).toBe(false);

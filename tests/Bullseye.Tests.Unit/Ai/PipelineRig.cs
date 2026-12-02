@@ -107,7 +107,7 @@ internal sealed class PipelineRig : IPipelineSink
 
     void IPipelineSink.Track(TrackReport report) => Tracks.Add((Now, report));
 
-    /// <summary>1k D2: the followed track's boxes, one per detector step of a followed camera.</summary>
+    /// <summary>The followed track's boxes, one per detector step of a followed camera.</summary>
     public List<TargetReport> Targets { get; } = [];
 
     void IPipelineSink.Target(TargetReport report) => Targets.Add(report);

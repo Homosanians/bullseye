@@ -17,7 +17,7 @@ Retention never depends on the mode.
 The top bar shows the active mode to everyone, just before the system health: a house and
 **Home mode**, or an open door and **Away mode**. The word "mode" keeps it apart from a site
 that is itself named Home. On a phone the icon stands alone; a screen reader reads it as
-"Mode: Away". Its tooltip says why the mode is on, for example "Away, switched by Anna, until
+"Mode: Away". Its tooltip says why the mode is on, for example "Away, switched by Person A, until
 18:00". It is not a warning: Away is never drawn in a status colour.
 
 While the page asks Bullseye for the mode, the button's place is held by grey placeholders, so
@@ -306,12 +306,12 @@ says which mode, and why:
 | Why | Example |
 | --- | --- |
 | The schedule changed mode | Away, by the schedule. |
-| A switch until the schedule changes | Away, switched by Anna, until 18:00. |
-| A switch until someone changes it | Away, switched by Anna, until changed. |
-| A switch with no scheduled change ahead | Away, switched by Anna. |
+| A switch until the schedule changes | Away, switched by Person A, until 18:00. |
+| A switch until someone changes it | Away, switched by Person A, until changed. |
+| A switch with no scheduled change ahead | Away, switched by Person A. |
 | A switch by a Home Assistant token | Away, switched by Home Assistant, until changed. |
 | A switch ended at its hour | Home, the hold ended at 18:00. |
-| Someone went back to the schedule | Home, by the schedule, after Anna went back to it. |
+| Someone went back to the schedule | Home, by the schedule, after Person A went back to it. |
 | The mode changed while the server was stopped | Away, by the schedule, while Bullseye was stopped. |
 
 Each switch, and each return to the schedule, also writes an audit row, **Switched the mode**.

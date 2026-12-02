@@ -3,7 +3,7 @@ using Bullseye.Control.Domain.Notifications;
 
 namespace Bullseye.Tests.Unit.Control;
 
-/// <summary>The one filter of the Alerts feed, Search and the timeline (1d Task 15d): include, leave out, zones by name.</summary>
+/// <summary>The one filter of the Alerts feed, Search and the timeline: include, leave out, zones by name.</summary>
 public sealed class FeedFilterTests
 {
     private static readonly (string CameraId, string ZoneId, string Name)[] Zones =

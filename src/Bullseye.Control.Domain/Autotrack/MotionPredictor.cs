@@ -12,7 +12,7 @@ public readonly record struct PictureBox(double Left, double Top, double Width, 
 }
 
 /// <summary>
-/// One sighting of a tracked object at a detector step, shaped as the AI host's <c>TargetBox</c> (1k D2): its track, label, box, and velocity in shares of the
+/// One sighting of a tracked object at a detector step, shaped as the AI host's <c>TargetBox</c>: its track, label, box, and velocity in shares of the
 /// picture a second (x right, y down), already compensated for the camera's own motion, at <paramref name="At"/> on the unified timeline.
 /// </summary>
 public sealed record TargetSighting(long TrackId, string Label, PictureBox Box, double Vx, double Vy, DateTimeOffset At)
@@ -26,7 +26,7 @@ public sealed record TargetSighting(long TrackId, string Label, PictureBox Box, 
     /// <summary>The track is confirmed (seen in enough frames to be trusted); only a confirmed track is taken as a new target.</summary>
     public bool Confirmed { get; init; } = true;
 
-    /// <summary>The track has not passed D23's moved test yet (the AI host's pick says so): it stood where it was confirmed, a parked car or a seated person.</summary>
+    /// <summary>The track has not passed the moved test yet (the AI host's pick says so): it stood where it was confirmed, a parked car or a seated person.</summary>
     public bool Unmoved { get; init; }
 
     /// <summary>When the track began (a frame's time), when the AI host's pick says; null when unknown.</summary>
@@ -35,12 +35,12 @@ public sealed record TargetSighting(long TrackId, string Label, PictureBox Box, 
 
 /// <summary>
 /// The camera's own commanded motion over a stretch of time, as the picture sees it: how fast the view turns, in shares of the picture a second, pan right and
-/// tilt up positive. A view turning right moves what stands still to the left. <paramref name="Scale"/> is the zoom (1k Task 12): the rate of the logarithm of
+/// tilt up positive. A view turning right moves what stands still to the left. <paramref name="Scale"/> is the zoom: the rate of the logarithm of
 /// the picture's size, so over t seconds everything grows by exp(Scale × t) about the middle of the picture; 0 is no zoom, negative a zoom out.
 /// </summary>
 public readonly record struct ImageMotion(DateTimeOffset From, DateTimeOffset To, double Pan, double Tilt, double Scale = 0);
 
-/// <summary>Where a target will be: its aim point carried forward by its own velocity, less the camera's own motion (1k D7).</summary>
+/// <summary>Where a target will be: its aim point carried forward by its own velocity, less the camera's own motion.</summary>
 public static class MotionPredictor
 {
     /// <summary>

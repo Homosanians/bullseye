@@ -17,7 +17,7 @@ using Xunit.Abstractions;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The owner's gate for F8 item 7: "everyone who got a notice still gets the same notice, and the same footage is kept". One fixture stream goes
+/// The gate for the camera alarms conversion: everyone who got a notice still gets the same notice, and the same footage is kept. One fixture stream goes
 /// through a box that still answers as <c>events.counted</c> did (the built-in rule, the counted gate, footage by the list) and, on another set up
 /// alike, through the box after the camera alarms conversion (one "Camera alarms" filter, its subscriptions and keep-footage rule, and the users'
 /// own filters where their channels differed by kind). The notices are the same, to the same users, on the same channels, in one order, and the
@@ -65,7 +65,7 @@ public sealed class CameraAlarmsGateTests(ITestOutputHelper output)
 
         // The one listed difference: Boris's All events now tells him of the yard's person and loud sound, which the yard did not tick Alert
         // (the gate's motion stays out: our detector is on there). Every other notice is as it was, in its order: the channels each user had
-        // for each kind are theirs still (Anna's e-mail of tamper, the admin's motion row off), on their own filters where they differed.
+        // for each kind are theirs still (Usera's e-mail of tamper, the admin's motion row off), on their own filters where they differed.
         string[] wider = [.. now.Where(line => !old.Contains(line))];
         output.WriteLine("Wider:" + Environment.NewLine + string.Join(Environment.NewLine, wider));
         Assert.Equal(
@@ -74,10 +74,10 @@ public sealed class CameraAlarmsGateTests(ITestOutputHelper output)
         Assert.Equal(old, [.. now.Where(line => !wider.Contains(line))]);
 
         // The stream reaches every kind of notice: none agrees by sending nothing.
-        Assert.Contains(old, line => line.StartsWith("anna email onvif_profile_t.tamper", StringComparison.Ordinal));
-        Assert.Contains(old, line => line.StartsWith("anna push onvif_profile_t.motion yard", StringComparison.Ordinal));
-        Assert.DoesNotContain(old, line => line.StartsWith("anna push onvif_profile_t.motion gate", StringComparison.Ordinal));
-        Assert.Contains(old, line => line.StartsWith("anna push onvif_profile_m.line_cross", StringComparison.Ordinal));
+        Assert.Contains(old, line => line.StartsWith("usera email onvif_profile_t.tamper", StringComparison.Ordinal));
+        Assert.Contains(old, line => line.StartsWith("usera push onvif_profile_t.motion yard", StringComparison.Ordinal));
+        Assert.DoesNotContain(old, line => line.StartsWith("usera push onvif_profile_t.motion gate", StringComparison.Ordinal));
+        Assert.Contains(old, line => line.StartsWith("usera push onvif_profile_m.line_cross", StringComparison.Ordinal));
         // Boris left line crossing's row but has All events, which passes it: one notice, as before.
         Assert.Single(old, line => line.StartsWith("boris push onvif_profile_m.line_cross", StringComparison.Ordinal));
         Assert.DoesNotContain(old, line => line.Contains("onvif_profile_m.person gate", StringComparison.Ordinal));
@@ -114,7 +114,7 @@ public sealed class CameraAlarmsGateTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// The box: the gate (our detector on) follows the global list, the yard has its own (tamper and motion, not the analytics). Anna pushes
+    /// The box: the gate (our detector on) follows the global list, the yard has its own (tamper and motion, not the analytics). Usera pushes
     /// motion and e-mails tamper; Boris turned line crossing off and gets All events by push.
     /// </summary>
     private static void Arrange(AlertWalk walk)
@@ -125,9 +125,9 @@ public sealed class CameraAlarmsGateTests(ITestOutputHelper output)
             CountedBox.Own("yard", new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Tamper), new CountedEvent(EventSource.OnvifProfileT, CameraEventKinds.Motion)));
         AccountStore accounts = walk.Host.Services.GetRequiredService<AccountStore>();
         NotificationStore notifications = walk.Host.Services.GetRequiredService<NotificationStore>();
-        string anna = accounts.CreateUser(new NewUser("anna", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password")).Id;
+        string usera = accounts.CreateUser(new NewUser("usera", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password")).Id;
         string boris = accounts.CreateUser(new NewUser("boris", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password")).Id;
-        notifications.Save(anna, [.. notifications.Rules(anna, isAdmin: false).Select(row => row.Trigger switch
+        notifications.Save(usera, [.. notifications.Rules(usera, isAdmin: false).Select(row => row.Trigger switch
         {
             "onvif_profile_t.motion" => row with { Push = true },
             "onvif_profile_t.tamper" => row with { Email = true },

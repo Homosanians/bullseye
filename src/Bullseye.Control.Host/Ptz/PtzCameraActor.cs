@@ -256,7 +256,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
     private async Task<bool> PostMotionAsync(MotionCommand command, CancellationToken cancellationToken)
     {
-        // A person who takes the joystick takes over from a step, a centring or a preset travel in progress (PTZ round 2): those scripts yield to a move.
+        // A person who takes the joystick takes over from a step, a centring or a preset travel in progress: those scripts yield to a move.
         CancelScript(onlyYielding: true);
         Post(command);
         try
@@ -293,7 +293,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
     public Task StopAsync(CancellationToken cancellationToken) => StopAsync(TimeSpan.Zero, cancellationToken);
 
     /// <summary>
-    /// A person letting go (PTZ round 2): the same stop, but a camera that began to move less than <paramref name="minimum"/> ago moves until then, so that a tap
+    /// A person letting go: the same stop, but a camera that began to move less than <paramref name="minimum"/> ago moves until then, so that a tap
     /// shorter than that still makes a visible move; and a tap whose move and stop come together still sends the move.
     /// </summary>
     public Task StopAsync(TimeSpan minimum, CancellationToken cancellationToken)
@@ -324,7 +324,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         var command = new ScriptCommand(limit ?? _options.ScriptLimit) { YieldsToMoves = yieldsToMoves };
         if (yieldsToMoves)
         {
-            // Latest wins among a person's steps, centrings and preset travels (review of round 2, I1): the newer one takes over from the one that runs and the
+            // Latest wins among a person's steps, centrings and preset travels: the newer one takes over from the one that runs and the
             // ones that wait, as a move does, instead of waiting behind them and being turned away as busy.
             foreach (ScriptCommand waiting in _pendingScripts.Keys.Where(script => script.YieldsToMoves))
             {
@@ -440,14 +440,14 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
 
         if (command is StopCommand or DisposeCommand or ScriptCommand)
         {
-            // Stop pre-empts (PTZ round 2): a move still waiting for a slow camera's answer is given up on, so that the stop goes out now and not after it. It may
+            // Stop pre-empts: a move still waiting for a slow camera's answer is given up on, so that the stop goes out now and not after it. It may
             // still land, so the loop sends one more stop after this one.
             CancelQuietly(Volatile.Read(ref _sendingMove)?.Cancel);
         }
 
         if (command is MotionCommand motion && Volatile.Read(ref _sendingMove) is { } sending && Turns(sending.Velocity, motion))
         {
-            // A turn pre-empts too (PTZ round 2 review): a person who turns the joystick is not kept waiting for a slow camera's answer to the old
+            // A turn pre-empts too: a person who turns the joystick is not kept waiting for a slow camera's answer to the old
             // direction. The new one goes out at once; if the old one lands after it, the page's resend of the held move (every 300 ms) puts it right.
             sending.ByMove = true;
             CancelQuietly(sending.Cancel);
@@ -851,7 +851,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         {
             TimeSpan since = _time.GetElapsedTime(lastSentAt, started);
             bool heldGoingOn = newest.Held && _lastSentHeld && !_refreshDue && _time.GetElapsedTime(_lastSendStartedAt, started) < _options.HeldRefresh;
-            // Never after a turn the camera was slow to answer (PR 246 review): the old move may land after this one, so what it was last told is sent again.
+            // Never after a turn the camera was slow to answer (PR 246): the old move may land after this one, so what it was last told is sent again.
             if (_velocity == _lastSent && !_turned && (heldGoingOn || (newest.Timeout <= _lastSentTimeout && since < _options.MinInterval)))
             {
                 _until = Math.Max(_until, DeadlineOf(newest));
@@ -927,7 +927,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             _lastSendStartedAt = sendStarted;
             _lastSentHeld = newest.Held;
 
-            // After a turn, the page's next resend puts the camera right if the old direction landed late (the spec's latest wins): it is sent, not held back.
+            // After a turn, the page's next resend puts the camera right if the old direction landed late (latest wins): it is sent, not held back.
             _refreshDue = _turned;
             _turned = false;
             if (!_wantedStopped)
@@ -963,7 +963,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             // rest of its long timeout, and the next resend of the page tries the refresh again. The stop at the end is sent twice, since this one can still arrive.
             _extraStops = 1;
 
-            // The camera's timeout runs from the move before it, so the very next resend is sent, never held back as one the camera has (PR 246 review).
+            // The camera's timeout runs from the move before it, so the very next resend is sent, never held back as one the camera has (PR 246).
             _refreshDue = true;
             if (!_wantedStopped)
             {

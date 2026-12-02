@@ -5,7 +5,7 @@ import { clientWithAnswers } from './testClient';
 import type { IntelligenceStatus, Zone } from './types';
 
 /*
- * The Phase 1d methods of the client: the zone list's round trip, the intelligence and the
+ * The zones and intelligence methods of the client: the zone list's round trip, the intelligence and the
  * addresses of the pictures; then the guards.
  */
 

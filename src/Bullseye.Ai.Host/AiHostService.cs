@@ -12,8 +12,8 @@ namespace Bullseye.Ai.Host;
 /// <summary>
 /// The AI host's control link, as the control host calls it. <c>Apply</c> stores the configuration and hands it to the analysis
 /// runtime, <c>GetStatus</c> answers what runs, <c>WatchResults</c> streams the queue, and <c>Trigger</c> and <c>SetPtzState</c>
-/// go to the camera, as do autotrack's <c>Follow</c> and <c>SetPtzMotion</c> (1k D2); <c>RunTier2</c> goes to the tier-2 executor. Without a runtime (a test of the link alone) the configuration is only stored.
-/// <c>PutModel</c> and <c>RemoveModel</c> go to the cache of the models the control host sent (1d Task 18b), <c>TestModel</c> to the
+/// go to the camera, as do autotrack's <c>Follow</c> and <c>SetPtzMotion</c>; <c>RunTier2</c> goes to the tier-2 executor. Without a runtime (a test of the link alone) the configuration is only stored.
+/// <c>PutModel</c> and <c>RemoveModel</c> go to the cache of the models the control host sent, <c>TestModel</c> to the
 /// detector factory.
 /// </summary>
 public sealed class AiHostService : AiHostControl.AiHostControlBase
@@ -35,11 +35,11 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
     private CancellationTokenSource? _watch;
 
     /// <param name="dataDirectory">Where <c>ai/analysis.json</c> lives; the last applied configuration is read from it now.</param>
-    /// <param name="startId">A global id (D30) that names this run of the process; track ids carry it.</param>
+    /// <param name="startId">A global id that names this run of the process; track ids carry it.</param>
     /// <param name="runtime">The cameras' analysis; null to store configurations only.</param>
     /// <param name="gpu">The GPU's figures for a status without a runtime (the runtime reads its own); null to report them unavailable.</param>
-    /// <param name="worker">What this worker has (1f D17), given in every status; null to leave it unset, as an older AI host does.</param>
-    /// <param name="tier2">The tier-2 executor (1f Task 7); null to refuse every job "unavailable" and report no module.</param>
+    /// <param name="worker">What this worker has, given in every status; null to leave it unset, as an older AI host does.</param>
+    /// <param name="tier2">The tier-2 executor; null to refuse every job "unavailable" and report no module.</param>
     /// <param name="sent">The cache of the models the control host sends; null to refuse every model sent.</param>
     /// <param name="detectors">The detector factory a test of a model loads it from; null to refuse every test.</param>
     /// <param name="replay">The analysis replays; null to end every replay <c>unavailable</c>.</param>
@@ -223,7 +223,7 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
             : _tier2.RunAsync(request, context?.CancellationToken ?? default);
     }
 
-    /// <summary>1g D11: a search sentence as a vector, on the tier-2 pool; refused <c>unavailable</c> without an executor.</summary>
+    /// <summary>A search sentence as a vector, on the tier-2 pool; refused <c>unavailable</c> without an executor.</summary>
     public override Task<TextEmbedReply> EmbedText(TextEmbedRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -232,7 +232,7 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
             : _tier2.EmbedTextAsync(request, context?.CancellationToken ?? default);
     }
 
-    /// <summary>1h Q6: the faces in an uploaded picture, on the tier-2 pool; refused <c>unavailable</c> without an executor.</summary>
+    /// <summary>The faces in an uploaded picture, on the tier-2 pool; refused <c>unavailable</c> without an executor.</summary>
     public override Task<FacePhotoReply> ReadFacePhoto(FacePhotoRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -248,7 +248,7 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
         return Task.FromResult(new PtzStateReply());
     }
 
-    /// <summary>1k D2: autotrack's pick by point, or its stop. Without analysis every camera is refused not_running.</summary>
+    /// <summary>Autotrack's pick by point, or its stop. Without analysis every camera is refused not_running.</summary>
     public override Task<FollowReply> Follow(FollowRequest request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -257,7 +257,7 @@ public sealed class AiHostService : AiHostControl.AiHostControlBase
             : _runtime.FollowAsync(request, context?.CancellationToken ?? default);
     }
 
-    /// <summary>1k D4: the image motion of autotrack's commands; segments the pipeline cannot take are refused as an invalid argument.</summary>
+    /// <summary>The image motion of autotrack's commands; segments the pipeline cannot take are refused as an invalid argument.</summary>
     public override Task<PtzMotionReply> SetPtzMotion(PtzMotion request, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(request);

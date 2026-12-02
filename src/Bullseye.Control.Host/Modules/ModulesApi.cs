@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Routing;
 
 namespace Bullseye.Control.Host.Modules;
 
-/// <summary>A module's declared resources: estimates until the module's <c>measured</c> is true (D6b).</summary>
+/// <summary>A module's declared resources: estimates until the module's <c>measured</c> is true.</summary>
 public sealed record ModuleBudgetModel(double MemoryMiB, double CpuShare, double GpuSecondsPerHour);
 
 /// <summary>A screen a module adds, and where its menu entry goes: <c>main</c>, <c>settings</c> or <c>none</c>.</summary>
@@ -19,7 +19,7 @@ public sealed record ModuleScreenModel(string Id, string Route, string Menu);
 /// <summary>Some of a module's own settings at one settings target, as its manifest writes it (schema 2).</summary>
 public sealed record ModuleSettingsContributionModel(string Target, string Title, int Order, IReadOnlyList<string> Rows);
 
-/// <summary>What a module adds to the additive extension points: its settings contributions, and the filter condition kinds it adds (1f Task 14).</summary>
+/// <summary>What a module adds to the additive extension points: its settings contributions, and the filter condition kinds it adds.</summary>
 public sealed record ModuleContributesModel(IReadOnlyList<ModuleSettingsContributionModel> Settings, IReadOnlyList<string> FilterConditions);
 
 /// <summary>A permission the module asked for: its name and its level, <c>normal</c>, <c>sensitive</c> or <c>privileged</c>.</summary>
@@ -34,17 +34,17 @@ public sealed record ModuleTableModel(string Database, string Table, bool Shared
 /// </summary>
 public sealed record ModuleDataDependentModel(string Module, string ModuleName, string What, int Count);
 
-/// <summary>What deleting a module's data would take with it, said before the confirmation (1f Task 4 review): none for most modules.</summary>
+/// <summary>What deleting a module's data would take with it, said before the confirmation: none for most modules.</summary>
 public sealed record ModuleDataModel(IReadOnlyList<ModuleDataDependentModel> Dependents);
 
 /// <summary>
-/// One module as the web app sees it. <paramref name="On"/> is on globally or for any camera (D2), and
+/// One module as the web app sees it. <paramref name="On"/> is on globally or for any camera, and
 /// <paramref name="OnCameras"/> names the cameras it is on for whose recordings the user may see (a module's data is read with
 /// ViewRecordings, as plate reads are). <paramref name="State"/> is <c>on</c>, <c>off</c>, <c>failed</c> (a manifest that does not
 /// pass), <c>unavailable</c> (not available yet: the model catalogue has no model at all of a task its manifest names, so there is
 /// nothing to download and it cannot be switched on, whatever its switch holds), <c>no_worker</c> (no worker has
-/// the hardware its manifest requires, 1f D17) or <c>needs_models</c> (on, but the model library lacks a present model of a task its
-/// manifest names that the catalogue has, 1f Q7; never for a module that is off).
+/// the hardware its manifest requires) or <c>needs_models</c> (on, but the model library lacks a present model of a task its
+/// manifest names that the catalogue has; never for a module that is off).
 /// <paramref name="Worker"/> is the worker it is placed on, null for the box itself (and for a module no worker can run), and
 /// <paramref name="Unmet"/> the requirements no worker meets (<c>cpu</c>, <c>intel_gpu</c>, <c>nvidia</c>), empty when placed.
 /// <paramref name="Backlog"/> is its queued tier-2 jobs: null until the tier-2 queue exists.

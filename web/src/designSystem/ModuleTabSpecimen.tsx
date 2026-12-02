@@ -12,7 +12,7 @@ import { formatPercent } from '../screens/format';
 import { DoDont } from './DoDont';
 
 /*
- * A module's tab on Settings › Intelligence (module settings tabs, Task 2) on the design-system page:
+ * A module's tab on Settings › Intelligence on the design-system page:
  * its one home, the switch that reads On while the module runs on any camera, and the Shared card
  * that links to the core tabs. Beside each, the counter-example the owner hit or banned.
  */

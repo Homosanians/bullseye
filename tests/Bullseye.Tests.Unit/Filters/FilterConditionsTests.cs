@@ -5,7 +5,7 @@ using Bullseye.Control.Domain.Notifications;
 
 namespace Bullseye.Tests.Unit.Filters;
 
-/// <summary>The stored form of a filter's conditions: typed, versioned JSON, kinds only added, and the limits of R10.</summary>
+/// <summary>The stored form of a filter's conditions: typed, versioned JSON, kinds only added, and its limits.</summary>
 public sealed class FilterConditionsTests
 {
     private static WeekSchedule Mornings
@@ -48,14 +48,14 @@ public sealed class FilterConditionsTests
         Assert.NotNull(read);
         Assert.Equal(json, read.ToJson());
         Assert.StartsWith("""{"version":1,"all":[{"kind":"camera",""", json, StringComparison.Ordinal);
-        // Every kind but the retired counted one (F8 item 7), which a stored filter is still read with and a new one is refused.
+        // Every kind but the retired counted one, which a stored filter is still read with and a new one is refused.
         Assert.Equal(["conditions[" + (EveryKind.All.Count - 1) + "]"], FilterConditions.Check(read).Select(problem => problem.Path));
     }
 
     [Fact]
     public void A_person_and_an_unknown_face_read_back_as_written_without_Search_s_cameras()
     {
-        // 1h Task 13: Search's camera scope is its own, never stored with a saved filter.
+        // Search's camera scope is its own, never stored with a saved filter.
         var conditions = new FilterConditions(
         [
             new IdentityMatchCondition(["p-a", "p-b"]) { Cameras = new HashSet<string>(["gate"]) },

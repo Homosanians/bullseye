@@ -71,7 +71,7 @@ public static class DeliveryPolicies
 
     /// <summary>
     /// Runs the steps in their order, then the critical guarantee. A step that throws is passed over: the plan stays as it was before it,
-    /// <paramref name="failed"/> is told, and the rest run.
+    /// <paramref name="failed"/> is told, and the rest run (a module never brings Bullseye down).
     /// </summary>
     public static DeliveryPlan Run(IEnumerable<(int Order, IDeliveryPolicy Step)> steps, DeliveryRequest request, Action<IDeliveryPolicy, Exception>? failed = null)
     {

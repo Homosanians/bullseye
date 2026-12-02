@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// <c>/api/v1/settings/modes/{modeId}</c> (modes plan, Task 4): a mode's own values, for admins. Only <c>autotrack.enabled</c> varies by mode. The other
+/// <c>/api/v1/settings/modes/{modeId}</c>: a mode's own values, for admins. Only <c>autotrack.enabled</c> varies by mode. The other
 /// settings screens show the stored values, never the active mode's.
 /// </summary>
 public sealed class SettingsApiModeTests
@@ -60,7 +60,7 @@ public sealed class SettingsApiModeTests
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await UsersApiTests.SignInAdminAsync(host);
         await host.Client.PutAsync(Away, Body(new Dictionary<string, object> { ["autotrack.enabled"] = true }));
-        host.Services.GetRequiredService<ModeClock>().Switch(BuiltInModes.Away, ManualHold.Indefinite, new ModeActor(ModeActor.User, "user-anna", "Anna"));
+        host.Services.GetRequiredService<ModeClock>().Switch(BuiltInModes.Away, ManualHold.Indefinite, new ModeActor(ModeActor.User, "user-usera", "Usera"));
 
         (_, JsonElement global) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/settings"));
 
@@ -93,18 +93,18 @@ public sealed class SettingsApiModeTests
         await UsersApiTests.SignInAdminAsync(host);
         await UsersApiTests.CreateAsync(host.Client, new
         {
-            name = "Vera",
+            name = "Userf",
             level = "viewOnly",
             viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() },
             password = "a-long-enough-password",
         });
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(userf, "Userf");
 
         (HttpStatusCode unknown, _) = await UsersApiTests.ReadAsync(await host.Client.GetAsync("api/v1/settings/modes/night"));
         (HttpStatusCode unknownPut, _) = await UsersApiTests.ReadAsync(await host.Client.PutAsync("api/v1/settings/modes/night", Body(new Dictionary<string, object>())));
-        (HttpStatusCode read, _) = await UsersApiTests.ReadAsync(await vera.GetAsync(Away));
-        (HttpStatusCode save, _) = await UsersApiTests.ReadAsync(await vera.PutAsync(Away, Body(new Dictionary<string, object> { ["autotrack.enabled"] = true })));
+        (HttpStatusCode read, _) = await UsersApiTests.ReadAsync(await userf.GetAsync(Away));
+        (HttpStatusCode save, _) = await UsersApiTests.ReadAsync(await userf.PutAsync(Away, Body(new Dictionary<string, object> { ["autotrack.enabled"] = true })));
 
         Assert.Equal(HttpStatusCode.NotFound, unknown);
         Assert.Equal(HttpStatusCode.NotFound, unknownPut);

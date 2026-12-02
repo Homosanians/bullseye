@@ -3,8 +3,8 @@ using Bullseye.Control.Host.Hosting;
 namespace Bullseye.Control.Host.Analysis;
 
 /// <summary>
-/// Whether the AI host is wanted: true while any module has work for it (1f D18): a camera with <c>detection.enabled</c> (1d Q3,
-/// a project decision), or a camera with a module such as plates on, whose tier-2 jobs run with detection off everywhere. On this box it writes
+/// Whether the AI host is wanted: true while any module has work for it: a camera with <c>detection.enabled</c>,
+/// or a camera with a module such as plates on, whose tier-2 jobs run with detection off everywhere. On this box it writes
 /// &lt;data&gt;/ai/run while that is so and deletes it otherwise, and the supervisor runs the AI host only while the file is there. For an
 /// AI host on another machine there is no file (null path): only the answer, which the client asks before it dials. May be used from
 /// several threads at once.
@@ -54,7 +54,7 @@ public sealed class AnalysisSupervisorMarker : IDisposable
     }
 
     /// <summary>
-    /// D18 (1f): the AI host is wanted while the tier-2 queue holds work too, and for a few minutes after (the dispatcher keeps that).
+    /// The AI host is wanted while the tier-2 queue holds work too, and for a few minutes after (the dispatcher keeps that).
     /// Wanted is the configuration's word (<see cref="Update"/>) or this one.
     /// </summary>
     public void UpdateTier2(bool work)
@@ -68,7 +68,7 @@ public sealed class AnalysisSupervisorMarker : IDisposable
     }
 
     /// <summary>
-    /// Analysis replay (D14): the AI host is wanted while a replay runs, even on a box with detection off on every camera. The
+    /// Analysis replay: the AI host is wanted while a replay runs, even on a box with detection off on every camera. The
     /// configuration pusher pushes the box's configuration meanwhile (<see cref="ReplayChanged"/>), so the AI host has a model in force.
     /// </summary>
     public void UpdateReplay(bool running)

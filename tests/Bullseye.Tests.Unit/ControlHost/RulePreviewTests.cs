@@ -11,7 +11,7 @@ using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The preview of a drafted rule (1d Task 15b): what it would have matched in the last 24 hours, read from the stored objects and
+/// The preview of a drafted rule: what it would have matched in the last 24 hours, read from the stored objects and
 /// the zones they were in, never from the detector; and only on cameras the one asking may see.
 /// </summary>
 public sealed class RulePreviewTests

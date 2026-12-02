@@ -2,7 +2,7 @@ using Bullseye.Ai.Domain.Detection;
 
 namespace Bullseye.Ai.Testing;
 
-/// <summary>The <c>colorblob</c> family (D19): registered like any family, with no model file. E2e builds only.</summary>
+/// <summary>The <c>colorblob</c> family: registered like any family, with no model file. E2e builds only.</summary>
 public sealed class ColorBlobFamily : IDetectorFamily
 {
     public const string FamilyName = "colorblob";

@@ -11,7 +11,9 @@ events. Nothing is deleted.
 
 ## Starting a measurement
 
-Only admins can start one. Face recognition must be on.
+Only admins can start one. Face recognition must be on. In the app, open **System**, find the **Face coverage** card and press **Run**
+(**Run again** once there is a result). The card uses the default days and sample, shows the progress while it runs, and says why if one
+already runs. Through the API:
 
 ```
 POST /api/v1/faces/coverage
@@ -27,7 +29,7 @@ returns the latest measurement, with the dense re-read's
 counts so far, whether face recognition is on or off. It returns 404 before the first measurement. Only one measurement runs at a time:
 while one is planning, or while any of its re-read work is still queued (also work left from before a restart), starting another answers 409.
 
-The latest measurement is shown on the **System** page, in the **Face coverage** card, which appears once there is one. It is kept in
+The latest measurement is shown on the **System** page, in the **Face coverage** card, which admins see while face recognition is on, with a result or without. It is kept in
 memory only, so a restart forgets it.
 
 ## What the analysis counts
@@ -51,11 +53,14 @@ The answer also holds the spread of face heights (under 40, 40 to 79, 80 to 119,
 
 Some of these explain how faces get lost:
 
-- **Nearest cut.** The second pass reads a track at the moments its box was largest while wholly inside the picture. A person walking
-  towards a camera is often cut at the bottom of the picture when nearest, so that moment is never read again.
-- **Second pass skipped.** The second pass runs only when no face read so far has a confidence at or above the least confidence (the
-  camera's match threshold, `faces.match_threshold`; a face marked small never counts). One such read made far away stops the near
-  read. The jobs themselves are gone once done, so this is worked out from the faces: every face of the track came from its first job, and
+- **Nearest cut.** A person walking towards a camera is often cut at the bottom of the picture when nearest. Before December 2026 the
+  second pass read only boxes wholly inside the picture, so that moment was never read again; now a box cut at the bottom is read too
+  (see [How faces are picked](./faces.md#how-faces-are-picked)), and a high count here is no longer a loss by itself. The count is
+  unchanged, so tracks of before and after compare.
+- **Second pass skipped.** Before December 2026 the second pass ran only when no face read so far had a confidence at or above the least
+  confidence (the camera's match threshold, `faces.match_threshold`; a face marked small never counted), so one such read made far away
+  stopped the near read. Now only a sure name skips it (two faces agree and the best could be a sample), so a track counts here when it
+  is older, was named surely, or its second pass found no face. The jobs themselves are gone once done, so this is worked out from the faces: every face of the track came from its first job, and
   one of them reached the least confidence. A second pass that ran and found no face counts as skipped too.
 - **Head estimate.** A standing person's head is about a seventh (1/7) of their height. The estimate is a seventh of the largest box's
   height, in the main stream's pixels. A box cut at an edge is shorter than the person, so for such a track the estimate is lower than the

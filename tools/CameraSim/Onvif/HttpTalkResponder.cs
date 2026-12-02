@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Http.Features;
 namespace Bullseye.Tools.CameraSim.Onvif;
 
 /// <summary>
-/// The Dahua-shaped HTTP audio API of the simulator's <c>dahua-talk</c> camera (Phase 1e, talk; spike V10): on the camera's own port,
+/// The Dahua-shaped HTTP audio API of the simulator's <c>dahua-talk</c> camera (talk): on the camera's own port,
 /// <c>GET /cgi-bin/devAudioOutput.cgi?action=getCollect</c> answers <c>result=</c> and the number of audio outputs, and
 /// <c>POST /cgi-bin/audio.cgi?action=postAudio…</c> takes G.711 A-law in its body and plays it on <see cref="Speaker"/>. Both ask for the
 /// simulator's login as HTTP digest (<c>qop=auth</c>). Like the real camera, the talk body is raw G.711 under a declared length, read until

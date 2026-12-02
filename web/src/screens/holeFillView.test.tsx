@@ -14,7 +14,7 @@ import { Live } from './Live';
 import { withoutFollow } from './withoutFollow';
 
 /*
- * A stall of the camera's main stream is a hole of 1.5 s in the coverage of main (Task 86). HQ
+ * A stall of the camera's main stream is a hole of 1.5 s in the coverage of main. HQ
  * plays; where the picture reaches the hole and low quality has footage, low quality plays over it
  * with a badge, and HQ comes back where its footage does. The bar keeps showing HQ.
  */

@@ -14,11 +14,11 @@ public readonly record struct Similarity(double A, double B, double Tx, double T
 }
 
 /// <summary>
-/// The five-point alignment of the 1h spike (<c>faces_bench.py align</c>, as insightface's <c>norm_crop</c>): the least-squares similarity
+/// The five-point alignment of the face comparison (as insightface's <c>norm_crop</c>): the least-squares similarity
 /// taking the detector's five landmarks (eyes, nose, mouth corners) onto ArcFace's 112 px template, then one warp of the frame's original
 /// pixels into the crop, bilinear, black outside the frame (OpenCV's <c>warpAffine</c> defaults). The crop is cut straight from the decoded
 /// main-stream frame: never from the detector's scaled-down canvas, never from an enlarged or enhanced copy. A face smaller than 112 px
-/// is enlarged by this geometry alone, as the spike measured it (V4); nothing adds detail. Pure.
+/// is enlarged by this geometry alone, as the face comparison measured it; nothing adds detail. Pure.
 /// </summary>
 public static class FaceAlign
 {

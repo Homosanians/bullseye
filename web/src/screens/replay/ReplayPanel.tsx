@@ -63,7 +63,7 @@ interface Tried {
 
 const NOTHING_TRIED: Tried = { numbers: {} };
 
-/** The known differences between a replay and what live analysis did (spec, its amendments and Task 3's notes). */
+/** The known differences between a replay and what live analysis did. */
 const KNOWN = [
   'droppedFrames',
   'settings',

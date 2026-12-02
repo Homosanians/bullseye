@@ -4,7 +4,7 @@ namespace Bullseye.Ai.Domain.Plates;
 public readonly record struct PlateSlot(char Character, double Confidence);
 
 /// <summary>
-/// One read of one plate (D19): the reader's fixed slots, each with its character and confidence, the pad marking an empty slot.
+/// One read of one plate: the reader's fixed slots, each with its character and confidence, the pad marking an empty slot.
 /// <see cref="Text"/> is the characters without the pad; <see cref="Confidence"/> the lowest of their confidences, so one doubtful
 /// character makes the whole read doubtful.
 /// </summary>
@@ -18,7 +18,7 @@ public sealed record PlateRead(IReadOnlyList<PlateSlot> Slots, char Pad)
 }
 
 /// <summary>
-/// What a fixed-slot reader gives for one plate (D19): for each of its <see cref="Slots"/>, a probability for every character of its
+/// What a fixed-slot reader gives for one plate: for each of its <see cref="Slots"/>, a probability for every character of its
 /// <see cref="Alphabet"/>, slot after slot; its <see cref="Pad"/> marks an empty slot. The formats are decoded from these
 /// (<see cref="PlateDecoder"/>), never from the likeliest characters alone.
 /// </summary>

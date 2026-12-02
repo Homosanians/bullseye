@@ -14,14 +14,14 @@ using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// F1: a box with today's rules, views, mutes, matrix rows and review marks becomes a box with filters, and loses nothing. The
+/// A project decision, the filters copy: a box with today's rules, views, mutes, matrix rows and review marks becomes a box with filters, and loses nothing. The
 /// fixture starts at schema 16 (before filters) and opens at the latest, as an update does.
 /// </summary>
 public sealed class FilterMigrationTests : IDisposable
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 5, 9, 0, 0, TimeSpan.Zero);
 
-    private static readonly string[] Users = ["anna", "ivan"];
+    private static readonly string[] Users = ["usera", "userb"];
     private static readonly string[] ControlTables = ["alert_rules", "feed_views", "rule_mutes", "notification_rules", "users"];
     private static readonly string[] LogTables = ["alert_matches", "alert_marks"];
 
@@ -112,7 +112,7 @@ public sealed class FilterMigrationTests : IDisposable
     [Fact]
     public void The_backfill_gives_each_rule_filter_its_facts_by_id_and_raises_its_revision_once()
     {
-        // F2, the controller's ruling after F1: Stays gets its dwell, Enters "entered moving", a rule with no zone its first confirmed step,
+        // The facts backfill: Stays gets its dwell, Enters "entered moving", a rule with no zone its first confirmed step,
         // the schedule is read at the moment of the match, the built-in rule is counted.
         FilterFactsBackfill backfill = Backfill();
         Assert.Null(backfill.Run());
@@ -172,8 +172,8 @@ public sealed class FilterMigrationTests : IDisposable
         FilterStore store = new(_database, _time);
 
         // By the rule's id where the entry names it, else by the rule's name in the words; an "updated" entry never counts.
-        Assert.Equal("anna", store.Find("r-door")!.CreatedBy);
-        Assert.Equal("ivan", store.Find("r-cars")!.CreatedBy);
+        Assert.Equal("usera", store.Find("r-door")!.CreatedBy);
+        Assert.Equal("userb", store.Find("r-cars")!.CreatedBy);
         Assert.Null(store.Find("r-stays")!.CreatedBy);
         Assert.Null(store.Find("r-events")!.CreatedBy);
     }
@@ -185,20 +185,20 @@ public sealed class FilterMigrationTests : IDisposable
 
         FilterStore store = new(_database, _time);
         Assert.Equal(1, copy.Pending);
-        Assert.Null(store.Find("v-anna-cars"));
-        Assert.DoesNotContain(store.Places("anna"), place => place.FilterId == "v-anna-cars");
+        Assert.Null(store.Find("v-usera-cars"));
+        Assert.DoesNotContain(store.Places("usera"), place => place.FilterId == "v-usera-cars");
         using (SqliteConnection connection = _database.Connect())
         {
-            Assert.Equal(["v-anna-cars"], FilterMigration.PendingViews(connection, null));
+            Assert.Equal(["v-usera-cars"], FilterMigration.PendingViews(connection, null));
         }
 
-        // The view itself stays as it was, for its route and for F5.
-        Assert.Single(Column(_database.Connect(), "SELECT id FROM feed_views WHERE id = 'v-anna-cars';"));
+        // The view itself stays as it was, for its route and for the sync.
+        Assert.Single(Column(_database.Connect(), "SELECT id FROM feed_views WHERE id = 'v-usera-cars';"));
 
         // A second copy skips it again and keeps it pending.
         FilterCopy again = _database.Write((connection, transaction) => FilterMigration.Copy(connection, transaction, Now, new Dictionary<string, string>()));
         Assert.Equal(1, again.Pending);
-        Assert.Null(store.Find("v-anna-cars"));
+        Assert.Null(store.Find("v-usera-cars"));
     }
 
     [Fact]
@@ -218,16 +218,16 @@ public sealed class FilterMigrationTests : IDisposable
         Migration().Run();
 
         FilterStore store = new(_database, _time);
-        Filter street = store.Find("v-anna-street")!;
-        Assert.Equal(("No street", "anna", FilterVisibility.Private, "anna", 1), (street.Name, street.OwnerUserId, street.Visibility, street.CreatedBy, street.Revision));
+        Filter street = store.Find("v-usera-street")!;
+        Assert.Equal(("No street", "usera", FilterVisibility.Private, "usera", 1), (street.Name, street.OwnerUserId, street.Visibility, street.CreatedBy, street.Revision));
         Assert.Equal(
             """{"version":1,"all":[{"kind":"label","include":[],"leaveOut":[]},{"kind":"zone","include":[],"leaveOut":[{"name":"Street"}]}]}""",
             street.Conditions!.ToJson());
 
-        // Ivan cannot use Anna's filters; both use the built-ins and the public ones.
-        Assert.Equal(["v-ivan-people"], store.Usable("ivan").Where(filter => filter.Visibility == FilterVisibility.Private).Select(filter => filter.Id));
-        Assert.Equal(1, store.PrivateCount("anna"));
-        Assert.Contains(store.Usable("ivan"), filter => filter.Id == "r-door");
+        // Userb cannot use Usera's filters; both use the built-ins and the public ones.
+        Assert.Equal(["v-userb-people"], store.Usable("userb").Where(filter => filter.Visibility == FilterVisibility.Private).Select(filter => filter.Id));
+        Assert.Equal(1, store.PrivateCount("usera"));
+        Assert.Contains(store.Usable("userb"), filter => filter.Id == "r-door");
     }
 
     [Fact]
@@ -237,13 +237,13 @@ public sealed class FilterMigrationTests : IDisposable
 
         FilterStore store = new(_database, _time);
         Assert.Equal(
-            [BuiltInFilters.AllEventsId, BuiltInFilters.DetectionsId, "r-door", "r-cars", "r-stays", "r-events", "v-anna-street"],
-            store.Places("anna").Select(place => place.FilterId));
+            [BuiltInFilters.AllEventsId, BuiltInFilters.DetectionsId, "r-door", "r-cars", "r-stays", "r-events", "v-usera-street"],
+            store.Places("usera").Select(place => place.FilterId));
         Assert.Equal(
-            [BuiltInFilters.AllEventsId, BuiltInFilters.DetectionsId, "r-door", "r-cars", "r-stays", "r-events", "v-ivan-people"],
-            store.Places("ivan").Select(place => place.FilterId));
-        Assert.All(store.Places("anna"), place => Assert.False(place.Pinned || place.Hidden));
-        Assert.Equal(Enumerable.Range(0, 7), store.Places("anna").Select(place => place.Position));
+            [BuiltInFilters.AllEventsId, BuiltInFilters.DetectionsId, "r-door", "r-cars", "r-stays", "r-events", "v-userb-people"],
+            store.Places("userb").Select(place => place.FilterId));
+        Assert.All(store.Places("usera"), place => Assert.False(place.Pinned || place.Hidden));
+        Assert.Equal(Enumerable.Range(0, 7), store.Places("usera").Select(place => place.Position));
     }
 
     [Fact]
@@ -260,7 +260,7 @@ public sealed class FilterMigrationTests : IDisposable
         Assert.All(Column(_database.Connect(), "SELECT rule_id FROM rule_mutes;"), id => Assert.Contains(id, filters));
         Assert.All(Column(_database.Connect(), $"SELECT substr(trigger, {Rule.TriggerPrefix.Length + 1}) FROM notification_rules WHERE trigger LIKE 'alert_rule.%';"), id => Assert.Contains(id, filters));
         Assert.All(Column(_log.Connect(), "SELECT rule_id FROM alert_matches;"), id => Assert.Contains(id, filters));
-        Assert.Equal(["m-1|anna", "m-2|ivan"], Column(_log.Connect(), "SELECT alert_id || '|' || user_id FROM alert_marks ORDER BY alert_id;"));
+        Assert.Equal(["m-1|usera", "m-2|userb"], Column(_log.Connect(), "SELECT alert_id || '|' || user_id FROM alert_marks ORDER BY alert_id;"));
     }
 
     [Fact]
@@ -270,7 +270,7 @@ public sealed class FilterMigrationTests : IDisposable
         Assert.Null(Migration().Run());
         Assert.True(Migration().HasRun());
 
-        // F5's second copy: a rule the old routes wrote in between comes across; nothing is made twice.
+        // The sync's second copy: a rule the old routes wrote in between comes across; nothing is made twice.
         _database.Write((connection, transaction) =>
         {
             new AlertRuleStore(_database, _time).Insert(connection, transaction, Rules[0] with { Id = "r-new", Name = "New", Position = 9 });
@@ -279,7 +279,7 @@ public sealed class FilterMigrationTests : IDisposable
         FilterCopy again = _database.Write((connection, transaction) => FilterMigration.Copy(connection, transaction, Now, new Dictionary<string, string>()));
 
         Assert.Equal(new FilterCopy(1, 0, 6, 2, 1), again);
-        Assert.Equal("r-new", new FilterStore(_database, _time).Places("ivan")[^1].FilterId);
+        Assert.Equal("r-new", new FilterStore(_database, _time).Places("userb")[^1].FilterId);
     }
 
     [Fact]
@@ -310,7 +310,7 @@ public sealed class FilterMigrationTests : IDisposable
         // A public filter of a view's id: the copy skips it, and the check then refuses, since it is not a private filter of the view's owner.
         _database.Write((connection, transaction) =>
         {
-            FilterStore.Insert(connection, transaction, new Filter("v-ivan-people", "Squatter", null, FilterVisibility.Public, null, FilterConditions.Everything, 1, null, Now, Now));
+            FilterStore.Insert(connection, transaction, new Filter("v-userb-people", "Squatter", null, FilterVisibility.Public, null, FilterConditions.Everything, 1, null, Now, Now));
             return 0;
         });
 
@@ -318,9 +318,9 @@ public sealed class FilterMigrationTests : IDisposable
 
         Assert.False(Migration().HasRun());
         Assert.Equal(
-            [BuiltInFilters.AllEventsId, BuiltInFilters.DetectionsId, "v-ivan-people"],
+            [BuiltInFilters.AllEventsId, BuiltInFilters.DetectionsId, "v-userb-people"],
             new FilterStore(_database, _time).All().Select(filter => filter.Id).Order(StringComparer.Ordinal));
-        Assert.Empty(new FilterStore(_database, _time).Places("anna"));
+        Assert.Empty(new FilterStore(_database, _time).Places("usera"));
     }
 
     [Fact]
@@ -366,17 +366,17 @@ public sealed class FilterMigrationTests : IDisposable
         Migration().Run();
         _database.Write((connection, transaction) =>
         {
-            FilterStore.Insert(connection, transaction, new Filter("p-made", "Made by Anna", null, FilterVisibility.Public, null, FilterConditions.Everything, 1, "anna", Now, Now));
+            FilterStore.Insert(connection, transaction, new Filter("p-made", "Made by Usera", null, FilterVisibility.Public, null, FilterConditions.Everything, 1, "usera", Now, Now));
             using SqliteCommand command = connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = "DELETE FROM users WHERE id = 'anna';";
+            command.CommandText = "DELETE FROM users WHERE id = 'usera';";
             return command.ExecuteNonQuery();
         });
 
         FilterStore store = new(_database, _time);
-        Assert.Equal("anna", store.Find("p-made")!.CreatedBy);
-        Assert.Null(store.Find("v-anna-street"));
-        Assert.Empty(store.Places("anna"));
+        Assert.Equal("usera", store.Find("p-made")!.CreatedBy);
+        Assert.Null(store.Find("v-usera-street"));
+        Assert.Empty(store.Places("usera"));
     }
 
     private sealed class BrokenClock : TimeProvider
@@ -395,13 +395,13 @@ public sealed class FilterMigrationTests : IDisposable
                 Execute(connection, transaction, $"INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES ('{user}', '{user}', '{user}', 'x', 'viewer', 0);");
             }
 
-            View(connection, transaction, "v-anna-street", "anna", "No street", 0,
+            View(connection, transaction, "v-usera-street", "usera", "No street", 0,
                 new FeedFilter(RuleConditions.Any with { Zones = new Pick<ZonePick>([], [ZonePick.ByName("Street")]) }, Pick.Any<string>(), null));
-            View(connection, transaction, "v-anna-cars", "anna", "Urgent cars", 1,
+            View(connection, transaction, "v-usera-cars", "usera", "Urgent cars", 1,
                 new FeedFilter(RuleConditions.Any with { Labels = Pick.Only("car") }, Pick.Only("r-cars"), NoticeLevel.Critical));
-            View(connection, transaction, "v-ivan-people", "ivan", "People", 0, new FeedFilter(RuleConditions.Any with { Labels = Pick.Only("person") }, Pick.Any<string>(), null));
+            View(connection, transaction, "v-userb-people", "userb", "People", 0, new FeedFilter(RuleConditions.Any with { Labels = Pick.Only("person") }, Pick.Any<string>(), null));
             Execute(connection, transaction, $"INSERT INTO meta (key, value) VALUES ('{DayOneMigration.DoneKey}', '1');");
-            Execute(connection, transaction, "INSERT INTO notification_rules (user_id, trigger, push, email) VALUES ('anna', 'alert_rule.r-door', 1, 0), ('ivan', 'alert_rule.r-door', 0, 1);");
+            Execute(connection, transaction, "INSERT INTO notification_rules (user_id, trigger, push, email) VALUES ('usera', 'alert_rule.r-door', 1, 0), ('userb', 'alert_rule.r-door', 0, 1);");
             return 0;
         });
     }
@@ -416,7 +416,7 @@ public sealed class FilterMigrationTests : IDisposable
                 rules.Insert(connection, transaction, rule);
             }
 
-            Execute(connection, transaction, "INSERT INTO rule_mutes (user_id, rule_id, until_ms) VALUES ('anna', 'r-door', 9999999999999), ('ivan', 'r-cars', 9999999999999);");
+            Execute(connection, transaction, "INSERT INTO rule_mutes (user_id, rule_id, until_ms) VALUES ('usera', 'r-door', 9999999999999), ('userb', 'r-cars', 9999999999999);");
             return 0;
         });
     }
@@ -427,12 +427,12 @@ public sealed class FilterMigrationTests : IDisposable
             INSERT INTO alert_matches (id, rule_id, rule_name, urgency, camera_id, event_id, object_id, review_item_id, start_ms, end_ms, trigger, zones, updated_ms)
             VALUES ('m-1', 'r-door', 'Front door', 'critical', 'door', 'e-1', 'o-1', NULL, 1, NULL, 'enters', '["z-porch"]', 1),
                    ('m-2', 'r-cars', 'Cars at night', 'normal', 'gate', 'e-2', 'o-2', NULL, 2, NULL, 'enters', '[]', 2);
-            INSERT INTO alert_marks (alert_id, user_id, reviewed_ms) VALUES ('m-1', 'anna', 3), ('m-2', 'ivan', 4);
+            INSERT INTO alert_marks (alert_id, user_id, reviewed_ms) VALUES ('m-1', 'usera', 3), ('m-2', 'userb', 4);
             INSERT INTO audit (at_ms, actor_kind, actor_id, actor_name, action, outcome, target, description) VALUES
-                (1, 'user', 'anna', 'anna', 'alert_rule_changed', 'done', NULL, 'anna created the alert rule Front door.'),
-                (2, 'user', 'ivan', 'ivan', 'alert_rule_changed', 'done', NULL, 'ivan updated the alert rule Loitering.'),
-                (3, 'user', 'ivan', 'ivan', 'alert_rule_changed', 'done', 'r-cars', 'ivan created the alert rule Cars.'),
-                (4, 'user', 'anna', 'anna', 'alert_rule_changed', 'done', NULL, 'anna created the alert rule Cars at night.');
+                (1, 'user', 'usera', 'usera', 'alert_rule_changed', 'done', NULL, 'usera created the alert rule Front door.'),
+                (2, 'user', 'userb', 'userb', 'alert_rule_changed', 'done', NULL, 'userb updated the alert rule Loitering.'),
+                (3, 'user', 'userb', 'userb', 'alert_rule_changed', 'done', 'r-cars', 'userb created the alert rule Cars.'),
+                (4, 'user', 'usera', 'usera', 'alert_rule_changed', 'done', NULL, 'usera created the alert rule Cars at night.');
             """);
         return 0;
     });

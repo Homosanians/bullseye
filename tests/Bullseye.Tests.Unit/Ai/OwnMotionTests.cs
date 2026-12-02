@@ -4,7 +4,7 @@ using Bullseye.Ai.Domain.Tracking;
 
 namespace Bullseye.Tests.Unit.Ai;
 
-/// <summary>1k D4: the tracker's shift by the image motion of autotrack's own moves, the motion plan, and D26 for every other move.</summary>
+/// <summary>The tracker's shift by the image motion of autotrack's own moves, the motion plan, and the PTZ move's end for every other move.</summary>
 public class OwnMotionTests
 {
     private static Box At(float centreX, float width = 0.1f) => new(centreX - (width / 2f), 0.4f, centreX + (width / 2f), 0.6f);
@@ -265,7 +265,7 @@ public class OwnMotionTests
     }
 
     // A person standing at 0.2 is tracked; then our pan moves the picture by 0.3 in 0.2 s, far more than the box's width in one
-    // detector step, from rest. The move ends as our own, so D26's end of every track decides nothing here.
+    // detector step, from rest. The move ends as our own, so the PTZ move's end of every track decides nothing here.
     private static PipelineRig JumpByOwnPan(bool withPlan)
     {
         PipelineRig rig = Ptz();
@@ -288,7 +288,7 @@ public class OwnMotionTests
         return rig;
     }
 
-    // As D26's own test: a parked car remembered, then a walker reported and live.
+    // As the PTZ move's own test: a parked car remembered, then a walker reported and live.
     private static PipelineRig WalkerBesideAParkedCar()
     {
         PipelineRig rig = Ptz();

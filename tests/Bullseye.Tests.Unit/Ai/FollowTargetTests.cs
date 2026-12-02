@@ -5,7 +5,7 @@ using Bullseye.Ai.Domain.Pipeline;
 
 namespace Bullseye.Tests.Unit.Ai;
 
-/// <summary>1k D2, D3: autotrack's pick by point, the followed track's box at every detector step, and the gate held on while it is followed.</summary>
+/// <summary>Autotrack's pick by point, the followed track's box at every detector step, and the gate held on while it is followed.</summary>
 public class FollowTargetTests
 {
     [Fact]
@@ -40,7 +40,7 @@ public class FollowTargetTests
         long right = rig.Pipeline.Follow(0.64f, 0.6f, [], token: 1).Number;
         rig.Pipeline.StopFollow();
 
-        // 1k Task 11: no point, the track by its number; the one at the left is not picked though it is first.
+        // No point, the track by its number; the one at the left is not picked though it is first.
         FollowOutcome outcome = rig.Pipeline.FollowTrack(right, ["person"], token: 2);
         Assert.Null(outcome.Refused);
         Assert.Equal(right, outcome.Number);
@@ -223,7 +223,7 @@ public class FollowTargetTests
     [Fact]
     public void A_followed_track_never_seen_moving_is_reported_as_it_ends()
     {
-        // Autotrack can follow a person still short of D23's moved test (a click, or a retake near the lost target's path). The camera turned for
+        // Autotrack can follow a person still short of the moved test (a click, or a retake near the lost target's path). The camera turned for
         // them: their track ending leaves an object and an event, not nothing.
         PipelineRig rig = Standing(0.3);
         FollowOutcome outcome = rig.Pipeline.Follow(0.34f, 0.6f, ["person"]);
@@ -260,7 +260,7 @@ public class FollowTargetTests
     [Fact]
     public void An_unfollowed_person_never_seen_moving_who_leaves_is_still_not_reported()
     {
-        // D23 as before, off a PTZ move and off a follow: a standing detection that goes is no object.
+        // The moved test as before, off a PTZ move and off a follow: a standing detection that goes is no object.
         PipelineRig rig = Standing(0.3);
 
         rig.Run(2, 9, _ => []);

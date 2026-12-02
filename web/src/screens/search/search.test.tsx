@@ -13,6 +13,9 @@ import { STILL_AT_HEADER, StillLoader, StillLoaderContext } from '../../search/s
 import { AREAS, type Area } from '../areas';
 import { Events } from '../events/Events';
 import { legacyEventsHref } from '../events/eventsAddress';
+import { cssClass } from '../../test/cssClass';
+import searchStyles from './search.module.css';
+import titleCountStyles from '../../components/TitleCount.module.css';
 
 // The days of the box are the zone's: pinned here, whatever zone the test runs in.
 vi.mock('./searchZone', async (importOriginal) => ({
@@ -23,7 +26,7 @@ vi.mock('./searchZone', async (importOriginal) => ({
 const area = AREAS.find((candidate) => candidate.id === 'events') as Area;
 
 /**
- * Search is the Events page now (E-R1): an old Search address opens it on the same results, so
+ * Search is the Events page now: an old Search address opens it on the same results, so
  * these tests give it the address an old `#/search?…` turns into.
  */
 const eventsPathOf = (searchPath: string) =>
@@ -113,8 +116,13 @@ function renderSearch({
   return { box, sent, sockets, user: userEvent.setup(), ...view };
 }
 
-const COUNT = /^[\d,]+\+? results?$/;
-const loaded = () => screen.findByText(COUNT);
+/** The title of the count over the results (TitleCount): "Results 50+". */
+const COUNT = 'Results';
+/** The count over the results, title and figure ("Results 50+"), once the results are in. */
+const loaded = async () => {
+  const title = await screen.findByText(COUNT);
+  return title.parentElement ?? title;
+};
 /** The results, one element each, whatever the layout. */
 const results = () =>
   [...document.querySelectorAll<HTMLElement>('section section[aria-label] > ul > li')].filter(
@@ -554,7 +562,10 @@ test('load more pages by next and no result appears twice', async () => {
 
 test('the count says a thousand plus when there are more', async () => {
   renderSearch({ path: '?range=30d' });
-  expect(await screen.findByText('1,000+ results')).toBeInTheDocument();
+  // The title, then the count (TitleCount): "Results 1,000+", never "1,000+ results".
+  const count = await screen.findByText('1,000+');
+  expect(count).toHaveClass(cssClass(titleCountStyles, 'count'));
+  expect(count.parentElement).toHaveTextContent(/^Results 1,000\+$/);
 });
 
 test('a result with no end is happening now and the others have a length', async () => {
@@ -677,7 +688,7 @@ test('the empty and the error states say what to do', async () => {
   const empty = renderSearch({ answer: () => ({ items: [], total: { count: 0, more: false } }) });
   expect(await screen.findByText('No events match')).toBeInTheDocument();
   expect(screen.getByText('Try a longer time range or fewer filters.')).toBeInTheDocument();
-  expect(screen.getByText('0 results')).toBeInTheDocument();
+  expect(screen.getByText('Results').parentElement).toHaveTextContent(/^Results 0$/);
   empty.unmount();
 
   const state = renderFailing(500, 'The search is down');
@@ -731,7 +742,8 @@ function arriving(id: string, overrides: Partial<BoxEventModel> = {}): BoxEventM
 }
 
 /** The count's number, as the line above the results says it. */
-const countOf = () => Number(screen.getByText(COUNT).textContent.replace(/\D/g, ''));
+const countOf = () =>
+  Number((screen.getByText(COUNT).parentElement?.textContent ?? '').replace(/\D/g, ''));
 const resultIds = () => results().map((item) => item.dataset.eventId);
 const settle = () =>
   act(async () => {
@@ -1050,7 +1062,7 @@ test('on a wide screen the filters sit beside the cards and each card names its 
     const card = results().find((item) => item.textContent.includes('Person'));
     expect(card).toBeDefined();
     // A visible word beside the glyph, and the same facts in words for a screen reader.
-    const word = (card as HTMLElement).querySelector('.cardKindWord');
+    const word = (card as HTMLElement).querySelector(`.${cssClass(searchStyles, 'cardKindWord')}`);
     expect(word).toHaveTextContent('Person');
     expect((card as HTMLElement).querySelector('.sr-only')).toHaveTextContent(
       /^Gate at [^.]+\. Person\. \d+ s/,

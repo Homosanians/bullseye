@@ -1,7 +1,7 @@
 # Hub-unit captures
 
-The media core's own units for CameraSim's two sub streams, recorded by `tools/AiSpike --capture` (block 1d, Task 1) through the real RTSP
-ingest (`RtspStreamReceiver`, `VideoAccessUnitBuilder`, the unified timeline). They are the contract fixtures of Task 8's decoder: frame by
+The media core's own units for CameraSim's two sub streams, recorded by `tools/AiSpike --capture` through the real RTSP
+ingest (`RtspStreamReceiver`, `VideoAccessUnitBuilder`, the unified timeline). They are the contract fixtures of the AI host's decoder: frame by
 frame, never a demuxed file. The content is synthetic (`testsrc2`), about 22 s each, 640 x 360.
 
 | File | Stream | Units |

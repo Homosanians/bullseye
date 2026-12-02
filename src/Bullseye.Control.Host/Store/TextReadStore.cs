@@ -31,7 +31,7 @@ public sealed record TextReadScope(IReadOnlyCollection<string> Kinds, string? Mo
     DateTimeOffset? From = null, DateTimeOffset? To = null);
 
 /// <summary>
-/// The reads of a module with text, over <c>enrichments</c> and <c>objects</c> in <c>logs.sqlite</c> (1f Task 13): one per track, its best
+/// The reads of a module with text, over <c>enrichments</c> and <c>objects</c> in <c>logs.sqlite</c>: one per track, its best
 /// read among those asked for, newest first. Best is, for a module that pools its frames (its manifest's <c>tier2.consensusKey</c>, given
 /// by the caller), a consensus read first, as the track's event takes it: one not low, then of the most frames, then the later; its raw
 /// rows stay reachable behind it (a search that only they match, <see cref="Find"/>). Else the highest confidence, then the first written. The camera scope is applied here, in the query. A text filter is a

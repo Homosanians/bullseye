@@ -13,7 +13,7 @@ namespace Bullseye.Control.Host.Tier2;
 public sealed record GrantRequester(string? UserId, string? UserName, string? SourceAddress);
 
 /// <summary>
-/// Issues the read grants the media core serves recorded reads within (spec "Recorded reads by the AI host"). Signed
+/// Issues the read grants the media core serves recorded reads within. Signed
 /// with <see cref="ReadGrantKeys.FileName"/> in the key directory, which the media core checks with. Kinds, narrowest first:
 /// <list type="bullet">
 /// <item><c>job</c>: issued when the dispatcher hands a job to the AI host, over exactly the windows it reads

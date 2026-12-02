@@ -19,7 +19,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1f Task 13: the plates module's lists, known vehicles and reads, served by the core's lists API from the module's manifest, on a real
+/// The plates module's lists, known vehicles and reads, served by the core's lists API from the module's manifest, on a real
 /// host. Plates are synthetic strings in a made-up format; crops are placeholder bytes.
 /// </summary>
 public sealed class ModuleListsApiTests
@@ -77,7 +77,7 @@ public sealed class ModuleListsApiTests
         string list = await NewList(host, "Banned");
         string other = await NewList(host, "Watched");
         string first = Read(host, "gate", "QX70K93", 0.9, 30);
-        // The same plate misread: O for 0 is folded alike (Q4), and a Cyrillic look-alike is read as its Latin twin.
+        // The same plate misread: O for 0 is folded alike, and a Cyrillic look-alike is read as its Latin twin.
         string second = Read(host, "gate", "QХ7OK93", 0.8, 20);
 
         JsonElement added = await Json(await host.Client.PostAsJsonAsync($"{Lists}/{list}/members", new { readId = first }), HttpStatusCode.Created);
@@ -199,7 +199,7 @@ public sealed class ModuleListsApiTests
         string gate = Read(host, "gate", "QX7KZ93", 0.9, 30);
         string yard = Read(host, "yard", "WW1234", 0.9, 20);
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.71"));
-        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+        await ScopedUser.ViewOnly("userf", "gate").SignInAsync(host, viewer);
 
         Assert.Equal([yard, gate], Names(await host.Client.GetFromJsonAsync<JsonElement>(Reads), "id"));
         Assert.Equal([gate], Names(await viewer.GetFromJsonAsync<JsonElement>(Reads), "id"));
@@ -229,7 +229,7 @@ public sealed class ModuleListsApiTests
 
         // A live-only user has no plates by default (permissions layer 1): reads, lists and vehicles are refused.
         HttpClient live = host.NewBrowser(IPAddress.Parse("192.0.2.72"));
-        await ScopedUser.LiveOnly("lena", "gate").SignInAsync(host, live);
+        await ScopedUser.LiveOnly("userc", "gate").SignInAsync(host, live);
         Assert.Equal(HttpStatusCode.Forbidden, (await live.GetAsync(Lists)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await live.GetAsync(Vehicles)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await live.GetAsync(Reads)).StatusCode);
@@ -382,7 +382,7 @@ public sealed class ModuleListsApiTests
     {
         await using ControlHostFixture host = await StartAsync();
         string exact = Read(host, "gate", "QX7KZ93", 0.9, 30);
-        // Z and 2 fold alike (Q4): the same plate, read with a similar character.
+        // Z and 2 fold alike: the same plate, read with a similar character.
         string similar = Read(host, "gate", "QX7K293", 0.9, 25);
         string near = Read(host, "gate", "QX7KZ94", 0.9, 20);
 
@@ -714,7 +714,7 @@ public sealed class ModuleListsApiTests
             Assert.Equal(0, Rows(control, table));
         }
 
-        // The filter born with the list went with it (1f Task 14), its subscriptions too.
+        // The filter born with the list went with it, its subscriptions too.
         Assert.DoesNotContain(host.Services.GetRequiredService<FilterStore>().All(), filter => filter.Name == "Banned");
 
         Assert.Empty((await host.Client.GetFromJsonAsync<JsonElement>(Reads)).GetProperty("items").EnumerateArray());

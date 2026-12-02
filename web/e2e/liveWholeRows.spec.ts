@@ -297,7 +297,7 @@ for (const size of [
         await onScreen(page, 0, perScreen);
         await wholeAtRest(page);
 
-        // One notch: half a row down (owner: "snap like 1/2 of single tile height").
+        // One notch: half a row down (owner).
         at = await wheelNotch(page, 100);
         expect(Math.abs(at.top - Math.min(at.half, at.max))).toBeLessThanOrEqual(1);
 

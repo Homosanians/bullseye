@@ -22,7 +22,7 @@ using WireEnrichment = Bullseye.Contracts.Ai.Enrichment;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1g Task 9: the <c>attribute</c> and <c>describes</c> filter conditions (D14) over what the appearance ingest really writes: a person track,
+/// The <c>attribute</c> and <c>describes</c> filter conditions over what the appearance ingest really writes: a person track,
 /// a job's answer, its appearance event, its rows and vectors, on a real log database. Each check runs both forms: the in-memory one as the
 /// box reads an arriving event (<see cref="FilterEvents.Read"/>, with the object store and the box's sentence lookups) and the query one.
 /// </summary>

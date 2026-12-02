@@ -10,7 +10,6 @@ TestResults/
 recordings/
 docs/
 internal/
-design-system/verification/
 
 web/playwright-report/
 web/test-results/

@@ -8,7 +8,7 @@ using Bullseye.Tests.Unit.Contracts;
 
 namespace Bullseye.Tests.Unit.Ai;
 
-/// <summary>1h Task 4: the catalogue's face entries as the AI host reads them from its cache of sent models.</summary>
+/// <summary>The catalogue's face entries as the AI host reads them from its cache of sent models.</summary>
 public sealed class FaceModelFilesTests : IDisposable
 {
     private readonly string _cache = Path.Combine(Path.GetTempPath(), "bullseye-face-models-" + Guid.NewGuid().ToString("N"));

@@ -303,7 +303,7 @@ public class BackgroundPaceTests
                 {
                     offered = true;
                     liveSlot!.Offer(RecheckRunnerTestsFrame(1), DetectionPriority.TierZero, 3);
-                    Thread.Sleep(30);
+                    PassTime();
                 }
             },
         };
@@ -311,7 +311,12 @@ public class BackgroundPaceTests
         var live = new LatestFrameSlot("live", worker.Rechecks);
         var recheck = new LatestFrameSlot("recheck");
         liveSlot = live;
-        worker.Add(live, (frame, _, _, _) => live.Return(frame));
+        (long OfferedAt, RecheckStamp? Stamp) came = default;
+        worker.Add(live, (frame, _, _, _) =>
+        {
+            came = (frame.OfferedAt, frame.Recheck);
+            live.Return(frame);
+        });
         worker.Add(recheck, (frame, _, _, _) => recheck.Return(frame), dropped: null, measured: false);
         _ = worker.UseModelAsync("blob-a");
 
@@ -329,9 +334,12 @@ public class BackgroundPaceTests
         {
         }
 
+        // Credited with the second look's inference from when it came to its end, as the frame's own stamp says.
         (long frames, TimeSpan waited) = worker.LiveWait;
+        long ended = came.Stamp!.Value.RunningSince + worker.Rechecks.Stamp().Total;
         Assert.Equal(2, frames);
-        Assert.InRange(waited, TimeSpan.FromMilliseconds(25), TimeSpan.FromSeconds(5));
+        Assert.True(ended > came.OfferedAt);
+        Assert.Equal(Credit(ended - came.OfferedAt), waited);
     }
 
     [Fact]
@@ -348,16 +356,14 @@ public class BackgroundPaceTests
                     case 1:
                         // The second look's frame: two live frames come meanwhile.
                         a!.Offer(RecheckRunnerTestsFrame(1), DetectionPriority.TierZero, 2);
+                        PassTime();
                         b!.Offer(RecheckRunnerTestsFrame(1), DetectionPriority.TierZero, 3);
-                        Thread.Sleep(30);
+                        PassTime();
                         break;
                     case 2:
                         // The first live frame: a third comes behind the backlog, after the second look's inference ended.
                         c!.Offer(RecheckRunnerTestsFrame(1), DetectionPriority.TierZero, 4);
-                        Thread.Sleep(20);
-                        break;
-                    case 3:
-                        Thread.Sleep(20);
+                        PassTime();
                         break;
                 }
             },
@@ -367,10 +373,15 @@ public class BackgroundPaceTests
         a = new LatestFrameSlot("a", worker.Rechecks);
         b = new LatestFrameSlot("b", worker.Rechecks);
         c = new LatestFrameSlot("c", worker.Rechecks);
+        var came = new Dictionary<LatestFrameSlot, (long OfferedAt, RecheckStamp? Stamp)>();
         worker.Add(recheck, (frame, _, _, _) => recheck.Return(frame), dropped: null, measured: false);
         foreach (LatestFrameSlot slot in (LatestFrameSlot[])[a, b, c])
         {
-            worker.Add(slot, (frame, _, _, _) => slot.Return(frame));
+            worker.Add(slot, (frame, _, _, _) =>
+            {
+                came[slot] = (frame.OfferedAt, frame.Recheck);
+                slot.Return(frame);
+            });
         }
 
         _ = worker.UseModelAsync("blob-a");
@@ -379,13 +390,28 @@ public class BackgroundPaceTests
         {
         }
 
-        // The first two waited through the second look's inference: each is credited with it, the second though it waited longer. The third came
-        // after it ended: nothing, though it waited about 40 ms behind the backlog.
-        TimeSpan inference = System.Diagnostics.Stopwatch.GetElapsedTime(0, worker.Rechecks.Stamp().Total);
+        // The first two came while the second look's inference ran: each is credited with its part of it after it came, the second no more though it
+        // waited longer. The third came after it ended: nothing, though it waited behind the backlog. Read off the frames' own stamps, not a clock.
+        long inference = worker.Rechecks.Stamp().Total;
+        long began = came[a].Stamp!.Value.RunningSince;
+        long ended = began + inference;
+        Assert.Equal(began, came[b].Stamp!.Value.RunningSince);
+        Assert.Equal(new RecheckStamp(inference, 0), came[c].Stamp);
+        Assert.True(came[a].OfferedAt < came[b].OfferedAt && came[b].OfferedAt < ended);
+
         (long frames, TimeSpan waited) = worker.LiveWait;
         Assert.Equal(3, frames);
-        Assert.InRange(inference, TimeSpan.FromMilliseconds(29), TimeSpan.FromSeconds(5));
-        Assert.InRange(waited, (2 * inference) - TimeSpan.FromMilliseconds(5), (2 * inference) + TimeSpan.FromMilliseconds(1));
+        Assert.Equal(Credit(ended - came[a].OfferedAt) + Credit(ended - came[b].OfferedAt), waited);
+    }
+
+    // A wait in Stopwatch ticks as the worker adds it up.
+    private static TimeSpan Credit(long ticks) => System.Diagnostics.Stopwatch.GetElapsedTime(0, ticks);
+
+    // Some time passes on the Stopwatch, however little: what comes next is stamped later than what came before.
+    private static void PassTime()
+    {
+        long now = System.Diagnostics.Stopwatch.GetTimestamp();
+        SpinWait.SpinUntil(() => System.Diagnostics.Stopwatch.GetTimestamp() > now);
     }
 
     [Fact]

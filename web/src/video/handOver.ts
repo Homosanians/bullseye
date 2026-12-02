@@ -7,7 +7,7 @@
  * a whole group of pictures old. The description says where that zero is on the server's clock
  * (`startMs`), so both pictures are compared in milliseconds of that clock ("unified" here).
  *
- * The rules, measured in Chrome 155 (Task 41):
+ * The rules, measured in Chrome 155:
  *
  * - The next video is steered: it does not play by itself. When its buffer reaches past the
  *   moment on screen, it is moved a little ahead of the front's frame (the lead), paused, so
@@ -47,7 +47,7 @@
  *   parked frame, or that has shown nothing new for FROZEN_MS, changes places at once.
  *
  * - A front is held for HOLD_LIMIT_MS in all, at most: a picture standing still is not live
- *   (owner ruling 2026-10-16). A long group of pictures decoded beside others can
+ *  . A long group of pictures decoded beside others can
  *   take seconds. After that the hand-over is overdue (`onOverdue`): the front plays on and is
  *   never held again, the next one is sent ahead by what its seeks have cost so far, without the
  *   cap of MAX_LEAD_MS, and the two change places by the same window as any hand-over, once the
@@ -70,7 +70,7 @@ export interface FramedVideo extends VideoLike {
 }
 
 /**
- * Where a stretch of a stream's media timeline sits on the server's clock (Task 73): from `from` seconds on, time zero
+ * Where a stretch of a stream's media timeline sits on the server's clock: from `from` seconds on, time zero
  * is `startMs`. The server moves time zero when the camera's timeline re-anchors (`shift`), and what is buffered from
  * before keeps the zero it was made with.
  */
@@ -94,7 +94,7 @@ export interface HandOverSide {
   /**
    * What the element can be sent to, where that is less than its player's buffer: with sound, only where the video and
    * the sound are both buffered. Chrome clamps a seek of a live source to that, and drops one, saying neither `seeking`
-   * nor `seeked`, while it is empty (Task 13). Read at each use; the player's buffer without it.
+   * nor `seeked`, while it is empty. Read at each use; the player's buffer without it.
    */
   playable?: () => TimeRangesLike | null;
 }
@@ -144,7 +144,7 @@ export const HOLD_LIMIT_MS = 2000;
 /**
  * A seek of the next picture that took this long (decoding from a keyframe far behind, beside the
  * picture on screen) is not tried again: the next keyframe is waited for instead. Unloaded, a
- * seek thirteen seconds into a group at 1080p costs about 440 ms (Task 41).
+ * seek thirteen seconds into a group at 1080p costs about 440 ms.
  */
 export const SLOW_SEEK_MS = 1000;
 /** A front further than this from the parked frame plays faster to get there. */
@@ -528,7 +528,7 @@ export class HandOver {
     ) {
       // A reconnect whose new stream begins where the old picture ends (a camera restart): its
       // first frame is the one to show, and the playhead is on it already. No seek: it is
-      // shown as soon as it is decoded, as Task 33 did.
+      // shown as soon as it is decoded, as before hand-overs were lined up.
       if (next.video.readyState < 2) return;
       this.seekStartedAt = Date.now();
       this.park(nextStart);

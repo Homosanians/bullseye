@@ -36,7 +36,7 @@ public enum PtzFaultKind
     Unreadable,
 }
 
-/// <summary>A failure in this box's own plain words (spec rule 8): never "the camera rejected the request", never a word of the camera's.</summary>
+/// <summary>A failure in this box's own plain words: never "the camera rejected the request", never a word of the camera's.</summary>
 /// <param name="Code">The problem type's last part, such as <c>ptz-cannot-save-presets</c>.</param>
 public sealed record PtzFaultMessage(string Code, string Title, string Detail);
 

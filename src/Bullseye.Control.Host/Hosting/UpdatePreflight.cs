@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace Bullseye.Control.Host.Hosting;
 
 /// <summary>
-/// What the update gate reads from a release's <c>release.json</c> (spec D2-d, made by <c>deploy/release/make-release-json.sh</c>):
+/// What the update gate reads from a release's <c>release.json</c> (made by <c>deploy/release/make-release-json.sh</c>):
 /// the target's version, the oldest version that may update to it, its compose contract, its control database schema and its AI host
 /// contract. Every other key is left alone, <c>updaterDigest</c> included, which is <c>null</c> until the updater image is published.
 /// </summary>
@@ -189,7 +189,7 @@ public interface IDataSpace
 /// <summary>The data volume as it is. It only lists and measures; it opens no file.</summary>
 public sealed class DataSpace : IDataSpace
 {
-    /// <summary>The top-level folders the backup leaves out (spec D2-b, step 4).</summary>
+    /// <summary>The top-level folders the backup leaves out (step 4).</summary>
     public static readonly IReadOnlySet<string> LeftOut = new HashSet<string>(["models", "backups", "run"], StringComparer.Ordinal);
 
     // The recordings index (SegmentIndex.FileName, with its -wal and -shm) is not copied either: a rollback makes it again from the files.

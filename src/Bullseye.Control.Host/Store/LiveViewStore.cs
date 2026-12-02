@@ -137,7 +137,7 @@ public sealed class LiveViewStore(ControlDatabase database, TimeProvider time)
         {
             return database.Write((connection, transaction) =>
             {
-                // The order of the plan: NotFound, then Stale, then the shape of the draft.
+                // The order of the checks: NotFound, then Stale, then the shape of the draft.
                 StoredLiveView? current = Load(connection, transaction, viewId);
                 if (current is null)
                 {

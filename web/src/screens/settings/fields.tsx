@@ -613,7 +613,7 @@ export interface AloneOrSomeShape {
 }
 
 /**
- * One choice alone, or a set of the others, as two choices ("Always" is
+ * One choice alone, or a set of the others, as two choices (the choice "Always" is
  * exclusive and the others combine, so it is never a box among them): a `RadioGroup` of the alone
  * choice and the set, and under it the set's `Checklist`, enabled only while the set is chosen.
  * Leaving the alone choice brings back the set ticked before it, or the rule's `otherwise`. The
@@ -711,7 +711,7 @@ export function aloneOrSomeWords(value: unknown, shape: AloneOrSomeShape, none: 
  * The value of an `AloneOrSome` setting in words that fit one line of a table cell: one source by
  * its name ("Motion"), every one `all` ("All sources"), some of them a count (`count`: "2 sources"),
  * the alone choice ("Always") or `none`. Never cut short. The whole is `aloneOrSomeWords`, for the
- * cell's title and its name.
+ * cell's title and its name (the selector was too tall).
  */
 export function aloneOrSomeShort(
   value: unknown,
@@ -783,7 +783,8 @@ export function AloneOrSomeSetting({
 /**
  * One choice alone or a set of the others in a dense table's cell: the value in short words on one
  * line of a field that looks and opens as a `Select` does (`SelectField`, its chevron), the whole
- * in its title and its name, so the row keeps the table's height; it opens a `Popover` holding the same `AloneOrSome` as the settings row.
+ * in its title and its name, so the row keeps the table's height (the selector was
+ * too tall); it opens a `Popover` holding the same `AloneOrSome` as the settings row.
  * A change edits the draft at once, as every cell does; the page's Save bar saves it. A refusal
  * marks the field and the controls. Escape, a press outside, or Tab past the last control (or
  * Shift+Tab before the first) closes it; the focus goes into it on open and back to the field.

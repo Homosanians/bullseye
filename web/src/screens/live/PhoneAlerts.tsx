@@ -63,7 +63,8 @@ export function useTodayAlerts(marks: EventMarks, todayFromMs: number): TodayAle
 
 /**
  * One chip per type of what the strip lists, with today's count, the most first. On a phone held
- * upright they are at the top of the header's "⋯"; a chip filters the strip to its type. They are named for what the strip lists.
+ * upright they are at the top of the header's "⋯"; a chip filters the strip to
+ * its type. They are named for what the strip lists.
  */
 export function AlertTypeChips({ show, today }: { show: FeedShow; today: TodayAlerts }) {
   return (

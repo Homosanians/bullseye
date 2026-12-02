@@ -48,7 +48,7 @@ public sealed class FaceCoverageApiTests
         MediaLinkTests.AddCamera(host, "gate");
         FacesOn(host);
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.66"));
-        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+        await ScopedUser.ViewOnly("userf", "gate").SignInAsync(host, viewer);
 
         using HttpResponseMessage start = await viewer.PostAsJsonAsync("api/v1/faces/coverage", new { days = 7, sample = 0 });
         using HttpResponseMessage read = await viewer.GetAsync("api/v1/faces/coverage");

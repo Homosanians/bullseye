@@ -99,7 +99,7 @@ export function useMyDelivery(enabled: boolean): DeliverySettings | null {
 }
 
 /**
- * A subscription's fields (R4: urgency plus visible exceptions):
+ * A subscription's fields (urgency plus visible exceptions):
  * the level, its channels (as in Settings for the level, or custom for this filter, said either
  * way), "at most once every" (the break) and the pause. Quiet hours are the user's own, in
  * Settings: the subscription's stored ones are kept by the server, never edited here. One form for

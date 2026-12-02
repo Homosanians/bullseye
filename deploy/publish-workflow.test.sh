@@ -26,7 +26,7 @@ if [ "$(grep -c 'ghcr\.io/' <<<"$code")" -eq 1 ]; then pass "no other literal im
 unpinned="$(grep -E '^[[:space:]-]*uses:' <<<"$code" | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)"
 if [ -z "$unpinned" ]; then pass "every action is pinned by commit"; else fail "every action is pinned by commit" "$unpinned"; fi
 
-# The tag rules (spec D3), in the metadata action's "tags: |" block. The semver {{version}} entry stays first: latest=auto
+# The tag rules, in the metadata action's "tags: |" block. The semver {{version}} entry stays first: latest=auto
 # takes its verdict from the first entry that makes a tag.
 tags="$(awk '/^[[:space:]]+tags: \|$/ { on = 1; next } on && /^[[:space:]]+[a-z-]+:/ { exit } on && NF { sub(/^[[:space:]]+/, ""); print }' <<<"$code")"
 first="$(head -n 1 <<<"$tags")"
@@ -65,7 +65,7 @@ if [ "$(grep -c 'cosign sign-blob' <<<"$code")" -eq 1 ]; then pass "cosign signs
 check "the signature is made only when public" grep -qx '    if: github.event.repository.private == false' <<<"$sign_job"
 check "the attestation is commented in the sign job" grep -qE '^[[:space:]]*#.*actions/attest-build-provenance@[0-9a-f]{40}' <<<"$(raw_job sign)"
 
-# The updater image (Task 7), built and pushed in the image job beside Bullseye's, from deploy/, for both architectures, under
+# The updater image, built and pushed in the image job beside Bullseye's, from deploy/, for both architectures, under
 # Bullseye's tags with its own name; signed in the same step; its digest goes into release.json.
 check "the image job builds the updater image" grep -qxF '          file: deploy/updater/Dockerfile' <<<"$image_job"
 check "the updater image is built from deploy/" grep -qxF '          context: deploy' <<<"$image_job"
@@ -133,7 +133,7 @@ else pass "no job leans on the self-hosted runner's folders"; fi
 
 # A fork's pull request never runs on the self-hosted runner: every job of the pull request workflows says so in its if, and no
 # workflow uses pull_request_target.
-for wf in pull_request.yml docs.yml; do
+for wf in pull_request.yml docs.yml public-tree.yml; do
   wf_code="$(grep -v '^[[:space:]]*#' "$root/.github/workflows/$wf")"
   jobs_in="$(awk '/^jobs:$/ { on = 1; next } on && /^  [a-z][a-z0-9-]*:$/ { sub(/:$/, ""); sub(/^  /, ""); print }' <<<"$wf_code")"
   [ -n "$jobs_in" ] || fail "$wf has jobs"
@@ -180,7 +180,7 @@ fi
 check "the provenance attestation is there, commented" grep -qE '^[[:space:]]*#.*actions/attest-build-provenance@[0-9a-f]{40}' "$workflow"
 check "the pruning note stays" grep -q 'provenance and SBOM attestation' "$workflow"
 
-# The release (Task 3), in three jobs, each with only the rights its step needs. On a version tag only, after the image and its
+# The release, in three jobs, each with only the rights its step needs. On a version tag only, after the image and its
 # arm64 smoke: release-assets makes release.json, the compose file, the environment template, the install script and
 # SHA256SUMS over them; release-sign (only once public) signs SHA256SUMS keyless, the one job besides the image's sign job that
 # may ask for an OIDC token; release drafts the release with the assets and the signature. The owner publishes the draft.
@@ -276,7 +276,7 @@ check "a prerelease tag makes a prerelease" grep -qF -- '--prerelease' <<<"$rele
 if grep -qE 'gh release (edit|upload|delete)|--draft=false|--latest' <<<"$release_job"; then fail "the release job never publishes or changes a release"
 else pass "the release job never publishes or changes a release"; fi
 
-# The compose contract (spec D6, Task 4): the compose file and the template a release publishes. compose pull never delivers
+# The compose contract: the compose file and the template a release publishes. compose pull never delivers
 # a changed compose file, so the file says which contract it is, the release it runs comes from .env, and nothing but an
 # opt-in updater would ever hold the Docker socket.
 compose_file="$root/deploy/docker-compose.yml"
@@ -305,7 +305,7 @@ check "the release's template names the release" grep -qx 'BULLSEYE_VERSION=0.1.
 check "the updates volume is mounted at /updates" grep -qx '      - updates:/updates' <<<"$compose_code"
 check "the container is told where the updates folder is" grep -qx '      BULLSEYE_UPDATES_DIR: /updates' <<<"$compose_code"
 check "the updates volume is declared" awk '/^volumes:$/ { on = 1; next } on && /^[^ ]/ { on = 0 } on && /^  updates:$/ { f = 1 } END { exit !f }' <<<"$compose_code"
-# The updater (Task 7): opt-in under its profile, the only service that holds the Docker socket; Bullseye never does.
+# The updater: opt-in under its profile, the only service that holds the Docker socket; Bullseye never does.
 service() { awk -v k="^  $1:\$" '$0 ~ k { on = 1; print; next } on && /^(  )?[a-z]/ { exit } on' <<<"$compose_code"; }
 app_service="$(service bullseye)"; updater_service="$(service bullseye-updater)"
 check "the updater service is there" test -n "$updater_service"
@@ -375,7 +375,7 @@ inline="$(grep -F '${{' <<<"$promote_job" | grep -vE '^ +[A-Z_]+: \$\{\{ [^}]+ \
   | grep -vE '^ +(username|password): \$\{\{ (github\.actor|secrets\.GITHUB_TOKEN) \}\}$' || true)"
 if [ -z "$inline" ]; then pass "the promote job's expressions reach the shell through env"; else fail "the promote job's expressions reach the shell through env" "$inline"; fi
 
-# Release notes grouped by label (spec D5), chores left out.
+# Release notes grouped by label, chores left out.
 notes_config="$root/.github/release.yml"
 if [ -s "$notes_config" ]; then
   pass "the release notes have a configuration"

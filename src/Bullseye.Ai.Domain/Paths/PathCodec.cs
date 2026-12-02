@@ -3,7 +3,7 @@ using Bullseye.Ai.Domain.Detection;
 
 namespace Bullseye.Ai.Domain.Paths;
 
-/// <summary>D8: a version byte, then little-endian records. Box: int32 ms, then uint16 x1, y1, x2, y2 as fractions × 65535. Ground point: int32 ms, then uint16 x, y.</summary>
+/// <summary>A version byte, then little-endian records. Box: int32 ms, then uint16 x1, y1, x2, y2 as fractions × 65535. Ground point: int32 ms, then uint16 x, y.</summary>
 public static class PathCodec
 {
     public const byte Version = 1;
@@ -103,7 +103,7 @@ public static class PathCodec
     private static float Dequantise(ushort value) => value / (float)ushort.MaxValue;
 }
 
-/// <summary>Adds a record only per D8's rule (at most one per 200 ms, and only on a 1 % move or after 1 s) and halves past <see cref="PathCodec.MaxRecords"/>, keeping the first and last.</summary>
+/// <summary>Adds a record only per the path rule (at most one per 200 ms, and only on a 1 % move or after 1 s) and halves past <see cref="PathCodec.MaxRecords"/>, keeping the first and last.</summary>
 public sealed class PathRecorder
 {
     public const int MinIntervalMs = 200, MaxQuietMs = 1000;
@@ -111,7 +111,7 @@ public sealed class PathRecorder
 
     private readonly List<(int Ms, Box Box)> _records = [];
 
-    /// <summary>Records the box when D8's rule allows it; true when it did.</summary>
+    /// <summary>Records the box when the path rule allows it; true when it did.</summary>
     public bool Add(int ms, Box box)
     {
         if (_records.Count > 0)

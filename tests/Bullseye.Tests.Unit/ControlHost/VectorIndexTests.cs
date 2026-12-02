@@ -9,7 +9,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1g Task 8 (D12): the int8 index of image vectors, by model and version, cameras and time, an owner scored by its best row; the
+/// The int8 index of image vectors, by model and version, cameras and time, an owner scored by its best row; the
 /// resident part capped, older rows read from SQLite; built only while the module is on. Vectors are synthetic.
 /// </summary>
 public sealed class VectorIndexTests : IDisposable
@@ -489,8 +489,8 @@ public sealed class VectorIndexTests : IDisposable
         Assert.All(top, hit => Assert.InRange(hit.Score - exact[hit.OwnerId], -1e-5, 1e-5));
     }
 
-    // Wall-clock time: CI's unit stage leaves Category=Measurement out. Task 18 runs it (tools/gate/measure-1g.sh bench) with the spike's
-    // V7 figure in BULLSEYE_INDEX_100K_MS (the plan records no figure yet, so none is guessed here).
+    // Wall-clock time: CI's unit stage leaves Category=Measurement out. The bench runs it (tools/gate/measure-1g.sh bench) with the spike's
+    // figure in BULLSEYE_INDEX_100K_MS (no figure is recorded yet, so none is guessed here).
     [SpikeFigureFact]
     [Trait("Category", "Measurement")]
     public void Query_on_100k_rows_answers_within_the_spike_figure()

@@ -12,7 +12,7 @@ using Wire = Bullseye.Contracts.Ai;
 namespace Bullseye.Control.Host.Tier2;
 
 /// <summary>
-/// Hands the queue's jobs to the AI host (1f D5, D6, D6b, D7, D18, Q3). As soon as a job ends, and at least every <see cref="PassInterval"/>,
+/// Hands the queue's jobs to the AI host. As soon as a job ends, and at least every <see cref="PassInterval"/>,
 /// it asks the scheduler for the next jobs: for each module as many as the worker last said it would take (one until it says more; never two
 /// of one camera at once, and with several the last place is kept for live work), spaced out while the detector is busy
 /// (<see cref="LiveSpacing"/>; background work is paced on the AI host). A higher class is picked first; nothing waits for a quota (owner,
@@ -20,14 +20,14 @@ namespace Bullseye.Control.Host.Tier2;
 /// detector never sits idle while work waits). A job's footage that is already gone is dropped and counted. Each job
 /// goes with a <c>job</c> read grant over exactly what it reads. The answer settles the job: done, dropped and counted, or retried (a
 /// failure counts an attempt, a refusal worth asking again does not). The AI host is wanted while the queue holds work and for
-/// <see cref="WantedAfter"/> after the last (D18).
+/// <see cref="WantedAfter"/> after the last.
 /// </summary>
 public sealed class Tier2Dispatcher : BackgroundService
 {
     /// <summary>How often the scheduler is asked.</summary>
     public static readonly TimeSpan PassInterval = TimeSpan.FromSeconds(1);
 
-    /// <summary>How long the AI host stays wanted after the queue empties (D18).</summary>
+    /// <summary>How long the AI host stays wanted after the queue empties.</summary>
     public static readonly TimeSpan WantedAfter = TimeSpan.FromMinutes(5);
 
     /// <summary>How long a job waits after a refusal worth asking again, or a link that was down.</summary>
@@ -59,12 +59,12 @@ public sealed class Tier2Dispatcher : BackgroundService
 
     /// <summary>
     /// A module's own settings resolved for a camera (camera, module), by path in invariant text: sent with each of its jobs, for its
-    /// family on the AI host (1f Task 11: the plates' least height). None: the jobs carry none.
+    /// family on the AI host (the plates' least height). None: the jobs carry none.
     /// </summary>
     public Func<string, string, IReadOnlyDictionary<string, string>>? ModuleSettings { get; init; }
 
     /// <summary>
-    /// A camera's privacy masks and their revision (1g D17), sent with every module's job (the plates' too) so the AI host blacks them
+    /// A camera's privacy masks and their revision, sent with every module's job (the plates' too) so the AI host blacks them
     /// out before any model runs. None: jobs go without masks, as from a control host before 1g. Never on the core's offset job.
     /// </summary>
     public Func<string, Stills.PrivacyMaskSet>? Masks { get; init; }
@@ -102,7 +102,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     /// <summary>How long a job the AI host called off waits while the control host still has its module on.</summary>
     public static readonly TimeSpan ModuleOffAfter = TimeSpan.FromSeconds(60);
 
-    /// <summary>Where each module's answers go when a job is done (1f Task 12: the plate reads); a module with none is only settled.</summary>
+    /// <summary>Where each module's answers go when a job is done (the plate reads); a module with none is only settled.</summary>
     public IReadOnlyList<ITier2Results> Results { get; init; } = [];
 
     /// <summary>
@@ -112,7 +112,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     public IReadOnlyList<ITier2Results> Measures { get; init; } = [];
 
     /// <summary>
-    /// The re-index runs (Task 15): a <c>reindex</c> job goes with its run's audited <c>range</c> or <c>all</c> grant instead of a job
+    /// The re-index runs: a <c>reindex</c> job goes with its run's audited <c>range</c> or <c>all</c> grant instead of a job
     /// grant, and every job of a run that leaves the queue is counted on its run. None: re-index jobs go with job grants and are not counted.
     /// </summary>
     public ReindexJobs? Reindex { get; init; }
@@ -513,7 +513,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     }
 
     /// <summary>
-    /// The job as the AI host is sent it: its window moved and widened by the camera's offset (Task 8) and its read grant. Sent to the sub
+    /// The job as the AI host is sent it: its window moved and widened by the camera's offset and its read grant. Sent to the sub
     /// stream (<paramref name="stream"/>), its moments stay as they are: they are on that stream's timeline.
     /// </summary>
     public Wire.Tier2Job ToWire(Tier2QueuedJob job, string stream = Tier2ReadWindows.Main)
@@ -627,7 +627,7 @@ public sealed class Tier2Dispatcher : BackgroundService
             }
             else if (stored.BoxPath is not { Length: > 1 } boxPath)
             {
-                // 1g Task 4: the label goes even without a path, so a family knows the job is a track's and not a scene's.
+                // The label goes even without a path, so a family knows the job is a track's and not a scene's.
                 wire.Label = stored.Label;
                 missing = "empty path";
             }
@@ -1176,7 +1176,7 @@ public sealed class Tier2Dispatcher : BackgroundService
     private bool Store(Tier2QueuedJob job, Wire.Tier2Reply reply)
     {
         ITier2Results? results = ResultsOf(job);
-        // A re-index's answer is handed over even when empty: a re-index replaces, so what the old model said goes (1g Task 6).
+        // A re-index's answer is handed over even when empty: a re-index replaces, so what the old model said goes.
         if (results is null || (reply.Enrichments.Count == 0 && job.Klass is not (Tier2Classes.Reindex or Tier2Classes.Measure)))
         {
             return true;
@@ -1247,7 +1247,7 @@ public sealed class Tier2Dispatcher : BackgroundService
             : Tier2ReadWindows.Main;
     }
 
-    /// <summary>True when the start of the job's window is older than the camera's oldest footage kept (D7); unknown is not gone.</summary>
+    /// <summary>True when the start of the job's window is older than the camera's oldest footage kept; unknown is not gone.</summary>
     private async Task<bool> FootageGoneAsync(Tier2QueuedJob job, CancellationToken cancellation)
     {
         if (_media is null)

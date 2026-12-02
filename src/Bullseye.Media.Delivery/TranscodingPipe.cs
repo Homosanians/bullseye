@@ -4,7 +4,7 @@ using Bullseye.Media.Domain;
 namespace Bullseye.Media.Delivery;
 
 /// <summary>
-/// Camera audio a browser cannot play, made into one it can (Phase 1e, Task 8): G.711 (A-law, µ-law) or G.726 decoded
+/// Camera audio a browser cannot play, made into one it can: G.711 (A-law, µ-law) or G.726 decoded
 /// to PCM and encoded by an <see cref="IAudioEncoder"/>. The PCM goes to the encoder at the camera's own rate when the
 /// encoder takes it (8 kHz for every G.711 and G.726 camera), and is resampled to 48 kHz otherwise.
 /// <para>
@@ -130,7 +130,7 @@ public sealed class TranscodingPipe : IAudioPipe, IDisposable
         return units ?? (IReadOnlyList<AudioUnit>)[];
     }
 
-    /// <summary>The output codec's own silent frame (D9), as <see cref="PassThroughAudioPipe"/> makes it.</summary>
+    /// <summary>The output codec's own silent frame, as <see cref="PassThroughAudioPipe"/> makes it.</summary>
     public IReadOnlyList<AudioUnit> Silence(MediaTime start, MediaTime until) => _silence.Silence(start, until);
 
     public void Dispose() => _encoder.Dispose();

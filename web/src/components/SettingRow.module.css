@@ -446,7 +446,7 @@
   align-items: center;
   gap: 0 var(--space-4);
   /* A title alone is a line and its 12 px of air at every pointer: only a head with an action
-     grows to the action's touch height ("too much space" on a phone). */
+     grows to the action's touch height (on a phone). */
   min-height: calc(var(--line-height-md) + var(--space-3));
 }
 

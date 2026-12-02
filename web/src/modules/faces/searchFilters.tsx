@@ -11,7 +11,7 @@ import type { ModuleSearch, SearchFilterProps, SearchFiltersModule } from '../se
 import { useFacesAccess } from './access';
 
 /**
- * Search's Person (1h Task 13): the people the user is shown (Bullseye shows only those with a
+ * Search's Person: the people the user is shown (Bullseye shows only those with a
  * picture from a camera they may watch), any of those ticked: a face that named them, with its
  * word. Asked by id, so a renamed person stays asked. None to show (nobody enrolled, or a user
  * without the faces feature): no group at all.
@@ -66,7 +66,7 @@ function PersonFilter({ value, onChange }: SearchFilterProps) {
 }
 
 /**
- * Search's Unknown faces (1h Task 13): a face that named no one, a suggestion too (a suggestion
+ * Search's Unknown faces: a face that named no one, a suggestion too (a suggestion
  * is never a name). With people ticked, either. A switch that acts at once.
  */
 function UnknownFacesFilter({ value, onChange }: SearchFilterProps) {

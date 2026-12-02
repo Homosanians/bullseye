@@ -3,7 +3,7 @@ using Bullseye.Control.Onvif;
 
 namespace Bullseye.Control.Host.Audio;
 
-/// <summary>A stream's audio state (D11): <c>none</c> (the camera has no audio input), <c>off</c> (its profile has no audio encoder) or <c>on</c>.</summary>
+/// <summary>A stream's audio state: <c>none</c> (the camera has no audio input), <c>off</c> (its profile has no audio encoder) or <c>on</c>.</summary>
 public static class AudioStates
 {
     public const string None = "none";
@@ -33,7 +33,7 @@ public sealed record CameraAudioFacts(bool HasInput, IReadOnlyList<StreamAudioFa
     /// <summary>How many audio decoder configurations the camera lists over ONVIF; null when it did not say.</summary>
     public int? AudioDecoders { get; init; }
 
-    /// <summary>Whether and how the camera takes the voice (Phase 1e, talk), as the check at adoption found it; null until it has been checked.</summary>
+    /// <summary>Whether and how the camera takes the voice (talk), as the check at adoption found it; null until it has been checked.</summary>
     public Talk.TalkFacts? Talk { get; init; }
 
     public StreamAudioFacts? For(string role) => Streams.FirstOrDefault(stream => stream.Role == role);
@@ -96,7 +96,7 @@ public sealed class AudioFactsReader(OnvifConnector connect, TimeProvider time, 
                 streams.Add(await ReadStreamAsync(config, role, profile, hasInput, linked.Token).ConfigureAwait(false));
             }
 
-            // What the camera has to play talk on (Phase 1e): a camera that does not know the calls says nothing, which is not "none".
+            // What the camera has to play talk on: a camera that does not know the calls says nothing, which is not "none".
             int? outputs = await CountOrNullAsync(() => client.GetAudioOutputsAsync(media, linked.Token), cancellation).ConfigureAwait(false);
             int? decoders = await CountOrNullAsync(() => client.GetAudioDecoderConfigurationsAsync(media, linked.Token), cancellation).ConfigureAwait(false);
             return new CameraAudioFacts(hasInput, streams, time.GetUtcNow()) { AudioOutputs = outputs, AudioDecoders = decoders };
@@ -136,7 +136,7 @@ public sealed class AudioFactsReader(OnvifConnector connect, TimeProvider time, 
     }
 
     /// <summary>
-    /// Makes <paramref name="wanted"/> whole against what the camera offers (D11: an encoding not named stays, a rate the new encoding does
+    /// Makes <paramref name="wanted"/> whole against what the camera offers (an encoding not named stays, a rate the new encoding does
     /// not take becomes its first choice), gives the profile an audio encoder first when it has none, sets it and reads it back. The camera
     /// is written nothing if the request is not on offer.
     /// </summary>

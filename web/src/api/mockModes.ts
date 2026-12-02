@@ -1,8 +1,8 @@
 /*
- * The mock's Home and Away routes (modes plan, Task 2), kept apart from mock.ts as mockPhase1j.ts
+ * The mock's Home and Away routes, kept apart from mock.ts as mockPhase1j.ts
  * is. It serves the four routes from memory with the server's rules (`ModeClock`, `ModesApi`):
  * no schedule is Home all week; a switch holds until the schedule changes or until someone
- * changes it; the hours are read on the box's clock (`time.zone`). Who may switch is the 1b mock's
+ * changes it; the hours are read on the box's clock (`time.zone`). Who may switch is `mockPhase1b`'s
  * own signed-in user, passed in: `?as=view` (View only) is refused with 403.
  *
  * It reads the real clock (`Date.now()`), so the demo's mode changes on the hour as the server's does.
@@ -106,7 +106,7 @@ export function createMockModes({
   zone,
   suggested,
 }: {
-  /** The signed-in user (the 1b mock's). */
+  /** The signed-in user (`mockPhase1b`'s). */
   me: () => Me;
   /** The box's `time.zone`. */
   zone: () => string;

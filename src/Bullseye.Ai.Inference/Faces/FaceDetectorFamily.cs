@@ -10,9 +10,9 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 namespace Bullseye.Ai.Inference.Faces;
 
 /// <summary>
-/// The <c>scrfd</c> family (1h Task 4): SCRFD with five landmarks as the insightface packs ship it (the spike's pick, SCRFD-500M of
+/// The <c>scrfd</c> family: SCRFD with five landmarks as the insightface packs ship it (the face comparison's pick, SCRFD-500M of
 /// <c>buffalo_sc</c>). Input: one float RGB picture of <c>(value * scale - mean) / std</c> (insightface's <c>(x - 127.5) / 128</c>), the
-/// region placed at the canvas's top left at its own scale or smaller, the rest black (<see cref="FaceCanvas"/>; the spike's
+/// region placed at the canvas's top left at its own scale or smaller, the rest black (<see cref="FaceCanvas"/>; the comparison's
 /// <c>pad_to</c>). Outputs: per stride 8, 16 and 32 a score, four distances and ten point offsets per anchor, told apart by their last
 /// dimension and ordered by size (<see cref="ScrfdDecoder"/>). It runs where the detector would (<see cref="PlateSessions"/>).
 /// </summary>

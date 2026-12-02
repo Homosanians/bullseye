@@ -3,7 +3,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Store;
 
-/// <summary>One notice by one channel as the notice log keeps it (R6): who, which subscription and filter (at which revision), which event and change, the trigger it was worded by, the channel and the level it sent, and how it went.</summary>
+/// <summary>One notice by one channel as the notice log keeps it: who, which subscription and filter (at which revision), which event and change, the trigger it was worded by, the channel and the level it sent, and how it went.</summary>
 public sealed record NoticeLogRow(
     DateTimeOffset At,
     string UserId,
@@ -64,7 +64,7 @@ public static class NoticeReasons
 }
 
 /// <summary>
-/// The notice log in the log database (R6: "Keep a log for pushes to see the truth"), keyed as the delivery log is
+/// The notice log in the log database (pushes keep a log of what was really sent), keyed as the delivery log is
 /// (event, phase, user, channel). Each notice of the subscription path writes its row before it is sent, and the row follows the delivery's state
 /// (<see cref="DeliveryStates"/>). Kept like the audit log: <see cref="AuditStore.Purge"/> removes it by the same age.
 /// </summary>

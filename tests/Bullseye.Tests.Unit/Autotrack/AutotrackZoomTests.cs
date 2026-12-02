@@ -8,7 +8,7 @@ using Bullseye.Control.Host.Autotrack;
 namespace Bullseye.Tests.Unit.Autotrack;
 
 /// <summary>
-/// 1k Task 12: zoom to keep the target's size (<c>autotrack.zoom</c>, off by default). In the rig, with a camera that zooms: only in the dead zone, into the
+/// Zoom to keep the target's size (<c>autotrack.zoom</c>, off by default). In the rig, with a camera that zooms: only in the dead zone, into the
 /// height band, out fully when the target is lost, and the AI host is told the zoom so its track survives it.
 /// </summary>
 public class AutotrackZoomTests
@@ -92,7 +92,7 @@ public class AutotrackZoomTests
     [Fact]
     public void The_track_survives_a_zoom_in()
     {
-        // Through the service's core: the zoom it sends the AI host adds up to the camera's real growth, so the tracker's shift (1k D4) keeps the track,
+        // Through the service's core: the zoom it sends the AI host adds up to the camera's real growth, so the tracker's shift keeps the track,
         // and the follow never lost its target meanwhile.
         var motions = new List<(AutotrackCommand Command, PtzMotion Motion)>();
 

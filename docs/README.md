@@ -20,7 +20,7 @@ The `docs.yml` workflow runs `npm ci --ignore-scripts` and `npm run build` for e
 ## Writing pages
 
 - Every statement about behaviour comes from the code or from the product specification. Where something is planned and not built, the page says "planned".
-- Nothing from `internal/` is copied here as it stands: product facts only.
+- Working notes are never copied here as they stand: product facts only.
 - Cameras are named by vendor and model class. Never an address, a user name, a password or a serial number.
 - A page's address is its path under `src/content/docs/` without the extension: `recording/gapcheck.md` is `/bullseye/recording/gapcheck/`, and `recording/index.md` is `/bullseye/recording/`. Renaming a file changes its address, so add a redirect (`redirects` in `astro.config.mjs`) when you do.
 - Link to another page by its file, as `[Models](./models.md#the-face-models)`. `src/plugins/remark-md-links.mjs` turns that into the page's address; a link to a missing file or heading fails the build.
@@ -35,4 +35,4 @@ English is the root locale: its pages are at the top of `src/content/docs/` and 
 
 To translate a page, copy it to the same path under the language folder, `src/content/docs/ru/faces.md` for `faces.md`, and translate the title and the text. Keep the file name and the headings' meaning: the address comes from the file name, and links point at headings. Links to other pages stay as file links (`./models.md`); they go to the page in the reader's language, translated or not. A sidebar group's label is translated with `translations: { ru: '...' }` beside its `label`. When the English page changes, its translation is out of date until someone updates it.
 
-The app's own text is translated through our Weblate (see `locales/` and the Web app page). The documentation is not connected to Weblate yet; that is planned.
+Translating through Weblate, for the app's own text (see `locales/` and the Web app page) and for the documentation, is planned; nothing is set up yet. Until then, a translation comes as a pull request.

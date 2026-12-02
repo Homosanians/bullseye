@@ -8,8 +8,8 @@ using Bullseye.Tests.Unit.Storage;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1h Task 17: the enrolled people's gallery (<see cref="FaceIndex"/>, brute force over every sample) timed on the machine that runs it,
-/// for the plan's "index rebuild time per 100 identities" and the cost of matching one face against it. CI's unit stage leaves
+/// The enrolled people's gallery (<see cref="FaceIndex"/>, brute force over every sample) timed on the machine that runs it,
+/// for the "index rebuild time per 100 identities" and the cost of matching one face against it. CI's unit stage leaves
 /// Category=Measurement out; <c>tools/gate/measure-1h.sh bench</c> runs them. The vectors are synthetic unit vectors of the picks' 512, five
 /// samples a person; no real face. Each records its figures through <see cref="BenchOutput"/> and checks one only when the owner's figure
 /// for it is in the environment: none is guessed here.

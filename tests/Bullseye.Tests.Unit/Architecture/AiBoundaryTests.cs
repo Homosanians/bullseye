@@ -7,7 +7,7 @@ namespace Bullseye.Tests.Unit.Architecture;
 /// <summary>
 /// The AI side stays apart from the media core and the control host: it talks to them over the contracts only (the AI
 /// host may run on another machine). One exception, by name: the AI host uses Media.Mp4's SPS parsers for the size of a recorded
-/// main stream (1f Task 7), pure code with no I/O. Anything broader is a decision, not a reference.
+/// main stream, pure code with no I/O. Anything broader is a decision, not a reference.
 /// </summary>
 public partial class AiBoundaryTests
 {
@@ -16,7 +16,7 @@ public partial class AiBoundaryTests
     /// <summary>The media and control projects an AI project may reference, by project, each with why.</summary>
     private static readonly Dictionary<string, string[]> Allowed = new(StringComparer.Ordinal)
     {
-        // 1f Task 7: H264Sps and H265Sps, for the decoder's size from a recorded read's parameter sets.
+        // H264Sps and H265Sps, for the decoder's size from a recorded read's parameter sets.
         ["Bullseye.Ai.Host"] = ["Bullseye.Media.Mp4"],
     };
 

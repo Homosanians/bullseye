@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
- * The calendar the time scroller's calendar button opens (Task 82), on the mocked box: a popover
+ * The calendar the time scroller's calendar button opens, on the mocked box: a popover
  * below the button on a desktop, a bottom sheet on a phone.
  */
 

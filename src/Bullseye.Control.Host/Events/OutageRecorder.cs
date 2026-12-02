@@ -207,8 +207,8 @@ public sealed class OutageRecorder
     /// <summary>
     /// True when the outage is told already, or is not to be told: a loud <c>recorder_unreachable</c> event started within it (users were told),
     /// or a quiet one did (a planned restart of our own processes, <see cref="SystemEventWatch.PlannedStartLimit"/>) and the outage was an
-    /// update. A quiet one told no one: after a crash or a power loss that took the recorder over a minute to come back, the outage is told
-    /// (F3 review). A <c>recorder_unreachable</c> event of the outage that is still open, quiet or loud, ends where the outage did.
+    /// update. A quiet one told no one: after a crash or a power loss that took the recorder over a minute to come back, the outage is told.
+    /// A <c>recorder_unreachable</c> event of the outage that is still open, quiet or loud, ends where the outage did.
     /// </summary>
     private bool QuietenUnreachable(DateTimeOffset start, DateTimeOffset end, string reason)
     {

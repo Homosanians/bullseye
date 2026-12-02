@@ -22,7 +22,8 @@ public sealed record DeliveryChannelsMove(IReadOnlyList<DeliveryChannelsUser> Us
 }
 
 /// <summary>
-/// The subscriptions' channels become each user's channels for each level, with no notice changed (strictly). Once, in one transaction with the <c>meta</c> key <see cref="DoneKey"/>, after F5b's re-run and,
+/// The subscriptions' channels become each user's channels for each level, with no notice changed (everyone who got a
+/// notice still gets the same notice, strictly). Once, in one transaction with the <c>meta</c> key <see cref="DoneKey"/>, after the switchover's re-run and,
 /// where it applies, the Camera alarms conversion made the subscriptions (it reads <see cref="SubscriptionMigration.ResyncKey"/> and
 /// <see cref="Alerts.CameraAlarmsMigration.DoneKey"/>, never the order of start). A user who saved their own settings keeps them:
 /// <list type="bullet">
@@ -78,7 +79,7 @@ public sealed class DeliveryChannelsMigration(ControlDatabase database, TimeProv
         DateTimeOffset now = time.GetUtcNow();
         return database.Write((connection, transaction) =>
         {
-            // Only once the subscriptions are the box's (F5b's re-run wrote its key) and the Camera alarms conversion made its own (F8 item 7):
+            // Only once the subscriptions are the box's (the switchover's re-run wrote its key) and the Camera alarms conversion made its own:
             // before, they are not what notifies. Not by the order of start: each key is read.
             if (Has(connection, transaction, DoneKey) || !Has(connection, transaction, SubscriptionMigration.ResyncKey)
                 || (afterCameraAlarms && !Has(connection, transaction, Alerts.CameraAlarmsMigration.DoneKey)))

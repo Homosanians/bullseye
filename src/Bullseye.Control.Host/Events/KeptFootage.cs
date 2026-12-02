@@ -8,7 +8,7 @@ namespace Bullseye.Control.Host.Events;
 
 /// <summary>
 /// The footage the box's events protect, as the media link sends it: the rows of the log, and which of them keep their footage.
-/// Before the camera alarms conversion (F8 item 7) an event keeps it when it counted in <c>events.counted</c> (as taken when it was retired);
+/// Before the camera alarms conversion an event keeps it when it counted in <c>events.counted</c> (as taken when it was retired);
 /// after it, when a keep-footage rule's filter passed it (its kept verdict), and an event from before the conversion as it counted then.
 /// </summary>
 public static class KeptFootage

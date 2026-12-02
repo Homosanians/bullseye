@@ -8,7 +8,7 @@ using static Bullseye.Tests.Unit.Recording.RecorderHarness;
 
 namespace Bullseye.Tests.Unit.Host;
 
-/// <summary>D5: audio goes through the stream's write queue and its budget, and gives way before any video.</summary>
+/// <summary>Audio goes through the stream's write queue and its budget, and gives way before any video.</summary>
 public class RecordingFeedAudioTests
 {
     private static readonly int KeyBytes = TestStreams.Keyframe264().Length;

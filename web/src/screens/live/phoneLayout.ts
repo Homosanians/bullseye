@@ -1,6 +1,7 @@
 /**
  * Where the Live grid puts its time scroller, and what a phone held upright changes, by the
- * screen's shape. The scroller always stands up: beside the picture or the grid, under the picture of an
+ * screen's shape. The scroller always stands up: beside the picture or the
+ * grid, under the picture of an
  * upright tablet, and over the right of the picture of a phone held sideways.
  */
 export interface LiveLayoutInput {

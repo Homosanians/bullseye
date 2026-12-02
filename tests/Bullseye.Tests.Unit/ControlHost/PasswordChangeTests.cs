@@ -83,29 +83,29 @@ public sealed class PasswordChangeTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await UsersApiTests.SignInAdminAsync(host);
-        JsonElement made = await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = "first-set-by-admin" });
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        (_, JsonElement session) = await UsersApiTests.ReadAsync(await vera.PostAsJsonAsync("api/v1/session", new { username = "Vera", password = "first-set-by-admin" }));
+        JsonElement made = await UsersApiTests.CreateAsync(host.Client, new { name = "Userf", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = "first-set-by-admin" });
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        (_, JsonElement session) = await UsersApiTests.ReadAsync(await userf.PostAsJsonAsync("api/v1/session", new { username = "Userf", password = "first-set-by-admin" }));
         Assert.True(session.GetProperty("me").GetProperty("mustChangePassword").GetBoolean());
 
-        (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(await vera.GetAsync("api/v1/devices"));
+        (HttpStatusCode status, JsonElement problem) = await UsersApiTests.ReadAsync(await userf.GetAsync("api/v1/devices"));
         Assert.Equal((HttpStatusCode.Forbidden, "urn:bullseye:problem:password-change-required"), (status, problem.GetProperty("type").GetString()));
-        Assert.Equal(HttpStatusCode.Forbidden, (await vera.GetAsync("api/v1/health")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await vera.GetAsync("api/v1/session")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await userf.GetAsync("api/v1/health")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await userf.GetAsync("api/v1/session")).StatusCode);
 
         // The change-password screen's own words.
-        Assert.Equal(HttpStatusCode.OK, (await vera.GetAsync("api/v1/i18n/en/core.json")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await userf.GetAsync("api/v1/i18n/en/core.json")).StatusCode);
 
-        // A write is refused by the gate, not by what Vera may do: the answer is the gate's.
-        (HttpStatusCode created, JsonElement createdProblem) = await UsersApiTests.ReadAsync(await vera.PostAsJsonAsync("api/v1/users", new { name = "Mallory", level = "viewOnly", password = "some-long-password" }));
+        // A write is refused by the gate, not by what Userf may do: the answer is the gate's.
+        (HttpStatusCode created, JsonElement createdProblem) = await UsersApiTests.ReadAsync(await userf.PostAsJsonAsync("api/v1/users", new { name = "Mallory", level = "viewOnly", password = "some-long-password" }));
         Assert.Equal((HttpStatusCode.Forbidden, "urn:bullseye:problem:password-change-required"), (created, createdProblem.GetProperty("type").GetString()));
-        (HttpStatusCode deleted, JsonElement deletedProblem) = await UsersApiTests.ReadAsync(await vera.DeleteAsync("api/v1/devices/gate"));
+        (HttpStatusCode deleted, JsonElement deletedProblem) = await UsersApiTests.ReadAsync(await userf.DeleteAsync("api/v1/devices/gate"));
         Assert.Equal((HttpStatusCode.Forbidden, "urn:bullseye:problem:password-change-required"), (deleted, deletedProblem.GetProperty("type").GetString()));
 
-        using HttpResponseMessage changed = await Change(vera, "first-set-by-admin", "chosen-by-vera-1");
+        using HttpResponseMessage changed = await Change(userf, "first-set-by-admin", "chosen-by-userf-1");
         Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await vera.GetAsync("api/v1/devices")).StatusCode);
-        (_, JsonElement after) = await UsersApiTests.ReadAsync(await vera.GetAsync("api/v1/session"));
+        Assert.Equal(HttpStatusCode.OK, (await userf.GetAsync("api/v1/devices")).StatusCode);
+        (_, JsonElement after) = await UsersApiTests.ReadAsync(await userf.GetAsync("api/v1/session"));
         Assert.False(after.GetProperty("me").GetProperty("mustChangePassword").GetBoolean());
         Assert.Equal(made.GetProperty("user").GetProperty("id").GetString(), after.GetProperty("me").GetProperty("id").GetString());
     }
@@ -115,11 +115,11 @@ public sealed class PasswordChangeTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await UsersApiTests.SignInAdminAsync(host);
-        await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "liveOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = "first-set-by-admin" });
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        (await vera.PostAsJsonAsync("api/v1/session", new { username = "Vera", password = "first-set-by-admin" })).EnsureSuccessStatusCode();
+        await UsersApiTests.CreateAsync(host.Client, new { name = "Userf", level = "liveOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = "first-set-by-admin" });
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        (await userf.PostAsJsonAsync("api/v1/session", new { username = "Userf", password = "first-set-by-admin" })).EnsureSuccessStatusCode();
 
-        Assert.Equal(HttpStatusCode.NoContent, (await vera.DeleteAsync("api/v1/session")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await userf.DeleteAsync("api/v1/session")).StatusCode);
         Assert.NotNull(SessionMiddleware.CookieName);
     }
 

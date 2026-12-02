@@ -42,7 +42,7 @@ import {
 import { LivePlayer } from '../video/livePlayer';
 
 /*
- * PTZ in the one-camera view (Task 66): what the capabilities gate, the pad and its Stops, the lens buttons,
+ * PTZ in the one-camera view: what the capabilities gate, the pad and its Stops, the lens buttons,
  * click-to-center, the presets and the notice for a camera someone else holds. The mocked box has two PTZ
  * cameras, `yard` (reports where it points: its presets are positions Bullseye keeps) and `orchard` (fixed
  * slots); `gate` has none. jsdom lays nothing out, so the picture and the pad are given boxes.
@@ -2028,7 +2028,7 @@ test('the speed-style menus carry no tooltip on their rows; the presets menu doe
   expect(source).toContain('title={plain ? option.label : undefined}');
 });
 
-// PTZ round 3: the presets are cached per camera for the tab (stale while revalidate), and Click to move and Presets stand in the bar.
+// The presets are cached per camera for the tab (stale while revalidate), and Click to move and Presets stand in the bar.
 const cachedPreset = (name: string): PtzPreset => ({
   key: `slot:${name}`,
   name,

@@ -1,7 +1,7 @@
 namespace Bullseye.Ai.Domain.Plates;
 
 /// <summary>
-/// The licence-plate module's names and the numbers its AI side works with (1f Task 1's picks, the 1f spike notes).
+/// The licence-plate module's names and the numbers its AI side works with (the picks of the plate model comparison).
 /// The core names no module: only the plates code reads these.
 /// </summary>
 public static class PlateModule
@@ -42,7 +42,7 @@ public static class PlateModule
     public const int DetectorInput = 384;
 
     /// <summary>
-    /// The largest cut-out the plate detector is handed (Task 1): its recall falls from 0.92 at 640 px to 0.74 at 1280 px, and to 7 of
+    /// The largest cut-out the plate detector is handed: its recall falls from 0.92 at 640 px to 0.74 at 1280 px, and to 7 of
     /// 95 for plates under 20 px.
     /// </summary>
     public const int MaxCutOut = 800;

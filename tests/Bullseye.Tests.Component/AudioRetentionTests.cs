@@ -10,7 +10,7 @@ using Xunit.Abstractions;
 namespace Bullseye.Tests.Component;
 
 /// <summary>
-/// Phase 1e, Task 6b (D18): a segment of cam2/main recorded with its AAC, whose audio is then expired in place, still plays
+/// A segment of cam2/main recorded with its AAC, whose audio is then expired in place, still plays
 /// as video and still gives a still. The audio is expired by the store as the retention executor does it, and the row is
 /// marked; ffmpeg reads the results.
 /// </summary>

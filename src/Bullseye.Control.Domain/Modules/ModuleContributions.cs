@@ -14,10 +14,10 @@ public sealed record ModuleContributions(IReadOnlyList<ModuleSettingsContributio
     public static ModuleContributions None { get; } = new([]);
 
     /// <summary>
-    /// The filter condition kinds a module may contribute (1f Task 14): a condition of one of these is offered, and accepted in a filter that
+    /// The filter condition kinds a module may contribute: a condition of one of these is offered, and accepted in a filter that
     /// is written, only while a module that contributes it is on. <c>list_match</c> needs the module's identities and lists; <c>text_match</c>
-    /// (1f Task 18) its tier-2 reads with text; <c>attribute</c> (1g D14) its tier-2 reads of an object's look; <c>describes</c> a text model
-    /// to read a sentence with; <c>identity_match</c> and <c>unknown_face</c> (1h Task 13) its tier-2 reads of faces.
+    /// its tier-2 reads with text; <c>attribute</c> its tier-2 reads of an object's look; <c>describes</c> a text model
+    /// to read a sentence with; <c>identity_match</c> and <c>unknown_face</c> its tier-2 reads of faces.
     /// </summary>
     public static IReadOnlySet<string> FilterConditionKinds { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -147,7 +147,7 @@ public static class ModuleContributionRules
             else if (kind == Filters.ListMatchCondition.Name && manifest.Identities is null
                 && !manifest.Tables.Any(table => table is { Database: "control", Table: "lists", Shared: true }))
             {
-                // A module has lists through the core's identities (plates) or its own API on the shared lists table (faces, 1h Task 11).
+                // A module has lists through the core's identities (plates) or its own API on the shared lists table.
                 yield return $"{who} contributes the filter condition {kind} but declares no identities and no lists table, so it has no lists.";
             }
             else if (kind == Filters.TextMatchCondition.Name && manifest.Tier2 is not { Text: true })

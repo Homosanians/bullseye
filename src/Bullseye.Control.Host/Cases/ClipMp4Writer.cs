@@ -242,7 +242,7 @@ public static class ClipMp4Writer
 
                 if (Fragment.TrackOf(moof) is { } other && other != _track.Id)
                 {
-                    // Another track's fragment (a segment's audio, D3): it is not written, and the video goes on after it.
+                    // Another track's fragment (a segment's audio): it is not written, and the video goes on after it.
                     if (!await TrySkipAsync(body, mdatSize, cancellation).ConfigureAwait(false))
                     {
                         return Outcome.More;

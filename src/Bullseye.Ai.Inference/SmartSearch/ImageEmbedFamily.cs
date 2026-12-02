@@ -10,7 +10,7 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 namespace Bullseye.Ai.Inference.SmartSearch;
 
 /// <summary>
-/// The <c>embed-image</c> family (1g Task 4): an image tower as <c>tools/ModelExport/smart_search.py</c> leaves it. Input <c>pixels</c>,
+/// The <c>embed-image</c> family: an image tower as <c>tools/ModelExport/smart_search.py</c> leaves it. Input <c>pixels</c>,
 /// <c>[1, 3, size, size]</c> RGB, the part letterboxed and never scaled up (<see cref="EmbedInput"/>) with the entry's mean and std;
 /// output <c>vector</c>, <c>[1, dim]</c>. Its zero-shot prompts' vectors are in its metadata (<see cref="ZeroShotAttributes.MetadataKey"/>),
 /// made by its own text tower, so a job never loads the text tower. It runs where the detector would (<see cref="PlateSessions"/>).

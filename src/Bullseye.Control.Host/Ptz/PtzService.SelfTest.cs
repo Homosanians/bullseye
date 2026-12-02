@@ -18,7 +18,7 @@ public sealed partial class PtzService
     private const double MovedThreshold = 0.005;
 
     /// <summary>
-    /// Finds out what the camera really does (spec rule 1), in about ten seconds: nudge it and read the position back; if positions can be
+    /// Finds out what the camera really does, in about ten seconds: nudge it and read the position back; if positions can be
     /// read, go to a position and check it; save a preset into a free slot, read the list back, go to it, remove it; go home and check that too.
     /// The camera is put back where it was. The caller has the person's consent already (the API refuses without it before this is called).
     /// <para>

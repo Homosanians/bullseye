@@ -2,7 +2,7 @@ namespace Bullseye.Ai.Domain.Detection.Decoders;
 
 /// <summary>
 /// The <c>detr-post</c> family: exports that include the post-processor, as RT-DETR's and D-FINE's deploy exports do
-/// (Task 1). Outputs, in this order: <c>labels</c> <c>[1, Q]</c> (int64 in the model, floats here), <c>boxes</c>
+///. Outputs, in this order: <c>labels</c> <c>[1, Q]</c> (int64 in the model, floats here), <c>boxes</c>
 /// <c>[1, Q, 4]</c> as x1, y1, x2, y2 in pixels of the size input, and <c>scores</c> <c>[1, Q]</c>, already probabilities.
 /// The runner feeds the size input (<c>orig_target_sizes</c>) with the model's own input size, so the boxes come back in
 /// input pixels and are mapped back through the letterbox like every other family's. No NMS.

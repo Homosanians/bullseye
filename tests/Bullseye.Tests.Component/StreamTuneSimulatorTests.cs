@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Component;
 
 /// <summary>
-/// The real ONVIF client against the simulator's tuning cameras, over HTTP (Task 58): a set and its read-back,
+/// The real ONVIF client against the simulator's tuning cameras, over HTTP: a set and its read-back,
 /// a camera that holds a frame rate down without saying so, and one that lists a resolution and refuses it.
 /// The simulated RTSP stream itself does not change with the encoder (its clips are fixed), so what these
 /// check is the ONVIF round trip; the media core is not asked to restart anything by the tests below.

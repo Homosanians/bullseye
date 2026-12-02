@@ -3,7 +3,7 @@ using Bullseye.Ai.Domain.Decode;
 namespace Bullseye.Ai.Domain.Tier2;
 
 /// <summary>
-/// One tier-2 module's models as the AI host runs them (1f Task 7): the plate family (Task 11), faces later, a fake in tests and e2e.
+/// One tier-2 module's models as the AI host runs them: the plate family, faces later, a fake in tests and e2e.
 /// The executor owns when its models load and unload, one job at a time; the family owns what they are and how they run.
 /// </summary>
 public interface ITier2Family
@@ -74,13 +74,13 @@ public readonly record struct Tier2Figure(string Id, double Value);
 public sealed record Tier2Conclusion(int Finding, string ValueJson, double Confidence)
 {
     /// <summary>
-    /// Its enrichment's kind when not its finding's (1g D3: a smart search job answers <c>appearance</c> per kept crop, and a scene
+    /// Its enrichment's kind when not its finding's (a smart search job answers <c>appearance</c> per kept crop, and a scene
     /// job <c>scene</c>); null keeps the finding's.
     /// </summary>
     public string? Kind { get; init; }
 
     /// <summary>
-    /// Its picture as a vector of the models' image model (1g D3), sent as the enrichment's vector with the models' name and version;
+    /// Its picture as a vector of the models' image model, sent as the enrichment's vector with the models' name and version;
     /// null for none. The executor makes it unit length.
     /// </summary>
     public float[]? Vector { get; init; }
@@ -115,12 +115,12 @@ public sealed record Tier2Frame(DecodedFrame Frame, CutOutArea Area, DateTimeOff
     /// <summary>The track's label (<c>person</c>, <c>vehicle</c>, ...) as the job names it; empty for a scene or from an older control host.</summary>
     public string Label { get; init; } = string.Empty;
 
-    /// <summary>Whether the job is a scene's (1g D7): no object, the whole frame searched.</summary>
+    /// <summary>Whether the job is a scene's: no object, the whole frame searched.</summary>
     public bool Scene { get; init; }
 
     /// <summary>
     /// Whether the picture was enhanced or upscaled rather than decoded as recorded. Nothing makes such a picture today; the faces family
-    /// refuses one outright (1h: never match on an enhanced or upscaled face).
+    /// refuses one outright (never match on an enhanced or upscaled face).
     /// </summary>
     public bool Enhanced { get; init; }
 
@@ -158,6 +158,6 @@ public sealed record Tier2Ignored(string Id, PixelRect Rect);
 /// <param name="Crop">Where in the frame it is, for its picture; empty for none.</param>
 public sealed record Tier2Finding(string Kind, string ValueJson, double Confidence, PixelRect Crop)
 {
-    /// <summary>Its picture as a vector (1g D3), for the module's <see cref="ITier2Models.Conclude"/>; null for none.</summary>
+    /// <summary>Its picture as a vector, for the module's <see cref="ITier2Models.Conclude"/>; null for none.</summary>
     public float[]? Vector { get; init; }
 }

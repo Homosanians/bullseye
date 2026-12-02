@@ -6,18 +6,18 @@ using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Ai.Host.Tier2;
 
-/// <summary>A camera's recorded stream: the main stream for every module's job, the sub stream also for the offset (1f Task 8).</summary>
+/// <summary>A camera's recorded stream: the main stream for every module's job, the sub stream also for the offset.</summary>
 public enum RecordedRole
 {
     Main,
     Sub,
 }
 
-/// <summary>A window of one camera's recorded stream to read (1f D4).</summary>
+/// <summary>A window of one camera's recorded stream to read.</summary>
 /// <param name="Wait">How long the media core may wait for fragments still being written (it bounds this at 10 s).</param>
 /// <param name="Grant">
-/// The control host's grant for the read (spec "Recorded reads by the AI host"), passed through untouched; null until grants land
-/// (Task 9). The AI host never makes or widens one.
+/// The control host's grant for the read, passed through untouched; null until grants land
+///. The AI host never makes or widens one.
 /// </param>
 /// <param name="Role">Which of the camera's streams: main unless said.</param>
 /// <param name="Background">Read in the media core's background lane: it takes no place from any other read.</param>
@@ -38,13 +38,13 @@ public interface IRecordedReader
 }
 
 /// <summary>
-/// <c>ReadRecorded</c> on the analysis feed's socket, as the AI host's identity (D21). The parameter sets are split into NAL units and
+/// <c>ReadRecorded</c> on the analysis feed's socket, as the AI host's identity. The parameter sets are split into NAL units and
 /// the picture's size read from the SPS, since the decoder opens at the stream's own size.
 /// </summary>
 public sealed class RecordedReader(Wire.MediaCoreControl.MediaCoreControlClient client, string token) : IRecordedReader
 {
     /// <summary>
-    /// The metadata a grant travels in until Task 9 fixes its wire form; sent only with a grant, and a media core before grants
+    /// The metadata a grant travels in until its wire form is fixed; sent only with a grant, and a media core before grants
     /// ignores it.
     /// </summary>
     public const string GrantHeader = Bullseye.Security.ReadGrant.Header;

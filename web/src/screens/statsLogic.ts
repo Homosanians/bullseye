@@ -1,5 +1,5 @@
 /*
- * The stats overlay's logic ("stats for nerds", Task 88): what it remembers, when a figure is
+ * The stats overlay's logic ("stats for nerds"): what it remembers, when a figure is
  * amber, and the text the Copy button gives. Pure: the component only draws it. The overlay
  * measures and never alters, and nothing here holds an address or a login.
  */

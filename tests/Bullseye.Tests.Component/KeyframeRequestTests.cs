@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Component;
 
 /// <summary>
-/// The simulator's GOP-15 cameras over ONVIF and RTSP (Task 49): gop15 sends a keyframe soon
+/// The simulator's GOP-15 cameras over ONVIF and RTSP: gop15 sends a keyframe soon
 /// after it is asked for one (SetSynchronizationPoint), deaf15 says it took the request on main
 /// and sends none before its own next keyframe, and refuses it on sub.
 /// </summary>

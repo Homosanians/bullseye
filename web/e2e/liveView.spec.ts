@@ -26,7 +26,7 @@ test('a tile opens large with its name as the heading, and Escape brings the foc
   await expect(page.getByRole('button', { name: 'Back to all cameras' })).toHaveCount(0);
   await expect(page.getByRole('status').filter({ hasText: 'Gate, shown large' })).toHaveCount(1);
   // It covers the screen area under the top bar, beside the thumbnails and the time scroller
-  // (Task 44), to the right edge and the bottom.
+  //, to the right edge and the bottom.
   const main = await page.locator('main').boundingBox();
   const large = await page.locator('figure[data-device="gate"]').boundingBox();
   const scroller = await page.getByRole('region', { name: 'Time' }).boundingBox();

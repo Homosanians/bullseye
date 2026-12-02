@@ -1,7 +1,7 @@
 namespace Bullseye.Media.Audio;
 
 /// <summary>
-/// An encoder of 16-bit PCM to the codec a browser plays when it cannot play the camera's (Phase 1e, Task 8). One
+/// An encoder of 16-bit PCM to the codec a browser plays when it cannot play the camera's. One
 /// stream's: not safe for use from more than one thread at a time.
 /// </summary>
 public interface IAudioEncoder : IDisposable

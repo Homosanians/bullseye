@@ -1,7 +1,7 @@
 namespace Bullseye.Ai.Domain.Faces;
 
 /// <summary>
-/// One person track's body reference (1h Task 5, amendment 2026-11-24): up to <see cref="Capacity"/> separate L2-normalised vectors,
+/// One person track's body reference (amendment 2026-11-24): up to <see cref="Capacity"/> separate L2-normalised vectors,
 /// never averaged into one (owner rule: an average loses the brief moments). A vector joins only when its best cosine to the gallery is
 /// below <see cref="AdmitBelow"/>, so near-copies of one pose do not crowd out the others. The first <see cref="Anchors"/> admitted are
 /// anchors and are never evicted, so a track that drifts keeps its start. When the gallery is full, the non-anchor most like another

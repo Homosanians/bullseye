@@ -16,7 +16,7 @@ public sealed record Notice(string EventId, string Phase, string Trigger, string
     /// </summary>
     public string? Image { get; init; }
 
-    /// <summary>For an alert of our detector, what it is about besides its words (D28); null for every other notice.</summary>
+    /// <summary>For an alert of our detector, what it is about besides its words; null for every other notice.</summary>
     public AlertFacts? Alert { get; init; }
 
     /// <summary>
@@ -51,7 +51,7 @@ public sealed record DeliveryResult(DeliveryOutcome Outcome, string? Problem)
 }
 
 /// <summary>
-/// A way of reaching a user: e-mail (Task 16) and push (Task 17) plug in here, registered as
+/// A way of reaching a user: e-mail and push plug in here, registered as
 /// <see cref="INotificationChannel"/> services. The dispatcher decides who is told what and when; a channel only sends.
 /// </summary>
 public interface INotificationChannel
@@ -65,7 +65,7 @@ public interface INotificationChannel
     /// <summary>
     /// Sends one notice to the user. A channel that throws is treated as <see cref="DeliveryOutcome.Retry"/>.
     /// <para>
-    /// For the channels of Tasks 16 and 17: the dispatcher handles changes one at a time, in order, on one task, so a slow send
+    /// For the e-mail and push channels: the dispatcher handles changes one at a time, in order, on one task, so a slow send
     /// delays every notice behind it. Give every network call a short time limit of its own, a few seconds, and return
     /// <see cref="DeliveryOutcome.Retry"/> when it runs out. The dispatcher's own limit (60 s) is only the last resort.
     /// </para>

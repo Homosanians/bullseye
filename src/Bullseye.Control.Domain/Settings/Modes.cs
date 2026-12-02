@@ -109,7 +109,7 @@ public enum ActiveModeReason
 public readonly record struct ActiveMode(string Mode, ActiveModeReason Reason, DateTimeOffset? Until = null);
 
 /// <summary>
-/// The two modes Bullseye has (spec 2026-11-23): Home and Away, by id. Their names are translated at display; a custom mode later is
+/// The two modes Bullseye has (2026-11-23): Home and Away, by id. Their names are translated at display; a custom mode later is
 /// one more id.
 /// </summary>
 public static class BuiltInModes
@@ -133,7 +133,7 @@ public static class Modes
     /// UTC is converted first), and stores a manual switch the same way.
     /// </summary>
     /// <remarks>
-    /// Owner ruling, 2026-10-13: a manual switch holds until the next scheduled change,
+    /// Owner decision, 2026-10-13: a manual switch holds until the next scheduled change,
     /// then the schedule takes over again; "hold until I change it" holds indefinitely.
     /// <list type="bullet">
     /// <item>The next scheduled change is the first hour boundary strictly after the

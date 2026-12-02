@@ -1,13 +1,13 @@
 /* global registerProcessor, sampleRate, AudioWorkletProcessor */
 /*
- * The microphone's worklet for push-to-talk (Task 19, D15): it takes the microphone at the audio
+ * The microphone's worklet for push-to-talk: it takes the microphone at the audio
  * context's own rate (often 48 kHz; a browser need not give a 16 kHz context) and sends the box
  * frames of 20 ms of 16 kHz mono signed 16-bit little-endian PCM, 640 bytes, with the frame's
  * level for the meter. Served from this origin as a module file (`?url` in micCapture.ts), with no
  * imports of its own. The resampler and the framer are plain functions, for the tests.
  */
 
-/** The rate the box takes (D15). */
+/** The rate the box takes. */
 export const TALK_RATE = 16000;
 /** 20 ms at 16 kHz. */
 export const FRAME_SAMPLES = 320;

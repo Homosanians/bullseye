@@ -20,7 +20,7 @@ public sealed class CameraEventPaths(TimeProvider time)
     /// <summary>The reason shown for a camera that has no events service.</summary>
     public const string NoEventsReason = "This camera sends no events";
 
-    /// <summary>The reason shown for a camera that has no PullPoint when the box takes nothing over plain HTTP (Task 36).</summary>
+    /// <summary>The reason shown for a camera that has no PullPoint when the box takes nothing over plain HTTP.</summary>
     public const string BasicNeedsHttpReason = "This camera has no PullPoint, and Basic Notification needs the server to listen on HTTP";
 
     /// <summary>The reason shown for a camera that has no PullPoint on a box behind a reverse proxy, whose plain port serves the proxy alone.</summary>

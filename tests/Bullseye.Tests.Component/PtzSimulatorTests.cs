@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Component;
 
 /// <summary>
-/// The PTZ service of the control host against the simulator's PTZ cameras, over HTTP (Task 65): the self-test on each way a camera can
+/// The PTZ service of the control host against the simulator's PTZ cameras, over HTTP: the self-test on each way a camera can
 /// behave, and presets, home and the camera's own names against a real round trip. The simulated head moves in real time.
 /// </summary>
 [Collection(SimulatorTestGroup.Name)]

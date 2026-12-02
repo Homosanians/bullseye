@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Tests.Unit.Ingest;
 
-/// <summary>What the receive path says and does when a camera's media clock runs at the wrong rate (Task 69).</summary>
+/// <summary>What the receive path says and does when a camera's media clock runs at the wrong rate.</summary>
 public sealed class RtspMediaReceiverClockTests : IDisposable
 {
     private static readonly DateTimeOffset Start = new(2026, 10, 12, 8, 0, 0, TimeSpan.Zero);

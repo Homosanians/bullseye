@@ -68,10 +68,10 @@ public sealed record FeedQuery(
 
     public IReadOnlyList<(string Source, string Kind)> BoxWideKinds { get; init; } = [];
 
-    /// <summary>A saved filter (F5) the row's event must pass, as its query form; null for none.</summary>
+    /// <summary>A saved filter the row's event must pass, as its query form; null for none.</summary>
     public FilterClause? Saved { get; init; }
 
-    /// <summary>The saved filter's id (<c>feed?filter=</c>): its events come critical first, as its verdicts say (E2 review).</summary>
+    /// <summary>The saved filter's id (<c>feed?filter=</c>): its events come critical first, as its verdicts say.</summary>
     public string? SavedId { get; init; }
 
     /// <summary>"Every day from 20:00 to 02:30": the rows must overlap it on some day (<see cref="TimeOfDaySql"/>); null for none.</summary>
@@ -84,7 +84,7 @@ public sealed record FeedQuery(
 /// its own read connections and never takes the writer lock.
 /// </summary>
 /// <remarks>
-/// <paramref name="verdictsFrom"/> (F5b): once events' urgency comes from the rules on filters, when the box switched (read at
+/// <paramref name="verdictsFrom"/>: once events' urgency comes from the rules on filters, when the box switched (read at
 /// each query; null: today's path). An alert row's urgency, its lane and its <c>urgency</c> filter are then its event's kept verdict
 /// (<c>event_verdicts</c>) for the row's rule's filter; a row from before the switch with no verdict keeps the urgency its match was given;
 /// one after it with no verdict is normal (no rule acted on its event).
@@ -93,7 +93,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
 {
     /// <summary>
     /// A saved filter's clause for a row whose event id is <paramref name="eventId"/>: the event of that id passes the filter's query form
-    /// (F5). Binds the filter's values to <paramref name="command"/>. A row with no event passes nothing.
+    ///. Binds the filter's values to <paramref name="command"/>. A row with no event passes nothing.
     /// </summary>
     public static string SavedFilter(SqliteCommand command, FilterClause saved, string eventId)
     {
@@ -329,7 +329,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
     }
 
     /// <summary>
-    /// The lane's test: today's, the match's urgency (<c>alert_matches_by_urgency</c>). Once switched (review finding 5), critical is a row
+    /// The lane's test: today's, the match's urgency (<c>alert_matches_by_urgency</c>). Once switched, critical is a row
     /// whose event has a critical verdict naming the row's rule (found through the partial index <c>event_verdicts_critical</c>, then
     /// <c>alert_matches_by_event</c>), or, from before the switch with no verdict, a match given critical (<c>alert_matches_by_urgency</c>);
     /// normal is every other row. Each side of the OR has its index, so a box with few critical rows never walks every alert row for the lane.
@@ -389,7 +389,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
     }
 
     /// <summary>
-    /// The saved filter's clause; without one, only what passes the camera's threshold (F7: <paramref name="weak"/>, the row's weak column,
+    /// The saved filter's clause; without one, only what passes the camera's threshold (<paramref name="weak"/>, the row's weak column,
     /// is 0), as before weak detections were kept. A saved filter decides that itself: its label condition may ask for them.
     /// </summary>
     private static void Saved(SqliteCommand command, List<string> where, FeedQuery query, string eventId, string? weak = null)
@@ -495,7 +495,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
 
     /// <summary>
     /// The events page: every event the user sees under the query, newest first. Under a saved filter (<see cref="FeedQuery.SavedId"/>), two
-    /// lanes as Alerts had (E2 review): critical first, then the rest, each newest first; a cursor on a normal row reads the normal rows below it.
+    /// lanes as Alerts had: critical first, then the rest, each newest first; a cursor on a normal row reads the normal rows below it.
     /// </summary>
     private (IReadOnlyList<FeedRow>, string?) Events(FeedQuery query)
     {
@@ -604,7 +604,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
             where.Add(asked == NoticeLevel.Critical ? critical : $"NOT {critical}");
         }
 
-        // Each event's object and its label (1g D4): a module's read names it in its data, a track's event is its object's event_id. The
+        // Each event's object and its label: a module's read names it in its data, a track's event is its object's event_id. The
         // web folds a read into its track's card by it, and the track's card shows the read through the module's slot by the label.
         command.CommandText = $"""
             SELECT id, camera_id, start_ms, end_ms, source, kind,
@@ -638,7 +638,7 @@ public sealed class FeedStore(LogDatabase database, Func<DateTimeOffset?>? verdi
 
     /// <summary>
     /// A saved filter's critical events, as one indexed set of ids: those whose kept verdict names the filter critical (the partial index
-    /// <c>event_verdicts_critical</c>), and, from before the switch with no verdict, those its rule's match was given critical (F5b's fallback, the
+    /// <c>event_verdicts_critical</c>), and, from before the switch with no verdict, those its rule's match was given critical (the switchover's fallback, the
     /// filter's id being its rule's; <c>alert_matches_by_urgency</c>). Not switched yet: the rule's critical matches alone.
     /// </summary>
     private string EventCritical(SqliteCommand command, string savedId)

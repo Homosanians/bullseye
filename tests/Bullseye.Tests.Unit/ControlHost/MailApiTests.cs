@@ -295,13 +295,13 @@ public sealed class MailApiTests
     public async Task Only_an_admin_may_read_set_or_remove_the_mail_server()
     {
         await using ControlHostFixture host = await HostAsync(realSender: false);
-        await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = "a-long-enough-password" });
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
+        await UsersApiTests.CreateAsync(host.Client, new { name = "Userf", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = "a-long-enough-password" });
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(userf, "Userf");
 
-        using HttpResponseMessage read = await vera.GetAsync("api/v1/notifications/mail");
-        using HttpResponseMessage put = await vera.PutAsJsonAsync("api/v1/notifications/mail", Settings(587, host: "mail.example.org"));
-        using HttpResponseMessage delete = await vera.DeleteAsync("api/v1/notifications/mail");
+        using HttpResponseMessage read = await userf.GetAsync("api/v1/notifications/mail");
+        using HttpResponseMessage put = await userf.PutAsJsonAsync("api/v1/notifications/mail", Settings(587, host: "mail.example.org"));
+        using HttpResponseMessage delete = await userf.DeleteAsync("api/v1/notifications/mail");
 
         Assert.Equal(HttpStatusCode.Forbidden, read.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, put.StatusCode);

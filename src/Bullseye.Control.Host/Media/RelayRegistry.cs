@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Host.Media;
 
 /// <summary>
-/// What one live socket to a browser has done, kept by the relay as plain counters for the stats overlay (task 88):
+/// What one live socket to a browser has done, kept by the relay as plain counters for the stats overlay:
 /// nothing is computed per frame beyond an add. Holds no address, no login and nothing the browser sent.
 /// </summary>
 public sealed class RelaySocketStats(DateTimeOffset openedAt)

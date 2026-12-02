@@ -2,7 +2,7 @@ using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Tests.Unit.Control;
 
-/// <summary>The eleven settings of the Detection group (1d D20): where each may be set, and the ranges the validator holds them to.</summary>
+/// <summary>The eleven settings of the Detection group: where each may be set, and the ranges the validator holds them to.</summary>
 public class DetectionSettingsTests
 {
     private static readonly string[] GlobalOnly = [SettingPaths.HardwareDecode, SettingPaths.DetectionModel, SettingPaths.DetectionKeepWeak, SettingPaths.DetectionWeakFloor, SettingPaths.DetectionWeakDays];
@@ -51,7 +51,7 @@ public class DetectionSettingsTests
             Assert.True(info.AllowedAt(SettingLayer.Global), path);
             Assert.Equal(!GlobalOnly.Contains(path), info.AllowedAt(SettingLayer.Camera));
 
-            // A mode changes recording and alerts only (owner ruling, 2026-10-13).
+            // A mode changes recording and alerts only.
             Assert.False(info.AllowedAt(SettingLayer.Mode), path);
         }
 

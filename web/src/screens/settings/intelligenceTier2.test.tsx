@@ -13,8 +13,9 @@ import { reindexModules } from './Reindex';
 import { Settings } from '../Settings';
 
 /*
- * Settings › Intelligence, the tier-2 part (1f Task 19): the modules, the background analysis and the
- * backlog, and re-analysing footage.
+ * Settings › Intelligence, the tier-2 part: the modules, the background analysis and the
+ * backlog, and re-analysing footage (a button to run old footage and events
+ * through the analysis).
  */
 
 function subscribe(onChange: () => void) {
@@ -45,7 +46,7 @@ async function renderPage({
   cameras?: readonly string[];
   read?: (target: string, body: unknown) => unknown;
   tab?: string;
-  /** Cameras face recognition is on for, its models catalogued (1h Task 14). */
+  /** Cameras face recognition is on for, its models catalogued. */
   faces?: readonly string[];
   /** Done on the mock before the page is drawn, such as starting runs. */
   seed?: (api: ApiClient) => Promise<void>;
@@ -88,7 +89,7 @@ async function renderPage({
   return { writes, api };
 }
 
-// ---------- The plan's tests (1f Task 19; "plates show needs models" is on the Modules page) ----------
+// ---------- The plan's tests ("plates show needs models" is on the Modules page) ----------
 
 test('background analysis shows the backlog with no budget, no held column and no cap', async () => {
   // The hourly cap and the night's budget are gone; work waits only behind live work.
@@ -162,7 +163,7 @@ test("the backlog shows the oldest item's age", async () => {
   expect(within(row).getByRole('cell', { name: 'Licence plates' })).toBeInTheDocument();
 });
 
-test('face recognition has its own backlog rows, named as the module (1h Task 14)', async () => {
+test('face recognition has its own backlog rows, named as the module', async () => {
   await renderPage({ faces: ['yard'] });
   const backlog = await screen.findByRole('table', { name: 'Backlog' });
   const cells = await within(backlog).findAllByRole('cell', { name: 'Face recognition' });

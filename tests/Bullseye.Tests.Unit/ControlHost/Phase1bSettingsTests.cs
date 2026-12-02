@@ -9,7 +9,7 @@ using Bullseye.Tests.Unit.Storage;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The layered settings of Phase 1b: the camera-offline delay, the public address, how long logs
+/// The layered settings of accounts and notifications: the camera-offline delay, the public address, how long logs
 /// are kept, the box's time and the camera clocks.
 /// </summary>
 public sealed class Phase1bSettingsTests : IDisposable

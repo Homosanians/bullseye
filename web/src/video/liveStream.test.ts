@@ -204,7 +204,7 @@ test('where the stream’s time zero is on the server’s clock is handed over, 
   at(0).text({ ...INIT, startMs: 1791792001040.011 });
   at(0).serverCloses(4001);
   vi.advanceTimersByTime(5000);
-  // A server from before Task 41, or the mocked box, does not say it; nor does a value that is not a time.
+  // An older server, or the mocked box, does not say it; nor does a value that is not a time.
   at(1).open();
   at(1).text(INIT);
   at(1).serverCloses(4001);

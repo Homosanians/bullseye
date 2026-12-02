@@ -5,7 +5,7 @@ namespace Bullseye.Control.Host.Store;
 /// <summary>
 /// Folds the write-ahead log back into the database file and empties it (<c>wal_checkpoint(TRUNCATE)</c>), so the pages a biometric
 /// delete freed (zeroed by <c>secure_delete</c>) no longer keep their old bytes in the log. Run after a person's delete and after the
-/// face retention sweeps (1h Task 3). A reader holding the log makes it busy; it is tried again a few times, then left to the next.
+/// face retention sweeps. A reader holding the log makes it busy; it is tried again a few times, then left to the next.
 /// </summary>
 public static class WalCheckpoint
 {
@@ -22,7 +22,7 @@ public static class WalCheckpoint
         {
             using SqliteConnection connection = connect();
 
-            // The connection goes back to the pool with the wait it came with (PR 486 re-review).
+            // The connection goes back to the pool with the wait it came with (PR 486).
             long before;
             using (SqliteCommand read = connection.CreateCommand())
             {

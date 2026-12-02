@@ -21,7 +21,9 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     // Room for the 15 s the tests wait for the screen at most (src/test/setup.ts), twice over.
     testTimeout: 30_000,
-    // Process CSS modules, so `styles.primary` is a real class name the tests can assert on.
-    css: { include: /\.module\.css$/, modules: { classNameStrategy: 'non-scoped' } },
+    // Process CSS modules, scoped per file as in a build: `styles.primary` is the class a test
+    // asserts on, never the bare word, and two modules' short names (`.end`, `.mark`) never share
+    // rules in jsdom (they did: a pointer-events: none made View options unclickable there only).
+    css: { include: /\.module\.css$/, modules: { classNameStrategy: 'stable' } },
   },
 });

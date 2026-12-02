@@ -6,7 +6,7 @@ using Bullseye.Control.Host.Modules;
 
 namespace Bullseye.Tests.Unit.Control;
 
-/// <summary>1f Task 12 (Q4, D9): plate text normalized, folded, matched with wildcards, ranked by one edit, and redacted. Synthetic plates only.</summary>
+/// <summary>Plate text normalized, folded, matched with wildcards, ranked by one edit, and redacted. Synthetic plates only.</summary>
 public sealed class EnrichmentTextTests
 {
     [Fact]
@@ -117,7 +117,7 @@ public sealed class EnrichmentTextTests
 
         IReadOnlyList<(string Text, DateTimeOffset At)> ranked = EnrichmentText.Rank("A123QW45", reads, read => read.Text, read => read.At);
 
-        // The last character dropped at the end is the read's commonest slip (the plates consensus spike), so it ranks before a change.
+        // The last character dropped at the end is the read's commonest slip (as the plate consensus comparison found), so it ranks before a change.
         Assert.Equal(["A123QW4S", "A123QW45", "A123QW4", "A123QW46"], ranked.Select(read => read.Text));
         Assert.Null(EnrichmentText.Distance("A12?QW45", "A124QW46"));
         Assert.Equal(1, EnrichmentText.Distance("A123QW45", "A1230W451"));

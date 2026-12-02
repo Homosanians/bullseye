@@ -8,8 +8,8 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 namespace Bullseye.Ai.Inference.Plates;
 
 /// <summary>
-/// The <c>plate-yolo-e2e</c> family (1f Task 11): a one-class YOLO plate detector with its NMS in the graph, as open-image-models
-/// exports it (Task 1's pick, oim-v9t-384). Input: one float RGB picture, 0 to 1, letterboxed with grey 114 to the entry's square size.
+/// The <c>plate-yolo-e2e</c> family: a one-class YOLO plate detector with its NMS in the graph, as open-image-models
+/// exports it (the plate model comparison's pick, oim-v9t-384). Input: one float RGB picture, 0 to 1, letterboxed with grey 114 to the entry's square size.
 /// Output: <c>[n, 7]</c> rows of batch, x1, y1, x2, y2, class, score in input pixels. The cut-out is handed over as it is (at most
 /// <see cref="PlateModule.MaxCutOut"/> pixels, so no tiling).
 /// </summary>
@@ -18,7 +18,7 @@ public static class PlateDetectorFamily
     public const string Name = "plate-yolo-e2e";
 
     /// <summary>
-    /// The least score a box is kept at. Task 1 measured oim-v9t-384's recall at 0.25 (0.92 on 640 x 480 cut-outs); on the owner's
+    /// The least score a box is kept at. The plate model comparison measured oim-v9t-384's recall at 0.25 (0.92 on 640 x 480 cut-outs); on the owner's
     /// dune clips (2026-11-10) every box read with at most 3 characters wrong scored 0.7 or more, and a parked car's bonnet read as
     /// a plate scored 0.25 to 0.29. Higher floors cost the synthetic set (<c>PlatePipelineTests</c>, plates of 24 px and up) its
     /// stroke-font plates: 0.3 loses 4 of 373 folded reads, 0.4 loses 16 and 0.5 loses 45. So 0.3, and the read's plausibility

@@ -9,7 +9,7 @@ using Google.Protobuf.Reflection;
 
 namespace Bullseye.Tests.Unit.AiHost;
 
-/// <summary>1k D2: autotrack's follow and motion through the AI host's runtime, and the add-only contract it rides on.</summary>
+/// <summary>Autotrack's follow and motion through the AI host's runtime, and the add-only contract it rides on.</summary>
 public class FollowRuntimeTests
 {
     [Fact]
@@ -71,7 +71,7 @@ public class FollowRuntimeTests
         string right = (await picked.WaitAsync(TimeSpan.FromSeconds(30))).TrackId;
         await rig.Runtime.FollowAsync(new FollowRequest { CameraId = "gate", Stop = true });
 
-        // 1k Task 11: a filter's start names the track; the point is not read.
+        // A filter's start names the track; the point is not read.
         Task<FollowReply> named = rig.Runtime.FollowAsync(new FollowRequest { CameraId = "gate", TrackId = right, Labels = { "person" } });
         rig.Pump("gate", 2.1, 2.2);
         FollowReply reply = await named.WaitAsync(TimeSpan.FromSeconds(30));
@@ -79,7 +79,7 @@ public class FollowRuntimeTests
         Assert.Equal(right, reply.TrackId);
         Assert.InRange(reply.Box.X1, 0.59f, 0.61f);
 
-        // A standing person has not passed D23's moved test; the reply says so, and when the track began, for a lost follow's pickup.
+        // A standing person has not passed the moved test; the reply says so, and when the track began, for a lost follow's pickup.
         Assert.True(reply.Unmoved);
         Assert.InRange(reply.StartUnixMs, RuntimeRig.Start.ToUnixTimeMilliseconds(), RuntimeRig.Start.AddSeconds(2).ToUnixTimeMilliseconds());
         Assert.Equal((6, 7), (FollowReply.Descriptor.FindFieldByName("unmoved").FieldNumber, FollowReply.Descriptor.FindFieldByName("start_unix_ms").FieldNumber));
@@ -120,7 +120,9 @@ public class FollowRuntimeTests
         FollowReply followed = await first.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Empty(followed.Refused);
 
-        // A re-pick of the other person, on a quiet feed, times out.
+        // A re-pick of the other person, on a quiet feed, times out. Quiet: the camera has finished its last unit, so it cannot take the re-pick
+        // there (taken, then given up, it would end every follow).
+        rig.Idle("gate");
         int timers = time.ActiveTimers;
         Task<FollowReply> second = rig.Runtime.FollowAsync(new FollowRequest { CameraId = "gate", X = 0.64f, Y = 0.6f });
         RuntimeRig.Until(() => time.ActiveTimers > timers, "the follow's wait to start");
@@ -161,7 +163,7 @@ public class FollowRuntimeTests
         Assert.Equal((FollowRequest.Descriptor, FollowReply.Descriptor), (service.FindMethodByName("Follow").InputType, service.FindMethodByName("Follow").OutputType));
         Assert.Equal(PtzMotion.Descriptor, service.FindMethodByName("SetPtzMotion").InputType);
 
-        // The fields before 1k keep their numbers.
+        // The fields before autotrack's keep their numbers.
         Assert.Equal((1, 2, 3), (AnalysisResult.Descriptor.FindFieldByName("motion").FieldNumber, AnalysisResult.Descriptor.FindFieldByName("track").FieldNumber, AnalysisResult.Descriptor.FindFieldByName("feed").FieldNumber));
         Assert.Equal(4, PtzStateRequest.Descriptor.FindFieldByName("at_unix_ms").FieldNumber);
     }
@@ -173,6 +175,9 @@ public class FollowRuntimeTests
         rig.Scenes["gate"] = _ => [.. lefts.Select(PipelineRig.Walker)];
         rig.Runtime.Trigger(new TriggerRequest { CameraId = "gate", UntilUnixMs = RuntimeRig.Start.AddSeconds(2).ToUnixTimeMilliseconds(), Source = "camera", Kind = "motion" });
         rig.Pump("gate", 0, 2);
+
+        // Done with its last unit: a request sent now waits for the next unit, never taken by a frame still in hand.
+        rig.Idle("gate");
     }
 
     private static List<TargetBox> Targets(RuntimeRig rig)

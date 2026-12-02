@@ -27,9 +27,9 @@ import { DoDont } from './DoDont';
 import styles from './designSystem.module.css';
 
 /*
- * The retention grid (retention grid plan, Tasks 5 and 7): the timeline over the four rows as the
+ * The retention grid: the timeline over the four rows as the
  * camera's 560 px panel and a phone draw them, a cell's editor as its popover shows it, and the
- * Don'ts: the outlined 2×2 boxes the owner turned down (look C, 2026-11-29), and the age limit and
+ * Don'ts: the outlined 2×2 boxes the owner turned down (2026-11-29), and the age limit and
  * the event mode stacked as rows beside the grid.
  */
 
@@ -334,7 +334,7 @@ export function RetentionOrderSpecimen() {
 }
 
 /**
- * The grid on its screens (retention grid plan, Task 6), as a camera's Retention panel draws it: the strategy as text
+ * The grid on its screens, as a camera's Retention panel draws it: the strategy as text
  * (global only), the grid under its Kept footage heading, then Space split collapsed with its summary. The Don't: the
  * split's rows left open beside the grid.
  */
@@ -415,7 +415,7 @@ export function RetentionScreenSpecimen() {
 }
 
 /**
- * The retention timeline (retention grid plan, Task 7): the camera's panel width and a phone's, and three states: a
+ * The retention timeline: the camera's panel width and a phone's, and three states: a
  * cap that binds (continuous HQ up to 12 h), footage at its limit (low quality, one solid bar), and events only (no
  * regular bars). Its text alternative says every value.
  */

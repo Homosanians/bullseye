@@ -1,5 +1,5 @@
 /*
- * What the events socket says of each PTZ camera's follow (1k D12): a follow started or ended, for the Following badge on
+ * What the events socket says of each PTZ camera's follow: a follow started or ended, for the Following badge on
  * the camera's tile, which every viewer of the camera sees, and for the name of who took a camera from a follow (the
  * follow socket's end has the reason only). One store for the page, as the recordings' (recordingWords.ts): every events
  * socket the page holds keeps it (`useEventStream`), so no socket is opened for it.

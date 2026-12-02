@@ -12,7 +12,7 @@ using static Bullseye.Tests.Unit.Filters.FiltersApiTests;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// A public filter's audience: "everyone" includes the users
+/// A public filter's audience (a filter for everyone must reach users who sign up later): "everyone" includes the users
 /// made later, each given the admin's subscription (may leave) once the box has switched; chosen users are only those ticked; a user who left
 /// stays out, through other users' arrivals and the audience set again.
 /// </summary>

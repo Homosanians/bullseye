@@ -1,6 +1,6 @@
 # YOLO11n (the built-in detector until 2026-11-02)
 
-As recorded by Phase 1d Task 1 (the 1d spike notes, "Candidates, exports, licences") and the entry
+As recorded when the detector was chosen, and by the entry
 `yolo11n` of `src/Bullseye.Ai.Inference/models.json`.
 
 - **File:** `yolo11n.onnx`, 10,741,396 bytes, SHA-256 `0174f479b56ed842258ab846d705e504a9ba7407aede3d814377bfc0914bd6aa`.

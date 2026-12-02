@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 
 /*
- * The plates module's hint on a camera it runs on (1f Task 1): a read arrives
+ * The plates module's hint on a camera it runs on: a read arrives
  * about one keyframe gap after the frame, so a camera whose main stream has keyframes further apart
  * than this reads late. `web/src/modules/cameraHints.ts` finds it by file; the core names no module.
  */

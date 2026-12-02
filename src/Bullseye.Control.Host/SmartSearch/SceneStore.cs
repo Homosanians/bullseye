@@ -7,8 +7,8 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.SmartSearch;
 
 /// <summary>
-/// A span of one camera's picture that one vector describes (1g D9): from the moment it was made until the last moment a still
-/// picture extended it (D8). <paramref name="MaskRevision"/> is the privacy masks' revision the frame was masked with, empty for none;
+/// A span of one camera's picture that one vector describes: from the moment it was made until the last moment a still
+/// picture extended it. <paramref name="MaskRevision"/> is the privacy masks' revision the frame was masked with, empty for none;
 /// <paramref name="CostMs"/> the job's wall time.
 /// </summary>
 public sealed record Scene(
@@ -25,12 +25,12 @@ public sealed record Scene(
     DateTimeOffset Created);
 
 /// <summary>
-/// Smart search's scenes, <c>smart_search_scenes</c> in <c>logs.sqlite</c> (1g Task 5, D9), each with its vector in <c>embeddings</c>
+/// Smart search's scenes, <c>smart_search_scenes</c> in <c>logs.sqlite</c>, each with its vector in <c>embeddings</c>
 /// (owner kind <c>scene</c>, kind <c>image</c>). A scene and its vector are written and deleted together, in one transaction. Scenes
 /// go when their footage goes or after the module's <c>vector_days</c> setting (<see cref="SceneSweep"/>), and with the module's data. May
 /// be used from several threads at once.
 /// </summary>
-/// <param name="module">The module whose scenes these are, by its manifest id: the one whose manifest declares <c>scenes</c> (D7). Core
+/// <param name="module">The module whose scenes these are, by its manifest id: the one whose manifest declares <c>scenes</c>. Core
 /// code never names a module; its id comes from its manifest.</param>
 public sealed class SceneStore(LogDatabase database, TimeProvider time, string module)
 {
@@ -44,7 +44,7 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
 
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
-    /// <summary>A new scene id: a global id (1d D30) that sorts by when it was made.</summary>
+    /// <summary>A new scene id: a global id that sorts by when it was made.</summary>
     public string NewId() => GlobalIds.New(time.GetUtcNow(), Random);
 
     /// <summary>Adds a scene and its vector, both or neither. False when a scene of that id is already there: nothing is written.</summary>
@@ -100,8 +100,8 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
             embedding.Parameters.AddWithValue("$version", scene.ModelVersion);
             embedding.Parameters.AddWithValue("$dim", vector.Count);
             embedding.Parameters.AddWithValue("$vector", bytes);
-            // The vector is dated by the scene's moment, as an object's is by its crop's (D3): the vector index holds the newest moments,
-            // so a scene a re-index made of an older hour never pushes newer ones out of it (1g Task 12).
+            // The vector is dated by the scene's moment, as an object's is by its crop's: the vector index holds the newest moments,
+            // so a scene a re-index made of an older hour never pushes newer ones out of it.
             embedding.Parameters.AddWithValue("$created", scene.From.ToUnixTimeMilliseconds());
             embedding.Parameters.AddWithValue("$stream", (object?)stream ?? DBNull.Value);
             embedding.ExecuteNonQuery();
@@ -122,9 +122,9 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
     }
 
     /// <summary>
-    /// The camera's latest scene of one model and version, the one a new still scene would extend (D8); null when there is none. Through
+    /// The camera's latest scene of one model and version, the one a new still scene would extend; null when there is none. Through
     /// <c>smart_search_scenes_by_camera</c>, newest first. With <paramref name="at"/>, the latest that starts at or before it (a re-index
-    /// walks older hours, 1g D18).
+    /// walks older hours).
     /// </summary>
     public Scene? Latest(string cameraId, string model, string modelVersion, DateTimeOffset? at = null)
     {
@@ -185,7 +185,7 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
         return spans;
     }
 
-    /// <summary>Moves a scene's end forward to <paramref name="to"/> (a still picture, D8); never back. False when the scene is gone.</summary>
+    /// <summary>Moves a scene's end forward to <paramref name="to"/>; never back. False when the scene is gone.</summary>
     public bool Extend(string id, DateTimeOffset to)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -257,7 +257,7 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
 
     /// <summary>
     /// Deletes the camera's interval scenes made before <paramref name="madeBefore"/> that start in [<paramref name="from"/>,
-    /// <paramref name="to"/>), with their vectors, in one transaction (1g D18: a re-index's walked moment replaced them); returns their
+    /// <paramref name="to"/>), with their vectors, in one transaction (a re-index's walked moment replaced them); returns their
     /// ids, so the index can drop them. Scenes of events, motion or a picture change are never deleted here.
     /// </summary>
     public IReadOnlyList<string> DeleteIntervalScenesIn(string cameraId, DateTimeOffset from, DateTimeOffset to, DateTimeOffset madeBefore)
@@ -297,7 +297,7 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
 
     /// <summary>
     /// The start of the camera's newest scene, of those made before <paramref name="madeBefore"/> when given; null when there is none
-    /// (1g Task 12: the live moment a re-index's walk and its replacing stop before).
+    /// (the live moment a re-index's walk and its replacing stop before).
     /// </summary>
     public DateTimeOffset? NewestStart(string cameraId, DateTimeOffset? madeBefore = null)
     {
@@ -311,7 +311,7 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
     }
 
     /// <summary>
-    /// The scenes' vectors by camera, UTC hour of their start, model and version, with when the newest scene of each was made (1g D18): the
+    /// The scenes' vectors by camera, UTC hour of their start, model and version, with when the newest scene of each was made: the
     /// re-index's count of hours on an older model.
     /// </summary>
     public IReadOnlyList<Tier2.SceneVersionHour> Versions()
@@ -379,7 +379,7 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
     }
 
     /// <summary>
-    /// Gives a scene a new vector of another model (a re-index read its moment again, 1g D18), with the masks its frame was read with; its
+    /// Gives a scene a new vector of another model (a re-index read its moment again), with the masks its frame was read with; its
     /// span, trigger and event stay. False when there is no such scene.
     /// </summary>
     public bool Revector(string id, IReadOnlyList<float> vector, string model, string modelVersion, string maskRevision, string? stream)
@@ -420,7 +420,7 @@ public sealed class SceneStore(LogDatabase database, TimeProvider time, string m
     }
 
     /// <summary>
-    /// Deletes the camera's scenes made with other privacy masks than <paramref name="maskRevision"/> (1g Task 11: a mask drawn, changed
+    /// Deletes the camera's scenes made with other privacy masks than <paramref name="maskRevision"/> (a mask drawn, changed
     /// or removed), with their vectors, in one transaction; returns them, so the index can drop them and their hours be read again.
     /// </summary>
     public IReadOnlyList<Scene> DeleteOtherMasks(string cameraId, string maskRevision)

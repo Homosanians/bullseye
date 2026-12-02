@@ -5,7 +5,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// E2 review: a saved filter's events (<c>feed?show=all&amp;filter=</c>) keep the urgent lane Alerts had: urgent first, as the kept verdicts
+/// A saved filter's events (<c>feed?show=all&amp;filter=</c>) keep the urgent lane Alerts had: urgent first, as the kept verdicts
 /// say for that filter, or, from before the switch with no verdict, as its rule's match was given; then the rest newest first.
 /// </summary>
 public sealed class FeedUrgentLaneTests : IDisposable

@@ -7,7 +7,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Audit;
 
 /// <summary>
-/// The batched audit writer (decision D18). <see cref="Write"/> puts an entry on a queue of
+/// The batched audit writer. <see cref="Write"/> puts an entry on a queue of
 /// <see cref="QueueLength"/> and returns: it never waits for the disk, never blocks and never throws. One writer task
 /// takes the queue's entries and writes them in one transaction every <see cref="BatchInterval"/>, or as soon as
 /// <see cref="MaxBatch"/> wait. A full queue drops the new entry, counts it and says so in the log.

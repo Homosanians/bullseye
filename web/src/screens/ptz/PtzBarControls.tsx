@@ -7,9 +7,9 @@ import { CLICK_TO_MOVE_HINT } from './ptzText';
 import type { PtzControl } from './usePtz';
 
 /**
- * Click to move, Pick a target and Presets, in the stage's control row before the pause button (owner, PTZ round 3). Icons only: the row
+ * Click to move, Pick a target and Presets, in the stage's control row before the pause button (owner). Icons only: the row
  * has one line on a phone. The keyboard reaches them in this order: the time, Click to move, Pick a target, Presets, Pause, then the end
- * group. Shown only while the PTZ controls are; nothing where the camera cannot move. Pick a target (1k D12; named so on 2026-11-16, as
+ * group. Shown only while the PTZ controls are; nothing where the camera cannot move. Pick a target (named so on 2026-11-16, as
  * "Follow" read as an autotrack switch) is there only for a camera that may follow (autotrack and detection on), off whenever the page
  * opens, and it and Click to move exclude each other: each is a mode of a click on the picture. Lucide `Target`: `Focus` is the
  * Following badge's, a follow under way.
