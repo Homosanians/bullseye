@@ -1,9 +1,11 @@
 import { Search as SearchIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { EventHit, FeedShow } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
+import { TitleCount, countOf } from '../../components/TitleCount';
 import { cx } from '../../components/cx';
 import { isRouteMissing } from '../coverageServed';
 import { ZoneClock } from '../zoneClock';
@@ -87,12 +89,6 @@ export function daysOf(hits: readonly EventHit[], now: number, zone: string): Da
   return critical.hits.length > 0 ? [critical, ...byDay] : byDay;
 }
 
-export function countWords(count: number, more: boolean): string {
-  const text = count.toLocaleString('en-US');
-  if (more) return `${text}+ results`;
-  return count === 1 ? '1 result' : `${text} results`;
-}
-
 /** The first result in view, and its top on the screen. */
 interface Anchor {
   id: string;
@@ -150,9 +146,10 @@ const SKELETON_RESULTS = 8;
  * cards) in the shape of a result, picture and lines, so nothing jumps when they come.
  */
 export function ResultsSkeleton({ view }: { view: ResultsView }) {
+  const { t } = useTranslation('core');
   const results = Array.from({ length: SKELETON_RESULTS }, (_, at) => at);
   return (
-    <SkeletonGroup label="Results">
+    <SkeletonGroup label={t('search.results')}>
       <Skeleton width={90} className={styles.skeletonCount} />
       <Skeleton width={120} className={styles.skeletonHeading} />
       <ul className={view === 'grid' ? styles.grid : styles.rows}>
@@ -193,6 +190,7 @@ export function EventResults({
   show = 'all',
   selectedId = null,
 }: EventResultsProps) {
+  const { t } = useTranslation('core');
   const sentinel = useRef<HTMLDivElement>(null);
   const { more, hasMore, loadingMore, moreError, items } = search;
   const loaded = items.length;
@@ -306,8 +304,11 @@ export function EventResults({
   return (
     <>
       <div ref={list} className={search.stale ? styles.stale : undefined} aria-busy={search.stale}>
-        <p className={styles.count}>
-          {total === null ? countWords(loaded, hasMore) : countWords(total.count, total.more)}
+        <p className={styles.resultsHead}>
+          <TitleCount
+            title={t('search.results')}
+            count={total === null ? countOf(loaded, hasMore) : countOf(total.count, total.more)}
+          />
         </p>
         {loaded === 0 ? (
           <div className={styles.state}>

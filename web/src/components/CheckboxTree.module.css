@@ -32,13 +32,11 @@
   min-height: var(--size-list-row-dense);
 }
 
-/* A count: small, in the tertiary tone for small text, figures of one width so counts line up. */
-.count {
-  flex: none;
+/* A row's count (`Count`, the title count's figure: muted, regular, figures of one width): here
+   only where it sits, at the row's end, and its small size. */
+.rowCount {
   margin-left: auto;
-  color: var(--color-text-tertiary-small);
   font-size: var(--font-size-sm);
-  font-variant-numeric: tabular-nums;
   line-height: var(--line-height-sm);
 }
 
@@ -50,7 +48,7 @@
   margin-left: auto;
 }
 
-.count + .trailing {
+.rowCount + .trailing {
   margin-left: 0;
 }
 

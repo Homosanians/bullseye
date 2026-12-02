@@ -98,7 +98,7 @@ test('a health report that fails, or has no storage, draws no storage card', asy
   const failing = await renderCards(
     boxWith({ health: () => json(503, { status: 503, title: 'Down' }) }),
   );
-  await within(failing).findByText('Cameras (10)');
+  await within(failing).findByRole('heading', { name: 'Cameras 10' });
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(within(failing).queryByRole('link', { name: /Recordings use/ })).not.toBeInTheDocument();
 });
@@ -108,8 +108,11 @@ test('a health report without storage draws no storage card', async () => {
     boxWith({ health: () => json(200, { status: 'ok', alerts: [], storage: null }) }),
   );
   await waitFor(() => {
-    expect(within(cards).getByText('Cameras (10)')).toBeInTheDocument();
+    expect(within(cards).getByRole('heading', { name: 'Cameras 10' })).toBeInTheDocument();
   });
+  // The count is the shared part's, after the title: never in brackets (proposal C).
+  expect(within(cards).queryByText(/\(10\)/)).not.toBeInTheDocument();
+  expect(within(cards).getByText('10', { selector: '.count' })).toBeInTheDocument();
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(within(cards).queryByRole('link', { name: /Recordings use/ })).not.toBeInTheDocument();
 });
@@ -412,7 +415,7 @@ test('seven cameras, one of them dropped: the card counts seven and the alert na
         }),
     }),
   );
-  const section = await within(cards).findByRole('region', { name: 'Cameras (7)' });
+  const section = await within(cards).findByRole('region', { name: 'Cameras 7' });
   expect(within(section).getByRole('link', { name: '6 Online' })).toBeVisible();
   expect(within(section).getByRole('link', { name: '1 Connecting' })).toBeVisible();
   expect(within(section).getByRole('link', { name: '1 With warnings' })).toBeVisible();

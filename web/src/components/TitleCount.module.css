@@ -1,0 +1,31 @@
+/* A heading with its count (design-system/components.md, TitleCount): the title in bold, the
+   count after it in regular weight, muted, figures of one width. The one place a `.count` lives
+   (designSystem.test.ts refuses it in any other sheet). */
+.titleCount {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.title {
+  min-width: 0;
+  font-weight: var(--font-weight-bold);
+}
+
+/* Small text takes the darker tertiary; the lighter one is for icons. */
+.count {
+  flex: none;
+  color: var(--color-text-tertiary-small);
+  font-weight: var(--font-weight-regular);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* After a title, the count is body text whatever the title's size: a page title's "Cameras 10"
+   keeps its figure as small as a card's (the phone Devices title, the model). A row's count takes
+   the row's size from its host. */
+.titleCount .count {
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
+}

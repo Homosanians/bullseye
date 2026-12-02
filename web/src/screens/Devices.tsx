@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApi } from '../api/context';
 import { useTranslation } from 'react-i18next';
 import { ErrorBlock } from '../components/ErrorBlock';
+import { TitleCount } from '../components/TitleCount';
 import { sessionLost } from '../api/sessionLost';
 import { settingDefault } from '../api/settingDefaults';
 import type { Device, Health, HealthAlert } from '../api/types';
@@ -670,15 +671,15 @@ export function Devices({
       <div ref={content} className={styles.content}>
         <div className={styles.toolbar}>
           <h2 ref={heading} tabIndex={-1} className={styles.title}>
-            Cameras
+            <TitleCount
+              title="Cameras"
+              {...(load.status === 'ready' && !empty
+                ? rows.length === devices.length
+                  ? { count: devices.length }
+                  : { count: rows.length, of: devices.length }
+                : {})}
+            />
           </h2>
-          {load.status === 'ready' && !empty && (
-            <span className={styles.count}>
-              {rows.length === devices.length
-                ? `${devices.length}`
-                : `${rows.length} of ${devices.length}`}
-            </span>
-          )}
           <div className={styles.toolbarEnd}>
             <Button variant="primary" onClick={openWizard}>
               <Icon icon={Plus} />

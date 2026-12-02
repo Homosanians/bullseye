@@ -14,6 +14,7 @@ import { Camera, Minimize } from 'lucide-react';
 import { useApi } from '../api/context';
 import { useTranslation } from 'react-i18next';
 import { ErrorBlock } from '../components/ErrorBlock';
+import { TitleCount } from '../components/TitleCount';
 import { sessionLost } from '../api/sessionLost';
 import type { DeletedCamera, Device, StreamRole } from '../api/types';
 import { Button } from '../components/Button';
@@ -1691,7 +1692,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
               />
             )}
             <h2 className={phoneBlock ? 'sr-only' : styles.camerasLabel}>
-              Cameras <span className={styles.camerasCount}>{devices.length}</span>
+              <TitleCount title="Cameras" count={devices.length} />
             </h2>
           </>
         )}

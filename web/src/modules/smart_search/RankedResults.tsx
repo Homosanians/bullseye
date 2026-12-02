@@ -17,6 +17,7 @@ import { Icon } from '../../components/Icon';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { describeError } from '../../screens/errors';
 import { LoadFailure } from '../../components/LoadFailure';
+import { TitleCount } from '../../components/TitleCount';
 import { ResultsSkeleton } from '../../screens/search/EventResults';
 import { ResultCard } from '../../screens/search/ResultCard';
 import { ResultRow } from '../../screens/search/ResultRow';
@@ -292,8 +293,8 @@ export function RankedResults({
       ) : (
         answer.reindexing === true && <Callout tone="info">{t('search.reindexingSome')}</Callout>
       )}
-      <p className={searchStyles.count}>
-        {t('search.count', { count: answer.items.length })}
+      <p className={searchStyles.resultsHead}>
+        <TitleCount title={t('search.results')} count={answer.items.length} />
         {answer.items.length > 0 && (
           <span className={styles.rankedOrder}>
             {ranked ? t('search.bestFirst') : t('search.newestFirst')}

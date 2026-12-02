@@ -388,6 +388,27 @@ test('loadMoreShowsTheNextFiveThenGoes', async () => {
   expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
 });
 
+test('healthAndHistorySayTheirCountsAfterTheirTitles', async () => {
+  renderWith(fake([problem(event('w1')), problem(event('w2'))], warnings(3)));
+
+  expect(await screen.findByRole('heading', { name: 'Health 2' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'History 3' })).toBeInTheDocument();
+});
+
+test('healthWithNoProblemsIsItsTitleAloneNotHealthZero', async () => {
+  renderWith(fake([], warnings(3)));
+
+  await screen.findByRole('heading', { name: 'History 3' });
+  expect(screen.getByRole('heading', { name: 'Health' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Health 0' })).toBeNull();
+});
+
+test('historyCountsWhatItShowsAndAPlusWhileMoreIsLeft', async () => {
+  renderWith(fake([], warnings(12)));
+
+  expect(await screen.findByRole('heading', { name: 'History 5+' })).toBeInTheDocument();
+});
+
 test.each([5, 3])('noLoadMoreForOnly%iRows', async (count) => {
   renderWith(fake([], warnings(count)));
 

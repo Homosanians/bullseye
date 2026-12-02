@@ -2226,6 +2226,9 @@ export const english = {
       bestAtInfo: 'Where in the track the best face was: 0% its start, 100% its end.',
       bestCut: 'Best cut',
     },
+    search: {
+      results: 'Results',
+    },
   },
   smart_search: {
     metrics: {
@@ -2358,7 +2361,7 @@ export const english = {
         '{why, select, worker_away {Your description could not be read: the AI worker that reads it is away. These results match your other filters only.} other {Your description could not be read. Try other words. These results match your other filters only.}}',
       reindexing: 'Older footage is searchable by sentence only after reindexing: {percent}%',
       reindexingSome: 'Some older footage is still being reindexed and may be missing',
-      count: '{count, plural, one {# result} other {# results}}',
+      results: 'Results',
       none: 'Nothing matches',
       noneHint: 'Try other words, a longer time range or fewer filters.',
       failed: 'Search failed. {reason}.',
