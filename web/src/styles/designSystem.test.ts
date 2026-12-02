@@ -205,3 +205,33 @@ test('a finger-sized target is --size-touch-target: no 44 px written out', () =>
     .filter((line) => !TOUCH_KNOWN.includes(line));
   expect(found).toEqual([]);
 });
+
+/**
+ * One radius per surface kind (foundations.md, Radii): what groups or floats takes
+ * --radius-card, a control, tile, thumbnail or chip takes --radius-control. Listed per class.
+ */
+const CARD_SURFACES: { file: string; selector: string }[] = [
+  { file: 'components/Card.module.css', selector: '.card' },
+  { file: 'components/Modal.module.css', selector: '.modal' },
+  { file: 'components/Toast.module.css', selector: '.toast' },
+  { file: 'components/ListMenu.module.css', selector: '.menu' },
+  { file: 'components/Callout.module.css', selector: '.callout' },
+  { file: 'components/ChartTooltip.module.css', selector: '.tooltip' },
+  { file: 'components/SettingRow.module.css', selector: '.group' },
+  { file: 'components/SettingRow.module.css', selector: '.choicePopover' },
+];
+
+function radiusOf(file: string, selector: string): string | undefined {
+  const css = readFileSync(join(SRC, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const start = `\n${css}`.indexOf(`\n${selector} {`);
+  if (start < 0) return undefined;
+  const block = css.slice(start, css.indexOf('}', start));
+  return /border-radius:\s*([^;]+);/.exec(block)?.[1]?.trim();
+}
+
+test('a surface that groups or floats takes --radius-card, never --radius-control', () => {
+  const found = CARD_SURFACES.filter(
+    (s) => radiusOf(s.file, s.selector) !== 'var(--radius-card)',
+  ).map((s) => `${s.file}: ${s.selector}: ${radiusOf(s.file, s.selector) ?? 'no radius'}`);
+  expect(found).toEqual([]);
+});

@@ -197,6 +197,7 @@ import { SectionTabsSpecimen } from './SectionTabsSpecimen';
 import {
   HairlineSpecimen,
   LabelBudgetSpecimen,
+  SurfaceRadiusSpecimen,
   TouchTargetSpecimen,
   ZeroCountSpecimen,
 } from './ConsistencySpecimen';
@@ -900,6 +901,7 @@ export function DesignSystemPage() {
         <TouchTargetPattern />
         <ZeroCountPattern />
         <LabelBudgetPattern />
+        <SurfaceRadiusPattern />
         <ModeSchedulePattern />
         <ModeAutotrackPattern />
         <ModeCaptionPattern />
@@ -3962,6 +3964,18 @@ function LabelBudgetPattern() {
       rule="A setting's label names it in three words at most, with one figure on its row; what it limits, its range and when it applies go in its (i) (writing.md, Short)."
     >
       <LabelBudgetSpecimen />
+    </Block>
+  );
+}
+
+function SurfaceRadiusPattern() {
+  return (
+    <Block
+      id="surface-radius"
+      title="One radius per surface kind"
+      rule="What groups or floats (setting group, System card, side panel, modal, toast, menu, popover, callout, sheet) takes --radius-card, 8 px; a control, tile, thumbnail or chip takes --radius-control, 4 px (foundations.md, Radii). designSystem.test.ts lists the surface classes."
+    >
+      <SurfaceRadiusSpecimen />
     </Block>
   );
 }

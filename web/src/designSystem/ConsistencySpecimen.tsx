@@ -134,3 +134,30 @@ export function ZeroCountSpecimen() {
     />
   );
 }
+
+const SURFACE: CSSProperties = {
+  display: 'inline-block',
+  padding: 'var(--space-3) var(--space-4)',
+  border: 'var(--border-width) solid var(--color-border)',
+  background: 'var(--color-surface-raised)',
+  color: 'var(--color-text-secondary)',
+};
+
+function Surface({ radius, label }: { radius: string; label: string }) {
+  return <div style={{ ...SURFACE, borderRadius: radius }}>{label}</div>;
+}
+
+export function SurfaceRadiusSpecimen() {
+  return (
+    <DoDont
+      good={{
+        example: <Surface radius="var(--radius-card)" label="A card, modal or toast: 8 px" />,
+        why: 'what groups or floats takes --radius-card, so every card in the app has the same corner.',
+      }}
+      bad={{
+        example: <Surface radius="var(--radius-control)" label="A card with a control's 4 px" />,
+        why: 'a card, modal or toast drawn with --radius-control: two kinds of card with two corners.',
+      }}
+    />
+  );
+}
