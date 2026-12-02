@@ -24,6 +24,18 @@ public sealed class LogDatabaseGateTests
     /// </summary>
     private static readonly HashSet<string> RunsAnyway = new(StringComparer.Ordinal)
     {
+        // The recorder link: recording and health go on. It reads the events only for the event footage set, whose failure it catches
+        // and says; the recorder then keeps the set it holds, so no footage is let go (MediaLink.SendEventFootageWhenDueAsync).
+        "MediaLink",
+
+        // Reads the tier-2 backlog through the services it was given; one sample never throws (AiLoadSampler.SampleOnce).
+        "AiLoadSampler",
+
+        // Reads the audit only when it has not run; it catches every failure at its start and runs again at the next.
+        "FilterMigration",
+
+        // Tells an automatic update's outcome as an event; telling is caught and tried again at the next look.
+        "AutoUpdate",
     };
 
     [Fact]

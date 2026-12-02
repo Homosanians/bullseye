@@ -37,8 +37,10 @@ internal sealed class RequestFailureHandler(ILoggerFactory loggers) : IException
         // Not a failure of this request: the logs database was refused at the start, which its own Error line and health already say.
         if (exception is Store.LogDatabaseRefusedException && !httpContext.Response.HasStarted)
         {
+            // The reason as health says it, without the file's path; the web app puts it in the (i) of "Event log unavailable".
+            string? reason = httpContext.RequestServices.GetService<Store.LogDatabase>()?.Problem;
             httpContext.Response.Clear();
-            await Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.LogsOff, "The event and audit logs are off", "System, Health says why.")
+            await Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.LogsOff, "The event log is unavailable", Sentence(reason))
                 .ExecuteAsync(httpContext)
                 .ConfigureAwait(false);
             return true;
@@ -85,6 +87,12 @@ internal sealed class RequestFailureHandler(ILoggerFactory loggers) : IException
         await Problems.Of(status, Problems.Validation, title).ExecuteAsync(context).ConfigureAwait(false);
         return true;
     }
+
+    /// <summary>The refusal's reason as a sentence of its own ("It has schema version 31 …."), or where to read it when there is none.</summary>
+    private static string Sentence(string? reason) =>
+        string.IsNullOrEmpty(reason)
+            ? "System, Health says why."
+            : string.Concat(reason[..1].ToUpperInvariant(), reason.AsSpan(1), ".");
 
     /// <summary>The type of every exception in the chain, outer first, and each one's stack without its message.</summary>
     internal static (string Types, string Stack) Describe(Exception exception)

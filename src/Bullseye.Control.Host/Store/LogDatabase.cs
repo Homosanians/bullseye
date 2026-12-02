@@ -822,7 +822,7 @@ public sealed class LogDatabase : IDisposable
 
             if (copy is not null)
             {
-                PruneCopies(logger);
+                PruneCopies(copy, logger);
             }
 
             return null;
@@ -923,10 +923,12 @@ public sealed class LogDatabase : IDisposable
     }
 
     /// <summary>
-    /// Deletes the copies beyond the <see cref="BackupsKept"/> newest, oldest first. A copy is a file beside the database named exactly
+    /// Deletes the copies beyond the <see cref="BackupsKept"/> newest, oldest first, by when they were written: a file put back from an
+    /// older copy takes a copy of a lower version than those there, and it is the newest (review of PR 571). The copy
+    /// <paramref name="taken"/> just now always stays. A copy is a file beside the database named exactly
     /// <c>&lt;file&gt;.v&lt;digits&gt;.bak</c>; nothing else is touched. A copy that cannot be deleted stays, with a Warning line.
     /// </summary>
-    private void PruneCopies(ILogger logger)
+    private void PruneCopies(string taken, ILogger logger)
     {
         string name = System.IO.Path.GetFileName(_path);
         List<(string File, int Version)> old =
@@ -934,7 +936,9 @@ public sealed class LogDatabase : IDisposable
             .. Directory.EnumerateFiles(System.IO.Path.GetDirectoryName(_path)!, name + ".v*.bak")
                 .Select(file => (File: file, Version: CopyVersion(name, System.IO.Path.GetFileName(file))))
                 .Where(copy => copy.Version > 0)
-                .OrderByDescending(copy => copy.Version)
+                .OrderByDescending(copy => string.Equals(copy.File, taken, StringComparison.Ordinal))
+                .ThenByDescending(copy => File.GetLastWriteTimeUtc(copy.File))
+                .ThenByDescending(copy => copy.Version)
                 .Skip(BackupsKept)
                 .Reverse(),
         ];
@@ -967,13 +971,13 @@ public sealed class LogDatabase : IDisposable
             : 0;
     }
 
-    private void Migrate(SqliteConnection connection, int found, IReadOnlyList<string> migrations)
+    private static void Migrate(SqliteConnection connection, int found, IReadOnlyList<string> migrations)
     {
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
         Execute(connection, transaction, "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;");
         if (ReadSchemaVersion(connection, transaction) != found)
         {
-            throw new InvalidDataException($"it was changed by another process while it was being opened; run one control plane on a data directory ({_path})");
+            throw new InvalidDataException("it was changed by another process while it was being opened; run one control plane on a data directory");
         }
 
         for (int version = found; version < migrations.Count; version++)

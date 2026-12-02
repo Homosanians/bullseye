@@ -29,7 +29,7 @@ public class MediaLinkTests
 
     /// <summary>
     /// A host whose only timer on the test clock is the link's, for the tests that read the link's waits from the clock. The PTZ home
-    /// tracker polls on that clock, autotrack ticks on it every 200 ms, the scene scheduler every second, face retention sweeps on it hourly
+    /// tracker polls on that clock, autotrack ticks on it every 200 ms, the scene scheduler every second, the scene sweep every ten minutes, face retention sweeps on it hourly
     /// and the modes clock wakes on it at least hourly, and their tests need them, so they are left out here rather than in the fixture.
     /// They are told by what the host builds, not by how it is registered: a service registered behind a condition (face retention
     /// runs only when a module owns the galleries) is built as an <see cref="Microsoft.Extensions.Hosting.IHostedService"/>.
@@ -43,8 +43,9 @@ public class MediaLinkTests
                 services[i] = ServiceDescriptor.Singleton<Microsoft.Extensions.Hosting.IHostedService>(provider => build(provider) switch
                 {
                     Bullseye.Control.Host.Analysis.PtzHomeTracker or Bullseye.Control.Host.Autotrack.AutotrackService
-                        or Bullseye.Control.Host.Faces.FaceRetentionSweep or Bullseye.Control.Host.HomeAway.ModeClock
-                        or NeedsLogs<Bullseye.Control.Host.Tier2.SceneScheduler> or Bullseye.Control.Host.Updates.AutoUpdate => new LeftOut(),
+                        or NeedsLogs<Bullseye.Control.Host.Faces.FaceRetentionSweep> or Bullseye.Control.Host.HomeAway.ModeClock
+                        or NeedsLogs<Bullseye.Control.Host.Tier2.SceneScheduler> or NeedsLogs<Bullseye.Control.Host.SmartSearch.SceneSweep>
+                        or Bullseye.Control.Host.Updates.AutoUpdate => new LeftOut(),
                     var hosted => (Microsoft.Extensions.Hosting.IHostedService)hosted,
                 });
             }
