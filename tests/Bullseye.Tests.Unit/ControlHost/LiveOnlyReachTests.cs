@@ -91,7 +91,7 @@ public sealed class LiveOnlyReachTests(ITestOutputHelper output)
 
     /// <summary>
     /// The routes that serve footage under an id that is not a camera's, and so decide on Playback in the handler, from the camera of
-    /// what the id names (1d Task 13): the walk above cannot reach them with a camera id, so each is listed here with a real item.
+    /// what the id names: the walk above cannot reach them with a camera id, so each is listed here with a real item.
     /// </summary>
     private static readonly string[] HandlerCheckedFootage = ["GET api/v1/objects/{id}/best-frame"];
 
@@ -123,7 +123,7 @@ public sealed class LiveOnlyReachTests(ITestOutputHelper output)
         {
             bool needsPlayback = route.Metadata.GetMetadata<Access.ActionMetadata>() is { } stated && Footage.PlaybackActions.Contains(stated.Action);
 
-            // A shared route is open on purpose and says so with SharedRouteMetadata (Task 19): its proof is the share token, not a session.
+            // A shared route is open on purpose and says so with SharedRouteMetadata: its proof is the share token, not a session.
             bool sharedAndOpen = route.Metadata.GetMetadata<Access.OpenRouteMetadata>() is not null && route.Metadata.GetMetadata<Footage.SharedRouteMetadata>() is not null;
             Assert.True(needsPlayback || sharedAndOpen, $"{RouteRequests.KeyOf(route)} serves footage and must state an action that needs Playback");
         }

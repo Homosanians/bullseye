@@ -291,7 +291,7 @@ test('a camera override equal to the global value still offers to use the global
   expect(within(form).getByRole('spinbutton', { name: VOLUME })).toHaveValue(100);
 });
 
-// ---------- Structure: no loose text between cards (Task 75) ----------
+// ---------- Structure: no loose text between cards ----------
 
 test.each([
   'general',
@@ -327,7 +327,7 @@ test.each([
   }
 });
 
-// ---------- Ported from Task 35: values, saving, refusals ----------
+// ---------- Values, saving, refusals ----------
 
 test('the numbers are shown with what the box really has', async () => {
   window.location.hash = '#/settings/system';
@@ -475,7 +475,7 @@ test('a total age the space cannot hold is warned about once saved', async () =>
   const user = userEvent.setup({ pointerEventsCheck: 0 });
   renderSettings();
   const form = await retention();
-  // Under Fixed days the low quality cell holds the total days (retention grid plan, Task 6).
+  // Under Fixed days the low quality cell holds the total days.
   await user.click(
     within(form).getByRole('button', { name: /^Continuous, low quality: Up to 30 days/ }),
   );
@@ -860,7 +860,7 @@ async function healthWith(storage: Partial<StorageHealth>) {
 }
 
 test('the retention page says how much space cases hold and how much of it only cases keep', async () => {
-  // 
+  // The space cases hold, in total and the part only cases keep, is shown.
   window.location.hash = '#/settings/storage/retention';
   const { box, health } = await healthWith({ lockedBytes: 7.3e9, casesOnlyBytes: 4.2e9 });
   renderSettings(

@@ -45,12 +45,12 @@ public sealed class SubscriptionNoticesApiTests
         var push = new FakeNotificationChannel("push");
         await using ControlHostFixture host = await HostAsync(push);
         await AuditHooksTests.StartAuditAsync(host);
-        await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = "a-long-enough-password" });
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
+        await UsersApiTests.CreateAsync(host.Client, new { name = "Userf", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = "a-long-enough-password" });
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(userf, "Userf");
         string door = await FiltersApiTests.MakeAsync(host.Client, "Door", "public");
         string mine = await SubscribeAsync(host.Client, door);
-        await SubscribeAsync(vera, door);
+        await SubscribeAsync(userf, door);
 
         (HttpStatusCode status, JsonElement answer) = await UsersApiTests.ReadAsync(await host.Client.PostAsync($"api/v1/subscriptions/{mine}/test", null));
 
@@ -69,11 +69,11 @@ public sealed class SubscriptionNoticesApiTests
     {
         var push = new FakeNotificationChannel("push");
         await using ControlHostFixture host = await HostAsync(push);
-        await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = "a-long-enough-password" });
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
+        await UsersApiTests.CreateAsync(host.Client, new { name = "Userf", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = "a-long-enough-password" });
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(userf, "Userf");
         string door = await FiltersApiTests.MakeAsync(host.Client, "Door", "public");
-        string hers = await SubscribeAsync(vera, door);
+        string hers = await SubscribeAsync(userf, door);
 
         Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PostAsync($"api/v1/subscriptions/{hers}/test", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await host.Client.PostAsync("api/v1/subscriptions/nothing/test", null)).StatusCode);

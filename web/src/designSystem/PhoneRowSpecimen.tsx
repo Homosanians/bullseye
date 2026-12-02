@@ -146,7 +146,7 @@ function WrongTray() {
 export function PhoneRowSpecimen() {
   const good = {
     example: <RightRow />,
-    why: 'every control one swipe of the row away, the next one peeking out under a short fade; Full screen an icon at the picture’s bottom-right corner («In the video corner»); LQ/HQ carries the fallback dot itself and the reason stands over the picture.',
+    why: 'every control one swipe of the row away, the next one peeking out under a short fade; Full screen an icon at the picture’s bottom-right corner; LQ/HQ carries the fallback dot itself and the reason stands over the picture.',
   };
   return (
     <>

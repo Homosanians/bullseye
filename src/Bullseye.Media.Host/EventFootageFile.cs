@@ -5,7 +5,7 @@ namespace Bullseye.Media.Host;
 /// <summary>
 /// The event footage set the media core holds (<see cref="EventFootageSet"/>), kept beside <see cref="AppliedConfigurationFile"/>
 /// so that after a restart the footage of counted events stays protected before the control plane has connected, or without
-/// it (decision D4). Camera ids and times are no secret: the file is plain JSON, owner-only like the rest of the data directory.
+/// it (a storage decision). Camera ids and times are no secret: the file is plain JSON, owner-only like the rest of the data directory.
 /// Saving is as <see cref="AppliedConfigurationFile"/> saves: a new file, flushed to the disk, moved over the old one. Not safe
 /// for two savers at once: the caller keeps saves apart.
 /// </summary>

@@ -54,7 +54,7 @@ import { useSightingOf } from './sightingsOf';
 import { WhoIsThisButton } from './WhoIsThis';
 import styles from './people.module.css';
 
-/** The most samples one person keeps (1h D8); a merge past it drops the lowest quality. */
+/** The most samples one person keeps; a merge past it drops the lowest quality. */
 const MOST_SAMPLES = 20;
 /** The hours of the activity strip. */
 const DAY_HOURS = 24;
@@ -65,7 +65,7 @@ const MOST_PAGES = 10;
 const GRID_PAGE = 24;
 
 /**
- * "Merge into…" (1h Task 16b): the person is merged into one picked from the other people the
+ * "Merge into…": the person is merged into one picked from the other people the
  * user is shown, and goes. People of the same name are told apart by their samples; once one is
  * picked the dialog names both and says what happens. Merge is busy on itself, carries a refusal and
  * closes the dialog on success.
@@ -1124,7 +1124,7 @@ function PersonCard({
 /**
  * The People tab (the faces feature: view reads, manage changes): the
  * list of everyone enrolled with how often and when last each was seen, a search and a manager's
- * New person (by name, from a photo or not, 1h Q6); one person's card beside it and where they
+ * New person (by name, from a photo or not); one person's card beside it and where they
  * were seen beside that. On a phone the list is one view and a person another, with a back arrow.
  * A person's samples come from faces Bullseye saw (Identify on a face or a group) and from
  * uploaded photos.
@@ -1291,7 +1291,7 @@ export function FacePeople() {
           action={t('faces.create')}
           placeholder={t('faces.nameHint')}
           onSave={async (name) => {
-            // With a photo whose face was shown, the person is made from it (1h Q6); else by name alone.
+            // With a photo whose face was shown, the person is made from it; else by name alone.
             const made =
               photo === null
                 ? await api.createFaceIdentity({ name })

@@ -32,7 +32,7 @@ public class ModulesApiTests
     private static Task<ControlHostFixture> Start() => ControlHostFixture.StartAsync(null, withAdmin: true, https: false, routes: PlatesRoutes);
 
     /// <summary>
-    /// A host whose catalogue is the built-in one without its <c>reid</c> entry: the owner's box before 1h Task 5's export, when faces had
+    /// A host whose catalogue is the built-in one without its <c>reid</c> entry: a box before the re-ID model's export, when faces had
     /// a task nothing in the catalogue does.
     /// </summary>
     private static Task<ControlHostFixture> StartWithoutReid(Action<WebApplication>? routes = null) =>
@@ -113,7 +113,7 @@ public class ModulesApiTests
         MediaLinkTests.AddCamera(host, "drive");
         await host.SignInAsync();
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.65"));
-        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+        await ScopedUser.ViewOnly("userf", "gate").SignInAsync(host, viewer);
 
         using HttpResponseMessage viewerWrite = await viewer.PostAsync("api/v1/plates/admin", null);
         using HttpResponseMessage viewerCamera = await viewer.PostAsync("api/v1/plates/cameras/gate", null);
@@ -158,13 +158,13 @@ public class ModulesApiTests
         settings.SaveCamera("drive", new SettingsLayer { Plates = true });
         await host.SignInAsync();
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.64"));
-        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+        await ScopedUser.ViewOnly("userf", "gate").SignInAsync(host, viewer);
 
         JsonElement asAdmin = Plates(await host.Client.GetFromJsonAsync<JsonElement>("api/v1/modules"));
         JsonElement asViewer = Plates(await viewer.GetFromJsonAsync<JsonElement>("api/v1/modules"));
 
         Assert.True(asAdmin.GetProperty("on").GetBoolean());
-        // On, and the box has no plate models yet (1f Q7): it says so.
+        // On, and the box has no plate models yet: it says so.
         Assert.Equal("needs_models", asAdmin.GetProperty("state").GetString());
         Assert.Equal(["drive", "gate"], asAdmin.GetProperty("onCameras").EnumerateArray().Select(id => id.GetString()!).Order(StringComparer.Ordinal));
         Assert.Equal(["gate"], asViewer.GetProperty("onCameras").EnumerateArray().Select(id => id.GetString()!));
@@ -277,7 +277,7 @@ public class ModulesApiTests
         Assert.All(logTables, table => Assert.Equal("faces", ModulesIn(logs.Connect(), table)));
         Assert.Equal(1, Rows(control, "camera_stream_offsets"));
 
-        // Every table of the 1f migrations that has a module column is one the manifests name, so the delete above covers it.
+        // Every table of the module migrations that has a module column is one the manifests name, so the delete above covers it.
         IReadOnlySet<(string, string)> shared = Bullseye.Control.Domain.Modules.ModuleTableRules.Shared;
         Assert.All(controlTables, table => Assert.Contains(("control", table), shared));
         Assert.All(logTables, table => Assert.Contains(("logs", table), shared));
@@ -337,7 +337,7 @@ public class ModulesApiTests
         Assert.False(demo.GetProperty("on").GetBoolean());
         Assert.Contains("nowhere", demo.GetProperty("problems")[0].GetString(), StringComparison.Ordinal);
         Assert.Equal(string.Empty, demo.GetProperty("switch").GetString());
-        Assert.Equal("needs_models", Plates(modules).GetProperty("state").GetString()); // on, its models not downloaded (1f Q7)
+        Assert.Equal("needs_models", Plates(modules).GetProperty("state").GetString()); // on, its models not downloaded
         Assert.Equal(HttpStatusCode.OK, platesWrite.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, demoWrite.StatusCode);
     }
@@ -416,7 +416,7 @@ public class ModulesApiTests
         MediaLinkTests.AddCamera(host, "gate");
         await host.SignInAsync();
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.66"));
-        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+        await ScopedUser.ViewOnly("userf", "gate").SignInAsync(host, viewer);
 
         using HttpResponseMessage refused = await viewer.DeleteAsync("api/v1/modules/plates/data?confirm=plates");
 
@@ -426,7 +426,7 @@ public class ModulesApiTests
     [Fact]
     public async Task Deleting_detection_data_keeps_the_cameras_own_objects()
     {
-        // 1f Task 4: detection's data is our source's events and objects, their links and marks; a camera's own stay (sources never merge).
+        // Detection's data is our source's events and objects, their links and marks; a camera's own stay (sources never merge).
         await using ControlHostFixture host = await Start();
         await AuditHooksTests.StartAuditAsync(host);
         MediaLinkTests.AddCamera(host, "gate");

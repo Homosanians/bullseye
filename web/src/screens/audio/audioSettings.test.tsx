@@ -8,7 +8,7 @@ import { createMockControlPlane } from '../../api/mock';
 import { Settings } from '../Settings';
 
 /*
- * The audio settings rows (Phase 1e, Task 14): "Record audio" with its (i), a global value with a
+ * The audio settings rows: "Record audio" with its (i), a global value with a
  * per-camera override. The automatic AAC switch went with a project decision (wanted camera settings).
  */
 

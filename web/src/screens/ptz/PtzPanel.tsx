@@ -323,7 +323,7 @@ function AddPresetForm({
 }
 
 /**
- * The presets of the camera, read from it each time this is shown (spec: never trusted from a cache): go to one,
+ * The presets of the camera, read from it each time this is shown (never trusted from a cache): go to one,
  * save the current position, rename, delete and set home (going home is the button in the middle of the pad).
  * Every move says what was seen.
  */

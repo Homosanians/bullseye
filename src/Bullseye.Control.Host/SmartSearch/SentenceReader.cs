@@ -4,7 +4,7 @@ using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.SmartSearch;
 
-/// <summary>Why a sentence was not read (1g D11), as a search answer says it.</summary>
+/// <summary>Why a sentence was not read, as a search answer says it.</summary>
 public static class TextNotRead
 {
     /// <summary>The worker that reads it could not be reached, or failed, and no vector of it is kept.</summary>
@@ -27,7 +27,7 @@ public sealed record TextModelState(string Family, bool Present);
 /// <summary>
 /// A sentence as the box read it: its kept vector of each model and version it was read by, and the module's vectors it was not compared
 /// with, each with why: <see cref="TextNotRead.WorkerAway"/>, <see cref="TextNotRead.ModelMissing"/>, or <see cref="NotIndexed"/> for a
-/// version no text model of the catalogue reads (an older one: a re-index brings its hours to the current one, 1g D18). <see cref="NotRead"/>
+/// version no text model of the catalogue reads (an older one: a re-index brings its hours to the current one). <see cref="NotRead"/>
 /// is null when at least one model read it; <see cref="MissingFamily"/> is the text model's family when it is
 /// <see cref="TextNotRead.ModelMissing"/>, null otherwise.
 /// </summary>
@@ -42,7 +42,7 @@ public sealed record SentenceRead(
 }
 
 /// <summary>
-/// Reads a sentence through the worker (1g D11, <c>EmbedText</c>), once per embedding model, and keeps its vectors in
+/// Reads a sentence through the worker (<c>EmbedText</c>), once per embedding model, and keeps its vectors in
 /// <see cref="TextVectorCache"/>: for the ranked search's <c>text</c>, and for a filter's <c>describes</c> when it is saved, so a saved filter
 /// never needs the worker again. The models asked are those of the module's vectors (<see cref="VectorSearch.Pairs"/>) and the catalogue's
 /// text models; a model whose vector is kept already is not asked again. A worker that is away answers nothing and is no error.

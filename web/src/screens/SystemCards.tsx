@@ -229,7 +229,7 @@ export function SystemCards({
     const onMove = (event: PointerEvent) => {
       const box = column.current?.getBoundingClientRect();
       // The strip is at the grid's edge, which is the column's own edge unless the time
-      // scroller lies between them (Task 78): where the button is, is where the edge is.
+      // scroller lies between them: where the button is, is where the edge is.
       const left = foldButton.current?.getBoundingClientRect().left ?? box?.left ?? 0;
       setAtEdge(
         box !== undefined &&

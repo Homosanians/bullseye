@@ -18,14 +18,14 @@ public enum NoticeLevel
     Critical,
 }
 
-/// <summary>Whether the user may leave a subscription an admin set: may leave by default; the enterprise package adds mandatory (R4).</summary>
+/// <summary>Whether the user may leave a subscription an admin set: may leave by default; the enterprise package adds mandatory.</summary>
 public enum SubscriptionPolicy
 {
     MayLeave,
     Mandatory,
 }
 
-/// <summary>Who set a subscription (R4): the user for themselves, or an admin for them.</summary>
+/// <summary>Who set a subscription: the user for themselves, or an admin for them.</summary>
 public static class SubscriptionSetBy
 {
     public const string Self = "self";
@@ -33,7 +33,7 @@ public static class SubscriptionSetBy
 }
 
 /// <summary>
-/// One user's "notify me about this filter" (R4): a record of its own pointing at a filter. Its channels, its level, the break
+/// One user's "notify me about this filter": a record of its own pointing at a filter. Its channels, its level, the break
 /// between its notices (null: the camera's break, <c>notifications.break_time</c>), who set it and whether they may leave it, and until when it
 /// is paused. <see cref="QuietHours"/> is deprecated: the user's delivery settings (<see cref="DeliverySettings"/>) hold the quiet hours now,
 /// taken over once by <c>QuietHoursMigration</c>; it is kept only as stored, read by nothing that sends. There is no "only while armed": Armed was removed.
@@ -93,7 +93,7 @@ public sealed record Subscription(
     public bool Paused(DateTimeOffset now) => PausedUntil is { } until && now < until;
 
     /// <summary>
-    /// Whether its user may leave it: always when they set it themselves; one an admin set, while its policy is "may leave" (R4: mandatory exists in
+    /// Whether its user may leave it: always when they set it themselves; one an admin set, while its policy is "may leave" (mandatory exists in
     /// the model, and no route sets it yet).
     /// </summary>
     public bool MayLeave => SetBy == SubscriptionSetBy.Self || Policy == SubscriptionPolicy.MayLeave;
@@ -173,7 +173,7 @@ public static class Urgencies
 }
 
 /// <summary>
-/// The system filters (R8): built-in filters over the box's own notices, one per row of today's matrix, so that every notice has a
+/// The system filters: built-in filters over the box's own notices, one per row of today's matrix, so that every notice has a
 /// filter to subscribe to. Their <c>built_in</c> is <c>system:&lt;trigger&gt;</c>: the five system notices (a camera offline and back online, the
 /// recorder not answering, Bullseye offline, storage), and each camera event's own row (never pooled). A system filter notifies at
 /// the change its trigger names (<see cref="NotificationRules.TriggerOf"/>: a camera back online is the end of its offline event); its

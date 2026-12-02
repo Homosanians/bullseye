@@ -237,7 +237,7 @@ an event's details (from Events, Search or the feed), and a person's sample. It 
 - **People** follows: everyone else you are shown, with their face.
 - **Typing** narrows the people by name, and the last row is **New person:** with what you typed.
   What you typed highlights a person only when it is their whole name (in any case); otherwise it
-  highlights **New person**, so typing "Ann" never picks "Anna". The arrow keys move the
+  highlights **New person**, so typing "Person" never picks "Person A". The arrow keys move the
   highlighted row, and Enter picks it.
 
 Picking a person asks once, in the picker: "Add to Person A?", with **Back** and **Add**. **Add**

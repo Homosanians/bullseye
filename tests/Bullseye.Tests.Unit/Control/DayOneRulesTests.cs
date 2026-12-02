@@ -23,7 +23,7 @@ public class DayOneRulesTests
 
     private static DayOneCamera Camera(string id, bool detector = true, bool ptzAway = false, params Zone[] zones) => new(id, id.ToUpperInvariant(), zones, detector, DetectorLabels.All, ptzAway);
 
-    /// <summary>A user on the defaults: every detector row pushes (D26).</summary>
+    /// <summary>A user on the defaults: every detector row pushes.</summary>
     private static DayOneUser OnDefaults(string id) => new(id, DetectorLabels.All.ToDictionary(DayOneRules.DetectorTrigger, label => new RuleSetting(DayOneRules.DetectorTrigger(label), true, false)));
 
     private static DayOneResult Make(IReadOnlyList<DayOneCamera> cameras, params DayOneUser[] users)
@@ -92,25 +92,25 @@ public class DayOneRulesTests
     [Fact]
     public void A_user_who_pushed_people_but_not_vehicles_gets_two_rules_and_the_same_pushes()
     {
-        DayOneUser vera = OnDefaults("vera");
-        var rows = new Dictionary<string, RuleSetting>(vera.Rows) { ["server_analytics.vehicle"] = new("server_analytics.vehicle", false, true) };
-        vera = vera with { Rows = rows };
+        DayOneUser userf = OnDefaults("userf");
+        var rows = new Dictionary<string, RuleSetting>(userf.Rows) { ["server_analytics.vehicle"] = new("server_analytics.vehicle", false, true) };
+        userf = userf with { Rows = rows };
 
-        DayOneResult day = Make([Camera("gate", zones: AlertZone("z-gate", "Gate", "person", "vehicle"))], OnDefaults("admin"), vera);
+        DayOneResult day = Make([Camera("gate", zones: AlertZone("z-gate", "Gate", "person", "vehicle"))], OnDefaults("admin"), userf);
 
         Assert.Equal(["Gate: people", "Gate: vehicles", "Camera events ticked Alert"], day.Rules.Select(rule => rule.Name));
         Assert.Equal(["person"], day.Rules[0].Conditions.Labels.Include);
         Assert.Equal(["vehicle"], day.Rules[1].Conditions.Labels.Include);
         RuleSetting Row(string user, Rule rule) => day.Rows.Single(row => row.UserId == user && row.Row.Trigger == rule.MatrixTrigger).Row;
-        Assert.Equal((true, false), (Row("vera", day.Rules[0]).Push, Row("vera", day.Rules[0]).Email));
-        Assert.Equal((false, true), (Row("vera", day.Rules[1]).Push, Row("vera", day.Rules[1]).Email));
+        Assert.Equal((true, false), (Row("userf", day.Rules[0]).Push, Row("userf", day.Rules[0]).Email));
+        Assert.Equal((false, true), (Row("userf", day.Rules[1]).Push, Row("userf", day.Rules[1]).Email));
         Assert.True(Row("admin", day.Rules[0]).Push && Row("admin", day.Rules[1]).Push);
     }
 
     [Fact]
     public void A_user_on_the_default_gets_an_explicit_row()
     {
-        DayOneResult day = Make([Camera("gate", zones: AlertZone("z-gate", "Gate", "person")), Camera("yard")], OnDefaults("admin"), OnDefaults("vera"));
+        DayOneResult day = Make([Camera("gate", zones: AlertZone("z-gate", "Gate", "person")), Camera("yard")], OnDefaults("admin"), OnDefaults("userf"));
 
         foreach (Rule rule in day.Rules.Where(rule => rule.Builtin is null))
         {

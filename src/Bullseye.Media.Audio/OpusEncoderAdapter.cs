@@ -5,13 +5,13 @@ using Concentus.Enums;
 namespace Bullseye.Media.Audio;
 
 /// <summary>
-/// Opus through Concentus 2.2.2, managed (the spike's pick, Task 1, V4): 20 ms frames at 24 kbit/s, the application
+/// Opus through Concentus 2.2.2, managed (the audio comparison's pick): 20 ms frames at 24 kbit/s, the application
 /// <c>audio</c>, the default complexity. The PCM goes in at its own rate, one of those Opus takes (8, 12, 16, 24 or
-/// 48 kHz), so G.711 and G.726 are encoded from 8 kHz as V4 measured; the frames are timed at 48 kHz.
+/// 48 kHz), so G.711 and G.726 are encoded from 8 kHz as the audio comparison measured; the frames are timed at 48 kHz.
 /// </summary>
 public sealed class OpusEncoderAdapter : IAudioEncoder
 {
-    /// <summary>The bit rate V4 measured, in bits a second.</summary>
+    /// <summary>The bit rate the audio comparison measured, in bits a second.</summary>
     public const int DefaultBitrate = 24_000;
 
     /// <summary>The rate Opus is timed at, whatever it was encoded from.</summary>
@@ -45,7 +45,7 @@ public sealed class OpusEncoderAdapter : IAudioEncoder
         ArgumentOutOfRangeException.ThrowIfLessThan(channels, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(channels, 2);
 
-        // The managed encoder, never a native libopus Concentus might find: the same code on every machine, and V4's figure.
+        // The managed encoder, never a native libopus Concentus might find: the same code on every machine, and the measured figure.
         OpusCodecFactory.AttemptToUseNativeLibrary = false;
         _encoder = OpusCodecFactory.CreateEncoder(inputRate, channels, OpusApplication.OPUS_APPLICATION_AUDIO);
         _encoder.Bitrate = bitrate;

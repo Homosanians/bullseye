@@ -8,7 +8,7 @@ using Bullseye.Ai.Domain.Tier2;
 namespace Bullseye.Ai.Domain.Faces;
 
 /// <summary>
-/// The faces module's tier-2 family (1h Task 4, D3): in each frame the detector looks for faces in an upright person's head crop, else in
+/// The faces module's tier-2 family: in each frame the detector looks for faces in an upright person's head crop, else in
 /// the track's box widened by <see cref="FaceModule.TargetMargin"/> (<see cref="Region"/>); each face at least <c>faces.min_size</c> high is aligned from the frame's original pixels
 /// (<see cref="FaceAlign"/>) and scored (<see cref="FaceQuality"/>); a detection that is not a face (<see cref="FaceShape"/>: the detector
 /// unsure, or landmarks no face has) is dropped first. Once the job's frames are run, the best
@@ -17,12 +17,12 @@ namespace Bullseye.Ai.Domain.Faces;
 /// name and version, so vectors of different embedders are never compared. What loads the two models is given: ONNX Runtime on the
 /// model library's files in the product, a fake in tests.
 /// <para>
-/// The middle tier's half (1h Task 6, D5 as amended on 2026-11-24), on a camera where <see cref="FaceModule.MiddleTierOn"/>: a face below
+/// The middle tier's half (as amended on 2026-11-24), on a camera where <see cref="FaceModule.MiddleTierOn"/>: a face below
 /// the least size is kept too, marked <c>small</c> (it only links the track: it never names or suggests), and each frame with a face has its person crop (the track's box)
 /// run through body re-ID once it passes <see cref="ReidGates"/>. Each answered crop is then scored against a body gallery of the job's
 /// other frames (<see cref="ReidGallery"/>, built in time order: the first vector, then each one <see cref="ReidLink"/> links), and its value
 /// gains <c>middle_tier</c>, <c>body</c> (the top-3 score, null when unchecked) and <c>body_linked</c>. The body vectors never leave the
-/// job (1h Q4): only the scores do. A job holds one track and its frames carry no other person's box, so the overlap gate has nothing to
+/// job: only the scores do. A job holds one track and its frames carry no other person's box, so the overlap gate has nothing to
 /// compare with and the link's margin over a next track holds; the job's track is confirmed, so the detector-confidence gate is met.
 /// </para>
 /// </summary>

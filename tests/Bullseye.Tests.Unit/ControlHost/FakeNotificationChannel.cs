@@ -92,6 +92,6 @@ internal sealed class FakeNotificationChannel(string name) : INotificationChanne
         return new DeliveryResult(DeliveryOutcome.Sent, null);
     }
 
-    /// <param name="Sequence">The order of every send of every fake channel: notices across channels compare in one ordered list (F5b's gate).</param>
+    /// <param name="Sequence">The order of every send of every fake channel: notices across channels compare in one ordered list (the switchover's gate).</param>
     internal sealed record Call(string UserId, Notice Notice, long Sequence = 0);
 }

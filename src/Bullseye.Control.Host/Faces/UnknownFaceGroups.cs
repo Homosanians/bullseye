@@ -7,8 +7,8 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Faces;
 
 /// <summary>
-/// A group of unknown faces as the screen shows it (1h D9): how many tracks, first and last seen, the cameras and its best face, and
-/// <paramref name="LinkedPerson"/>, the person it looks like when the manager is shown them (PR 532 review: the faces a naming left out
+/// A group of unknown faces as the screen shows it: how many tracks, first and last seen, the cameras and its best face, and
+/// <paramref name="LinkedPerson"/>, the person it looks like when the manager is shown them (PR 532: the faces a naming left out
 /// say so on their card, never in a status line); null for none.
 /// </summary>
 public sealed record UnknownFaceGroupModel(string Id, int Count, DateTimeOffset FirstAt, DateTimeOffset LastAt, IReadOnlyList<string> Cameras, string CropUrl,
@@ -89,7 +89,7 @@ public sealed record NameFaceGroupRequest(string? Name, IReadOnlyList<string>? L
 }
 
 /// <summary>
-/// The Faces screen's Unknown faces (1h Task 12, D9): faces that named nobody, grouped by likeness (<see cref="UnknownGrouping"/>) at the
+/// The Faces screen's Unknown faces: faces that named nobody, grouped by likeness (<see cref="UnknownGrouping"/>) at the
 /// global match threshold, computed when asked and never stored as people. Only large faces (a small face only links a track), still
 /// kept, within their camera's <c>analysis.unknown_face_days</c>, and of cameras the user may watch: a face the user may not see is left
 /// out before grouping, so it neither shows nor joins two of their faces into one group (the safe rule). Bounded: the newest
@@ -179,7 +179,7 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
                 split.Where(row => !row.Apart).Select(row => row.ObjectId).ToHashSet(StringComparer.Ordinal),
                 split.Where(row => row.Apart).Select(row => row.ObjectId).ToHashSet(StringComparer.Ordinal)))];
 
-        // A side's tracks past the newest faces grouped still hold it (PR 548 re-review): their faces are read whatever their age, only to
+        // A side's tracks past the newest faces grouped still hold it (PR 548): their faces are read whatever their age, only to
         // anchor the side, never grouped or shown; still only large faces of cameras the user may watch.
         HashSet<string> read = [.. faces.Select(face => face.ObjectId)];
         string[] missing = [.. splits.SelectMany(split => split.Kept.Concat(split.Apart)).Where(track => !read.Contains(track)).Distinct(StringComparer.Ordinal)];
@@ -357,7 +357,7 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
 }
 
 /// <summary>
-/// Naming a group of unknown faces is done once (1h D9). One naming runs at a time, and the same request for the group just named
+/// Naming a group of unknown faces is done once. One naming runs at a time, and the same request for the group just named
 /// answers with the same result for <see cref="Remembered"/>: a fast path for a double submit, whose second request finds the group gone. What holds across a
 /// restart is read from the data, not kept here: a group linked to a person's named or enrolled tracks is that person
 /// (<see cref="UnknownGroup.NamedAs"/>).

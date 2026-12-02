@@ -8,13 +8,13 @@ namespace Bullseye.Tests.Unit.ControlHost;
 public partial class ProblemTypesTests
 {
     /// <summary>
-    /// Problem types the web contract (Phase 1b Task 4) declares before the server task that answers
+    /// Problem types the web contract declares before the server task that answers
     /// them has landed. Each server task removes its own here, as it removes its routes from
     /// <c>NOT_YET_SERVED</c> in <c>contract.test.ts</c>.
     /// </summary>
     private static readonly string[] NotYetServed =
     [
-        "urn:bullseye:problem:live-view-changed", // Phase 1j Task 3
+        "urn:bullseye:problem:live-view-changed", // live views; not served yet
     ];
 
     // Prettier puts a long value on the next line.

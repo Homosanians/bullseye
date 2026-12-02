@@ -91,7 +91,7 @@ const address = (camera: DiscoveredCamera) =>
     : camera.address;
 
 /**
- * Adopts several found cameras with one ONVIF login (Task 53). Each camera goes through the
+ * Adopts several found cameras with one ONVIF login. Each camera goes through the
  * single-camera API, at most `BATCH_CONCURRENCY` at a time: start (the login), test, confirm,
  * with the streams the single flow chooses by itself. The login is read from its field once, is
  * held in memory only for as long as a camera still waits for it, and is dropped when the batch

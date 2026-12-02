@@ -106,7 +106,7 @@ internal sealed class AiLinkRig : IAsyncDisposable
         string identityFile = Path.Combine(options.Keys, SharedIdentity.FileName);
         X509Certificate2 identity = SharedIdentity.LoadOrCreate(identityFile, TimeProvider.System);
 
-        // The AI host's own certificate, pinned by its public part as the control host pins it (D21).
+        // The AI host's own certificate, pinned by its public part as the control host pins it.
         X509Certificate2 pin = AiIdentity.LoadPin(options.Keys) ?? throw new InvalidOperationException("The AI host wrote no certificate to pin.");
         var handler = new SocketsHttpHandler();
         handler.SslOptions.ClientCertificates = [identity];

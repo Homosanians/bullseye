@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.Faces;
 
 /// <summary>
-/// One face crop of a track as the matcher sees it (1h D3 to D5): its unit vector with the embedder's name and version, and its quality.
+/// One face crop of a track as the matcher sees it: its unit vector with the embedder's name and version, and its quality.
 /// </summary>
 public sealed record FaceCrop(string Id, IReadOnlyList<float> Vector, string Model, string ModelVersion, double Quality)
 {
@@ -35,7 +35,7 @@ public sealed record GalleryFace(string IdentityId, string Model, string ModelVe
 public sealed record IdentityScore(string IdentityId, double Score);
 
 /// <summary>
-/// Matching only against enrolled people (1h D4): a crop's cosine to each person's gallery vectors, each person scored by their best member,
+/// Matching only against enrolled people: a crop's cosine to each person's gallery vectors, each person scored by their best member,
 /// never by a mean of the members (owner rule: averaging loses brief moments). Vectors of another model or version are never compared.
 /// Brute force: the galleries are small (at most 20 samples a person). Pure.
 /// </summary>

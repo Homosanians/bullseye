@@ -74,7 +74,7 @@ internal static class EventLogSeed
 
     private static string Iso(DateTimeOffset at) => at.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
-    /// <summary>The overlap rule of D2: it started before <paramref name="to"/>, and it is open or ended at or after <paramref name="from"/>.</summary>
+    /// <summary>The overlap rule: it started before <paramref name="to"/>, and it is open or ended at or after <paramref name="from"/>.</summary>
     public static bool Overlaps(BoxEvent e, DateTimeOffset? from, DateTimeOffset? to) =>
         (to is null || e.StartUtc < to) && (from is null || e.EndUtc is null || e.EndUtc >= from);
 

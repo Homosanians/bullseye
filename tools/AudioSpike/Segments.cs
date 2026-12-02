@@ -6,7 +6,7 @@ public sealed record AudioTrack(string Name, TrackInfo Info, List<Sample> Frames
 /// <summary>A video track ready to write: 25 fps, a keyframe every second.</summary>
 public sealed record VideoTrack(string Name, TrackInfo Info, List<Sample> Frames);
 
-/// <summary>How the mfhd sequence numbers run (V13).</summary>
+/// <summary>How the mfhd sequence numbers run.</summary>
 public enum SequenceMode
 {
     /// <summary>One counter for every moof of the file, whatever its track.</summary>
@@ -31,7 +31,7 @@ public sealed record SegmentPlan(
     double DropTo = -1,
     double AudioFragmentSeconds = 0.5);
 
-/// <summary>Builds the spike's segment files from the elementary streams ffmpeg made, in the layout of plan D3.</summary>
+/// <summary>Builds the spike's segment files from the elementary streams ffmpeg made, in the planned segment layout.</summary>
 public static class Segments
 {
     public const uint VideoTrackId = 1;
@@ -125,7 +125,7 @@ public static class Segments
 
     /// <summary>
     /// The segment: an init with the tracks the plan asks for, then for each one-second video fragment, the video's moof+mdat
-    /// followed by the audio fragments that start within that second (D3: audio fragments written between video fragments).
+    /// followed by the audio fragments that start within that second (audio fragments written between video fragments).
     /// </summary>
     public static byte[] Write(VideoTrack? video, AudioTrack? audio, SegmentPlan plan)
     {

@@ -5,8 +5,8 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>
-/// One vector a model made of an object or a scene (the spec's <c>embeddings</c>, plus its id and module): a face of a sighting (1h),
-/// later a body (1i) or an image (1g), with the model and version that made it (VMS-5).
+/// One vector a model made of an object or a scene (the designed <c>embeddings</c>, plus its id and module): a face of a sighting,
+/// a body or an image, with the model and version that made it.
 /// </summary>
 /// <param name="OwnerKind"><c>object</c> or <c>scene</c>.</param>
 public sealed record Embedding(
@@ -25,7 +25,7 @@ public sealed record Embedding(
 }
 
 /// <summary>
-/// The vectors of our objects and scenes: <c>embeddings</c> in <c>logs.sqlite</c> (1h Task 3, Q3). Every row carries the module that
+/// The vectors of our objects and scenes: <c>embeddings</c> in <c>logs.sqlite</c>. Every row carries the module that
 /// made it, so a module's data delete takes its vectors (<see cref="Modules.ModuleData"/>); an object's vectors go with it in the events
 /// purge (<see cref="EventStore.Purge"/>). A vector of an object is written only while its object is there, in the same writer as the
 /// purge, so a late result leaves no vector the purge would never see. May be used from several threads at once.
@@ -36,7 +36,7 @@ public sealed class EmbeddingStore(LogDatabase database, TimeProvider time)
 
     internal const string Columns = "id, owner_kind, owner_id, module, kind, model, model_version, dim, vector, created_ms";
 
-    /// <summary>A new embedding id: a global id (1d D30) that sorts by when it was made.</summary>
+    /// <summary>A new embedding id: a global id that sorts by when it was made.</summary>
     public string NewId() => GlobalIds.New(time.GetUtcNow(), Random);
 
     /// <summary>Adds one vector; one of an object only while its object is there. False when it is gone: nothing is written.</summary>

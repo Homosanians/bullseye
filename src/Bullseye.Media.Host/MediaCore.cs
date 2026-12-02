@@ -458,7 +458,7 @@ public sealed class MediaCore : IAsyncDisposable
             "bullseye.recorder.audio.dropped",
             () => Streams.Select(stream => new Measurement<long>(stream.Feed.AudioFramesDropped + stream.Recorder.AudioCounters.FramesDropped, Tags(stream.CameraId, stream.Role))),
             unit: "{frame}",
-            description: "Audio frames a recorded stream received and wrote to no file (D5): refused by the write queues, which give audio up before any video, dropped with a dropped group of pictures, or refused by the audio writer. The holes they leave in written video are filled with silence.");
+            description: "Audio frames a recorded stream received and wrote to no file: refused by the write queues, which give audio up before any video, dropped with a dropped group of pictures, or refused by the audio writer. The holes they leave in written video are filled with silence.");
     }
 
     /// <summary>

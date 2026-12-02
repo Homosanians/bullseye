@@ -10,7 +10,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1h Task 16 (D11): deleting a person removes their gallery, list rows, cooldowns, reviews, and every face of the sightings that named
+/// Deleting a person removes their gallery, list rows, cooldowns, reviews, and every face of the sightings that named
 /// or suggested them or that they were enrolled from (rows, vectors and crop files), rewrites those sightings' face events to "deleted
 /// identity" with no crop, is written to the audit log as a start and an end, and is finished at start when a stop cut it short.
 /// The never-deleted invariants: another person's samples, faces, reviews, list rows and cooldowns; the objects and every event; case

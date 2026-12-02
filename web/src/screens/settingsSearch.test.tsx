@@ -63,7 +63,7 @@ const REVEALING: Readonly<Record<string, SettingData>> = {
   'events.record.server_motion.motion': true,
   // The plates module on, which draws its own rows under its switch.
   'analysis.plates': true,
-  // Weaker detections kept (F7), which reveals the floor under its switch.
+  // Weaker detections kept, which reveals the floor under its switch.
   'detection.keep_weak': true,
   // Automatic updates installing, which reveals the window and the wait under the choice.
   'updates.auto': 'install',
@@ -75,7 +75,7 @@ const REVEALING_DAYS: Readonly<Record<string, SettingData>> = {
   'retention.event_mode': 'days',
 };
 /**
- * The entries a page draws here: all but the faces module's, which the box does not have until 1h
+ * The entries a page draws here: all but the faces module's, which the box does not have here
  * (`faceRecognition.test.tsx` draws its row with a faces module that is on).
  */
 /** The module rows the box of these tests has: plates' switch, and its rows while it is on (REVEALING). */
@@ -707,7 +707,7 @@ describe('the index covers every row', () => {
         if (!selected.some((tab) => tab.textContent === 'Background analysis')) continue;
         budgetWalked = true;
       }
-      // Advanced, and the retention's Space split (retention grid plan, Task 6), opened.
+      // Advanced, and the retention's Space split, opened.
       for (const button of screen.queryAllByRole('button', {
         name: /^(Advanced|Space split)$/,
         expanded: false,

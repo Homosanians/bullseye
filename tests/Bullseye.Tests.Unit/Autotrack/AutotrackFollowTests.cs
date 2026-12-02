@@ -8,7 +8,7 @@ using Bullseye.Control.Host.Autotrack;
 
 namespace Bullseye.Tests.Unit.Autotrack;
 
-/// <summary>The service's loop core (1k Task 8): the wire both ways, the sign of the image motion, the tuning from the measurement, the ends of the range.</summary>
+/// <summary>The service's loop core: the wire both ways, the sign of the image motion, the tuning from the measurement, the ends of the range.</summary>
 public class AutotrackFollowTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 14, 10, 0, 0, TimeSpan.Zero);
@@ -20,7 +20,7 @@ public class AutotrackFollowTests
         new() { X1 = (float)(x - 0.04), Y1 = (float)(y - 0.105), X2 = (float)(x + 0.04), Y2 = (float)(y + 0.195) };
 
     private static AutotrackFollow Follow(AutotrackTuning tuning, double x = 0.5, double y = 0.5, DateTimeOffset? started = null) =>
-        new("gate", new FollowReply { TrackId = "gate:7", Label = DetectorLabels.Person, Box = PersonAt(x, y) }, started ?? T0, tuning, FollowLimits.Default, AutotrackStarter.Person("u1", "Anna"));
+        new("gate", new FollowReply { TrackId = "gate:7", Label = DetectorLabels.Person, Box = PersonAt(x, y) }, started ?? T0, tuning, FollowLimits.Default, AutotrackStarter.Person("u1", "Usera"));
 
     private static TargetBox Box(double x, double y, DateTimeOffset at, bool matched = true, bool lost = false, string reason = "", string track = "gate:7") =>
         new() { CameraId = "gate", TrackId = track, Box = PersonAt(x, y), AtUnixMs = at.ToUnixTimeMilliseconds(), Matched = matched, Lost = lost, Reason = reason };
@@ -193,7 +193,7 @@ public class AutotrackFollowTests
     [InlineData(AutotrackMoveKind.Continuous)]
     public void The_rig_holds_a_walker_whose_follow_a_filter_started_as_they_entered_its_zone(AutotrackMoveKind mode)
     {
-        // 1k Task 11: nobody at Live; the follow starts once the walker's box is in the zone (the right of the home picture), by its track id.
+        // Nobody at Live; the follow starts once the walker's box is in the zone (the right of the home picture), by its track id.
         var walker = new Walker(1, DetectorLabels.Person, 0.3, 0.4, 0.08, 0.3, [new WalkLeg(12, Walker.WalkingSpeed, 0), new WalkLeg(4, 0, 0), new WalkLeg(12, -Walker.WalkingSpeed, 0.02)]);
         var motions = new List<(AutotrackCommand Command, PtzMotion Motion)>();
         TargetBox? started = null;

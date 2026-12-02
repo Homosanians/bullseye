@@ -3,7 +3,7 @@ using Bullseye.Media.Storage;
 
 namespace Bullseye.Tests.Unit.Storage;
 
-/// <summary>The footage of a stream per bucket of time (Phase 1c, D9): one pass over the rows, joined and cut as coverage is.</summary>
+/// <summary>The footage of a stream per bucket of time: one pass over the rows, joined and cut as coverage is.</summary>
 public sealed class SegmentIndexDaysTests : IDisposable
 {
     private const long Minute = 60L * MediaTime.ClockRate;

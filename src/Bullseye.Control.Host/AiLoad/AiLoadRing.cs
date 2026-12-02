@@ -10,7 +10,7 @@ namespace Bullseye.Control.Host.AiLoad;
 /// <para>Layout, little-endian: a 32-byte header (<c>BSAILD02</c>, <c>int32</c> series cap, <c>int32</c> slots), then one <c>int64</c>
 /// unix minute per slot (0: empty), then each series' key (<see cref="KeyBytes"/> of UTF-8, zero-padded; empty: a free place), then each
 /// series' slots as <c>float32</c> (NaN: not measured). A file of another shape is replaced by an empty one.</para>
-/// <para>Durability (review, 2026-11-15): there is no checksum and no fsync (the box runs on eMMC). A minute's values are written
+/// <para>Durability (2026-11-15): there is no checksum and no fsync (the box runs on eMMC). A minute's values are written
 /// before its stamp, so a write cut off part way leaves the slot stamped with a minute more than a day old, which is never read. Without
 /// fsync the system may still put the stamp on disk before the values; after a power cut that one minute can then show the values of the
 /// same minute a day earlier. That is the price of no checksum, and it is accepted: a figure shown as a minute's worth, never a crash.</para>

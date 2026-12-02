@@ -115,7 +115,7 @@ public class PtzPipelineTests
     [Fact]
     public void A_person_not_yet_seen_moving_is_reported_when_a_move_not_ours_ends_their_track()
     {
-        // Fence, 2026-11-18: a person confirmed but short of D23's moved test when the camera turned away; the move's end ended their track, and it
+        // Fence, 2026-11-18: a person confirmed but short of the moved test when the camera turned away; the move's end ended their track, and it
         // left no object and no event.
         PipelineRig rig = Ptz();
         rig.Pipeline.Trigger(PipelineRig.At(60));
@@ -146,7 +146,7 @@ public class PtzPipelineTests
         cars.Pipeline.SetPtz(atHome: false, moving: true);
         cars.Pipeline.SetPtz(atHome: false, moving: false);
 
-        // D23 for a parked car: no event at each move.
+        // The stationary memory for a parked car: no event at each move.
         Assert.Empty(cars.Tracks);
         Assert.Equal(0, cars.Pipeline.LiveTracks);
 
@@ -163,7 +163,7 @@ public class PtzPipelineTests
     [Fact]
     public void A_person_seated_in_view_is_not_kept_at_each_move_unless_followed()
     {
-        // Seated for 15 s, then a patrol's move: D23's standing person, no event at every stop.
+        // Seated for 15 s, then a patrol's move: a standing person, no event at every stop.
         PipelineRig rig = Ptz();
         rig.Pipeline.Trigger(PipelineRig.At(60));
         rig.Run(0, 15, _ => [PipelineRig.Walker(0.3)]);

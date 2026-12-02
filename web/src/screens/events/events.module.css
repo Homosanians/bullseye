@@ -1,4 +1,4 @@
-/* The Events page (the events page plan, E-R2): the lists and conditions, the results, the player.
+/* The Events page: the lists and conditions, the results, the player.
    Class names start with `events` (unit tests load CSS modules unscoped). Layout only; the parts
    come from the components. The layout is chosen from `breakpoints.ts` (`useEventsLayout`) and
    said in `data-layout`, so no width is repeated here. */
@@ -61,7 +61,7 @@
 }
 
 /* Wide: the filter column at its own width, the results, and the player taking the room the
-   results do not need (the owner's 1750 px: "Wide rows and blank space on the right"). */
+   results do not need (the owner, at 1750 px: wide rows left blank space on the right). */
 .eventsColumns[data-layout='wide'] {
   grid-template-columns: auto minmax(0, 3fr) minmax(var(--size-side-panel), 2fr);
 }

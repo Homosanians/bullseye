@@ -1,5 +1,6 @@
 /*
- * A picture over a tile that is replaced only by a picture that is ready. An <img> whose address is swapped in place paints its own background until the new
+ * A picture over a tile that is replaced only by a picture that is ready. An
+ * <img> whose address is swapped in place paints its own background until the new
  * picture has arrived and been decoded, and a phone takes long enough at it to be seen. So the
  * next picture is loaded and decoded off the screen, and only then drawn over the last one on a
  * canvas, in one step: the canvas is never cleared between two pictures, and it is shown only once

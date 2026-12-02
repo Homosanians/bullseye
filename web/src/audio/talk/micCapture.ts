@@ -26,7 +26,7 @@ export interface MicMeter {
 }
 
 export interface MicHandlers {
-  /** A frame of 20 ms of 16 kHz mono signed 16-bit little-endian PCM: 640 bytes (D15). */
+  /** A frame of 20 ms of 16 kHz mono signed 16-bit little-endian PCM: 640 bytes. */
   onFrame: (frame: ArrayBuffer) => void;
   /** The level of the last frame as sent, 0 to 1. */
   onLevel: (level: number) => void;

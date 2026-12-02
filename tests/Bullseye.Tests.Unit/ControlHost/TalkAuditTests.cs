@@ -44,7 +44,7 @@ public sealed class TalkAuditTests : IDisposable
     [Fact]
     public void A_user_without_talk_is_refused_a_talk_ticket_and_the_refusal_is_audited()
     {
-        UserRecord viewer = MakeUser("Vera", Role.Viewer, PermissionRules.DefaultFor(Role.Viewer));
+        UserRecord viewer = MakeUser("Userf", Role.Viewer, PermissionRules.DefaultFor(Role.Viewer));
 
         string? ticket = TalkAudit.TryIssueTicket(viewer, null, Porch, _tickets, _audit, "192.0.2.50");
 
@@ -53,9 +53,9 @@ public sealed class TalkAuditTests : IDisposable
         Assert.Equal(AuditActions.TalkRefused, row.Action);
         Assert.Equal("refused", row.Outcome);
         Assert.Equal(viewer.Id, row.ActorId);
-        Assert.Equal("Vera", row.ActorName);
+        Assert.Equal("Userf", row.ActorName);
         Assert.Equal("porch", row.CameraId);
-        Assert.Equal("Vera was refused talking through Porch (no talk permission).", row.Description);
+        Assert.Equal("Userf was refused talking through Porch (no talk permission).", row.Description);
         Assert.NotNull(row.FoldKey);
     }
 

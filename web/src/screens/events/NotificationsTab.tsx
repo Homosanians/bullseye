@@ -453,8 +453,9 @@ export function noticeResultWords(row: Pick<NoticeLogRow, 'result' | 'delivery'>
 }
 
 /**
- * Notifications sent (R6): mine, and everyone's for an administrator: the filter, its
- * revision, the channel, the level and the result, newest first. The owner: "Keep a log for pushes to see the truth".
+ * Notifications sent: mine, and everyone's for an administrator: the filter, its
+ * revision, the channel, the level and the result, newest first. The owner: pushes keep a log, so
+ * what was sent can be checked.
  */
 export function NoticeLogCard() {
   const api = useApi();

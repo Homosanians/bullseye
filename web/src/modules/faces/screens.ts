@@ -4,7 +4,7 @@ import { COMING_LATER } from '../comingLater';
 import type { ModuleScreen } from '../screens';
 
 /*
- * The faces module's screen (1h Task 7): its manifest's `faces`, at `/faces` in the main menu, for
+ * The faces module's screen: its manifest's `faces`, at `/faces` in the main menu, for
  * users with the faces feature at view (its manifest's `userAccess`; admins have
  * it). Manage shows the changes. A project decision holds: while the manifest marks the module
  * `comingLater` the screen is not drawn at all, the same way its switch is "Coming later". The

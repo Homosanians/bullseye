@@ -1,16 +1,16 @@
 /*
- * The mock's face recognition routes (1h Task 2): sightings, face lists, people and their samples,
+ * The mock's face recognition routes: sightings, face lists, people and their samples,
  * unknown face groups and calibration. Served from memory: what is saved here stays until the page
  * reloads. Kept in the module's folder (the open/closed rule) and served through the
- * Phase 1f mock, which owns `GET modules` and so knows whether face recognition is on.
+ * `mockPhase1f`, which owns `GET modules` and so knows whether face recognition is on.
  *
  * While the module is off, every write answers 409 `PROBLEM_MODULE_OFF`; its reads always answer.
  * Every write is an admin's.
  *
- * The seed is made up: no real face, name or picture is ever in git (1h Global Constraints). Two
+ * The seed is made up: no real face, name or picture is ever in git. Two
  * people, "Person A" (on the list "Staff") and "Person B"; three sightings on `gate`: Person A named
  * by one face, an unknown face the middle tier suggests is Person A, and an unknown face; four groups
- * of unknown faces on several cameras. The threshold is not calibrated, so no match is called "high" (1h Q1).
+ * of unknown faces on several cameras. The threshold is not calibrated, so no match is called "high".
  */
 import type { Answer } from '../../api/mockPhase1f';
 import {
@@ -95,7 +95,7 @@ export interface FacesMockEnv {
 
 export interface FacesMock {
   handlers: FacesHandlers;
-  /** Each sighting as its track's face event, as the box's ingest writes it (Search, 1h Task 13). */
+  /** Each sighting as its track's face event, as the box's ingest writes it (Search). */
   searchEvents(): { event: BoxEventModel; details: EventDetails }[];
   /**
    * Whether a face event passes Search's Person (a face that named one of `people` with its word)
@@ -337,7 +337,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       },
     ],
   ]);
-  /** The photos checked (1h Q6), by token, and the save each came to. */
+  /** The photos checked, by token, and the save each came to. */
   const photos = new Map<
     string,
     { quality: number; saved: { identityId: string; created: boolean } | null }
@@ -365,7 +365,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
   let accepted: number | null = null;
   /**
    * "high" at the threshold plus `faces.high_margin` once calibrated, "likely" at it; before
-   * calibration "likely" at most (1h D10, Q1).
+   * calibration "likely" at most.
    */
   const wordOf = (confidence: number | null, camera: string): FaceConfidenceWord | null => {
     const threshold = env.threshold(camera);
@@ -685,7 +685,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       ? [{ path: 'name', message: `Give it a name of at most ${String(NAME_MAX)} characters.` }]
       : [];
 
-  /** Adds a sighting's face as a sample; at most FACE_SAMPLES_MAX, the lowest quality replaced (1h D8). */
+  /** Adds a sighting's face as a sample; at most FACE_SAMPLES_MAX, the lowest quality replaced. */
   function addSample(identity: StoredIdentity, sighting: StoredSighting): FaceSample {
     const sample: FaceSample = {
       id: newId('sample'),
@@ -706,7 +706,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
   }
 
   const handlers: FacesHandlers = {
-    // The jurisdiction presets (1h Task 10) suggest this module's retention values: a read that always answers.
+    // The jurisdiction presets suggest this module's retention values: a read that always answers.
     'GET privacy/presets': () => ok(200, MOCK_PRIVACY_PRESETS),
 
     'GET faces/sightings': (_request, _id, query) => {
@@ -718,7 +718,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       const identity = query.get('identity');
       const list = query.get('list');
       const unknown = query.get('unknown') === 'true';
-      // 1h Task 13: the faces of a page of results' tracks, at most a page of them.
+      // The faces of a page of results' tracks, at most a page of them.
       const objects = new Set(query.getAll('object'));
       if (objects.size > SIGHTINGS_PAGE) {
         return invalid([{ path: 'object', message: `At most ${String(SIGHTINGS_PAGE)} tracks.` }]);
@@ -896,7 +896,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       if (query.get('confirm') !== id) {
         return invalid([{ path: 'confirm', message: "Confirm with the person's id." }]);
       }
-      // Everything for one person (1h D11): their samples, list rows, and every sighting that named
+      // Everything for one person: their samples, list rows, and every sighting that named
       // or suggested them (its face and its vector). The events stay, as "deleted identity".
       identities.delete(id);
       for (const list of lists.values()) list.members = list.members.filter((one) => one !== id);
@@ -924,7 +924,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           { path: 'confirm', message: 'Confirm with the name of the person merged in.' },
         ]);
       }
-      // 1h Task 16b: the best 20 samples of both, the lists of both, and every sighting that named or
+      // The best 20 samples of both, the lists of both, and every sighting that named or
       // suggested the one merged in names or suggests the one kept.
       into.samples = [...into.samples, ...from.samples]
         .sort((one, other) => other.quality - one.quality)
@@ -1105,7 +1105,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
           { path: 'resolve', message: 'This group is linked to no one you may add it to.' },
         ]);
       }
-      // The group's best 5 faces become the person's samples, once (1h D9).
+      // The group's best 5 faces become the person's samples, once.
       const faces = group.sightings
         .toSorted((a, b) => b.quality - a.quality)
         .slice(0, 5)
@@ -1175,7 +1175,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       return ok(200, enrolledAs(identity, best.length));
     },
 
-    // 1h Q6: a photo's pixels in, the face found out, held for its save. The demo finds one face in any photo.
+    // A photo's pixels in, the face found out, held for its save. The demo finds one face in any photo.
     'POST faces/photos/check': () => {
       const refused = refuseWrite();
       if (refused) return refused;

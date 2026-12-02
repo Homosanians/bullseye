@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests of deploy/release/make-release-json.sh, with no Docker and no network: the facts files are what the two hosts'
-# --release-facts print, the compose file is a fixture. They cover every key of the manifest (spec D2-d) with its value, the
+# --release-facts print, the compose file is a fixture. They cover every key of the manifest with its value, the
 # compose contract read from x-bullseye-compose, a missing or malformed argument (exit 2), and the release checks (exit 1): a
 # breaking release without an "## Upgrade notes" heading, a compose file without its contract, facts of another shape, and a
 # channel that does not fit the version. The output is parsed with jq when it is installed, else with Python.
@@ -114,7 +114,7 @@ expect breaking-ok breaking true
 # The compose contract comes from the file, and a file without it is not released.
 run no-contract --compose-file "$work/compose-none.yml"; rc=$?
 exits "a compose file without x-bullseye-compose is refused" 1 "$rc"
-# The compose file a release publishes carries contract 1, so a version tag's release job can read it (spec D6).
+# The compose file a release publishes carries contract 1, so a version tag's release job can read it.
 run repo-compose --compose-file "$here/../docker-compose.yml"; rc=$?
 exits "the repository's compose file is released" 0 "$rc"
 expect repo-compose compose 1

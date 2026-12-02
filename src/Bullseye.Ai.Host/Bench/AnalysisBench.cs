@@ -16,7 +16,7 @@ namespace Bullseye.Ai.Host.Bench;
 /// <param name="Jobs">How many jobs are run, one after another.</param>
 /// <param name="Moments">How many moments each job reads, spread over the clip.</param>
 /// <param name="Decode">software, vaapi or auto, as <c>analysis.hw_decode</c>.</param>
-/// <param name="Devices">The inference devices to try, in order; null for the AI host's own order (<c>BULLSEYE_AI_DEVICES</c> or D1's).</param>
+/// <param name="Devices">The inference devices to try, in order; null for the AI host's own order (<c>BULLSEYE_AI_DEVICES</c> or the default order).</param>
 /// <param name="MinHeight"><c>plates.min_height</c> for the jobs; null for the family's own.</param>
 /// <param name="Area">The search area in the frame (x1, y1, x2, y2, 0 to 1), as a track's box path gives it; null for the whole frame.</param>
 public sealed record AnalysisBenchOptions(
@@ -62,7 +62,7 @@ internal sealed record BenchFigures(
     double? GpuSeconds);
 
 /// <summary>
-/// <c>--bench-analysis</c> (1f Task 21, in 1d Task 21's shape, scoped to the tier-2 modules): runs a module's jobs over a clip through the
+/// <c>--bench-analysis</c> (in the detector bench's shape, scoped to the tier-2 modules): runs a module's jobs over a clip through the
 /// real executor (<see cref="Tier2Executor"/>: the recorded read, the decode of each moment's GOP, the cut-outs, the family, the crops)
 /// and prints, per module, its resident memory before the load, loaded and after the unload, the first job's time (it loads the models),
 /// and per job the wall time, the process's CPU, the time inside the models, the executor's own share (wall less the models: reading,

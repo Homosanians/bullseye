@@ -6,7 +6,7 @@ import styles from './plates.module.css';
 export const PLACES_SNAPSHOT_WIDTH = 320;
 
 /**
- * The learned places of one camera drawn on its snapshot (plates precision, Task 5;
+ * The learned places of one camera drawn on its snapshot (
  * design-system/components.md › On-screen text places): the camera's latest picture, small, with
  * an outline over each place, so the admin sees what Bullseye sets aside. The places are fractions
  * of the picture, so they are drawn in percent over it at its own shape. Nothing while the picture

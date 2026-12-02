@@ -1,5 +1,5 @@
 /*
- * The mock's follows (1k Task 10), between the mocked box (`mockPtz.ts`, its follow routes) and its sockets
+ * The mock's follows, between the mocked box (`mockPtz.ts`, its follow routes) and its sockets
  * (src/video/mockLive.ts): a camera's follow socket hears the followed person's box and the end, and every events
  * socket hears the follow's start and end (`{"type":"autotrack"}`), as on the box. Mock-only, as mock.ts is: the
  * screens' code never imports it. One registry for the page, as the replay's (`mockReplay.ts`).
@@ -85,7 +85,7 @@ export function mockFollowStarted(
  */
 /**
  * The cameras a follow left where they were (Stop, a take-over, the camera gone): a filter's rule waits until the camera is
- * sent home, as on the box (1k D13). A browser test says it of a camera with `window.__mockWaitForReturn`.
+ * sent home, as on the box. A browser test says it of a camera with `window.__mockWaitForReturn`.
  */
 const waiting = new Set<string>();
 

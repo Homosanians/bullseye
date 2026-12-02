@@ -13,7 +13,7 @@ namespace Bullseye.Media.Host;
 public sealed class MediaControlService(MediaControl control, AnalysisFeeds? feeds = null, RecordedReads? recorded = null) : Wire.MediaCoreControl.MediaCoreControlBase
 {
     /// <summary>
-    /// Recorded reads (Phase 1f D4). Who may call it is settled before the call gets here, as for the feed (<see cref="FeedCallGate"/>).
+    /// Recorded reads. Who may call it is settled before the call gets here, as for the feed (<see cref="FeedCallGate"/>).
     /// A media core without them (no index of its recordings) answers UNIMPLEMENTED. A request that cannot be used is INVALID_ARGUMENT;
     /// a file or the index that cannot be read now is UNAVAILABLE, which the caller asks again after.
     /// </summary>
@@ -49,7 +49,7 @@ public sealed class MediaControlService(MediaControl control, AnalysisFeeds? fee
     }
 
     /// <summary>
-    /// The analysis feed (Phase 1d, D3). Who may call it, and where, is settled before the call gets here (the feed socket's
+    /// The analysis feed. Who may call it, and where, is settled before the call gets here (the feed socket's
     /// peer check and the identity gate in <see cref="ServeHost"/>). A media core without the feed answers UNIMPLEMENTED.
     /// </summary>
     public override Task OpenAnalysisFeed(IAsyncStreamReader<Wire.FeedControl> requestStream, IServerStreamWriter<Wire.FeedBatch> responseStream, ServerCallContext context)

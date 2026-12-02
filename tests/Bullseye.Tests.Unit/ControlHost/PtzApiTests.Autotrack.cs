@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>Autotrack's contract (1k Task 7): its settings that depend on the camera, its preset use and the follow routes' own checks.</summary>
+/// <summary>Autotrack's contract: its settings that depend on the camera, its preset use and the follow routes' own checks.</summary>
 public partial class PtzApiTests
 {
     private const string Settings = "api/v1/devices/gate/settings";

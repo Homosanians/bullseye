@@ -11,7 +11,7 @@ import { fakeSockets, fakeSourceClass, fakeTileSockets } from '../video/fakes';
 import { Live } from './Live';
 
 /*
- * The live view settings (Task 52): the quality decides which stream the grid, the large view
+ * The live view settings: the quality decides which stream the grid, the large view
  * and the thumbnails play, with a camera's own value over the global one; seamless tiles close
  * the gaps. The choice itself is in liveQuality.test.ts; this is the screen around it.
  */

@@ -18,7 +18,7 @@ namespace Bullseye.Control.Host.Media;
 /// The media core over the network: gRPC for control, HTTP and WebSocket for video, all on one
 /// TLS endpoint on this machine (<see cref="ControlOptions.IsMediaCoreAddress"/>). This end presents
 /// the shared identity and accepts only a server that presents the same one, so neither end talks
-/// to a stranger (decision D2).
+/// to a stranger.
 /// <para>
 /// Every control call is bounded by <see cref="CallTimeout"/> on the injected clock (a preview by its
 /// own wait and ten seconds more), so a media core that hangs cannot hold a caller. No exception

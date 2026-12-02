@@ -159,7 +159,7 @@ function FootageLine({ onLeave }: { onLeave: () => void }) {
 }
 
 /**
- * Settings › Modes, Set up as suggested (modes plan, Task 5; the owner's O3), in the foot of
+ * Settings › Modes, Set up as suggested, in the foot of
  * Filters that check the mode: a secondary button that asks first (`ConfirmDialog`), lists what it
  * makes, and needs the perimeter picked; it never runs by itself. Once both filters are there, a
  * line says so in place of the button. The notification matrix is not changed by it.

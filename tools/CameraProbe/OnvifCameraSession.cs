@@ -167,7 +167,7 @@ public sealed class OnvifCameraSession : ICameraSession, IEventsSession
     }
 
     /// <summary>
-    /// V8: the ONVIF audio calls of the first media service, and a DESCRIBE of each profile's stream. A call the camera refuses
+    /// The ONVIF audio calls of the first media service, and a DESCRIBE of each profile's stream. A call the camera refuses
     /// leaves its column "not read"; a stream that cannot be described is a note in fixed words.
     /// </summary>
     public async Task<AudioReading> ReadAudioAsync(CancellationToken cancellation)
@@ -207,7 +207,7 @@ public sealed class OnvifCameraSession : ICameraSession, IEventsSession
             notes);
     }
 
-    /// <summary>V10: a read of the Dahua talk collection. Nothing is played; only GET is sent.</summary>
+    /// <summary>A read of the Dahua talk collection. Nothing is played; only GET is sent.</summary>
     public async Task<TalkReading> ReadTalkAsync(CancellationToken cancellation)
     {
         var address = new Uri(_deviceService, AudioProbe.TalkPath);

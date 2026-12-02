@@ -4,7 +4,7 @@ using Bullseye.Control.Host.Updates;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The automatic update's window and what it may install (release plumbing, Task 10; spec D2-e): the window is one hour from
+/// The automatic update's window and what it may install: the window is one hour from
 /// <c>updates.window</c> on the server's wall clock (<c>time.zone</c>), and the schedule installs only a one-click release of the chosen
 /// channel that this server never rolled back. An interrupted update changed nothing, so its version may be tried again.
 /// </summary>

@@ -7,7 +7,7 @@ namespace Bullseye.Control.Host.Analysis;
 
 /// <summary>
 /// The one owner of <c>&lt;data&gt;/objects/</c> (VMS-1): the best frames of our detector's objects, written from the bytes a
-/// result carries (D15). A file is <c>&lt;camera&gt;/&lt;yyyy-MM-dd&gt;/&lt;object id&gt;.jpg</c>, the day of the object's start in UTC, and
+/// result carries. A file is <c>&lt;camera&gt;/&lt;yyyy-MM-dd&gt;/&lt;object id&gt;.jpg</c>, the day of the object's start in UTC, and
 /// an object's <c>best_frame_ref</c> is that path. A ref is served or deleted only when it has exactly that shape and resolves inside the
 /// folder, so no ref can name a file outside it.
 /// <para>
@@ -21,7 +21,7 @@ public sealed partial class BestFrameStore
     /// <summary>The folder's name under the data directory.</summary>
     public const string FolderName = "objects";
 
-    /// <summary>The most the folder holds (D15: 1 GiB), a constant of the plan, not a setting.</summary>
+    /// <summary>The most the folder holds (1 GiB), a fixed constant, not a setting.</summary>
     public const long DefaultCap = 1L << 30;
 
     private readonly Lock _gate = new();

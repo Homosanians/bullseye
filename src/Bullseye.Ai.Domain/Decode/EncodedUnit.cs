@@ -16,7 +16,7 @@ public readonly record struct EncodedUnit(ulong Sequence, DateTimeOffset At, boo
 /// <param name="Codec"><c>h264</c> or <c>h265</c>.</param>
 /// <param name="Width">The picture's width.</param>
 /// <param name="Height">The picture's height.</param>
-/// <param name="ConfigurationRecord">The avcC or hvcC record as the media core holds it. The decoder never uses it as extradata: hvcC puts FFmpeg's decoder into length-prefixed mode (spike V7).</param>
+/// <param name="ConfigurationRecord">The avcC or hvcC record as the media core holds it. The decoder never uses it as extradata: hvcC puts FFmpeg's decoder into length-prefixed mode (seen in the decoder comparison).</param>
 /// <param name="AnnexBParameterSets">VPS (H.265), SPS and PPS, each an Annex-B NAL unit with its start code. These are the decoder's extradata.</param>
 public sealed record StreamFormat(string Codec, int Width, int Height, ReadOnlyMemory<byte> ConfigurationRecord, IReadOnlyList<ReadOnlyMemory<byte>> AnnexBParameterSets)
 {

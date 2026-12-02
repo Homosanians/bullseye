@@ -16,7 +16,7 @@ public readonly record struct LiveMessage(bool IsText, ReadOnlyMemory<byte> Payl
 /// as a hole in the video, and stalls at it. So the newest frame is always held back, and the
 /// last frame before the stream ends or breaks is never sent.
 /// <para>
-/// Task 52, smart codecs: a camera whose picture stands still sends nothing for 2 to 4 seconds, so
+/// Smart codecs: a camera whose picture stands still sends nothing for 2 to 4 seconds, so
 /// the last frame before the pause is held all that time and then sent with the pause as its
 /// length. That is kept. Sending it early with a guessed length (one frame) was weighed and
 /// rejected: the next frame would then start after a hole of the pause's length, and a browser's
@@ -29,7 +29,7 @@ public readonly record struct LiveMessage(bool IsText, ReadOnlyMemory<byte> Payl
 /// The recorder is not affected: it writes real durations.
 /// </para>
 /// <para>
-/// Task 73, re-anchors: where the timeline set a frame's time from the clock (<see cref="AccessUnit.TimelineBroke"/>:
+/// Re-anchors: where the timeline set a frame's time from the clock (<see cref="AccessUnit.TimelineBroke"/>:
 /// the camera's timestamps jumped, or a clock-rate correction began) and that put it more than two frame lengths after
 /// the frame before, the viewer's time is not stepped: the frame goes one ordinary frame length after the one before,
 /// and the viewer is told where its time zero now is on the server's clock (<c>{"type":"shift","startMs":…}</c>), so the
@@ -66,7 +66,7 @@ public sealed class LiveFragmenter
     private FragmentedMp4Writer? _writer;
     private AccessUnit? _held;
 
-    // Task 73: the input time of the newest frame, the viewer's time zero (input ticks), what has been taken out of the
+    // The input time of the newest frame, the viewer's time zero (input ticks), what has been taken out of the
     // timeline at re-anchors so far, and the length of an ordinary frame (the last ordinary step).
     private long _lastInput;
     private long _startTicks;
@@ -174,14 +174,14 @@ public sealed class LiveFragmenter
             return [new LiveMessage(true, Encoding.UTF8.GetBytes(description)), new LiveMessage(false, writer.CreateInitSegment())];
         }
 
-        // Task 73: where the timeline re-anchored to the clock (the camera's timestamps jumped, or a clock-rate correction
+        // Where the timeline re-anchored to the clock (the camera's timestamps jumped, or a clock-rate correction
         // began), the step from the frame before is the timeline's, not a length the picture had. This viewer's time goes
         // on one frame length after the frame before, and the viewer is told where its time zero now is on the server's
         // clock, so that the two streams of a camera still line up. The recording is not touched.
         // A re-anchor never steps back: StreamTimeline anchors a jump, a restart or a retime at no earlier than one tick
         // after the newest time it has handed out (its `_latest`), so a frame with TimelineBroke is later than every
         // frame before it, and `step` is positive for it (LiveBurstReplayTests). A frame that is
-        // not TimelineBroke keeps whatever step it had, as before Task 73.
+        // not TimelineBroke keeps whatever step it had, as before.
         long inputTicks = unit.Time.Ticks;
         long step = inputTicks - _lastInput;
         long shiftBefore = _shift;

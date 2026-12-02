@@ -45,12 +45,12 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
 
     /// <summary>
     /// The ids of objects deleted, with what hangs from them (their vectors among it), raised once the deleting transaction has committed:
-    /// by the events purge and a source's deletion. An index of their vectors drops them (1g D12).
+    /// by the events purge and a source's deletion. An index of their vectors drops them.
     /// </summary>
     public event Action<IReadOnlyList<string>>? ObjectsGone;
 
     /// <summary>
-    /// The mode active now (<c>home</c>, <c>away</c>), written on each new event as <c>events.mode</c> (spec 2026-11-23). The mode clock sets
+    /// The mode active now (<c>home</c>, <c>away</c>), written on each new event as <c>events.mode</c> (2026-11-23). The mode clock sets
     /// it as it starts; null, or an answer of null, leaves the mode empty. Read at insert only: an event keeps the mode it started in.
     /// </summary>
     public Func<string?>? ActiveMode { get; set; }
@@ -75,7 +75,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
                 """;
             Bind(command, e);
 
-            // F7: a weak detection is weak from its start; its data says so, and the column lets today's screens leave it out.
+            // A weak detection is weak from its start; its data says so, and the column lets today's screens leave it out.
             command.Parameters.AddWithValue("$weak", Domain.Analysis.WeakDetections.Of(e.Data) ? 1 : 0);
 
             // Found by a second look at skipped frames: kept and shown, and it never protects footage.
@@ -149,11 +149,11 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     /// reads this at most once every thirty seconds.
     /// </para>
     /// <para>
-    /// <paramref name="withIds"/>: each row carries its event's id, for the reader of the filters' rules (F4); today's path leaves
+    /// <paramref name="withIds"/>: each row carries its event's id, for the reader of the filters' rules; today's path leaves
     /// it null and never reads the column.
     /// </para>
     /// <para>
-    /// <paramref name="keptToo"/> (F8 item 7, after the camera alarms conversion): the events whose kept verdict keeps footage are read too,
+    /// <paramref name="keptToo"/> (after the camera alarms conversion): the events whose kept verdict keeps footage are read too,
     /// whatever their source and kind (<c>event_verdicts</c>, beside the log).
     /// </para>
     /// </summary>
@@ -194,7 +194,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         }
 
         // An event is an alert's when one of its objects is in a review item that alerted (objects_by_event, then the item's key).
-        // A weak detection (F7) keeps no footage by its kind; a rule of a filter that asks for weak detections can still keep it, by its verdict.
+        // A weak detection keeps no footage by its kind; a rule of a filter that asks for weak detections can still keep it, by its verdict.
         // One found later keeps none at all: it was never live, and the recording it came from goes as it would have.
         string[] counting = pairs.Count > 0 ? [$"(({string.Join(" OR ", pairs)}) AND weak = 0)"] : [];
         command.CommandText = $"""
@@ -253,7 +253,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
         // Named, because migration 4's events_by_camera_type holds the same three columns and would draw the planner into a sort.
-        // F7: a kind or camera seen only in weak detections is not offered (the index holds no weak row).
+        // A kind or camera seen only in weak detections is not offered (the index holds no weak row).
         command.CommandText = "SELECT DISTINCT source, kind, camera_id FROM events INDEXED BY events_kinds WHERE weak = 0 ORDER BY source, kind, camera_id;";
         var kinds = new List<(string, string, string?)>();
         using SqliteDataReader reader = command.ExecuteReader();
@@ -274,7 +274,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
         ArgumentNullException.ThrowIfNull(query);
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        // F7: the event log shows only what passes the camera's threshold, as before weak detections were kept.
+        // The event log shows only what passes the camera's threshold, as before weak detections were kept.
         List<string> where = ["weak = 0"];
         if (query.From is { } from)
         {
@@ -364,13 +364,13 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     /// <param name="kept">Events whose footage is still protected; none when null or empty.</param>
     /// <returns>How many rows went.</returns>
     /// <remarks>
-    /// The objects of exactly the events removed go in the same transaction (Phase 1c Task 14), found by their event ids through
+    /// The objects of exactly the events removed go in the same transaction, found by their event ids through
     /// <c>objects_by_event</c>, with their links, and then the closed review items those objects leave empty, with their review marks
-    /// (1d Task 13): the work is proportional to the rows removed, and the <c>objects</c> table is never scanned. The enrichments and
-    /// tier-2 jobs of those objects go too (1f Task 10: a plate read follows event retention, Q5). The best frames and enrichment crops
+    ///: the work is proportional to the rows removed, and the <c>objects</c> table is never scanned. The enrichments and
+    /// tier-2 jobs of those objects go too (a plate read follows event retention). The best frames and enrichment crops
     /// of the objects removed are deleted once the transaction has committed, so a purge undone leaves every file.
     /// </remarks>
-    /// <param name="weakOlderThan">F7: weak detections that started before this go too, unless a rule kept their footage; they never count
+    /// <param name="weakOlderThan">Weak detections that started before this go too, unless a rule kept their footage; they never count
     /// toward <paramref name="keepAtMost"/>. Null keeps them as long as any other row.</param>
     public int Purge(DateTimeOffset olderThan, int keepAtMost, IReadOnlyCollection<KeptEvents>? kept = null, DateTimeOffset? weakOlderThan = null)
     {
@@ -502,7 +502,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
     /// module whose they are. Read in
     /// <paramref name="transaction"/> when given, so a deletion counts exactly what it deletes.
     /// </summary>
-    /// <param name="moduleKinds">The kinds of the source that are modules' events (a module's tier-2 event, 1f D11), by kind, with the
+    /// <param name="moduleKinds">The kinds of the source that are modules' events (a module's tier-2 event), by kind, with the
     /// module whose they are: counted as that module's <c>events</c>.</param>
     public static IReadOnlyList<SourceDependent> DependentsOf(SqliteConnection connection, SqliteTransaction? transaction, string source,
         IReadOnlyDictionary<string, string>? moduleKinds = null)
@@ -648,7 +648,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             int count = Math.Min(ObjectBatch, eventIds.Count - at);
 
             // The alert rules' matches of the events go with them, through alert_matches_by_event, and their reviewed marks
-            // first (1d Task 15d); so do the rules' verdicts of them (F5b).
+            // first; so do the rules' verdicts of them.
             using (SqliteCommand matches = connection.CreateCommand())
             {
                 matches.Transaction = transaction;
@@ -778,7 +778,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
 
     /// <summary>
     /// The statements that remove the enrichments of <paramref name="count"/> objects, <c>$o0</c> on, returning the crop each names,
-    /// and then their tier-2 jobs and their vectors (1h Task 3, through embeddings_by_owner). Only the first returns rows.
+    /// and then their tier-2 jobs and their vectors (through embeddings_by_owner). Only the first returns rows.
     /// </summary>
     internal static string EnrichmentsDelete(int count)
     {
@@ -913,7 +913,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
 /// <summary>
 /// Events the purge keeps whatever their age: those of one camera, one source and one kind (every kind when
 /// <paramref name="Kind"/> is null) that ended at or after <paramref name="EndedSince"/>. A null <paramref name="Source"/> is the events of
-/// the camera whose kept verdict keeps footage (F8 item 7: a keep-footage rule's filter passed them); <paramref name="StartedBefore"/>, when
+/// the camera whose kept verdict keeps footage (a keep-footage rule's filter passed them); <paramref name="StartedBefore"/>, when
 /// given, only those that started before it.
 /// </summary>
 public readonly record struct KeptEvents(string CameraId, string? Source, string? Kind, DateTimeOffset EndedSince, DateTimeOffset? StartedBefore = null);

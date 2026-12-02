@@ -26,7 +26,7 @@ public static class TraceCodes
         public const string Gap = "gap";
     }
 
-    /// <summary>A unit the decode gate let through, or one decoded only for the decoder's references (D4).</summary>
+    /// <summary>A unit the decode gate let through, or one decoded only for the decoder's references.</summary>
     public static string Decode(bool decoded) => decoded ? "decoded" : "skipped";
 
     public static string Zone(bool entered) => entered ? "entered" : "left";

@@ -1,7 +1,7 @@
 import type { UpdateOffer, Updates } from './types';
 
 /**
- * How the demo box's updates start (`?updates=<state>`, release plumbing Task 9), so each state of
+ * How the demo box's updates start (`?updates=<state>`), so each state of
  * Settings › System › Updates and the shell's notice can be seen in the browser:
  * - `uptodate`: checked, nothing newer;
  * - `available`: 0.2.0, Update now (the updater is there);

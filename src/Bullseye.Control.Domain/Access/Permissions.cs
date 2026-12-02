@@ -15,7 +15,7 @@ public enum Permissions
     EditDeviceSettings = 16,
     RemoveDevice = 32,
 
-    /// <summary>Talk through a camera's speaker (Phase 1e, slice 2). Needs Live.</summary>
+    /// <summary>Talk through a camera's speaker (slice 2). Needs Live.</summary>
     Talk = 64,
 
     /// <summary>
@@ -25,7 +25,7 @@ public enum Permissions
     Ptz = 128,
 
     /// <summary>
-    /// Switch the installation between Home and Away, or back to the schedule (spec 2026-11-23, O4). Not tied to cameras, and needs
+    /// Switch the installation between Home and Away, or back to the schedule (2026-11-23). Not tied to cameras, and needs
     /// nothing else. Admins hold it; View only and Live only do not.
     /// </summary>
     SwitchMode = 256,
@@ -124,11 +124,11 @@ public static class PermissionRules
         _ => throw new ArgumentException("Custom has no preset set.", nameof(level)),
     };
 
-    /// <summary>Every permission before Phase 1e added <see cref="Permissions.Talk"/>: what a stored Full set was then.</summary>
+    /// <summary>Every permission before <see cref="Permissions.Talk"/> was added: what a stored Full set was then.</summary>
     public const Permissions AllBeforeTalk =
         Permissions.Live | Permissions.Playback | Permissions.PlaybackDownload | Permissions.DeleteFootage | Permissions.EditDeviceSettings | Permissions.RemoveDevice;
 
-    /// <summary>What an editor held by default before Phase 1e added <see cref="Permissions.Talk"/>.</summary>
+    /// <summary>What an editor held by default before <see cref="Permissions.Talk"/> was added.</summary>
     public const Permissions EditorBeforeTalk =
         Permissions.Live | Permissions.Playback | Permissions.PlaybackDownload | Permissions.EditDeviceSettings;
 
@@ -136,7 +136,7 @@ public static class PermissionRules
     public const Permissions AllBeforePtz = AllBeforeTalk | Permissions.Talk;
 
     /// <summary>
-    /// What a user of a role holds when nobody states a set: Phase 1's rights, Talk for admins and editors (Q3), and Ptz for
+    /// What a user of a role holds when nobody states a set: the original rights, Talk for admins and editors, and Ptz for
     /// them too, since they could move cameras before it was a permission of its own.
     /// </summary>
     public static Permissions DefaultFor(Role role) => role switch

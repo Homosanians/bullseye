@@ -234,14 +234,14 @@ internal sealed class ControlHostFixture : IAsyncDisposable
             builder.Services.Remove(logServices);
         }
 
-        // Likewise the box's NTP status and the watch over the cameras' clocks (Task 34): left out unless a test puts them back with
+        // Likewise the box's NTP status and the watch over the cameras' clocks: left out unless a test puts them back with
         // services.AddHostedService<ClockServices>().
         foreach (ServiceDescriptor clockServices in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType == typeof(ClockServices)).ToList())
         {
             builder.Services.Remove(clockServices);
         }
 
-        // Likewise the version check's schedule (release plumbing, Task 8), and its client never reaches GitHub: a test asks with
+        // Likewise the version check's schedule, and its client never reaches GitHub: a test asks with
         // POST updates/check, or puts the schedule back with services.AddHostedService<UpdateCheckSchedule>().
         foreach (ServiceDescriptor schedule in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType == typeof(Bullseye.Control.Host.Updates.UpdateCheckSchedule)).ToList())
         {
@@ -277,7 +277,7 @@ internal sealed class ControlHostFixture : IAsyncDisposable
             builder.Services.Remove(bestFrames);
         }
 
-        // Likewise the stays rules' clock (every second, 1d Task 15c): the tests of the stays rules run its pass themselves.
+        // Likewise the stays rules' clock: the tests of the stays rules run its pass themselves.
         foreach (ServiceDescriptor stays in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationFactory is Func<IServiceProvider, Bullseye.Control.Host.Alerts.StaysSweep>).ToList())
         {
             builder.Services.Remove(stays);
@@ -287,11 +287,11 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         builder.Services.RemoveAll<IMediaCore>();
         builder.Services.AddSingleton<IMediaCore>(new FakeMediaCore());
 
-        // Nor an AI host (1d Task 12b): one in memory, which a test may set a status on or swap.
+        // Nor an AI host: one in memory, which a test may set a status on or swap.
         builder.Services.RemoveAll<Bullseye.Control.Host.Analysis.IAiHost>();
         builder.Services.AddSingleton<Bullseye.Control.Host.Analysis.IAiHost>(new FakeAiHost());
 
-        // Nor does the model library download (1d Task 18b): its address answers nothing, unless a test registers its own handler.
+        // Nor does the model library download: its address answers nothing, unless a test registers its own handler.
         builder.Services.RemoveAll<Bullseye.Control.Host.Library.ModelDownloads>();
         builder.Services.AddSingleton(provider => new Bullseye.Control.Host.Library.ModelDownloads(
             provider.GetRequiredService<Bullseye.Control.Host.Library.ModelLibrary>(),
@@ -300,7 +300,7 @@ internal sealed class ControlHostFixture : IAsyncDisposable
             provider.GetRequiredService<ILoggerFactory>().CreateLogger("test")));
 
         // The wizard reaches no network in a test: discovery finds nothing and every camera is
-        // unreachable, unless the test registers its own simulated cameras (Task 26).
+        // unreachable, unless the test registers its own simulated cameras.
         builder.Services.RemoveAll<CameraDiscovery>();
         builder.Services.AddSingleton<CameraDiscovery>(_ => (_, _) => Task.FromResult<IReadOnlyList<DiscoveredDevice>>([]));
         builder.Services.RemoveAll<HostResolver>();
@@ -308,11 +308,11 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         builder.Services.RemoveAll<OnvifConnector>();
         builder.Services.AddSingleton<OnvifConnector>(_ => _ => new SimulatedCameraHandler(new OnvifResponder(SimulatedCamera.Cam1, TimeProvider.System)) { Unreachable = true });
 
-        // Nor does the box ask an NTP server (Task 34): none answers, unless the test registers its own.
+        // Nor does the box ask an NTP server: none answers, unless the test registers its own.
         builder.Services.RemoveAll<NtpQuery>();
         builder.Services.AddSingleton<NtpQuery>(_ => (_, _) => Task.FromResult<NtpAnswer?>(null));
 
-        // Nor does a scan (Task 47): every port is closed, no unicast probe is answered, and the
+        // Nor does a scan: every port is closed, no unicast probe is answered, and the
         // box's own network is a documentation one.
         builder.Services.RemoveAll<PortOpener>();
         builder.Services.AddSingleton<PortOpener>(_ => (_, _, _) => Task.FromResult(false));

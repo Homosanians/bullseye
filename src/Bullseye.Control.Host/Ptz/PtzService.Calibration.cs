@@ -42,7 +42,7 @@ public sealed record PtzCalibrationStepResult(PtzCalibrationDirection Direction,
 public sealed record PtzCalibrationPointResult(double Share, double Measured);
 
 /// <summary>
-/// The PTZ view calibration. The absolute move mode works out where to send the
+/// The PTZ view calibration (a two-click calibration in the camera's PTZ settings). The absolute move mode works out where to send the
 /// camera from the share of its pan and tilt range the widest picture spans; the rough shares miss on many cameras. Bullseye turns the camera by a known amount on one
 /// axis, the person clicks where the old middle of the picture went, and the share measured is kept as the camera's setting. One session a camera, held under a
 /// lease of <see cref="PtzOptions.CalibrationLease"/>: when it runs out and nobody else has the camera, the camera is put back at the start and the session ends.

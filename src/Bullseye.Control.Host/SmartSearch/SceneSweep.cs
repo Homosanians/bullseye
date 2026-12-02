@@ -10,20 +10,20 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Control.Host.SmartSearch;
 
 /// <summary>
-/// What one sweep deleted: the scenes' ids and the owners (objects) of the image vectors, so the index can drop them (D12), and how
+/// What one sweep deleted: the scenes' ids and the owners (objects) of the image vectors, so the index can drop them, and how
 /// many object-vector index rows it read to find them.
 /// </summary>
 public sealed record SceneSweepResult(IReadOnlyList<string> Scenes, IReadOnlyList<string> ObjectOwners, int ObjectVectorRowsRead);
 
 /// <summary>
 /// Every <see cref="Every"/> (the best frames' sweep's cadence: both follow the footage), deletes smart search's derived rows that
-/// outlived what they describe (1g D10):
+/// outlived what they describe:
 /// <list type="bullet">
 /// <item>a scene, with its vector, whose end is before its camera's oldest footage on either stream (a job reads the sub stream where the
 /// main is gone, so a scene made from it stays as long as that footage does). A camera with no footage at all, and one the media core does not answer for, keep theirs:
 /// not knowing is not a reason to delete;</item>
 /// <item>with the module's <c>vector_days</c> setting above 0 on a camera, its scenes that ended longer ago, and the image vectors of its
-/// objects made longer ago (an object vector's <c>created_ms</c> is its crop's moment, D3). The attributes stay: they go with their
+/// objects made longer ago (an object vector's <c>created_ms</c> is its crop's moment). The attributes stay: they go with their
 /// objects in the events purge.</item>
 /// </list>
 /// <para>
@@ -54,7 +54,7 @@ public sealed class SceneSweep(SceneStore scenes, LogDatabase logs, SettingsStor
     private string _ownCameras = string.Empty;
     private DateTimeOffset _windowsSince = DateTimeOffset.MinValue;
 
-    /// <summary>The vector index told what each sweep deleted (D12); none when null.</summary>
+    /// <summary>The vector index told what each sweep deleted; none when null.</summary>
     public VectorSearch? Index { get; init; }
 
     /// <summary>The clock the sweeps are paced by: the wall clock, so a test that counts the injected clock's timers is not thrown by it.</summary>

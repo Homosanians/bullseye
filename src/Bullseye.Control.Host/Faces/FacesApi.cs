@@ -18,7 +18,7 @@ namespace Bullseye.Control.Host.Faces;
 
 /// <summary>
 /// A face list ("Staff", "Watch"): its members, the filter born with it that alerts for it, and its break between pushes about one person
-/// on one camera in seconds (<paramref name="CooldownSeconds"/>; 0 for none, null when it follows the module's setting for its lists; 1h Task 11).
+/// on one camera in seconds (<paramref name="CooldownSeconds"/>; 0 for none, null when it follows the module's setting for its lists).
 /// </summary>
 public sealed record FaceListModel(string Id, string Name, int MemberCount, string? RuleId, int? CooldownSeconds);
 
@@ -41,7 +41,7 @@ public sealed record FaceListMembersResponse(IReadOnlyList<FaceListMemberModel> 
 public sealed record AddFaceListMemberRequest(string? IdentityId);
 
 /// <summary>
-/// One sample of a person's gallery (D8): from a sighting (<paramref name="SightingId"/>, the track it was cut from) or an uploaded photo.
+/// One sample of a person's gallery: from a sighting (<paramref name="SightingId"/>, the track it was cut from) or an uploaded photo.
 /// </summary>
 public sealed record FaceSampleModel(string Id, string Source, string? SightingId, double Quality, string AddedBy, DateTimeOffset AddedAt, string CropUrl);
 
@@ -66,7 +66,7 @@ public sealed record CreateFaceIdentityRequest(string? Name, string? SightingId)
 /// <summary>A person's name.</summary>
 public sealed record SaveFaceIdentityRequest(string? Name);
 
-/// <summary>Merges the person <paramref name="From"/> into the one in the path, confirmed with <paramref name="From"/>'s name (1h Task 16b).</summary>
+/// <summary>Merges the person <paramref name="From"/> into the one in the path, confirmed with <paramref name="From"/>'s name.</summary>
 public sealed record MergeFaceIdentityRequest(string? From, string? Confirm);
 
 /// <summary>
@@ -83,20 +83,20 @@ public sealed record AddFaceSampleRequest(string? SightingId, string? Resolve = 
 }
 
 /// <summary>
-/// "Add to list" on one face (1h Task 13): the new person's <paramref name="Name"/> (not asked when adding to the person it is linked to),
+/// "Add to list" on one face: the new person's <paramref name="Name"/> (not asked when adding to the person it is linked to),
 /// the face lists to put them on, and <paramref name="Resolve"/>, the answer to a face linked to someone (<see cref="NameFaceGroupRequest"/>'s).
 /// </summary>
 public sealed record AddFaceToListRequest(string? Name, IReadOnlyList<string>? ListIds, string? Resolve = null, string? IdentityId = null);
 
 /// <summary>
-/// The faces module's people, lists and samples (1h Task 7), under its API prefix. A sighting is a person track, named by the track's
+/// The faces module's people, lists and samples, under its API prefix. A sighting is a person track, named by the track's
 /// object id. Who reads and changes them is decided in one place, <see cref="FaceReaders"/>: every read needs the
 /// faces feature at view, a face and its picture its camera's recordings too, and every write the feature at manage; admins have both.
 /// Every write is audited (with the user and the person's name; never a face, a vector or a file); writes are refused (409) while face
 /// recognition is off on every camera, except deleting a person, which is always allowed. A name never reaches a log line.
 /// <list type="bullet">
-/// <item><c>lists</c>: the module's lists through the core's list store, each born with its filter (1f Q1), and each list's own break
-/// between pushes (1h Task 11).</item>
+/// <item><c>lists</c>: the module's lists through the core's list store, each born with its filter, and each list's own break
+/// between pushes.</item>
 /// <item><c>reads/{id}/crop</c>: one face's picture, the one a face list's push carries, for a faces viewer who may see the recordings of
 /// its camera.</item>
 /// <item><c>identities</c>: enrolment with an optional first sample from a sighting, renaming, deleting (<see cref="IdentityDeletion"/>, by a
@@ -274,12 +274,12 @@ public static partial class FacesApi
             .WithName($"Get{name}IdentitySampleCrop").ReadsFaces(module)
             .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound);
 
-        // 1h Task 12: the Faces screen's Recent sightings and Unknown faces.
+        // The Faces screen's Recent sightings and Unknown faces.
         group.MapGet("sightings", (string? camera, DateTimeOffset? from, DateTimeOffset? to, string? identity, string? list, bool? unknown, string? cursor,
                 string[]? @object, HttpContext context, FaceSightingStore sightings, IdentityStore identities, ListStore lists, CameraStore cameras,
                 FaceGallery gallery, FaceSampleStore samples) =>
             {
-                // 1h Task 13: the faces of a page of results' tracks, at most a page of them.
+                // The faces of a page of results' tracks, at most a page of them.
                 string[]? objects = @object is { Length: > 0 } asked ? [.. asked.Distinct(StringComparer.Ordinal)] : null;
                 if (objects is { Length: > FaceSightings.PageSize })
                 {
@@ -300,7 +300,7 @@ public static partial class FacesApi
             .WithName($"Get{name}SightingCrop").ReadsFaces(module)
             .Produces<byte[]>(StatusCodes.Status200OK, "image/jpeg").ProducesProblem(StatusCodes.Status404NotFound).ProducesProblem(StatusCodes.Status429TooManyRequests);
 
-        // 1h Task 13: "Add to list" on any face, wherever a face is shown.
+        // "Add to list" on any face, wherever a face is shown.
         group.MapPost("sightings/{id}/lists", (string id, HttpContext context, IdentityStore identities, ListStore lists, FaceSampleStore samples,
                 FaceGallery gallery, EventStore events, TimeProvider time, FaceGroupNaming naming) =>
                 AddFaceToListAsync(context, module, identities, lists, samples, gallery, events, naming, time, id))
@@ -336,10 +336,10 @@ public static partial class FacesApi
             .WithName($"Name{name}UnknownGroup").ManagesFaces(module).TakesJson<NameFaceGroupRequest>()
             .Produces<FaceGroupEnrolledModel>().Produces<FaceGroupEnrolledModel>(StatusCodes.Status201Created).ProducesProblem(StatusCodes.Status404NotFound).Writes();
 
-        // 1h Task 9: the reviews of face matches and the calibrated threshold.
+        // The reviews of face matches and the calibrated threshold.
         CalibrationApi.Map(group, module, name);
 
-        // Add to person on a group, and enrolling from an uploaded photo (1h Q6).
+        // Add to person on a group, and enrolling from an uploaded photo.
         MapPeopleAdditions(group, module, name);
 
         // A group of unknown faces opened: its sightings, and Split off.
@@ -350,7 +350,7 @@ public static partial class FacesApi
     }
 
     /// <summary>
-    /// Names a group of unknown faces once (1h D9): the group's faces that agree with each other (<see cref="UnknownFaceGroups.Enrolment"/>,
+    /// Names a group of unknown faces once: the group's faces that agree with each other (<see cref="UnknownFaceGroups.Enrolment"/>,
     /// at most <see cref="UnknownFaceGroups.SamplesFromGroup"/>, each the best usable face of its track) enrolled through the gallery so
     /// each keeps its camera, the person put on the lists, and the group's tracks decided again so their faces name them from then on. The
     /// answer counts the faces enrolled and those left out (a chained group gave one person another's faces). A group
@@ -391,7 +391,7 @@ public static partial class FacesApi
             errors.Add(new FieldError("resolve", $"Give {NameFaceGroupRequest.AddToExisting}, {NameFaceGroupRequest.NewPerson} or nothing."));
         }
 
-        // Add to the person it looks like names the person confirmed, so a link that moved meanwhile asks again (PR 532 review).
+        // Add to the person it looks like names the person confirmed, so a link that moved meanwhile asks again (PR 532).
         if (request.Resolve == NameFaceGroupRequest.AddToExisting && string.IsNullOrEmpty(request.IdentityId))
         {
             errors.Add(NoConfirmedPerson());
@@ -437,7 +437,7 @@ public static partial class FacesApi
 
             string[] tracks = [.. chosen.Faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal)];
             Identity? linked = LooksLike(context, module, groups, gallery, samples, readers, who, chosen);
-            // Asked first; asked again when the person the manager confirmed is no longer the one the group looks like (PR 532 review:
+            // Asked first; asked again when the person the manager confirmed is no longer the one the group looks like (PR 532:
             // a chained group's link can move while the dialog is open, and the faces never go to someone the manager did not confirm).
             if (linked is not null && (request.Resolve is null
                 || (request.Resolve == NameFaceGroupRequest.AddToExisting && request.IdentityId != linked.Id)))
@@ -511,7 +511,7 @@ public static partial class FacesApi
     }
 
     /// <summary>
-    /// "Add to list" on one face (1h Task 13, D8): the sighting's best usable face enrolled through the gallery, so its camera stays with it,
+    /// "Add to list" on one face: the sighting's best usable face enrolled through the gallery, so its camera stays with it,
     /// as a new person named <c>name</c> or, asked, the person it is linked to; then that person put on the lists. Audited (never in a log
     /// line), one at a time, and idempotent: the same request again answers with the same person, a face already theirs is not added twice,
     /// and a list they are on is not audited again. A face of a camera the manager may not read faces of is answered as no such face.
@@ -587,7 +587,7 @@ public static partial class FacesApi
             }
 
             Identity? linked = LinkedPerson(context, module, identities, samples, events, id);
-            // Asked again when the person the manager confirmed is no longer the one the face looks like (PR 532 review).
+            // Asked again when the person the manager confirmed is no longer the one the face looks like (PR 532).
             if (linked is not null && (request.Resolve is null || (adding && request.IdentityId != linked.Id)))
             {
                 return Problems.Of(StatusCodes.Status409Conflict, Problems.FaceGroupLinked, "This face looks like someone already enrolled",
@@ -822,7 +822,7 @@ public static partial class FacesApi
         }
 
         string name = body.Value.Name!.Trim();
-        // The list's filter is made with it (1f Q1); its maker's subscription too, unless an API token made it.
+        // The list's filter is made with it; its maker's subscription too, unless an API token made it.
         string? creator = context.SignedInUser()?.Id;
         if (lists.Create(module.Id, name, born: (connection, transaction, made) =>
                 ListFilters.Make(connection, transaction, made, creator, creator is null ? [] : [creator])) is not { } list)
@@ -915,7 +915,7 @@ public static partial class FacesApi
     };
 
     /// <summary>
-    /// One face's picture (1h Task 11: a face list's push carries its address, fetched by the device with the user's session): for whoever
+    /// One face's picture (a face list's push carries its address, fetched by the device with the user's session): for whoever
     /// may read the module's people (<see cref="FaceReaders"/>) and see the recordings of its camera, with the camera's privacy masks laid
     /// over it as over a plate's.
     /// </summary>
@@ -1101,7 +1101,7 @@ public static partial class FacesApi
     }
 
     /// <summary>
-    /// Deletes a person and everything held for them (<see cref="IdentityDeletion"/>, 1h D11). A person, or what a stopped delete left of
+    /// Deletes a person and everything held for them (<see cref="IdentityDeletion"/>). A person, or what a stopped delete left of
     /// one, that the manager is not shown is answered as no such person; one whose data is on a camera whose faces the manager may not read
     /// is refused, since the delete takes the faces there; both before anything is deleted or audited. The audit's start and end rows name
     /// the manager.
@@ -1131,7 +1131,7 @@ public static partial class FacesApi
     }
 
     /// <summary>
-    /// Merges the person <c>from</c> into the person <paramref name="id"/> (<see cref="IdentityMerge"/>, 1h Task 16b), confirmed with the
+    /// Merges the person <c>from</c> into the person <paramref name="id"/> (<see cref="IdentityMerge"/>), confirmed with the
     /// merged person's name (their id when they have none). Either one the manager is not shown is answered as no such person; data of either
     /// on a camera whose faces the manager may not read is refused, since the merge moves the faces there (the delete's rule, an upload
     /// needing every camera); a person merged into themselves is refused; all before anything is changed or audited. A person merged in
@@ -1154,7 +1154,7 @@ public static partial class FacesApi
         }
 
         // Only ids of the exact shape Bullseye makes, before any lookup or sweep: a case variant of an id is no person, and on a disk that
-        // ignores case it would name that person's real folder (PR 511 re-review).
+        // ignores case it would name that person's real folder (PR 511).
         if (!GlobalIds.IsCanonical(id) || !GlobalIds.IsCanonical(from))
         {
             return Problems.Missing("The person");

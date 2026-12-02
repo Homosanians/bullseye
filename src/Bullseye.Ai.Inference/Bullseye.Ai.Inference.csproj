@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    The detector on ONNX Runtime (block 1d, Task 9): the registry, the factory and the ONNX family. Only ONNX Runtime's own
+    The detector on ONNX Runtime: the registry, the factory and the ONNX family. Only ONNX Runtime's own
     package is referenced: the default image is CPU only. A vendor's execution provider (OpenVINO now,
     others later) is a plugin library named in the configuration and registered at run time, never a package of this build.
   -->
@@ -12,7 +12,7 @@
     <PackageReference Include="Microsoft.ML.OnnxRuntime" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The built-in entries; the image puts them in /app/models/ with the model files (Task 11). -->
+    <!-- The built-in entries; the image puts them in /app/models/ with the model files. -->
     <Content Include="models.json" CopyToOutputDirectory="PreserveNewest" Link="models/models.json" />
   </ItemGroup>
   <ItemGroup>

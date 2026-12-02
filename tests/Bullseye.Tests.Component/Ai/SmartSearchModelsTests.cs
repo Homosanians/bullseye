@@ -12,9 +12,9 @@ using Microsoft.ML.OnnxRuntime;
 namespace Bullseye.Tests.Component.Ai;
 
 /// <summary>
-/// 1g Task 4: one smoke test per picked model on its real files (SigLIP 2 B/16-224 and the MobileCLIP2-S0 fallback). The files are
+/// One smoke test per picked model on its real files (SigLIP 2 B/16-224 and the MobileCLIP2-S0 fallback). The files are
 /// not in git: set <c>BULLSEYE_SMART_SEARCH_MODELS</c> to a folder holding the four shipped files (searched below it), for example
-/// <c>BULLSEYE_SMART_SEARCH_MODELS=.superpowers/spike-1g/t4/ship dotnet test tests/Bullseye.Tests.Component --filter SmartSearchModelsTests</c>.
+/// <c>BULLSEYE_SMART_SEARCH_MODELS=&lt;folder&gt; dotnet test tests/Bullseye.Tests.Component --filter SmartSearchModelsTests</c>.
 /// The expected ids are what the upstream tokenizers gave (Hugging Face's for SigLIP 2, open_clip's for MobileCLIP2), through
 /// <c>tools/ModelExport/smart_search.py ids</c>.
 /// </summary>
@@ -93,7 +93,7 @@ public sealed class SmartSearchModelsTests
     /// <summary>
     /// The C# preprocessing against the spike bench's (<c>to_input</c>: OpenCV's letterbox, INTER_AREA down and INTER_LINEAR up) on
     /// the same synthetic pictures, larger and smaller than the input, so the spike's recall and bands carry over. The bench's vectors are in
-    /// <c>image-parity.json</c> beside the files (<c>.superpowers/t4/parity.py</c>, local); the test is skipped without it.
+    /// <c>image-parity.json</c> beside the files, made by the bench; the test is skipped without it.
     /// </summary>
     [SmartSearchModelsTheory(needsParity: true)]
     [InlineData("siglip2-b16-224", 448, 448, 0.999)]
@@ -157,7 +157,7 @@ internal sealed class SmartSearchModelsTheoryAttribute : TheoryAttribute
         }
         else if (needsParity && Parity is null)
         {
-            Skip = "The spike bench's reference vectors are not beside the model files: put image-parity.json there (.superpowers/t4/parity.py).";
+            Skip = "The reference vectors are not beside the model files: put image-parity.json there.";
         }
     }
 

@@ -3,8 +3,8 @@ using Bullseye.Control.Domain.Alerts;
 namespace Bullseye.Control.Domain.Filters;
 
 /// <summary>
-/// One object of an event as a filter reads it (<c>objects</c>): its label, best score, the zone ids it entered, D26's PTZ flag, and whether it
-/// is a weak detection (F7, <see cref="Analysis.WeakDetections"/>).
+/// One object of an event as a filter reads it (<c>objects</c>): its label, best score, the zone ids it entered, the PTZ flag, and whether it
+/// is a weak detection (<see cref="Analysis.WeakDetections"/>).
 /// </summary>
 public sealed record FilterObject(string Label, double? Score, IReadOnlyList<string> ZonesEntered, bool PtzAway = false, bool Weak = false)
 {
@@ -22,7 +22,7 @@ public sealed record FilterEvent(string Id, string? CameraId, string Source, str
 {
     /// <summary>
     /// The key of <c>events.data</c> that names the object a module's read event is about (a plate read: one event per track, whose id is not
-    /// the object's <c>event_id</c>; 1g D4).
+    /// the object's <c>event_id</c>).
     /// </summary>
     public const string ObjectKey = "objectId";
 
@@ -40,7 +40,7 @@ public sealed record FilterEvent(string Id, string? CameraId, string Source, str
 
     /// <summary>
     /// The object a module's read event is about (its data's <see cref="ObjectKey"/>), as the log holds it; none for any other event. Only an
-    /// AND group that reads the read (<see cref="FilterGroup.Binds"/>) binds its object conditions to it (1g D4), so "a person" alone never
+    /// AND group that reads the read (<see cref="FilterGroup.Binds"/>) binds its object conditions to it, so "a person" alone never
     /// matches a person's read event beside its detection. It never makes the event weak: the query form reads <c>events.weak</c> alone.
     /// </summary>
     public IReadOnlyList<FilterObject> ReadObjects { get; init; } = [];
@@ -57,7 +57,7 @@ public sealed record FilterEvent(string Id, string? CameraId, string Source, str
     /// </summary>
     public string? Mode { get; init; }
 
-    /// <summary>A weak detection's event (F7): its data says so (<c>events.weak</c>), or an object of it is weak.</summary>
+    /// <summary>A weak detection's event: its data says so (<c>events.weak</c>), or an object of it is weak.</summary>
     public bool Weak => Analysis.WeakDetections.Of(this.Data) || Objects.Any(o => o.Weak);
 }
 
@@ -65,7 +65,7 @@ public sealed record FilterEvent(string Id, string? CameraId, string Source, str
 public sealed record FilterZone(string CameraId, string ZoneId, string Name);
 
 /// <summary>
-/// A camera as the <c>counted</c> condition reads it (F2): whether our detector is on, and its <c>events.counted</c> list, each entry a source
+/// A camera as the <c>counted</c> condition reads it: whether our detector is on, and its <c>events.counted</c> list, each entry a source
 /// as events name it and a kind, or null for every kind of the source.
 /// </summary>
 public sealed record FilterCamera(string CameraId, bool DetectorOn, IReadOnlyList<(string Source, string? Kind)> Counted)
@@ -91,13 +91,13 @@ public sealed record FilterContext(IReadOnlyList<FilterZone> Zones, TimeZoneInfo
     public IReadOnlyList<FilterCamera> Cameras { get; init; } = Cameras ?? [];
 
     /// <summary>
-    /// The kept vectors of a <see cref="DescribesCondition"/>'s text (1g D11, D14), one per model and version that read it; none when the text
+    /// The kept vectors of a <see cref="DescribesCondition"/>'s text, one per model and version that read it; none when the text
     /// was never read or is no longer kept, and none without the lookup. Both forms read it, so a text with none passes nothing in either.
     /// </summary>
     public Func<string, IReadOnlyList<TextVector>>? TextVectors { get; init; }
 
     /// <summary>
-    /// The in-memory form's database read of <see cref="DescribesCondition"/> (1g D14): the best cosine of an object's image vectors of the text
+    /// The in-memory form's database read of <see cref="DescribesCondition"/>: the best cosine of an object's image vectors of the text
     /// vector's model and version to it (the max over its crops, never an average); null when it has none. Called only for a filter that
     /// holds the condition.
     /// </summary>

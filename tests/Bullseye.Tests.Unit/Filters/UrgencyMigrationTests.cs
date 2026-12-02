@@ -132,18 +132,18 @@ public sealed class UrgencyMigrationTests
     public async Task No_one_gets_a_notice_by_other_channels_or_at_another_moment_after_the_migration()
     {
         await using ControlHostFixture host = await StartAsync();
-        string anna = User(host, "anna"), ivan = User(host, "ivan"), olga = User(host, "olga");
+        string usera = User(host, "usera"), userb = User(host, "userb"), userd = User(host, "userd");
         // The common case: an urgent rule's subscriptions went at important (its notices said "Urgent:").
-        Subscribe(host, anna, "f-urgent", NoticeLevel.Important);
-        Subscribe(host, ivan, "f-urgent", NoticeLevel.Important, "email");
-        Subscribe(host, olga, "f-urgent", NoticeLevel.Critical, "push");
-        Subscribe(host, anna, "f-plain", NoticeLevel.Normal);
-        Subscribe(host, ivan, "f-plain", NoticeLevel.Critical);
-        Subscribe(host, olga, "f-plain", NoticeLevel.Important, "push", "email");
-        Subscribe(host, anna, "f-off", NoticeLevel.Important);
-        Subscribe(host, ivan, "f-normal", NoticeLevel.Normal, "email");
-        Subscribe(host, anna, SystemFilters.IdOf(NotificationTriggers.CameraOffline), NoticeLevel.Critical);
-        Subscribe(host, olga, SystemFilters.IdOf(NotificationTriggers.CameraOffline), NoticeLevel.Normal);
+        Subscribe(host, usera, "f-urgent", NoticeLevel.Important);
+        Subscribe(host, userb, "f-urgent", NoticeLevel.Important, "email");
+        Subscribe(host, userd, "f-urgent", NoticeLevel.Critical, "push");
+        Subscribe(host, usera, "f-plain", NoticeLevel.Normal);
+        Subscribe(host, userb, "f-plain", NoticeLevel.Critical);
+        Subscribe(host, userd, "f-plain", NoticeLevel.Important, "push", "email");
+        Subscribe(host, usera, "f-off", NoticeLevel.Important);
+        Subscribe(host, userb, "f-normal", NoticeLevel.Normal, "email");
+        Subscribe(host, usera, SystemFilters.IdOf(NotificationTriggers.CameraOffline), NoticeLevel.Critical);
+        Subscribe(host, userd, SystemFilters.IdOf(NotificationTriggers.CameraOffline), NoticeLevel.Normal);
         List<string> before = Notices(host);
 
         UrgencyMove move = host.Services.GetRequiredService<UrgencyMigration>().Run()!;
@@ -162,10 +162,10 @@ public sealed class UrgencyMigrationTests
     public async Task An_urgent_filter_becomes_critical_and_its_important_subscriptions_one_level_quieter()
     {
         await using ControlHostFixture host = await StartAsync();
-        string anna = User(host, "anna"), ivan = User(host, "ivan");
-        string important = Subscribe(host, anna, "f-urgent", NoticeLevel.Important);
-        string critical = Subscribe(host, ivan, "f-urgent", NoticeLevel.Critical);
-        string system = Subscribe(host, anna, SystemFilters.IdOf(NotificationTriggers.CameraOffline), NoticeLevel.Critical);
+        string usera = User(host, "usera"), userb = User(host, "userb");
+        string important = Subscribe(host, usera, "f-urgent", NoticeLevel.Important);
+        string critical = Subscribe(host, userb, "f-urgent", NoticeLevel.Critical);
+        string system = Subscribe(host, usera, SystemFilters.IdOf(NotificationTriggers.CameraOffline), NoticeLevel.Critical);
 
         host.Services.GetRequiredService<UrgencyMigration>().Run();
 
@@ -182,10 +182,10 @@ public sealed class UrgencyMigrationTests
     {
         await using ControlHostFixture host = await StartAsync();
         Execute(host, $"DELETE FROM meta WHERE key = '{SubscriptionMigration.ResyncKey}';");
-        string anna = User(host, "anna");
+        string usera = User(host, "usera");
         // Written by an old route before the filter's urgency rule exists in its final form: no nudge yet.
         Assert.True(host.Services.GetRequiredService<SubscriptionStore>().Add(
-            new Subscription("early", anna, "f-urgent", PushOnly, NoticeLevel.Important, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)));
+            new Subscription("early", usera, "f-urgent", PushOnly, NoticeLevel.Important, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)));
         UrgencyMigration migration = host.Services.GetRequiredService<UrgencyMigration>();
 
         Assert.Null(migration.Run());
@@ -200,8 +200,8 @@ public sealed class UrgencyMigrationTests
     public async Task It_runs_once_and_a_failure_leaves_everything_as_it_was()
     {
         await using ControlHostFixture host = await StartAsync();
-        string anna = User(host, "anna");
-        string id = Subscribe(host, anna, "f-urgent", NoticeLevel.Important);
+        string usera = User(host, "usera");
+        string id = Subscribe(host, usera, "f-urgent", NoticeLevel.Important);
         UrgencyMigration migration = host.Services.GetRequiredService<UrgencyMigration>();
 
         Assert.ThrowsAny<InvalidOperationException>(() => migration.Run(() => throw new InvalidOperationException("test")));
@@ -233,12 +233,12 @@ public sealed class UrgencyMigrationTests
     {
         await using ControlHostFixture host = await StartAsync();
         host.Services.GetRequiredService<UrgencyMigration>().Run();
-        string anna = User(host, "anna"), ivan = User(host, "ivan");
+        string usera = User(host, "usera"), userb = User(host, "userb");
         SubscriptionStore store = host.Services.GetRequiredService<SubscriptionStore>();
 
         // The old rules' routes write a level: it is what it goes at.
-        Assert.True(store.Add(new Subscription("old-route", anna, "f-urgent", PushOnly, NoticeLevel.Important, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)));
-        Assert.True(store.Add(new Subscription("app", ivan, "f-urgent", EmailOnly, NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null) { Nudge = 0 }));
+        Assert.True(store.Add(new Subscription("old-route", usera, "f-urgent", PushOnly, NoticeLevel.Important, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)));
+        Assert.True(store.Add(new Subscription("app", userb, "f-urgent", EmailOnly, NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null) { Nudge = 0 }));
 
         IReadOnlyList<FilterRule> rules = host.Services.GetRequiredService<FilterRuleStore>().All();
         Assert.Equal(NoticeLevel.Important, Urgencies.LevelOf(Of(host, "old-route"), FilterRuleReader.UrgencyOf(rules, "f-urgent")));

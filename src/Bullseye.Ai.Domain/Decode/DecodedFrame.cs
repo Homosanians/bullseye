@@ -4,7 +4,7 @@ namespace Bullseye.Ai.Domain.Decode;
 
 /// <summary>
 /// A decoded frame at the analysis size: BGR24 for the detector, a grey plane for motion. Valid until the next decode.
-/// The shape is Task 8's (the decoder); Task 9 adds it first because the detector reads it.
+/// The decoder makes it; the detector reads it.
 /// </summary>
 public sealed class DecodedFrame
 {

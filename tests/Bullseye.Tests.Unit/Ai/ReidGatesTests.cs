@@ -3,7 +3,7 @@ using Bullseye.Ai.Domain.Tier2;
 
 namespace Bullseye.Tests.Unit.Ai;
 
-/// <summary>1h Task 5 (amendment 2026-11-24): the quality gates a person crop passes before it is embedded, kept or matched.</summary>
+/// <summary>The quality gates a person crop passes before it is embedded, kept or matched.</summary>
 public sealed class ReidGatesTests
 {
     private const int Width = 1920, Height = 1080;

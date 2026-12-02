@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Bullseye.Tests.Unit.AiHost;
 
-/// <summary>1g Task 3: privacy masks before any family runs (D17), scene jobs (D7) and the text rpc (D11).</summary>
+/// <summary>Privacy masks before any family runs, scene jobs and the text rpc.</summary>
 public sealed class Tier2MaskAndTextTests : IDisposable
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 8, 10, 0, 0, TimeSpan.Zero);
@@ -129,7 +129,7 @@ public sealed class Tier2MaskAndTextTests : IDisposable
     [Fact]
     public async Task Every_answer_names_the_mask_revision_its_job_ran_with()
     {
-        // 1g Task 11: the control host stores what the job was masked with, not what the camera has when the answer comes back.
+        // The control host stores what the job was masked with, not what the camera has when the answer comes back.
         Tier2Job run = Job(moments: [1000]);
         run.MaskRevision = "rev-2";
         run.JobId = "job-2";
@@ -165,7 +165,7 @@ public sealed class Tier2MaskAndTextTests : IDisposable
     [Fact]
     public async Task A_scene_job_reads_one_moment_and_the_whole_frame()
     {
-        // A scene (D7): no object, no path, one moment; even on a camera whose offset is unmeasured, one frame is run.
+        // A scene: no object, no path, one moment; even on a camera whose offset is unmeasured, one frame is run.
         Tier2Job job = Job(moments: [1000]);
         job.ObjectId = string.Empty;
         job.BoxPath = ByteString.Empty;

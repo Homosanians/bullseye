@@ -32,7 +32,7 @@ export const PTZ_CHECKS: readonly { key: CheckKey; label: string; no?: string }[
   { key: 'homeWorks', label: 'Goes home' },
 ];
 
-/** The consent the test needs (spec rule 1): it moves the camera and writes to it. */
+/** The consent the test needs: it moves the camera and writes to it. */
 export const SELF_TEST_CONSENT =
   'The test moves the camera, and saves a test preset on it to check that presets work. It takes about ten seconds, up to a minute on a slow camera, and the camera is put back where it was. If the camera cannot remove a preset, one test preset stays on it.';
 

@@ -1,5 +1,5 @@
 /*
- * The speaker in a grid tile's corner (Task 13): the bottom left, opposite the Sub/Main switch,
+ * The speaker in a grid tile's corner: the bottom left, opposite the Sub/Main switch,
  * over the button that opens the tile. Like the switch it shows on hover and focus (a touch on a
  * touch screen), and stays while the tile's sound is on, so the tile playing is seen.
  */

@@ -1,7 +1,7 @@
 namespace Bullseye.Ai.Domain.Detection;
 
 /// <summary>
-/// How a frame is brought to a model's input size, and how a box in the input comes back to the frame (Task 1's Step 3):
+/// How a frame is brought to a model's input size, and how a box in the input comes back to the frame:
 /// <c>letterbox</c> keeps the aspect, centres the scaled frame and pads with grey 114; <c>stretch</c> scales each axis
 /// on its own. Pure: one instance per frame size and entry, reused for every frame of that size.
 /// </summary>

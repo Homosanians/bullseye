@@ -6,7 +6,7 @@ using Bullseye.Ai.Inference.Plates;
 
 namespace Bullseye.Tests.Unit.Ai;
 
-/// <summary>1f Task 11: the plate models come from the AI host's cache of the models the control host sent, checked by their hash.</summary>
+/// <summary>The plate models come from the AI host's cache of the models the control host sent, checked by their hash.</summary>
 public sealed class PlateModelFilesTests : IDisposable
 {
     private readonly string _cache = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "bullseye-plates-" + Guid.NewGuid().ToString("N"))).FullName;

@@ -86,7 +86,7 @@ export function stageKeyAction(
     if (!playback && direction === 'forward') return null;
     return shiftKey ? { type: 'stepMinute', direction } : { type: 'step', direction };
   }
-  // Shift+D is the stats overlay (Task 88). Shift belongs to the arrows; with other keys it is a different character.
+  // Shift+D is the stats overlay. Shift belongs to the arrows; with other keys it is a different character.
   if (shiftKey) return character === 'd' ? { type: 'stats' } : null;
 
   if (key === ' ') {

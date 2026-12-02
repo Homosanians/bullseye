@@ -22,7 +22,7 @@ using WireEnrichment = Bullseye.Contracts.Ai.Enrichment;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1g Task 11: a privacy mask drawn (or changed) after the module ran. The camera's scenes made with other masks go with their vectors,
+/// A privacy mask drawn (or changed) after the module ran. The camera's scenes made with other masks go with their vectors,
 /// its objects whose best frame lies at least half under the new masks lose their vectors and attributes (their appearance event says
 /// nothing any more), the vector index drops them, and a re-index is queued over what the module held; nothing comes back by itself.
 /// On a real log database, zone store, privacy masks, vector index and re-index runs.
@@ -202,7 +202,7 @@ public sealed class MaskChangeHandlerTests : IDisposable
     [Fact]
     public void Scenes_a_mask_removed_on_a_camera_with_no_tracks_are_walked_again_by_its_reindex()
     {
-        // 1g Task 12: the re-index is what rebuilds them, from the earliest scene removed, its interval moments read again.
+        // The re-index is what rebuilds them, from the earliest scene removed, its interval moments read again.
         ModuleRegistry registry = ModuleRegistry.Builtin();
         var scheduler = new SceneScheduler(registry.All, _jobs, _settings, new SceneJobOrigins(), _harness.Time, _harness.Loggers);
         var reindex = new ReindexJobs(_control, _harness.Database, _jobs, new ReadGrants(Path.Combine(_harness.Directory.Path, "keys"), _harness.Time, _audit, _meter),

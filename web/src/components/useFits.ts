@@ -55,7 +55,8 @@ export function useRemeasure({
 }
 
 /**
- * Whether a choice drawn in its row fits there: `probe` is a hidden copy of the row at its widest (the choice, what an
+ * Whether a choice drawn in its row fits there: `probe` is a hidden copy of the
+ * row at its widest (the choice, what an
  * option adds, such as Up to's amount, and the row's own words and number), mark it
  * `data-fit-probe`; `room` is what it must fit in, mark it `data-fit-room`. Measured on the widest
  * state, not the current one, so picking an option never makes the row flip to a popover under the

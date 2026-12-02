@@ -27,13 +27,13 @@ public sealed record ProbeOptions(
     public bool Events { get; init; }
 
     /// <summary>
-    /// True for <c>--audio</c> (Phase 1e, V8): instead of watching streams, print each camera's ONVIF audio sources, audio encoder
+    /// True for <c>--audio</c>: instead of watching streams, print each camera's ONVIF audio sources, audio encoder
     /// configurations and options, audio outputs, and each stream's SDP audio lines. Encodings and counts only.
     /// </summary>
     public bool Audio { get; init; }
 
     /// <summary>
-    /// True for <c>--talk-read</c> (Phase 1e, V10): instead of watching streams, read a Dahua camera's
+    /// True for <c>--talk-read</c>: instead of watching streams, read a Dahua camera's
     /// <c>devAudioOutput.cgi?action=getCollect</c> and print the status code and the reply's numeric fields. Nothing is played.
     /// </summary>
     public bool TalkRead { get; init; }

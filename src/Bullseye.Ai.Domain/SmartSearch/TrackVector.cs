@@ -4,9 +4,9 @@ using Bullseye.Ai.Domain.Tier2;
 namespace Bullseye.Ai.Domain.SmartSearch;
 
 /// <summary>
-/// A smart search job's answer (1g D3), pure: each of the job's best <c>k</c> crops (the largest) is one <c>appearance</c> answer with its
+/// A smart search job's answer, pure: each of the job's best <c>k</c> crops (the largest) is one <c>appearance</c> answer with its
 /// own unit vector, never averaged (an average hides what shows on one crop only), its own moment and its own
-/// attributes at or above the floor, its confidence the crop's quality; the control host takes each value's best over the crops (Task 6).
+/// attributes at or above the floor, its confidence the crop's quality; the control host takes each value's best over the crops.
 /// A scene (a finding with no crop) answers one <c>scene</c> vector and no attributes. The wire shape is written in <c>ai_host.proto</c>
 /// (<c>Enrichment.vector</c>).
 /// </summary>

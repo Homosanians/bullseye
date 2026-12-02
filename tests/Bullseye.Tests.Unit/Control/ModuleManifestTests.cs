@@ -31,7 +31,7 @@ public class ModuleManifestTests
     [Fact]
     public void Detection_is_a_module_whose_switch_and_settings_are_1ds_unchanged()
     {
-        // 1f Task 4: the manifest fits 1d's detection without moving a setting path; a manifest that failed would turn its UI off.
+        // The manifest fits the built-in detection without moving a setting path; a manifest that failed would turn its UI off.
         ModuleRegistry registry = ModuleRegistry.Builtin();
         ModuleManifest detection = registry.Find("detection")!;
 
@@ -384,7 +384,7 @@ public class ModuleManifestTests
         Assert.Equal(["server_analytics.appearance"], smart.RetiredEventKinds);
         Assert.True(smart.Tier2!.EnrichesObjectEvent);
         Assert.Equal(["attribute", "describes"], smart.SearchFilters);
-        // The two condition kinds, contributed since the core has them (Task 9).
+        // The two condition kinds, contributed since the core has them.
         Assert.Equal(["attribute", "describes"], smart.Contributes.FilterConditions);
         ModuleTier2 tier2 = smart.Tier2!;
         Assert.Equal(("appearance", (string?)null, SettingPaths.SmartSearchMinConfidence, false, 3, 0), (tier2.Kind, tier2.Event, tier2.MinConfidence, tier2.Text, tier2.Moments, tier2.CropCapMiB));

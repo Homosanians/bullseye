@@ -116,7 +116,7 @@ public class WriteQueueBudgetTests
     [Fact]
     public void When_the_disk_stalls_the_main_stream_gets_six_keyframes_of_eight_and_the_sub_stream_is_never_refused()
     {
-        // The order of frames Task 21's recording-feed test sends while nothing is written.
+        // The order of frames the recording-feed test sends while nothing is written.
         const long Key = 1_000;
         var budget = new WriteQueueBudget(8 * Key, WriteQueuePriority.ProtectLowQuality);
         int mainRefused = 0;

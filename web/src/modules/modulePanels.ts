@@ -2,8 +2,8 @@ import { createElement, type ComponentType } from 'react';
 import type { ModuleInfo } from '../api/types';
 
 /*
- * What a module adds to its own tab on Settings › Intelligence beyond its settings (plates
- * precision, Task 5): each module's folder may have a `modulePanel.tsx` exporting `ModulePanel`,
+ * What a module adds to its own tab on Settings › Intelligence beyond its settings: each module's
+ * folder may have a `modulePanel.tsx` exporting `ModulePanel`,
  * drawn after the module's settings, for administrators, while the module is on. The core names
  * no module: the tab asks here by the module's id (its folder) and finds a panel or none.
  */

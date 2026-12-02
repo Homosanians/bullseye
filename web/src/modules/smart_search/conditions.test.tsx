@@ -13,7 +13,7 @@ import { chooseOption } from '../../test/chooseOption';
 import { useModuleConditionWords } from '../conditions';
 
 /*
- * Smart search's two filter conditions in the filter editor (1g Task 14, D14): Appearance (an
+ * Smart search's two filter conditions in the filter editor: Appearance (an
  * attribute and its values as chips, how sure in words) and Described as (a sentence and how sure
  * in words). Contributed by the module: offered only while it is on.
  */

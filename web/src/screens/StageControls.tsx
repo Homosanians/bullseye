@@ -164,12 +164,12 @@ export interface StageControlsProps {
    */
   seekBack?: (stepMs: number) => void;
   /**
-   * The tile's speaker (`SpeakerButton size="bar"`), the bar's mute (D13): after play/pause on a
+   * The tile's speaker (`SpeakerButton size="bar"`), the bar's mute: after play/pause on a
    * wide bar, before full screen in the phone's one row. None for a camera without sound.
    */
   speaker?: ReactNode;
   /**
-   * "Hold to talk" (`TalkButton`, Task 19), live only: right after the speaker on a wide bar,
+   * "Hold to talk" (`TalkButton`), live only: right after the speaker on a wide bar,
    * before it in the phone's one row. None for a camera that takes no voice or a user without talk.
    */
   talk?: ReactNode;
@@ -351,9 +351,10 @@ export function StageControls({
     // A phone held upright: one
     // row under the picture, with no name row: back a step into Playback, play/pause, forward
     // (nothing is later than live), the speed (live plays at 1×; there, dimmed, so that the row is
-    // the same in Playback), talk, the speaker. Then, with no "⋯", the rest in the same row, which scrolls sideways: PTZ, LQ/HQ (marked where the stream
+    // the same in Playback), talk, the speaker. Then, with no "⋯", the rest in the same row, which scrolls
+    // sideways: PTZ, LQ/HQ (marked where the stream
     // fell back), talk settings, stats, help, camera settings, and the event filter last. Full
-    // screen is an icon at the picture's bottom right corner («In the video corner»).
+    // screen is an icon at the picture's bottom right corner.
     // The zoom button is not shown (a pinch zooms) but stays mounted, so that the level is still
     // said. The PTZ bar and a fallback's reason stand over the picture, outside the scrolling row.
     const why = quality ? fallbackWhy(quality) : undefined;

@@ -29,7 +29,7 @@ const VIEWER: Me = { ...ADMIN_ME, id: 'vic', name: 'Vic', isAdmin: false, level:
 
 const DOOR: SavedFilter = {
   id: 'door',
-  name: 'Входная дверь',
+  name: 'Entrance door',
   visibility: 'public',
   builtIn: null,
   ownerUserId: null,
@@ -52,7 +52,7 @@ const DOOR: SavedFilter = {
 const MINE: SavedFilter = {
   ...DOOR,
   id: 'mine',
-  name: 'Мои машины',
+  name: 'My vehicles',
   visibility: 'private',
   ownerUserId: 'vic',
   conditions: { version: 1, all: [{ kind: 'label', include: ['car'], leaveOut: [] }] },
@@ -210,7 +210,7 @@ const card = (name: string) => screen.findByRole('region', { name });
 
 test('one page: Where, What and Then with every condition shown in place, no panels and no Done', async () => {
   edit(DOOR, stubBox());
-  const editor = screen.getByRole('region', { name: 'Входная дверь: conditions' });
+  const editor = screen.getByRole('region', { name: 'Entrance door: conditions' });
   for (const name of ['Where', 'What', 'Then'])
     expect(within(editor).getByRole('group', { name })).toBeInTheDocument();
   expect(within(editor).queryByRole('button', { name: 'Done' })).toBeNull();
@@ -485,13 +485,13 @@ test('save as filter makes a new one with the search kept, from any list; public
   await user.click(screen.getByRole('button', { name: 'Save as copy' }));
   const dialog = await screen.findByRole('dialog', { name: 'Save as copy' });
   expect(within(dialog).queryByRole('radiogroup', { name: 'Who sees it' })).toBeNull();
-  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Мои машины');
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'My vehicles');
   await user.click(within(dialog).getByRole('button', { name: 'Save' }));
   await waitFor(() => {
     expect(onSavedAs).toHaveBeenCalled();
   });
   expect(posted(box, 'POST', /^filters$/)[0]?.body).toEqual({
-    name: 'Мои машины',
+    name: 'My vehicles',
     visibility: 'private',
     conditions: {
       version: 1,
@@ -509,7 +509,7 @@ test('delete asks first, red as a text link; a viewer deletes their own private 
   const link = screen.getByRole('button', { name: 'Delete filter' });
   expect(link.className).toMatch(/danger/i);
   await user.click(link);
-  const confirm = await screen.findByRole('dialog', { name: 'Delete Мои машины?' });
+  const confirm = await screen.findByRole('dialog', { name: 'Delete My vehicles?' });
   await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
   await waitFor(() => {
     expect(onDeleted).toHaveBeenCalled();
@@ -518,7 +518,7 @@ test('delete asks first, red as a text link; a viewer deletes their own private 
 });
 
 test('a refused delete marks the Delete link, never a red line, and the link then goes for good', async () => {
-  // F8 item 7: a refusal is a mark on its control (README rule 23).
+  // A refusal is a mark on its control (README rule 23).
   const box = stubBox((sent) =>
     sent.method === 'DELETE' && sent.path === 'filters/door'
       ? {
@@ -533,10 +533,10 @@ test('a refused delete marks the Delete link, never a red line, and the link the
   );
   const { user, onDeleted } = edit(DOOR, box);
   await user.click(screen.getByRole('button', { name: 'Delete filter' }));
-  const confirm = await screen.findByRole('dialog', { name: 'Delete Входная дверь?' });
+  const confirm = await screen.findByRole('dialog', { name: 'Delete Entrance door?' });
   await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
   await waitFor(() => {
-    expect(screen.queryByRole('dialog', { name: 'Delete Входная дверь?' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Delete Entrance door?' })).toBeNull();
   });
 
   const link = await screen.findByRole('button', { name: 'Delete filter' });
@@ -779,7 +779,7 @@ test('rules: urgency Normal | Important | Critical (normal is no rule), keep foo
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
 });
 
-/** The box's answers for a camera that turns, with autotrack on (or off), for the filter's Follow with a PTZ camera (1k D13). */
+/** The box's answers for a camera that turns, with autotrack on (or off), for the filter's Follow with a PTZ camera. */
 function turning(method: string, path: string, caps: unknown, autotrack = true) {
   if (method !== 'GET') return undefined;
   if (/^devices\/(gate|yard)\/ptz\/capabilities$/.test(path)) return { status: 200, body: caps };
@@ -816,7 +816,7 @@ test('a camera with autotrack off is not offered to follow with: no row while no
 });
 
 test('follow with a PTZ camera: only a turning camera the filter covers, its rule written at once; Off takes it away', async () => {
-  // 1k D13: the gate turns and the filter covers it; the yard turns too, but the filter leaves it out.
+  // The gate turns and the filter covers it; the yard turns too, but the filter leaves it out.
   const caps = await createApiClient({ fetch: createMockControlPlane().fetch }).getPtzCapabilities(
     'yard',
   );

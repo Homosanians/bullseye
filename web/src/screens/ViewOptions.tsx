@@ -700,7 +700,7 @@ export interface ViewOptionsProps {
 }
 
 /**
- * The live page's View options (Task 63, grouped by Task L7): a sliders button that opens a
+ * The live page's View options (grouped by Task L7): a sliders button that opens a
  * popover (a sheet on a phone and a tablet held upright) with how the grid looks.
  * - "This browser": Columns, where the other cameras sit beside one camera, and keeping sub
  *   streams open: this screen's own choices, kept in the browser; anyone may change them.

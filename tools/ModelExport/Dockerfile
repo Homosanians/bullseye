@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# The model export container (decision D25). It runs on the build machine only; Python is never part of the
+# The model export container. It runs on the build machine only; Python is never part of the
 # product. It turns the published PyTorch weights of YOLO11, RT-DETR, RF-DETR and D-FINE into ONNX files at one
 # fixed opset, and records each file's SHA-256, input and output names.
 #

@@ -47,7 +47,7 @@ using Microsoft.Extensions.Logging;
 // usage: cameraprobe [events] [--verbose] [--show-hosts] [--debug-camera <index|host>] [address ...]
 //   events             instead of the stream probe, list the topics each camera says it sends and listen for about 30 s to
 //                      what it does send. Prints the manufacturer string, topic paths and the names of their items, never a
-//                      value of an item. For filling in the topic map of the box's camera events (Phase 1b, Task 35).
+//                      value of an item. For filling in the topic map of the box's camera events.
 //   address            a camera's IP or its ONVIF device service URL; skips discovery
 //   --verbose          log at Information instead of Warning
 //   --show-hosts       print which host each camera index stands for

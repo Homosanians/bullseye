@@ -16,7 +16,7 @@ public sealed record MaskChange(string CameraId, IReadOnlyList<string> Scenes, I
 }
 
 /// <summary>
-/// Masks drawn later (1g Task 11, D17, D18): when a camera's privacy masks change (<see cref="PrivacyMasks.Changed"/>), what the module
+/// Masks drawn later: when a camera's privacy masks change (<see cref="PrivacyMasks.Changed"/>), what the module
 /// made of the picture under them goes.
 /// <list type="bullet">
 /// <item>The camera's scenes made with other masks than its current ones (their <c>mask_revision</c>) go with their vectors, at every

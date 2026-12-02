@@ -8,7 +8,7 @@ namespace Bullseye.Control.Host.Tier2;
 public sealed record StreamOffsetUpdate(StreamOffsetRecord Record, TimeSpan Resolution, bool Warns);
 
 /// <summary>
-/// Keeps what offset jobs answer (1f Task 8): a reading becomes the camera's offset, its drift from the one before stored beside it;
+/// Keeps what offset jobs answer: a reading becomes the camera's offset, its drift from the one before stored beside it;
 /// an answer without a reading (nothing moved, no footage, refused, failed) leaves the stored offset alone and backs the next attempt
 /// off (<see cref="StreamOffsets.RetryAfter"/>). The attempts are counted in memory: after a restart a camera is tried once more at once.
 /// </summary>

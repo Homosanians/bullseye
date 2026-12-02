@@ -19,7 +19,7 @@ import { UNREACHABLE_LABEL } from './ptz/ptzText';
 import { BUSY_NOTICE } from './ptz/usePtz';
 
 /*
- * The button pad and "Controls go the wrong way?" (Task 89), in the one-camera view on the mocked box. The mocked Yard
+ * The button pad and "Controls go the wrong way?", in the one-camera view on the mocked box. The mocked Yard
  * moves continuously and takes relative steps; a test shapes what it offers.
  */
 

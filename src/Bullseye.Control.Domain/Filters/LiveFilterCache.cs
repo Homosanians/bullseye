@@ -5,12 +5,12 @@ using AlertRule = Bullseye.Control.Domain.Alerts.AlertRule;
 
 namespace Bullseye.Control.Domain.Filters;
 
-/// <summary>A camera's live filters, the distinct dwells they ask for (<see cref="LiveFilters.Thresholds"/>), and the distinct least scores (F3, <see cref="LiveFilters.LeastScores"/>).</summary>
+/// <summary>A camera's live filters, the distinct dwells they ask for (<see cref="LiveFilters.Thresholds"/>), and the distinct least scores (<see cref="LiveFilters.LeastScores"/>).</summary>
 public sealed record LiveSet(IReadOnlyList<LiveFilter> Filters, IReadOnlyList<DwellThreshold> Thresholds, IReadOnlyList<double>? LeastScores = null);
 
 /// <summary>
 /// The live filters of each camera, mapped once while its rules and zones stay the same, so that a track change or a pass of the sweep does
-/// not map them again (F2 review). The rules and zones carry no revision of their own, so the key is their content, read field by field.
+/// not map them again. The rules and zones carry no revision of their own, so the key is their content, read field by field.
 /// Not thread-safe: the ingest uses it under its lock.
 /// </summary>
 public sealed class LiveFilterCache

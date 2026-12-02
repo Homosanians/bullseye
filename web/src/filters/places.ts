@@ -15,7 +15,7 @@ import { FILTER_CONDITIONS_MAX, type FilterCondition, type FilterZonePick } from
  *   object (and the PTZ whole picture differs), so a zoned group keeps both.
  * - A zone is bound to the object it holds, the label too, only inside one group: each group
  *   carries the object condition again where it binds, so the object in the zone is the one with the label (and a
- *   least confidence of its own still lets weak detections through, F7).
+ *   least confidence of its own still lets weak detections through).
  * An older filter's separate `zone` (and its `moving` over the same zones, a migrated Enters rule)
  * is moved into the cameras by `convertLegacy` when the editor opens it; what cannot be moved
  * without changing the events stays a condition of its own.
@@ -29,8 +29,9 @@ export interface Places {
   /** Only moving objects: entered the zones picked moving, or seen moving on the whole picture. */
   moving: boolean;
   /**
-   * While a PTZ camera is turned away from home its zones cannot be checked (D26). By default a
-   * zone then counts as that camera's whole picture; true stays silent instead (`wholeFrameWhenPtzAway: false` on the
+   * While a PTZ camera is turned away from home its zones cannot be checked. By default a
+   * zone then counts as that camera's whole picture; true stays silent instead (`wholeFrameWhenPtzAway:
+   * false` on the
    * zoned groups' zone and moving conditions). Absent is false.
    */
   silentWhileTurned?: boolean;
@@ -212,7 +213,7 @@ export function withPlaces(
   } else {
     // The object condition again only where it changes the events, so the shape stays small: in a
     // zoned group when it names labels or a least confidence (the object in the zone is the one with
-    // the label); in the whole-picture group only for a least confidence (weak detections, F7).
+    // the label); in the whole-picture group only for a least confidence.
     const binds =
       label !== undefined &&
       (label.include.length > 0 || label.leaveOut.length > 0 || label.minConfidence !== undefined);

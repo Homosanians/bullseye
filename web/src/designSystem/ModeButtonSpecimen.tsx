@@ -13,7 +13,7 @@ import { DoDont } from './DoDont';
 import styles from './designSystem.module.css';
 
 /*
- * Home and Away (modes plan, Task 2) on the design-system page: the top bar's mode button and its
+ * Home and Away on the design-system page: the top bar's mode button and its
  * popup, drawn from a made-up answer with no server; beside it, the mode drawn as a status.
  */
 
@@ -34,7 +34,7 @@ const AWAY: ModesView = {
     mode: 'away',
     setAt: new Date().toISOString(),
     hold: 'schedule',
-    by: { kind: 'user', id: 'anna', name: 'Anna' },
+    by: { kind: 'user', id: 'usera', name: 'Usera' },
   },
   nextChange: SIX_PM,
 };

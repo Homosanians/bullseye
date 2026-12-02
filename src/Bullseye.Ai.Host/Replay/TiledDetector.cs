@@ -5,7 +5,7 @@ using Bullseye.Ai.Domain.Pipeline;
 namespace Bullseye.Ai.Host.Replay;
 
 /// <summary>
-/// Q1: the replay's "Main stream at full size", a diagnostic only. The detector letterboxes every frame to its fixed input, so a
+/// The replay's "Main stream at full size", a diagnostic only. The detector letterboxes every frame to its fixed input, so a
 /// full-size frame alone is sharper but no bigger. Here the frame goes to the detector whole and as a 2×2 grid of tiles that
 /// overlap by <see cref="Overlap"/> of a tile, each its own frame; the boxes come back in fractions of the whole frame, merged by
 /// label at the detector's NMS IoU. Live never runs this: only <see cref="ReplayJob"/> uses it, on <c>main_full</c>.

@@ -15,7 +15,7 @@ import { Live } from './Live';
 import { HOVER_OPEN_MS, LONG_PRESS_MS } from './StageMenuButton';
 
 /*
- * The control bar of the one-camera view in Playback (Task 67): the step and speed menus, the
+ * The control bar of the one-camera view in Playback: the step and speed menus, the
  * frame steps, the keyboard and the chip that a gap shows on the scale (N and P are the keys for it). The
  * mocked box's footage: six hours back to two hours ago, a gap of almost ten minutes, then
  * footage up to now.

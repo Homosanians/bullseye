@@ -34,7 +34,7 @@ public sealed record StoredVerdict(RuleVerdict Verdict, IReadOnlyList<string> Fi
 }
 
 /// <summary>
-/// The rules' verdicts of events (F5b; F4's precondition), in the log database's <c>event_verdicts</c>: written as each event
+/// The rules' verdicts of events (a precondition of the rules copy), in the log database's <c>event_verdicts</c>: written as each event
 /// arrives, sticky, kept across restarts, and purged with the events. Only an event some rule acted on has a row, so they are bounded by the
 /// event log.
 /// </summary>

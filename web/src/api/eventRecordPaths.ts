@@ -28,7 +28,7 @@ interface Tier2Manifest {
 }
 
 /**
- * The kinds of Bullseye's detections that its modules' reads make (1f D11), each a switch like a
+ * The kinds of Bullseye's detections that its modules' reads make, each a switch like a
  * label: the kind of each module manifest's `tier2.event` of Bullseye's detections, read from the
  * manifests, as `EventRecordPaths.ModuleKinds` reads them on the server.
  */

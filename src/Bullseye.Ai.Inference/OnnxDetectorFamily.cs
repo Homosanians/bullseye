@@ -9,7 +9,7 @@ namespace Bullseye.Ai.Inference;
 
 /// <summary>
 /// The ONNX families: <c>yolox</c>, <c>yolo</c>, <c>detr</c> and <c>detr-post</c>, each with its decoder. A load tries the devices
-/// of the configured order (D1) in turn; the first that creates the session and answers a warm-up inference wins. Every
+/// of the configured order in turn; the first that creates the session and answers a warm-up inference wins. Every
 /// device passed over is logged with its reason and listed in <see cref="IDeviceReport.RefusedDevices"/>: the fallback is
 /// said, never silent. Adding a family is one more decoder here, nothing else.
 /// </summary>
@@ -19,7 +19,7 @@ public sealed class OnnxDetectorFamily : IDetectorFamily
     private readonly DetectorOptions _options;
     private readonly ILogger _logger;
 
-    // What was already said at Warning: a model loaded again after an idle unload (D11) says it again only at Debug.
+    // What was already said at Warning: a model loaded again after an idle unload says it again only at Debug.
     private readonly HashSet<string> _said = new(StringComparer.Ordinal);
     private readonly Lock _saying = new();
 

@@ -4,8 +4,8 @@ import ts from 'typescript';
 import { expect, test } from 'vitest';
 
 /*
- * UI text goes through catalog keys (design-system/writing.md). Moving today's screens
- * is phase 1, so this is a ratchet, as ModuleIsolationTests is: untranslated-baseline.json records,
+ * UI text goes through catalog keys (design-system/writing.md). Screens move to keys
+ * step by step, so this is a ratchet, as ModuleIsolationTests is: untranslated-baseline.json records,
  * per file, how many English literals the screen still draws, and a file may only go down. A new
  * file with a literal fails, a count that rises fails, and a count that falls fails until the
  * baseline is lowered with it, so the record stays true:
@@ -46,7 +46,7 @@ function counted(path: string): boolean {
   return !(
     path.startsWith('test/') ||
     path.startsWith('designSystem/') ||
-    // A module's specimens for the design-system page (1f Task 17): its development-only words.
+    // A module's specimens for the design-system page: its development-only words.
     /^modules\/[^/]+\/specimens\.tsx$/.test(path) ||
     path === 'screens/Gallery.tsx'
   );

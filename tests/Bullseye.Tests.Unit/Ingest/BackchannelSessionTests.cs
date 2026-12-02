@@ -11,7 +11,7 @@ using Bullseye.Tools.CameraSim.Onvif;
 namespace Bullseye.Tests.Unit.Ingest;
 
 /// <summary>
-/// The ONVIF backchannel session (Phase 1e, Task 18; D14) against the simulator's talk camera on the loopback interface: its own RTSP
+/// The ONVIF backchannel session against the simulator's talk camera on the loopback interface: its own RTSP
 /// session with the backchannel's Require header, the digest login, the sendonly track alone, and RTP over the RTSP connection.
 /// </summary>
 public sealed class BackchannelSessionTests : IAsyncLifetime, IAsyncDisposable

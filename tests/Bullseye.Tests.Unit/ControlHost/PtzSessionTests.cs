@@ -143,7 +143,7 @@ public class PtzSessionTests
         Assert.Null(await none.GetAsync("gate", Target(), CancellationToken.None));
     }
 
-    // ---- what an opening found, kept (PTZ round 2 review: a press after a pause paid the whole opening again)
+    // ---- what an opening found, kept (a press after a pause once paid the whole opening again)
 
     private static readonly PtzPlan Plan = new(new Uri("http://192.0.2.10/onvif/ptz_service"), "main", new PtzNode("node"));
 

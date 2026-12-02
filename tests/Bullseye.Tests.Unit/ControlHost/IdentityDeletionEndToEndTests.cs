@@ -20,7 +20,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1h Task 16, end to end on a real host: a person enrolled from a sighting, named on a later sighting that a face list pushes, then
+/// End to end on a real host: a person enrolled from a sighting, named on a later sighting that a face list pushes, then
 /// deleted through the API. Afterwards no table of either database and no file or folder of the data directory holds the person's id
 /// or name, except the audit log, which shows the delete's start and end. The plan's Docker e2e with the fake face family is CI's; this
 /// one runs in the unit suite. The name and faces are synthetic.
@@ -42,9 +42,9 @@ public sealed class IdentityDeletionEndToEndTests
         services.GetRequiredService<SettingsStore>().SaveCamera("door", new SettingsLayer { FaceRecognition = true });
         await AuditHooksTests.StartAuditAsync(host);
         await host.SignInAsync();
-        UserRecord anna = Follower(services, host.Time.GetUtcNow());
+        UserRecord usera = Follower(services, host.Time.GetUtcNow());
 
-        // Enrolled from a sighting, and put on Staff, whose filter Anna follows.
+        // Enrolled from a sighting, and put on Staff, whose filter Usera follows.
         string first = FacesApiTests.Sighting(host, "door", new FacesApiTests.Face(140, 0.85, Seed: 3));
         string person;
         using (HttpResponseMessage enrolled = await host.Client.PostAsJsonAsync(People, new { name = Name, sightingId = first }))
@@ -56,8 +56,8 @@ public sealed class IdentityDeletionEndToEndTests
         ListStore lists = services.GetRequiredService<ListStore>();
         IdentityList staff = lists.Create("faces", "Staff")!;
         Assert.True(lists.AddMember("faces", staff.Id, person, "admin"));
-        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(anna.Id, "Staff", new FilterConditions([new ListMatchCondition([staff.Id])]));
-        Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(GlobalIds.New(host.Time.GetUtcNow(), Random), anna.Id, filter!.Id, [],
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(usera.Id, "Staff", new FilterConditions([new ListMatchCondition([staff.Id])]));
+        Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(GlobalIds.New(host.Time.GetUtcNow(), Random), usera.Id, filter!.Id, [],
             NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null) { FollowsLevel = true, Nudge = 0 }));
 
         // A later sighting names them, and the list pushes.
@@ -67,10 +67,10 @@ public sealed class IdentityDeletionEndToEndTests
         BoxEvent named = NamedEvent(host.Time.GetUtcNow(), later, faces[0], person, staff.Id);
         services.GetRequiredService<EventStore>().Insert(named);
         await walk.HandleAsync(new EventChange(named, EventPhase.Started));
-        Assert.Contains(walk.Push.Calls, call => call.UserId == anna.Id && call.Notice.Title.Contains(Name, StringComparison.Ordinal));
+        Assert.Contains(walk.Push.Calls, call => call.UserId == usera.Id && call.Notice.Title.Contains(Name, StringComparison.Ordinal));
         long events = Rows(services.GetRequiredService<LogDatabase>().Connect, "events");
         // A saved filter of the person, kept by the delete (PR 486 review: taking the condition out could widen it to anyone).
-        Assert.NotNull(services.GetRequiredService<FilterStore>().AddPublic(anna.Id, "Them", new FilterConditions([new IdentityMatchCondition([person])])).Item1);
+        Assert.NotNull(services.GetRequiredService<FilterStore>().AddPublic(usera.Id, "Them", new FilterConditions([new IdentityMatchCondition([person])])).Item1);
         int pushes = walk.Push.Calls.Count;
         var told = new List<EventChange>();
         using IDisposable listening = services.GetRequiredService<Bullseye.Control.Host.Events.IEventBus>().Subscribe("deletion-test", (change, _) =>
@@ -136,11 +136,11 @@ public sealed class IdentityDeletionEndToEndTests
         }
     }
 
-    /// <summary>Anna sees every camera and views faces; the box's filters and subscriptions are as an upgraded box has them.</summary>
+    /// <summary>Usera sees every camera and views faces; the box's filters and subscriptions are as an upgraded box has them.</summary>
     private static UserRecord Follower(IServiceProvider services, DateTimeOffset now)
     {
-        UserRecord anna = services.GetRequiredService<AccountStore>().CreateUser(
-            new NewUser("anna", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password") { Features = FaceAccessTests.Views });
+        UserRecord usera = services.GetRequiredService<AccountStore>().CreateUser(
+            new NewUser("usera", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password") { Features = FaceAccessTests.Views });
         services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
         {
             FilterMigration.Copy(connection, transaction, now, new Dictionary<string, string>());
@@ -151,7 +151,7 @@ public sealed class IdentityDeletionEndToEndTests
             return command.ExecuteNonQuery();
         });
         Assert.NotNull(services.GetRequiredService<SubscriptionMigration>().Run());
-        return anna;
+        return usera;
     }
 
     /// <summary>The track's face event as <see cref="FaceIngest"/> writes a name on a list.</summary>

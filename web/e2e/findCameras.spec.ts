@@ -2,7 +2,7 @@ import { expect, openDevices, test } from './fixtures';
 
 /*
  * The ways to a camera that multicast discovery does not list, against the mocked API: Gate
- * answers ONVIF on 8899 at 10.0.8.20, Pier only on 34567 at 10.0.8.30, Quay on 80 at 10.0.8.15.
+ * answers ONVIF on 8899 at 198.51.100.20, Pier only on 34567 at 198.51.100.30, Quay on 80 at 198.51.100.15.
  */
 
 test('a camera on a usual ONVIF port other than 80 is found by its address alone', async ({
@@ -14,11 +14,11 @@ test('a camera on a usual ONVIF port other than 80 is found by its address alone
   await expect(find).toContainText('A port may be given here or as address:port.');
   await expect(find.getByLabel('Port (optional)')).toBeVisible();
 
-  await find.getByLabel('Add by address').fill('10.0.8.20');
+  await find.getByLabel('Add by address').fill('198.51.100.20');
   await find.getByRole('button', { name: 'Find' }).click();
 
   await expect(page.getByRole('dialog', { name: 'New camera found' })).toContainText(
-    'Bullet 2K at 10.0.8.20',
+    'Bullet 2K at 198.51.100.20',
   );
 });
 
@@ -30,7 +30,7 @@ test('a camera on an unusual port is found by a scan of its ports', async ({ pag
   await page.getByRole('button', { name: 'Add camera' }).click();
   const find = page.getByRole('dialog', { name: 'Add camera' });
 
-  await find.getByLabel('Add by address').fill('10.0.8.30');
+  await find.getByLabel('Add by address').fill('198.51.100.30');
   await find.getByRole('button', { name: 'Find' }).click();
   await expect(find.getByRole('alert')).toContainText('(10 ports)');
   await expect(find).toContainText('Takes up to about 2 minutes.');
@@ -42,7 +42,7 @@ test('a camera on an unusual port is found by a scan of its ports', async ({ pag
   await expect(find).toContainText('Found ONVIF on port 34567.', { timeout: LOADED });
   await find.getByRole('button', { name: /Pier/ }).click();
   await expect(page.getByRole('dialog', { name: 'New camera found' })).toContainText(
-    'Turret HD at 10.0.8.30',
+    'Turret HD at 198.51.100.30',
   );
 });
 
@@ -54,18 +54,20 @@ test('a scan of the network lists what it finds with the discovered cameras', as
 
   await find.getByRole('button', { name: 'Scan my network' }).click();
   const range = find.getByLabel('Network to scan');
-  await expect(range).toHaveValue('10.0.8.0/24');
+  await expect(range).toHaveValue('198.51.100.0/24');
   await find.getByRole('button', { name: 'Scan my network' }).click();
 
   await expect(find).toContainText('Found 3 cameras.', { timeout: LOADED });
   await expect(find.getByRole('list', { name: 'Cameras found' }).getByRole('button')).toHaveCount(
     6,
   );
-  await expect(find.getByRole('button', { name: /Gate/ })).toContainText('10.0.8.20:8899');
+  await expect(find.getByRole('button', { name: /Gate/ })).toContainText('198.51.100.20:8899');
   // The HTTPS camera: its certificate is shown to trust before its login is asked for.
   await find.getByRole('button', { name: /Loft/ }).click();
   const trust = page.getByRole('dialog', { name: "Check the camera's certificate" });
   await expect(trust).toContainText('3F:1A:9C:0B:7D:2E:4F:60');
   await trust.getByRole('button', { name: 'Trust this certificate' }).click();
-  await expect(page.getByRole('dialog', { name: 'New camera found' })).toContainText('10.0.8.40');
+  await expect(page.getByRole('dialog', { name: 'New camera found' })).toContainText(
+    '198.51.100.40',
+  );
 });

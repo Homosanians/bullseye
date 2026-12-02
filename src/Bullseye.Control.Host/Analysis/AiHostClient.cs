@@ -14,7 +14,7 @@ using Grpc.Net.Client;
 namespace Bullseye.Control.Host.Analysis;
 
 /// <summary>
-/// The control host's side of the link to the AI host (D5, D6, D21). The same calls go one of two ways:
+/// The control host's side of the link to the AI host. The same calls go one of two ways:
 /// <list type="bullet">
 /// <item><b>On this box</b> (the default), the Unix socket <see cref="ControlOptions.AiSocket"/>. Every connection is checked before a
 /// byte is sent: the kernel's word on the peer (<c>SO_PEERCRED</c>) must name this user and the process the supervisor's pid file names
@@ -140,7 +140,7 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
     }
 
     /// <summary>
-    /// The update gate's question (release plumbing, Task 6): which contract revision the AI host speaks. Asked on a link of its own, dialled
+    /// The update gate's question: which contract revision the AI host speaks. Asked on a link of its own, dialled
     /// even while no camera uses the detector (a separate AI host must fit the next release whether or not it has work now) and closed
     /// after the one call, so the watch's link stays undialled. Null when it does not answer within <paramref name="limit"/>.
     /// </summary>
@@ -196,7 +196,7 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
     }
 
     /// <summary>
-    /// One sentence as a vector (1g D11) within <see cref="ModelTestTimeout"/>: the first one loads the text model, like a model's test.
+    /// One sentence as a vector within <see cref="ModelTestTimeout"/>: the first one loads the text model, like a model's test.
     /// An older AI host that has no such call answers unimplemented, which reads as refused <c>unavailable</c>.
     /// </summary>
     public async Task<TextEmbedReply> EmbedTextAsync(TextEmbedRequest request, CancellationToken cancellation)
@@ -214,7 +214,7 @@ public sealed class AiHostClient : IAiHost, ITier2Runner, IAsyncDisposable
     }
 
     /// <summary>
-    /// The faces in one uploaded picture (1h Q6) within <see cref="ModelTestTimeout"/>: the first one loads the faces models, like a model's
+    /// The faces in one uploaded picture within <see cref="ModelTestTimeout"/>: the first one loads the faces models, like a model's
     /// test. An older AI host that has no such call answers unimplemented, which reads as refused <c>unavailable</c>.
     /// </summary>
     public async Task<FacePhotoReply> ReadFacePhotoAsync(FacePhotoRequest request, CancellationToken cancellation)

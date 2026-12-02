@@ -15,7 +15,7 @@ using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>The shared case (Task 19): what a share link's devices reach, and nothing more.</summary>
+/// <summary>The shared case: what a share link's devices reach, and nothing more.</summary>
 public sealed class SharedApiTests
 {
     private const string Gate = "frontgate1";
@@ -543,7 +543,7 @@ public sealed class SharedApiTests
         (HttpStatusCode mixed, _) = await CasesApiTests.SendAsync(vic, HttpMethod.Post, $"cases/{vicCase}/shares", new { expiresIn = "1h", maxViewers = 1 });
         Assert.Equal(HttpStatusCode.Forbidden, mixed);
 
-        // The choices are the plan's: 1h, 1d, 7d or 30d, and 1 to 6 devices.
+        // The choices are fixed: 1h, 1d, 7d or 30d, and 1 to 6 devices.
         (HttpStatusCode badDuration, JsonElement durationProblem) = await CasesApiTests.SendAsync(host.Client, HttpMethod.Post, $"cases/{adminCase}/shares", new { expiresIn = "2d", maxViewers = 7 });
         (HttpStatusCode none, _) = await CasesApiTests.SendAsync(host.Client, HttpMethod.Post, $"cases/{adminCase}/shares", new { expiresIn = "30d", maxViewers = 0 });
         (HttpStatusCode most, JsonElement made) = await CasesApiTests.SendAsync(host.Client, HttpMethod.Post, $"cases/{adminCase}/shares", new { expiresIn = "30d", maxViewers = 6 });

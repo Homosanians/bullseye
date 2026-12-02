@@ -17,7 +17,7 @@ using Xunit.Abstractions;
 namespace Bullseye.Tests.Component;
 
 /// <summary>
-/// Phase 1e, Task 7: the recording route's views (D19) over real HTTP, on segments recorded from the simulator's cam2/main
+/// The recording route's views over real HTTP, on segments recorded from the simulator's cam2/main
 /// (H.265 with AAC 16 kHz mono). The route is the media core's own, served from the running core and its index.
 /// </summary>
 [Collection(SimulatorTestGroup.Name)]
@@ -118,7 +118,7 @@ public class PlaybackAudioTests(ITestOutputHelper output)
                 byte[] passed = await pass.Content.ReadAsByteArrayAsync();
                 await File.WriteAllBytesAsync(both, passed);
 
-                // V12's failure was "trun track id unknown": the default view has the video alone, and decodes cleanly.
+                // A video-only init's failure was "trun track id unknown": the default view has the video alone, and decodes cleanly.
                 Assert.Equal("hevc,video", (await ToolAsync("ffprobe", "-v", "error", "-show_entries", "stream=codec_name,codec_type", "-of", "csv=p=0", video)).Trim());
                 Assert.Equal(string.Empty, (await ToolAsync("ffmpeg", "-v", "error", "-i", video, "-f", "null", "-")).Trim());
 
@@ -138,7 +138,7 @@ public class PlaybackAudioTests(ITestOutputHelper output)
     [SimulatorFact]
     public async Task A_recorded_pcma_segment_is_served_with_its_audio_in_the_target_format()
     {
-        // cam1/main: H.264 with A-law, 8 kHz. Chrome plays no G.711, and asks for Opus at the camera's rate (Task 8).
+        // cam1/main: H.264 with A-law, 8 kHz. Chrome plays no G.711, and asks for Opus at the camera's rate.
         await using RecordingRun run = await RecordAsync(audio: true, segments: 2, SimulatedStream.Cam1Main);
         (WebApplication app, HttpClient http, MediaTicketSigner tickets) = await ServeAsync(run);
         await using (app)

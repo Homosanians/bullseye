@@ -46,7 +46,7 @@ public sealed record StreamRelayModel(int Viewers, long WaitingBytes, long Viewe
 public sealed record StreamBoxModel(double? MediaCpuPercent, double? ControlCpuPercent, double? SystemCpuPercent, long MediaWorkingSetBytes, long ControlWorkingSetBytes);
 
 /// <summary>
-/// One live audio transcode of the stream (D8). <paramref name="Target"/> is the MSE codec string it makes (<c>opus</c>);
+/// One live audio transcode of the stream. <paramref name="Target"/> is the MSE codec string it makes (<c>opus</c>);
 /// <paramref name="BitrateKbps"/> is measured on what it made since it started; <paramref name="CpuSecondsPerSecond"/> is the
 /// time its encoder took per second it has run, since it started.
 /// </summary>
@@ -56,7 +56,7 @@ public sealed record StreamAudioTranscodeStatsModel(string Target, int SampleRat
 /// The audio of the stream: what the box receives of it, whether it is recorded, and who is given it live.
 /// <paramref name="Codec"/> is the stream's (<c>PCMA</c>, <c>AAC</c>…, or <c>unsupported:</c> and the encoding for a track the
 /// box cannot read, which is not received); <paramref name="FramesFilled"/> are the silent frames written into recordings
-/// where the camera sent none (D9); <paramref name="Listeners"/> are the live listeners given the audio as it came.
+/// where the camera sent none; <paramref name="Listeners"/> are the live listeners given the audio as it came.
 /// </summary>
 public sealed record StreamAudioStatsModel(
     string Codec,
@@ -74,7 +74,7 @@ public sealed record StreamAudioStatsModel(
 public sealed record StreamStatsModel(string Role, string State, DateTimeOffset At, StreamIngestModel Ingest, StreamRelayModel Relay, StreamBoxModel Box, StreamAudioStatsModel? Audio);
 
 /// <summary>
-/// <c>GET devices/{id}/streams/{role}/stats</c>: per-stream measurements for the "stats for nerds" overlay (task 88:
+/// <c>GET devices/{id}/streams/{role}/stats</c>: per-stream measurements for the "stats for nerds" overlay (a project decision:
 /// measure, do not alter). The numbers are counters the media core and the relay already keep; the answer holds no camera address,
 /// no login and nothing the camera said.
 /// </summary>

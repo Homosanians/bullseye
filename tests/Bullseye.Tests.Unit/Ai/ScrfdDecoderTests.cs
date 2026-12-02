@@ -5,7 +5,7 @@ using Bullseye.Ai.Inference.Faces;
 namespace Bullseye.Tests.Unit.Ai;
 
 /// <summary>
-/// 1h Task 4: SCRFD's output as the spike's bench decodes it (<c>Detector.decode_scrfd</c>): per stride 8, 16 and 32, two anchors at
+/// SCRFD's output as the spike's bench decodes it (<c>Detector.decode_scrfd</c>): per stride 8, 16 and 32, two anchors at
 /// each cell's corner, distances times the stride, the five points as offsets times the stride; NMS at 0.4; back to the frame's pixels.
 /// </summary>
 public sealed class ScrfdDecoderTests

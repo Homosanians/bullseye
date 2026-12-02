@@ -10,12 +10,12 @@ namespace Bullseye.Tests.Unit.CameraProbe;
 /// <summary>
 /// Whole runs against a camera that lies. Whatever a camera supplies is untrusted: by
 /// default the probe prints fixed words and a code for a failure, and the camera's own
-/// words only under <c>--debug-camera</c>, cleaned. The cases are a reviewer's.
+/// words only under <c>--debug-camera</c>, cleaned. The cases are attacks tried on the probe.
 /// </summary>
 public class ProbeRunHostileCameraTests
 {
     private const string Host = "192.0.2.10";
-    private const string User = "ivan-the-installer";
+    private const string User = "userb-the-installer";
     private const string Password = "Zx81-kettle-drum";
 
     [Fact]
@@ -126,7 +126,7 @@ public class ProbeRunHostileCameraTests
     [InlineData("x\u001b[2J")]
     [InlineData("ter:Not Authorized | 192.0.2.10")]
     [InlineData("nvr7.corp.example")]
-    [InlineData("ivan-the-installer")]
+    [InlineData("userb-the-installer")]
     [InlineData("")]
     [InlineData("x:2001:db8::10")]
     [InlineData("ip-192-0-2-10")]

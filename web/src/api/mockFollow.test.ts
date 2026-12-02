@@ -5,7 +5,7 @@ import { createMockControlPlane } from './mock';
 import { endMockFollow } from './mockFollow';
 
 /*
- * The mock's follow sockets (1k Task 10): a camera's follow socket stays open and says the followed person's box at every
+ * The mock's follow sockets: a camera's follow socket stays open and says the followed person's box at every
  * step and the end; every events socket says each follow's start and end, with who, as the box's `autotrack` message.
  */
 
@@ -110,10 +110,10 @@ test('a click that replaces a follow sends no end on the follow socket, and the 
 test('a test ends a follow as the box would for its own reason', async () => {
   const { client, follow, events } = await followingYard();
 
-  expect(endMockFollow('yard', 'taken_over', 'Anna')).toBe(true);
+  expect(endMockFollow('yard', 'taken_over', 'Usera')).toBe(true);
 
   expect(follow.said.at(-1)).toEqual({ type: 'end', reason: 'taken_over' });
-  expect(events.said.at(-1)).toMatchObject({ autotrack: { reason: 'taken_over', by: 'Anna' } });
+  expect(events.said.at(-1)).toMatchObject({ autotrack: { reason: 'taken_over', by: 'Usera' } });
   expect((await client.getPtzFollow('yard')).state).toBe('idle');
   expect(endMockFollow('yard', 'lost')).toBe(false);
   follow.socket.close();

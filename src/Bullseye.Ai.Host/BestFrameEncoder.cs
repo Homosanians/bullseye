@@ -4,14 +4,14 @@ using Bullseye.Ai.Domain.Decode;
 namespace Bullseye.Ai.Host;
 
 /// <summary>
-/// D15's JPEG: the whole sub-stream frame at the analysis size, at most about <see cref="MaxBytes"/>. It starts at
+/// The best frame's JPEG: the whole sub-stream frame at the analysis size, at most about <see cref="MaxBytes"/>. It starts at
 /// <see cref="Qualities"/>' first value and steps down until the picture fits, keeping the smallest when none does. It writes no
 /// file (VMS-1): the bytes travel in the next <c>TrackChange</c>. The pipeline decides when (at most once per 2 s per track, on a
 /// 10 % better score). One per camera, on its thread; not thread-safe.
 /// </summary>
 public sealed class BestFrameEncoder : IDisposable
 {
-    /// <summary>D15: a best frame is at most about 40 KB.</summary>
+    /// <summary>A best frame is at most about 40 KB.</summary>
     public const int MaxBytes = 40 * 1024;
 
     /// <summary>The qualities tried in turn (FFmpeg's MJPEG 1-100 scale).</summary>

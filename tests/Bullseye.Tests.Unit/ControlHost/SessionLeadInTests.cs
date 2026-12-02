@@ -12,20 +12,20 @@ public sealed class SessionLeadInTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await host.SignInAsync();
-        await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = Password });
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
+        await UsersApiTests.CreateAsync(host.Client, new { name = "Userf", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = Password });
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(userf, "Userf");
 
-        Assert.Equal(2, await LeadInAsync(vera));
+        Assert.Equal(2, await LeadInAsync(userf));
 
         (HttpStatusCode saved, _, _) = await AdoptionApiTests.SendAsync(host.Client, HttpMethod.Patch, "settings", new { values = new Dictionary<string, object> { ["playback.event_lead_in"] = 7 } });
         Assert.Equal(HttpStatusCode.OK, saved);
 
-        Assert.Equal(7, await LeadInAsync(vera));
+        Assert.Equal(7, await LeadInAsync(userf));
         Assert.Equal(7, await LeadInAsync(host.Client));
 
         // A viewer may not change it, and a value past 30 s is refused.
-        (HttpStatusCode refused, _, _) = await AdoptionApiTests.SendAsync(vera, HttpMethod.Patch, "settings", new { values = new Dictionary<string, object> { ["playback.event_lead_in"] = 1 } });
+        (HttpStatusCode refused, _, _) = await AdoptionApiTests.SendAsync(userf, HttpMethod.Patch, "settings", new { values = new Dictionary<string, object> { ["playback.event_lead_in"] = 1 } });
         Assert.Equal(HttpStatusCode.Forbidden, refused);
         (HttpStatusCode tooLong, _, _) = await AdoptionApiTests.SendAsync(host.Client, HttpMethod.Patch, "settings", new { values = new Dictionary<string, object> { ["playback.event_lead_in"] = 31 } });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, tooLong);

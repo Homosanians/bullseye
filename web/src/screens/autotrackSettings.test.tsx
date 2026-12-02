@@ -18,7 +18,7 @@ import { mockBackAtReturn, mockWaitForReturn } from '../api/mockFollow';
 import { followRuleOf } from './ptz/followRules';
 
 /*
- * 1k Task 9: the Autotrack group of a PTZ camera's settings, against the mock box, at desktop width and at 375 px (a phone, where the
+ * The Autotrack group of a PTZ camera's settings, against the mock box, at desktop width and at 375 px (a phone, where the
  * camera's panel opens over the page). What it still needs links to the fix; Measure response is busy on its button, then shows the
  * figures; Continuous is offered only once the measurement found it.
  */
@@ -471,7 +471,7 @@ describe.each([1440, 375] as const)('at %i px', (px) => {
   });
 });
 
-/** A public filter of the yard's people (1k D13): one a camera's follows may start from. */
+/** A public filter of the yard's people: one a camera's follows may start from. */
 const yardPeople = async (client: ApiClient) => {
   await client.createFilter({
     name: 'Yard people',

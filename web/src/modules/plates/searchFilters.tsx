@@ -23,7 +23,7 @@ function withText(value: ModuleSearch, text: string): ModuleSearch {
 }
 
 /**
- * Search's Plate (1f Task 18): a plate's text, `?` one character and `*` any run, said in its (i)
+ * Search's Plate: a plate's text, `?` one character and `*` any run, said in its (i)
  * with the similar characters the box finds alike (always on) and the one-character-off reads it
  * finds without a wildcard. Asked on Enter or when the field is left, as the Plates screen's
  * search; clearing the field asks no plate.
@@ -82,7 +82,7 @@ function PlateText({ value, onChange }: SearchFilterProps) {
 }
 
 /**
- * Search's List (1f Task 18): the plate lists there are, a read on any of those ticked. None to
+ * Search's List: the plate lists there are, a read on any of those ticked. None to
  * show (no list yet, or a user who may not read the lists): no group at all.
  */
 function PlateLists({ value, onChange }: SearchFilterProps) {

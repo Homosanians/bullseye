@@ -756,7 +756,7 @@ test('streams whose camera clocks disagree by more than a second are lined up on
   expect(fronts).toEqual([0, 1]);
 });
 
-// ---------- The first picture: the live moment, not the burst's keyframe (Task 37) ----------
+// ---------- The first picture: the live moment, not the burst's keyframe ----------
 
 /** Connection `index` described with a burst that reaches `backlogMs`, its metadata in. */
 function describesBurst(made: ReturnType<typeof tile>, index: number, backlogMs?: number) {
@@ -983,7 +983,7 @@ test('a lead-in this device cannot play is skipped, and so is one for another st
   expect(elsewhere.opened.every((socket) => socket.url === SUB)).toBe(true);
 });
 
-// ---------- Long groups of pictures (Task 49) ----------
+// ---------- Long groups of pictures ----------
 
 test('a start with nothing on screen does not ask for a keyframe; a stream switched to does', () => {
   const plain = tile();

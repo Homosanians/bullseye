@@ -15,7 +15,7 @@ import { Live } from './Live';
 import { READ_ONLY_NOTE } from './ViewOptions';
 
 /*
- * The live view's display settings (Task 63): when a tile shows its name and state, whether a
+ * The live view's display settings: when a tile shows its name and state, whether a
  * picture that is not live is dimmed, how the picture fills the tile, and the View options
  * popover that changes the global ones from the live page.
  */
@@ -531,7 +531,7 @@ test('on a phone the options open as a sheet', async () => {
   }));
   await renderWith();
 
-  // On a phone View options are in the Live header's "⋯" menu (Task 5a).
+  // On a phone View options are in the Live header's "⋯" menu.
   await user.click(await screen.findByRole('button', { name: 'More Live options' }));
   await user.click(screen.getByRole('button', { name: 'View options' }));
   const dialog = await screen.findByRole('dialog', { name: 'View options' });

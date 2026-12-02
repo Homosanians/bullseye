@@ -2,7 +2,7 @@ import { MOCK_STALL_AGO_MS } from '../src/api/mock';
 import { expect, test } from './fixtures';
 
 /*
- * A stall of the camera's main stream is a hole in main's coverage that sub fills (Task 86), on the
+ * A stall of the camera's main stream is a hole in main's coverage that sub fills, on the
  * mocked box: the box has no files to play, so the picture is not seen, but the badge, the
  * choice in the control bar and the address are.
  */

@@ -8,7 +8,7 @@ using Bullseye.Control.Domain.Settings;
 namespace Bullseye.Tests.Unit.Ai;
 
 /// <summary>
-/// The plate family's consensus conclusion (the plate consensus spike's integration sketch, 2026-11-16): beside the voted read, kept as
+/// The plate family's consensus conclusion (the plate consensus comparison's integration sketch, 2026-11-16): beside the voted read, kept as
 /// the raw record, a job answers with the read its frames make when pooled, marked with how many frames went into it. One reader's frames
 /// only. Invented formats and texts.
 /// </summary>

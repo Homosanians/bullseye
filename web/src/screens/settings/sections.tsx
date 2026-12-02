@@ -167,7 +167,7 @@ export const EVENTS_PATHS = [
 const AUDIO_RETENTION_PATH = 'recording.audio_retention_days';
 
 /**
- * The video's retention the audio's may not pass (D18): the total days under fixed days, the age
+ * The video's retention the audio's may not pass: the total days under fixed days, the age
  * limit under the automatic retention when one is set, else none.
  */
 function videoRetentionDays(scope: SettingsScope, strategy: RetentionStrategy): number | null {
@@ -343,7 +343,7 @@ export function RecordingRows({
   );
 }
 
-/** Whose timestamps a camera's footage gets (Task 69). A camera can set its own. */
+/** Whose timestamps a camera's footage gets. A camera can set its own. */
 export const TIMESTAMPS_CHOICES = [
   { value: 'auto', label: 'Auto' },
   { value: 'camera', label: "Camera's own" },
@@ -417,7 +417,7 @@ export function RecordingSection({ scope }: SectionProps) {
 /**
  * Settings › Events' card: the event types of every source in one table (Detect),
  * and each source's own options under its group. Alerts and kept footage are the filters' on the
- * Events page (F8 item 7), a link under the table.
+ * Events page, a link under the table.
  */
 export function EventTypesCard({ scope }: SectionProps) {
   return (
@@ -512,7 +512,7 @@ export const STORAGE_PATHS = [
 ] as const;
 
 /**
- * Retention rows of a camera's panel: the strategy as text (it is global only, Q8), then the rows that apply under it.
+ * Retention rows of a camera's panel: the strategy as text, then the rows that apply under it.
  * Under the automatic strategy the grid, its Space split and the camera's own age limit; under the fixed days the grid.
  */
 export function RetentionRows({
@@ -538,7 +538,7 @@ export function RetentionRows({
   );
 }
 
-/** The fixed days: the grid holds the days (Q7), and the event share has its Space split while events use it. */
+/** The fixed days: the grid holds the days, and the event share has its Space split while events use it. */
 function FixedDaysRows({
   scope,
   layer,
@@ -1069,7 +1069,7 @@ export function GeneralSection({ scope }: SectionProps) {
   );
 }
 
-/** Which stream the live view plays (Task 52). A camera can set its own. */
+/** Which stream the live view plays. A camera can set its own. */
 export const LIVE_QUALITY_CHOICES = [
   { value: 'auto', label: 'Auto' },
   { value: 'high', label: 'High' },
@@ -1416,7 +1416,7 @@ export function PtzControlRows({
       )}
       {/* Per camera only, as the move mode: what the widest picture spans, measured by the calibration. Shown only for the
           modes that aim with it, Absolute and Auto (which takes Absolute once both are measured), on a camera that has Absolute
-         . */}
+          (calibrate is no use to the other modes). */}
       {layer === 'camera' &&
         aimsWithShares(moveModes, choiceText(current(scope, 'ptz.move_mode'))) && (
           <>
@@ -1484,7 +1484,8 @@ function PtzAxisRows({ scope, layer }: SectionProps & { layer: Layer }) {
 }
 
 /**
- * The axis switches of a PTZ card, last in it under a closed Advanced, globally and on a camera alike. It opens for a refused one or a jump to one; `open` opens it at first.
+ * The axis switches of a PTZ card, last in it under a closed Advanced (they are not for every
+ * setup), globally and on a camera alike. It opens for a refused one or a jump to one; `open` opens it at first.
  */
 export function PtzAxisAdvanced({ scope, layer, open = false }: AdvancedProps & { layer: Layer }) {
   return (

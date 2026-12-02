@@ -7,7 +7,7 @@ using Bullseye.Security;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>The wrong-detection dataset (D29, Q18): what "False alarm" keeps, and what it outlives.</summary>
+/// <summary>The wrong-detection dataset: what "False alarm" keeps, and what it outlives.</summary>
 public sealed class WrongDetectionStoreTests : IDisposable
 {
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();

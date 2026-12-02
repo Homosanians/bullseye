@@ -1,5 +1,6 @@
 /**
- * The slot to suggest for a new preset of a camera that keeps presets in its own slots. Only a suggestion: nothing is written until Save, and the server reads the camera's
+ * The slot to suggest for a new preset of a camera that keeps presets in its own slots. Only a
+ * suggestion: nothing is written until Save, and the server reads the camera's
  * list back to say which slot it really used.
  *
  * - No slots yet, or slots that are all numbers ("1", "2"): the lowest free number from 1.

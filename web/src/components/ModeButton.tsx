@@ -58,7 +58,7 @@ export function useModeName(): (id: string) => string {
   );
 }
 
-/** The mode's name and why it is on: "Away, switched by Anna, until 18:00". */
+/** The mode's name and why it is on: "Away, switched by Usera, until 18:00". */
 export function useModeStateText(): (view: ModesView) => string {
   const { t } = useTranslation('core');
   const modeName = useModeName();

@@ -59,7 +59,7 @@ public static class CameraEventKinds
     public static bool IsObjectClass(string kind) => kind is Person or Vehicle;
 }
 
-/// <summary>The names under which a camera event keeps its facts in <see cref="BoxEvent.Data"/>. Phase 1c reads these names.</summary>
+/// <summary>The names under which a camera event keeps its facts in <see cref="BoxEvent.Data"/>. The event readers read these names.</summary>
 public static class CameraEventData
 {
     public const string Rule = "rule";

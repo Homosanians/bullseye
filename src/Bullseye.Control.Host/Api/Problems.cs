@@ -58,10 +58,10 @@ public static class Problems
     /// </summary>
     public const string PtzBusy = "urn:bullseye:problem:ptz-busy";
 
-    /// <summary>409: a PTZ action that a stop or a newer action of the same person took over before it finished (PTZ round 2). Nothing failed.</summary>
+    /// <summary>409: a PTZ action that a stop or a newer action of the same person took over before it finished. Nothing failed.</summary>
     public const string PtzStopped = "urn:bullseye:problem:ptz-stopped";
 
-    /// <summary>503: the camera's PTZ loop has ended and is being made again; try again in a moment (PTZ round 2).</summary>
+    /// <summary>503: the camera's PTZ loop has ended and is being made again; try again in a moment.</summary>
     public const string PtzUnavailable = "urn:bullseye:problem:ptz-unavailable";
 
     /// <summary>422: the camera has no PTZ, or does not do what was asked of it (remove a preset, go home, take a position). The words say which.</summary>
@@ -101,30 +101,30 @@ public static class Problems
     public const string PtzCalibrationNoRoom = "urn:bullseye:problem:ptz-calibration-no-room";
 
     /// <summary>
-    /// 409 (1k): the camera may not follow a target. The <c>reason</c> extension says why: <c>autotrack_off</c> (<c>autotrack.enabled</c> is off),
+    /// 409: the camera may not follow a target. The <c>reason</c> extension says why: <c>autotrack_off</c> (<c>autotrack.enabled</c> is off),
     /// <c>detection_off</c> (<c>detection.enabled</c> is off) or <c>no_ptz</c> (the camera has no PTZ that moves).
     /// </summary>
     public const string AutotrackOff = "urn:bullseye:problem:autotrack-off";
 
-    /// <summary>422 (1k): a click to follow found no person or vehicle at the point, nor near it. Nothing moved.</summary>
+    /// <summary>422: a click to follow found no person or vehicle at the point, nor near it. Nothing moved.</summary>
     public const string AutotrackNothingThere = "urn:bullseye:problem:autotrack-nothing-there";
 
-    /// <summary>503 (1k): the camera's follow cannot run now (its analysis is not running, or the box cannot follow yet). Nothing moved.</summary>
+    /// <summary>503: the camera's follow cannot run now (its analysis is not running, or the box cannot follow yet). Nothing moved.</summary>
     public const string AutotrackUnavailable = "urn:bullseye:problem:autotrack-unavailable";
 
-    /// <summary>409 (Task 9): the change would leave the box without an active admin (a demotion, a disabling or a deletion of the last one).</summary>
+    /// <summary>409: the change would leave the box without an active admin (a demotion, a disabling or a deletion of the last one).</summary>
     public const string LastAdmin = "urn:bullseye:problem:last-admin";
 
     /// <summary>409: a built-in alert rule cannot be deleted; it can be switched off.</summary>
     public const string BuiltinRule = "urn:bullseye:problem:builtin-rule";
 
-    /// <summary>409 (F5): a filter has a rule of this kind already; one per filter and kind.</summary>
+    /// <summary>409: a filter has a rule of this kind already; one per filter and kind.</summary>
     public const string RuleExists = "urn:bullseye:problem:rule-exists";
 
-    /// <summary>409 (R9): the filter is still an alert rule or a feed view of the old routes; it is deleted there, for one release.</summary>
+    /// <summary>409: the filter is still an alert rule or a feed view of the old routes; it is deleted there, for one release.</summary>
     public const string FilterInUse = "urn:bullseye:problem:filter-in-use";
 
-    /// <summary>409 (PR 137's review): a rule acts box-wide, so it goes on a public filter only.</summary>
+    /// <summary>409 (PR 137): a rule acts box-wide, so it goes on a public filter only.</summary>
     public const string RulesPublicOnly = "urn:bullseye:problem:rules-public-only";
 
     /// <summary>409 (E2): an audience notifies others, so only a public filter has one.</summary>
@@ -136,13 +136,13 @@ public static class Problems
     /// <summary>429: a subscription's test asked for again too soon (the Notifications tab's "Send a test"); with <c>Retry-After</c>.</summary>
     public const string TooManyTests = "urn:bullseye:problem:too-many-tests";
 
-    /// <summary>409 (Task 9): an admin asked to delete their own account.</summary>
+    /// <summary>409: an admin asked to delete their own account.</summary>
     public const string CannotDeleteYourself = "urn:bullseye:problem:cannot-delete-yourself";
 
-    /// <summary>403 (Task 9): the signed-in user must choose a new password before anything but the session routes answers.</summary>
+    /// <summary>403: the signed-in user must choose a new password before anything but the session routes answers.</summary>
     public const string PasswordChangeRequired = "urn:bullseye:problem:password-change-required";
 
-    /// <summary>404 (Task 9): the invite is unknown, used or expired. One answer for all three, so nothing is learnt from which.</summary>
+    /// <summary>404: the invite is unknown, used or expired. One answer for all three, so nothing is learnt from which.</summary>
     public const string InviteNotValid = "urn:bullseye:problem:invite-not-valid";
 
     /// <summary>The type URI of a problem named by its last part.</summary>
@@ -152,7 +152,7 @@ public static class Problems
     public const string SettingsUnreadable = "urn:bullseye:problem:settings-unreadable";
 
     /// <summary>
-    /// 409 (1h Task 10): the save keeps something longer than the chosen jurisdiction preset suggests, or turns sound on against it. Nothing
+    /// 409: the save keeps something longer than the chosen jurisdiction preset suggests, or turns sound on against it. Nothing
     /// was saved; each field error names one setting. Sent again with <c>confirmBeyondPreset</c>, it is saved and audited.
     /// </summary>
     public const string BeyondPreset = "urn:bullseye:problem:beyond-preset";
@@ -234,7 +234,7 @@ public static class Problems
     public const string TooManyRecordings = "urn:bullseye:problem:too-many-recordings";
 
     /// <summary>
-    /// 415 (Phase 1e, D19): a recording was asked for with its audio in a format the media core cannot make of it: a
+    /// 415: a recording was asked for with its audio in a format the media core cannot make of it: a
     /// transcode it does not have yet, or <c>pass</c> of a codec no browser plays (G.726).
     /// </summary>
     public const string AudioFormatUnavailable = "urn:bullseye:problem:audio-format-unavailable";
@@ -251,7 +251,7 @@ public static class Problems
     /// <summary>503: the picture could not be made (the encoder failed or timed out). Recording is not affected.</summary>
     public const string StillUnavailable = "urn:bullseye:problem:still-unavailable";
 
-    /// <summary>422: the address of a push subscription is not a known push service (Task 17).</summary>
+    /// <summary>422: the address of a push subscription is not a known push service.</summary>
     public const string PushEndpointRefused = "urn:bullseye:problem:push-endpoint-refused";
 
     /// <summary>422: a case clip is shorter than a second or longer than six hours.</summary>
@@ -260,14 +260,14 @@ public static class Problems
     /// <summary>422: the case holds as many clips as it may, or the box holds as many clips (or cases) as it may.</summary>
     public const string CaseFull = "urn:bullseye:problem:case-full";
 
-    /// <summary>403 on a shared route (Task 19): the link is unknown, has expired or was revoked. One answer for all three, so a link's fate is told to nobody.</summary>
+    /// <summary>403 on a shared route: the link is unknown, has expired or was revoked. One answer for all three, so a link's fate is told to nobody.</summary>
     public const string ShareNotValid = "urn:bullseye:problem:share-not-valid";
 
-    /// <summary>403 on a shared route (Task 19): every device place of the link is taken, and this device is not one of them.</summary>
+    /// <summary>403 on a shared route: every device place of the link is taken, and this device is not one of them.</summary>
     public const string ShareViewersFull = "urn:bullseye:problem:share-viewers-full";
 
     /// <summary>
-    /// 409 (Task 34): a sync of a camera's clock was asked while its <c>clock.sync</c> is Off. In that mode the box only reads the camera's clock and
+    /// 409: a sync of a camera's clock was asked while its <c>clock.sync</c> is Off. In that mode the box only reads the camera's clock and
     /// writes nothing to it; the clock setting is changed first.
     /// </summary>
     public const string ClockSyncOff = "urn:bullseye:problem:clock-sync-off";
@@ -280,18 +280,18 @@ public static class Problems
 
     /// <summary>
     /// 409: accepting a calibrated face match threshold while none is proposed: too few reviewed matches, too few wrong ones, or no
-    /// threshold within the setting's range keeps wrong matches under 1 in 100 (1h Task 9).
+    /// threshold within the setting's range keeps wrong matches under 1 in 100.
     /// </summary>
     public const string CalibrationNotProposed = "urn:bullseye:problem:calibration-not-proposed";
 
     /// <summary>
     /// 409: an accept named another threshold than the one proposed now (more reviews, or a threshold saved meanwhile): nothing was
-    /// written; read the calibration again (PR 477 review).
+    /// written; read the calibration again (PR 477).
     /// </summary>
     public const string CalibrationChanged = "urn:bullseye:problem:calibration-changed";
 
     /// <summary>
-    /// 409: a group of unknown faces being named links to a person already enrolled whom the caller is shown (1h Task 12). Its
+    /// 409: a group of unknown faces being named links to a person already enrolled whom the caller is shown. Its
     /// <c>linkedPerson</c> (<c>id</c>, <c>name</c>) is that person; the caller asks again with <c>resolve</c> <c>addToExisting</c> or
     /// <c>newPerson</c>.
     /// </summary>
@@ -317,26 +317,26 @@ public static class Problems
     public const string ModuleOn = "urn:bullseye:problem:module-on";
 
     /// <summary>
-    /// 409 (PR 164 review): deleting the data of a failed module whose manifest names what another module has (its id, an own table, or
+    /// 409 (PR 164): deleting the data of a failed module whose manifest names what another module has (its id, an own table, or
     /// anything it lost a clash over): deleting by it would delete that module's data. The <c>module</c> extension names the module.
     /// </summary>
     public const string ModuleDataShared = "urn:bullseye:problem:module-data-shared";
 
     /// <summary>
-    /// 409 (1f Task 4 review): deleting a module's data that other modules' rows hang from (plates' reads of detection's objects) without
+    /// 409: deleting a module's data that other modules' rows hang from (plates' reads of detection's objects) without
     /// naming how many go with it. The <c>dependents</c> extension lists them by module, what and how many; the request is sent again
     /// with <c>dependents</c> set to their total, so nothing is removed that the confirmation did not say.
     /// </summary>
     public const string ModuleDataDependents = "urn:bullseye:problem:module-data-dependents";
 
     /// <summary>
-    /// 409, 413 or 422 (1d Task 18b): the model library did not do what was asked. The <c>reason</c> extension says why, as a code the page
+    /// 409, 413 or 422: the model library did not do what was asked. The <c>reason</c> extension says why, as a code the page
     /// says in its own words: <c>BuiltIn</c>, <c>NoSource</c>, <c>Present</c>, <c>HashDiffers</c>, <c>TooLarge</c>, <c>BadName</c>,
     /// <c>BadFamily</c>, <c>Taken</c>, <c>InUse</c>, <c>NotPending</c>, <c>NotFound</c> (not installed) or <c>NotRun</c>.
     /// </summary>
     public const string ModelLibrary = "urn:bullseye:problem:model-library";
 
-    /// <summary>503 (1d Task 18b): the AI host does not answer, so a model cannot be tested now, or an analysis replay cannot run.</summary>
+    /// <summary>503: the AI host does not answer, so a model cannot be tested now, or an analysis replay cannot run.</summary>
     public const string AiUnavailable = "urn:bullseye:problem:ai-unavailable";
 
     /// <summary>422: an analysis replay's span is longer than <c>analysis.replay_max_seconds</c>; the <c>maxSeconds</c> extension says how long.</summary>
@@ -349,7 +349,7 @@ public static class Problems
     public const string CannotDismissError = "urn:bullseye:problem:cannot-dismiss-error";
 
     /// <summary>
-    /// 409 (release plumbing, Task 8): an update was not checked for or not asked. The <c>reason</c> extension says why: <c>check-off</c>
+    /// 409: an update was not checked for or not asked. The <c>reason</c> extension says why: <c>check-off</c>
     /// (<c>updates.check</c> is off, so nothing is sent), <c>not-offered</c> (the target is not the release on offer), <c>manual-only</c>
     /// (a breaking release, another compose contract, or one past <c>minUpgradeFrom</c>), <c>updater-absent</c>, <c>busy</c> (an update
     /// is in hand), <c>pending</c> (a request waits for the updater) or <c>development-build</c> (a <c>0.0.0-*</c> build, updated by its

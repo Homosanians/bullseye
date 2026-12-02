@@ -13,7 +13,7 @@ namespace Bullseye.Control.Host.Faces;
 public sealed record FacePhotoPixels(int Width, int Height, byte[] Bgr);
 
 /// <summary>
-/// Enrolling a person from an uploaded photo (1h Q6). The browser decodes the photo and scales it down (never up) to the model test's
+/// Enrolling a person from an uploaded photo. The browser decodes the photo and scales it down (never up) to the model test's
 /// picture limits, then sends only its pixels in a <c>multipart/form-data</c> request (<c>width</c>, <c>height</c>, <c>pixels</c>): the
 /// photo's file, and the metadata in it (EXIF, GPS, the camera), never reach Bullseye. The request is read in memory under
 /// <see cref="MaxRequestBytes"/> (never buffered to a file on the disk); the face crop the AI host cuts from the pixels is the one thing
@@ -274,7 +274,7 @@ public static class FacePhotos
 }
 
 /// <summary>
-/// The faces found in uploaded photos, held a short while between the preview and the save (1h Q6): the crop (its metadata stripped) and
+/// The faces found in uploaded photos, held a short while between the preview and the save: the crop (its metadata stripped) and
 /// the face's vector, in memory only, each under a random token, for the manager who uploaded it and the module it was for. At most
 /// <see cref="MostHeld"/> in all and <see cref="MostPerUser"/> per manager, the oldest going first, each for <see cref="HeldFor"/>; a
 /// timer sweeps the expired ones every <see cref="SweepEvery"/>, so they leave memory on an idle server too. Nothing is written to the

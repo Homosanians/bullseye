@@ -88,7 +88,7 @@ test('a search for a stream setting lists it, and choosing it opens the cameras 
 });
 
 /*
- * A module's hits (module settings tabs, Task 4): its tab is the card, and opening a hit lands on
+ * A module's hits: its tab is the card, and opening a hit lands on
  * the tab with the row focused. The Save bar's refusal links lead to the same tab and row.
  */
 describe("a module's hits open its tab at the row", () => {

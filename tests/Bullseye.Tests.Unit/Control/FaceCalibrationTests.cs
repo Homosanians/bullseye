@@ -4,7 +4,7 @@ using Bullseye.Control.Domain.Settings;
 namespace Bullseye.Tests.Unit.Control;
 
 /// <summary>
-/// 1h Task 9 (D10, Q1): the match threshold proposed from an admin's reviewed matches, and the confidence words of a name. Scores are
+/// The match threshold proposed from an admin's reviewed matches, and the confidence words of a name. Scores are
 /// made up; no real face.
 /// </summary>
 public sealed class FaceCalibrationTests

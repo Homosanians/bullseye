@@ -5,7 +5,7 @@ using Bullseye.Tests.Unit.Filters;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// F5b: the switch to subscriptions. The box's path is the subscriptions, but it takes it only once F5b's re-run of F3's copy has written its key
+/// The switch to subscriptions. The box's path is the subscriptions, but it takes it only once the switchover's re-run of the subscriptions copy has written its key
 /// (<see cref="SubscriptionMigration.ResyncKey"/>): before that, or when the re-run failed, notices go by the matrix.
 /// </summary>
 public sealed class NotificationPathFlipTests

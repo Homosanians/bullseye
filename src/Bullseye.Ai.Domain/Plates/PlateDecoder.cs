@@ -11,7 +11,7 @@ public sealed record PlateDecoded(PlateRead Read, PlateFormat? Format, double Ga
 }
 
 /// <summary>
-/// Format-constrained decoding of a fixed-slot read (the reader spike of the same day). Not a replacement of characters
+/// Format-constrained decoding of a fixed-slot read (the reader comparison of the same day). Not a replacement of characters
 /// after the fact: each enabled format is decoded from the reader's own probabilities.
 /// <list type="bullet">
 /// <item>For each of the format's templates (its fields put together, each optional position in or out) no longer than the slots, each
@@ -32,17 +32,17 @@ public sealed record PlateDecoded(PlateRead Read, PlateFormat? Format, double Ga
 public static partial class PlateDecoder
 {
     /// <summary>
-    /// The largest gap a format may have to be the read's (log-probability per slot). The spike's (2026-11-10): with cct-xs-v2 and the
+    /// The largest gap a format may have to be the read's (log-probability per slot). Measured in the reader comparison (2026-11-10): with cct-xs-v2 and the
     /// Russian format, 0.1 kept 146 of 212 frames of the owner's two clips, 138 of them exact and none false, at both plate heights; tuned
     /// on the same frames it was scored on. Not a setting: it is the reader's calibration, which means nothing to an admin, and it changes
     /// with the reader.
     /// </summary>
     public const double Gate = 0.1;
 
-    /// <summary>Gaps this close are a tie, which the admin's order breaks (the spike's design note: 0.02).</summary>
+    /// <summary>Gaps this close are a tie, which the admin's order breaks (the comparison's choice: 0.02).</summary>
     public const double TieMargin = 0.02;
 
-    /// <summary>The least probability counted, so a character the reader gives none costs a finite amount (the spike's clip).</summary>
+    /// <summary>The least probability counted, so a character the reader gives none costs a finite amount (the comparison's clip).</summary>
     private const double Floor = 1e-9;
 
     /// <summary>Decodes a read into the best-fitting of <paramref name="formats"/>, given in the admin's order; unknown format when none fits.</summary>

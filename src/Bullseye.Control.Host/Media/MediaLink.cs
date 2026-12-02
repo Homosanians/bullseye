@@ -78,7 +78,7 @@ public sealed record MediaLinkSnapshot(
 public sealed record ReplacementHold(long Runs, long Database, IReadOnlyList<string> WouldStop, bool AnotherControlPlane, DateTimeOffset Since);
 
 /// <summary>
-/// Keeps the media core at the control plane's configuration (decision D3). One pass asks for the
+/// Keeps the media core at the control plane's configuration. One pass asks for the
 /// media core's status and pushes the whole desired configuration, built from one snapshot of the
 /// cameras and one of the settings, when it is due: at every connect (start and reconnect, whatever
 /// the versions say), on <see cref="Changed"/>, and whenever the media core runs another version
@@ -122,7 +122,7 @@ public sealed class MediaLink : BackgroundService
     /// <summary>How often the media core is asked while it answers.</summary>
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
 
-    /// <summary>The talk profiles a camera's maker's API is read from, for its talk target (Phase 1e): part of the build, read once.</summary>
+    /// <summary>The talk profiles a camera's maker's API is read from, for its talk target: part of the build, read once.</summary>
     private static readonly Lazy<Talk.TalkProfiles> BuiltinTalkProfiles = new(Talk.TalkProfiles.Builtin);
 
     /// <summary>The longest wait between two tries while the media core does not answer.</summary>
@@ -188,7 +188,7 @@ public sealed class MediaLink : BackgroundService
 
     /// <param name="events">The event log the event footage set is built from; without it none is sent.</param>
     /// <param name="bus">Camera events published here mark the event footage set changed.</param>
-    /// <param name="rules">Where the rows' alert footage comes from (F4, <see cref="Alerts.RulePaths"/>); none: today's review items.</param>
+    /// <param name="rules">Where the rows' alert footage comes from (<see cref="Alerts.RulePaths"/>); none: today's review items.</param>
     public MediaLink(IMediaCore media, ControlDatabase database, CameraStore cameras, SettingsStore settings, TimeProvider time, ILoggerFactory loggers, Meter meter, CaseStore? cases = null, EventStore? events = null, IEventBus? bus = null, RecordingWatch? recording = null, Alerts.EventRules? rules = null)
     {
         _recording = recording;
@@ -846,7 +846,7 @@ public sealed class MediaLink : BackgroundService
 
     /// <summary>
     /// Lets go of the ids of deleted cameras that have no footage left. A listing is not proof of
-    /// absence (Task 12's ruling), so only a whole answer counts: the media core answered for both
+    /// absence, so only a whole answer counts: the media core answered for both
     /// roles with nothing, has measured its storage, runs nothing under the id, and reports nothing
     /// that puts its index in doubt. Anything else waits for the next check.
     /// </summary>

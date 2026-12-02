@@ -8,7 +8,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Media.Host;
 
 /// <summary>
-/// How many still reads run at once in the media core, and how many wait for a place (decision D8): four read, up to eight wait
+/// How many still reads run at once in the media core, and how many wait for a place: four read, up to eight wait
 /// for two seconds, and anything past that is turned away at once. A still read opens a segment file on a request thread, so
 /// the limit keeps a search page from taking the disk from recording.
 /// </summary>

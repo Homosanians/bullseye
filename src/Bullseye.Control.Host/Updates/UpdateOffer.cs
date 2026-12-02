@@ -11,7 +11,7 @@ namespace Bullseye.Control.Host.Updates;
 /// </summary>
 public sealed record UpdateOfferModel(string Version, string Notes, bool Breaking, bool OneClick, string? ManualReason, DateTimeOffset? Published = null);
 
-/// <summary>Whether a release may be installed with one click, and the steps to install it by hand (spec D2-a, D2-b step 1, D6).</summary>
+/// <summary>Whether a release may be installed with one click, and the steps to install it by hand.</summary>
 public static class UpdateOffer
 {
     /// <summary>

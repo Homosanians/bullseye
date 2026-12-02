@@ -12,7 +12,7 @@ export interface LiveHeaderProps {
   fullscreen: { supported: boolean; enter(): void } | null;
   /** The View options control (its own button and panel). */
   viewOptions: ReactNode;
-  /** What goes before the page's title, in the start slot (Task 5b's view selector). */
+  /** What goes before the page's title, in the start slot (the view selector). */
   start?: ReactNode;
   /** The full-screen button, so that leaving full screen can put the focus back on it. */
   enterButton: RefObject<HTMLButtonElement | null>;
@@ -29,7 +29,7 @@ export interface LiveHeaderProps {
 }
 
 /**
- * What the Live screen puts in the app's top bar (Task 5a; design 2.1, PR 179 Q1): there is no
+ * What the Live screen puts in the app's top bar: there is no
  * toolbar row above the tiles. On a tablet or a desktop the end slot holds View options, then Full
  * screen. On a phone they are in the "⋯" menu: the bar has no room for them beside the title.
  */

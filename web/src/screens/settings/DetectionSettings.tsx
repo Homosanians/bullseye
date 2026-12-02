@@ -19,7 +19,7 @@ import {
 import type { SettingsScope } from './useSettingsScope';
 
 /**
- * The detection settings with a global value and a camera's override (D20): the Intelligence
+ * The detection settings with a global value and a camera's override: the Intelligence
  * page's Detection card writes the global layer, a camera panel's Detection group the camera's.
  * The model is the box's alone (`detection.model`, the Intelligence page's model choice). The
  * motion event sensitivity is listed here for the camera scopes, but drawn in Settings › Events
@@ -152,7 +152,7 @@ interface DetectionRowsProps {
 /**
  * The rows of the detection settings, one implementation for both layers: the global Detection
  * card and a camera's Detection group show the same rows with the same words. Not drawn while
- * detection is off on every camera (1f Task 4, Q8): its switch is then on Settings › Modules.
+ * detection is off on every camera: its switch is then on Settings › Modules.
  */
 export function DetectionRows(props: DetectionRowsProps) {
   return useDetectionShown() ? <DrawnDetectionRows {...props} /> : null;
@@ -262,7 +262,7 @@ function DrawnDetectionRows({ scope, layer, ptz = true }: DetectionRowsProps) {
   );
 }
 
-/** Weaker detections (filters rework F7): the box's alone, so only the global Detection card draws them. */
+/** Weaker detections: the box's alone, so only the global Detection card draws them. */
 export const WEAK_PATHS = [
   'detection.keep_weak',
   'detection.weak_floor',

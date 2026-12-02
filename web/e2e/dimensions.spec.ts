@@ -137,7 +137,7 @@ test('table: header and every row are one row token high', async ({ page }) => {
   expect(await px(cell, 'padding-left')).toBe(await token(page, '--space-2'));
 
   // The toolbar (the Cameras heading and Add camera) is 16 px above the table; the search moved
-  // into the filter column (Task 43).
+  // into the filter column.
   const toolbar = await rect(page.getByRole('button', { name: 'Add camera' }));
   expect((tops[0] ?? 0) - (toolbar.y + toolbar.height)).toBe(await token(page, '--space-4'));
 });

@@ -4,13 +4,13 @@ using Bullseye.Ai.Domain.Tier2;
 namespace Bullseye.Ai.Domain.Plates;
 
 /// <summary>
-/// What a CTC reader gives for one plate (the plate scripts spike, 2026-11-14): for each of its <see cref="Frames"/>, left to right, a
+/// What a CTC reader gives for one plate (the plate scripts comparison, 2026-11-14): for each of its <see cref="Frames"/>, left to right, a
 /// log-probability for its blank (class 0) and for every character of its <see cref="Alphabet"/> (classes 1 on). The formats are decoded
 /// from all of them (<see cref="PlateDecoder.DecodeSequence"/>), never from the likeliest characters alone.
 /// </summary>
 public sealed class PlateSequence
 {
-    /// <summary>The least probability counted, so a class the reader gives none costs a finite amount (the spike's clip).</summary>
+    /// <summary>The least probability counted, so a class the reader gives none costs a finite amount (the comparison's clip).</summary>
     internal const double Floor = 1e-9;
 
     private readonly float[] _logProbabilities;
@@ -78,7 +78,7 @@ public interface IPlateSequenceReader : IDisposable
 public sealed record PlateDecider(string Model, string ModelVersion, bool Calibrated);
 
 /// <summary>
-/// Which reader reads a format (the plate scripts spike's "per-script reader chosen by the camera's formats"), decided by
+/// Which reader reads a format (one reader per script, chosen by the camera's formats), decided by
 /// the format's characters alone, so no country is named in code: the fixed-slot reader (cct-xs-v2, 0-9 and A-Z) every format it can read,
 /// a format with letters outside it the first CTC reader whose characters cover all of its, none when no reader does (the format is passed
 /// over, as before). Pure.

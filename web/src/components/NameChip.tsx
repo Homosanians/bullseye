@@ -5,7 +5,8 @@ import styles from './NameChip.module.css';
 
 /**
  * A person's name inside a sentence, as inline code is in a document: a rounded chip a step above
- * its surface, in the sentence's own size. A press copies the name with the copy button's feedback: a
+ * its surface, in the sentence's own size. A press copies the name with the
+ * copy button's feedback: a
  * check and "Copied" in the chip for a moment, said by a polite live region. The chip's name is
  * the person's name, so a sentence or a heading around it still reads whole.
  */

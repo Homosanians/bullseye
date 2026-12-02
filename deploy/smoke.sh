@@ -63,7 +63,7 @@ owners="$(in_box 'stat -c %u "/proc/$(cat /tmp/bullseye-media.pid)" "/proc/$(cat
 [ "$owners" = "1654 1654 " ] || fail "the processes run as user(s) '$owners', not 1654"
 
 # The media core listens on the analysis feed's socket by default, in a directory for its owner only, and says
-# nothing of a socket it could not make (Phase 1d Task 7). Whether an AI host runs does not matter here.
+# nothing of a socket it could not make. Whether an AI host runs does not matter here.
 feed_socket_ok() { in_box 'test -S /data/run/media-feed.sock && [ "$(stat -c %a /data/run)" = 700 ]'; }
 feed_socket_ok || fail "the media core does not listen on /data/run/media-feed.sock in a directory of mode 700"
 no_feed_socket_error "$(compose logs bullseye 2>&1)" || fail "the media core could not make the analysis feed's socket"
@@ -93,7 +93,7 @@ linked || fail "the control plane did not link to the media core again"
 # The killed core left its socket file behind; the new one removed it and listens again.
 feed_socket_ok || fail "the media core started again without the analysis feed's socket"
 
-# The AI host (Phase 1d Task 11). It runs only while its marker exists; made here, the supervisor starts it within a
+# The AI host. It runs only while its marker exists; made here, the supervisor starts it within a
 # poll, and the stop below then proves that the three processes stop in order.
 in_box 'mkdir -p /data/ai && touch /data/ai/run'
 ai_up() { in_box 'test -s /tmp/bullseye-ai.pid && dotnet /app/ai/Bullseye.Ai.Host.dll --health' >/dev/null 2>&1 </dev/null; }
@@ -127,7 +127,7 @@ in_box 'test -s /app/licenses/onnxruntime/LICENSE && test -s /app/licenses/onnxr
   fail "ONNX Runtime's licence or its ThirdPartyNotices.txt is missing from /app/licenses/onnxruntime"
 in_box 'test -s /app/licenses/ffmpeg-autogen/LICENSE.txt' </dev/null || fail "FFmpeg.AutoGen's licence is missing from /app/licenses/ffmpeg-autogen"
 
-# The_release_image_holds_no_test_detector (D19): no colorblob family and no user entry for it; those are the e2e image's.
+# The_release_image_holds_no_test_detector: no colorblob family and no user entry for it; those are the e2e image's.
 [ -z "$(in_box 'find /app -name Bullseye.Ai.Testing.dll' </dev/null)" ] || fail "The_release_image_holds_no_test_detector: Bullseye.Ai.Testing.dll is in the image"
 in_box 'test ! -e /data/models/models.json' </dev/null || fail "The_release_image_holds_no_test_detector: the image seeds /data/models/models.json"
 
@@ -136,8 +136,8 @@ compose stop --timeout 25
 code="$(docker inspect --format '{{.State.ExitCode}}' "$(compose ps --all --quiet bullseye)")"
 [ "$code" = 0 ] || fail "the container stopped with exit code $code, not 0"
 
-# What the image weighs, and with a second image named, what it grew by against that one (Task 1's V4 expects the CPU-only
-# image to grow by about 200 MB; over 600 MB is the owner's call, Q4).
+# What the image weighs, and with a second image named, what it grew by against that one (the CPU-only
+# image is expected to grow by about 200 MB; over 600 MB needs the owner's decision).
 size="$(docker image inspect --format '{{.Size}}' "$image")"
 echo "image size: $((size / 1000000)) MB ($size bytes)"
 if [ -n "$baseline" ]; then

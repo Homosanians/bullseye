@@ -8,7 +8,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Tier2;
 
-/// <summary>One job of the tier-2 queue (1f D5): an object's window for one module, of one class, with its attempts so far.</summary>
+/// <summary>One job of the tier-2 queue: an object's window for one module, of one class, with its attempts so far.</summary>
 public sealed record Tier2QueuedJob(
     string Id,
     string? ObjectId,
@@ -52,7 +52,7 @@ public sealed record Tier2BacklogRow(string CameraId, string Module, string Klas
 public sealed record Tier2UsageRow(DateTimeOffset Hour, string CameraId, string Module, double AcceleratorSeconds, double WallSeconds, IReadOnlyDictionary<string, int> Skipped);
 
 /// <summary>
-/// The persistent tier-2 queue (1f D5): <c>tier2_jobs</c> and <c>tier2_usage</c> in <c>logs.sqlite</c>, with the objects it serves, so
+/// The persistent tier-2 queue: <c>tier2_jobs</c> and <c>tier2_usage</c> in <c>logs.sqlite</c>, with the objects it serves, so
 /// it survives a restart of the control host and of the AI host, and the events purge removes an object's jobs with it. Skipped work is
 /// counted per hour, camera and module in <c>tier2_usage.skipped</c> (never silent). May be used from several threads.
 /// </summary>
@@ -192,7 +192,7 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
         // Jobs queued together (a re-index run's) share their enqueue time: among them the earliest window goes first, so a run's scene
-        // moments are read in time order (1g Task 12), then the id.
+        // moments are read in time order, then the id.
         command.CommandText = """
             SELECT id, camera_id, module, klass, enqueued_ms FROM (
                 SELECT id, camera_id, module, klass, enqueued_ms,
@@ -257,7 +257,7 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
 
     /// <summary>
     /// The latest moment of a live scene job (no object, not a re-index's or the catch-up's) of the module on the camera still queued or running; null when
-    /// there is none (1g Task 12: a re-index's walk stops before it, across restarts).
+    /// there is none (a re-index's walk stops before it, across restarts).
     /// </summary>
     public DateTimeOffset? LatestLiveScene(string cameraId, string module)
     {

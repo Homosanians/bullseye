@@ -2,7 +2,7 @@ using Bullseye.Media.Host;
 
 namespace Bullseye.Tests.Unit.Host;
 
-/// <summary>The analysis feed's settings of serve mode, as the environment gives them (Phase 1d Task 7).</summary>
+/// <summary>The analysis feed's settings of serve mode, as the environment gives them.</summary>
 public class ServeOptionsFeedTests
 {
     private static ServeOptions From(params (string Name, string Value)[] set) =>

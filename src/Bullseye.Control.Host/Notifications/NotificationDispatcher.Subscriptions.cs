@@ -11,20 +11,20 @@ using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Notifications;
 
-/// <summary>Which path the dispatcher sends by (F3).</summary>
+/// <summary>Which path the dispatcher sends by.</summary>
 public enum NotificationPath
 {
     /// <summary>Today's: each user's matrix of triggers, and the rules' mutes.</summary>
     Matrix,
 
-    /// <summary>The subscriptions to filters (R4): the path the box switches to in F5; the matrix path is deleted in F8.</summary>
+    /// <summary>The subscriptions to filters: the path the box switches to; the matrix path goes when the old routes do.</summary>
     Subscriptions,
 }
 
 /// <summary>
-/// The one place the box chooses its notification path (F3): the subscriptions since F5b. The box takes it only once F5b's re-run has written
+/// The one place the box chooses its notification path: the subscriptions since the switchover. The box takes it only once its re-run has written
 /// <see cref="SubscriptionMigration.ResyncKey"/> (<see cref="Alerts.FilterPaths"/>; <c>NotificationPathFlipTests</c>): until then, and while
-/// the re-run fails, it stays on the matrix. F5b built F3's preconditions:
+/// the re-run fails, it stays on the matrix. The switchover built the subscriptions copy's preconditions:
 /// <list type="bullet">
 /// <item>the re-run of the copy (<see cref="Alerts.Switchover"/>): the users added since, the matrix rows changed since, the mutes as pauses of
 /// the muter's own subscription only, and the rules made or changed since, the pending ones included; after it, the old routes' writes keep
@@ -43,11 +43,11 @@ public static class NotificationPaths
 public sealed record NotificationPathChoice(NotificationPath Path);
 
 /// <summary>
-/// The subscription path (R4, R7). Only the filters that carry a subscription are checked, in memory against the new or updated
+/// The subscription path. Only the filters that carry a subscription are checked, in memory against the new or updated
 /// event; every other filter costs nothing here.
 /// <list type="bullet">
 /// <item><b>A system filter</b> notices at the change its trigger names (<see cref="NotificationRules.TriggerOf"/>), as its matrix row did.</item>
-/// <item><b>Any other filter</b> notices when the event passes it. A filter made from an alert rule also waits, until F8 retires today's matching,
+/// <item><b>Any other filter</b> notices when the event passes it. A filter made from an alert rule also waits, until today's matching is retired,
 /// for that rule's match in the event: its notice is worded from the match (the zones, the moment), as today.</item>
 /// <item><b>Once per track per subscription</b> (the notice log), and at most once per event, phase, user and channel (the delivery log), so a
 /// track two filters match is told once, by the first in the rules' push order.</item>
@@ -75,22 +75,22 @@ public sealed partial class NotificationDispatcher
     private readonly DeliverySettingsStore? _delivery;
     private readonly DeliveryPipeline _pipeline;
 
-    /// <summary>The modules' lists (1f Task 14): a list match's list name and cooldown; null: no list match is told.</summary>
+    /// <summary>The modules' lists: a list match's list name and cooldown; null: no list match is told.</summary>
     public ListStore? Lists { get; init; }
 
     /// <summary>
-    /// Who reads each module's lists beyond its feature (PR 458 review): a list's notice names who matched, so a user its module's rule
+    /// Who reads each module's lists beyond its feature (PR 458): a list's notice names who matched, so a user its module's rule
     /// refuses is told nothing of it. Null: no module has a rule of its own.
     /// </summary>
     public Modules.ListReaders? ListReaders { get; init; }
 
-    /// <summary>The lists' cooldowns (1f D14); null: no list match is held.</summary>
+    /// <summary>The lists' cooldowns; null: no list match is held.</summary>
     public ListCooldowns? Cooldowns { get; init; }
 
     /// <summary>The modules: whose read a list match is, for the address of its crop; null: a list match's notice has no picture.</summary>
     public Bullseye.Control.Host.Modules.ModuleRegistry? Registry { get; init; }
 
-    /// <summary>What a <c>describes</c> condition reads (1g D14): a sentence's kept vectors and an object's best score; null: none passes.</summary>
+    /// <summary>What a <c>describes</c> condition reads: a sentence's kept vectors and an object's best score; null: none passes.</summary>
     public SmartSearch.FilterVectors? Vectors { get; init; }
 
     private readonly Lock _listGate = new();
@@ -140,7 +140,7 @@ public sealed partial class NotificationDispatcher
     }
 
     /// <summary>
-    /// The event with its urgency read from the rules' verdict once events' urgency comes from the rules on filters (F5b; the notice's
+    /// The event with its urgency read from the rules' verdict once events' urgency comes from the rules on filters (the notice's
     /// "Critical:"): an alert's words say critical when the verdict holds its rule's filter and that filter's urgency rule is critical, as
     /// before its match's urgency did. Unchanged on today's path, and for an event with no alert words.
     /// </summary>
@@ -156,7 +156,7 @@ public sealed partial class NotificationDispatcher
     }
 
     /// <summary>
-    /// The admins' one-time notice at the switch (owner: "N subscriptions used to notify only while armed and now always do"): once, when the
+    /// The admins' one-time notice at the switch, that N subscriptions used to notify only while armed and now always do (owner): once, when the
     /// box goes by subscriptions, and only when N &gt; 0. Every active admin, on every channel that can reach them; a failure is logged, not retried.
     /// </summary>
     public async Task TellArmedOnlyAsync(CancellationToken cancellation)
@@ -171,7 +171,7 @@ public sealed partial class NotificationDispatcher
             "#/events/notifications", now);
         foreach (UserRecord admin in _accounts.ListUsers().Where(user => user.Role == Role.Admin && user.Status == UserStatus.Active))
         {
-            // Told per admin, marked before the send (review finding 7): a stop leaves the others for the next start, and no one is told twice.
+            // Told per admin, marked before the send: a stop leaves the others for the next start, and no one is told twice.
             if (cancellation.IsCancellationRequested)
             {
                 return;
@@ -224,7 +224,7 @@ public sealed partial class NotificationDispatcher
             return;
         }
 
-        // R7: only the filters that carry a subscription, each checked once for the change.
+        // Only the filters that carry a subscription, each checked once for the change.
         Lazy<(FilterEvent Event, FilterContext Context)> read = new(() => ReadForFilters(e));
         Lazy<StoredVerdict?> verdict = new(() => _eventRules is { Path: Alerts.RulePath.FilterRules } rules ? rules.NoteFull(e) : null);
         var noticing = new Dictionary<string, Noticing>(StringComparer.Ordinal);
@@ -437,7 +437,7 @@ public sealed partial class NotificationDispatcher
             DateTimeOffset now = _time.GetUtcNow();
             if (_notices!.Find(due.EventId, due.Phase, due.UserId, due.Channel) is null && Enum.TryParse(due.Phase, ignoreCase: true, out EventPhase _))
             {
-                // Taken by the matrix before the switch (no notice log row): finished on the matrix's terms, never dropped (review finding 6).
+                // Taken by the matrix before the switch (no notice log row): finished on the matrix's terms, never dropped.
                 await RetryByMatrixAsync(due, cancellation).ConfigureAwait(false);
                 continue;
             }
@@ -490,14 +490,14 @@ public sealed partial class NotificationDispatcher
     /// </summary>
     private sealed record Noticing(string Trigger, BoxEvent Words, string? Match, int Held = 0)
     {
-        /// <summary>For a module's read told as its object (1g D4): its detection event, whose notice to a subscription stands for the read's.</summary>
+        /// <summary>For a module's read told as its object: its detection event, whose notice to a subscription stands for the read's.</summary>
         public string? Detection { get; init; }
 
         /// <summary>The phase the notice is delivered under; null for the change's own.</summary>
         public EventPhase? Phase { get; init; }
 
         /// <summary>
-        /// Cameras down together noticed by the camera offline filter (owner's review of PR 398): for anyone, admin or not, told of camera offline
+        /// Cameras down together noticed by the camera offline filter (owner, PR 398): for anyone, admin or not, told of camera offline
         /// who would not be told of the group by its own row, as they were told of each camera before groups. Worded with only the cameras they
         /// may see.
         /// </summary>
@@ -552,9 +552,9 @@ public sealed partial class NotificationDispatcher
 
     /// <summary>
     /// What a filter notices of this change; null when nothing. A system filter: its own trigger, when the change gives it. A filter made from an
-    /// alert rule (until F8 retires today's matching): when the event passes the filter and today's matching kept the rule's match on it, worded
+    /// alert rule (until today's matching is retired): when the event passes the filter and today's matching kept the rule's match on it, worded
     /// from that match (its zones, its moment, its priority), whichever update brought it. Any other: a camera event's row at its start, when the
-    /// event passes it (a filter with no wording of its own yet tells nothing; F5 and F6 word them).
+    /// event passes it (a filter with no wording of its own yet tells nothing until its wording is added).
     /// </summary>
     private Noticing? NoticingOf(Filter filter, EventChange change, string? changeTrigger, Lazy<(FilterEvent Event, FilterContext Context)> read, Lazy<StoredVerdict?> verdict)
     {
@@ -609,7 +609,7 @@ public sealed partial class NotificationDispatcher
             return change.Phase == EventPhase.Started ? new Noticing(row, e, null) : EnrichedNoticing(filter, change, row, read.Value);
         }
 
-        // 1g D4: a module's read (one event per track, revised as surer reads come) passed by a filter that reads it is told as its object's
+        // A module's read (one event per track, revised as surer reads come) passed by a filter that reads it is told as its object's
         // detection would be, at the first change it passes; the notice log tells each subscription of one event once, so a later revision
         // never tells it again. A subscription the notice log shows was told of the track's detection ("person OR red top") is not told of its
         // read as well (Detection), so one track is one notice; one never told of it (a zone entered later, a filter changed since) is.
@@ -676,7 +676,7 @@ public sealed partial class NotificationDispatcher
             : null;
 
     /// <summary>
-    /// What a filter with a <c>list_match</c> notices (1f Task 14): a read on one of its lists, at the read's first change and at each better
+    /// What a filter with a <c>list_match</c> notices: a read on one of its lists, at the read's first change and at each better
     /// read after, never a low read nor a re-index's (<see cref="ListMatchCondition.QuietKey"/>). The first of its lists the read is on whose
     /// cooldown lets it through (per list, identity and camera, <see cref="ListCooldowns"/>) words the notice; when every one holds it,
     /// nothing. The camera's break never holds it.
@@ -707,7 +707,7 @@ public sealed partial class NotificationDispatcher
 
     /// <summary>
     /// The cooldown's answer for this list on this event: asked once per (event, list); the list's own cooldown, else its module's setting for
-    /// its lists (its manifest's <c>tier2.listCooldown</c>, 1h Task 11), else the camera's break.
+    /// its lists (its manifest's <c>tier2.listCooldown</c>), else the camera's break.
     /// </summary>
     private ListCooldownDecision ListDecision(string eventId, IdentityList list, string identityId, string cameraId)
     {
@@ -897,12 +897,12 @@ public sealed partial class NotificationDispatcher
     private (FilterEvent Event, FilterContext Context) ReadForFilters(BoxEvent e) => FilterEvents.Read(e, _objects, _zones, _settings, Vectors, alerting: true, events: _events);
 }
 
-/// <summary>How the host reads one event for the filters' in-memory form (the dispatcher's subscriptions, F3; the rules' reader, F4).</summary>
+/// <summary>How the host reads one event for the filters' in-memory form (the dispatcher's subscriptions; the rules' reader).</summary>
 public static class FilterEvents
 {
     /// <summary>
     /// The event as a filter's in-memory form reads it: its data as now, its object as the log holds it, a module's read's object (its data's
-    /// <see cref="FilterEvent.ObjectKey"/>, 1g D4), the zones and cameras of the moment, and, given <paramref name="vectors"/>, the
+    /// <see cref="FilterEvent.ObjectKey"/>), the zones and cameras of the moment, and, given <paramref name="vectors"/>, the
     /// <c>describes</c> condition's lookups. <paramref name="alerting"/> for a reading that can alert (a notice, a rule, autotrack:
     /// <see cref="FilterContext.Alerting"/>); off for the explain view. Given <paramref name="events"/>, the mode the event started in as the log
     /// stored it (<see cref="FilterEvent.Mode"/>), never the mode of the moment: an update after a switch reads the mode it started in.
@@ -945,7 +945,7 @@ public static class FilterEvents
     }
 
     /// <summary>
-    /// The context of a filter's query form over the whole box (F5's feed, Search and preview): every camera's zones of the moment, the box's
+    /// The context of a filter's query form over the whole box (the feed, Search and preview): every camera's zones of the moment, the box's
     /// clock, and every camera's detector switch and counted events, as <see cref="Read"/> gives them for one camera; given
     /// <paramref name="vectors"/>, the <c>describes</c> condition's sentence vectors.
     /// </summary>
@@ -966,7 +966,7 @@ public static class FilterEvents
         return vectors?.Over(context) ?? context;
     }
 
-    // The camera as the counted condition reads it: the retired events.counted as it stood (F8 item 7), so a filter that still holds it
+    // The camera as the counted condition reads it: the retired events.counted as it stood, so a filter that still holds it
     // passes what it passed.
     private static FilterCamera FilterCamera(string camera, SettingsStore settingsStore) =>
         new(camera, settingsStore.Resolve(camera).Settings.DetectionEnabled,

@@ -7,7 +7,8 @@ using Bullseye.Security;
 namespace Bullseye.Control.Host.Hosting;
 
 /// <summary>
-/// The server's own certificate authority, made once. A phone trusts only a CA certificate the user installs, never a self-signed
+/// The server's own certificate authority, made once (a local CA for now, a proxy later, owner,
+/// 2026-10-28). A phone trusts only a CA certificate the user installs, never a self-signed
 /// server certificate, so the box issues its HTTPS certificate from this CA and the user installs
 /// the CA on the phone (Settings › Network). Name constraints, marked critical, limit it to the
 /// private and local addresses and names in <see cref="PermittedNetworks"/> and

@@ -243,7 +243,7 @@ export function explainPanel(explain: EventExplain, names: SummaryNames): Explai
     const condition = all[line.index];
     const mark = line.state === 'matched' ? 'matched' : 'not_matched';
     // A module's kind in its module's words: the value the event had, its word and score ("red,
-    // strong 0.91"), never a percentage (1g D13).
+    // strong 0.91"), never a percentage.
     const own = condition === undefined ? undefined : names.conditions?.[condition.kind];
     if (own !== undefined && condition !== undefined && line.state !== 'counted_at_the_time')
       return { mark, ...own.explain(condition, line) };

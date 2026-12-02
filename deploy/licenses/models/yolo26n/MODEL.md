@@ -1,6 +1,6 @@
 # YOLO26n (the built-in default detector)
 
-The entry `yolo26n` of `src/Bullseye.Ai.Inference/models.json`.
+The entry `yolo26n` of `src/Bullseye.Ai.Inference/models.json`, added as the more promising model.
 
 - **File:** `yolo26n.onnx`, 10,079,458 bytes, SHA-256 `8402eae99c37568d0816364766c780ce1c2a63665cbb66b099a9807512c7b9ca`
   (since 2026-11-19, a dynamic-input export; the fixed 640 x 640 file before it was 9,942,036 bytes, `88690e11…2ed0`).

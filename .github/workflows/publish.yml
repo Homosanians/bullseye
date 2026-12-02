@@ -76,7 +76,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The detector model files (D25): the assets of this repository's private models release, into the git-ignored models/,
+      # The detector model files: the assets of this repository's private models release, into the git-ignored models/,
       # each checked against its SHA-256 in models.json. The build checks them again.
       - name: Fetch the detector models
         env:
@@ -278,7 +278,7 @@ jobs:
           if [ -n "$DIGEST" ]; then docker image rm "$IMAGE@$DIGEST" >/dev/null 2>&1 || true; fi
 
   # A version tag's draft release, in three jobs, each with only the rights its steps need:
-  # - release-assets makes release.json (spec D2-d), the compose file, the environment template, the install script
+  # - release-assets makes release.json, the compose file, the environment template, the install script
   #   (deploy/install.sh) and SHA256SUMS over them, and hands them on as artifacts;
   # - release-sign, once the repository is public, signs SHA256SUMS keyless (SHA256SUMS.sigstore.json); it alone besides the
   #   image's sign job holds an OIDC token;

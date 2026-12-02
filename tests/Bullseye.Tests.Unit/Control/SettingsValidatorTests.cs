@@ -400,7 +400,7 @@ public class SettingsValidatorTests
     [Fact]
     public void A_jurisdiction_is_none_or_the_id_of_a_preset()
     {
-        // 1h Task 10: an unknown id is refused, not taken silently for no preset.
+        // An unknown id is refused, not taken silently for no preset.
         AssertProblems(new SettingsLayer { Jurisdiction = "eu" }, SettingLayer.Global, SettingPaths.Jurisdiction);
         Assert.Empty(SettingsValidator.Validate(new SettingsLayer { Jurisdiction = "none" }, SettingLayer.Global));
         Assert.All(

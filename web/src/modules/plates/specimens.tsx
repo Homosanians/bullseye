@@ -194,7 +194,7 @@ function AddToListSpecimen() {
   );
 }
 
-/** The keyframe hint (1f Task 1): under the cameras plates runs on, in the module's own words. */
+/** The keyframe hint: under the cameras plates runs on, in the module's own words. */
 function KeyframeHintSpecimen() {
   const { t } = useTranslation('core');
   const hint = keyframeHintOf('plates');
@@ -240,7 +240,7 @@ function KeyframeHintSpecimen() {
   );
 }
 
-/** The Events page's Plate and List groups (1f Task 18), and a result's read. */
+/** The Events page's Plate and List groups, and a result's read. */
 function SearchSpecimen() {
   const [text, setText] = useState('A12?BC45');
   const [lists, setLists] = useState<ReadonlySet<string>>(() => new Set(['list-staff']));
@@ -303,7 +303,7 @@ const PLACES_PICTURE = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a4a5c"/><stop offset="1" stop-color="#1c2229"/></linearGradient></defs><rect width="320" height="180" fill="url(#g)"/><path d="M0 180 L130 95 L190 95 L320 180 Z" fill="#2b3036"/><rect x="246" y="5" width="60" height="7" fill="#d8dde3"/><rect x="15" y="156" width="34" height="9" fill="#9aa4ae"/></svg>',
 )}`;
 
-/** The on-screen text places of one camera (plates precision, Task 5), as the Licence plates tab draws them. */
+/** The on-screen text places of one camera, as the Licence plates tab draws them. */
 function PlacesSpecimen() {
   const { t } = useTranslation('core');
   const at = new Date(NOW - 3_600_000).toISOString();
@@ -372,31 +372,31 @@ export const SPECIMENS: readonly Specimen[] = [
   {
     id: 'plate-reads',
     title: 'Plate reads',
-    rule: "The Plates screen's Recent reads (1f Task 17): one row per read, never a wide table, so a phone never scrolls sideways. The plate's crop in its own 4 by 1 slot (StillImage aspect), the text as read in the mono face, the camera and the time, the plate format in words on its own muted line (the country's name in the user's language, Unknown format for a read that fits no enabled format, nothing for a read stored before formats; never a flag, a code or a percentage), how a search matched in words (Similar characters, Near match, one character off, Part of the plate; a part, or a part one character off, marked in the plate with a tint, the text kept as it is), the confidence in a word, the lists as neutral badges and the known vehicle's name. The row is a link that plays its moment from Bullseye's lead-in.",
+    rule: "The Plates screen's Recent reads: one row per read, never a wide table, so a phone never scrolls sideways. The plate's crop in its own 4 by 1 slot (StillImage aspect), the text as read in the mono face, the camera and the time, the plate format in words on its own muted line (the country's name in the user's language, Unknown format for a read that fits no enabled format, nothing for a read stored before formats; never a flag, a code or a percentage), how a search matched in words (Similar characters, Near match, one character off, Part of the plate; a part, or a part one character off, marked in the plate with a tint, the text kept as it is), the confidence in a word, the lists as neutral badges and the known vehicle's name. The row is a link that plays its moment from Bullseye's lead-in.",
     draw: () => <ReadsSpecimen />,
   },
   {
     id: 'plate-search',
     title: "A module's search filters",
-    rule: "The Events page (1f Task 18): a module that is on adds its groups under the core's in the filter column, found by file (searchFilters.tsx), in its own words. Plate asks a plate's text (? one character, * any run, similar characters alike, one character off without a wildcard, from three characters any plate holding it, and from four one character off: said in its (i)); List a read on any of the lists ticked. They are the filter conditions (text_match, list_match) in the search's words. A result shows the read (reads.tsx) in words: the plate, its format, the confidence word; the details add the lists and an administrator's Add to list. Nothing of a module is drawn or asked while it is off.",
+    rule: "The Events page: a module that is on adds its groups under the core's in the filter column, found by file (searchFilters.tsx), in its own words. Plate asks a plate's text (? one character, * any run, similar characters alike, one character off without a wildcard, from three characters any plate holding it, and from four one character off: said in its (i)); List a read on any of the lists ticked. They are the filter conditions (text_match, list_match) in the search's words. A result shows the read (reads.tsx) in words: the plate, its format, the confidence word; the details add the lists and an administrator's Add to list. Nothing of a module is drawn or asked while it is off.",
     draw: () => <SearchSpecimen />,
   },
   {
     id: 'add-to-list',
     title: 'Add to list',
-    rule: 'Anything a module reads (a plate now, a face in 1h) goes on a list through one dialog (AddToListDialog, web/src/components): the lists there are, or a new one by name. Add is busy until Bullseye answers and the dialog closes on success; a refused name is said under its field, any other refusal marked on Add.',
+    rule: 'Anything a module reads (a plate or a face) goes on a list through one dialog (AddToListDialog, web/src/components): the lists there are, or a new one by name. Add is busy until Bullseye answers and the dialog closes on success; a refused name is said under its field, any other refusal marked on Add.',
     draw: () => <AddToListSpecimen />,
   },
   {
     id: 'on-screen-text-places',
     title: 'On-screen text places',
-    rule: "Settings › Intelligence › Licence plates, after its settings (plates precision, Task 5): the module's own panel (modulePanel.tsx, found by the core through ModulePanelSlot), for administrators, while plates are on, and nothing at all while no place is learned. One sub-heading per camera, Ignored as on-screen text: 2 places, Dune; the camera's snapshot small with an outline over each place (PlacesPicture), left out when there is no picture; then each place a SettingRow whose label says where it lies in words (Top right, about 20% wide) and whose control is a secondary Forget. Forget is busy on its button and the row leaves on success; a refusal marks the button. What Forget does is in the card's (i).",
+    rule: "Settings › Intelligence › Licence plates, after its settings: the module's own panel (modulePanel.tsx, found by the core through ModulePanelSlot), for administrators, while plates are on, and nothing at all while no place is learned. One sub-heading per camera, Ignored as on-screen text: 2 places, Dune; the camera's snapshot small with an outline over each place (PlacesPicture), left out when there is no picture; then each place a SettingRow whose label says where it lies in words (Top right, about 20% wide) and whose control is a secondary Forget. Forget is busy on its button and the row leaves on success; a refusal marks the button. What Forget does is in the card's (i).",
     draw: () => <PlacesSpecimen />,
   },
   {
     id: 'keyframe-hint',
     title: 'Keyframe hint',
-    rule: "Settings › Modules, a module's panel (1f Task 1, Task 19): a read comes about one keyframe gap after the frame, so under its Cameras plates names the ticked cameras whose main stream's keyframes are further apart than 2 s, with what to change. Its words are the module's (cameraHint.ts), found by the core through keyframeHintOf.",
+    rule: "Settings › Modules, a module's panel: a read comes about one keyframe gap after the frame, so under its Cameras plates names the ticked cameras whose main stream's keyframes are further apart than 2 s, with what to change. Its words are the module's (cameraHint.ts), found by the core through keyframeHintOf.",
     draw: () => <KeyframeHintSpecimen />,
   },
 ];

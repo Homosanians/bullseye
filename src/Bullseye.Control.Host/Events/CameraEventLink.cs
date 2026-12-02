@@ -92,7 +92,7 @@ public interface ICameraClockOffsets
     TimeSpan? OffsetOf(string cameraId);
 }
 
-/// <summary>The offsets the camera clock watch (Task 34) measured, for dating events.</summary>
+/// <summary>The offsets the camera clock watch measured, for dating events.</summary>
 public sealed class CameraClockOffsets(Time.CameraClockWatch clocks) : ICameraClockOffsets
 {
     public TimeSpan? OffsetOf(string cameraId) => clocks.OffsetOf(cameraId);

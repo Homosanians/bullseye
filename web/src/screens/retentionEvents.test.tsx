@@ -21,7 +21,7 @@ import {
 /*
  * Event footage: its share by default (the Standard preset), off, fixed days per quality or a share of the space, with the
  * quality and its split, on the global page and in a camera's panel, under both strategies. The grid's
- * event cells write the mode, the days and the quality (retention grid plan, Task 6); the share's
+ * event cells write the mode, the days and the quality; the share's
  * percent and split are under Space split; what a choice costs is worked out below.
  */
 
@@ -63,7 +63,7 @@ function renderSettings(box: MockControlPlane = createMockControlPlane()) {
 
 const retention = async () =>
   openSpaceSplit(await screen.findByRole('form', { name: 'Retention' }));
-/** The grid's event cells write the mode, the event days and the quality (retention grid plan, Task 6). */
+/** The grid's event cells write the mode, the event days and the quality. */
 const eventCell = (form: HTMLElement, quality: 'high' | 'low') =>
   within(form).getByRole('button', { name: new RegExp(`^Events, ${quality} quality`) });
 /** The phone's sheet comes in with a transition that jsdom never ends. */

@@ -28,7 +28,7 @@ public enum EnrolOutcome
 public sealed record EnrolResult(EnrolOutcome Outcome, FaceSample? Sample, EnrolVerdict? Verdict);
 
 /// <summary>
-/// Adds a sighting's face to a person's gallery (1h Task 7, D8). A sighting is a person track: its id is the track's object id, so it is
+/// Adds a sighting's face to a person's gallery. A sighting is a person track: its id is the track's object id, so it is
 /// known whether or not the face event was recorded, and a sample's <c>source_object_id</c> names it. Of the track's faces
 /// with a vector, the best that may be a sample (<see cref="FaceEnrolment"/>: at least 80 px and the camera's <see cref="Domain.Settings.SettingPaths.FaceMinSize"/>, not
 /// small, quality at least the floor) becomes it: its crop copied into the gallery as a file of its own, its vector and model kept with it.
@@ -187,7 +187,7 @@ public sealed class FaceGallery(string module, FacePeople people, FaceSampleStor
     }
 
     /// <summary>
-    /// Adds a face from an uploaded photo to the person (1h Q6): its crop written into the gallery as a file of its own, its vector and model
+    /// Adds a face from an uploaded photo to the person: its crop written into the gallery as a file of its own, its vector and model
     /// kept with it, source <c>upload</c> and no camera. The 20-sample cap and its lowest-quality rule are the store's, as for a sighting:
     /// <see cref="EnrolOutcome.NotBetter"/> when the person has 20 at least as good, and then no file is left.
     /// </summary>

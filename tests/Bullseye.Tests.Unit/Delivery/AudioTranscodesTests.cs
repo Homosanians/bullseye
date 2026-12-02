@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Tests.Unit.Delivery;
 
-/// <summary>The live transcodes (Phase 1e, Task 8, D8): one per camera, stream and target, shared, stopped 10 s after the last listener.</summary>
+/// <summary>The live transcodes: one per camera, stream and target, shared, stopped 10 s after the last listener.</summary>
 public sealed class AudioTranscodesTests : IDisposable
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);

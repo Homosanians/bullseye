@@ -19,7 +19,7 @@ public enum ZoneKind
 
     /// <summary>
     /// Blacked out wherever the picture is shown: live, playback, stills, crops and exports ("a privacy mask over everything"). Detection
-    /// still sees what is under it: the spec masks at display, and inside the recording only later. It takes no labels, hours or size,
+    /// still sees what is under it: the design masks at display, and inside the recording only later. It takes no labels, hours or size,
     /// and is never sent to the AI host.
     /// </summary>
     PrivacyMask,
@@ -31,7 +31,7 @@ public readonly record struct ZonePoint(double X, double Y);
 /// <summary>
 /// A zone as it is kept: checked by <see cref="ZoneRules"/>. <paramref name="Labels"/> are an object mask's (empty: every label).
 /// A <see cref="ZoneKind.Zone"/>'s <paramref name="Labels"/> and <paramref name="Schedule"/> are only ever those of an alert zone from
-/// before a project decision, read by day one (<c>DayOneRules</c>) and never answered. <paramref name="Schedule"/> null means always, and <paramref name="MinBoxHeight"/> is percent of the frame height (D27), null for
+/// before a project decision, read by day one (<c>DayOneRules</c>) and never answered. <paramref name="Schedule"/> null means always, and <paramref name="MinBoxHeight"/> is percent of the frame height, null for
 /// the camera's <c>detection.min_box_height</c>. <paramref name="Color"/> names a colour token of the design system.
 /// </summary>
 public sealed record Zone(
@@ -62,7 +62,7 @@ public sealed record ZoneProblem(string Path, string Message);
 public sealed record ZoneCheck(IReadOnlyList<Zone> Zones, IReadOnlyList<ZoneProblem> Problems);
 
 /// <summary>
-/// The rules of a camera's zones (1d D9; the validation of <c>PUT devices/{id}/zones</c>): at most 16 zones and masks,
+/// The rules of a camera's zones (the validation of <c>PUT devices/{id}/zones</c>): at most 16 zones and masks,
 /// each with 3 to 24 points within the picture (hard limits against a denial of service by anyone with write rights); a name of 1 to
 /// 40 characters, one per camera whatever its case; labels on an object mask only; a minimum size from 0 to 30 percent or none. A
 /// zone carries no labels or schedule (they live on filters): an older client's are taken and dropped, as its kind names

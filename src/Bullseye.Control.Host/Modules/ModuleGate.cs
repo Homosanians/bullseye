@@ -11,7 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Control.Host.Modules;
 
 /// <summary>
-/// The one check of D2 and D3 on a module's API section. While a module is off on every camera (or its licence is not granted),
+/// The one module check on a module's API section. While a module is off on every camera (or its licence is not granted),
 /// a write under its prefix answers 409 <see cref="Problems.ModuleOff"/>; its reads always answer, since its data is kept until
 /// deleted, and so does a route marked <see cref="AnswersWhileModuleOff"/> (its delete-all). It goes by the request's path, so a
 /// module's route needs nothing of its own to be gated. It runs after the session gate: a request with no session is 401 first.
@@ -79,7 +79,7 @@ public static class ModuleGate
     }
 
     /// <summary>
-    /// The refusal of filter conditions that use a kind a module contributes (<see cref="ModuleContributions.FilterConditions"/>; 1f Task 14's
+    /// The refusal of filter conditions that use a kind a module contributes (<see cref="ModuleContributions.FilterConditions"/>, such as
     /// <c>list_match</c>) while no module contributing it is on: such a condition is offered, and accepted in a filter that is written, only
     /// while one is. Null when every kind is free to use.
     /// </summary>
@@ -91,7 +91,7 @@ public static class ModuleGate
             return null;
         }
 
-        // A list_match on known lists needs each list's own module on (PR 458 review): plates and faces both offer the kind.
+        // A list_match on known lists needs each list's own module on (PR 458): plates and faces both offer the kind.
         IReadOnlyList<string> named = Domain.Filters.ListMatchCondition.Named(conditions.All);
         string?[] owners = [.. named.Select(id => services.GetService<ListStore>()?.Get(id)?.Module)];
         if (named.Count > 0 && owners.All(owner => owner is not null))
@@ -173,7 +173,7 @@ public static class ModuleGate
 
     /// <summary>
     /// The first module feature that <paramref name="who"/> does not view among those a filter's conditions need (permissions layer 1): a
-    /// <c>list_match</c> by the modules whose lists it names (1h Task 11: faces and plates both offer the kind, and a plate list must never be
+    /// <c>list_match</c> by the modules whose lists it names (faces and plates both offer the kind, and a plate list must never be
     /// told to a user who may not view plates because faces offers it too); every other kind by the modules offering it. A list whose module
     /// is not known (gone, never there, or no <paramref name="lists"/>) needs the feature of every module offering <c>list_match</c> that
     /// declares one. Null when every condition is allowed. <paramref name="reading"/>: the face conditions are left out, read through the

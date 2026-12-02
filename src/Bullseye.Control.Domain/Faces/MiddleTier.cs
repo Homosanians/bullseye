@@ -26,7 +26,7 @@ public sealed record FaceDecision(FaceOutcome Outcome, string? IdentityId, doubl
 }
 
 /// <summary>
-/// The face decision of one track (1h D5 as amended on 2026-11-24, owner approved), from its face crops scored apart against the enrolled
+/// The face decision of one track (as amended on 2026-11-24, owner approved), from its face crops scored apart against the enrolled
 /// galleries (<see cref="FaceMatcher"/>). No vector of the track is ever averaged (owner rule): each crop keeps its own vector and score,
 /// and the track names someone by a vote of its crops, its confidence its best agreeing crop's. A <see cref="FaceCrop.Small"/> crop (below <see cref="Settings.SettingPaths.FaceMinSize"/>,
 /// the owner's guard against false matches) only links a track: it never names, suggests or adds certainty, alone or in agreement. A crop
@@ -52,7 +52,7 @@ public static class MiddleTier
     public const string CropsAndBodyMethod = "face crops + body";
 
     /// <summary>
-    /// How far below the threshold a crop still suggests (D5's constant until calibration; the 1h spike: about 1 false match in 1,000 for
+    /// How far below the threshold a crop still suggests (a constant until calibration; the face comparison: about 1 false match in 1,000 for
     /// ResNet-50). Not a setting: no working feature would read one yet.
     /// </summary>
     public const double SuggestMargin = 0.05;

@@ -7,7 +7,7 @@ public sealed record ListEntry(string ListId, string IdentityId, string Text);
 public sealed record ListMatch(string ListId, string IdentityId);
 
 /// <summary>
-/// Which lists a module's read is on (1f Task 14, Q4): a list whose identity has a text matching the read on the folded forms
+/// Which lists a module's read is on: a list whose identity has a text matching the read on the folded forms
 /// (<see cref="EnrichmentText.Matches"/>: folded equality, an entry's <c>?</c> one character), never by an edit distance. Pure.
 /// </summary>
 public static class ListMatcher

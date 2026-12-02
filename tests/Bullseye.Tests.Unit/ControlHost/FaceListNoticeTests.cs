@@ -20,7 +20,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1h Task 11: a named face match of a person on a face list is told through the filter born with the list, held by the
+/// A named face match of a person on a face list is told through the filter born with the list, held by the
 /// list's own break per list, person and camera, never by the camera's break; its push names the person, the list, the
 /// camera, the method with its word and number, and carries the best crop's address. A suggestion, a re-index and an unknown face never
 /// push. The face events are as <see cref="FaceIngest"/> writes them. People are synthetic names; no real face.
@@ -30,13 +30,13 @@ public sealed class FaceListNoticeTests
     private const string Person = "onvif_profile_m.person";
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
-    private sealed record Box(AlertWalk Walk, string Anna, string List, string Filter, string Identity) : IAsyncDisposable
+    private sealed record Box(AlertWalk Walk, string Usera, string List, string Filter, string Identity) : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => Walk.DisposeAsync();
     }
 
     /// <summary>
-    /// Anna, who sees every camera and views faces, follows the filter of the face list "Staff" (its one condition: <c>list_match</c> on it) and the camera's
+    /// Usera, who sees every camera and views faces, follows the filter of the face list "Staff" (its one condition: <c>list_match</c> on it) and the camera's
     /// own person events on "Door". "Person A" is on the list.
     /// </summary>
     private static async Task<Box> StartAsync(bool email = false)
@@ -45,10 +45,10 @@ public sealed class FaceListNoticeTests
             services: collection => collection.AddSingleton(FacesApiTests.FacesAvailable()));
         IServiceProvider services = walk.Host.Services;
         AlertWalk.AddCamera(walk.Host, "door", "Door");
-        UserRecord anna = services.GetRequiredService<AccountStore>().CreateUser(
-            new NewUser("anna", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password") { Features = FaceAccessTests.Views });
+        UserRecord usera = services.GetRequiredService<AccountStore>().CreateUser(
+            new NewUser("usera", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password") { Features = FaceAccessTests.Views });
         NotificationStore notifications = services.GetRequiredService<NotificationStore>();
-        notifications.Save(anna.Id, [.. notifications.Rules(anna.Id, isAdmin: false).Select(row => row.Trigger == Person ? row with { Push = true } : row)], CameraScope.All);
+        notifications.Save(usera.Id, [.. notifications.Rules(usera.Id, isAdmin: false).Select(row => row.Trigger == Person ? row with { Push = true } : row)], CameraScope.All);
         CountedBox.Set(services, [new CountedEvent(EventSource.OnvifProfileM, CameraEventKinds.Person)]);
         DateTimeOffset now = walk.Host.Time.GetUtcNow();
         services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
@@ -66,9 +66,9 @@ public sealed class FaceListNoticeTests
         IdentityList list = lists.Create("faces", "Staff")!;
         Identity person = services.GetRequiredService<IdentityStore>().Create("faces", "person", "Person A", "admin");
         Assert.True(lists.AddMember("faces", list.Id, person.Id, "admin"));
-        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(anna.Id, "Staff", new FilterConditions([new ListMatchCondition([list.Id])]));
-        Subscribe(services, anna.Id, filter!.Id, now);
-        return new Box(walk, anna.Id, list.Id, filter.Id, person.Id);
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(usera.Id, "Staff", new FilterConditions([new ListMatchCondition([list.Id])]));
+        Subscribe(services, usera.Id, filter!.Id, now);
+        return new Box(walk, usera.Id, list.Id, filter.Id, person.Id);
     }
 
     private static void Subscribe(IServiceProvider services, string user, string filter, DateTimeOffset now) =>
@@ -222,13 +222,13 @@ public sealed class FaceListNoticeTests
         Identity b = services.GetRequiredService<IdentityStore>().Create("faces", "person", "Person B", "admin");
         Assert.True(lists.AddMember("faces", guests.Id, b.Id, "admin"));
         FilterStore filters = services.GetRequiredService<FilterStore>();
-        (Filter? onGuests, _) = filters.AddPublic(box.Anna, "Guests", new FilterConditions([new ListMatchCondition([guests.Id])]));
-        (Filter? strangers, _) = filters.AddPublic(box.Anna, "Strangers", new FilterConditions([new UnknownFaceCondition()]));
-        Subscribe(services, box.Anna, onGuests!.Id, now);
-        Subscribe(services, box.Anna, strangers!.Id, now);
+        (Filter? onGuests, _) = filters.AddPublic(box.Usera, "Guests", new FilterConditions([new ListMatchCondition([guests.Id])]));
+        (Filter? strangers, _) = filters.AddPublic(box.Usera, "Strangers", new FilterConditions([new UnknownFaceCondition()]));
+        Subscribe(services, box.Usera, onGuests!.Id, now);
+        Subscribe(services, box.Usera, strangers!.Id, now);
 
         BoxEvent named = await FaceAsync(box);
-        Assert.Single(box.Walk.Push.Calls, call => call.UserId == box.Anna);
+        Assert.Single(box.Walk.Push.Calls, call => call.UserId == box.Usera);
 
         var data = new Dictionary<string, string>(named.Data, StringComparer.Ordinal)
         {
@@ -261,30 +261,30 @@ public sealed class FaceListNoticeTests
             Quiet = true,
         });
 
-        Assert.Single(box.Walk.Push.Calls, call => call.UserId == box.Anna);
+        Assert.Single(box.Walk.Push.Calls, call => call.UserId == box.Usera);
     }
 
     [Fact]
     public async Task A_retry_is_worded_for_its_recipient_as_they_are_now()
     {
-        // Both pushes fail at first. Before the retry Lena loses the faces feature: her retry carries the filter's name and no picture, while
+        // Both pushes fail at first. Before the retry Userc loses the faces feature: her retry carries the filter's name and no picture, while
         // Vic's still names the person with the face's crop.
         await using Box box = await StartAsync();
         IServiceProvider services = box.Walk.Host.Services;
         UserRecord vic = DoorReader(services, "vic");
-        UserRecord lena = DoorReader(services, "lena");
+        UserRecord userc = DoorReader(services, "userc");
         UserRecord admin = services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin);
         (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(admin.Id, "Front door watch",
             new FilterConditions([new AnyOfCondition([[new IdentityMatchCondition([box.Identity])], [new CameraCondition(Pick.Only("door"))]])]));
         DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
         Subscribe(services, vic.Id, filter!.Id, now);
-        Subscribe(services, lena.Id, filter.Id, now);
+        Subscribe(services, userc.Id, filter.Id, now);
         box.Walk.Push.Outcome = _ => DeliveryOutcome.Retry;
 
         BoxEvent face = await NamedTrackAsync(box, "door");
-        Assert.Equal("Person A, Door", box.Walk.Push.Calls.Last(call => call.UserId == lena.Id).Notice.Title);
+        Assert.Equal("Person A, Door", box.Walk.Push.Calls.Last(call => call.UserId == userc.Id).Notice.Title);
 
-        services.GetRequiredService<AccountStore>().UpdateUser(lena.Id, new UserChange(Features: new Dictionary<string, FeatureLevel?> { ["faces"] = FeatureLevel.None }));
+        services.GetRequiredService<AccountStore>().UpdateUser(userc.Id, new UserChange(Features: new Dictionary<string, FeatureLevel?> { ["faces"] = FeatureLevel.None }));
         box.Walk.Push.Outcome = _ => DeliveryOutcome.Sent;
         box.Walk.Host.Time.Advance(NotificationDispatcher.RetryDelays[0]);
         await services.GetRequiredService<NotificationDispatcher>().DeliverDueAsync(CancellationToken.None);
@@ -292,11 +292,11 @@ public sealed class FaceListNoticeTests
         Notice vics = box.Walk.Push.Calls.Last(call => call.UserId == vic.Id).Notice;
         Assert.Equal("Person A, Door", vics.Title);
         Assert.Equal(CropOf(face), vics.Image);
-        Notice lenas = box.Walk.Push.Calls.Last(call => call.UserId == lena.Id).Notice;
+        Notice lenas = box.Walk.Push.Calls.Last(call => call.UserId == userc.Id).Notice;
         Assert.Equal("Front door watch", lenas.Title);
         Assert.Null(lenas.Image);
         Assert.DoesNotContain("Person A", lenas.Title + lenas.Body, StringComparison.Ordinal);
-        Assert.Equal(2, box.Walk.Push.Calls.Count(call => call.UserId == lena.Id));
+        Assert.Equal(2, box.Walk.Push.Calls.Count(call => call.UserId == userc.Id));
     }
 
     [Fact]
@@ -393,7 +393,7 @@ public sealed class FaceListNoticeTests
         Assert.Equal("Person A, Door", box.Walk.Push.Calls.Last(call => call.UserId == vic.Id).Notice.Title);
     }
 
-    private static List<Notice> Pushes(Box box) => [.. box.Walk.Push.Calls.Where(call => call.UserId == box.Anna).Select(call => call.Notice)];
+    private static List<Notice> Pushes(Box box) => [.. box.Walk.Push.Calls.Where(call => call.UserId == box.Usera).Select(call => call.Notice)];
 
     [Fact]
     public async Task A_named_match_of_a_listed_identity_fires_its_lists_rule()
@@ -406,7 +406,7 @@ public sealed class FaceListNoticeTests
         Assert.Equal(NotificationTriggers.ForListMatch(box.List), push.Trigger);
         Assert.Equal("Person A on Staff", push.Title);
         Assert.StartsWith("Door, ", push.Body, StringComparison.Ordinal);
-        // The best crop is an address the device fetches with the user's session, never the picture in the payload (1d Q17).
+        // The best crop is an address the device fetches with the user's session, never the picture in the payload.
         Assert.Equal($"api/v1/faces/reads/{e.Data[EnrichmentIngest.EnrichmentData]}/crop", push.Image);
     }
 
@@ -533,7 +533,7 @@ public sealed class FaceListNoticeTests
     [Fact]
     public async Task A_face_lists_filter_with_a_mode_tells_only_matches_that_started_in_that_mode()
     {
-        // Home and Away (spec 2026-11-23): the list's filter takes a Mode condition beside its list_match, as any filter.
+        // Home and Away (2026-11-23): the list's filter takes a Mode condition beside its list_match, as any filter.
         await using Box box = await StartAsync();
         FilterStore filters = box.Walk.Host.Services.GetRequiredService<FilterStore>();
         (Filter? changed, _) = filters.Change(box.Filter, "Staff", new FilterConditions([new ListMatchCondition([box.List]), new ModeCondition(Pick.Only("away"))]),
@@ -563,7 +563,7 @@ public sealed class FaceListNoticeTests
         IdentityList banned = lists.Create("plates", "Banned")!;
         Identity van = services.GetRequiredService<IdentityStore>().Create("plates", "plate", "Grey van", "admin");
         Assert.True(lists.AddMember("plates", banned.Id, van.Id, "admin"));
-        (Filter? plateFilter, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Anna, "Banned", new FilterConditions([new ListMatchCondition([banned.Id])]));
+        (Filter? plateFilter, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Usera, "Banned", new FilterConditions([new ListMatchCondition([banned.Id])]));
         DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
         Subscribe(services, nora.Id, plateFilter!.Id, now);
         Subscribe(services, nora.Id, box.Filter, now);

@@ -14,7 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1f Task 18: Search asks a module's conditions in its own words, <c>text</c> and <c>list</c>, read as the filter's <c>text_match</c> and
+/// Search asks a module's conditions in its own words, <c>text</c> and <c>list</c>, read as the filter's <c>text_match</c> and
 /// <c>list_match</c>, only while a module that adds them is on; a result names the object it is about. Plates are synthetic
 /// strings in a made-up format.
 /// </summary>

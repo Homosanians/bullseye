@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.Cases;
 
 /// <summary>
-/// The limits of cases and clips (D10, D11), and the one calculation they need: which footage must be kept.
+/// The limits of cases and clips, and the one calculation they need: which footage must be kept.
 /// Pure: no clock, no store.
 /// </summary>
 public static class CaseRules

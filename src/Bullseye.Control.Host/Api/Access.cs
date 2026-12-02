@@ -17,8 +17,8 @@ namespace Bullseye.Control.Host.Api;
 /// but the three marked <see cref="ModeTokenGate.AcceptsModeToken"/>, and on those this gate and <see cref="RequireAccess"/> let a valid one through.</item>
 /// <item>Every other route says what it does with <see cref="RequireAccess"/>; the filter asks
 /// <see cref="AccessControl.Decide"/> with the signed-in user and, for an action that concerns a
-/// camera, the route's <c>id</c>. In Phase 1 the one user is an admin and the answer is yes, but
-/// the call sites are what Phase 5 fills. <c>AccessTests</c> fails for a route that does neither.</item>
+/// camera, the route's <c>id</c>. With one admin user the answer is yes, but
+/// the call sites are where every user's rights are checked. <c>AccessTests</c> fails for a route that does neither.</item>
 /// </list>
 /// </summary>
 public static class Access
@@ -154,7 +154,7 @@ public static class Access
 
     /// <summary>
     /// The access decision for a route about the camera in its <c>id</c> that does not tell a camera the user may not see from one
-    /// that does not exist (the carried ruling of 1d Tasks 12a, 13 and 15): an id that names no camera, and a camera outside the
+    /// that does not exist: an id that names no camera, and a camera outside the
     /// user's view, both answer the same 404; a camera the user sees but may not do <paramref name="action"/> on answers 403.
     /// <paramref name="alternative"/>, when given, is a second action that allows the route too (the snapshot: recordings or
     /// editing the camera). The route states <paramref name="action"/> like any other (<see cref="ActionMetadata"/>), and says
@@ -188,7 +188,7 @@ public static class Access
     }
 
     /// <summary>
-    /// The decision of <see cref="RequireCameraAccess"/> for a camera a handler has found itself (the camera of an object, 1d Task 13):
+    /// The decision of <see cref="RequireCameraAccess"/> for a camera a handler has found itself (the camera of an object):
     /// an unknown camera and one outside the user's view answer the same 404 for <paramref name="missing"/>, a visible camera without
     /// <paramref name="action"/> (nor <paramref name="alternative"/>) answers 403, logged and audited as every refusal is; null when allowed.
     /// </summary>

@@ -9,7 +9,7 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 namespace Bullseye.Ai.Inference.Plates;
 
 /// <summary>
-/// The <c>plate-ocr-ctc</c> family (the plate scripts spike, 2026-11-14): a CTC text-line reader of one script, read for the formats whose
+/// The <c>plate-ocr-ctc</c> family (the plate scripts comparison, 2026-11-14): a CTC text-line reader of one script, read for the formats whose
 /// letters the fixed-slot reader cannot give (<see cref="PlateReaders"/>). One family for every such reader: a new script is a new entry.
 /// <list type="bullet">
 /// <item>Input: the plate, a little wider than the detector's box (<see cref="PlateOcrFamily.Widen"/>), grey (OpenCV's weights), resized
@@ -18,7 +18,7 @@ namespace Bullseye.Ai.Inference.Plates;
 /// accuracy on the fixtures' plates: 6 of 98 fits wrong padded with the last column, 7 of 100 with the image's mean, against 4 of 97 at
 /// the exact width (2026-11-16). So the width varies with the plate: OpenVINO may recompile the model for each new width, which only ONNX
 /// Runtime on the CPU was measured without; each value times <c>scale</c>, less <c>mean</c>, over <c>std</c> (one value each); <c>[1, 1, h, w]</c>
-/// float. The spike resized with cubic interpolation; bilinear read its invented Cyrillic set the same (295 of 300 through the gate, none
+/// float. The comparison resized with cubic interpolation; bilinear read its invented Cyrillic set the same (295 of 300 through the gate, none
 /// wrong, 2026-11-16).</item>
 /// <item>Output: <c>[1, frames, classes]</c> probabilities (softmax), the blank first and then the entry's <c>alphabet</c>, whose length is
 /// the classes less one; the entry's first <c>outputNames</c>, or the model's first output. Its frames read as the entry's

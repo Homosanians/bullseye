@@ -128,7 +128,7 @@ function useGridWidth(grid: { current: HTMLElement | null }, mounted: boolean): 
 }
 
 /**
- * The columns All cameras shows (D5 as amended, Task L7): the browser's choice, or Auto's number
+ * The columns All cameras shows: the browser's choice, or Auto's number
  * of the viewport's width class, never more than the cameras, and never tiles under the minimum
  * in the grid's box. Before the box is measured (in a test without layout), the window stands in.
  */
@@ -314,7 +314,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   const [pickedId, setPickedId] = useState<string | null>(null);
   /** The LQ/HQ choice of the one-camera view, by device id. Without one, it shows main. */
   const [quality, setQuality] = useState<Record<string, StreamRole>>({});
-  /** Tiles of the grid on main because they are zoomed (Task 76): only while the tile holds its extra place. */
+  /** Tiles of the grid on main because they are zoomed: only while the tile holds its extra place. */
   const [zoomMain, setZoomMain] = useState<Record<string, boolean>>({});
   /** The LQ/HQ choice for recordings, apart from the live choice: Back to live keeps live's own. */
   const [recordedQuality, setRecordedQuality] = useState<Record<string, StreamRole>>({});
@@ -457,7 +457,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   });
   const stagedAt = stagedId === null ? null : addressAt;
 
-  // The grid in Playback (Task 68): `#/live?at=<ms>`. One shared clock drives every tile's
+  // The grid in Playback: `#/live?at=<ms>`. One shared clock drives every tile's
   // recorded player (gridClock.ts, gridTile.ts); the address is the moment last picked, never
   // the clock's ticks.
   const gridMode = opened === null && addressAt !== null;
@@ -688,7 +688,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     }
   }, [stagedId, gridClock]);
 
-  // The thumbnails beside the large view in Playback (Task 84): each plays its own camera's
+  // The thumbnails beside the large view in Playback: each plays its own camera's
   // recording at the moment of the large picture, on the same shared clock as the grid, which
   // here follows the large view (its picture time, pause and speed) instead of leading.
   const followAt = stagedId !== null && liveSettings.follow ? addressAt : null;
@@ -930,7 +930,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       window.location.replace(liveHref(device.id));
       return;
     }
-    // In Playback another camera opens at the same moment (Task 78), paused or playing as the
+    // In Playback another camera opens at the same moment, paused or playing as the
     // picture was, in a step of its own in the history so that Back returns to the camera left
     // at its moment. The step back to live is no longer the browser's Back: it is a new address.
     // A seek that has not landed yet (the picture has not reached its target) is where the
@@ -1184,7 +1184,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   }, []);
   const idle = useIdle(page, stagedMode && (landscape || stageFull));
 
-  // Full screen (Task 81): the page itself, so that the cameras are all there is. Escape is
+  // Full screen: the page itself, so that the cameras are all there is. Escape is
   // asked for while one camera is large, so that it goes back to the grid, not out of full screen.
   const wall = useWallFullscreen(page, stagedMode);
   const wallOn = wall.active;
@@ -1301,7 +1301,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
       document.removeEventListener('keydown', onKey);
     };
   }, [wallSupported, stagedMode, devices.length]);
-  // Columns (Task 5a, L7): the browser's choice for All cameras, fitted to the grid's own box.
+  // Columns (L7): the browser's choice for All cameras, fitted to the grid's own box.
   const [livePrefs] = useLivePrefs();
   // The tray of the bar's "⋯" gives the one-camera scroller of a phone a place for its event filter.
   const [menuNode, setMenuNode] = useState<HTMLElement | null>(null);
@@ -1339,7 +1339,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   // that a one-camera box still offers 2 to 6 on a phone).
   const autoColumnCount = gridColumns({ ...columnsInput, count: devices.length, choice: 'auto' });
   const mostColumnCount = gridColumns({ ...columnsInput, count: 6, choice: 6 });
-  // Full screen on Auto keeps the wall fit (Task 81): the biggest tiles that show every camera.
+  // Full screen on Auto keeps the wall fit: the biggest tiles that show every camera.
   const wallColumnCount =
     wallSize === null
       ? columnCount
@@ -1497,7 +1497,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
         // The same scroller as the one-camera view, for all the cameras: its track is where at
         // least one of them has footage, and a past time picked on it plays every tile. On the
         // left, between the cards and the pictures, as the one-camera view has it (the
-        // thumbnails, the time, the picture; Task 78); above the pictures on an upright tablet. A
+        // thumbnails, the time, the picture); above the pictures on an upright tablet. A
         // phone held upright keeps it out of sight (live/GridTimelineDock.tsx), with no marks of
         // its own: the Alerts are over the list there; or, with View options' timeline and in
         // Playback, stands it under the cameras as the one-camera view's, the Alerts its pictures.
@@ -1591,7 +1591,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           </EmptyState>
         )}
         {devices.length > 0 && !wallOn && (
-          // The Live header, in the app's top bar (Task 5a): no toolbar row above the tiles. Full
+          // The Live header, in the app's top bar: no toolbar row above the tiles. Full
           // screen has no top bar, so it is not drawn there; the button comes back on the way out,
           // before the focus is put on it.
           <LiveHeader
@@ -1920,7 +1920,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                           gridPlayback={{
                             device,
                             // In the grid's Playback every tile; beside the large view in Playback
-                            // the thumbnails, if the setting says so (Task 84).
+                            // the thumbnails, if the setting says so.
                             active: gridMode || followThumbs,
                             at: gridMode ? gridAt : followThumbs ? addressAt : null,
                             clock: gridClock,

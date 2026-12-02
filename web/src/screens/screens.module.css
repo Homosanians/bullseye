@@ -522,7 +522,7 @@
 /* ---------- Live grid ---------- */
 /*
  * The thumbnail grid of the reference: 8 px between tiles. `--live-columns` is the number of
- * columns Live works out (Task 5a): the Columns choice or Auto's width class, never more than
+ * columns Live works out: the Columns choice or Auto's width class, never more than
  * the cameras, and never tiles under the minimum (`minTileWidth`) in the grid's box. No width
  * rule here: the one minimum is Live's.
  */
@@ -818,7 +818,7 @@
 }
 
 /*
- * ---------- Adoption wizard: test step (Task 32) ----------
+ * ---------- Adoption wizard: test step ----------
  * The tile, the facts and the notes are one Group: the group sets the space between them.
  */
 .factTable {
@@ -1063,7 +1063,7 @@
   padding: var(--space-1) 0 var(--space-3);
 }
 
-/* ---------- Camera view and timeline (Task 34) ---------- */
+/* ---------- Camera view and timeline ---------- */
 /*
  * The picture is as wide as the page allows up to 960 px, and low enough that the timeline
  * stays on screen under it: 16:9 of the height left by the bars and the timeline (about 300 px).
@@ -1255,7 +1255,7 @@
   flex-basis: 100%;
 }
 
-/* ---------- One-camera view (Task 41) ---------- */
+/* ---------- One-camera view ---------- */
 
 /*
  * The button that opens a tile large lies over its picture, under the label and the switch,
@@ -1334,7 +1334,7 @@
   white-space: normal;
 }
 
-/* ---------- Live dashboard and the one-camera view's frame (Task 44) ---------- */
+/* ---------- Live dashboard and the one-camera view's frame ---------- */
 
 /*
  * The live area: the column of system cards and the grid side by side. The widths are layout
@@ -1347,7 +1347,7 @@
   --live-cards: 280px;
   --live-thumbs: 184px;
   --live-scroller: 128px;
-  /* The lane beside the scroller's track that events (Phase 2) will use. */
+  /* The lane beside the scroller's track that events will use. */
   --scroller-events: 12px;
   --live-gap: var(--space-2);
   --stage-bar: 48px;
@@ -1811,7 +1811,7 @@ a.cardStorage:hover {
 }
 
 /*
- * The pictures are in a box that zooms (Task 59): the region takes the wheel, the touches and
+ * The pictures are in a box that zooms: the region takes the wheel, the touches and
  * the keys, the layer inside carries the transform. In the grid they are plain boxes filling the
  * tile; the large picture leaves the bottom of its box to the control bar.
  */
@@ -1987,7 +1987,8 @@ a.cardStorage:hover {
 }
 
 /*
- * The player's bar follows the theme: its colours are the theme's surface and text. Where the bar or a panel lies over
+ * The player's bar follows the theme: its colours are the theme's surface and text. Where the bar or a
+ * panel lies over
  * the video (a phone held sideways, the zoom and shortcut panels), it keeps the dark overlay colours.
  */
 :root {
@@ -2155,7 +2156,7 @@ a.cardStorage:hover {
 }
 
 /*
- * A zoomed tile of the grid (Task 76): the level, "LQ" and a reset in the top right corner, and
+ * A zoomed tile of the grid: the level, "LQ" and a reset in the top right corner, and
  * the map at the bottom left (the stream switch has the bottom right) only while the tile is
  * pointed at or holds the focus, to keep the wall clean.
  */
@@ -2191,7 +2192,7 @@ a.cardStorage:hover {
   display: none;
 }
 
-/* A follow's badge (1k D12, ptz/FollowLayer.tsx) shares the top right corner: the LQ badge stands under it, and it under a zoom's badge. */
+/* A follow's badge (ptz/FollowLayer.tsx) shares the top right corner: the LQ badge stands under it, and it under a zoom's badge. */
 .tile:has([data-follow-group][data-following]) .fallbackBadge {
   top: calc(2 * var(--space-1) + var(--line-height-sm));
 }
@@ -2213,7 +2214,7 @@ a.cardStorage:hover {
   line-height: var(--line-height-sm);
 }
 
-/* "LQ" on a recording whose high quality has a hole that low quality fills (Task 86): top left, small. */
+/* "LQ" on a recording whose high quality has a hole that low quality fills: top left, small. */
 .fillBadge {
   position: absolute;
   z-index: 3;
@@ -2503,7 +2504,8 @@ a.cardStorage:hover {
 }
 
 /*
- * One camera's standing panel on a wider screen, with its tabs: room above the date, and the zoom a thin track between the two magnifiers, with no
+ * One camera's standing panel on a wider screen, with its tabs: room above the date, and the zoom a thin
+ * track between the two magnifiers, with no
  * span written after it (it is read out).
  */
 .scroller[data-tabs] {
@@ -2938,7 +2940,7 @@ a.cardStorage:hover {
   pointer-events: none;
 }
 
-/* Kept free for the dots of events (Phase 2), which become thumbnails at close zoom. */
+/* Kept free for the dots of events, which become thumbnails at close zoom. */
 .scrollerEvents {
   position: absolute;
   top: 0;
@@ -3603,7 +3605,7 @@ a.cardStorage:hover {
 
 /*
  * The grid's timeline on a phone held upright (View options, or the grid playing a recording;
- * "Bring vertical back"): the cameras on top as a compact block of small tiles,
+ * ): the cameras on top as a compact block of small tiles,
  * at most 40% of the height under the header and scrolling inside itself; the grid's bar under
  * it on one row; then the one-camera view's standing scale in the rest of the height, down to the
  * bottom bar. Nothing else scrolls. The scale is full width, as the one-camera view's.
@@ -3864,7 +3866,7 @@ a.cardStorage:hover {
 }
 
 /*
- * Full screen on one camera's phone bar («In the video corner»):
+ * Full screen on one camera's phone bar:
  * an icon over the picture's bottom right corner, right above the row, on the
  * picture's dark chip with its blur, a 44 px target. Part of the bar: it fades with it in full
  * screen and is there again with a touch, to leave.
@@ -3911,7 +3913,8 @@ a.cardStorage:hover {
 }
 
 /*
- * One camera on a phone held upright, v3: the picture at the top at the full width, then one row of controls (back a step,
+ * One camera on a phone held upright, v3: the picture at the top at the full width, then one row of
+ * controls (back a step,
  * play/pause, forward a step, the speed, full screen and the rest, scrolling sideways), then the
  * time scroller standing in the rest of the height. No name row. The other cameras are left out unless View options show them.
  */
@@ -4263,7 +4266,8 @@ a.cardStorage:hover {
  * A phone held sideways: the picture is the screen. It fills the screen area, the control bar
  * and the time scroller lie over it, and both fade after a few seconds without a touch (Live
  * sets data-idle); a touch brings them back. The scroller stands up over the picture's right side,
- * in the thumb's reach, from the top bar down to the control bar. The thumbnails are left out: the way back is the Live item
+ * in the thumb's reach, from the top bar down to the control bar. The thumbnails are left out: the way
+ * back is the Live item
  * of the rail (or the bottom bar), and Escape.
  */
 @media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
@@ -4430,7 +4434,7 @@ a.cardStorage:hover {
   accent-color: var(--color-accent);
 }
 
-/* ---------- The phone's More sheet: the account (Task 60) ---------- */
+/* ---------- The phone's More sheet: the account ---------- */
 .moreAccount {
   margin-top: var(--space-2);
   padding-top: var(--space-2);
@@ -4469,7 +4473,7 @@ a.cardStorage:hover {
   cursor: pointer;
 }
 
-/* ---------- Tile labels, dimming and fit (Task 63) ---------- */
+/* ---------- Tile labels, dimming and fit ---------- */
 /*
  * liveview.labels: a label that is not to be seen fades out and stays in the page for a screen
  * reader. It is laid over the picture, so showing or hiding it never moves the picture.
@@ -4503,7 +4507,7 @@ a.cardStorage:hover {
   object-fit: fill;
 }
 
-/* ---------- The grid in Playback (Task 68) ---------- */
+/* ---------- The grid in Playback ---------- */
 /*
  * The grid's own time scroller: a column beside the pictures on a wide screen, and the control
  * bar under them. Both stay in view while the grid scrolls. Nothing here sets transform, filter
@@ -4573,7 +4577,7 @@ a.cardStorage:hover {
 
 /*
  * On a phone, and a tablet held upright, the scroller stands in a band of its own above the
- * pictures, the full width (never on its side: "only vertical").
+ * pictures, the full width (never on its side: ).
  */
 @media (max-width: 599px), (max-width: 1023px) and (orientation: portrait) {
   /* A tablet keeps its cards beside the pictures; the scroller takes a band of its own above. */
@@ -4648,7 +4652,7 @@ a.cardStorage:hover {
 }
 
 /*
- * Dragging the track pans the window (Task 71): the grab cursor, and a light time at the middle of
+ * Dragging the track pans the window: the grab cursor, and a light time at the middle of
  * the track, the time under it, while it moves.
  */
 .scrollerScale {
@@ -4685,7 +4689,7 @@ a.cardStorage:hover {
   opacity: 0.6;
 }
 
-/* ---------- Full screen (Task 81) ---------- */
+/* ---------- Full screen ---------- */
 /*
  * The Live page itself is the element on the full screen. Of the grid it keeps the tiles and
  * nothing else: no cards, scroller, header or control bar. The shell's bars are outside the
@@ -4758,7 +4762,7 @@ a.cardStorage:hover {
 }
 
 /*
- * One scroller (Phase 1b, task L0). On a desktop, and a tablet held sideways, the page is exactly
+ * One scroller (task L0). On a desktop, and a tablet held sideways, the page is exactly
  * the screen area's height and nothing around the grid scrolls: the grid's own box does, and
  * keeps its wheel and its scrollbar to itself. The time scroller and the cards stand beside it
  * at the full height, so the scroller needs no `100dvh` sum. A phone, and a tablet held upright,
@@ -4834,7 +4838,7 @@ a.cardStorage:hover {
   }
 }
 
-/* ---------- Phase 1b shell: change password, public pages, not found ---------- */
+/* ---------- The shell: change password, public pages, not found ---------- */
 .changePassword {
   display: flex;
   flex-direction: column;
@@ -5193,7 +5197,7 @@ a.cardStorage:hover {
   }
 }
 
-/* ---------- Logs (Task 28) ---------- */
+/* ---------- Logs ---------- */
 .logScreen {
   display: flex;
   height: 100%;

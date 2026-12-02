@@ -26,7 +26,7 @@ export const SOURCES: readonly string[] = [
 
 /**
  * The sources a Sources list offers: our detector's only while detection is on for some camera
- * (1f Task 4, Q8), or when the filter already picks it, so a saved rule is never hidden.
+ *, or when the filter already picks it, so a saved rule is never hidden.
  */
 export const sourcesOffered = (detecting: boolean, pick: RulePick): readonly string[] =>
   SOURCES.filter(
@@ -283,7 +283,7 @@ export function PickGroup({
   onChange: (pick: RulePick) => void;
   onRemove?: () => void;
   error?: ReactNode;
-  /** One line under the list about what it picks: our detector's source while detection is off (1f Task 4). */
+  /** One line under the list about what it picks: our detector's source while detection is off. */
   note?: string;
 }) {
   const { t } = useTranslation('core');
@@ -352,7 +352,7 @@ export function PickGroup({
 const ALL_MODES = 'modes-all';
 
 /**
- * The Mode card (Home and Away, spec 2026-11-23): a tick per mode under its "All modes" row, after
+ * The Mode card (Home and Away, 2026-11-23): a tick per mode under its "All modes" row, after
  * the Schedule. Nothing ticked is any mode, said "Any" on the title line; one or more ticked is
  * "Any of these". There is no All except: an event from before modes has no mode, and no tick
  * matches it.

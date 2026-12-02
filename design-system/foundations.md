@@ -40,7 +40,7 @@ Lato, two weights, tracking `--font-tracking`. Figures that change in place use 
 
 One line, cut with an ellipsis (`Truncate`), for names in rows, tiles and chips. Body text never runs wider than about 70 characters.
 
-- **A caret only where one can type**. The page draws none (`caret-color: transparent` on `body`, `web/src/styles/base.css`); inputs, text areas and editable text draw their own. Even with the browser's caret browsing on, headings, labels and tiles show no blinking line.
+- **A caret only where one can type** (a caret showed in settings, on plain text and even on Live's cameras). The page draws none (`caret-color: transparent` on `body`, `web/src/styles/base.css`); inputs, text areas and editable text draw their own. Even with the browser's caret browsing on, headings, labels and tiles show no blinking line.
 
 ## Spacing and grouping
 
@@ -64,7 +64,7 @@ Controls, rows and buttons `--size-control` (32; 44 on touch), compact `--size-c
 - Shadows only on what floats: `--shadow-pill` (selected pill), `--shadow-popover` (tips, menus), `--shadow-toast`, `--shadow-panel`, `--shadow-modal`. A ring (`0 0 0 2px`) or an inset edge may be written out.
 - Blur only on chrome over a picture (`--blur-chrome`, with `thumb-overlay`) or behind a dialog (`--blur-scrim`), inside `@supports (backdrop-filter: blur(1px))`. Never on a page surface: it costs frames over live video.
 - No gradients, glows or pulses in the UI chrome.
-- Scrollbars: a 4 px thumb (`--size-scrollbar-thumb`) in a `--size-scrollbar` room, `--color-scrollbar`, the full width and `--color-scrollbar-hover` under the pointer; no track, no arrows (`base.css`). Never style one scrollbar on its own.
+- Scrollbars (thinner, no arrows, wider on hover, less contrast): a 4 px thumb (`--size-scrollbar-thumb`) in a `--size-scrollbar` room, `--color-scrollbar`, the full width and `--color-scrollbar-hover` under the pointer; no track, no arrows (`base.css`). Never style one scrollbar on its own.
 
 ## Layers
 

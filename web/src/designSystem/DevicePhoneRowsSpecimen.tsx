@@ -6,7 +6,7 @@ import { DeviceRows } from '../screens/devices/DeviceRows';
 import { DoDont } from './DoDont';
 
 /*
- * The cameras on a phone (variant A; patterns/devices.md, The screen): one dense row each, the
+ * The cameras on a phone (patterns/devices.md, The screen): one dense row each, the
  * sorted column's value at its end, a warning's glyph in the dot's place. Beside the card it replaced,
  * whose Warning pill lay over the status word. Drawn at a phone's width, 360 px.
  */

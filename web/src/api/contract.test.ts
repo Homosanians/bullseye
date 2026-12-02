@@ -25,20 +25,18 @@ function serverRoutes(): string[] {
 
 /** Routes the API has for other clients and this app does not call. */
 const API_ONLY: readonly string[] = [
-  // Confirm that this database's configuration replaces what the recorder runs (Task 25).
+  // Confirm that this database's configuration replaces what the recorder runs.
   'POST media/replace',
-  // Where a camera with no PullPoint posts its Basic Notifications (Task 36): the camera calls it, not this app.
+  // Where a camera with no PullPoint posts its Basic Notifications: the camera calls it, not this app.
   'POST camera-events/{subscriptionId}',
 ];
 
 /**
- * Routes this app already calls and the server does not serve yet. Phase 1 is done: every
- * route it called was served (the video relay of Task 28 was the last). The Phase 1b routes are
- * listed until their server task lands; that task removes its own lines (the plan names the task
- * for each group).
+ * Routes this app already calls and the server does not serve yet. Each is listed until the
+ * server serves it; the change that serves it removes its line.
  */
 const NOT_YET_SERVED: readonly string[] = [
-  // Phase 1j, Task 3: live views and the order of All cameras.
+  // Live views and the order of All cameras.
   'GET live-views',
   'POST live-views',
   'POST live-views/{viewId}/duplicate',
@@ -56,7 +54,7 @@ test('the face sightings take the query the client sends', () => {
     'list',
     'unknown',
     'cursor',
-    // 1h Task 13: a page of results' tracks, sent as `objects` (one `object` each).
+    // A page of results' tracks, sent as `objects` (one `object` each).
     'object',
   ]);
 });
@@ -102,7 +100,7 @@ test('the feed and Search take a saved filter', () => {
   expect(queryOf('notice-log')).toEqual(['user', 'before', 'limit']);
 });
 
-test('the old alert rules and feed views routes are deprecated for one release (R9), and only they', () => {
+test('the old alert rules and feed views routes are deprecated for one release, and only they', () => {
   const paths =
     (document as { paths?: Record<string, Record<string, { deprecated?: boolean }>> }).paths ?? {};
   const deprecated = Object.entries(paths).flatMap(([path, operations]) =>

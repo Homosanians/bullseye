@@ -9,11 +9,11 @@ using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Search;
 
-/// <summary>What a result says about the camera's analytics (D17): read from the event's data under these exact keys.</summary>
+/// <summary>What a result says about the camera's analytics: read from the event's data under these exact keys.</summary>
 public sealed record EventDetailsModel(string? Rule, string? ObjectClass, double? Confidence, string? TimeSource)
 {
     /// <summary>
-    /// Add-only (1f Task 18): the tracked object the event is about, as its data names it (<c>objectId</c>: a module's read event, one per
+    /// Add-only: the tracked object the event is about, as its data names it (<c>objectId</c>: a module's read event, one per
     /// track), so a module can show what it read of it; left out for none.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -42,7 +42,7 @@ public sealed record SearchTotal(int Count, bool More);
 /// <summary>The answer of a search. <paramref name="Next"/> is the id to give as <c>before</c>; <paramref name="Total"/> is given on the first page only.</summary>
 public sealed record EventSearchResult(IReadOnlyList<EventHitModel> Items, string? Next, SearchTotal? Total, TimeSpan Took);
 
-/// <summary>The footage states of a result (D7), as the contract spells them.</summary>
+/// <summary>The footage states of a result, as the contract spells them.</summary>
 public static class FootageStates
 {
     public const string Available = "available";
@@ -51,7 +51,7 @@ public static class FootageStates
     public const string Unknown = "unknown";
 }
 
-/// <summary>The instruments of search (Phase 1c), on the control host's one meter. No tag is ever a filter value or a user.</summary>
+/// <summary>The instruments of search, on the control host's one meter. No tag is ever a filter value or a user.</summary>
 public sealed class SearchMeasurements
 {
     public SearchMeasurements(Meter meter)
@@ -73,12 +73,12 @@ public sealed class SearchMeasurements
 }
 
 /// <summary>
-/// Event search: the lanes of D3 over the log, the open events of D20, the visibility rule of D4, the capped count of D6
-/// and the footage state of D7. It only reads.
+/// Event search: the lanes over the log, the open events, the visibility rule, the capped count
+/// and the footage state. It only reads.
 /// </summary>
 public sealed class EventSearch(EventSearchStore store, FootageExtents extents, TimeProvider time, SearchMeasurements measurements)
 {
-    /// <summary>How far before `from` the closed-event lanes start (D20).</summary>
+    /// <summary>How far before `from` the closed-event lanes start.</summary>
     public static readonly TimeSpan ClosedLookBack = TimeSpan.FromHours(24);
 
     /// <summary>The most open events one search reads.</summary>

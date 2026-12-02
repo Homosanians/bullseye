@@ -25,12 +25,12 @@ public sealed record RecordedSampleRange(long Offset, int Size, long DecodeTime,
 
 /// <summary>
 /// One fragment (a <c>moof</c> and its <c>mdat</c>) as <see cref="RecordedSamples.Read"/> found it. A fragment of another
-/// track than the video (a segment's audio, Phase 1e D3) has its <see cref="TrackId"/> and no samples.
+/// track than the video (a segment's audio) has its <see cref="TrackId"/> and no samples.
 /// </summary>
 public sealed record RecordedFragment(uint TrackId, long BaseDecodeTime, IReadOnlyList<RecordedSample> Samples);
 
 /// <summary>
-/// Reads the samples of a recorded segment's fragments back out as access units (Phase 1f D4): the demuxer the AI host
+/// Reads the samples of a recorded segment's fragments back out as access units: the demuxer the AI host
 /// does not have. It reads the standard boxes only (moov's trak and stsd with avcC or hvcC; moof's tfhd, tfdt and trun),
 /// copies, and decodes nothing. Every method answers null for bytes it cannot use, never throws on a short or damaged box
 /// except where it says so.

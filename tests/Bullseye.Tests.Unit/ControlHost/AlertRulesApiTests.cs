@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>The alert rule routes (1d Task 15b) against the in-memory host: who reads and writes rules, what is refused, and the audit.</summary>
+/// <summary>The alert rule routes against the in-memory host: who reads and writes rules, what is refused, and the audit.</summary>
 public sealed class AlertRulesApiTests
 {
     private const string Rules = "api/v1/alert-rules";
@@ -18,7 +18,7 @@ public sealed class AlertRulesApiTests
 
     private static async Task<ControlHostFixture> HostAsync()
     {
-        // The old rules routes with the built-in camera events rule, as until the camera alarms conversion (F8 item 7): held back here.
+        // The old rules routes with the built-in camera events rule, as until the camera alarms conversion: held back here.
         ControlHostFixture host = await ControlHostFixture.StartAsync(CountedBox.Held);
         MediaLinkTests.AddCamera(host, "gate");
         MediaLinkTests.AddCamera(host, "yard");

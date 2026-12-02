@@ -1,7 +1,7 @@
 namespace Bullseye.Ai.Domain.Detection.Decoders;
 
 /// <summary>
-/// The <c>detr</c> family: raw DETR outputs, as RF-DETR exports them (Task 1). Outputs, in this order: boxes
+/// The <c>detr</c> family: raw DETR outputs, as RF-DETR exports them. Outputs, in this order: boxes
 /// <c>[1, Q, 4]</c> as normalised cx, cy, w, h, then class logits <c>[1, Q, C]</c>. The sigmoid is applied here (the
 /// export does not); the score is the sigmoid of the best logit. The top 100 queries by score are kept, with no NMS.
 /// RF-DETR's class indices are COCO's 91 ids (person is 1); the entry's class map says so.

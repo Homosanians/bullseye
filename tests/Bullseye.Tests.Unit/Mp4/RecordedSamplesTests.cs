@@ -3,7 +3,7 @@ using Bullseye.Media.Mp4;
 
 namespace Bullseye.Tests.Unit.Mp4;
 
-/// <summary>What the recorder writes, read back out as access units (Phase 1f D4): the round trip through the real writer.</summary>
+/// <summary>What the recorder writes, read back out as access units: the round trip through the real writer.</summary>
 public sealed class RecordedSamplesTests
 {
     private const long Frame = MediaTime.ClockRate / 5;

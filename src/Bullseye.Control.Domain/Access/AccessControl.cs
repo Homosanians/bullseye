@@ -32,7 +32,7 @@ public enum AccessAction
     DeleteFootage,
 
     /// <summary>
-    /// Reach the cases at all: needs Playback (D2). What the user may do with them is the <see cref="FeatureRules.Cases"/> feature's
+    /// Reach the cases at all: needs Playback. What the user may do with them is the <see cref="FeatureRules.Cases"/> feature's
     /// level, decided by <see cref="AccessControl.DecideFeature"/> on top (permissions layer 1).
     /// </summary>
     ManageCases,
@@ -116,7 +116,7 @@ public readonly record struct AccessDecision(bool Allowed, AccessReason Reason);
 /// <item>Export follows viewing: whoever may watch a camera's recordings may export them.</item>
 /// <item>A camera action without a camera is denied for everyone, admins included; it
 /// is a malformed request, not a question of access.</item>
-/// <item>Every token has a role of its own (owner ruling, 2026-10-13) and acts with the
+/// <item>Every token has a role of its own and acts with the
 /// lower of that role and its owner's current role. So a camera-scoped token can manage
 /// users or change system settings only when it was made an admin token on purpose and
 /// its owner is still an admin.</item>
@@ -244,7 +244,7 @@ public static class AccessControl
                     };
 
                 case AccessAction.ManageCases:
-                    // D2: Playback on at least one camera. The user's view scope (or, for an
+                    // Playback on at least one camera. The user's view scope (or, for an
                     // editor, edit scope) and the token's scope must each hold a camera.
                     bool ownerReaches = owner.Role == Role.Admin
                         || HasCamera(owner.ViewScope)
@@ -324,7 +324,7 @@ public static class AccessControl
                     : Deny(AccessReason.OutsideEditScope);
 
             case AccessAction.DeleteCamera:
-                // Q12: no longer admin-only. It needs RemoveDevice (checked above) and the camera in the edit scope.
+                // No longer admin-only. It needs RemoveDevice (checked above) and the camera in the edit scope.
                 if (role == Role.Viewer)
                 {
                     return Deny(AccessReason.RoleTooLow);

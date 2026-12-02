@@ -622,7 +622,7 @@ export interface ApiClient {
   stopPtzFollow(deviceId: string): Promise<void>;
   /** The camera's follow now. */
   getPtzFollow(deviceId: string): Promise<PtzFollowState>;
-  /** Admins: which filter starts the camera's follows by itself (1k D13), and the filters that may. */
+  /** Admins: which filter starts the camera's follows by itself, and the filters that may. */
   getCameraFollowRule(deviceId: string): Promise<CameraFollowRule>;
   /** Admins: the filter that starts the camera's follows, or null for none; writes the rule on the filter. */
   setCameraFollowRule(deviceId: string, choice: CameraFollowChoice): Promise<CameraFollowRule>;
@@ -665,7 +665,7 @@ export interface ApiClient {
   /** The address of one segment file, relative like every API path. `start` is the segment's start. */
   segmentUrl(deviceId: string, stream: StreamRole, start: string): string;
 
-  // ---------- Phase 1e: audio ----------
+  // ---------- Audio ----------
 
   /** What a camera's streams carry as audio (`ViewLive`). */
   getCameraAudio(deviceId: string): Promise<CameraAudio>;
@@ -685,12 +685,12 @@ export interface ApiClient {
    */
   liveAudioUrl(deviceId: string, role: StreamRole, codec: string, fromMs?: number): string;
   /**
-   * The WebSocket address that talks through a camera (D15): the browser sends binary messages of 20 ms of
+   * The WebSocket address that talks through a camera: the browser sends binary messages of 20 ms of
    * 16 kHz mono 16-bit little-endian PCM (640 bytes). Needs the `talk` permission.
    */
   talkUrl(deviceId: string): string;
   /**
-   * D19: with no view, the address of today's recording (video only). `{ tracks: 'all', audio }` is the
+   * With no view, the address of today's recording (video only). `{ tracks: 'all', audio }` is the
    * both-tracks view: `audio` is `<codec>@<rate>/<channels>`, and `after` (the last fragment
    * received) is carried only when given. The view has no Range: a growing file is followed by `after`.
    */
@@ -701,7 +701,7 @@ export interface ApiClient {
     view?: { tracks: 'all'; audio: string; after?: number },
   ): string;
 
-  // ---------- Phase 1b ----------
+  // ---------- People, events, audit, notifications, cases, network and time ----------
 
   /** Changes the signed-in user's own password. */
   changePassword(currentPassword: string, newPassword: string): Promise<void>;
@@ -822,7 +822,7 @@ export interface ApiClient {
   listEventKinds(): Promise<EventKind[]>;
   /** The Alert types (`events.counted`) of each camera whose events the user may see. */
   listCountedEvents(): Promise<CameraCounted[]>;
-  /** Phase 1j. A 409 `PROBLEM_LIVE_VIEW_CHANGED` reaches the caller as an `ApiError`; it is not retried. */
+  /** A 409 `PROBLEM_LIVE_VIEW_CHANGED` reaches the caller as an `ApiError`; it is not retried. */
   listLiveViews(): Promise<LiveViewsResponse>;
   createLiveView(request: SaveLiveViewRequest): Promise<LiveView>;
   duplicateLiveView(viewId: string): Promise<LiveView>;
@@ -830,7 +830,7 @@ export interface ApiClient {
   deleteLiveView(viewId: string): Promise<void>;
   saveLiveOrder(order: string[]): Promise<{ order: string[] }>;
 
-  // ---------- Phase 1c ----------
+  // ---------- Search, footage days and the still ----------
 
   /**
    * Searches the event log. `cameras`, `sources` and `types` go as repeated `camera`, `source` and
@@ -850,7 +850,7 @@ export interface ApiClient {
    */
   footageKeyframesUrl(deviceId: string, moments: readonly number[], stream?: StreamRole): string;
 
-  // ---------- Phase 1d ----------
+  // ---------- Zones, the review feed and intelligence ----------
 
   /** The camera's zones; `[]` for a camera with none. */
   getZones(deviceId: string): Promise<Zone[]>;
@@ -862,10 +862,10 @@ export interface ApiClient {
   snapshotUrl(deviceId: string, width?: 320 | 640): string;
   /** The address of an object's best frame (a JPEG); bytes, never fetched through the JSON caller. */
   bestFrameUrl(objectId: string, width?: 320 | 480): string;
-  /** Clears the whole wrong-detection dataset (D29). */
+  /** Clears the whole wrong-detection dataset. */
   clearWrongDetections(): Promise<void>;
   getIntelligence(): Promise<IntelligenceStatus>;
-  /** The model library (1d Task 18b). */
+  /** The model library. */
   getModelLibrary(): Promise<ModelLibrary>;
   /** Starts a catalogue model's download from the catalogue's own address. */
   downloadModel(name: string): Promise<void>;
@@ -927,12 +927,12 @@ export interface ApiClient {
   /** One row's series over the last 24 h; every series of the row without `metric`. Needs `ChangeSystemSettings`. */
   getAiLoadSeries(source: string, metric?: string): Promise<{ series: MetricsSeries[] }>;
 
-  // ---------- Phase 1f ----------
+  // ---------- Modules, the tier-2 queue, licence plates and re-index ----------
 
   /** Every module and whether it is on. A module's switch is its setting: save it with `updateSettings`. */
   listModules(): Promise<ModuleInfo[]>;
   /** Admin: deletes everything a module made; answers while the module is off. */
-  /** What deleting a module's data would take with it: other modules' rows, by module (1f Task 4 review). */
+  /** What deleting a module's data would take with it: other modules' rows, by module. */
   getModuleData(moduleId: string): Promise<ModuleDataInfo>;
   /** `dependents` is the total of `getModuleData`'s dependents the confirmation named; needed when there are any. */
   deleteModuleData(moduleId: string, dependents?: number): Promise<void>;
@@ -968,13 +968,13 @@ export interface ApiClient {
   /** Admin: the latest face coverage measurement; 404 before the first. */
   getFaceCoverage(): Promise<FaceCoverageReport>;
 
-  // ---------- Phase 1h: face recognition ----------
+  // ---------- Face recognition ----------
 
   listFaceSightings(query?: FaceSightingsQuery): Promise<FaceSightingsPage>;
   listFaceLists(): Promise<FaceList[]>;
   createFaceList(request: SaveFaceListRequest): Promise<FaceList>;
   saveFaceList(listId: string, request: SaveFaceListRequest): Promise<FaceList>;
-  /** A face list's own break between pushes, or null to follow `faces.list_cooldown` (1h Task 11). */
+  /** A face list's own break between pushes, or null to follow `faces.list_cooldown`. */
   saveFaceListCooldown(listId: string, request: SaveFaceListCooldownRequest): Promise<FaceList>;
   deleteFaceList(listId: string): Promise<void>;
   listFaceListMembers(listId: string): Promise<FaceListMember[]>;
@@ -986,9 +986,9 @@ export interface ApiClient {
   createFaceIdentity(request: CreateFaceIdentityRequest): Promise<FaceIdentity>;
   getFaceIdentity(identityId: string): Promise<FaceIdentity>;
   saveFaceIdentity(identityId: string, request: SaveFaceIdentityRequest): Promise<FaceIdentity>;
-  /** Admin, audited: everything for one person goes (1h D11). */
+  /** Admin, audited: everything for one person goes. */
   deleteFaceIdentity(identityId: string): Promise<void>;
-  /** Faces manage on every camera of both, audited: `request.from` is merged into `identityId` and goes (1h Task 16b). */
+  /** Faces manage on every camera of both, audited: `request.from` is merged into `identityId` and goes. */
   mergeFaceIdentity(identityId: string, request: MergeFaceIdentityRequest): Promise<FaceIdentity>;
   addFaceSample(identityId: string, request: AddFaceSampleRequest): Promise<FaceSample>;
   removeFaceSample(identityId: string, sampleId: string): Promise<void>;
@@ -1008,11 +1008,11 @@ export interface ApiClient {
     groupId: string,
     request: AddFaceGroupToPersonRequest,
   ): Promise<FaceGroupEnrolled>;
-  /** 1h Q6: the face in a photo's pixels (decoded in the browser), held for `enrolFacePhoto`. */
+  /** The face in a photo's pixels (decoded in the browser), held for `enrolFacePhoto`. */
   checkFacePhoto(photo: FacePhotoPixels): Promise<FacePhotoCheck>;
-  /** 1h Q6: saves a checked photo's face to a person, or as a new person. */
+  /** Saves a checked photo's face to a person, or as a new person. */
   enrolFacePhoto(request: EnrolFacePhotoRequest): Promise<FaceIdentity>;
-  /** "Add to list" on one face (1h Task 13); 409 `PROBLEM_FACE_GROUP_LINKED` asks first. */
+  /** "Add to list" on one face; 409 `PROBLEM_FACE_GROUP_LINKED` asks first. */
   addFaceToList(sightingId: string, request: AddFaceToListRequest): Promise<FaceIdentity>;
   /** Not <name>: the sighting is not this person; answers it as it is now. */
   notFaceSighting(sightingId: string, request: NotFacePersonRequest): Promise<FaceSightingAnswer>;
@@ -1025,10 +1025,10 @@ export interface ApiClient {
   getFaceCalibration(): Promise<FaceCalibration>;
   /** Accepts the proposal the caller was shown, `threshold`; 409 when another is proposed now. */
   acceptFaceCalibration(threshold: number): Promise<FaceCalibration>;
-  /** Admin: the jurisdiction presets and their notice (1h Task 10); the choice is `privacy.jurisdiction`. */
+  /** Admin: the jurisdiction presets and their notice; the choice is `privacy.jurisdiction`. */
   getPrivacyPresets(): Promise<PrivacyPresets>;
-  // Smart search (1g).
-  /** The ranked answer (D15); a sentence the worker could not read is answered with `textNotRead`. */
+  // Smart search.
+  /** The ranked answer; a sentence the worker could not read is answered with `textNotRead`. */
   smartSearch(request: SmartSearchRequest): Promise<SmartSearchAnswer>;
   getSmartSearchObject(objectId: string): Promise<SmartSearchObject>;
   getSmartSearchScene(sceneId: string): Promise<SmartSearchScene>;
@@ -1042,9 +1042,9 @@ export interface ApiClient {
   previewFilter(filterId: string, signal?: AbortSignal): Promise<FilterPreview>;
   /** The editor's draft, before a save. */
   previewFilterDraft(conditions: FilterConditions, signal?: AbortSignal): Promise<FilterPreview>;
-  /** Every subscription of mine (E2 review). */
+  /** Every subscription of mine. */
   listMySubscriptions(): Promise<FilterSubscription[]>;
-  /** The list's rules, bells and 24 h counts in one read (E2 review). */
+  /** The list's rules, bells and 24 h counts in one read. */
   getFilterSummary(): Promise<FilterSummary[]>;
   /** The filters that can notify me about one camera, as the box's dispatcher reads them. */
   listCameraFilters(cameraId: string): Promise<CameraFilters>;
@@ -1528,7 +1528,7 @@ function createCaller(
     const text = new URLSearchParams(query).toString();
     const search = text === '' ? '' : `?${text}`;
 
-    // A PTZ command says which tab it comes from (PTZ round 2): every control of one tab is one holder of the camera.
+    // A PTZ command says which tab it comes from: every control of one tab is one holder of the camera.
     const ptz = template.includes('/ptz/');
     // A file goes as it is (a model's upload, a test picture's rows), a form as a form (a photo's
     // pixels, whose boundary the browser writes); every other body is JSON.
@@ -1585,7 +1585,7 @@ function createCaller(
 }
 
 /** A segment's address, `start` as Unix milliseconds; a start that is no time is a programming error. */
-/** A segment answer from before Phase 1e Task 7 has no `audio` key: it reads as no audio. */
+/** A segment answer from a server that predates audio has no `audio` key: it reads as no audio. */
 function withAudio(segment: RecordedSegment): RecordedSegment {
   return { ...segment, audio: segment.audio ?? null };
 }

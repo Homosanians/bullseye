@@ -35,7 +35,7 @@ public sealed partial class PtzService
         return new PtzActionResult(true, true, "Bullseye counts the camera as home again. Its zones apply.");
     }
 
-    /// <summary>The camera's measured speeds for the way back of its continuous moves (1k D8), on its own axes and its continuous ranges; null when not measured.</summary>
+    /// <summary>The camera's measured speeds for the way back of its continuous moves, on its own axes and its continuous ranges; null when not measured.</summary>
     private static PtzUndoSpeeds? UndoSpeeds(PtzCapabilities caps, PtzNode node)
     {
         if (caps.Response is not { } response || node.ContinuousPan is not { } panRange)

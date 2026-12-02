@@ -79,7 +79,7 @@ export interface LiveReplay {
 }
 
 /**
- * An analysis replay over the one-camera view in Playback (Task 9b): the entry for an
+ * An analysis replay over the one-camera view in Playback: the entry for an
  * administrator (`ChangeSystemSettings` is an administrator's), the camera's replay, the overlay
  * over its picture and the panel beside it (a sheet under the picture when stacked). The panel and
  * the camera's settings panel take the same place, so one closes the other. Closing the panel, a

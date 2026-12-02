@@ -1,5 +1,5 @@
 /*
- * The mock's Phase 1b routes: users and invites, events, the audit log, notifications, cases and
+ * The mock's routes of users and invites, events, the audit log, notifications, cases and
  * shares, the network page, the box's time and the cameras' clocks. Kept apart from mock.ts as
  * mockPtz.ts and mockSettings.ts are. All data is made up; the addresses are documentation ones.
  *
@@ -186,15 +186,15 @@ export interface Phase1b {
   requirePasswordChange(userId: string, required?: boolean): void;
   /** Back to the user the box starts as: signing out ends an accepted invite's sign-in. */
   resetUser(): void;
-  /** Phase 1j: whether the signed-in user may watch the camera live (the one rule of the mock). */
+  /** Whether the signed-in user may watch the camera live (the one rule of the mock). */
   mayWatch(cameraId: string): boolean;
-  /** Phase 1j: the name of a user, or null when there is none of that id. */
+  /** The name of a user, or null when there is none of that id. */
   userName(userId: string): string | null;
   /** Whether the signed-in user may see an event with this camera: the rule of `GET events`. */
   maySeeEvent(event: Pick<BoxEventModel, 'cameraId' | 'source' | 'kind'>): boolean;
   /** Whether the signed-in user may play back this camera's footage. */
   mayPlayBack(cameraId: string): boolean;
-  /** The signed-in user's id: what the per-user marks of Phase 1d are kept under. */
+  /** The signed-in user's id: what the per-user review marks are kept under. */
   userId(): string;
   /** Every user's id. */
   userIds(): string[];
@@ -219,7 +219,7 @@ const DAY_MS = 24 * HOUR_MS;
 const MIN_CLIP_MS = 1000;
 const MAX_CLIP_MS = 6 * HOUR_MS;
 const MAX_CLIPS_PER_CASE = 100;
-/** Cameras the 1b data names that the Phase 1 demo box does not hold as devices. */
+/** Cameras this data names that the demo box does not hold as devices. */
 const EXTRA_CAMERAS: Readonly<Record<string, string>> = {
   shed: 'Shed',
 };
@@ -234,7 +234,7 @@ const PERMISSION_NAMES: Readonly<Record<Permission, string>> = {
   ptz: 'Move the camera (PTZ)',
   switchMode: 'Switch the mode',
 };
-/** Each permission and the one it needs (D1). */
+/** Each permission and the one it needs. */
 const NEEDS: Readonly<Partial<Record<Permission, Permission>>> = {
   playback: 'live',
   playbackDownload: 'playback',
@@ -359,7 +359,7 @@ function groupOf(trigger: NotificationTrigger): NotificationRule['group'] {
   return 'system';
 }
 
-/** D7 and D26: admins get the system rows; everyone else gets `camera_offline` by push, plus the camera-event rows. */
+/** Admins get the system rows; everyone else gets `camera_offline` by push, plus the camera-event rows. */
 function defaultChoice(trigger: NotificationTrigger, isAdmin: boolean) {
   const on = ALERT_RULE_TRIGGERS.includes(trigger)
     ? { push: true, email: false }
@@ -518,7 +518,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
   const adminOnly = <Result>(then: () => Answer<Result>): Answer<Result> =>
     isAdmin() ? then() : forbidden();
 
-  // ---------- Updates (release plumbing, Task 8) ----------
+  // ---------- Updates ----------
 
   // Before any check: the running version, nothing offered, the updater there and waiting; `?updates=` starts it in another state.
   const updates: Updates = seedUpdates(env.updates ?? null, at);

@@ -5,7 +5,8 @@ import { PLATES_MODULE } from './mockPhase1f';
 import { PROBLEM_MODULE_OFF } from './types';
 
 /*
- * Phase 1f methods of the client: the method, the path, the body, and the answer's guard.
+ * The modules, plates and re-index methods of the client: the method, the path, the body, and the
+ * answer's guard.
  */
 
 interface Sent {

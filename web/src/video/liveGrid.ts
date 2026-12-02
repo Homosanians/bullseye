@@ -9,7 +9,7 @@
  * largest wall the grid lays out on one screen. Only tiles on screen take a place, so the
  * limit shows only when more than this many are on screen together.
  *
- * The grid in Playback (Task 68) uses the same places: a tile that plays its camera's recording
+ * The grid in Playback uses the same places: a tile that plays its camera's recording
  * keeps the place its live stream had, so at most this many tiles decode recordings at once. A
  * tile past the cap says "Not playing: paused to save bandwidth" and plays when another tile
  * leaves the screen (a phone has one column, so only the visible tiles count).
@@ -80,7 +80,7 @@ export class ConnectionSlots {
   }
 
   /**
-   * Takes one more place for a tile that plays the main stream because it is zoomed (Task 76),
+   * Takes one more place for a tile that plays the main stream because it is zoomed,
    * only if one is free: no tile loses its place for it. Null when the places are all in use.
    * The place is given back by the returned function; tiles that ask later find one less.
    */

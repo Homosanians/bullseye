@@ -36,7 +36,7 @@ public sealed record SettingsLayer
     public double? TalkVolume { get; init; }
 
     /// <summary>
-    /// <c>recording.audio_retention_days</c> (D18): past this many days a segment's audio is removed in place. Three states at
+    /// <c>recording.audio_retention_days</c>: past this many days a segment's audio is removed in place. Three states at
     /// a layer, like <see cref="RetentionMaxDays"/>: left out (inherit), a value, or <see cref="OptionalValue.Unset{T}"/> (the
     /// video's retention here).
     /// </summary>
@@ -354,7 +354,7 @@ public sealed record SettingsLayer
     /// <summary><c>detection.weak_days</c>: how long weak detections are kept, 1 to 3650 days. Global only.</summary>
     public int? DetectionWeakDays { get; init; }
 
-    /// <summary><c>autotrack.enabled</c>: the camera may follow a target by itself (1k).</summary>
+    /// <summary><c>autotrack.enabled</c>: the camera may follow a target by itself.</summary>
     public bool? AutotrackEnabled { get; init; }
 
     /// <summary><c>autotrack.move_mode</c>: how autotrack moves the camera. Per camera only.</summary>
@@ -387,7 +387,7 @@ public sealed record SettingsLayer
     /// <summary><c>autotrack.follow_everything</c>: any object of the camera starts a follow, with no filter. Per camera only.</summary>
     public bool? AutotrackFollowEverything { get; init; }
 
-    /// <summary><c>analysis.smart_search</c>: off unless switched on, per camera or globally (1g D1).</summary>
+    /// <summary><c>analysis.smart_search</c>: off unless switched on, per camera or globally.</summary>
     public bool? SmartSearch { get; init; }
 
     /// <summary><c>smart_search.scene_interval</c>: 0 (no interval scenes) or 60 to 3600 s.</summary>
@@ -455,7 +455,7 @@ public sealed record EffectiveSettings
     /// <summary>How loud a talk reaches the camera's speaker, 1 to 100 percent of the captured voice.</summary>
     public required double TalkVolume { get; init; }
 
-    /// <summary>How long recorded audio is kept (D18); null is the video's retention.</summary>
+    /// <summary>How long recorded audio is kept; null is the video's retention.</summary>
     public int? AudioRetentionDays { get; init; }
 
     public required TimeSpan SegmentLength { get; init; }
@@ -638,7 +638,7 @@ public sealed record EffectiveSettings
 
     public required double DetectionMinScore { get; init; }
 
-    /// <summary>Percent of the frame height (D27); the AI host's own fraction is made from it there.</summary>
+    /// <summary>Percent of the frame height; the AI host's own fraction is made from it there.</summary>
     public required double DetectionMinBoxHeight { get; init; }
 
     /// <summary>The seconds before a server-motion wake the detector also looks at (<c>detection.motion_lookback_seconds</c>); 0 is off.</summary>
@@ -966,9 +966,9 @@ public sealed record EffectiveSettings
 /// here so that nobody takes them for the owner's:
 /// <list type="bullet">
 /// <item>Silence timeouts, 20 s: the media host's own default, copied.</item>
-/// <item>Hold window, 10 minutes: the coordinator's ruling; the spec lists it as open.</item>
+/// <item>Hold window, 10 minutes: a provisional default; the design leaves it open.</item>
 /// <item>Longest camera event, 10 minutes: the owner's decision of 2026-10-28.</item>
-/// <item>Unknown faces, 14 days: the coordinator's ruling.</item>
+/// <item>Unknown faces, 14 days: a provisional default.</item>
 /// <item>Face recognition, off: a project decision, "off by default, switched on per camera".</item>
 /// <item>Jurisdiction, "none": no preset until one is picked.</item>
 /// </list>
@@ -1027,12 +1027,12 @@ public static class BuiltInDefaults
         // Every camera keeps the same history, and high quality is a part of that history.
         RetentionCameraSharing = RetentionCameraSharing.EqualTime,
         RetentionQualitySplit = RetentionQualitySplit.Time,
-        // Task 52 and Task 79: auto quality (sub in the grid, main in the large view); labels on hover, no dimming, stretched pictures and seamless tiles, as the owner chose.
+        // Auto quality (sub in the grid, main in the large view); labels on hover, no dimming, stretched pictures and seamless tiles, as the owner chose.
         SeamlessTiles = true,
         LiveQuality = LiveQuality.Auto,
         LiveLabels = LiveLabels.Hover,
         DimWhenCatchingUp = false,
-        // Task 84: while the large view plays a recording, the thumbnails play the same moment.
+        // While the large view plays a recording, the thumbnails play the same moment.
         ThumbnailsFollowPlayback = true,
         // Fit by default, now that the Live grid's cells are any shape (the cells
         // fill the screen): the whole picture, never distorted. A stored value stays as it is.
@@ -1040,14 +1040,14 @@ public static class BuiltInDefaults
         // A camera that reports PTZ has its controls, as before the switch; off only for a fixed camera that says it has PTZ.
         PtzEnabled = true,
         PtzReturnHomeAfter = TimeSpan.Zero,
-        // Task 89: a PTZ camera goes the way it says, with the joystick; a held button moves at half speed.
+        // A PTZ camera goes the way it says, with the joystick; a held button moves at half speed.
         PtzSwapAxes = false,
         PtzInvertPan = false,
         PtzInvertTilt = false,
         PtzPad = Bullseye.Control.Domain.Settings.PtzPad.Joystick,
         PtzButtonSpeed = 0.5,
         PtzMoveMode = Bullseye.Control.Domain.Settings.PtzMoveMode.Auto,
-        // Task 69: the camera's own timestamps, corrected only when its clock is found plainly off.
+        // The camera's own timestamps, corrected only when its clock is found plainly off.
         Timestamps = CameraTimestamps.Auto,
         // Recording health: a stream is down after 30 s without video, flapping at 3 drops in 10 min, recording
         // has gaps past 2 lost minutes an hour, 2 cameras down within a minute are one network problem, and a problem back within
@@ -1071,8 +1071,8 @@ public static class BuiltInDefaults
         TimeZone = SettingTimeZones.ContainerZoneOrUtc(TimeZoneInfo.Local),
         TimeClockFormat = ClockFormat.H24,
         TimeDateFormat = DateFormat.Dmy,
-        // 1d D20: detection off until switched on; the box's own motion wakes it; every label; the ByteTrack thresholds of D13
-        // derive from 0.5; objects under 3 % of the picture's height dropped (D27). D4: the decoder picks itself. The model is the
+        // Detection off until switched on; the box's own motion wakes it; every label; the ByteTrack thresholds
+        // derive from 0.5; objects under 3 % of the picture's height dropped. The decoder picks itself. The model is the
         // registry's default (yolo26n since 2026-11-02, src/Bullseye.Ai.Inference/models.json; a test keeps them equal).
         DetectionEnabled = false,
         DetectionWake = Analysis.DetectorWake.Default,
@@ -1091,7 +1091,7 @@ public static class BuiltInDefaults
         // A minute between pushes about one camera, across its triggers.
         NotificationBreakTime = TimeSpan.FromSeconds(60),
 
-        // Licence plates (1f): off; the least confidence is the 1f spike's starting value. The least height (2026-11-10, the owner's dune clips:
+        // Licence plates: off; the least confidence is a provisional starting value. The least height (2026-11-10, the owner's dune clips:
         // every read of a plate box under 38 px high had 3 or more of its characters wrong, every read at 38 px or more 4 at most, most 1 or 2).
         Plates = false,
         PlateMinConfidence = 0.6,
@@ -1107,10 +1107,10 @@ public static class BuiltInDefaults
         ReplayMax = TimeSpan.FromSeconds(120),
         ReplayPreroll = TimeSpan.FromSeconds(5),
 
-        // Start at 10 % and let Task 12 check it on the box.
+        // Start at 10 % and check it on a real server.
         ReplayLiveImpactPercent = 10,
 
-        // Face recognition (1h): the threshold is the 1h spike's provisional one (Q1) until calibration replaces it: MobileFaceNet's,
+        // Face recognition: the threshold is a provisional one until calibration replaces it: MobileFaceNet's,
         // the default embedder, at a false-match rate of 1 in 10,000 on LFW (0.284; ResNet-50's is 0.259, so stricter for it). The least
         // face stays 80 px (smaller faces risk misses and, worse, false matches; a band for small faces may come later).
         // The middle tier on for small cameras; vectors of people not enrolled kept as their faces are.
@@ -1119,14 +1119,14 @@ public static class BuiltInDefaults
         FaceMiddleTier = MiddleTierMode.Auto,
         FaceEmbeddingDays = 14,
         FaceListCooldown = TimeSpan.FromSeconds(60),
-        // 1h D10: a name is high 0.05 above a calibrated threshold.
+        // A name is high 0.05 above a calibrated threshold.
         FaceHighMargin = 0.05,
-        // F7: off, as before (owner: by default only what is most likely really there). The floor is the tracker's low threshold's double.
+        // Weak detections off, as before: by default only what is most likely really there is kept. The floor is the tracker's low threshold's double.
         DetectionKeepWeak = false,
         DetectionWeakFloor = 0.2,
         DetectionWeakDays = 7,
 
-        // Autotrack (1k): off; auto moves (calibrated steps unless continuous moves were measured to work); the plan's dead zone; lost
+        // Autotrack: off; auto moves (calibrated steps unless continuous moves were measured to work); the default dead zone; lost
         // 10 s, a follow at most 300 s; 30 s between automatic starts (owner); unset return point (home); no zoom (owner: built last).
         AutotrackEnabled = false,
         AutotrackMoveMode = Bullseye.Control.Domain.Settings.AutotrackMoveMode.Auto,
@@ -1140,8 +1140,8 @@ public static class BuiltInDefaults
         AutotrackPreferPeople = true,
         AutotrackFollowEverything = false,
 
-        // Smart search (1g; Q8): off; a scene every 300 s when nothing else made one; at most one event, motion or change scene
-        // per 30 s; picture change 12 (a guess until the spike's V6); the attribute confidence 0.5 (a placeholder until Task 1); vectors kept as long
+        // Smart search: off; a scene every 300 s when nothing else made one; at most one event, motion or change scene
+        // per 30 s; picture change 12 (a guess until measured); the attribute confidence 0.5 (a placeholder until measured); vectors kept as long
         // as their objects or footage.
         SmartSearch = false,
         SmartSearchSceneInterval = TimeSpan.FromSeconds(300),
@@ -1151,11 +1151,11 @@ public static class BuiltInDefaults
         SmartSearchVectorDays = 0,
         SmartSearchModel = string.Empty,
 
-        // Release plumbing: the version check is on (it sends nothing but the version), stable channel, once a day.
+        // Version check: the version check is on (it sends nothing but the version), stable channel, once a day.
         UpdatesCheck = true,
         UpdatesChannel = UpdateChannel.Stable,
         UpdatesCheckInterval = TimeSpan.FromHours(24),
-        // Release plumbing, Task 10: automatic updates are off until an admin turns them on; the window opens at 03:00.
+        // Automatic updates: automatic updates are off until an admin turns them on; the window opens at 03:00.
         UpdatesAuto = UpdateAuto.Notify,
         UpdatesMinAgeDays = 3,
         UpdatesWindow = "03:00",

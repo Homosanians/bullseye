@@ -130,7 +130,7 @@ while [ "$off" -lt 375 ]; do
   gop15 sub 640:360 300k "$off"
   off=$((off + 15))
 done
-# The walker camera (walker): synthetic footage for server motion and the colorblob detector (1d D19), with no person
+# The walker camera (walker): synthetic footage for server motion and the colorblob detector, with no person
 # and no third-party picture in it. H.264, 640x360, 25 fps, a keyframe every second, no B-frames, 30 s that loop.
 # The background is the first frame of testsrc2 held still (its counter and moving parts would be motion), with no
 # colour, at low contrast and blurred, so that only the two blocks are magenta or cyan. A magenta block of 40x110
@@ -161,7 +161,7 @@ walker() {
 }
 walker
 
-# The redwalk cameras (redwalk, redwalk2): synthetic footage for smart search's e2e (1g Task 17), with no person and no
+# The redwalk cameras (redwalk, redwalk2): synthetic footage for smart search's e2e, with no person and no
 # third-party picture in it. The walker's background, its timing and its encoding. A figure walks left to right high up from 0 to
 # 12 s: a red 54x154 block in an 8 px magenta outline (70x170 in all), so colorblob takes the outline for a person and the
 # fake image tower reads the box as red. A blue 440x165 block stands still lower down the whole time: a parked car colorblob

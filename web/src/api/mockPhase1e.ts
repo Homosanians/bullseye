@@ -1,5 +1,5 @@
 /*
- * The mock's Phase 1e routes: what a camera's streams carry as audio, and the audio encoder. The
+ * The mock's audio routes: what a camera's streams carry as audio, and the audio encoder. The
  * mock serves no audio bytes: `liveAudioUrl` and the both-tracks `recordingUrl` give addresses, and
  * the audio modules are tested with their own fakes. All data is made up.
  *

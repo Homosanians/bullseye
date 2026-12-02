@@ -3,7 +3,7 @@ using System.Buffers.Binary;
 namespace Bullseye.Control.Domain.Tier2;
 
 /// <summary>
-/// The moments a track's second pass reads (1f): the times its box was largest while wholly inside the picture. A
+/// The moments a track's second pass reads: the times its box was largest while wholly inside the picture. A
 /// detail a module reads (a plate) is largest, so most legible, when the vehicle is nearest; the best frame is not that moment, since
 /// its score stops growing once the box covers 5 % of the picture and halves a box at the edge, which put every moment of an arriving
 /// car at a distance where its plate cannot be read. Pure.
@@ -16,7 +16,7 @@ public static class Tier2Moments
     /// <summary>The least time between two moments, so that they are not one moment read twice: the first pass's scan step.</summary>
     public static readonly TimeSpan Spacing = TimeSpan.FromMilliseconds(500);
 
-    /// <summary>The path's version byte and the size of one box record (D8: int32 ms, then four uint16 fractions × 65535).</summary>
+    /// <summary>The path's version byte and the size of one box record (int32 ms, then four uint16 fractions × 65535).</summary>
     private const byte PathVersion = 1;
 
     private const int BoxRecord = 12;
@@ -27,7 +27,7 @@ public static class Tier2Moments
     /// each at least <see cref="Spacing"/> from those taken, and none within <see cref="Spacing"/> of the window the first pass read
     /// already (a leaving car is largest at its start, where the first pass read and fell short). Empty when the path has no such record.
     /// </summary>
-    /// <param name="boxPath">The track's box path as stored (D8's encoding), or null.</param>
+    /// <param name="boxPath">The track's box path as stored (the path codec's encoding), or null.</param>
     /// <param name="start">The track's start, which the path's milliseconds count from.</param>
     /// <param name="read">The first pass's window, when known.</param>
     /// <param name="bottomCut">A box cut at the bottom edge only counts too (<see cref="Modules.ModuleTier2.BottomCutMoments"/>).</param>

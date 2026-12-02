@@ -9,9 +9,9 @@ namespace Bullseye.Tests.Unit.Mp4;
 public class AudioFragmentWriterTests
 {
     /// <summary>
-    /// Pins the big-endian bit order of stored G.726 against a decoder that is not ours: Task 3's 1 kHz tone, in
+    /// Pins the big-endian bit order of stored G.726 against a decoder that is not ours: the fixtures' 1 kHz tone, in
     /// RFC 3551 packing as a camera sends it, goes through the writer, and ffmpeg's decoder must give the tone back
-    /// at the source's level. The wrong packing also decodes without an error, but some 3 dB low (Task 1, V6).
+    /// at the source's level. The wrong packing also decodes without an error, but some 3 dB low.
     /// </summary>
     [MediaToolsFact]
     public void Ffmpeg_decodes_a_g726_track_to_the_same_tone()
@@ -269,7 +269,7 @@ internal static class AudioSamples
 
     /// <summary>
     /// A muxed segment: the two-track init, then a one-frame video fragment each 0.5 s with the audio fragments
-    /// that start before the next one written after it, as D3 lays them out.
+    /// that start before the next one written after it, as the segment layout lays them out.
     /// </summary>
     public static byte[] Segment(AudioTrackConfiguration audio, MediaTime origin, List<AudioUnit> units, int unitsPerFragment)
     {

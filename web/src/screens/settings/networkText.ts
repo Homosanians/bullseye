@@ -1,7 +1,7 @@
 /*
  * The words of the network page that the settings search also holds (catalog.ts): the (i) texts.
  * Ports, host names and proxy settings are set at start, in the .env file; the page only shows
- * them, and each tip names the variable to change (decision Q14).
+ * them, and each tip names the variable to change.
  */
 
 export const PUBLIC_ADDRESS_INFO =

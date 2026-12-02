@@ -1,6 +1,6 @@
 /*
  * The demo box's face crops (`api/v1/faces/…/crop`): a made-up head and shoulders on a plain
- * square, as the aligned face's cut-out. No real face is ever drawn or kept in git (1h).
+ * square, as the aligned face's cut-out. No real face is ever drawn or kept in git.
  */
 
 const CROP =

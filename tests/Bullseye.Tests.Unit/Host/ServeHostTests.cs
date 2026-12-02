@@ -236,7 +236,7 @@ public sealed class ServeHostTests : IDisposable
     [Fact]
     public async Task An_identity_long_past_its_dates_still_joins_the_two_processes()
     {
-        // Ten years is the identity's life (D2); what is trusted is that it is this certificate, not its dates. Made 11 years ago.
+        // Ten years is the identity's life; what is trusted is that it is this certificate, not its dates. Made 11 years ago.
         using (SharedIdentity.LoadOrCreate(IdentityFile, new ManualTimeProvider(_time.GetUtcNow().AddYears(-11))))
         {
         }
@@ -602,7 +602,7 @@ public sealed class ServeHostTests : IDisposable
         Assert.Equal((WebSocketCloseStatus)4001, close);
 
         // A ticket for another camera, or for a preview of this id, is refused before the upgrade, and
-        // the control plane's client says with which status (Task 28 reads the key again on a 401).
+        // the control plane's client says with which status (the client reads the key again on a 401).
         MediaStreamRefusedException otherCamera = await Assert.ThrowsAsync<MediaStreamRefusedException>(() => media.OpenLiveAsync("gate", "main", signer.Issue("yard", "main", MediaTicket.UseLive, TimeSpan.FromSeconds(60)), false, CancellationToken.None));
         MediaStreamRefusedException preview = await Assert.ThrowsAsync<MediaStreamRefusedException>(() => media.OpenLiveAsync("gate", "main", signer.Issue("gate", "main", MediaTicket.UsePreview, TimeSpan.FromSeconds(60)), false, CancellationToken.None));
         Assert.Equal((401, 401), (otherCamera.Status, preview.Status));

@@ -3,7 +3,7 @@ import { ToggleChip } from '../../components/ToggleChip';
 import { REPLAY_LAYERS, layerWords, type ReplayLayers } from './replayLayers';
 import styles from './replayOverlay.module.css';
 
-/** The overlay's layers as a wrap of chips, one per layer, each on or off (the panel hosts it, 9b). */
+/** The overlay's layers as a wrap of chips, one per layer, each on or off (the panel hosts it). */
 export function ReplayLayerChips({
   layers,
   onChange,

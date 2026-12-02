@@ -11,7 +11,7 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Control.Host.Cases;
 
 /// <summary>
-/// Writes a case as one ZIP archive (D11). It holds one MP4 per clip, joined from its segments by <see cref="ClipMp4Writer"/> as
+/// Writes a case as one ZIP archive. It holds one MP4 per clip, joined from its segments by <see cref="ClipMp4Writer"/> as
 /// the clip download is (by copy: nothing is encoded again, so there is no audio the recording did not have; a clip over a change
 /// of the camera's resolution or codec is one file each side of it), a <c>case.json</c> and a <c>README.txt</c> that say what the
 /// clips are and which files belong to them.
@@ -33,7 +33,7 @@ public static class CaseArchiveWriter
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    /// <summary>Writes the case's ZIP to <paramref name="output"/> as D11 says.</summary>
+    /// <summary>Writes the case's ZIP to <paramref name="output"/> in the archive's layout.</summary>
     /// <param name="cameraName">A camera's name from its id; the id itself for a camera that is gone.</param>
     /// <param name="time">Its clock stamps the export; its zone is the box's zone the README gives times in.</param>
     /// <exception cref="Media.MediaUnavailableException">The media core does not answer.</exception>
@@ -41,7 +41,7 @@ public static class CaseArchiveWriter
         WriteAsync(@case, clips, cameraName, cameraExists, segments, time, leftOut, output, forShare: false, cancellation);
 
     /// <summary>
-    /// Writes the case's ZIP; with <paramref name="forShare"/>, as a share link's devices get it (Task 19): no camera id leaves.
+    /// Writes the case's ZIP; with <paramref name="forShare"/>, as a share link's devices get it: no camera id leaves.
     /// Each clip's folder is named by its camera's label (<paramref name="cameraName"/>) and its number, which keeps two cameras
     /// of one label apart, and <c>case.json</c> holds the fields of the shared case's answer only. Without it, the owner's archive.
     /// </summary>

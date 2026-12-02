@@ -6,7 +6,7 @@ using Bullseye.Tests.Unit.Storage;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// Plates precision, Task 4: the static places of a module per camera in the control database: sighted once per track, learned after the
+/// The static places of a module per camera in the control database: sighted once per track, learned after the
 /// thresholds, blocked for good by a fitted read, refreshed by the AI host's hits and aged out by scope, on a temporary database.
 /// </summary>
 public sealed class StaticPlaceStoreTests : IDisposable

@@ -67,18 +67,18 @@ public class AccessControlTests
                 inView ? Allow(AccessReason.InViewScope) : Deny(AccessReason.OutsideViewScope),
             // ControlPtz needs EditDeviceSettings, which a viewer's default set lacks.
             (Role.Viewer, AccessAction.ControlPtz) => Deny(AccessReason.PermissionMissing),
-            // Talk (Phase 1e) is in the editor's default set and not in the viewer's.
+            // Talk is in the editor's default set and not in the viewer's.
             (Role.Viewer, AccessAction.Talk) => Deny(AccessReason.PermissionMissing),
             // So is Ptz: an admin ticks it for a viewer by hand.
             (Role.Viewer, AccessAction.MovePtz) => Deny(AccessReason.PermissionMissing),
 
-            // Phase 1b: the viewer's default permissions hold none of these, so the permission is what is missing.
+            // The viewer's default permissions hold none of these, so the permission is what is missing.
             (Role.Viewer, AccessAction.EditCamera or AccessAction.AddCamera or AccessAction.DeleteCamera or AccessAction.DeleteFootage) =>
                 Deny(AccessReason.PermissionMissing),
             // Every shape here leaves the view scope holding at least one camera, so cases are open.
             (Role.Viewer or Role.Editor, AccessAction.UseApp or AccessAction.ManageCases) => Allow(AccessReason.RoleAllows),
             (Role.Editor, AccessAction.DeleteCamera or AccessAction.DeleteFootage) => Deny(AccessReason.PermissionMissing),
-            // Switching the mode is the SwitchMode permission's, which neither role holds by default (spec 2026-11-23, O4).
+            // Switching the mode is the SwitchMode permission's, which neither role holds by default (2026-11-23).
             (Role.Viewer or Role.Editor, AccessAction.SwitchMode) => Deny(AccessReason.PermissionMissing),
 
             (Role.Editor, AccessAction.ViewLive or AccessAction.ViewRecordings or AccessAction.Export or AccessAction.ViewEvents or AccessAction.Talk or AccessAction.MovePtz) =>

@@ -78,8 +78,8 @@ public sealed class RetiredSystemFiltersTests
     public async Task The_three_filters_go_with_their_subscriptions_and_places_once_and_audited()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
-        string anna = User(host, "anna");
-        Seed(host, anna);
+        string usera = User(host, "usera");
+        Seed(host, usera);
         var audit = new KeptAudit();
         var migration = new RetiredSystemFilters(host.Services.GetRequiredService<ControlDatabase>(), NullLogger.Instance, audit);
 
@@ -90,8 +90,8 @@ public sealed class RetiredSystemFiltersTests
         Assert.Equal(0, Count(host, $"SELECT COUNT(*) FROM filter_places WHERE filter_id IN ({InRetired});"));
         // Every other filter stays, the camera offline one with its subscription and place.
         string offline = SystemFilters.IdOf(NotificationTriggers.CameraOffline);
-        Assert.Equal(1, Count(host, $"SELECT COUNT(*) FROM subscriptions WHERE filter_id = '{offline}' AND user_id = '{anna}';"));
-        Assert.Equal(1, Count(host, $"SELECT COUNT(*) FROM filter_places WHERE filter_id = '{offline}' AND user_id = '{anna}';"));
+        Assert.Equal(1, Count(host, $"SELECT COUNT(*) FROM subscriptions WHERE filter_id = '{offline}' AND user_id = '{usera}';"));
+        Assert.Equal(1, Count(host, $"SELECT COUNT(*) FROM filter_places WHERE filter_id = '{offline}' AND user_id = '{usera}';"));
         AuditEntry entry = Assert.Single(audit.Entries);
         Assert.Equal((AuditActions.FilterChanged, "system"), (entry.Action, entry.ActorKind));
 
@@ -124,8 +124,8 @@ public sealed class RetiredSystemFiltersTests
     public async Task A_failure_leaves_everything_and_the_next_start_tries_again()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
-        string anna = User(host, "anna");
-        Seed(host, anna);
+        string usera = User(host, "usera");
+        Seed(host, usera);
         var migration = new RetiredSystemFilters(host.Services.GetRequiredService<ControlDatabase>(), NullLogger.Instance);
 
         Assert.Throws<InvalidOperationException>(() => migration.Run(() => throw new InvalidOperationException("disk gone")));
@@ -151,7 +151,7 @@ public sealed class RetiredSystemFiltersTests
     public async Task An_audit_that_fails_after_the_removal_is_logged_as_the_audits_alone()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
-        Seed(host, User(host, "anna"));
+        Seed(host, User(host, "usera"));
         var logged = new KeptLogger();
         var migration = new RetiredSystemFilters(host.Services.GetRequiredService<ControlDatabase>(), logged, new ThrowingAudit());
 

@@ -1,7 +1,7 @@
 namespace Bullseye.Ai.Domain.Detection;
 
 /// <summary>
-/// A model's class indices mapped to our labels (D2): <c>person</c>; car, truck, bus, motorcycle and bicycle are
+/// A model's class indices mapped to our labels: <c>person</c>; car, truck, bus, motorcycle and bicycle are
 /// <c>vehicle</c> with the class as sub-label; cat, dog and bird are <c>animal</c>. The mapping is the entry's data; an
 /// index the entry does not list, or lists with no label, is dropped.
 /// </summary>

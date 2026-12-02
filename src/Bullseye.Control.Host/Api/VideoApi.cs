@@ -14,7 +14,7 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Control.Host.Api;
 
 /// <summary>
-/// Where a camera's video leaves the box (decision D6): coverage and the segment list from the
+/// Where a camera's video leaves the box: coverage and the segment list from the
 /// media core's index, and three relays, the live socket, the preview socket and the segment
 /// file. The browser is let in by its session and the access decision for the camera in the
 /// path, like every route; the media core is let in by a ticket for exactly that camera (or
@@ -361,9 +361,9 @@ public static class VideoApi
     }
 
     /// <summary>
-    /// A segment file in one of D19's views: <c>tracks</c>, <c>audio</c> and <c>after</c> are checked here and the media
+    /// A segment file in one of the playback views: <c>tracks</c>, <c>audio</c> and <c>after</c> are checked here and the media
     /// core asked with a query built from them; its <c>Bullseye-Fragments</c> (and <c>Bullseye-Audio: silent</c> on a silent track) comes back with the bytes. Recorded audio is
-    /// footage like the picture (D12): the route's <c>ViewRecordings</c> covers both.
+    /// footage like the picture: the route's <c>ViewRecordings</c> covers both.
     /// </summary>
     private static Task<IResult> RecordingAsync(string id, string stream, long start, string? tracks, string? audio, string? after, HttpContext context, CameraStore cameras, ViewAuditThrottle viewed, TimeProvider time)
     {
@@ -380,7 +380,7 @@ public static class VideoApi
         // As many files at once as the session may have; a request with no session has no place to count against, and is turned away.
         return RecordingRelay.RelayAsync(context, id, stream, start, SessionMiddleware.SessionToken(context), context.SignedInUser()?.Name ?? "-", () =>
         {
-            // One row per user, camera and stream in ten minutes, not one per segment (D18).
+            // One row per user, camera and stream in ten minutes, not one per segment.
             if (context.SignedInUser() is { } viewer && viewed.ShouldWrite(viewer.Id, id, stream, time.GetUtcNow()))
             {
                 context.Record(AuditActions.PlaybackViewed, $"{viewer.Name} played back {cameras.PlayableName(id) ?? id}, {stream} stream.", id);
@@ -579,7 +579,7 @@ public static class VideoApi
         /// <summary>The id the ticket names: the camera's, or the preview's.</summary>
         public string Target { get; init; } = Camera ?? string.Empty;
 
-        /// <summary>The stream the ticket names: the stream, or for its audio the stream with the route's <c>/audio</c> part (D12).</summary>
+        /// <summary>The stream the ticket names: the stream, or for its audio the stream with the route's <c>/audio</c> part.</summary>
         public string TicketStream { get; init; } = Stream;
 
         /// <summary>Shown the media core's first text message, the stream's description, as it passes; null to look at nothing.</summary>

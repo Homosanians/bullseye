@@ -3,7 +3,7 @@ using Bullseye.Control.Domain.Faces;
 namespace Bullseye.Tests.Unit.Control;
 
 /// <summary>
-/// 1h D9: unknown faces grouped by likeness at the match threshold, so a person seen many times is named once. Since 
+/// Unknown faces grouped by likeness at the match threshold, so a person seen many times is named once. Since 
 /// two groups join only when alike on average over every pair of their faces (average link), and two groups of several tracks only
 /// through two core faces (each alike to faces of at least two other tracks), so a chain of neighbours or one bridge face never makes one
 /// group. A group is a computed view, never a person. Vectors are made up; no real face.

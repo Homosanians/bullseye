@@ -4,7 +4,7 @@ using Bullseye.Control.Host.Analysis;
 namespace Bullseye.Control.Host.Library;
 
 /// <summary>
-/// Sends the AI host the library's models it needs (1d Task 18b). The control host owns the library's files and sends each
+/// Sends the AI host the library's models it needs. The control host owns the library's files and sends each
 /// one over the AI host's link, so the AI host reads no folder of this host's and never downloads: it may run in another container or on
 /// another machine. The image's own model is never sent.
 /// <para>
@@ -47,7 +47,7 @@ public sealed class ModelSender : IDisposable
     }
 
     /// <summary>
-    /// Whether a module's task is needed now (1g Task 17, off costs nothing): its models go to the AI host only while a module whose
+    /// Whether a module's task is needed now (off costs nothing): its models go to the AI host only while a module whose
     /// manifest names the task is on for some camera, and go when one is switched on (<see cref="ModelSync"/> wakes on the settings).
     /// Without it, every module task is needed.
     /// </summary>
@@ -143,7 +143,7 @@ public sealed class ModelSender : IDisposable
             PutModelReply reply;
             try
             {
-                // The size is the file's own: an entry put in the library by hand before it (D2) names none.
+                // The size is the file's own: an entry put in the library by hand before it names none.
                 await using FileStream? file = item.Path is null ? null : File.OpenRead(item.Path);
                 var first = new ModelPart { EntryJson = item.Entry.ToJsonString(), Size = file?.Length ?? 0 };
                 reply = await _ai.PutModelAsync(first, file, cancellation).ConfigureAwait(false);

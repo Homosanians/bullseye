@@ -15,7 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// Enrolling from an uploaded photo (1h Q6, the faces docs' second gap). The browser decodes the photo and sends only its pixels, as a
+/// Enrolling from an uploaded photo (the faces docs' second gap). The browser decodes the photo and sends only its pixels, as a
 /// multipart request under the model test's picture limits; the AI host's faces detector counts every face and embeds exactly one. The
 /// photo is refused with no face, two faces, or a face under <c>faces.min_size</c> (and the 80 px floor); a preview comes first, then the
 /// save, which keeps only the crop, with no metadata, as a sample of source <c>upload</c> and no camera. It needs faces manage on every

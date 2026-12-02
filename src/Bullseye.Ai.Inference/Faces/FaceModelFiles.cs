@@ -26,7 +26,7 @@ public static class FaceModelFiles
         {
             return new FaceStages(detector, FaceEmbedderFamily.Create(embedderEntry, embedderPath, options, cancellation))
             {
-                // 1h Task 6: the body re-ID model only when a middle-tier frame first needs it; none sent, no body check.
+                // The body re-ID model only when a middle-tier frame first needs it; none sent, no body check.
                 Body = bodyCancellation => entries.Any(entry => entry.Task == BodyReid.Task && entry.Family == ReidFamily.Name)
                     ? LoadBody(entries, directory, options, bodyCancellation)
                     : null,

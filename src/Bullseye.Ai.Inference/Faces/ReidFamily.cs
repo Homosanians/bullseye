@@ -7,7 +7,7 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 namespace Bullseye.Ai.Inference.Faces;
 
 /// <summary>
-/// The <c>osnet</c> family (1h Task 5, task <c>reid</c>): torchreid's OSNet exported to ONNX (amendment 2026-11-24: <c>osnet_x0_25</c>,
+/// The <c>osnet</c> family (task <c>reid</c>): torchreid's OSNet exported to ONNX (amendment 2026-11-24: <c>osnet_x0_25</c>,
 /// FP32). Input: one person crop stretched to <see cref="BodyReid.InputHeight"/> x <see cref="BodyReid.InputWidth"/> (torchreid's
 /// 256 x 128, height first), RGB planes, <c>(value * scale - mean) / std</c> of the entry (torchreid's ImageNet statistics). Output: one
 /// body vector, normalised by <see cref="ReidGallery"/>. It runs where the detector would (<see cref="PlateSessions"/>). Its vectors stay

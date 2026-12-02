@@ -1,6 +1,6 @@
 /*
  * The toast's width and its two row heights have no token; the literals are the
- * measured values from design-system/history/components.css (360, 40 and 44 px).
+ * measured values (360, 40 and 44 px).
  */
 .toast {
   width: 360px;

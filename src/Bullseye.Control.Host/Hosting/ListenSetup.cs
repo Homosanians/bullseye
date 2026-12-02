@@ -10,7 +10,7 @@ using Microsoft.Net.Http.Headers;
 namespace Bullseye.Control.Host.Hosting;
 
 /// <summary>
-/// Where the control plane listens, and what it believes about who is asking (decision D16).
+/// Where the control plane listens, and what it believes about who is asking.
 /// <list type="bullet">
 /// <item>Direct (the default): HTTPS on <see cref="ControlOptions.HttpsPort"/> with the
 /// <see cref="ServingCertificate"/>, and on <see cref="ControlOptions.HttpPort"/> plain HTTP that
@@ -212,7 +212,7 @@ public static class ListenSetup
         {
             // Plain HTTP only says where HTTPS is. The public port is named, which behind Docker's
             // port mapping is not the port listened on. 302 and 307, never permanent: ports change.
-            // One request goes through: a camera's Basic Notification (Task 36), which a camera posts over plain HTTP and never follows to
+            // One request goes through: a camera's Basic Notification, which a camera posts over plain HTTP and never follows to
             // HTTPS. It takes no session: any cookie on it is dropped here.
             app.Use((context, next) =>
             {

@@ -11,7 +11,7 @@ import { createMockEncoders } from '../api/mockEncoders';
 import { problemsOf, StreamTunePanel, StreamTuneStep, switchCodec, toDraft } from './StreamTune';
 
 /*
- * Stream tuning (Task 58): the cards of a camera's streams, read from the camera over ONVIF, and the
+ * Stream tuning: the cards of a camera's streams, read from the camera over ONVIF, and the
  * wizard's Tune step. The mock's cameras hold a frame rate above 20 fps down to 20 without a word, and
  * refuse 2560×1440 though they list it.
  */

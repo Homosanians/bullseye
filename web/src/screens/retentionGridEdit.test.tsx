@@ -23,7 +23,7 @@ afterEach(() => {
 
 type Values = Record<string, SettingData | null>;
 
-/** A screen as Task 6 wires it: saved values, the grid's drafts in place of its paths, a Save. */
+/** A screen as the Retention page wires it: saved values, the grid's drafts in place of its paths, a Save. */
 function Screen({
   values,
   strategy,

@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
- * One scroller on the desktop Live page (Phase 1b, task L0), in a real browser at 1440 x 900 on a
+ * One scroller on the desktop Live page (task L0), in a real browser at 1440 x 900 on a
  * mocked box with 32 cameras, so that they do not fit one screen: only the grid scrolls, itself,
  * a screen of whole rows at a time. The page, the shell's screen area and the document stay where they are.
  *

@@ -4,7 +4,7 @@ import { createMockControlPlane } from './mock';
 import { PROBLEM_BEYOND_PRESET } from './types';
 
 /*
- * The mock's settings take a jurisdiction preset as the box does (1h D12, `JurisdictionPresets`):
+ * The mock's settings take a jurisdiction preset as the box does (`JurisdictionPresets`):
  * choosing one sets each privacy value still at its starting value, and a save that keeps something
  * longer than the preset suggests answers 409 until it is confirmed.
  */

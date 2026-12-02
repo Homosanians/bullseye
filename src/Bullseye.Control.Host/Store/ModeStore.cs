@@ -23,8 +23,8 @@ public sealed record ModeState(ModeSchedule? Schedule, ManualModeSelection? Manu
 }
 
 /// <summary>
-/// The mode state (<c>mode_state</c>, one row) and each mode's layer of settings (<c>mode_layers</c>) in the control database (spec
-/// 2026-11-23). No row means the first run: no schedule and no switch, so Home all week. The switch's time is kept as ISO 8601 with the
+/// The mode state (<c>mode_state</c>, one row) and each mode's layer of settings (<c>mode_layers</c>) in the control database
+/// (2026-11-23). No row means the first run: no schedule and no switch, so Home all week. The switch's time is kept as ISO 8601 with the
 /// server's offset then, so the hour of the grid it was made in is known after a restart (<see cref="Modes.Active"/>).
 /// </summary>
 public sealed class ModeStore(ControlDatabase database)

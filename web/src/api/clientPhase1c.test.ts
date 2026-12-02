@@ -4,7 +4,7 @@ import { isEventHit, isFootageDays } from './shapes';
 import { clientWithAnswers } from './testClient';
 
 /*
- * The Phase 1c methods of the client: the search with its repeated parameters, the footage days
+ * The search methods of the client: the search with its repeated parameters, the footage days
  * and the address of a still; then the two guards.
  */
 

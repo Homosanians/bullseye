@@ -11,7 +11,7 @@ namespace Bullseye.Tests.Component;
 
 /// <summary>
 /// How long a PTZ move and stop take through the box's service on a fast camera and on the slow one, and what the pad's nudge and the axis settings do to
-/// the cameras made for them (Task 89). The latency numbers are written to the test output; the assertions are bounds on what the box adds to the camera's
+/// the cameras made for them. The latency numbers are written to the test output; the assertions are bounds on what the box adds to the camera's
 /// own time (the slow camera takes 1.5 s over every request), not on the camera.
 /// </summary>
 [Collection(SimulatorTestGroup.Name)]
@@ -109,7 +109,7 @@ public sealed class PtzLatencyTests(ITestOutputHelper output)
         Numbers fast = await MeasureAsync("fast", OnvifSim.PtzDeviceService(0));
 
         // The box's share of each phase, not the wall time: the simulator behind Docker's port forwarding on a loaded machine answers in hundreds of
-        // milliseconds at times (PTZ round 2 review), which is not this box's to answer for.
+        // milliseconds at times, which is not this box's to answer for.
         AssertBoxShare(fast, TimeSpan.FromMilliseconds(300));
     }
 
@@ -122,7 +122,7 @@ public sealed class PtzLatencyTests(ITestOutputHelper output)
         AssertBoxShare(slow, TimeSpan.FromMilliseconds(500));
         Assert.True(slow.Move.Camera >= SlowAnswer - TimeSpan.FromMilliseconds(50), $"the slow camera answered in {slow.Move.Camera.TotalMilliseconds:F0} ms: not the slow camera?");
 
-        // The first move opens the camera: the clock, then two rounds of requests asked together, then the move (PTZ round 2 review: five requests in a
+        // The first move opens the camera: the clock, then two rounds of requests asked together, then the move (it was found that five requests in a
         // row came before the move), so four of the camera's round trips, and one more for the second connection the requests asked together need (a TLS
         // handshake on this HTTPS camera).
         Assert.True(slow.Cold.Wall < (slow.Move.Camera * 5) + TimeSpan.FromMilliseconds(500), $"cold move: {slow.Cold}, more than five of the camera's round trips");

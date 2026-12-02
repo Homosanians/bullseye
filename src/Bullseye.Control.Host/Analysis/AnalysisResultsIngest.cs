@@ -17,7 +17,7 @@ using Zone = Bullseye.Control.Domain.Analysis.Zone;
 namespace Bullseye.Control.Host.Analysis;
 
 /// <summary>
-/// The AI host's results as the box keeps them (1d Task 13; D7, D8, D15, D16): our motion and our tracks become events of their own
+/// The AI host's results as the box keeps them: our motion and our tracks become events of their own
 /// sources (<see cref="AnalysisSources"/>), each track an object with its paths, zones and best frame, linked to the camera's own objects
 /// of the same moment and never merged with them. The results come from the one watch <see cref="AnalysisConfigurationPusher"/> keeps
 /// open, which hands each to <see cref="Apply"/>.
@@ -26,8 +26,8 @@ namespace Bullseye.Control.Host.Analysis;
 /// within <see cref="MotionFold"/>, which keeps the same event.</item>
 /// <item>A track: <c>confirmed</c> makes the <c>server_analytics.&lt;label&gt;</c> event and the object, placed in a review item;
 /// <c>updated</c> raises the score, appends the path's tail and keeps the zones and best frame; <c>ended</c> writes the whole path, ends
-/// the object and its event, and links it (D16). An <c>ended</c> whose <c>confirmed</c> was lost makes the whole object; an
-/// <c>updated</c> before any <c>confirmed</c> waits for the <c>ended</c>, which carries everything (D6).</item>
+/// the object and its event, and links it. An <c>ended</c> whose <c>confirmed</c> was lost makes the whole object; an
+/// <c>updated</c> before any <c>confirmed</c> waits for the <c>ended</c>, which carries everything.</item>
 /// <item>Every change is applied by (camera, track id): one seen twice changes nothing, and none changes an ended object.</item>
 /// <item>Each of our kinds is a switch (<c>events.record.server_motion.motion</c>, <c>events.record.server_analytics.&lt;label&gt;</c>;
 /// a project decision), read per camera as the camera's own event loop reads its kinds (<see cref="CameraEventRecording"/>). A kind that is off
@@ -47,10 +47,10 @@ namespace Bullseye.Control.Host.Analysis;
 /// </summary>
 public sealed class AnalysisResultsIngest : IDisposable
 {
-    /// <summary>D7: motion that starts again within this of a stop is the same event.</summary>
+    /// <summary>Motion that starts again within this of a stop is the same event.</summary>
     public static readonly TimeSpan MotionFold = TimeSpan.FromSeconds(10);
 
-    /// <summary>The stream the detector reads (D3), kept with every object.</summary>
+    /// <summary>The stream the detector reads, kept with every object.</summary>
     public const string DetectorStream = "sub";
 
     /// <summary>The key of a camera's motion event: it has one at a time.</summary>
@@ -79,17 +79,17 @@ public sealed class AnalysisResultsIngest : IDisposable
     /// <summary>Takes the spans of frames a camera's detector had no time for (<c>detection.recheck_skipped</c>); none when null.</summary>
     public Action<ShedInterval>? Skipped { get; init; }
 
-    /// <summary>Told of each object stored, after its alert (1f Task 12: the tier-2 enqueuer); none when null.</summary>
+    /// <summary>Told of each object stored, after its alert (the tier-2 enqueuer); none when null.</summary>
     public ITrackListener? Tracks { get; init; }
 
     // Which of our kinds each camera's settings record, read again only after a save; used under _gate only.
     private readonly Dictionary<string, CameraEventRecording> _recording = new(StringComparer.Ordinal);
 
-    // Our open objects as the triggers follow them (1d Task 15c), by object id: whether each moves, and the zones it is inside since when.
+    // Our open objects as the triggers follow them, by object id: whether each moves, and the zones it is inside since when.
     // The objects table keeps the zones' ids only, so the visits' in times live here; a restart rebuilds them from the next change. Under _gate.
     private readonly Dictionary<string, Followed> _followed = new(StringComparer.Ordinal);
 
-    // The live filters of each camera, mapped once while its rules and zones stay the same (F2). Under _gate.
+    // The live filters of each camera, mapped once while its rules and zones stay the same. Under _gate.
     private readonly LiveFilterCache _live = new();
 
     // The detector wakes decided under _gate, sent once it is let go: nothing is sent to the AI host while the lock is held.
@@ -161,7 +161,7 @@ public sealed class AnalysisResultsIngest : IDisposable
                         ApplyTrack(result.Track);
                         break;
                     default:
-                        // A feed's state is the status page's (Task 12b), not an event.
+                        // A feed's state is the status page's, not an event.
                         break;
                 }
             }
@@ -175,7 +175,7 @@ public sealed class AnalysisResultsIngest : IDisposable
     }
 
     /// <summary>
-    /// One pass of the stays rules (1d Task 15c), run each second by <see cref="StaysSweep"/>: each open object of ours, seen
+    /// One pass of the stays rules, run each second by <see cref="StaysSweep"/>: each open object of ours, seen
     /// within <see cref="AlertRules.StaysWakeMargin"/>, that has been inside a stays rule's zones its N seconds (or, for a rule without
     /// zones, visible that long) becomes that visit's row of <c>alert_matches</c>, and with push on an update of its event, as an Enters
     /// match does. Returns how many rows were made.
@@ -202,7 +202,7 @@ public sealed class AnalysisResultsIngest : IDisposable
                         continue;
                     }
 
-                    // F2, R3: the sweep writes the dwells per zone the live filters ask for, once each, then today's stays rules match.
+                    // The sweep writes the dwells per zone the live filters ask for, once each, then today's stays rules match.
                     IReadOnlyList<DwellThreshold> thresholds = _live.For(camera, setup.Rules, ContextOf(camera, setup)).Thresholds;
                     bool stays = setup.Rules.Any(rule => rule.Trigger.Kind == RuleTriggerKind.Stays);
                     if (thresholds.Count == 0 && !stays)
@@ -226,7 +226,7 @@ public sealed class AnalysisResultsIngest : IDisposable
     }
 
     /// <summary>
-    /// One pass for an open object seen lately, its row read once: the dwells that came of age since the last pass (the dwell writer, F2),
+    /// One pass for an open object seen lately, its row read once: the dwells that came of age since the last pass,
     /// then today's stays rules. Returns how many stays matches were made.
     /// </summary>
     private int Sweep(Followed followed, CameraAlerting setup, IReadOnlyList<DwellThreshold> thresholds, bool stays, DateTimeOffset now)
@@ -306,7 +306,7 @@ public sealed class AnalysisResultsIngest : IDisposable
         }
     }
 
-    /// <summary>A start id that is not a global id (D30): never the current start; warned of as <see cref="NotStored"/> is.</summary>
+    /// <summary>A start id that is not a global id: never the current start; warned of as <see cref="NotStored"/> is.</summary>
     private void MalformedStart(string camera)
     {
         if (_malformedStart.Due(_time.GetUtcNow(), out int count))
@@ -363,11 +363,11 @@ public sealed class AnalysisResultsIngest : IDisposable
 
     /// <summary>
     /// Whether <paramref name="startId"/> is the AI host's latest start: start ids are global ids, which sort by the time of the start
-    /// (D30), so an older one is a late result of a process that is gone.
+    ///, so an older one is a late result of a process that is gone.
     /// </summary>
     private bool IsNewer(string startId) => _startId is null || string.CompareOrdinal(startId, _startId) > 0;
 
-    /// <summary>Whether <paramref name="startId"/> has a global id's shape: 32 lower-case hex digits (D30).</summary>
+    /// <summary>Whether <paramref name="startId"/> has a global id's shape: 32 lower-case hex digits.</summary>
     private static bool IsStartId(string startId) =>
         startId.Length == GlobalIds.Length && startId.All(c => c is (>= '0' and <= '9') or (>= 'a' and <= 'f'));
 
@@ -517,7 +517,7 @@ public sealed class AnalysisResultsIngest : IDisposable
         var data = new Dictionary<string, string>(StringComparer.Ordinal) { [ModelData] = change.Model, [ModelVersionData] = change.ModelVersion };
         if (change.Weak)
         {
-            // F7: below the camera's threshold for its whole life. It gets no review item (ObjectStore), so no span, no alert and no stays.
+            // Below the camera's threshold for its whole life. It gets no review item (ObjectStore), so no span, no alert and no stays.
             data[WeakDetections.Data] = WeakDetections.Yes;
         }
 
@@ -604,7 +604,7 @@ public sealed class AnalysisResultsIngest : IDisposable
             BoxPath = wholePath ? change.BoxPath.ToByteArray() : Append(existing.BoxPath, change.BoxPath.Span),
             GroundPointPath = wholePath ? change.GroundPointPath.ToByteArray() : Append(existing.GroundPointPath, change.GroundPointPath.Span),
             ZonesEntered = Zones(existing.ZonesEntered, change),
-            // The camera's state at this change, not the track's history (PR 396 review): back home, the zones judge the track again. That it was
+            // The camera's state at this change, not the track's history (PR 396): back home, the zones judge the track again. That it was
             // ever seen turned is the event's own fact (PtzTurned).
             PtzAway = change.PtzAway,
         };
@@ -652,14 +652,14 @@ public sealed class AnalysisResultsIngest : IDisposable
     }
 
     /// <summary>
-    /// Asks the alert rules about the change (D10, D26; <see cref="AlertRules.Match"/>). Each rule matched for the first time
+    /// Asks the alert rules about the change (<see cref="AlertRules.Match"/>). Each rule matched for the first time
     /// for this object becomes a row of <c>alert_matches</c> (Enters is once per object and rule, so a zone entered again or a replay adds
     /// nothing), and the first makes the review item an alert. Each new match of a rule with push on writes one update of the track's open
     /// event, in push order (urgent first), which the dispatcher sends through that rule's matrix row; the delivery log lets each user have at
     /// most one push per track, from the first push-on rule they opted into (one push per tracked object). The event keeps
     /// its first alert under the zone's names (<see cref="AlertData.Zone"/>), as before the rules.
     /// <para>
-    /// Enters is for a moving object only (1d Task 15c). At the step it is first seen moving (<paramref name="firstSeen"/>, soon after its
+    /// Enters is for a moving object only. At the step it is first seen moving (<paramref name="firstSeen"/>, soon after its
     /// confirmation) the zones it is inside count as entered; one that stood first never matches for the zones it stood in.
     /// </para>
     /// </summary>
@@ -755,10 +755,10 @@ public sealed class AnalysisResultsIngest : IDisposable
     }
 
     /// <summary>
-    /// Follows an object for the triggers (1d Task 15c): whether it moves, and the zones it is inside since when (the change's visits with no
+    /// Follows an object for the triggers: whether it moves, and the zones it is inside since when (the change's visits with no
     /// out time; the AI host sends them all each time). Moving is the ground point's travel of <see cref="GroundTravel.MovedDistance"/> from
     /// where it was confirmed, read from this change's path only, and once moving it stays so, as the AI host's own test. A path that cannot
-    /// be read counts as moving from the start, as before Task 15c; an object first met after a restart counts from this change's first
+    /// be read counts as moving from the start, as before the moved test; an object first met after a restart counts from this change's first
     /// point. Returns whether the object is first seen moving at this step: it starts moving within
     /// <see cref="GroundTravel.FirstSeenMovingWithin"/> of its confirmation (a car that stood and then drives off is not).
     /// </summary>
@@ -825,7 +825,7 @@ public sealed class AnalysisResultsIngest : IDisposable
 
         DateTimeOffset now = _time.GetUtcNow();
         followed.WokenUntil ??= DateTimeOffset.MinValue;
-        // F2: a zone is kept awake while some live filter has a dwell condition on it (today's rule, re-keyed from the stays rules).
+        // A zone is kept awake while some live filter has a dwell condition on it (today's rule, re-keyed from the stays rules).
         FilterContext context = ContextOf(row.CameraId, setup);
         if (LiveFilters.WakeUntil(_live.For(row.CameraId, setup.Rules, context).Filters, FilterEventOf(row), followed.Inside, followed.PtzAway, setup.Zones,
             context, now) is { } until)
@@ -836,7 +836,7 @@ public sealed class AnalysisResultsIngest : IDisposable
     }
 
     /// <summary>
-    /// Writes the track's facts into its event (R3; F2): per zone visit its in time, whether it entered moving, how many of our
+    /// Writes the track's facts into its event: per zone visit its in time, whether it entered moving, how many of our
     /// objects were inside when it entered, and its dwell once it comes of age for a live filter (or ends); for the track its first confirmed
     /// step, when it first moved, and how long it was seen. Written once per track and zone, never per filter: one event update for whatever
     /// changed, none when nothing did.
@@ -885,7 +885,7 @@ public sealed class AnalysisResultsIngest : IDisposable
         }
     }
 
-    /// <summary>How many event updates the fact writer made (F2's load test): one per change or sweep that brought a fact, however many filters.</summary>
+    /// <summary>How many event updates the fact writer made (for its load test): one per change or sweep that brought a fact, however many filters.</summary>
     internal int FactWrites { get; private set; }
 
     /// <summary>One of our objects as a filter reads it now.</summary>
@@ -966,7 +966,7 @@ public sealed class AnalysisResultsIngest : IDisposable
         /// <summary>The last wake asked for it; null before its first step was looked at.</summary>
         public DateTimeOffset? WokenUntil { get; set; }
 
-        /// <summary>Its facts as written into its event (F2); read from the event when first needed, so a restart goes on from them.</summary>
+        /// <summary>Its facts as written into its event; read from the event when first needed, so a restart goes on from them.</summary>
         public TrackFacts? Facts { get; set; }
     }
 
@@ -1040,7 +1040,7 @@ public sealed class AnalysisResultsIngest : IDisposable
         ControlLog.AiHostStartSeen(_logger, startId, ended);
     }
 
-    /// <summary>The AI host's start id in a track id, <c>&lt;site id&gt;:&lt;start id&gt;:&lt;n&gt;</c> (D30); null for one of another site or shape.</summary>
+    /// <summary>The AI host's start id in a track id, <c>&lt;site id&gt;:&lt;start id&gt;:&lt;n&gt;</c>; null for one of another site or shape.</summary>
     private string? StartIdOf(string trackId)
     {
         string[] parts = trackId.Split(':');
@@ -1090,7 +1090,7 @@ public sealed class AnalysisResultsIngest : IDisposable
     }
 
     /// <summary>
-    /// The path with the tail's records after it. Both are D8's encoding, a version byte and then records, so the tail's version byte is
+    /// The path with the tail's records after it. Both are the path codec's encoding, a version byte and then records, so the tail's version byte is
     /// left out: a path is one version byte and its records, or every record past the first update reads shifted. The same path when
     /// the tail holds no record, its records are already the path's end (an update seen twice), it is the path's start (a confirmed
     /// change, whose whole path it is, seen twice), or it is of another version than the path. A path still empty takes the tail whole.

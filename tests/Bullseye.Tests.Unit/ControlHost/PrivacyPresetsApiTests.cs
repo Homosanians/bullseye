@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>1h Task 10: the jurisdiction presets through the settings API (D12): suggest and warn, never lock.</summary>
+/// <summary>The jurisdiction presets through the settings API: suggest and warn, never lock.</summary>
 public class PrivacyPresetsApiTests
 {
     private static async Task<ControlHostFixture> HostAsync()

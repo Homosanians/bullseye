@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.Ptz;
 
 /// <summary>
-/// How a camera's controls go the wrong way (Task 89): its pan and tilt are swapped (up and down move it left and right), or its pan or its tilt
+/// How a camera's controls go the wrong way: its pan and tilt are swapped (up and down move it left and right), or its pan or its tilt
 /// is inverted. A person's setting per camera (<c>ptz.swap_axes</c>, <c>ptz.invert_pan</c>, <c>ptz.invert_tilt</c>), never a rule about a make
 /// or a model.
 /// </summary>
@@ -57,14 +57,14 @@ public enum PtzNudgeKind
 
 /// <summary>
 /// A tap of a pad button: a relative move of a small step where the camera has one for what is asked, otherwise a continuous move for
-/// <see cref="TimedMilliseconds"/> and a stop (Task 89).
+/// <see cref="TimedMilliseconds"/> and a stop.
 /// </summary>
 public static class PtzNudge
 {
     /// <summary>The share of the picture a nudge moves by (a tenth of its width or height).</summary>
     public const double Step = 0.1;
 
-    /// <summary>How long a continuous nudge moves, and the shortest move a tap makes (PTZ round 2: a quarter second was lost on cameras that take that long to start).</summary>
+    /// <summary>How long a continuous nudge moves, and the shortest move a tap makes (a quarter second was lost on cameras that take that long to start).</summary>
     public const int TimedMilliseconds = 400;
 
     /// <summary>The share of the camera's speed a continuous nudge moves at: a short, gentle nudge, never a quarter second at full speed.</summary>
@@ -72,8 +72,8 @@ public static class PtzNudge
 
     /// <summary>
     /// How to send a nudge of <paramref name="pan"/>, <paramref name="tilt"/> and <paramref name="zoom"/> (-1..1 each, as asked). A camera that moves
-    /// continuously for what is asked takes the timed move: the same request as a held button, which every such camera takes the same way (the PTZ tap
-    /// brief, 2026-10-27: a relative step in the field-of-view space a Dahua advertises sent it far left). A camera without one takes a relative move
+    /// continuously for what is asked takes the timed move: the same request as a held button, which every such camera takes the same way (2026-10-27:
+    /// a relative step in the field-of-view space a Dahua advertises sent it far left). A camera without one takes a relative move
     /// where it has a relative pan and tilt (and a relative zoom, when a zoom is asked), and is otherwise unsupported. The move mode plays no part: it
     /// decides click to move only.
     /// </summary>

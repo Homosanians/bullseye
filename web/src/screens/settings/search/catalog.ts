@@ -593,7 +593,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     ],
   },
   {
-    // The retention grid (retention grid plan, Task 6): the day settings, the event footage mode, its days and quality,
+    // The retention grid: the day settings, the event footage mode, its days and quality,
     // and the four caps, drawn as one grid. The words of the rows it replaced are kept.
     key: 'retention.total_days',
     card: 'retention.kept',
@@ -1116,7 +1116,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: DETECTION_LABELS['detection.ptz_away_alerts'],
     keywords: ['ptz', 'away from home', 'patrol', 'zones paused'],
   },
-  // F7: the box's alone, on the global Detection card.
+  // Weak detections: the server's alone, on the global Detection card.
   {
     key: 'detection.keep_weak',
     card: 'intelligence.detection',
@@ -1141,7 +1141,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     help: english.core.detectionWeak.daysInfo,
     keywords: ['weak', 'keep', 'days', 'retention', 'purge'],
   },
-  // Analysis replay (Task 6's settings): drawn and found with detection, for an administrator.
+  // Analysis replay's settings: drawn and found with detection, for an administrator.
   {
     key: 'analysis.replay_max_seconds',
     card: 'intelligence.replay',
@@ -1190,7 +1190,7 @@ export const CATALOG: readonly CatalogEntry[] = [
       'ignore events',
       'disable events',
       'mute events',
-      // The Alert and Keep footage columns are filters now (F8 item 7): the card links to them.
+      // The Alert and Keep footage columns are filters now: the card links to them.
       'alerts',
       'camera alarms',
     ],
@@ -1231,7 +1231,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     keywords: ['ntp', 'time server', 'pool', 'sntp'],
   },
   // ---------- Modes ----------
-  // Automatic autotrack per mode (modes plan, Task 4): a row per mode, the mode's own autotrack.enabled.
+  // Automatic autotrack per mode: a row per mode, the mode's own autotrack.enabled.
   ...(['home', 'away'] as const).map((mode): CatalogEntry => ({
     key: `label:${english.core.modes[mode]}`,
     card: 'modes.autotrack',
@@ -1623,7 +1623,7 @@ function valueText(entry: CatalogEntry, scope: SavedSettings): string {
  */
 export function buildIndex(scope: SavedSettings, inputs: IndexInputs): IndexedRow<SearchCardId>[] {
   const modules = inputs.modules ?? [];
-  // Detection (1f Task 4) is found until the box says it is off everywhere, as its rows are drawn.
+  // Detection is found until the box says it is off everywhere, as its rows are drawn.
   const shown = modulesDrawn(inputs.modulesOn ?? new Set(), modules);
   return [...CATALOG, ...moduleEntries(modules)].flatMap((entry): IndexedRow<SearchCardId>[] => {
     if (entry.module !== undefined && !shown.has(entry.module)) return [];

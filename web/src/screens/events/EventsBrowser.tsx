@@ -87,7 +87,7 @@ import { useLinkedEvent, type LinkRequest, type LinkedEvent } from './useLinkedE
 import { ownsArrows, useSelection } from './useSelection';
 import styles from './events.module.css';
 
-/** The page's three layouts (E-R2), from the design system's widths (`breakpoints.ts`). */
+/** The page's three layouts, from the design system's widths (`breakpoints.ts`). */
 export type EventsLayout = 'wide' | 'mid' | 'narrow';
 
 /**
@@ -102,7 +102,7 @@ export function useEventsLayout(): EventsLayout {
   return wide ? 'wide' : mid ? 'mid' : 'narrow';
 }
 
-/** The camera kinds the contract names, for a server that cannot say which it holds (D16). */
+/** The camera kinds the contract names, for a server that cannot say which it holds. */
 const KNOWN_KINDS: readonly EventKind[] = [
   ...PROFILE_T_KINDS.map((kind) => ({ source: 'onvif_profile_t', kind, class: 'alarm' as const })),
   ...PROFILE_M_KINDS.map((kind) => ({ source: 'onvif_profile_m', kind, class: 'alarm' as const })),
@@ -181,7 +181,7 @@ const WAITING: EventSearch = {
 /**
  * The Events page: the filters (All events, Detections and my saved filters) with the
  * selected one's editor, Search's conditions over it (time, cameras, source and kind), the
- * results, and the player (E-R2 to E-R5). A list as it is reads the feed under the filter; a
+ * results, and the player. A list as it is reads the feed under the filter; a
  * condition set makes it a search over the events-search route, the filter passed too. The list
  * and the conditions live in the address.
  */
@@ -297,7 +297,7 @@ export function EventsBrowser({
   );
 
   // A module that ranks this search (a sentence, a saved filter's attributes) shows its own results,
-  // best first, one per object, in place of the newest-first ones (1g Task 13).
+  // best first, one per object, in place of the newest-first ones.
   const rankingFilter =
     feedState.saved ??
     (savedId === null
@@ -375,8 +375,8 @@ export function EventsBrowser({
   const [open, setOpen] = useState(true);
   const [view_, setView] = useState<ResultsView>('grid');
 
-  // The list is the base and the conditions an unsaved search over it (E-R3): another list keeps
-  // them ("Person, Gate, Yesterday" stays from Alerts to Detections).
+  // The list is the base and the conditions an unsaved search over it: another list keeps
+  // them (a search such as "Person, Gate, Yesterday" stays from Alerts to Detections).
   const chooseList = (next: FeedChoice) => {
     setAddressList(null);
     setLink(null);
@@ -497,7 +497,7 @@ export function EventsBrowser({
     />
   );
 
-  // The selected filter (a built-in or one of mine) and its editor (E-R3: "a list and an editor,
+  // The selected filter (a built-in or one of mine) and its editor ("a list and an editor,
   // not a select"); null while a filter is still being read.
   const selected =
     feedState.saved ??
@@ -632,7 +632,7 @@ export function EventsBrowser({
         left={
           layout === 'wide' && editingHere
             ? // While a filter is edited, the search's own conditions are put away: one camera list
-              // on screen at a time (E2 review). The same column, so the same width and inset.
+              // on screen at a time. The same column, so the same width and inset.
               conditionsColumn(false, <div className={styles.eventsColumnTop}>{lists}</div>, false)
             : layout === 'wide'
               ? conditionsColumn(
@@ -838,7 +838,7 @@ interface ResultsColumnsProps {
 }
 
 /**
- * The columns: the left one (wide), the results, and the player (E-R4, E-R5). On a wide and a mid
+ * The columns: the left one (wide), the results, and the player. On a wide and a mid
  * screen the selected result plays in the pane; on a narrow one a result opens the player's sheet.
  */
 function ResultsColumns({

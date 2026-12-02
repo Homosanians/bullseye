@@ -12,7 +12,7 @@ import { MOTION_HELP } from './EventKindSettings';
 /*
  * The Event types table: Detect (`events.record.<source>.<kind>`), on the Events page and in a
  * camera's panel, where a row follows the global value until the camera has its own. Status reports
- * are always recorded and never listed. Alerts and kept footage are the filters' (F8 item 7).
+ * are always recorded and never listed. Alerts and kept footage are the filters'.
  */
 
 const MOTION = 'events.record.onvif_profile_t.motion';
@@ -89,7 +89,7 @@ test('the Events page has one table: a group per camera source, the kinds seen a
   const table = within(card).getByRole('group', { name: 'Event types' });
 
   // One header row for every group: Type and Detect. The Alert and Keep footage columns are the
-  // filters' now (F8 item 7): "Camera alarms" on the Events page, a link under the table.
+  // filters' now: "Camera alarms" on the Events page, a link under the table.
   expect(table.firstElementChild?.textContent).toBe('TypeDetect');
   expect(within(table.firstElementChild as HTMLElement).queryAllByRole('button')).toHaveLength(0);
   expect(within(table).queryByRole('checkbox', { name: /^(Alert|Keep footage) / })).toBeNull();

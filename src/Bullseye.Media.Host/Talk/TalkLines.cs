@@ -9,13 +9,13 @@ namespace Bullseye.Media.Host.Talk;
 public delegate Task<IBackchannelSender> TalkSenderFactory(string camera, CoreTalk talk, CancellationToken cancellation);
 
 /// <summary>
-/// The talk lines of the media core (Phase 1e, talk): one per camera that was talked to. A line has two lifetimes, kept apart. The talker:
+/// The talk lines of the media core (talk): one per camera that was talked to. A line has two lifetimes, kept apart. The talker:
 /// one at a time per camera (a second is refused, 4009). The way to the speaker (<see cref="IBackchannelSender"/>): opened at the first
-/// frame of a talk, closed <see cref="Linger"/> after the last one (D14), so that quick repeated presses reuse it.
+/// frame of a talk, closed <see cref="Linger"/> after the last one, so that quick repeated presses reuse it.
 /// </summary>
 public sealed class TalkLines(TalkSenderFactory open, TimeProvider time, ILogger logger) : IAsyncDisposable
 {
-    /// <summary>How long the way to a camera's speaker stays open after the last frame (D14: 5 s). No setting holds it (SettingCatalog has no talk setting).</summary>
+    /// <summary>How long the way to a camera's speaker stays open after the last frame (5 s). No setting holds it (SettingCatalog has no talk setting).</summary>
     public static readonly TimeSpan Linger = TimeSpan.FromSeconds(5);
 
     private readonly ConcurrentDictionary<string, TalkLine> _lines = new(StringComparer.Ordinal);

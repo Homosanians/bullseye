@@ -15,7 +15,7 @@ server's so that their events land in the right place.
 | --- | --- | --- |
 | **Time zone** (`time.zone`) | Any zone of the time zone database, chosen by searching for a city or region | The container's own zone, or UTC when it has none |
 | **Clock** (`time.clock_format`) | 24-hour or 12-hour | 24-hour |
-| **Date format** (`time.date_format`) | Day, month, year · Month, day, year · Year, month, day | Day, month, year |
+| **Date format** (`time.date_format`) | Day, month, year; Month, day, year; Year, month, day | Day, month, year |
 
 The zone and formats apply to every screen, the logs and the case downloads, whatever the browser's
 own zone is.

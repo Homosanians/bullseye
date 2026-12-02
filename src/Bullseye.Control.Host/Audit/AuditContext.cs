@@ -35,7 +35,7 @@ public sealed record AuditEntry(
     public DateTimeOffset? At { get; init; }
 }
 
-/// <summary>Where the audit log is written (decision D18). Every task that audits something writes through this.</summary>
+/// <summary>Where the audit log is written. Every task that audits something writes through this.</summary>
 public interface IAuditLog
 {
     /// <summary>Never blocks and never throws; a full queue (10,000) drops and counts.</summary>

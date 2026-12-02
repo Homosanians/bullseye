@@ -36,7 +36,7 @@ export interface ResultProps {
   /** It is the one playing in the Events page's player pane (`aria-current`). */
   selected?: boolean;
   /**
-   * Why a ranked result is there (1g Task 13): one line under the facts, drawn by the module that
+   * Why a ranked result is there: one line under the facts, drawn by the module that
    * ranked it ("Red top, strong 0.91"). Absent on the newest-first results.
    */
   reason?: ReactNode;

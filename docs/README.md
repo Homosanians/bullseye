@@ -20,7 +20,7 @@ The `docs.yml` workflow runs `npm ci --ignore-scripts` and `npm run build` for e
 ## Writing pages
 
 - Every statement about behaviour comes from the code or from the product specification. Where something is planned and not built, the page says "planned".
-- Nothing from `internal/` is copied here as it stands: product facts only.
+- Working notes are never copied here as they stand: product facts only.
 - Cameras are named by vendor and model class. Never an address, a user name, a password or a serial number.
 - A page's address is its path under `src/content/docs/` without the extension: `recording/gapcheck.md` is `/bullseye/recording/gapcheck/`, and `recording/index.md` is `/bullseye/recording/`. Renaming a file changes its address, so add a redirect (`redirects` in `astro.config.mjs`) when you do.
 - Link to another page by its file, as `[Models](./models.md#the-face-models)`. `src/plugins/remark-md-links.mjs` turns that into the page's address; a link to a missing file or heading fails the build.

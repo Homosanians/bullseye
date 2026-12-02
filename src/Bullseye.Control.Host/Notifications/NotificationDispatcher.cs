@@ -13,7 +13,7 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Notifications;
 
 /// <summary>
-/// Turns the event bus into notices (D7, Q3). For each change that is a trigger (<see cref="NotificationRules.TriggerOf"/>) it
+/// Turns the event bus into notices. For each change that is a trigger (<see cref="NotificationRules.TriggerOf"/>) it
 /// finds the users who may be told, whose camera filter holds the camera and whose matrix has a channel on, and sends:
 /// <list type="bullet">
 /// <item><b>Only what counts:</b> a camera event alerts only when it counts for its camera (<c>events.counted</c>, the Alert column
@@ -294,7 +294,7 @@ public sealed partial class NotificationDispatcher : BackgroundService
     }
 
     /// <summary>
-    /// The row of the built-in camera events rule for a camera event that alerts (1d question 6), kept once per event; its id, or null for
+    /// The row of the built-in camera events rule for a camera event that alerts, kept once per event; its id, or null for
     /// any other trigger, or when matches are not kept.
     /// </summary>
     private string? CameraEventMatch(string trigger, BoxEvent e)
@@ -387,7 +387,7 @@ public sealed partial class NotificationDispatcher : BackgroundService
 
     /// <summary>
     /// One retry on the matrix's terms: the change its delivery row was taken for, if the user's matrix still wants it. Also the subscription
-    /// path's retry of a row the matrix took before the switch (it has no notice log row; F5b review finding 6).
+    /// path's retry of a row the matrix took before the switch (it has no notice log row).
     /// </summary>
     private async Task RetryByMatrixAsync(PendingDelivery due, CancellationToken cancellation)
     {
@@ -455,7 +455,7 @@ public sealed partial class NotificationDispatcher : BackgroundService
 
     /// <summary>
     /// Whether the event may alert at all. A camera's own event first passes <see cref="CameraEventGate"/>: on a camera with our detector
-    /// on, its objects and motion are our detector's to alert on (Q6), and the rest keep the 1b rule. Then a camera event alerts only when
+    /// on, its objects and motion are our detector's to alert on, and the rest keep the camera's rule. Then a camera event alerts only when
     /// it counts in <c>events.counted</c> for its camera, the camera's own list or the global one it follows; our detector's alerts come
     /// from the zone rule and alert while their label is recorded, whatever the list (<see cref="CameraEventReach.MayAlert"/>). The matrix
     /// then chooses the channels. The box's own events (a camera offline, storage) are not counted
@@ -476,13 +476,13 @@ public sealed partial class NotificationDispatcher : BackgroundService
         EffectiveSettings settings = e.CameraId is { } camera ? _settings.Resolve(camera).Settings : _settings.ResolveGlobal().Settings;
         if (CameraEventSources.IsKnown(e.Source))
         {
-            // F8 item 7: once the Alert column became the "Camera alarms" filters, a filter and its subscriptions decide; the gate stays.
+            // Once the Alert column became the "Camera alarms" filters, a filter and its subscriptions decide; the gate stays.
             if (_paths?.Alarms.ConvertedAt is not null)
             {
                 return Domain.Analysis.CameraEventGate.MayAlert(e.Source, e.Kind, settings.DetectionEnabled);
             }
 
-            // The built-in rule "Camera events ticked Alert" (1d question 6): the same answers as the gate and the counted list.
+            // The built-in rule "Camera events ticked Alert": the same answers as the gate and the counted list.
             return BuiltinCameraEvents()?.Enabled != false
                 && AlertRules.MatchesCameraEvent(e.Source, e.Kind, settings, _settings.CountedBefore.Counts(e.CameraId, e.Source, e.Kind));
         }
@@ -498,7 +498,7 @@ public sealed partial class NotificationDispatcher : BackgroundService
     };
 
     /// <summary>
-    /// True when the user may be told of this trigger now: active, allowed by Q3 (<see cref="NotificationRules.MayReceive"/>),
+    /// True when the user may be told of this trigger now: active, allowed to receive it (<see cref="NotificationRules.MayReceive"/>),
     /// the camera inside their own filter (which can only narrow what they may see), and a row in their matrix.
     /// </summary>
     private bool Wants(UserRecord user, string trigger, string? cameraId, out RuleSetting? rule)
@@ -534,7 +534,7 @@ public sealed partial class NotificationDispatcher : BackgroundService
         EffectiveSettings settings = _settings.ResolveGlobal().Settings;
         if (NotificationTriggers.ListOf(trigger) is { } listId)
         {
-            // 1f Task 14: the plate, the list and the camera; the read's crop, fetched by the device, never in the payload.
+            // The plate, the list and the camera; the read's crop, fetched by the device, never in the payload.
             string listName = Lists?.Get(listId)?.Name ?? "a list";
             return NoticeTexts.ListMatch(trigger, e, phase, listName, cameraName, settings.TimeZone, settings.TimeClockFormat, CropOf(e));
         }
@@ -542,7 +542,7 @@ public sealed partial class NotificationDispatcher : BackgroundService
         Notice notice = NoticeTexts.For(trigger, e, phase, cameraName, settings.TimeZone, settings.TimeClockFormat, folded: 0, nameOf: CameraName);
         if (NotificationTriggers.IsDetectorAlert(trigger))
         {
-            // D28: our detector's alert shows its object's best frame, never a still.
+            // Our detector's alert shows its object's best frame, never a still.
             return NoticeTexts.WithBestFrame(notice, e);
         }
 

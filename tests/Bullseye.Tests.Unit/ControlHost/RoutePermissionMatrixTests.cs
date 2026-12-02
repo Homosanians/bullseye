@@ -44,7 +44,7 @@ public sealed class RoutePermissionMatrixTests(ITestOutputHelper output)
                     continue;
                 }
 
-                // A route that hides cameras (1d Tasks 12a, 13 and 15) answers a camera outside the user's view as one that does not exist,
+                // A route that hides cameras (13 and 15) answers a camera outside the user's view as one that does not exist,
                 // and may be allowed by a second action too.
                 Access.HidesCameraMetadata? hides = route.Metadata.GetMetadata<Access.HidesCameraMetadata>();
                 foreach (string camera in new[] { "gate", "yard" })

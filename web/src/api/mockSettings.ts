@@ -2,7 +2,7 @@
  * The mock's settings: the server's catalog (`SettingCatalog` in the control domain) with its
  * levels, built-in defaults and checks, a global layer and one layer per camera, each with its
  * own revision. It answers as `GET/PATCH settings` and `GET/PATCH devices/{id}/settings` do
- * (Task 27): each scope lists only the settings that may be set there; a refusal never repeats
+ *: each scope lists only the settings that may be set there; a refusal never repeats
  * a submitted value; the order of the checks is stale revision, unreadable layer, validation.
  */
 import {
@@ -1025,7 +1025,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     description: 'The order of day, month and year in dates.',
     check: oneOf(['dmy', 'mdy', 'ymd']),
   },
-  // Licence plates (1f Task 2): the module's switch and the reader's two thresholds.
+  // Licence plates: the module's switch and the reader's two thresholds.
   {
     path: 'analysis.plates',
     levels: BOTH,
@@ -1053,7 +1053,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       "Plates shorter than this many pixels on the main stream's picture are not read, 8 to 200.",
     check: between(8, 200, true),
   },
-  // Analysis replay (Task 6), as `SettingCatalog` describes it: global only.
+  // Analysis replay, as `SettingCatalog` describes it: global only.
   {
     path: 'analysis.replay_max_seconds',
     levels: GLOBAL,
@@ -1108,7 +1108,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       "Opening an event plays from this many seconds before it starts, for everyone: a mark, a detection, a picture, an alert or a search result. A clip or an export keeps the camera's pre-roll. 0 to 30.",
     check: seconds(0, 30),
   },
-  // Face recognition (1h Task 2): the matcher's thresholds, the middle tier and the retention of
+  // Face recognition: the matcher's thresholds, the middle tier and the retention of
   // face vectors of people who are not enrolled.
   {
     path: 'faces.match_threshold',
@@ -1155,7 +1155,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       'After a push about a person on a face list, the next push about that person on the same camera waits this long; what comes in between is counted into it. For a list without a break of its own, 0 to a day; 0 is off.',
     check: seconds(0, 86_400),
   },
-  // 1h Task 9: a calibrated name is high this far above the threshold.
+  // A calibrated name is high this far above the threshold.
   {
     path: 'faces.high_margin',
     levels: GLOBAL,
@@ -1165,7 +1165,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       'How far above the match threshold a face must score to be called a high-confidence match, 0.01 to 0.3. Below it a name is a likely match. Until the threshold is calibrated from reviewed matches, no match is called high.',
     check: between(0.01, 0.3, false),
   },
-  // F7: weaker detections, an admin setting, off (owner: by default only what is most likely really there).
+  // Weaker detections, an admin setting, off: by default only what is most likely really there is kept.
   {
     path: 'detection.keep_weak',
     levels: GLOBAL,
@@ -1299,7 +1299,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
       "Set per camera only. Follow automatically everything the camera detects, with no filter: any object starts a follow, a person first (autotrack.prefer_people), wherever it is in the picture. Chosen in the camera's Follow automatically, where it takes the place of a filter's rule. Off unless chosen.",
     check: onOff,
   },
-  // Smart search (1g Task 2): the switch, the scenes' timing and change, the attribute confidence
+  // Smart search: the switch, the scenes' timing and change, the attribute confidence
   // and how long its vectors are kept.
   {
     path: 'analysis.smart_search',
@@ -1576,7 +1576,7 @@ export function createMockSettings(
   kindsOf: (cameraId?: string) => readonly { source: string; kind: string }[] = () => [],
   /** A refusal the rest of the box makes of a value (a module's switch while it is not available yet), or null. */
   refuseValue: (path: string, value: SettingData) => string | null = () => null,
-  /** The jurisdiction presets (`GET privacy/presets`), taken as the box takes them (1h D12). */
+  /** The jurisdiction presets (`GET privacy/presets`), taken as the box takes them. */
   presets: readonly PrivacyPreset[] = [],
 ) {
   const global: Scope = { layer: new Map(), revision: 1, unreadable: false };
@@ -1741,7 +1741,7 @@ export function createMockSettings(
     }
     if (between.length > 0) return { status: 422, errors: between };
 
-    // The jurisdiction preset (1h D12): choosing one sets each privacy value still at its starting
+    // The jurisdiction preset: choosing one sets each privacy value still at its starting
     // value (the previous preset's, or the built-in one), unless the request sets it; a value taken
     // beyond the preset in force is refused until confirmed. What was beyond already holds nothing up.
     const presetOf = (id: SettingData | null) => presets.find((preset) => preset.id === id);

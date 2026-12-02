@@ -1,9 +1,9 @@
 # arcface-r50-w600k (the faces module's embedder for the AI tier)
 
-As recorded by Phase 1h Task 1 (the 1h spike, "Candidates and licences" and "Box") and the entry `arcface-r50-w600k` of
+As recorded when the face models were chosen, and by the entry `arcface-r50-w600k` of
 `src/Bullseye.Ai.Inference/models.json`, family `arcface`. Not in the image: an admin installs it from the model library.
 The AI tier's embedder: the most accurate on small soft faces, but 720 ms per face on a 4-vCPU server CPU
-without AVX2, one thread. In use only when MobileFaceNet is not installed. The spike measured its cosine at a false-match rate of 1 in
+without AVX2, one thread. In use only when MobileFaceNet is not installed. That measurement put its cosine at a false-match rate of 1 in
 10,000 on LFW as 0.259 (0.258 with SCRFD-500M); `faces.match_threshold` starts at MobileFaceNet's 0.28, which is stricter for it.
 
 - **File:** `w600k_r50.onnx`, 174,383,860 bytes, SHA-256 `4c06341c33c2ca1f86781dab0e829f88ad5b64be9fba56e56bc9ebdefc619e43`.

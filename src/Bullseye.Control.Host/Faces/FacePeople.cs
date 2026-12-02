@@ -3,10 +3,10 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Faces;
 
 /// <summary>
-/// The faces module's people as the people API changes them (1h Task 7): removing one sample of a person, and telling a person of this
+/// The faces module's people as the people API changes them: removing one sample of a person, and telling a person of this
 /// module from any other identity. A sample goes by the ids the store holds, never by a file path, and only through its own person: the
 /// id of another person's sample deletes nothing; a second call finds nothing and changes nothing. A whole person is deleted by
-/// <see cref="IdentityDeletion"/> (D11, Task 16).
+/// <see cref="IdentityDeletion"/>.
 /// </summary>
 /// <param name="module">The faces module's id.</param>
 public sealed class FacePeople(string module, IdentityStore identities, FaceSampleStore samples)

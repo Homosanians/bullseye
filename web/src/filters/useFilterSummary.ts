@@ -8,7 +8,7 @@ import type { Filters } from './useFilters';
 const BUSY_WAIT_S = 5;
 
 /**
- * The list's summary (E2 review; `GET filters/summary`): each listed filter's rules, whether it
+ * The list's summary (`GET filters/summary`): each listed filter's rules, whether it
  * notifies me, and its count in the last 24 h, in one read, read again when the list changes.
  * Empty while unread or when it cannot be read (the rows then say nothing more).
  */

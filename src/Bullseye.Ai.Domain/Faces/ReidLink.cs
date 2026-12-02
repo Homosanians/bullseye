@@ -10,7 +10,7 @@ public sealed record ReidTrack(string Id, ReidGallery Gallery);
 public sealed record ReidLinkResult(string? Track, double? Score, double? Margin);
 
 /// <summary>
-/// The link rule of body re-ID (1h Task 5, amendment 2026-11-24): a crop that passed the gates is linked to the live track that scores it
+/// The link rule of body re-ID (amendment 2026-11-24): a crop that passed the gates is linked to the live track that scores it
 /// best (<see cref="ReidGallery.Score"/>) only when that score is at or above T and leads the next live track's by at least
 /// <see cref="BodyReid.LinkMargin"/>. A track with an empty gallery is passed over. With one scored track there is no one to confuse it
 /// with, so the margin holds. Deciding never changes a gallery: the caller admits the crop to the linked track's gallery only, so one

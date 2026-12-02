@@ -11,11 +11,11 @@ public sealed record FaceQualityFactors(double Size, double Sharpness, double Fr
 }
 
 /// <summary>
-/// The face quality rules of the 1h spike (V2, <c>faces_bench.py rule_quality</c>): size <c>(h - 24) / 88</c>, sharpness (the variance of
+/// The face quality rules of the face comparison: size <c>(h - 24) / 88</c>, sharpness (the variance of
 /// the grey aligned crop's Laplacian / 300) and pose (<c>1 - (yaw + roll)</c> from the five landmarks), each clipped to 0..1, multiplied,
-/// times the detector's score. No model: on the spike's public set they ranked faces as the embedders' own agreement does (Spearman 0.80
+/// times the detector's score. No model: on the comparison's public set they ranked faces as the embedders' own agreement does (Spearman 0.80
 /// for every embedder). It decides which <see cref="FaceModule.BestCrops"/> crops of a track are embedded. The constants are the
-/// spike's, from a public set; real crops from the server's cameras may want another sharpness scale, still to be measured. Pure.
+/// comparison's, from a public set; real crops from the server's cameras may want another sharpness scale, still to be measured. Pure.
 /// </summary>
 public static class FaceQuality
 {

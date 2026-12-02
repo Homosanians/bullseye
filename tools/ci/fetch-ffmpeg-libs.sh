@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FFmpeg's shared libraries for the AI host's decoder tests (block 1d, Task 8): BtbN's lgpl-shared 9.0 build, the same pin as the
+# FFmpeg's shared libraries for the AI host's decoder tests: BtbN's lgpl-shared 9.0 build, the same pin as the
 # image's ffmpeg stage (Dockerfile; keep the two in step). It downloads the tarball once into <cache>, checks its SHA-256, unpacks
 # it and prints the library directory, for BULLSEYE_FFMPEG_LIB. Linux x64 and arm64 only.
 #

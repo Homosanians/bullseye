@@ -1,6 +1,6 @@
 namespace Bullseye.Ai.Domain.Pipeline;
 
-/// <summary>What a stage of the AI host takes (D14): every decoded frame, a frame's detections, or the tracks a frame updated.</summary>
+/// <summary>What a stage of the AI host takes: every decoded frame, a frame's detections, or the tracks a frame updated.</summary>
 public enum Stage
 {
     Frames,
@@ -8,7 +8,7 @@ public enum Stage
     TrackCrops,
 }
 
-/// <summary>The internal shape of the AI host's stages (D14). Not a plugin API in 1d.</summary>
+/// <summary>The internal shape of the AI host's stages. Not a plugin API.</summary>
 public interface IFrameProcessor
 {
     string Name { get; }

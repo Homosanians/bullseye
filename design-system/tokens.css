@@ -1,8 +1,7 @@
 /*
  * Bullseye design tokens: the only place a value of the design system lives.
- * Rules for using them are in README.md (routed by topic); the measurements behind the first
- * values are in history/reference-measurements.md. Edit this file, then `npm run tokens:sync`
- * in web/. Tokens marked "estimate" could not be measured from the reference frames.
+ * Rules for using them are in README.md (routed by topic). Edit this file, then `npm run tokens:sync`
+ * in web/. Tokens marked "estimate" could not be measured.
  */
 :root {
   /* ---------- Colour: surfaces ---------- */
@@ -228,7 +227,7 @@
   --size-modal-wide: min(720px, 100%);   /* a modal that holds a picture (the Search quick player); the reference has none, so a layout width */
   --size-filter-sidebar: 244px;
   --size-settings-nav: 220px;
-  /* Settings area (Task 42). */
+  /* Settings area. */
   --size-settings-menu: 248px;            /* second-level menu column */
   --size-settings-label: 300px;           /* label column of a setting row */
   --size-setting-control: 240px;          /* the one right column of a compact setting row, where every control sits */
@@ -298,7 +297,7 @@
 }
 
 /*
- * Dark theme (Task 42), the main design; light
+ * Dark theme, the main design; light
  * matches it. fills, dots, icons and borders keep the reference colours (the
  * accent, the status colours, the series); small text gets lighter variants that pass 4.5:1 on
  * the page, the bar and the control fill (README, "Dark theme"). The theme follows the system

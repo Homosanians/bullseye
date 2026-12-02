@@ -2,7 +2,7 @@ import type { FacePhotoPixels } from '../../api/types';
 import { testSize, toBgr } from '../../video/pictureRows';
 
 /**
- * A photo's pixels as Bullseye takes them for enrolling (1h Q6): decoded here in the browser, turned
+ * A photo's pixels as Bullseye takes them for enrolling: decoded here in the browser, turned
  * upright as its EXIF says, and scaled down (never up) to the model test's limits, as packed BGR
  * rows. Only these go to Bullseye: the file, and the metadata in it (EXIF, GPS, the camera), never
  * leave the browser.

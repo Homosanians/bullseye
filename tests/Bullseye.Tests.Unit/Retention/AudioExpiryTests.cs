@@ -3,7 +3,7 @@ using Bullseye.Media.Retention;
 
 namespace Bullseye.Tests.Unit.Retention;
 
-/// <summary>Which segments lose their audio (D18): by the segment's end, against the camera's own audio retention.</summary>
+/// <summary>Which segments lose their audio: by the segment's end, against the camera's own audio retention.</summary>
 public class AudioExpiryTests
 {
     private static readonly TimeSpan Tick = TimeSpan.FromTicks(1);

@@ -9,20 +9,20 @@ public sealed record CheckModel(string Target, bool Ok, string Detail);
 /// <summary>The body of <c>POST network/check</c>.</summary>
 public sealed record NetworkChecksModel(IReadOnlyList<CheckModel> Checks);
 
-/// <summary>Where the mail server is: what Task 16's store holds. Never carries a login.</summary>
+/// <summary>Where the mail server is: what the mail settings store holds. Never carries a login.</summary>
 public sealed record MailEndpoint(string Host, int Port);
 
 /// <summary>Opens a TCP connection and closes it again. The product's is <see cref="ConnectivityCheck.OpenTcpAsync"/>; a test's answers what the test set.</summary>
 public delegate Task TcpProbe(string host, int port, CancellationToken cancellation);
 
 /// <summary>
-/// The network page's connectivity check (decision D22, owner question Q14): can the box reach the
+/// The network page's connectivity check: can the box reach the
 /// push services and its mail server. The targets are fixed here; no request goes anywhere else, and
 /// nothing a user typed is put in an address. The checks run one at a time, 5 s each, through the named
 /// <see cref="ClientName"/> client: <c>HEAD</c>, where any answer, a 405 included, counts as reachable.
 /// The mail server is a TCP connect to the host and port the mail settings name, and is left out when
 /// there are none. A result never repeats an address: the detail is one of six fixed sentences.
-/// Task 16 must validate the host and port it hands over as the mail endpoint.
+/// The mail settings must validate the host and port they hand over as the mail endpoint.
 /// </summary>
 public sealed class ConnectivityCheck(IHttpClientFactory clients, TimeProvider time, Func<MailEndpoint?> mailServer, TcpProbe? connect = null)
 {

@@ -43,9 +43,9 @@ import {
 import type { SettingsScope } from './useSettingsScope';
 
 /*
- * Autotrack's settings (1k Task 9): a PTZ camera follows a person or a vehicle by itself. Globally, the values a camera inherits;
+ * Autotrack's settings: a PTZ camera follows a person or a vehicle by itself. Globally, the values a camera inherits;
  * on a camera, those and what depends on the camera itself: what it still needs, its measured response, how it moves and where it
- * goes back to, and, on a camera that zooms, whether a follow zooms to keep the target's size (`autotrack.zoom`, 1k Task 12). The words are
+ * goes back to, and, on a camera that zooms, whether a follow zooms to keep the target's size (`autotrack.zoom`). The words are
  * `autotrackSettings` in the core catalog.
  */
 
@@ -125,7 +125,7 @@ function AutotrackSwitch({
   experimental?: boolean;
 }) {
   const { t } = useTranslation('core');
-  // A mode's value is shown, never edited, here (modes spec 2026-11-23): "Home: off, Away: on. Set in Modes".
+  // A mode's value is shown, never edited, here (2026-11-23): "Home: off, Away: on. Set in Modes".
   const modes = useModeCaption('autotrack.enabled');
   return (
     <OnOffSetting
@@ -176,7 +176,7 @@ function AutotrackTimes({ scope, layer }: { scope: SettingsScope; layer: Layer }
 }
 
 /**
- * Zoom to keep the target's size (1k Task 12): a switch, off unless switched on. Globally always; on a camera only where it can zoom (`offer.followZoom`):
+ * Zoom to keep the target's size: a switch, off unless switched on. Globally always; on a camera only where it can zoom (`offer.followZoom`):
  * a switch that does nothing on a camera is never shown.
  */
 function AutotrackZoom({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
@@ -432,7 +432,7 @@ function ReturnPresetSetting({
 const EVERYTHING = '*everything';
 
 /**
- * Follow automatically (1k D13), for an admin: what starts the camera's follows by itself. Off and Everything first (owner,
+ * Follow automatically, for an admin: what starts the camera's follows by itself. Off and Everything first (owner,
  * 2026-11-16: any object of the camera, a person first, with no filter), a hairline, then the filters that cover the camera. A
  * filter writes the `ptz_autotrack` rule on it (the one source of truth, shown on the filter too); Everything is the camera's
  * `autotrack.follow_everything` and takes the rule's place. Each saves at once, the picker off while it does and a refusal marked

@@ -17,7 +17,7 @@ import manifest from './manifest.json';
 import { SCREENS } from './screens';
 
 /*
- * 1h Task 7: the Faces screen's People and Lists tabs, at 375 px (a phone), against the mock,
+ * The Faces screen's People and Lists tabs, at 375 px (a phone), against the mock,
  * whose people are made up ("Person A" on "Staff", "Person B"). The screen is an area now that the
  * manifest no longer marks faces "Coming later" (lifted 2026-11-28; a project decision still hides a module
  * that is).

@@ -9,7 +9,7 @@ namespace Bullseye.Tests.Component.Ai;
 
 /// <summary>
 /// The <see cref="IDecoder"/> contract, run against each implementation: FFmpeg in software, FFmpeg on VA-API where a render node
-/// opens, and the fake. The units are the media core's own (Task 1's capture of CameraSim's two sub streams through the real
+/// opens, and the fake. The units are the media core's own (the capture of CameraSim's two sub streams through the real
 /// ingest, <c>tests/fixtures/hub-units</c>), never a demuxed file. Their parameter sets come the way the feed sends them:
 /// <see cref="CodecConfiguration.AnnexBParameterSets"/> of the first keyframe.
 /// </summary>

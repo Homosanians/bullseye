@@ -6,7 +6,7 @@ using static Bullseye.Tests.Unit.Recording.RecorderHarness;
 namespace Bullseye.Tests.Unit.Delivery;
 
 /// <summary>
-/// A viewer for whom the camera was asked for a keyframe (Task 49): it starts at the new keyframe
+/// A viewer for whom the camera was asked for a keyframe: it starts at the new keyframe
 /// when that comes within the wait, and from the cached group as before when it does not.
 /// </summary>
 public class LiveStartTests

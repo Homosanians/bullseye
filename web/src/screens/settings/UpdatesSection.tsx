@@ -198,7 +198,7 @@ function releaseItem(
 }
 
 /**
- * Settings › System › Updates (spec D2-a, D2-b; patterns/system.md, Updates): the running version,
+ * Settings › System › Updates (patterns/system.md, Updates): the running version,
  * the last check with Check now, the release offered with its notes on GitHub, then Update now
  * (asked first; busy on the button while the updater works) or the steps by hand, how the last
  * update ended, and the version check's own settings. A development build says so, with no button.

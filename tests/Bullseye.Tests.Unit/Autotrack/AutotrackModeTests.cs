@@ -15,8 +15,8 @@ using static Bullseye.Tests.Unit.ControlHost.AutotrackServiceTests;
 namespace Bullseye.Tests.Unit.Autotrack;
 
 /// <summary>
-/// Automatic autotrack per mode (modes plan, Task 4): Home off and Away on, through the mode layer of <c>autotrack.enabled</c>. Only automatic follows (a
-/// filter's, Everything's) read it; a person's "Pick a target" follows in every mode (O1). A switch that turns it off ends an automatic follow at once and
+/// Automatic autotrack per mode: Home off and Away on, through the mode layer of <c>autotrack.enabled</c>. Only automatic follows (a
+/// filter's, Everything's) read it; a person's "Pick a target" follows in every mode. A switch that turns it off ends an automatic follow at once and
 /// brings the camera back to its return point, as a follow that ends by itself does; a camera whose position is unknown is sent no move.
 /// </summary>
 public sealed class AutotrackModeTests
@@ -24,7 +24,7 @@ public sealed class AutotrackModeTests
     /// <summary>The moves that turn the camera; a Stop is not one of them.</summary>
     private static readonly string[] Moves = ["GotoPreset", "GotoHomePosition", "RelativeMove", "AbsoluteMove", "ContinuousMove"];
 
-    private static readonly ModeActor Anna = new(ModeActor.User, "user-anna", "Anna");
+    private static readonly ModeActor Usera = new(ModeActor.User, "user-usera", "Usera");
 
     private static async Task<Rig> ModesAsync(SimulatedPtz? ptz = null, PtzCapabilities? capabilities = null)
     {
@@ -37,7 +37,7 @@ public sealed class AutotrackModeTests
 
     private static ModeClock Clock(Rig rig) => rig.Host.Services.GetRequiredService<ModeClock>();
 
-    private static void Switch(Rig rig, string mode) => Clock(rig).Switch(mode, ManualHold.Indefinite, Anna);
+    private static void Switch(Rig rig, string mode) => Clock(rig).Switch(mode, ManualHold.Indefinite, Usera);
 
     private static Task<AutotrackRuleStart> AutomaticAsync(Rig rig) =>
         rig.Autotrack.StartRuleAsync("gate", "gate:7", 0.5, 0.5, AutotrackStarter.Everything(), CancellationToken.None);

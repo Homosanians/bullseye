@@ -1,6 +1,6 @@
 /*
- * Filling holes of the high quality stream from the low quality one in playback (Task 86, spec
- * a project decision). The recorder marks a stall of a second or more as a hole in that stream's own
+ * Filling holes of the high quality stream from the low quality one in playback (decision
+ * 55). The recorder marks a stall of a second or more as a hole in that stream's own
  * coverage. While high quality plays and the picture reaches such a hole where the low quality
  * stream has footage, the low quality plays over it, and high quality comes back where its
  * footage does. High quality that exists always plays as high quality, whatever it is like.

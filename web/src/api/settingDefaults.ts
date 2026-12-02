@@ -119,7 +119,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'analysis.replay_max_seconds': 120,
   'analysis.replay_preroll_seconds': 5,
   'analysis.replay_live_impact_percent': 10,
-  // Face recognition (1h): the 1h spike's provisional threshold until calibration (Q1),
+  // Face recognition: a provisional threshold until calibration,
   // MobileFaceNet's at a false-match rate of 1 in 10,000 on LFW (0.284; stricter for ResNet-50);
   // the least face stays 80 px.
   'faces.match_threshold': 0.28,
@@ -127,9 +127,9 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'faces.middle_tier': 'auto',
   'analysis.face_embedding_days': 14,
   'faces.list_cooldown': 60,
-  // 1h D10: a name is high 5 points above a calibrated threshold.
+  // A name is high 5 points above a calibrated threshold.
   'faces.high_margin': 0.05,
-  // F7: weaker detections are an admin setting, off; the floor they are kept down to when on.
+  // Weaker detections are an admin setting, off; the floor they are kept down to when on.
   'detection.keep_weak': false,
   'detection.weak_floor': 0.2,
   'detection.weak_days': 7,
@@ -144,8 +144,8 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'autotrack.zoom': false,
   'autotrack.prefer_people': true,
   'autotrack.follow_everything': false,
-  // Smart search (1g): off; a scene every 300 s (owner, Q8); the change and confidence values are
-  // starting values until the 1g spike measures them.
+  // Smart search: off; a scene every 300 s (owner); the change and confidence values are
+  // starting values until they are measured.
   'analysis.smart_search': false,
   'smart_search.scene_interval': 300,
   'smart_search.scene_event_gap': 30,
@@ -154,7 +154,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'smart_search.vector_days': 0,
   // Empty: the first embedding model installed in the library's order (2026-11-16).
   'smart_search.model': '',
-  // Release plumbing: the version check is on, stable releases only, once a day.
+  // Version check: the version check is on, stable releases only, once a day.
   'updates.check': true,
   'updates.channel': 'stable',
   'updates.check_interval': 86400,

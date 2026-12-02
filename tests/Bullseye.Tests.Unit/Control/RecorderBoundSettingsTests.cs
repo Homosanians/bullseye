@@ -28,7 +28,7 @@ public class RecorderBoundSettingsTests
         "CameraSettings.talk",
         "StreamSettings.role",
 
-        // Raised by the camera store when a camera's encoder was set (Task 58), not by a setting.
+        // Raised by the camera store when a camera's encoder was set, not by a setting.
         "StreamSettings.restart_generation",
         "StreamSettings.address",
 

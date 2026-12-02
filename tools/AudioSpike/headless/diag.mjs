@@ -1,4 +1,4 @@
-// Block 1e, Task 1: what the check page is doing after a while in one browser (for a run that seems stuck).
+// What the check page is doing after a while in one browser (for a run that seems stuck).
 //   node diag.mjs <base url> <browser> <only> <seconds>
 import { chromium, firefox } from 'playwright-core';
 

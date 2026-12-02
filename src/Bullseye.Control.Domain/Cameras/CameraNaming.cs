@@ -5,7 +5,7 @@ using Bullseye.Control.Domain.Access;
 namespace Bullseye.Control.Domain.Cameras;
 
 /// <summary>
-/// A camera's id from its name (decision D17). The id is a directory on the recordings volume,
+/// A camera's id from its name (a naming decision). The id is a directory on the recordings volume,
 /// shows in addresses and logs, and is fixed for life: lower-case ASCII letters, digits and
 /// '-', starting with a letter or digit, at most 64 characters, and never a name Windows keeps
 /// for a device (<c>nul</c>, <c>com1</c>, …), which becomes <c>nul-camera</c>. Everything else

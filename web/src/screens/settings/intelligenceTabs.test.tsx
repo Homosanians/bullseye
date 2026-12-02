@@ -18,7 +18,7 @@ import { Settings } from '../Settings';
 import { intelligenceTabHref, intelligenceTabs } from './intelligenceTabs';
 
 /*
- * Settings › Intelligence's section tabs (module settings tabs, Task 1): Detection, Background analysis
+ * Settings › Intelligence's section tabs: Detection, Background analysis
  * and Models, then one tab per module, as Storage & Retention has its tabs.
  */
 

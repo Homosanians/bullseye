@@ -441,7 +441,7 @@ public class SettingsCodecTests
     [Fact]
     public void DropsDisabledAlertRules()
     {
-        // Home and Away, Task 3: the mode's disabled alert rules are retired (a project decision moved the rules they named onto filters).
+        // Home and Away: the mode's disabled alert rules are retired (a project decision moved the rules they named onto filters).
         (SettingsLayer stored, List<SettingProblem> storedProblems) = Parse("""{ "alerts.disabled_rules": ["camera_offline"], "retention.total_days": 14 }""");
         (_, List<SettingProblem> changeProblems) = Apply("""{ "alerts.disabled_rules": ["camera_offline"] }""");
 

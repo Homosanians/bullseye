@@ -70,7 +70,7 @@ interface Read {
 }
 
 /**
- * Under a result of a saved filter (E2 review: what Alerts had, on filters): "Why is this here?",
+ * Under a result of a saved filter (what Alerts had, on filters): "Why is this here?",
  * a link that opens the filter's conditions checked against this event, worked out by the server
  * when asked (nothing more kept per event), and what happened: each notice I
  * may read and the footage. Its last line is "Pause notifications for 1 h" when the filter

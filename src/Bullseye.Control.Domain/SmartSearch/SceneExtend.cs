@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.SmartSearch;
 
 /// <summary>
-/// Whether a new scene's vector extends the camera's last scene instead of making a row of its own (1g D8, as amended): the two
+/// Whether a new scene's vector extends the camera's last scene instead of making a row of its own (as amended): the two
 /// vectors' cosine reaches the image model's <c>sceneExtend</c>, which the model catalogue holds per model (0.95 for SigLIP 2), never a
 /// constant here. Only vectors of one model and version are ever compared; the caller picks the last scene by them. Pure.
 /// </summary>

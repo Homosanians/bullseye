@@ -6,7 +6,7 @@ namespace Bullseye.Tests.Unit.CameraProbe;
 public class AudioProbeTests
 {
     private const string Host = "192.0.2.10";
-    private const string User = "ivan-the-installer";
+    private const string User = "userb-the-installer";
     private const string Password = "Zx81-kettle-drum";
 
     [Fact]

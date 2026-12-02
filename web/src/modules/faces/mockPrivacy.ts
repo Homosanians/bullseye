@@ -1,7 +1,7 @@
 import type { PrivacyPresets } from '../../api/types';
 
 /**
- * The jurisdiction presets as the server lists them (1h Task 10): its presets.json, values and ids
+ * The jurisdiction presets as the server lists them: its presets.json, values and ids
  * the same, reasons shortened. Every preset is unverified until a qualified person checks it.
  */
 export const MOCK_PRIVACY_PRESETS: PrivacyPresets = {

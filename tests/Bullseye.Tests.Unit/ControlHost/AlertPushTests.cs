@@ -6,7 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>The push of an alert (1d D28): what its payload holds, and that its picture is fetched with the user's session and rights.</summary>
+/// <summary>The push of an alert: what its payload holds, and that its picture is fetched with the user's session and rights.</summary>
 public sealed class AlertPushTests
 {
     /// <summary>The push payload of the one alert a person entering the Gate zone sends, and the object it shows.</summary>

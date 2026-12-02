@@ -12,8 +12,8 @@ import type { ZoomStore } from '../../video/zoomStore';
 import styles from './zones.module.css';
 
 /**
- * The big picture of the one-camera view as a second host of the zone editor (
- * "see zones on full viewport"). The camera view provides it while the camera's panel is open; the
+ * The big picture of the one-camera view as a second host of the zone editor.
+ * The camera view provides it while the camera's panel is open; the
  * editor in the panel says when its Zones tab is open, and the picture then lays out a box over the
  * drawn frame of the video, into which the editor draws its canvas. One editor, two hosts: the
  * zones, the chosen zone and its corner stay the editor's, wherever the canvas is drawn.

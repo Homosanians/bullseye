@@ -71,8 +71,8 @@ public sealed class ReadAlertingTests
         AlertWalk walk = await AlertWalk.StartAsync(path: NotificationPath.Subscriptions);
         await using AlertWalk owned = walk;
         IServiceProvider services = walk.Host.Services;
-        UserRecord anna = services.GetRequiredService<AccountStore>().CreateUser(
-            new NewUser("anna", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        UserRecord usera = services.GetRequiredService<AccountStore>().CreateUser(
+            new NewUser("usera", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
         DateTimeOffset now = walk.Host.Time.GetUtcNow();
         services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
         {
@@ -84,9 +84,9 @@ public sealed class ReadAlertingTests
             return command.ExecuteNonQuery();
         });
         Assert.NotNull(services.GetRequiredService<SubscriptionMigration>().Run());
-        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(anna.Id, "Grey van by its plate", new FilterConditions([new TextMatchCondition(Plate)]));
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(usera.Id, "Grey van by its plate", new FilterConditions([new TextMatchCondition(Plate)]));
         Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
-            GlobalIds.New(now, Random), anna.Id, filter!.Id, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
+            GlobalIds.New(now, Random), usera.Id, filter!.Id, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
         {
             FollowsLevel = true,
             Nudge = 0,
@@ -97,7 +97,7 @@ public sealed class ReadAlertingTests
             ReadData(walk.ObjectOf(1).Id, uncalibrated));
         await walk.HandleAsync(new EventChange(read, EventPhase.Started));
 
-        Assert.Equal(told, services.GetRequiredService<NoticeLogStore>().ForEvent(read.Id, anna.Id, 50).Count(row => row.FilterId == filter.Id));
+        Assert.Equal(told, services.GetRequiredService<NoticeLogStore>().ForEvent(read.Id, usera.Id, 50).Count(row => row.FilterId == filter.Id));
     }
 
     [Fact]

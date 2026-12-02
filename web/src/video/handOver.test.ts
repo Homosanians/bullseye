@@ -79,7 +79,7 @@ test('the browser’s element fits what the hand-over asks of it', () => {
   expect(REAL_VIDEO_FITS).toBe(true);
 });
 
-test('a switch just after the front stream shifted its time zero lands where the old frames are, with no jump (Task 73)', async () => {
+test('a switch just after the front stream shifted its time zero lands where the old frames are, with no jump', async () => {
   const front = await side(1_000_000, false);
   front.fill(10);
   front.video.present(9.48);

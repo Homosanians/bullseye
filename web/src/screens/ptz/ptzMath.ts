@@ -15,7 +15,7 @@ export const ZOOM_SPEED = 0.4;
 export const KEY_SPEED = 0.4;
 
 /**
- * A direction within this many degrees of an axis is that axis, with an exact zero on the other (PTZ round 2): a camera that acts on the sign of
+ * A direction within this many degrees of an axis is that axis, with an exact zero on the other: a camera that acts on the sign of
  * each axis, as cheap ones do, moved down for a joystick dragged left a few pixels low. Between the snaps a diagonal is kept as dragged.
  */
 export const SNAP_DEGREES = 20;

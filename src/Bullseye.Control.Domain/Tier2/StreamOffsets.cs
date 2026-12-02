@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.Tier2;
 
 /// <summary>
-/// A camera's stored sub-to-main offset (1f Task 8; the control database's <c>camera_stream_offsets</c>): main = sub + offset.
+/// A camera's stored sub-to-main offset (the control database's <c>camera_stream_offsets</c>): main = sub + offset.
 /// </summary>
 /// <param name="Drift">How far it moved from the measurement before; null for the first.</param>
 public sealed record StreamOffsetRecord(string CameraId, TimeSpan Offset, DateTimeOffset Measured, TimeSpan? Drift);
@@ -16,7 +16,7 @@ public readonly record struct Tier2Window(DateTimeOffset From, DateTimeOffset To
 public readonly record struct RecordedExtent(string Stream, DateTimeOffset From, DateTimeOffset To);
 
 /// <summary>
-/// When the sub-to-main offset is measured, how a new measurement is kept, and how jobs use it (1f Task 8). The
+/// When the sub-to-main offset is measured, how a new measurement is kept, and how jobs use it. The
 /// measurement is a core job (class <c>offset</c>, module <see cref="Modules.ModuleTableRules.Core"/>) after every class but re-index: once per
 /// camera after adoption, then every <see cref="Refresh"/>; an attempt that measured nothing backs off (<see cref="RetryAfter"/>). A
 /// camera not yet measured has its jobs' windows and best moments widened by <see cref="Unmeasured"/> either way. A measurement that
@@ -47,7 +47,7 @@ public static class StreamOffsets
 
     /// <summary>
     /// Exactly what an offset job over [from, to) reads, in order: the sub stream over the window, then the main stream widened by
-    /// <see cref="MaxLag"/> either way. The grant for the job (spec "Recorded reads by the AI host") must cover both.
+    /// <see cref="MaxLag"/> either way. The grant for the job must cover both.
     /// </summary>
     public static IReadOnlyList<RecordedExtent> Reads(DateTimeOffset from, DateTimeOffset to) =>
         [new RecordedExtent("sub", from, to), new RecordedExtent("main", from - MaxLag, to + MaxLag)];

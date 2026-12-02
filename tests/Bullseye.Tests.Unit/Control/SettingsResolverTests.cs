@@ -299,7 +299,7 @@ public class SettingsResolverTests
         Assert.Equal(Seconds(20), d.MainSilenceTimeout);
         Assert.Equal(Seconds(20), d.SubSilenceTimeout);
 
-        // Coordinator rulings.
+        // Decided defaults.
         Assert.Equal(TimeSpan.FromMinutes(10), d.HoldWindow);
         Assert.Equal(TimeSpan.FromMinutes(10), d.MaxEventDuration);
         Assert.Equal(UnknownFaceRetention.OfDays(14), d.UnknownFaceRetention);
@@ -320,18 +320,18 @@ public class SettingsResolverTests
         Assert.Equal(UpdateChannel.Stable, d.UpdatesChannel);
         Assert.Equal(TimeSpan.FromHours(24), d.UpdatesCheckInterval);
 
-        // Release plumbing, Task 10: automatic updates notify (no install) until an admin chooses install; their window opens at 03:00, and a release waits 3 days.
+        // Automatic updates: they notify (no install) until an admin chooses install; their window opens at 03:00, and a release waits 3 days.
         Assert.Equal(UpdateAuto.Notify, d.UpdatesAuto);
         Assert.Equal(3, d.UpdatesMinAgeDays);
         Assert.Equal("03:00", d.UpdatesWindow);
 
-        // Task 52 and Task 79: tiles seamless, sub in the grid and main in the large view.
+        // Tiles seamless, sub in the grid and main in the large view.
         Assert.True(d.SeamlessTiles);
         Assert.Equal(LiveQuality.Auto, d.LiveQuality);
         Assert.True(d.PtzEnabled);
         Assert.Equal(TimeSpan.Zero, d.PtzReturnHomeAfter);
 
-        // Task 89: a camera goes the way it is told, with the joystick, and a held button moves at half speed.
+        // A camera goes the way it is told, with the joystick, and a held button moves at half speed.
         Assert.False(d.PtzSwapAxes);
         Assert.False(d.PtzInvertPan);
         Assert.False(d.PtzInvertTilt);
@@ -344,13 +344,13 @@ public class SettingsResolverTests
         Assert.Null(d.PtzViewTiltShare);
         Assert.Equal(CameraTimestamps.Auto, d.Timestamps);
 
-        // Task 63 and Task 79: labels on hover, no dimming; the whole picture, Fit.
+        // Labels on hover, no dimming; the whole picture, Fit.
         Assert.Equal(LiveLabels.Hover, d.LiveLabels);
         Assert.False(d.DimWhenCatchingUp);
         Assert.True(d.ThumbnailsFollowPlayback);
         Assert.Equal(PictureFit.Contain, d.LiveFit);
 
-        // Phase 1b: a stream is down after 30 s (recording health), the logs keep a year and three months, cameras follow the box's clock.
+        // A stream is down after 30 s (recording health), the logs keep a year and three months, cameras follow the box's clock.
         Assert.Equal(TimeSpan.FromSeconds(30), d.StreamDownAfter);
         Assert.Null(d.PublicUrl);
         Assert.Equal((365, 90), (d.LogsAuditDays, d.LogsEventDays));
@@ -358,8 +358,8 @@ public class SettingsResolverTests
         Assert.Null(d.ClockNtpServer);
         Assert.Equal((ClockFormat.H24, DateFormat.Dmy), (d.TimeClockFormat, d.TimeDateFormat));
 
-        // 1d D20: detection off, the box's own motion, 50, 5 fps, every label, 0.5, 3 %, no whole-frame alerts away from home;
-        // the decoder picks itself and the model is the registry's default (Task 9).
+        // Detection off, the box's own motion, 50, 5 fps, every label, 0.5, 3 %, no whole-frame alerts away from home;
+        // the decoder picks itself and the model is the registry's default.
         Assert.False(d.DetectionEnabled);
         Assert.Equal(["motion"], d.DetectionWake);
         Assert.Equal((50, 50, 5), (d.MotionSensitivity, d.MotionEventSensitivity, d.DetectionRateFps));
@@ -372,7 +372,7 @@ public class SettingsResolverTests
         Assert.Equal(TimeSpan.FromSeconds(60), d.NotificationBreakTime);
         Assert.Equal(TimeSpan.FromSeconds(2), d.EventLeadIn);
         Assert.Equal((0.28, 80, MiddleTierMode.Auto, 14), (d.FaceMatchThreshold, d.FaceMinSize, d.FaceMiddleTier, d.FaceEmbeddingDays));
-        // A face list without a break of its own starts at the break (1h Task 11).
+        // A face list without a break of its own starts at the break.
         Assert.Equal(d.NotificationBreakTime, d.FaceListCooldown);
         Assert.Equal(0.05, d.FaceHighMargin);
 
@@ -385,7 +385,7 @@ public class SettingsResolverTests
     {
         IEnumerable<string> modeLevel = SettingCatalog.All.Where(info => info.AllowedAt(SettingLayer.Mode)).Select(info => info.Path);
 
-        // Home and Away, Task 3: the mode's disabled alert rules are retired. Task 4: autotrack.enabled, which automatic follows alone read.
+        // Home and Away: the mode's disabled alert rules are retired; autotrack.enabled, which automatic follows alone read.
         Assert.Equal(["autotrack.enabled", "recording.mode"], modeLevel.Order(StringComparer.Ordinal));
     }
 

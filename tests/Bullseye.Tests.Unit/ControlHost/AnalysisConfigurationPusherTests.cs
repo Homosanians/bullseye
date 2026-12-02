@@ -111,7 +111,7 @@ public sealed class AnalysisConfigurationPusherTests
     [Fact]
     public async Task The_AI_host_marker_is_set_while_plates_have_queued_work_and_detection_is_off()
     {
-        // 1f D18, as far as it goes before the tier-2 queue (Task 9): plates on for one camera is plates' work, with detection off
+        // As far as it goes before the tier-2 queue: plates on for one camera is plates' work, with detection off
         // everywhere. The AI host runs and is told which cameras have plates on, so their tier-2 jobs are not refused as module_off.
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         var ai = (FakeAiHost)host.Services.GetRequiredService<IAiHost>();
@@ -153,7 +153,7 @@ public sealed class AnalysisConfigurationPusherTests
     [Fact]
     public void A_failed_module_neither_starts_the_AI_host_nor_is_listed_for_its_cameras()
     {
-        // 1f Task 4 review: a failed (or unlicensed) module is off everywhere, so its switch starts nothing.
+        // A failed (or unlicensed) module is off everywhere, so its switch starts nothing.
         System.Text.Json.Nodes.JsonObject broken = Bullseye.Tests.Unit.Control.ModuleManifestTests.Plates();
         broken["settings"] = new System.Text.Json.Nodes.JsonArray("analysis.plates", "plates.nowhere");
         var registry = new Bullseye.Control.Host.Modules.ModuleRegistry([("plates.json", broken.ToJsonString())], Bullseye.Control.Host.Modules.ManifestSchema.Builtin());

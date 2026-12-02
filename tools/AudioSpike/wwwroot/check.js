@@ -1,4 +1,4 @@
-// Block 1e, Task 1: the check page. Plays the tool's own synthetic segments through MSE and records what this browser
+// The check page. Plays the tool's own synthetic segments through MSE and records what this browser
 // does. Same-origin requests only (the segments, the sockets, the POST of the results); nothing leaves the LAN.
 'use strict';
 

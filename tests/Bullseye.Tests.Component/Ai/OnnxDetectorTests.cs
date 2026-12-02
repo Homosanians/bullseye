@@ -44,7 +44,7 @@ public sealed class OnnxDetectorTests : IDisposable
         var log = new ListLogger();
         var family = new OnnxDetectorFamily(new DetectorOptions { OpenVinoLibrary = null }, log);
 
-        // D1's whole order, in an image with no OpenVINO (the default CPU-only image, or arm64).
+        // The whole provider order, in an image with no OpenVINO (the default CPU-only image, or arm64).
         using (IDetector detector = DetectorRig.Load(model, family))
         {
             Assert.Equal("cpu", detector.Device);
@@ -58,7 +58,7 @@ public sealed class OnnxDetectorTests : IDisposable
         Assert.Equal(3, log.Lines.Count(line => line.Level == LogLevel.Warning));
         Assert.Contains(log.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains("runs on cpu", StringComparison.Ordinal));
 
-        // Loaded again after an idle unload (D11): the same fallback is said once per process, then only at Debug.
+        // Loaded again after an idle unload: the same fallback is said once per process, then only at Debug.
         using (IDetector again = DetectorRig.Load(model, family))
         {
             Assert.Equal(2, ((IDeviceReport)again).RefusedDevices.Count);

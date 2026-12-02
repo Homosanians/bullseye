@@ -178,7 +178,7 @@ export function DeviceOverview({
       key: 'status',
       label: 'Status',
       value: <StatusText tone={statusWord(device.status)}>{statusLabel(device.status)}</StatusText>,
-      // The reason on its own muted line, never "Connecting: …" (owner: "double colon really?").
+      // The reason on its own muted line, never "Connecting: …" (owner).
       detail: device.statusReason,
     },
     { key: 'model', label: 'Model', value: device.model },

@@ -87,15 +87,15 @@ export interface Area {
 }
 
 /**
- * The areas of the tech spec's "Core screens": the rail, the routes and the screens
+ * The core areas: the rail, the routes and the screens
  * all come from this list. An area joins it when its screen is built: an unbuilt one is never
  * shown (on a "Plates: This area is not built yet" page). The modules' screens
- * follow the core's, from their manifests and folders (`modules/screens.ts`); Automations (Phase
- * 3's rules) joins in Phase 3.
+ * follow the core's, from their manifests and folders (`modules/screens.ts`); Automations (rules,
+ * a project decision) joins later.
  */
 const CORE_AREAS: readonly Area[] = [
   { id: 'live', label: 'Live', icon: LayoutGrid, group: 'main', screen: Live },
-  // Search and the feed as one page, second (the events page plan, E-R1; it replaces Alerts and
+  // Search and the feed as one page, second (it replaces Alerts and
   // Search); its Rules tab is an administrator's.
   { id: 'events', label: 'Events', icon: ListVideo, group: 'main', screen: Events },
   {
@@ -153,7 +153,7 @@ const CORE_AREAS: readonly Area[] = [
 
 /**
  * Old addresses of renamed areas, by the address they open: `#/rules` (and anything after it)
- * opens the Events page's Rules tab, which holds the alert rules (E-R6).
+ * opens the Events page's Rules tab, which holds the alert rules.
  */
 export const RENAMED_AREAS: Readonly<Record<string, string>> = { rules: '#/events/rules' };
 

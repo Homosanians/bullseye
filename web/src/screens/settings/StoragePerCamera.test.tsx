@@ -123,7 +123,7 @@ test('each camera has its sizes with how long they last, and its oldest footage;
 });
 
 test('HQ, LQ, Events HQ and Events LQ say "now of fits" as the Retention rows do, one number at the limit, never "≈"', async () => {
-  // Look C (retention grid plan, Task 7): the age of the oldest footage of the stream and kind, then what fits.
+  // Look C: the age of the oldest footage of the stream and kind, then what fits.
   const user = userEvent.setup();
   renderSection({
     ...STORAGE,
@@ -162,7 +162,7 @@ function lines(name: RegExp, column: number): string[] {
 }
 
 test('a size cell is two lines: the size, then how long it lasts or its state', async () => {
-  // 
+  // The size on the first line, how long it lasts on a second, smaller and quieter one.
   const user = userEvent.setup();
   renderSection();
   await user.click(toggle());

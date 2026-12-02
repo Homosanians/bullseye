@@ -68,7 +68,7 @@ internal sealed class UnitFile
 }
 
 /// <summary>
-/// Step 2.4's capture: runs the media core's own RTSP ingest (RtspStreamReceiver, VideoAccessUnitBuilder, the unified timeline)
+/// The capture: runs the media core's own RTSP ingest (RtspStreamReceiver, VideoAccessUnitBuilder, the unified timeline)
 /// on a stream and writes the AccessUnits it delivers, with the CodecConfiguration built from the first keyframe as the
 /// pipeline builds it. These are the units the LiveHub is handed (the hub passes Data through unchanged), not a demuxed file.
 /// </summary>

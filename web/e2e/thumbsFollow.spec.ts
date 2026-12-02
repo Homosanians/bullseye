@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
- * The thumbnails beside the large view follow the playback time (Task 84), on the mocked box.
+ * The thumbnails beside the large view follow the playback time, on the mocked box.
  * The box has no files to play, so the pictures are not seen; the tiles' words, the sockets and
  * the listings of segments the recorded players ask for (`window.__segmentLog`, main.tsx) are.
  */

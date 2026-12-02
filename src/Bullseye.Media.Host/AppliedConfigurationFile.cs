@@ -8,7 +8,7 @@ namespace Bullseye.Media.Host;
 
 /// <summary>
 /// The configuration the media core runs, kept so that after a restart it records before the control plane has
-/// connected, or without it (decision D4). The file holds camera passwords and addresses, so it is sealed whole with the
+/// connected, or without it (a storage decision). The file holds camera passwords and addresses, so it is sealed whole with the
 /// media core's own key under <see cref="SecretPurposes.AppliedConfiguration"/>. A file that does not open, or that opens
 /// and cannot be run, is treated as absent and said so; the control plane's next push replaces it.
 /// <para>

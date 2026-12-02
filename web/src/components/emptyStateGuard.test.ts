@@ -50,7 +50,7 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'No detections from X yet': "the Feed's EmptyState words (feedEmptyWords)",
     'No events from these cameras yet': "the Feed's EmptyState words (feedEmptyWords)",
   },
-  // The catalog holds the words, used by t() inside the Plates EmptyState (1f Task 17).
+  // The catalog holds the words, used by t() inside the Plates EmptyState.
   'i18n/generated/english.ts': {
     'No plates read yet': "the Plates screen's EmptyState words (plates.noReads)",
     'No filter checks the mode yet':

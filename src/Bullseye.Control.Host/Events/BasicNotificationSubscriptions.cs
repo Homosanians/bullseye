@@ -16,7 +16,7 @@ public sealed record CameraRoute(IPAddress Camera, IPAddress Local);
 public delegate Task<CameraRoute?> CameraRouteFinder(Uri deviceService, CancellationToken cancellation);
 
 /// <summary>
-/// The Basic Notification subscriptions the box holds open (Task 36): for a camera that refuses PullPoint, the camera posts to
+/// The Basic Notification subscriptions the box holds open: for a camera that refuses PullPoint, the camera posts to
 /// <c>POST api/v1/camera-events/{subscriptionId}</c>, the one route a camera's network reaches without a session.
 /// <para>
 /// Each subscription has an id of 32 random bytes (base64url), made when it is made and held here and by its loop only: it is not stored,

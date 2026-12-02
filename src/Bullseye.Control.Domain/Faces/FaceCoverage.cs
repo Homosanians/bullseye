@@ -9,7 +9,7 @@ namespace Bullseye.Control.Domain.Faces;
 /// <param name="Settles">Whether it settles the track, so its second pass is not queued (<see cref="Tier2Tracks.Settles"/>).</param>
 public sealed record CoverageRead(string Job, int SizePx, double Quality, bool Settles);
 
-/// <summary>A person track: its camera, its box path as stored (D8) and its face reads in time order.</summary>
+/// <summary>A person track: its camera, its box path as stored and its face reads in time order.</summary>
 public sealed record CoverageTrack(string CameraId, byte[]? BoxPath, IReadOnlyList<CoverageRead> Reads);
 
 /// <summary>A spread of values: its median (null with none), and how many fall in each bucket the edges make, the lowest first.</summary>

@@ -58,7 +58,7 @@ public sealed record CameraPreset(string Token, string? Name, PtzPoint? Position
 public sealed record PresetMerge(IReadOnlyList<StoredPreset> Presets, IReadOnlyList<StoredPreset> Changed, IReadOnlyList<string> Imported, IReadOnlyList<string> Vanished);
 
 /// <summary>
-/// The camera's presets and Bullseye's names for them, joined by token (spec rules 2 and 7). The camera's list is read afresh
+/// The camera's presets and Bullseye's names for them, joined by token. The camera's list is read afresh
 /// each time and decides what exists: a slot it no longer lists is marked <see cref="StoredPreset.Missing"/> (kept, so the
 /// name is not lost if it returns), a slot new to Bullseye is imported under the camera's name, and a slot Bullseye has a name for keeps that name
 /// whatever the camera calls it.

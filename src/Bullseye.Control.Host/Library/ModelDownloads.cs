@@ -21,7 +21,7 @@ public enum DownloadStart
 }
 
 /// <summary>
-/// The downloads of the model library (1d Task 18b). One runs only when an admin asks (<see cref="Start"/>): nothing here
+/// The downloads of the model library. One runs only when an admin asks (<see cref="Start"/>): nothing here
 /// runs at start, on a setting change or on a schedule. The address is the catalogue's, never the request's; it is https, and a redirect
 /// is followed only to https. The file is written aside and checked by <see cref="ModelLibrary.InstallAsync"/> before it is kept; one that
 /// differs is deleted. The outcome is audited with the admin who asked. One download per model at a time.

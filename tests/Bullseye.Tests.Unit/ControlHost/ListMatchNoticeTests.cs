@@ -20,8 +20,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1f Task 14: a read on a module's list is told through the filters with that list's <c>list_match</c>, each subscriber at the
-/// filter's urgency, held by the list's own cooldown per list, vehicle and camera (D14) and never by the camera's break. The
+/// A read on a module's list is told through the filters with that list's <c>list_match</c>, each subscriber at the
+/// filter's urgency, held by the list's own cooldown per list, vehicle and camera and never by the camera's break. The
 /// plate events are as the plates module's ingest writes them. Plates are synthetic strings in a made-up format.
 /// </summary>
 public sealed class ListMatchNoticeTests
@@ -30,13 +30,13 @@ public sealed class ListMatchNoticeTests
     private const string Person = "onvif_profile_m.person";
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
 
-    private sealed record Box(AlertWalk Walk, string Anna, string List, string Vehicle) : IAsyncDisposable
+    private sealed record Box(AlertWalk Walk, string Usera, string List, string Vehicle) : IAsyncDisposable
     {
         public ValueTask DisposeAsync() => Walk.DisposeAsync();
     }
 
     /// <summary>
-    /// Anna, who sees every camera, follows the filter of the list "Banned" (its one condition: <c>list_match</c> on it) and, on the camera
+    /// Usera, who sees every camera, follows the filter of the list "Banned" (its one condition: <c>list_match</c> on it) and, on the camera
     /// "Drive" (no detector of ours), the camera's own person events. A grey van is on the list.
     /// </summary>
     private static async Task<Box> StartAsync()
@@ -44,10 +44,10 @@ public sealed class ListMatchNoticeTests
         AlertWalk walk = await AlertWalk.StartAsync(path: NotificationPath.Subscriptions);
         IServiceProvider services = walk.Host.Services;
         AlertWalk.AddCamera(walk.Host, "drive", "Drive");
-        UserRecord anna = services.GetRequiredService<AccountStore>().CreateUser(
-            new NewUser("anna", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        UserRecord usera = services.GetRequiredService<AccountStore>().CreateUser(
+            new NewUser("usera", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
         NotificationStore notifications = services.GetRequiredService<NotificationStore>();
-        notifications.Save(anna.Id, [.. notifications.Rules(anna.Id, isAdmin: false).Select(row => row.Trigger == Person ? row with { Push = true } : row)], CameraScope.All);
+        notifications.Save(usera.Id, [.. notifications.Rules(usera.Id, isAdmin: false).Select(row => row.Trigger == Person ? row with { Push = true } : row)], CameraScope.All);
         CountedBox.Set(services, [new CountedEvent(EventSource.OnvifProfileM, CameraEventKinds.Person)]);
         DateTimeOffset now = walk.Host.Time.GetUtcNow();
         services.GetRequiredService<ControlDatabase>().Write((connection, transaction) =>
@@ -67,14 +67,14 @@ public sealed class ListMatchNoticeTests
         Identity van = people.Create("plates", "plate", "Grey van", "admin");
         Assert.NotNull(people.AddMember("plates", van.Id, "plate_text", Plate, Bullseye.Control.Domain.Tier2.EnrichmentText.Fold(Plate)));
         Assert.True(lists.AddMember("plates", list.Id, van.Id, "admin"));
-        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(anna.Id, "Banned", new FilterConditions([new ListMatchCondition([list.Id])]));
+        (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(usera.Id, "Banned", new FilterConditions([new ListMatchCondition([list.Id])]));
         Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
-            GlobalIds.New(now, Random), anna.Id, filter!.Id, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
+            GlobalIds.New(now, Random), usera.Id, filter!.Id, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
         {
             FollowsLevel = true,
             Nudge = 0,
         }));
-        return new Box(walk, anna.Id, list.Id, van.Id);
+        return new Box(walk, usera.Id, list.Id, van.Id);
     }
 
     /// <summary>A plate event as the ingest writes it at a track's first read: on the list unless <paramref name="listed"/> is false.</summary>
@@ -116,7 +116,7 @@ public sealed class ListMatchNoticeTests
         return e;
     }
 
-    private static List<Notice> Pushes(Box box) => [.. box.Walk.Push.Calls.Where(call => call.UserId == box.Anna).Select(call => call.Notice)];
+    private static List<Notice> Pushes(Box box) => [.. box.Walk.Push.Calls.Where(call => call.UserId == box.Usera).Select(call => call.Notice)];
 
     [Fact]
     public async Task A_read_of_a_listed_plate_fires_its_lists_filter()
@@ -130,7 +130,7 @@ public sealed class ListMatchNoticeTests
         Assert.Equal($"{Plate} on Banned", push.Title);
         Assert.StartsWith("Drive, ", push.Body, StringComparison.Ordinal);
         Assert.EndsWith(", 95% sure.", push.Body, StringComparison.Ordinal);
-        // The crop is an address the device fetches with the user's session, never the picture in the payload (1d Q17).
+        // The crop is an address the device fetches with the user's session, never the picture in the payload.
         Assert.Equal($"api/v1/plates/reads/{e.Data[EnrichmentIngest.EnrichmentData]}/crop", push.Image);
     }
 
@@ -162,14 +162,14 @@ public sealed class ListMatchNoticeTests
         // "on the camera Drive OR on the list": the read passes by its camera branch, so only the list notice itself can hold an uncalibrated read.
         await using Box box = await StartAsync();
         IServiceProvider services = box.Walk.Host.Services;
-        (Filter? either, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Anna, "Drive or Banned", new FilterConditions([new AnyOfCondition(
+        (Filter? either, _) = services.GetRequiredService<FilterStore>().AddPublic(box.Usera, "Drive or Banned", new FilterConditions([new AnyOfCondition(
         [
             [new CameraCondition(Pick.Only("drive"))],
             [new ListMatchCondition([box.List])],
         ])]));
         DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
         Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
-            GlobalIds.New(now, Random), box.Anna, either!.Id, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
+            GlobalIds.New(now, Random), box.Usera, either!.Id, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
         {
             FollowsLevel = true,
             Nudge = 0,
@@ -384,7 +384,7 @@ public sealed class ListMatchNoticeTests
         IServiceProvider services = box.Walk.Host.Services;
         UserRecord carl = services.GetRequiredService<AccountStore>().CreateUser(new NewUser("carl", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer),
             CameraScope.NoneExcept("drive"), CameraScope.None, "a-long-enough-password"));
-        string filterId = services.GetRequiredService<SubscriptionStore>().All().Single(subscription => subscription.UserId == box.Anna
+        string filterId = services.GetRequiredService<SubscriptionStore>().All().Single(subscription => subscription.UserId == box.Usera
             && services.GetRequiredService<FilterStore>().Find(subscription.FilterId)!.Name == "Banned").FilterId;
         Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
             GlobalIds.New(box.Walk.Host.Time.GetUtcNow(), Random), carl.Id, filterId, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
@@ -413,11 +413,11 @@ public sealed class ListMatchNoticeTests
             Features = new Dictionary<string, FeatureLevel> { ["plates"] = FeatureLevel.None },
         });
         FilterStore filters = services.GetRequiredService<FilterStore>();
-        string listFilter = services.GetRequiredService<SubscriptionStore>().All().Single(subscription => subscription.UserId == box.Anna
+        string listFilter = services.GetRequiredService<SubscriptionStore>().All().Single(subscription => subscription.UserId == box.Usera
             && filters.Find(subscription.FilterId)!.Name == "Banned").FilterId;
-        (Filter? text, _) = filters.AddPublic(box.Anna, "Grey van by its plate", new FilterConditions([new TextMatchCondition(Plate)]));
+        (Filter? text, _) = filters.AddPublic(box.Usera, "Grey van by its plate", new FilterConditions([new TextMatchCondition(Plate)]));
         DateTimeOffset now = box.Walk.Host.Time.GetUtcNow();
-        foreach ((string user, string filter) in new[] { (nora.Id, listFilter), (nora.Id, text!.Id), (box.Anna, text.Id) })
+        foreach ((string user, string filter) in new[] { (nora.Id, listFilter), (nora.Id, text!.Id), (box.Usera, text.Id) })
         {
             Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(
                 GlobalIds.New(now, Random), user, filter, [], NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
@@ -441,15 +441,15 @@ public sealed class ListMatchNoticeTests
         string list = NotificationTriggers.ForListMatch("l-banned");
         for (int i = 0; i < NoticeCoalescer.MaxPerHour; i++)
         {
-            Assert.True(coalescer.Offer("anna", list, "gate", now.AddSeconds(i)).Send);
+            Assert.True(coalescer.Offer("usera", list, "gate", now.AddSeconds(i)).Send);
         }
 
-        CoalesceDecision over = coalescer.Offer("anna", list, "gate", now.AddMinutes(2));
+        CoalesceDecision over = coalescer.Offer("usera", list, "gate", now.AddMinutes(2));
         Assert.False(over.Send);
         Assert.True(over.Summarise);
         // It shares the camera events' bucket: a person alert is held by the same cap.
-        Assert.False(coalescer.Offer("anna", "server_analytics.person", "drive", now.AddMinutes(3)).Send);
-        Assert.True(coalescer.Offer("anna", list, "gate", now.AddHours(1).AddMinutes(1)).Send);
+        Assert.False(coalescer.Offer("usera", "server_analytics.person", "drive", now.AddMinutes(3)).Send);
+        Assert.True(coalescer.Offer("usera", list, "gate", now.AddHours(1).AddMinutes(1)).Send);
     }
 
     [Fact]
@@ -481,14 +481,14 @@ public sealed class ListMatchNoticeTests
         TimeSpan breakTime = TimeSpan.FromMinutes(10);
         string list = NotificationTriggers.ForListMatch("l-banned");
 
-        Assert.True(coalescer.Offer("anna", "server_analytics.person", "gate", now, breakTime).Send);
-        Assert.True(coalescer.Offer("anna", list, "gate", now.AddSeconds(2), breakTime).Send);
+        Assert.True(coalescer.Offer("usera", "server_analytics.person", "gate", now, breakTime).Send);
+        Assert.True(coalescer.Offer("usera", list, "gate", now.AddSeconds(2), breakTime).Send);
         // A second car of the same list a minute later: the list's cooldown decides, not the window.
-        Assert.True(coalescer.Offer("anna", list, "gate", now.AddSeconds(60), breakTime).Send);
+        Assert.True(coalescer.Offer("usera", list, "gate", now.AddSeconds(60), breakTime).Send);
         // And a list match starts no break of the camera's.
         var fresh = new NoticeCoalescer();
-        Assert.True(fresh.Offer("anna", list, "gate", now, breakTime).Send);
-        Assert.True(fresh.Offer("anna", "server_analytics.person", "gate", now.AddSeconds(1), breakTime).Send);
+        Assert.True(fresh.Offer("usera", list, "gate", now, breakTime).Send);
+        Assert.True(fresh.Offer("usera", "server_analytics.person", "gate", now.AddSeconds(1), breakTime).Send);
         Assert.True(NotificationTriggers.IsAboutACamera(list));
         Assert.False(NotificationTriggers.IsHeldByTheBreak(list));
     }

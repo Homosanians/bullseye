@@ -8,7 +8,7 @@ import { useTimeBlocks } from './useTimeBlocks';
 
 /**
  * How far before the view an event may have started and still be on it. The server lists events
- * by their start, and has no query for "overlapping" yet (Phase 1c Task 2 defines one), so the
+ * by their start, and has no query for "overlapping" yet, so the
  * marks ask from this much earlier and keep the ones whose end reaches the view. An event longer
  * than this that began even earlier is missed until then.
  */

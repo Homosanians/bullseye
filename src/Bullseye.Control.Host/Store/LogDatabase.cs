@@ -83,23 +83,23 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX audit_by_actor_id ON audit (actor_id);
         """,
 
-        // Camera events (Task 35): the list of kinds reads these three columns of every row, and only these.
+        // Camera events: the list of kinds reads these three columns of every row, and only these.
         """
         CREATE INDEX events_kinds ON events (source, kind, camera_id);
         """,
 
-        // Search (Phase 1c, Task 2): the two indexes a search lane reads through, and the tables of a project decision (D18, D19).
-        // Task 14 fills objects and review_items; object_links is made empty and first filled in 1d.
+        // Search: the two indexes a search lane reads through, and the tables of a project decision.
+        // The camera's objects fill objects and review_items; object_links is made empty and filled once our detector's objects exist.
         // Times are unix milliseconds, as in events. Object and review-item ids are global ids (GlobalIds), so they begin with the start time like event ids.
-        // box_path and ground_point_path stay empty in 1c; their format is fixed in 1d. zones_entered is a JSON array of zone ids.
+        // box_path and ground_point_path were empty at first; the path codec fixes their format. zones_entered is a JSON array of zone ids.
         // object_links keeps object_id_a < object_id_b (ordinal), so a pair has one row. end_reason is 'event' when the event ended,
-        // 'idle' when the idle rule ended the object (D19) and null while it is open. No foreign keys: objects go with their events,
-        // in the events purge's own transaction (Task 14).
+        // 'idle' when the idle rule ended the object and null while it is open. No foreign keys: objects go with their events,
+        // in the events purge's own transaction.
         """
         CREATE INDEX events_by_type ON events (source, kind, id);
         CREATE INDEX events_by_camera_type ON events (camera_id, source, kind, id);
 
-        -- The 1c tables of "Data model for search" (D18, D19). Task 14 fills objects and review_items.
+        -- The tables search reads, one row per tracked object and one per item to review. The detection ingest fills them.
         CREATE TABLE review_items (
             id TEXT PRIMARY KEY,
             camera_id TEXT NOT NULL,
@@ -159,21 +159,21 @@ public sealed class LogDatabase : IDisposable
         ) WITHOUT ROWID;
         """,
 
-        // Phase 1d, one entry for the whole plan (Task 13): the review marks of Task 15, the wrong detections of Tasks 15 and 17 (D29),
-        // the index the detector ingest reads its open objects through, and D26's PTZ column. Review marks go with their review items
+        // Detection, in one entry: the review marks, the wrong detections,
+        // the index the detector ingest reads its open objects through, and the PTZ column. Review marks go with their review items
         // in the events purge; a wrong detection keeps its own copy of the objects, so it outlives them.
         """
         CREATE TABLE review_marks (
             review_item_id TEXT NOT NULL, user_id TEXT NOT NULL, reviewed_ms INTEGER NOT NULL,
             PRIMARY KEY (review_item_id, user_id)) WITHOUT ROWID;
         CREATE TABLE wrong_detections (
-            id TEXT PRIMARY KEY,                  -- GlobalIds (D30)
+            id TEXT PRIMARY KEY,                  -- GlobalIds: unique across servers, sorted by time
             review_item_id TEXT NOT NULL, user_id TEXT NOT NULL, camera_id TEXT NOT NULL,
             marked_ms INTEGER NOT NULL,
             objects TEXT NOT NULL,                -- JSON: id, label, sub_label, max_score, best box, model, model_version, best_frame_at_ms
             UNIQUE (review_item_id, user_id)) WITHOUT ROWID;
         CREATE INDEX objects_open_detector ON objects (camera_id, track_id) WHERE end_ms IS NULL AND source = 'server_analytics';
-        ALTER TABLE objects ADD COLUMN ptz_away INTEGER NOT NULL DEFAULT 0;   -- D26
+        ALTER TABLE objects ADD COLUMN ptz_away INTEGER NOT NULL DEFAULT 0;   -- set when the track was seen while the PTZ camera was turned away from home
         """,
 
         // Every match of an alert rule, one row per tracked object and rule (one per visit for Stays, or per camera event and
@@ -181,7 +181,7 @@ public sealed class LogDatabase : IDisposable
         // events in the events purge, through alert_matches_by_event.
         """
         CREATE TABLE alert_matches (
-            id TEXT PRIMARY KEY,                 -- GlobalIds (D30)
+            id TEXT PRIMARY KEY,                 -- GlobalIds: unique across servers, sorted by time
             rule_id TEXT NOT NULL, rule_name TEXT NOT NULL, priority TEXT NOT NULL,
             camera_id TEXT NOT NULL,
             event_id TEXT NOT NULL,              -- the server_analytics event, or the camera's event
@@ -201,9 +201,9 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX alert_matches_by_event ON alert_matches (event_id);
         """,
 
-        // A project decision, 1d Task 15d: the reviewed mark keys on the Alerts feed's row, not on the review item, and a wrong detection names the
+        // The reviewed mark keys on the Alerts feed's row, not on the review item, and a wrong detection names the
         // row it was marked from. Both old tables were never written (no store wrote them), so they are dropped and made again empty.
-        // Marks go with their rows in the events purge; a wrong detection keeps its own copy of the objects, so it outlives them (D29).
+        // Marks go with their rows in the events purge; a wrong detection keeps its own copy of the objects, so it outlives them.
         """
         DROP TABLE review_marks;
         CREATE TABLE alert_marks (
@@ -213,7 +213,7 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX alert_matches_by_priority ON alert_matches (priority, id);  -- the feed: urgent first, then newest
         DROP TABLE wrong_detections;
         CREATE TABLE wrong_detections (
-            id TEXT PRIMARY KEY,                  -- GlobalIds (D30)
+            id TEXT PRIMARY KEY,                  -- GlobalIds: unique across servers, sorted by time
             review_item_id TEXT NOT NULL, alert_id TEXT, user_id TEXT NOT NULL, camera_id TEXT NOT NULL,
             marked_ms INTEGER NOT NULL,
             objects TEXT NOT NULL,                -- JSON: id, label, sub_label, max_score, best box, model, model_version, best_frame_at_ms
@@ -221,7 +221,7 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX wrong_detections_by_alert ON wrong_detections (alert_id) WHERE alert_id IS NOT NULL;
         """,
 
-        // A project decision, filters rework F3 (R6): the notice log, the truth of what was sent ("Keep a log for pushes to see the truth").
+        // A project decision, the subscriptions copy: the notice log, the truth of what was sent (kept for pushes, owner).
         // One row per notice and channel, keyed as the delivery log is (event, phase, user, channel), with the subscription, its filter and the
         // filter's revision it matched, the level the channel sent, and the result as the delivery goes on (sending, sent, pending, failed,
         // skipped). Kept like the audit log: purged with it, by age. No foreign keys: the users and filters live in the control database.
@@ -246,7 +246,7 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX notice_log_by_subscription ON notice_log (subscription_id, event_id);
         """,
 
-        // A project decision, filters rework F5b: the rules' verdict of each event (F4's precondition), written as the event arrives and kept
+        // A project decision, the switchover: the rules' verdict of each event (a precondition of the rules copy), written as the event arrives and kept
         // across restarts: its priority, whether it keeps footage, the filters carrying a rule that it passed, and of those the ones whose
         // urgent priority rule acted (a feed row or a notice through that filter is urgent). Add-only and sticky (once urgent or keeping,
         // always). Only an event some rule acted on has a row, so it is bounded by the event log, and its rows go with their events in the
@@ -261,7 +261,7 @@ public sealed class LogDatabase : IDisposable
             updated_ms INTEGER NOT NULL) WITHOUT ROWID;
         """,
 
-        // F5b review: the feed's urgent lane finds the few urgent verdicts through their own index, never by walking every alert row.
+        // The feed's urgent lane finds the few urgent verdicts through their own index, never by walking every alert row.
         """
         CREATE INDEX event_verdicts_urgent ON event_verdicts (event_id) WHERE urgent <> '[]';
         """,
@@ -273,7 +273,7 @@ public sealed class LogDatabase : IDisposable
         ALTER TABLE notice_log ADD COLUMN delivery TEXT NOT NULL DEFAULT 'sent' CHECK (delivery IN ('sent', 'silent', 'held', 'paused', 'no_channel'));
         """,
 
-        // Filters rework F7 (detection.keep_weak): a weak detection's event and object, kept below the camera's threshold. Every row of before
+        // detection.keep_weak: a weak detection's event and object, kept below the camera's threshold. Every row of before
         // is not weak. Today's screens read only weak = 0; a filter's label condition with a least confidence of its own reads both.
         """
         ALTER TABLE events ADD COLUMN weak INTEGER NOT NULL DEFAULT 0 CHECK (weak IN (0, 1));
@@ -286,11 +286,11 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX events_cameras ON events (camera_id) WHERE weak = 0 AND camera_id IS NOT NULL;
         """,
 
-        // Phase 1f Task 10 (Q2, Q5, D5, D9, D15): the enrichments of our objects, every row with its module, model and version; the
+        // The enrichments of our objects, every row with its module, model and version; the
         // tier-2 queue; and the tier-2 accelerator use per hour, camera and module. Every table carries the module that made its rows, so
         // "delete this module's data" is one WHERE module = ? each (ModuleTableRules.Shared). Enrichments and jobs go with their objects in
-        // the events purge (a plate read follows event retention, Q5); the usage rows are hours of accounting, swept by the queue's task
-        // (Task 9). The core's own jobs (the sub-to-main offset, Task 8) carry ModuleTableRules.Core, which no module id can be. No
+        // the events purge (a plate read follows event retention); the usage rows are hours of accounting, swept by the queue's task
+        //. The core's own jobs carry ModuleTableRules.Core, which no module id can be. No
         // camera or time index on enrichments: a camera's hour is a range of objects_by_camera (object ids begin with their start),
         // then enrichments_by_object.
         """
@@ -340,9 +340,9 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX tier2_usage_by_module ON tier2_usage (module);
         """,
 
-        // Phase 1h Task 3 (Q3): the vectors of our objects and scenes, the spec's columns plus an id and the module that made the row
-        // (ModuleTableRules.Shared), the vector little-endian float16 (EmbeddingVectors). 1h is the first to fill it (face vectors of
-        // sightings; a person's gallery vectors are in faces_samples), so 1g adds nothing. The retentions find a kind's vectors by age. The vectors of an
+        // The vectors of our objects and scenes, the designed columns plus an id and the module that made the row
+        // (ModuleTableRules.Shared), the vector little-endian float16 (EmbeddingVectors). Faces were the first to fill it (face vectors of
+        // sightings; a person's gallery vectors are in faces_samples), so smart search adds nothing. The retentions find a kind's vectors by age. The vectors of an
         // object go with it in the events purge. A plain rowid table: a vector is too large a row for WITHOUT ROWID.
         """
         CREATE TABLE IF NOT EXISTS embeddings (
@@ -397,10 +397,10 @@ public sealed class LogDatabase : IDisposable
         ALTER TABLE enrichments ADD COLUMN windows TEXT;
         """,
 
-        // Phase 1g Task 5 (D9, D11), smart search's own tables (ModuleTableRules: named after its id, so its data delete takes every
+        // Smart search's own tables (ModuleTableRules: named after its id, so its data delete takes every
         // row). A scene is a span of one camera's picture that one vector describes (the vector is in embeddings, owner_kind scene); a
-        // still picture moves its to_ms forward rather than adding a row (D8). Its trigger is what made it: the interval timer, an event,
-        // the end of a motion episode, or a picture change (D7), checked by SceneStore rather than a CHECK, which a WITHOUT ROWID table
+        // still picture moves its to_ms forward rather than adding a row. Its trigger is what made it: the interval timer, an event,
+        // the end of a motion episode, or a picture change, checked by SceneStore rather than a CHECK, which a WITHOUT ROWID table
         // could only widen by a rebuild. cost_ms is the job's wall time, for a scene's cost per camera. Scenes go
         // when their footage goes or after the module's vector_days setting (SceneSweep). The text vectors are the encoded queries by the hash
         // of their text (never the text), at most 1,000, the least recently used going first (TextVectorCache). A plain rowid table: a
@@ -433,13 +433,13 @@ public sealed class LogDatabase : IDisposable
         DROP INDEX embeddings_by_module;  -- its one column leads embeddings_by_module_time, which serves a module's data delete as well
         """,
 
-        // Phase 1g Task 8 (D12): the vector index reads the scenes older than it holds by their end, so a query for the last hour reads
+        // The vector index reads the scenes older than it holds by their end, so a query for the last hour reads
         // no scene that ended before it (VectorSearch.OlderScenes); the camera rides along for a query of some cameras.
         """
         CREATE INDEX smart_search_scenes_by_end ON smart_search_scenes (to_ms, camera_id);
         """,
 
-        // Phase 1g Task 11: what a module's handling of privacy mask changes last did on each camera (MaskChangeStore), so a change made
+        // What a module's handling of privacy mask changes last did on each camera (MaskChangeStore), so a change made
         // while the box was down, or one whose handling failed, is handled at the next start: the masks' revision and polygons it handled
         // last, a count of answers stored since with masks it had not handled (dirty), and the re-index run it queued last, which the next
         // change cancels. A core table keyed by the module, like the tier-2 queue's rows.
@@ -557,7 +557,7 @@ public sealed class LogDatabase : IDisposable
         ALTER TABLE skipped_spans ADD COLUMN away INTEGER NOT NULL DEFAULT 0 CHECK (away IN (0, 1));
         """,
 
-        // The mode (home, away) that was active when the event started (spec 2026-11-23). Null for an event from before modes existed, which a
+        // The mode (home, away) that was active when the event started (2026-11-23). Null for an event from before modes existed, which a
         // Mode condition never matches. Written once, at insert: an event that runs past a switch keeps the mode it started in.
         """
         ALTER TABLE events ADD COLUMN mode TEXT NULL;
@@ -577,7 +577,7 @@ public sealed class LogDatabase : IDisposable
         ALTER TABLE skipped_spans ADD COLUMN parked INTEGER NOT NULL DEFAULT 0 CHECK (parked IN (0, 1));
         """,
 
-        // Split off (PR 548 review): the faces module's own table (named after its id, so its data delete takes every
+        // Split off (PR 548): the faces module's own table (named after its id, so its data delete takes every
         // row). One split is the tracks moved apart (apart = 1) and the tracks of the group they left (apart = 0): the unknown face groups
         // never join the two sides. Kept apart from the face rows, so a re-index, which writes those again, never loses a split; a row goes
         // with its object, whatever deletes it.
@@ -719,7 +719,7 @@ public sealed class LogDatabase : IDisposable
             // Not kept in the file: every connection has to be told.
             Execute(connection, null, "PRAGMA synchronous = NORMAL;");
 
-            // 1h Task 3: deleted content is zeroed where that costs no extra write (FAST), so a purged face vector is not left in a page.
+            // Deleted content is zeroed where that costs no extra write (FAST), so a purged face vector is not left in a page.
             Execute(connection, null, "PRAGMA secure_delete = FAST;");
 
             // Any statement may carry a filter's query form.

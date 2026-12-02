@@ -12,9 +12,9 @@ namespace Bullseye.Contracts.Media;
 /// The control plane calls <see cref="Configuration"/> before every push (<c>MediaLink</c>); the media core is to call both.
 /// The media core calls <see cref="Configuration"/> where it is handed a configuration to apply
 /// and <see cref="Preview"/> where a preview is asked for (<c>MediaControl</c> in
-/// <c>Bullseye.Media.Host</c>, Task 23 of the Phase 1 plan); the control plane calls
+/// <c>Bullseye.Media.Host</c>); the control plane calls
 /// <see cref="Configuration"/> where it pushes one (<c>MediaLink</c> in
-/// <c>Bullseye.Control.Host</c>, Task 25). Each adds its own line beside it to say what it did.
+/// <c>Bullseye.Control.Host</c>). Each adds its own line beside it to say what it did.
 /// Should both end up logging the values themselves, this class goes, and with it the mention
 /// of it in the header of <c>media_core.proto</c>; the tests that keep messages out of logs do
 /// not depend on it.

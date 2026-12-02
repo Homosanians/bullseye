@@ -1,6 +1,6 @@
 namespace Bullseye.Ai.Domain.SmartSearch;
 
-/// <summary>What the AI host knows of the smart search module (1g): its id, its model tasks, its enrichment kinds and its constants.</summary>
+/// <summary>What the AI host knows of the smart search module: its id, its model tasks, its enrichment kinds and its constants.</summary>
 public static class SmartSearchModule
 {
     /// <summary>The module's manifest id.</summary>
@@ -15,18 +15,18 @@ public static class SmartSearchModule
     /// <summary>A frame's finding before the job's reduction: one crop's or one scene's vector and attributes.</summary>
     public const string ImageKind = "image";
 
-    /// <summary>One kept crop of a track as the job answers it (1g D3, Task 6's ingest): its own vector and its own attributes.</summary>
+    /// <summary>One kept crop of a track as the job answers it (for the ingest): its own vector and its own attributes.</summary>
     public const string AppearanceKind = "appearance";
 
-    /// <summary>A scene job's one answer (1g D7): the whole frame's vector, no attributes.</summary>
+    /// <summary>A scene job's one answer: the whole frame's vector, no attributes.</summary>
     public const string SceneKind = "scene";
 
-    /// <summary>D3: the best this many crops of a job each keep their own vector (Task 1 V5: k = 3, accepted 2026-11-15).</summary>
+    /// <summary>The best this many crops of a job each keep their own vector (k = 3 from the model comparison, accepted 2026-11-15).</summary>
     public const int BestCrops = 3;
 
     /// <summary>
-    /// D3: an attribute value below this probability is not answered at all. A plan constant (Task 1 left it to the owner's V4, which is
-    /// unmeasured); <c>smart_search.min_confidence</c> decides what passes a condition, above it.
+    /// An attribute value below this probability is not answered at all. A fixed constant (no
+    /// measurement has set it yet); <c>smart_search.min_confidence</c> decides what passes a condition, above it.
     /// </summary>
     public const double AttributeFloor = 0.2;
 

@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>
-/// The per-user reviewed mark of the Alerts feed (D18): one row per user and feed row (<c>alert_marks</c>, in the log
+/// The per-user reviewed mark of the Alerts feed: one row per user and feed row (<c>alert_marks</c>, in the log
 /// database). Nothing is deleted by a mark; a mark goes with its row in the events purge, and with its user when the user is deleted
 /// (<see cref="ForgetUser"/>, and <see cref="ForgetUsersExcept"/> at start for a delete the log database missed). May be used from several
 /// threads at once.

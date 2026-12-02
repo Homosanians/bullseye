@@ -4,7 +4,7 @@ namespace Bullseye.Control.Domain.Analysis;
 public sealed record LinkCandidate(string Id, string Label, DateTimeOffset Start, DateTimeOffset? End);
 
 /// <summary>
-/// D16: when one of our objects ends, it is linked to each Profile M object of the same camera with a matching label that overlaps it by
+/// When one of our objects ends, it is linked to each Profile M object of the same camera with a matching label that overlaps it by
 /// at least <see cref="MinOverlap"/> or starts within <see cref="StartWithin"/> of it, scored by the temporal IoU. The reverse runs when a
 /// Profile M object ends. A link is a row of its own: neither object changes.
 /// </summary>
@@ -15,7 +15,7 @@ public static class ObjectLinker
 
     public static readonly TimeSpan MinOverlap = TimeSpan.FromSeconds(1), StartWithin = TimeSpan.FromSeconds(2);
 
-    /// <summary>D16: the Profile M objects of the camera that ours links to, with the temporal IoU as score.</summary>
+    /// <summary>The Profile M objects of the camera that ours links to, with the temporal IoU as score.</summary>
     /// <remarks>
     /// The linker runs when one side ends. A side still open is taken to last at least until the ended one's end: it was still seen then.
     /// The rule is symmetric in time, so the reverse direction asks with the camera's object as <paramref name="ours"/>.

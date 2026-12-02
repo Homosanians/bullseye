@@ -7,7 +7,7 @@ using static Bullseye.Tests.Unit.Recording.RecorderHarness;
 namespace Bullseye.Tests.Unit.Delivery;
 
 /// <summary>
-/// Task 73: a replay of the pattern seen on a Dahua camera over a poor link (fake data only): the picture is made at 25
+/// A replay of the pattern seen on a Dahua camera over a poor link (fake data only): the picture is made at 25
 /// frames a second, but is delivered in bursts four seconds apart, so the arrival of a frame is up to four seconds after
 /// its time; and once its timestamps leap ahead (an encoder that restarts its counter), which the timeline answers by
 /// setting the time from the clock. Live view must not show that as a step.

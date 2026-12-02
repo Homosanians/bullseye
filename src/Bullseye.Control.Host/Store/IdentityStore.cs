@@ -4,15 +4,15 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Store;
 
-/// <summary>A known someone or something (D13): a known vehicle of the plates module, a person of the faces module.</summary>
+/// <summary>A known someone or something: a known vehicle of the plates module, a person of the faces module.</summary>
 public sealed record Identity(string Id, string Module, string Kind, string? Name, DateTimeOffset Created, string CreatedBy, DateTimeOffset Updated);
 
-/// <summary>One thing an identity is known by: a plate text (1f), a face (1h). <see cref="SearchKey"/> is its folded form.</summary>
+/// <summary>One thing an identity is known by: a plate text, a face. <see cref="SearchKey"/> is its folded form.</summary>
 public sealed record IdentityMember(string Id, string IdentityId, string Module, string MemberKind, string Value, string? SearchKey, DateTimeOffset Created);
 
 /// <summary>
-/// The identities and their members: <c>identities</c> and <c>identity_members</c> in <c>control.sqlite</c> (1f Task 10). One schema
-/// for every module (Q2); every row carries its module, and a member takes its identity's. Identities are kept until deleted: the
+/// The identities and their members: <c>identities</c> and <c>identity_members</c> in <c>control.sqlite</c>. One schema
+/// for every module; every row carries its module, and a member takes its identity's. Identities are kept until deleted: the
 /// events purge never touches them. Deleting an identity deletes its members and its list memberships (ON DELETE CASCADE).
 /// </summary>
 public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
@@ -337,7 +337,7 @@ public sealed class IdentityStore(ControlDatabase database, TimeProvider time)
 
     /// <summary>
     /// The module's identities with a member whose folded form is <paramref name="searchKey"/> ("Add to list" finds the known vehicle
-    /// a read belongs to, D13), oldest first.
+    /// a read belongs to), oldest first.
     /// </summary>
     public IReadOnlyList<Identity> FindByKey(string module, string searchKey)
     {

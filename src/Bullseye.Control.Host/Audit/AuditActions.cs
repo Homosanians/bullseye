@@ -43,7 +43,7 @@ public static class AuditActions
     /// <summary>The box armed or disarmed by hand, or its arming schedule changed. Armed was removed: nothing writes it any more; kept so old rows read and filter as before.</summary>
     public const string ArmedChanged = "armed_changed";
 
-    /// <summary>The mode switched by hand (Home or Away), or a switch ended to go back to the schedule (spec 2026-11-23).</summary>
+    /// <summary>The mode switched by hand (Home or Away), or a switch ended to go back to the schedule (2026-11-23).</summary>
     public const string SwitchedMode = "switched_mode";
 
     /// <summary>A filter created, changed or deleted through the filters routes.</summary>
@@ -65,49 +65,49 @@ public static class AuditActions
     public const string ModuleDataDeleted = "module_data_deleted";
 
     /// <summary>
-    /// A wide read grant issued (spec "Recorded reads by the AI host"): a <c>range</c> grant over one camera's hours or an <c>all</c> grant
+    /// A wide read grant issued: a <c>range</c> grant over one camera's hours or an <c>all</c> grant
     /// over every tier-2 camera, for a re-index. Who, what and when; the narrow <c>job</c> grants are counted, not logged.
     /// </summary>
     public const string ReadGrantIssued = "read_grant_issued";
 
-    /// <summary>An admin made, renamed or deleted a module's list, or put an identity on it or took one off (1f Task 13).</summary>
+    /// <summary>An admin made, renamed or deleted a module's list, or put an identity on it or took one off.</summary>
     public const string ListChanged = "list_changed";
 
-    /// <summary>An admin made, named, changed or deleted a module's identity (a known vehicle, 1f Task 13); its texts are never written out.</summary>
+    /// <summary>An admin made, named, changed or deleted a module's identity; its texts are never written out.</summary>
     public const string IdentityChanged = "identity_changed";
 
-    /// <summary>A person's delete began (1h D11): written once, before anything of theirs goes; who, and whom.</summary>
+    /// <summary>A person's delete began: written once, before anything of theirs goes; who, and whom.</summary>
     public const string IdentityDeleteStarted = "identity_delete_started";
 
-    /// <summary>A person's delete finished (1h D11), by who asked or, after a stop, by the system at start; written once.</summary>
+    /// <summary>A person's delete finished, by who asked or, after a stop, by the system at start; written once.</summary>
     public const string IdentityDeleted = "identity_deleted";
 
-    /// <summary>A manager merged one person into another (1h Task 16b): written once, about the person kept; the one merged in is gone.</summary>
+    /// <summary>A manager merged one person into another: written once, about the person kept; the one merged in is gone.</summary>
     public const string IdentityMerged = "identity_merged";
 
-    /// <summary>An admin cancelled a re-index run (1f Task 15): what it had done stays, the rest of its work leaves the queue.</summary>
+    /// <summary>An admin cancelled a re-index run: what it had done stays, the rest of its work leaves the queue.</summary>
     public const string ReindexCancelled = "reindex_cancelled";
 
     /// <summary>
-    /// An admin changed the model library (1d Task 18b): a download started or ended, an upload, a custom model added or
+    /// An admin changed the model library: a download started or ended, an upload, a custom model added or
     /// confirmed, a model removed, a test on a picture. A file refused for its hash is audited too.
     /// </summary>
     public const string ModelChanged = "model_changed";
 
-    /// <summary>A person started or stopped a PTZ camera's follow (1k autotrack): who, which camera, and what was followed.</summary>
+    /// <summary>A person started or stopped a PTZ camera's follow (autotrack): who, which camera, and what was followed.</summary>
     public const string PtzFollow = "ptz_follow";
 
     /// <summary>An admin deleted a deleted camera's footage from Settings, Storage: its recordings and event footage, but what open cases hold.</summary>
     public const string FootageDeleted = "footage_deleted";
 
-    /// <summary>An admin asked the updater to install a release (release plumbing, Task 8): who, from which version to which, and the request's id.</summary>
+    /// <summary>An admin asked the updater to install a release: who, from which version to which, and the request's id.</summary>
     public const string UpdateRequested = "update_requested";
 
-    /// <summary>An update automatic updates asked for ended: installed, rolled back or failed (Task 10), by the system: the versions and the request.</summary>
+    /// <summary>An update automatic updates asked for ended: installed, rolled back or failed, by the system: the versions and the request.</summary>
     public const string UpdateEnded = "update_ended";
 
     /// <summary>
-    /// An admin forgot a module's static place (plates precision, Task 5): who, the camera and the module. Never a read's text: a place
+    /// An admin forgot a module's static place: who, the camera and the module. Never a read's text: a place
     /// holds none.
     /// </summary>
     public const string StaticPlaceForgotten = "static_place_forgotten";

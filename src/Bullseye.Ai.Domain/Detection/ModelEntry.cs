@@ -1,8 +1,8 @@
 namespace Bullseye.Ai.Domain.Detection;
 
 /// <summary>
-/// One registry entry (D2). Data only: a new model of a known family is a new entry, never new code. Nothing in it names a
-/// runtime's device: the device order is the AI host's configuration (D1).
+/// One registry entry. Data only: a new model of a known family is a new entry, never new code. Nothing in it names a
+/// runtime's device: the device order is the AI host's configuration.
 /// </summary>
 /// <param name="Name">The name <c>detection.model</c> takes.</param>
 /// <param name="Version">Recorded with every derived value (the model-and-version rule).</param>
@@ -32,13 +32,13 @@ namespace Bullseye.Ai.Domain.Detection;
 /// reader's. Null reads as <c>detect</c>. The detector's registry takes only <c>detect</c> entries.
 /// </param>
 /// <param name="Alphabet">
-/// A fixed-slot reader's characters, in the order of its output (1f Task 11: the plate OCR's); a CTC reader's (<c>plate-ocr-ctc</c>), its
+/// A fixed-slot reader's characters, in the order of its output (the plate OCR's); a CTC reader's (<c>plate-ocr-ctc</c>), its
 /// classes after the blank, which is its output's first; null for other models.
 /// </param>
 /// <param name="Slots">A fixed-slot reader's slot count; 0 for other models.</param>
 /// <param name="Pad">The character of <see cref="Alphabet"/> that marks an empty slot; null for other models.</param>
 /// <param name="EmbedModel">
-/// An embedding tower's model (1g Task 4): the name its vectors carry, shared by the image and the text tower of one model, which must
+/// An embedding tower's model: the name its vectors carry, shared by the image and the text tower of one model, which must
 /// also share <see cref="Version"/>; null for other models.
 /// </param>
 /// <param name="Gate">

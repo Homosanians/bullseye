@@ -421,8 +421,7 @@ test('touch screens: every control of the player is a --size-control square, whi
 });
 
 /*
- * A fast drag of the handle never shows the picture's grey background (
- * "it may change video to gray background for a moment"). A drag plays the low quality stream
+ * A fast drag of the handle never shows the picture's grey background. A drag plays the low quality stream
  * (a new player, a new source), a moment outside the buffer replaces the source, and the release
  * goes back to the quality wanted: each time the video has no picture until the new source's
  * first frame. The last frame is held on a canvas over it meanwhile (`usePictureHold`).

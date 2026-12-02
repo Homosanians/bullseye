@@ -25,8 +25,8 @@ public sealed record UrgencyMove(int Rules, int Dropped, int Subscriptions, int 
 /// a subscription of an urgent (now critical) filter that went at important gets -1; a critical subscription of a system filter (no urgency
 /// rule) gets +2. Never clamped: the level each one goes at, and so its channels, stay what they were.</item>
 /// </list>
-/// It runs once the old rules' own migrations have written the filters' urgency and made the subscriptions: F4's rules
-/// (<see cref="Alerts.FilterRuleMigration.DoneKey"/>), F5b's re-run (<see cref="SubscriptionMigration.ResyncKey"/>) and, where it applies,
+/// It runs once the old rules' own migrations have written the filters' urgency and made the subscriptions: the rules copy
+/// (<see cref="Alerts.FilterRuleMigration.DoneKey"/>), the switchover's re-run (<see cref="SubscriptionMigration.ResyncKey"/>) and, where it applies,
 /// the Camera alarms conversion; each key is read, never the order of start. Until then a subscription without a nudge goes at its own level,
 /// as before, and the nudges it gives are marked kept: each goes as its level went (a quieter one under a critical filter does not gain the
 /// guarantee). A failure writes nothing, is logged, and is tried again at the next start.

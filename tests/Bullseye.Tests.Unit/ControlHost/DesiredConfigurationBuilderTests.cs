@@ -241,7 +241,7 @@ public class DesiredConfigurationBuilderTests
     [Fact]
     public void Recording_audio_on_reaches_the_recorder_of_each_recorded_stream_and_no_other()
     {
-        // With the video-only view (Task 7), the recorded streams of a camera with recording.audio on are sent
+        // With the video-only view, the recorded streams of a camera with recording.audio on are sent
         // record_audio = true (gate's sub here), and the others false.
         var global = new SettingsLayer { Audio = true };
         var layers = new Dictionary<string, SettingsLayer>

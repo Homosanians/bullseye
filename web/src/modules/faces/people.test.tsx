@@ -214,7 +214,7 @@ test('deleting a person asks for confirmation and names what goes', async () => 
 });
 
 test('Merge into… is in the "…" menu, names both and closes on success', async () => {
-  // 1h Task 16b: Person B (one sample, on no list) is merged into Person A and goes.
+  // Person B (one sample, on no list) is merged into Person A and goes.
   const api = await box();
   const user = renderFaces(api);
   const card = await open(user, 'Person B');

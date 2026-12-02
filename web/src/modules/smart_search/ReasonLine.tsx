@@ -5,7 +5,7 @@ import { reasonWords, reasonsInOrder } from './reasonWords';
 import styles from './smart_search.module.css';
 
 /**
- * A result's reason line (1g Task 13): its surest reason in a word and a score ("Top colour: red,
+ * A result's reason line: its surest reason in a word and a score ("Top colour: red,
  * strong 0.91"), the others behind an (i). An unranked item that a saved filter's attributes
  * matched says its attribute the same way; the list's order note says it is newest first. One with
  * no reason at all says "Not ranked: matches your other filters", never a 0.

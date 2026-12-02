@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Unit.AiHost;
 
 /// <summary>
-/// D3: the replay's frames go through the live worker at the lowest priority. The worker's thread is driven by hand
+/// The replay's frames go through the live worker at the lowest priority. The worker's thread is driven by hand
 /// (<see cref="InferenceWorker.Step"/>), so the order it serves is the test's to see.
 /// </summary>
 public sealed class ReplaySlotTests : IDisposable

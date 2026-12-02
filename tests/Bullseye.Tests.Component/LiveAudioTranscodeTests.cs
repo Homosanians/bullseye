@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Component;
 
 /// <summary>
-/// Phase 1e, Task 8: the simulator's G.711 (cam1/main, A-law with a 440 Hz tone) and G.726 (audio726/main, 32 kbit/s
+/// The simulator's G.711 (cam1/main, A-law with a 440 Hz tone) and G.726 (audio726/main, 32 kbit/s
 /// with a 1 kHz tone) reach a listener that asked for Opus as Opus, through the stream's one shared transcode, with the
 /// camera's tone in it.
 /// </summary>

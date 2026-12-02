@@ -36,7 +36,8 @@
 
 /*
  * One 20 px line, the title centred, the close icon at the top right inside the padding. The
- * content starts --space-under-title below it. A first child's own margin-top collapses into it here, in block flow.
+ * content starts --space-under-title below it. A first child's own margin-top collapses into
+ * it here, in block flow.
  */
 .title {
   position: relative;

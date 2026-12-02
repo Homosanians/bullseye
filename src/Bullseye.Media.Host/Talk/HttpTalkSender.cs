@@ -7,7 +7,7 @@ using Bullseye.Media.Domain;
 namespace Bullseye.Media.Host.Talk;
 
 /// <summary>
-/// A maker's HTTP audio API as the way to a camera's speaker (Phase 1e, talk; D16): one POST to the talk profile's address whose body is
+/// A maker's HTTP audio API as the way to a camera's speaker: one POST to the talk profile's address whose body is
 /// the voice, sent as it is spoken, until the talk is over. The body is raw G.711 under a declared length (<see cref="DeclaredLength"/>)
 /// that is never reached, never chunked: a Dahua plays the body byte for byte, so a chunk's size line and line ends would reach the
 /// speaker as loud clicks fifty times a second and bury a speaking voice. The talk ends by closing the connection short of the length. The login is HTTP digest only, never basic, and is .NET's own

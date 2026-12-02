@@ -24,7 +24,7 @@ import { StageMenuSlotContext } from './timeline/stageMenuSlot';
  * nothing overlaps. The bar itself does not scroll: a
  * menu that opens from a control of the row is placed against it, not cut off.
  *
- * `corner` is Full screen («In the video corner»): an
+ * `corner` is Full screen: an
  * icon over the picture's bottom right corner, never in the row, where the row's edge cut
  * it in half. It is part of the bar, so it fades with it in full screen and stays there to leave.
  */

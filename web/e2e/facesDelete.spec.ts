@@ -1,7 +1,7 @@
 import { expect, test } from './fixtures';
 
 /*
- * 1h Task 16: deleting a person on the Faces screen, in the real bundle against the mock (its made-up
+ * Deleting a person on the Faces screen, in the real bundle against the mock (its made-up
  * "Person A" on "Staff", named by one sighting and suggested by another, and "Person B"). The
  * confirmation says what goes and what stays; afterwards the person is gone from the people, from
  * their list and from every sighting, named or suggested, and everyone else is still there.

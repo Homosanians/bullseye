@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { pressPtz } from './layout';
 
 /*
- * The PTZ button pad in a real browser on the mocked box (Task 89), on the desktop and, with a touch screen, on a phone:
+ * The PTZ button pad in a real browser on the mocked box, on the desktop and, with a touch screen, on a phone:
  * the pad is chosen in Settings, a tap nudges, a hold moves and a release stops, every target is 44 px or more, and the
  * switches for a camera that goes the wrong way save what was set. The PTZ requests are read from `window.__ptzLog`.
  */

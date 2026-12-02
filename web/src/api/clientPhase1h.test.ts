@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { isFaceCalibration, isFaceIdentity, isFaceSightingsPage, isPrivacyPresets } from './shapes';
 
-/* The face recognition answers (1h Task 2) as the client checks them before a screen reads them. */
+/* The face recognition answers as the client checks them before a screen reads them. */
 
 const SIGHTING = {
   id: 'face-1',
@@ -102,7 +102,7 @@ test('a person has samples of a known source, and calibration may propose nothin
   expect(isFaceCalibration({ ...calibration, rule: 'raise', proposed: 0.35 })).toBe(true);
 });
 
-test('the jurisdiction presets carry their values, sources and whether they are verified (1h Task 10)', () => {
+test('the jurisdiction presets carry their values, sources and whether they are verified', () => {
   const preset = {
     id: 'eu-gdpr',
     name: 'European Union (GDPR)',

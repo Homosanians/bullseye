@@ -30,7 +30,7 @@ RUN mkdir /m && cd /s && find . -name '*.csproj' -exec cp --parents '{}' /m ';'
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.403@sha256:de4fe90a98845d75910b9769662465c84de1a934665c431279d1382b2bddc02b AS build
 ARG TARGETARCH
 # true for the end-to-end test's image only (--build-arg BULLSEYE_E2E=true): the AI host is then built with the colorblob
-# fake family (Bullseye.Ai.Testing, D19) and the image seeds its entry. The release image never holds either.
+# fake family (Bullseye.Ai.Testing) and the image seeds its entry. The release image never holds either.
 ARG BULLSEYE_E2E=false
 WORKDIR /src
 # Docker names the architectures amd64 and arm64; dotnet names them x64 and arm64.
@@ -105,7 +105,7 @@ EOF
 COPY deploy/supervisor.sh /out/supervisor.sh
 RUN chmod 0755 /out/supervisor.sh
 
-# FFmpeg for the stills of search (1c) and for the AI host (1d): BtbN/FFmpeg-Builds' LGPL build with shared libraries (not the
+# FFmpeg for the stills of search and for the AI host: BtbN/FFmpeg-Builds' LGPL build with shared libraries (not the
 # static one), so that one copy serves both: the ffmpeg binary is on the PATH and the libraries are in /app/ffmpeg/lib, where the
 # AI host links them. It is FFmpeg under the LGPL version 3 (the build is --enable-version3; it is not "2.1 or later"), built
 # without --enable-gpl and --enable-nonfree. Only the binary, its libraries and the licence move on: no ffprobe, no ffplay, no
@@ -170,7 +170,7 @@ TXT
 ls /x /out/ffmpeg/lib
 EOF
 
-# The detector model (D25): only the default one, the entry src/Bullseye.Ai.Inference/models.json's "default" names
+# The detector model: only the default one, the entry src/Bullseye.Ai.Inference/models.json's "default" names
 # (the other entries come later from an admin, and the registry lists them as not present until then). Its
 # file comes from the build context's git-ignored models/ folder, which deploy/fetch-models.sh fills from this repository's
 # models-<date> release before the build, and is checked against its SHA-256 in models.json; a missing file or another
@@ -227,7 +227,7 @@ EXPOSE 8443 8080
 # executable (the image has no curl). A media core that is away does not make the box unhealthy:
 # a restart would stop the recording too; the web app's health indicator says it instead.
 # Each check starts a .NET process, so it runs every 2 minutes only (Docker only reports health);
-# Task 38 times one on the smallest box. --start-interval (Docker 25 and later; older engines
+# one check's cost on the smallest box is worth timing. --start-interval (Docker 25 and later; older engines
 # ignore it) checks every 5 s during the start period, so the first healthy answer does not wait.
 HEALTHCHECK --interval=120s --timeout=10s --start-period=40s --start-interval=5s --retries=3 \
   CMD ["dotnet", "/app/control/Bullseye.Control.Host.dll", "--health"]

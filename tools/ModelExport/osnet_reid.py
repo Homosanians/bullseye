@@ -1,4 +1,4 @@
-"""Exports torchreid's OSNet x0.25 to ONNX for the faces module's body re-ID (1h Task 5, task "reid", family "osnet").
+"""Exports torchreid's OSNet x0.25 to ONNX for the faces module's body re-ID (task "reid", family "osnet").
 
 Not run by export.sh or its image: torchreid is not in requirements.txt. Run it in a throwaway environment. torchreid's setup.py imports
 numpy, Cython and distutils (setuptools' shim since Python 3.12) at its top and the repository has no pyproject.toml, so those go in

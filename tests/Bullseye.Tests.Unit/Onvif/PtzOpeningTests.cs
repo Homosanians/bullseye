@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Unit.Onvif;
 
 /// <summary>
-/// Opening a camera's PTZ (PTZ round 2 review: on a camera that takes a second and a half a request, the first press waited for five requests in a row).
+/// Opening a camera's PTZ (on a camera that takes a second and a half a request, the first press once waited for five requests in a row).
 /// What does not depend on another answer is asked at once.
 /// </summary>
 public class PtzOpeningTests

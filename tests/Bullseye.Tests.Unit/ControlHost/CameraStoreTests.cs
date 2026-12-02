@@ -691,7 +691,7 @@ public sealed class CameraStoreTests : IDisposable
         Assert.Equal(1, _database.ConfigVersion);
     }
 
-    // ---- Phase 1b, Task 9: scopes follow cameras (D4)
+    // ---- Scopes follow cameras
 
     private AccountStore Accounts() => new(_database, _time, new System.Diagnostics.Metrics.Meter("Bullseye.Control"), 1_000);
 

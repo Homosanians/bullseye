@@ -19,7 +19,7 @@ using MediaWire = Bullseye.Contracts.Media;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1f Task 15: the re-index job (D15) on a real log and control database, queue, dispatcher, read grants and plate ingest. A run's
+/// The re-index job on a real log and control database, queue, dispatcher, read grants and plate ingest. A run's
 /// objects are queued as <c>reindex</c> jobs that go after every other class, each sent with the run's audited <c>range</c> grant; a
 /// done job replaces the object's reads; an object whose footage is gone keeps its rows and is counted. Plates are synthetic strings.
 /// </summary>

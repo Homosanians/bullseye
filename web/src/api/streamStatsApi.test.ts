@@ -3,7 +3,7 @@ import { MalformedResponseError, createApiClient } from './client';
 import { createMockControlPlane } from './mock';
 import { stats } from '../test/streamStats';
 
-/* The stats route of the overlay (Task 88): the path the client asks, the guard on the answer, and the mock's answer. */
+/* The stats route of the overlay: the path the client asks, the guard on the answer, and the mock's answer. */
 
 function answering(status: number, body: unknown) {
   const asked: string[] = [];

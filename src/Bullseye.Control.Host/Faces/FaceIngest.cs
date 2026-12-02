@@ -16,7 +16,7 @@ using Wire = Bullseye.Contracts.Ai;
 namespace Bullseye.Control.Host.Faces;
 
 /// <summary>
-/// The faces module's done jobs (1h Task 6, D3 to D6), through <see cref="ITier2Results"/> like the plate reads:
+/// The faces module's done jobs, through <see cref="ITier2Results"/> like the plate reads:
 /// <list type="bullet">
 /// <item>Each face crop of the answer is one <c>enrichments</c> row of kind <c>face</c> (its value as the AI host sent it: box, landmarks,
 /// quality, <c>small</c>, and the middle tier's body check), its crop file (<see cref="FaceCropStore"/>), and its vector in
@@ -37,7 +37,7 @@ namespace Bullseye.Control.Host.Faces;
 /// A crop under the recognition floor (<see cref="FaceClarity"/>) is stored like any other, but scores 0 and is never
 /// scored for a name or a suggestion; a track whose crops are all under it has <c>unclear</c> in its event's data instead of
 /// <c>unknownFace</c>, so no unknown-face filter fires on a hat or a blob.
-/// Identity deletion (D11, <see cref="IdentityDeletion"/>) finds suggested sightings by the event's <c>suggestion</c> too, not by the search key alone.
+/// Identity deletion (<see cref="IdentityDeletion"/>) finds suggested sightings by the event's <c>suggestion</c> too, not by the search key alone.
 /// A person the track was said not to be (Not &lt;name&gt;, <see cref="FaceSightingStore.AddNotPerson"/>) is left out of the gallery for that
 /// track on every decision, a re-index's and a catch-up's too; and a name keeps the sample it matched
 /// (<see cref="FaceSightingStore.SetMatched"/>), so the screens can show it.
@@ -284,7 +284,7 @@ public sealed class FaceIngest : ITier2Results
             gallery = Allowed(gallery, _sightings.NotPeople(row.Id));
             FaceDecision decision = MiddleTier.Decide(crops, gallery, threshold);
 
-            // The gallery was read when the job started: a person deleted since is no one (PR 486 review). Under the gate the delete
+            // The gallery was read when the job started: a person deleted since is no one (PR 486). Under the gate the delete
             // shares, so a delete either finds this name in its last pass or this decision finds the person gone.
             if (decision.IdentityId is { } who && !IsPerson(who))
             {
@@ -349,7 +349,7 @@ public sealed class FaceIngest : ITier2Results
             data[MethodData] = decision.Method!;
             data[EnrichmentIngest.ConfidenceData] = decision.Confidence.ToString("0.000", CultureInfo.InvariantCulture);
 
-            // The word from the threshold (Task 9, D10): "high" only once it is calibrated (Q1). A name is at or above the threshold, so it
+            // The word from the threshold: "high" only once it is calibrated. A name is at or above the threshold, so it
             // always has one.
             data[WordData] = ConfidenceWords.Of(decision.Confidence, threshold, _calibration.IsCalibrated(), _settings.ResolveGlobal().Settings.FaceHighMargin)
                 ?? ConfidenceWords.Likely;
@@ -371,7 +371,7 @@ public sealed class FaceIngest : ITier2Results
         }
         else
         {
-            // A face that names no one, a suggestion too (a suggestion is never a name): Search's Unknown faces (1h Task 13).
+            // A face that names no one, a suggestion too (a suggestion is never a name): Search's Unknown faces.
             data[UnknownData] = "true";
         }
 

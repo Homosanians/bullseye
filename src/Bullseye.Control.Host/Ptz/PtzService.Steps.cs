@@ -300,7 +300,7 @@ public sealed partial class PtzService
         long begun = ResetsOf(camera.Id);
         if (_landingSteps.TryGetValue(camera.Id, out Task? earlier) && !earlier.IsCompleted)
         {
-            // An earlier click's step has not landed yet (2026-11-16 review): a step sent now would move the camera twice. It is waited for, within this
+            // An earlier click's step has not landed yet (2026-11-16): a step sent now would move the camera twice. It is waited for, within this
             // click's budget; one still not landed by then is the camera still moving.
             try
             {
@@ -327,7 +327,7 @@ public sealed partial class PtzService
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && run.Unanswered is { Sending.IsCompleted: false })
         {
-            // A person's move or stop took over while the step was unanswered: no verdict, as a takeover is no evidence (PR 335 review), and the request is given
+            // A person's move or stop took over while the step was unanswered: no verdict, as a takeover is no evidence (PR 335), and the request is given
             // up on so that the camera can serve their command.
             GiveUp(camera.Id, run.Unanswered, mayStillLand);
             throw;
@@ -359,7 +359,7 @@ public sealed partial class PtzService
         switch (run.Pending)
         {
             case "landing":
-                // A slow answer alone is not a miss (2026-11-16 review): with nothing seen yet, the step may still land and turn the camera.
+                // A slow answer alone is not a miss (2026-11-16): with nothing seen yet, the step may still land and turn the camera.
                 return new PtzActionResult(true, false, "The camera has not answered the move yet, so it was not checked. It may still turn.", Method: run.Method);
 
             case "steps" or "unseen":
@@ -408,7 +408,7 @@ public sealed partial class PtzService
     private const string NotSeenMoving = "The camera was not seen to move. The next click tries again.";
 
     /// <summary>
-    /// What a short turn says of a step given up on (2026-11-18; PR 346 review). The step counts one miss, and a second such click makes it ignored: one click is
+    /// What a short turn says of a step given up on (2026-11-18; PR 346). The step counts one miss, and a second such click makes it ignored: one click is
     /// not enough, as a working camera's step can land late. A turn seen now may be that step's, so it never credits the short turn. Seen not turning, the short
     /// turn counts one miss too, under the usual rules.
     /// </summary>
@@ -594,7 +594,7 @@ public sealed partial class PtzService
         moved();
         if (!pulseAnswered)
         {
-            // Whether the camera took it is unknown, so what the picture shows says nothing of short turns (PR 346 review): a miss here could hide click to move.
+            // Whether the camera took it is unknown, so what the picture shows says nothing of short turns (PR 346): a miss here could hide click to move.
             if (run.Silent)
             {
                 KeepMiss(id, run, begun);
@@ -676,7 +676,7 @@ public sealed partial class PtzService
 
         if (late.Sending.IsCompletedSuccessfully)
         {
-            // It answered after all: it has landed now, so it is looked at once more (a second look that cannot tell is no verdict, PR 335 review).
+            // It answered after all: it has landed now, so it is looked at once more (a second look that cannot tell is no verdict, PR 335).
             run.Pending = "steps";
             return await LookAsync(id, ptz, caps, before, StepWait(caps), expected, quiet: false, cancellationToken).ConfigureAwait(false);
         }
@@ -926,7 +926,7 @@ public sealed partial class PtzService
     /// <summary>
     /// One pulse inside the caller's script: the continuous move (the person's axis corrections applied, as for every move), the pulse's length, and a stop.
     /// A script stopped under it (a person's move, a stop) ends it there: their command takes the camera, and the camera's own timeout bounds the move. A pulse
-    /// the camera takes late (2026-11-16 review) is timed from when it landed, and stopped then; one still unanswered when the script gives up is handed to the
+    /// the camera takes late (2026-11-16) is timed from when it landed, and stopped then; one still unanswered when the script gives up is handed to the
     /// camera loop (<paramref name="mayStillLand"/>), which stops the camera once more when it lands.
     /// </summary>
     /// <returns>False when the camera never answered it: whether it took it is unknown.</returns>
@@ -1012,7 +1012,7 @@ public sealed partial class PtzService
     }
 
     /// <summary>
-    /// An autotrack zoom (1k Task 12): a continuous zoom at <paramref name="velocity"/> (-1..1 of the camera's zoom range, in positive) for
+    /// An autotrack zoom: a continuous zoom at <paramref name="velocity"/> (-1..1 of the camera's zoom range, in positive) for
     /// <paramref name="length"/>, then the zoom stops, through a script at the holder's priority as a pulse is. Timed here, not by the camera's own timeout, which
     /// some cameras round to whole seconds. A person's command stops the script and takes the camera. <paramref name="started"/> runs once the camera took the
     /// zoom, before its time runs: autotrack tells the AI host the zoom's motion then, and never for a zoom the camera refused. A stop the camera does not take

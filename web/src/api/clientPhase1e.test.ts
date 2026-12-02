@@ -5,7 +5,7 @@ import { clientWithAnswers } from './testClient';
 import type { AudioEncoder, CameraAudio } from './types';
 
 /*
- * The Phase 1e methods of the client: the audio routes, the addresses of the audio socket and
+ * The audio methods of the client: the audio routes, the addresses of the audio socket and
  * the recording's views; then the guards.
  */
 

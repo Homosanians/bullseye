@@ -3,7 +3,7 @@ using Bullseye.Control.Domain.Autotrack;
 
 namespace Bullseye.Tests.Unit.Autotrack;
 
-/// <summary>The target's lifecycle (1k Task 3, D9): following, lost, taken again, ended.</summary>
+/// <summary>The target's lifecycle: following, lost, taken again, ended.</summary>
 public class FollowSessionTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 12, 10, 0, 0, TimeSpan.Zero);

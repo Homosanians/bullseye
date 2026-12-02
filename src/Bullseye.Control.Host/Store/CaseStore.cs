@@ -93,7 +93,7 @@ public sealed class CaseStore(ControlDatabase database, TimeProvider time)
     }
 
     /// <summary>
-    /// The clips of every case, open or closed, oldest first: what face retention keeps (1h Task 8). A closed case still holds its clips
+    /// The clips of every case, open or closed, oldest first: what face retention keeps. A closed case still holds its clips
     /// until it is deleted, and a delete of face data cannot be undone.
     /// </summary>
     public IReadOnlyList<ClipRecord> AllClips()

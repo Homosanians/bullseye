@@ -28,13 +28,13 @@ public sealed record Enrichment(
     DateTimeOffset Created,
     string? Windows = null);
 
-/// <summary>Where the crops an enrichment names are deleted, after the rows naming them are gone (Task 12's crop store).</summary>
+/// <summary>Where the crops an enrichment names are deleted, after the rows naming them are gone (the crop store).</summary>
 public interface IEnrichmentCrops
 {
     void Delete(IReadOnlyList<string> cropRefs);
 
     /// <summary>
-    /// Removes the folders of one owner under one top folder (a module's, or its gallery's) that hold no file (a deleted person's gallery folder, named by their id, 1h Task 16).
+    /// Removes the folders of one owner under one top folder (a module's, or its gallery's) that hold no file (a deleted person's gallery folder).
     /// Never a file, and never another owner's folder. A store without folders has nothing to do.
     /// </summary>
     void DeleteEmptyFolders(string folder, string owner)
@@ -42,22 +42,22 @@ public interface IEnrichmentCrops
     }
 
     /// <summary>
-    /// The refs of the crops in one owner's folder under one top folder (a deleted person's gallery, named by their id, 1h Task 16), so
+    /// The refs of the crops in one owner's folder under one top folder (a deleted person's gallery), so
     /// files a stop left after their rows went can be found by the owner. A store without folders has none.
     /// </summary>
     IReadOnlyList<string> CropsOf(string folder, string owner) => [];
 
     /// <summary>
-    /// Copies one crop into another owner's folder under the same top folder (a merged person's sample into the person who absorbs them,
-    /// 1h Task 16b) and returns the copy's ref; null when the crop is not there. A store without folders keeps the ref as it is.
+    /// Copies one crop into another owner's folder under the same top folder (a merged person's sample into the person who absorbs them)
+    /// and returns the copy's ref; null when the crop is not there. A store without folders keeps the ref as it is.
     /// </summary>
     string? CopyTo(string reference, string owner) => reference;
 }
 
 /// <summary>
-/// The enrichments of our objects: <c>enrichments</c> in <c>logs.sqlite</c> (1f Task 10). Every row carries the module that made it
-/// (Q2), so a module's data is deleted by its manifest (<see cref="Modules.ModuleData"/>). Rows go with their objects in the events
-/// purge (<see cref="EventStore.Purge"/>), so a read follows event retention (Q5). A row is written only while its object is there,
+/// The enrichments of our objects: <c>enrichments</c> in <c>logs.sqlite</c>. Every row carries the module that made it
+///, so a module's data is deleted by its manifest (<see cref="Modules.ModuleData"/>). Rows go with their objects in the events
+/// purge (<see cref="EventStore.Purge"/>), so a read follows event retention. A row is written only while its object is there,
 /// in the same writer as the purge, so a result that lands after its object was purged leaves no row the purge would never see; its
 /// crop goes to <paramref name="crops"/>. May be used from several threads at once.
 /// </summary>
@@ -67,7 +67,7 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEn
 
     private const string Columns = "id, object_id, module, kind, source, model, model_version, value, confidence, search_key, crop_ref, at_ms, created_ms";
 
-    /// <summary>A new enrichment id: a global id (1d D30) that sorts by when it was made.</summary>
+    /// <summary>A new enrichment id: a global id that sorts by when it was made.</summary>
     public string NewId() => GlobalIds.New(time.GetUtcNow(), Random);
 
     /// <summary>
@@ -133,7 +133,7 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEn
     }
 
     /// <summary>
-    /// Replaces the object's enrichments of one module and kind by <paramref name="fresh"/> in one transaction (D15: a re-index, or a
+    /// Replaces the object's enrichments of one module and kind by <paramref name="fresh"/> in one transaction (a re-index, or a
     /// later pass that read better). Returns the crops the old rows named and the new ones do not, for the caller to delete after.
     /// When the object is gone nothing is written, and every crop of <paramref name="fresh"/> is returned with them.
     /// </summary>
@@ -227,7 +227,7 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEn
 
     /// <summary>
     /// Stores one job's answer about one object, its rows of <paramref name="kind"/> and its vectors of <paramref name="vectorKind"/>, in
-    /// one transaction (1g Task 6): added, a row or vector already there left as it is (a job tried again), or with
+    /// one transaction: added, a row or vector already there left as it is (a job tried again), or with
     /// <paramref name="replace"/> (a re-index) the object's rows and vectors of the module and those kinds replaced, none kept when the
     /// answer has none. False when the object is gone, checked in the same transaction: nothing is written. Rows with crops are not
     /// taken: their files are the caller's. With <paramref name="replaceSubVectors"/> only the object's vectors read from the sub stream go first:

@@ -13,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The control host's talk relay (Phase 1e, Task 18): <c>devices/{id}/talk</c>, for whoever may talk on the camera, relayed to the media
+/// The control host's talk relay: <c>devices/{id}/talk</c>, for whoever may talk on the camera, relayed to the media
 /// core's talk socket with a talk ticket; one <c>talk_refused</c> row for a refusal and never an <c>access_refused</c> one; the media
 /// core's close codes reach the browser unchanged; a talk that sent its voice leaves one <c>talk_session</c> row.
 /// </summary>

@@ -5,7 +5,7 @@ using Bullseye.Media.Domain;
 namespace Bullseye.Media.Delivery;
 
 /// <summary>
-/// One listener's place in a stream's audio (D10): the frames of the hub's last 10 s at or after <see cref="From"/>
+/// One listener's place in a stream's audio: the frames of the hub's last 10 s at or after <see cref="From"/>
 /// (<see cref="Backlog"/>), then every later frame exactly once (<see cref="Frames"/>), until the subscription ends,
 /// after which <see cref="End"/> says why. The listener calls <see cref="Taken"/> for each frame it has dealt with; a
 /// listener whose frames not taken reach <see cref="AudioHub.MaxBehind"/> is cut alone, as <see cref="LiveEnd.TooSlow"/>.
@@ -109,7 +109,7 @@ public sealed class AudioSubscription : IDisposable
 }
 
 /// <summary>
-/// The audio of one stream (D10): the last <see cref="Backlog"/> of frames, at most <c>maxBytes</c> of them and inside
+/// The audio of one stream: the last <see cref="Backlog"/> of frames, at most <c>maxBytes</c> of them and inside
 /// the live memory budget, and the fan-out to its listeners, built as <see cref="LiveHub"/> is.
 /// <para>
 /// Recording comes first, and audio never delays or ends it. <see cref="BeginSession"/>, <see cref="Publish"/> and
@@ -131,10 +131,10 @@ public sealed class AudioHub
     /// <summary>How far back the hub keeps a stream's audio.</summary>
     public static readonly TimeSpan Backlog = TimeSpan.FromSeconds(10);
 
-    /// <summary>A listener whose frames not taken last this long is cut alone (D10, LiveHub's slow-viewer rule).</summary>
+    /// <summary>A listener whose frames not taken last this long is cut alone (LiveHub's slow-viewer rule).</summary>
     public static readonly TimeSpan MaxBehind = TimeSpan.FromSeconds(2);
 
-    /// <summary>The byte cap of a hub's frames unless told otherwise (D10).</summary>
+    /// <summary>The byte cap of a hub's frames unless told otherwise.</summary>
     public const long DefaultMaxBytes = 256 * 1024;
 
     /// <summary>How many frames may wait for the hub's lock before the listeners are broken off instead.</summary>

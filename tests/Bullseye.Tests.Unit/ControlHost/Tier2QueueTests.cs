@@ -17,7 +17,7 @@ using MediaWire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>1f Task 9: the persistent queue, the scheduler and the read grants each job is sent with (no budget since the owner removed it, 2026-11-30).</summary>
+/// <summary>The persistent queue, the scheduler and the read grants each job is sent with (no budget since the owner removed it, 2026-11-30).</summary>
 public sealed class Tier2QueueTests : IDisposable
 {
     private static readonly DateTimeOffset Start = LogsHarness.Start; // 08:00 UTC
@@ -484,7 +484,7 @@ public sealed class Tier2QueueTests : IDisposable
     [Fact]
     public void Purging_an_object_removes_its_jobs()
     {
-        // The purge itself is Task 10's (ModuleStoresTests.Purging_an_object_removes_its_enrichments_and_jobs); here the queue's own rows.
+        // The purge itself is tested elsewhere (ModuleStoresTests.Purging_an_object_removes_its_enrichments_and_jobs); here the queue's own rows.
         Run(_logs.Database, """
             INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, updated_ms) VALUES ('000000000001aaaa', 'server_analytics', 'object', 'gate', 'info', 1, 2, 'm', 2);
             INSERT INTO objects (id, camera_id, source, label, start_ms, event_id, updated_ms) VALUES ('car', 'gate', 'server_analytics', 'vehicle', 1, '000000000001aaaa', 1);

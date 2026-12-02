@@ -15,7 +15,7 @@ namespace Bullseye.Control.Host.Faces;
 /// and its picture; at manage it changes the lists and the people, gives verdicts and accepts a calibrated threshold. Admins have both;
 /// any other user neither until given. Seeing every camera alone shows no one.
 /// <para>
-/// A person is shown to a viewer only through a gallery picture they may see (PR 463 review): a sample's picture follows the camera it was
+/// A person is shown to a viewer only through a gallery picture they may see (PR 463): a sample's picture follows the camera it was
 /// seen on (kept with the sample, so retention taking its track changes nothing), and one of no known camera (an upload, a sample from
 /// before) is shown only to a user who sees every camera. A person with no picture they may see is not shown to them at all.
 /// </para>
@@ -151,8 +151,8 @@ public sealed class FaceReaders : IListReaders
     }
 
     /// <summary>
-    /// Whether <paramref name="who"/> may delete a person whose data is on <paramref name="cameras"/> (<see cref="IdentityDeletion.Cameras"/>,
-    /// 1h Task 16): the feature at manage and the faces of every one of those cameras, since the delete takes the faces on all of them;
+    /// Whether <paramref name="who"/> may delete a person whose data is on <paramref name="cameras"/> (<see cref="IdentityDeletion.Cameras"/>):
+    /// the feature at manage and the faces of every one of those cameras, since the delete takes the faces on all of them;
     /// a null camera (a sample of no known camera, such as an upload) needs every camera.
     /// </summary>
     public bool MayDeletePerson(Principal? who, IEnumerable<string?> cameras)
@@ -162,7 +162,7 @@ public sealed class FaceReaders : IListReaders
     }
 
     /// <summary>
-    /// Whether <paramref name="who"/> may enrol from an uploaded photo (1h Q6): a photo has no camera, so its sample is shown only to whoever
+    /// Whether <paramref name="who"/> may enrol from an uploaded photo: a photo has no camera, so its sample is shown only to whoever
     /// sees every camera (<see cref="MayReadSample"/>); uploading it needs the feature at manage and every camera, the rule a delete has
     /// for a sample of no camera.
     /// </summary>

@@ -82,18 +82,18 @@ export interface FiltersEnv {
   userIds?: () => readonly string[];
   /** A zone's name by its id, for the zones an event entered ("Why is this here?"). */
   zoneName?: (zoneId: string) => string | undefined;
-  /** A camera's name, or undefined for no such camera (1k D13: a follow rule names a camera). */
+  /** A camera's name, or undefined for no such camera (a follow rule names a camera). */
   cameraName?: (cameraId: string) => string | undefined;
-  /** Whether a camera's follow rule waits for the camera to come back after a follow (1k D13). */
+  /** Whether a camera's follow rule waits for the camera to come back after a follow. */
   waitingForReturn?: (cameraId: string) => boolean;
-  /** Why a camera may not follow, in the box's words; null when it may (1k D13: a follow rule's camera). */
+  /** Why a camera may not follow, in the box's words; null when it may (a follow rule's camera). */
   followRefusal?: (cameraId: string) => string | null;
   /** Whether a camera follows everything, with no filter (`autotrack.follow_everything`). */
   followsEverything?: (cameraId: string) => boolean;
   /** Switches a camera's Everything on, or off where its own layer holds it. */
   setFollowsEverything?: (cameraId: string, on: boolean) => void;
   /**
-   * A module's refusals of one of its own conditions (1g Task 14: a sentence the worker could not
+   * A module's refusals of one of its own conditions (a sentence the worker could not
    * read), each at a path inside the condition (`text`); none for a kind no module checks.
    */
   conditionErrors?: (condition: FilterCondition) => FieldError[];
@@ -120,7 +120,7 @@ function mockNotifiesAbout(filter: SavedFilter, cameraId: string): boolean {
   return mockCovers(filter, cameraId);
 }
 
-/** As the box's `FilterConditions.Covers` (1k D13): every camera condition lets the camera through, some OR group does. */
+/** As the box's `FilterConditions.Covers`: every camera condition lets the camera through, some OR group does. */
 function mockCovers(filter: SavedFilter, cameraId: string): boolean {
   const passes = (group: readonly FilterCondition[]): boolean =>
     group.every((condition) =>
@@ -150,12 +150,12 @@ export interface MockEventFacts {
   start: string;
   /** The zones it was in, by id or name. */
   zones?: readonly string[];
-  /** A weak detection (F7): below the camera's least score, found only by a filter that asks for it. */
+  /** A weak detection: below the camera's least score, found only by a filter that asks for it. */
   weak?: boolean;
 }
 
 /**
- * F7: whether a group lets a weak detection through, as the server decides: it asks for a least
+ * Whether a group lets a weak detection through, as the server decides: it asks for a least
  * confidence of its own, or it holds OR groups, which each decide for themselves.
  */
 const admitsWeak = (group: readonly FilterCondition[]) =>
@@ -166,7 +166,7 @@ const admitsWeak = (group: readonly FilterCondition[]) =>
   );
 
 /**
- * F7: the demo's weak detections, a few below the least score in the last hours on the first camera
+ * The demo's weak detections, a few below the least score in the last hours on the first camera
  * that has events; no screen shows them, only a filter's preview that asks for them.
  */
 export function mockWeakEvents(now: number, cameraId: string | null): MockWeakEvent[] {
@@ -236,7 +236,7 @@ export function mockPasses(conditions: FilterConditions | null, event: MockEvent
       // The mock's events are from before modes existed: no mode, so no Mode condition passes.
       case 'mode':
         return false;
-      // 1g (D14): the mock's events carry no appearance read, and it keeps no sentence's vector:
+      // The mock's events carry no appearance read, and it keeps no sentence's vector:
       // these pass nothing, as the box's do without one.
       case 'attribute':
       case 'describes':
@@ -245,7 +245,7 @@ export function mockPasses(conditions: FilterConditions | null, event: MockEvent
         return true;
     }
   };
-  // A weak detection passes only a group that asks for it (F7).
+  // A weak detection passes only a group that asks for it.
   const passesGroup = (group: readonly FilterCondition[]): boolean =>
     (event.weak !== true || admitsWeak(group)) && group.every(one);
   return passesGroup(conditions.all);
@@ -297,7 +297,7 @@ export interface MockFilters {
   critical: (filterId: string) => boolean;
   /** The filters I may use that refer to a zone of a camera, as the box's `ZoneUses`. */
   zoneUsers: (cameraId: string, zone: { id: string; name: string }) => ZoneUser[];
-  /** The name of the filter whose rule a camera follows by, or null (1k D13; the settings refuse Everything beside it). */
+  /** The name of the filter whose rule a camera follows by, or null (the settings refuse Everything beside it). */
   followFilterName: (cameraId: string) => string | null;
 }
 
@@ -357,7 +357,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
     builtIn(FILTER_DETECTIONS_ID, 'Detections', 'detections', [
       { kind: 'label', include: [], leaveOut: [] },
     ]),
-    // The system filters (R8): a notice's own, listed last, never placed.
+    // The system filters: a notice's own, listed last, never placed.
     ...(
       [
         ['camera_offline', 'Camera offline'],
@@ -479,7 +479,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         ...pickCondition('kind', rule.conditions.kinds),
         ...pickCondition('label', rule.conditions.labels),
         ...zoneCondition(rule.conditions.zones),
-        // As the box's migration writes an Enters rule with zones (F2): "entered them moving". The
+        // As the box's migration writes an Enters rule with zones: "entered them moving". The
         // editor opens it as the zones in the camera list with "Only moving objects" on.
         ...(rule.trigger.kind === 'enters' && rule.conditions.zones.include.length > 0
           ? [{ kind: 'moving' as const, zones: zonePicks(rule.conditions.zones.include) }]
@@ -539,7 +539,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
   const isSystem = (filter: SavedFilter) =>
     filter.builtIn?.startsWith(FILTER_SYSTEM_PREFIX) === true;
 
-  /** The follow rules naming a camera (1k D13): at most one. */
+  /** The follow rules naming a camera: at most one. */
   const followRulesOf = (cameraId: string) =>
     [...rules.values()].filter(
       (rule) => rule.kind === 'ptz_autotrack' && rule.params?.camera_id === cameraId,
@@ -747,7 +747,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
           }),
       )
       .sort((a, b) => Date.parse(b.start) - Date.parse(a.start));
-    // F7: the demo's weak detections, which only a filter asking for them finds.
+    // The demo's weak detections, which only a filter asking for them finds.
     const firstCamera = rows.find((event) => event.cameraId !== null)?.cameraId ?? null;
     const weak = mockWeakEvents(env.now, firstCamera).filter((event) =>
       mockPasses(conditions, {
@@ -790,7 +790,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
     };
   };
 
-  /** Until F5b's flip a rule's or a view's filter is written through its rule or view only (R9). */
+  /** Until F5b's flip a rule's or a view's filter is written through its rule or view only. */
   const oldRouteOwns = (id: string) =>
     env.alertRules().some((rule) => rule.id === id) ||
     [...env.feedViews().values()].some((views) => views.some((view) => view.id === id))
@@ -930,7 +930,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         return invalid('The filter was not saved', [
           { path: 'name', message: 'Another filter has this name.' },
         ]);
-      // Left out: the stored ones, whatever they are (E2 review).
+      // Left out: the stored ones, whatever they are.
       const conditions =
         request.conditions === undefined ? stored.conditions : structuredClone(request.conditions);
       const changed = JSON.stringify(conditions) !== JSON.stringify(stored.conditions);
@@ -1184,7 +1184,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         urgency: 'normal',
         breakSeconds: request.breakSeconds ?? null,
         quietHours: before?.quietHours ?? null,
-        // A change keeps who set it and its policy (E2 review); only a new one is the admin's.
+        // A change keeps who set it and its policy; only a new one is the admin's.
         setBy: before?.setBy ?? (forOther ? 'admin' : 'self'),
         setByUserId: before ? before.setByUserId : forOther ? env.userId() : null,
         policy: before?.policy ?? 'may_leave',

@@ -10,7 +10,7 @@ import { stubNoRoomInline, stubViewportWidth } from '../test/viewport';
 import { Settings } from './Settings';
 
 /*
- * Look C on its screens (retention grid plan, Task 7): the global Retention page and a camera's Retention panel draw
+ * Look C on its screens: the global Retention page and a camera's Retention panel draw
  * the timeline over the four rows; a row opens the cell's editor; the Space split's slider previews the timeline live;
  * every number reads "now of fits" with one source, the same in the rows and in the per-camera table, never "≈".
  */

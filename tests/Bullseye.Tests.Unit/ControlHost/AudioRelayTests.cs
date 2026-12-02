@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The control host's live audio relay (Phase 1e, Task 5, D12): <c>devices/{id}/live/{stream}/audio</c>, for whoever may
+/// The control host's live audio relay: <c>devices/{id}/live/{stream}/audio</c>, for whoever may
 /// watch the camera live, relayed to the media core's audio socket with a live ticket for the stream's <c>/audio</c> route.
 /// </summary>
 public sealed class AudioRelayTests

@@ -104,7 +104,7 @@ export function FeedList({
   const sentinel = useRef<HTMLDivElement>(null);
   const topSentinel = useRef<HTMLDivElement>(null);
   const owns = useReadOwner();
-  // A module's read event folds into its track's card (1g D4): a track never shows twice.
+  // A module's read event folds into its track's card: a track never shows twice.
   const shown = useMemo(() => foldReads(rows, owns), [rows, owns]);
   const count = shown.length;
   const zone = clock.timeZone;

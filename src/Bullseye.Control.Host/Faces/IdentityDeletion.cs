@@ -10,7 +10,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Faces;
 
 /// <summary>
-/// Deleting one person of the faces module, end to end (1h D11, Task 16). It spans both databases, so it goes in steps, each idempotent,
+/// Deleting one person of the faces module, end to end. It spans both databases, so it goes in steps, each idempotent,
 /// recorded in <c>faces_identity_deletions</c> so a stop between them is finished at start (<see cref="IdentityDeletionResume"/>):
 /// <list type="number">
 /// <item>The row is written and <c>identity_delete_started</c> audited, once, before anything goes.</item>
@@ -350,9 +350,9 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
 }
 
 /// <summary>
-/// Finishes every person's delete that is still pending (1h D11): at start, in the host's start-up before the tier-2 enqueuer queues new
-/// face jobs, a delete a stop cut short; then every <see cref="Every"/>, off any request, a delete whose logs a reader kept busy (PR 486
-/// review), and a control log a finished delete could not empty. A delete that fails again stays pending for the next try; the host
+/// Finishes every person's delete that is still pending: at start, in the host's start-up before the tier-2 enqueuer queues new
+/// face jobs, a delete a stop cut short; then every <see cref="Every"/>, off any request, a delete whose logs a reader kept busy (PR
+/// 486), and a control log a finished delete could not empty. A delete that fails again stays pending for the next try; the host
 /// starts all the same. Logs counts only.
 /// </summary>
 /// <param name="time">The clock of the later tries; without it only the start's.</param>
@@ -379,7 +379,7 @@ public sealed class IdentityDeletionResume(IdentityDeletion deletion, ILoggerFac
 
     public void Dispose() => _timer?.Dispose();
 
-    /// <summary>How many tries a delete may stay pending on a busy log before it is said once (PR 486 re-review). Not a setting.</summary>
+    /// <summary>How many tries a delete may stay pending on a busy log before it is said once (PR 486). Not a setting.</summary>
     public const int QuietTries = 10;
 
     /// <summary>What has been said of one pending delete: that it fails, and that its log stayed busy past <see cref="QuietTries"/>.</summary>

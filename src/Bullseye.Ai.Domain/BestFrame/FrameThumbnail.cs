@@ -3,7 +3,7 @@ using Bullseye.Ai.Domain.Decode;
 namespace Bullseye.Ai.Domain.BestFrame;
 
 /// <summary>
-/// A frame made small (F7: a weak track's one picture): the whole picture, its long side at most the given pixels, each pixel the mean of
+/// A frame made small (a weak track's one picture): the whole picture, its long side at most the given pixels, each pixel the mean of
 /// the source pixels it covers. The grey plane is kept as it is: only the picture is encoded. A frame already that small is returned as it is.
 /// </summary>
 public static class FrameThumbnail

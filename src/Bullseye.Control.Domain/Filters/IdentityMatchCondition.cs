@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.Filters;
 
 /// <summary>
-/// The event names one of these people (1h Task 13, the "a face from a list" by person): a module's read event whose data's
+/// The event names one of these people (the "a face from a list" by person): a module's read event whose data's
 /// <see cref="DataKey"/> is one of <see cref="Identities"/> and that carries the confidence word the name was given with
 /// (<see cref="ListMatchCondition.WordKey"/>). Only a naming match writes the key, so a suggestion, a small face that only linked a track and
 /// a body link never pass. A person is named by their id, so renaming them keeps the filter; one who is gone matches nothing new.
@@ -111,7 +111,7 @@ public static class FaceScope
 
     /// <summary>
     /// The conditions with the person <paramref name="fromId"/> named as <paramref name="intoId"/>, each person once, in an any-of too (a merge
-    /// of two people, 1h Task 16b): a filter of the person merged in keeps finding them. Every other condition stays as it is.
+    /// of two people): a filter of the person merged in keeps finding them. Every other condition stays as it is.
     /// </summary>
     public static FilterConditions Repoint(FilterConditions conditions, string fromId, string intoId)
     {

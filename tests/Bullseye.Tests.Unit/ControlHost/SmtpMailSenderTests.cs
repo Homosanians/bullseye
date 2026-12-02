@@ -13,7 +13,7 @@ public sealed class SmtpMailSenderTests
     private const string ReplyMarker = "marker-reply-5c2e-do-not-show";
 
     private static readonly RemoteCertificateValidationCallback TrustAnything = FakeSmtpServer.TrustTestCertificate;
-    private static readonly MailMessage Letter = new("vera@example.org", "[Bullseye] Gate is offline", "No video since 08:00.\n\nOpen Bullseye to see more.");
+    private static readonly MailMessage Letter = new("userf@example.org", "[Bullseye] Gate is offline", "No video since 08:00.\n\nOpen Bullseye to see more.");
 
     private static MailTargets Loopback => new(_ => true);
 
@@ -44,7 +44,7 @@ public sealed class SmtpMailSenderTests
             MailFailure? failure = await sender.SendAsync(Letter, CancellationToken.None);
 
             Assert.Null(failure);
-            Assert.Equal(["vera@example.org"], server.Recipients);
+            Assert.Equal(["userf@example.org"], server.Recipients);
             Assert.Equal([PasswordMarker], server.Passwords);
             string message = Assert.Single(server.Messages);
             Assert.Contains("Subject: [Bullseye] Gate is offline", message, StringComparison.Ordinal);
@@ -65,7 +65,7 @@ public sealed class SmtpMailSenderTests
             SmtpMailSender sender = SenderFor(host, server, MailSecurity.Tls, trust: TrustAnything);
 
             Assert.Null(await sender.SendAsync(Letter, CancellationToken.None));
-            Assert.Equal(["vera@example.org"], server.Recipients);
+            Assert.Equal(["userf@example.org"], server.Recipients);
         }
     }
 
@@ -135,7 +135,7 @@ public sealed class SmtpMailSenderTests
             Assert.Equal("The mail server refused the user name or password.", MailTexts.Describe(MailFailure.LoginRefused));
             Assert.DoesNotContain(ReplyMarker, host.Logs.Text, StringComparison.Ordinal);
             Assert.DoesNotContain(PasswordMarker, host.Logs.Text, StringComparison.Ordinal);
-            Assert.DoesNotContain("vera@example.org", host.Logs.Text, StringComparison.Ordinal);
+            Assert.DoesNotContain("userf@example.org", host.Logs.Text, StringComparison.Ordinal);
 
             // One warning, naming the failure and the host and nothing the person typed.
             CapturedLogs.Line warning = Assert.Single(host.Logs.Lines, line => line.Category == "test.mail");
@@ -157,13 +157,13 @@ public sealed class SmtpMailSenderTests
             const string Smuggled = "x\r\n.\r\nMAIL FROM:<evil@example.net>\r\nRCPT TO:<evil@example.net>\r\nBcc: evil@example.net";
 
             // In the subject (a camera's name) and the body.
-            Assert.Null(await sender.SendAsync(new MailMessage("vera@example.org", "[Bullseye] Gate\r\nBcc: evil@example.net\nCc: evil@example.net", Smuggled), CancellationToken.None));
+            Assert.Null(await sender.SendAsync(new MailMessage("userf@example.org", "[Bullseye] Gate\r\nBcc: evil@example.net\nCc: evil@example.net", Smuggled), CancellationToken.None));
 
             // In the recipient: refused, nothing sent for it.
-            MailFailure? bad = await sender.SendAsync(new MailMessage("vera@example.org\r\nBcc: evil@example.net", "Subject", "Body"), CancellationToken.None);
+            MailFailure? bad = await sender.SendAsync(new MailMessage("userf@example.org\r\nBcc: evil@example.net", "Subject", "Body"), CancellationToken.None);
 
             Assert.Equal(MailFailure.RecipientRefused, bad);
-            Assert.Equal(["vera@example.org"], server.Recipients);
+            Assert.Equal(["userf@example.org"], server.Recipients);
             string message = Assert.Single(server.Messages);
             string[] headers = [.. message.Split('\n').Select(line => line.TrimEnd('\r')).TakeWhile(line => line.Length > 0)];
             Assert.NotEmpty(headers);

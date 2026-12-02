@@ -17,7 +17,7 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Tests.Unit.Host;
 
 /// <summary>
-/// The media core's backchannel probe (Phase 1e, Task 16) against the simulator's backchannel responder, in process on a loopback port:
+/// The media core's backchannel probe against the simulator's backchannel responder, in process on a loopback port:
 /// its own session, DESCRIBE only with the backchannel's Require header (kept through the digest login), and the recording sessions of a
 /// running camera left as they were.
 /// </summary>

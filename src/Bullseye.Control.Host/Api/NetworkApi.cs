@@ -6,7 +6,7 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Api;
 
 /// <summary>
-/// The network page (decision D22, owner question Q14): what the box sees of its network, and a check
+/// The network page: what the box sees of its network, and a check
 /// that it reaches the push services and the mail server. Read-only: the one thing the page changes,
 /// <c>network.public_url</c>, goes through the settings API. Only an admin may ask.
 /// </summary>

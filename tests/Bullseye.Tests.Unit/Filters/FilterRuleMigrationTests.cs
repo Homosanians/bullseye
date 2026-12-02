@@ -15,7 +15,7 @@ using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// F4 (R5): today's alert rules become rules on their filters, once, in one transaction, after F3's copy: a priority rule from each
+/// A project decision, the rules copy: today's alert rules become rules on their filters, once, in one transaction, after the subscriptions copy: a priority rule from each
 /// rule's priority, a keep-footage rule wherever its matches make "alert" footage today, an admin's live mute as the rules off
 /// until it ends. Only admins write rules.
 /// </summary>
@@ -84,7 +84,7 @@ public sealed class FilterRuleMigrationTests : IDisposable
         IReadOnlyList<FilterRule> all = new FilterRuleStore(_database, _time).All();
 
         // ("only a"): a mute is notifications only, for everyone, admins included. Ada and Bob (admins) muted the door rule,
-        // Anna (viewer) the quiet one, and a mute of the camera events rule has ended: each is only its user's own pause (F3); every rule acts.
+        // Usera (viewer) the quiet one, and a mute of the camera events rule has ended: each is only its user's own pause; every rule acts.
         Assert.Equal(0, copy!.Muted);
         Assert.All(all, rule => Assert.Null(rule.OffUntil));
         Assert.All(all.Where(rule => rule.FilterId == "r-door"), rule => Assert.True(rule.Acts(Now)));
@@ -97,7 +97,7 @@ public sealed class FilterRuleMigrationTests : IDisposable
         Assert.Null(Migration().Run());
         Assert.Empty(new FilterRuleStore(_database, _time).All());
 
-        // A rule made after F1's copy has no filter: it joins F3's pending list, which F5 syncs.
+        // A rule made after the filters copy has no filter: it joins the pending list, which the sync syncs.
         Execute($"INSERT INTO meta (key, value) VALUES ('{SubscriptionMigration.DoneKey}', '1'), ('{SubscriptionMigration.PendingKey}', '[\"r-earlier\"]');");
         _database.Write((connection, transaction) =>
         {
@@ -134,7 +134,7 @@ public sealed class FilterRuleMigrationTests : IDisposable
         var store = new FilterRuleStore(_database, _time);
         User admin = User.Admin("ada");
         User editor = User.Editor("ed", CameraScope.All, CameraScope.All);
-        User viewer = User.Viewer("anna", CameraScope.All);
+        User viewer = User.Viewer("usera", CameraScope.All);
 
         Assert.Equal(FilterRuleRefusal.NotAdmin, store.Add(editor, "r-door", FilterRuleKinds.KeepFootage, new KeepFootageParams()).Refusal);
         Assert.Equal(FilterRuleRefusal.NotAdmin, store.Add(viewer, "r-door", FilterRuleKinds.Urgency, new UrgencyParams(NoticeLevel.Critical)).Refusal);
@@ -182,7 +182,7 @@ public sealed class FilterRuleMigrationTests : IDisposable
         {
             Run(connection, transaction, """
                 INSERT INTO users (id, name, name_key, password_hash, role, created_ms) VALUES
-                    ('ada', 'ada', 'ada', 'x', 'admin', 0), ('bob', 'bob', 'bob', 'x', 'admin', 0), ('anna', 'anna', 'anna', 'x', 'viewer', 0);
+                    ('ada', 'ada', 'ada', 'x', 'admin', 0), ('bob', 'bob', 'bob', 'x', 'admin', 0), ('usera', 'usera', 'usera', 'x', 'viewer', 0);
                 """);
             var rules = new AlertRuleStore(_database, _time);
             foreach (Rule rule in Rules)
@@ -193,7 +193,7 @@ public sealed class FilterRuleMigrationTests : IDisposable
             Run(connection, transaction, $"""
                 INSERT INTO meta (key, value) VALUES ('{DayOneMigration.DoneKey}', '1');
                 INSERT INTO rule_mutes (user_id, rule_id, until_ms) VALUES
-                    ('ada', 'r-door', {Now.AddHours(2).ToUnixTimeMilliseconds()}), ('bob', 'r-door', {Now.AddHours(1).ToUnixTimeMilliseconds()}),('anna', 'r-quiet', {Now.AddHours(1).ToUnixTimeMilliseconds()}),
+                    ('ada', 'r-door', {Now.AddHours(2).ToUnixTimeMilliseconds()}), ('bob', 'r-door', {Now.AddHours(1).ToUnixTimeMilliseconds()}),('usera', 'r-quiet', {Now.AddHours(1).ToUnixTimeMilliseconds()}),
                     ('ada', 'r-events', {Now.AddMinutes(-1).ToUnixTimeMilliseconds()});
                 """);
             FilterMigration.Copy(connection, transaction, Now, new Dictionary<string, string>());

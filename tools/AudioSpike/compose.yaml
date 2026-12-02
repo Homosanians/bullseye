@@ -1,4 +1,4 @@
-# The 1e audio spike as one-off containers of the bullseye-dev project (build machine only; never part of a release).
+# AudioSpike as one-off containers of the bullseye-dev project (build machine only; never part of a release).
 # AUDIOSPIKE_WORK is the git-ignored folder with inputs/, media/ and results/ (mounted at /work).
 #
 #   docker compose -p bullseye-dev -f tools/AudioSpike/compose.yaml run --rm ffmpeg /spike/inputs.sh
@@ -19,7 +19,7 @@ services:
       - ./:/spike:ro
       - ${AUDIOSPIKE_WORK:-../../.superpowers/spike-1e}:/work
 
-  # The tool: the check page and its sockets (serve), and the bench with BtbN's ffmpeg (V4).
+  # The tool: the check page and its sockets (serve), and the bench with BtbN's ffmpeg.
   audiospike:
     image: bullseye-dev/audiospike:${AUDIOSPIKE_TAG:-dev}
     build:

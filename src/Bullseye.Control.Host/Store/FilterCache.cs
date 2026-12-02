@@ -12,7 +12,7 @@ public sealed record FilterSnapshot(
     IReadOnlyList<FilterRule> Rules);
 
 /// <summary>
-/// The filters, subscriptions and rules on filters in memory for the readers at event time (F5b; F3's and F4's preconditions):
+/// The filters, subscriptions and rules on filters in memory for the readers at event time (a precondition of the subscriptions and rules copies):
 /// read again only when <c>filter_stamp</c> has moved, which every write of any of them raises (the control database's triggers), whatever
 /// path wrote it. One read of the stamp per call; one snapshot read in one transaction when it moved. May be used from several threads at once.
 /// </summary>

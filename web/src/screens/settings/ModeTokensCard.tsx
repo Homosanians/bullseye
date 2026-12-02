@@ -179,7 +179,7 @@ export function TokenShownDialog({
 }
 
 /**
- * Settings › Modes, "Switch from Home Assistant" (spec 2026-11-23, card 4; modes plan Task 6): the
+ * Settings › Modes, "Switch from Home Assistant" (2026-11-23, card 4): the
  * admins' mode tokens, a `Table` of Name (with when it was made) and Last used, each with Revoke (asks first), and
  * New token. A token may only read the mode and switch it; its secret is shown once, at creation.
  */

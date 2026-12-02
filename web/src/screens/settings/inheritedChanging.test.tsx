@@ -5,7 +5,7 @@ import { useSettingsScope } from './useSettingsScope';
 
 /*
  * A camera's own value equal to the one it inherits is saved only while the global value really
- * changes in the same save (module settings tabs, Task 2 review): a global draft toggled back to
+ * changes in the same save: a global draft toggled back to
  * what is stored changes nothing, so the camera's edit is no change either.
  */
 

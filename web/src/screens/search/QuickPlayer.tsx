@@ -74,7 +74,8 @@ import { accessOf, kindWords, whyNoPlay, type ResultAccess } from './searchWords
 import styles from './search.module.css';
 
 /**
- * What the player says of its state. Never a loading line: a wait keeps the last frame with the busy spinner over it (README rule 24).
+ * What the player says of its state. Never a loading line: a wait keeps the last frame with the busy spinner
+ * over it (README rule 24).
  */
 const STATE_WORDS: Partial<Record<PlaybackState, string>> = {
   nothing: 'No footage at this time.',

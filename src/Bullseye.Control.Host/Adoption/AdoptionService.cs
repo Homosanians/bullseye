@@ -259,7 +259,7 @@ public sealed class AdoptionService(IMediaCore media, CameraStore cameras, Media
 
     public PendingAdoption? Find(string? id) => id is not null && _open.TryGetValue(id, out PendingAdoption? adoption) ? adoption : null;
 
-    /// <summary>The preview id of an open adoption, for the preview socket (Task 28).</summary>
+    /// <summary>The preview id of an open adoption, for the preview socket.</summary>
     public string? PreviewOf(string adoptionId) => Find(adoptionId)?.PreviewId;
 
     /// <summary>

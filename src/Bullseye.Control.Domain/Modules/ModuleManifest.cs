@@ -3,7 +3,7 @@ using Bullseye.Control.Domain.Settings;
 namespace Bullseye.Control.Domain.Modules;
 
 /// <summary>
-/// One module as its <c>module.json</c> declares it (D1): the contract first-party modules and Phase 3's plugins share.
+/// One module as its <c>module.json</c> declares it: the contract first-party modules and later plugins share.
 /// Nothing about a module lives only in code. The schema is <c>src/Bullseye.Contracts/module.schema.json</c>; a later field comes with
 /// schema 2, never by changing one here.
 /// </summary>
@@ -27,7 +27,7 @@ public sealed record ModuleManifest(int Schema, string Id, string Version, strin
     public IReadOnlyList<ModuleDeliveryStep> DeliverySteps { get; init; } = [];
 
     /// <summary>
-    /// What the module reads from recorded footage (schema 2; 1f Task 12): which tracks get its tier-2 jobs, the enrichment kind its
+    /// What the module reads from recorded footage (schema 2): which tracks get its tier-2 jobs, the enrichment kind its
     /// reads come as, the event each track gets, and its crops' cap. Null for a module with no tier-2 work.
     /// </summary>
     public ModuleTier2? Tier2 { get; init; }
@@ -39,7 +39,7 @@ public sealed record ModuleManifest(int Schema, string Id, string Version, strin
     public IReadOnlyList<string> RetiredEventKinds { get; init; } = [];
 
     /// <summary>
-    /// The known someones or somethings the module keeps and puts on lists (schema 2; 1f D13): the identity kind, the kind of
+    /// The known someones or somethings the module keeps and puts on lists (schema 2): the identity kind, the kind of
     /// member they are known by and the route its API serves them under. Null for a module without identities.
     /// </summary>
     public ModuleIdentities? Identities { get; init; }
@@ -57,7 +57,7 @@ public sealed record ModuleManifest(int Schema, string Id, string Version, strin
     public IReadOnlyList<ModuleMetric> Metrics { get; init; } = [];
 
     /// <summary>
-    /// The whole pictures the module reads from recorded footage with no track (schema 2; 1g D7): its settings for the interval and the gap
+    /// The whole pictures the module reads from recorded footage with no track (schema 2): its settings for the interval and the gap
     /// between scenes, and the picture change that makes one. Null for a module with no scene work.
     /// </summary>
     public ModuleScenes? Scenes { get; init; }
@@ -120,7 +120,7 @@ public static class ModuleModelChoiceRules
 }
 
 /// <summary>
-/// A module's scene work (schema 2; 1g D7), so the core's scene scheduler names no module. Each is one of the module's own settings:
+/// A module's scene work (schema 2), so the core's scene scheduler names no module. Each is one of the module's own settings:
 /// <paramref name="Interval"/>, how often a scene is made when nothing else made one (0 for none); <paramref name="EventGap"/>, the least gap
 /// between scenes made by an event, motion or a picture change; <paramref name="Change"/>, the picture change that makes a scene with no event
 /// (0 is off), or null for a module that makes no change scenes.
@@ -243,7 +243,7 @@ public static class ModuleUserAccessRules
 }
 
 /// <summary>
-/// A module's identities and lists (schema 2; 1f Task 13), so the core's lists API names no module: <paramref name="Kind"/> is the kind of
+/// A module's identities and lists (schema 2), so the core's lists API names no module: <paramref name="Kind"/> is the kind of
 /// its identities (<c>identities.kind</c>), <paramref name="Member"/> the kind of member they are known by (<c>identity_members.member_kind</c>;
 /// with tier-2 text, a text folded into the search key like a read's), and <paramref name="Route"/> the segment under the module's API
 /// prefix its identities are served at. Its lists are served at <c>lists</c>, and with tier-2 text its reads at <c>reads</c>.
@@ -288,7 +288,7 @@ public static class ModuleIdentitiesRules
 }
 
 /// <summary>
-/// A module's tier-2 work (schema 2; 1f D8, D11, D12), so the core's enqueuer and ingest name no module:
+/// A module's tier-2 work (schema 2), so the core's enqueuer and ingest name no module:
 /// <list type="bullet">
 /// <item><paramref name="Kind"/>: the enrichment kind of its reads.</item>
 /// <item><paramref name="Labels"/>: the track labels it reads (a label of the detector, or a sub-label a model reports as one); weak tracks
@@ -326,7 +326,7 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
 
     /// <summary>
     /// The key of its reads' value that is true for a read that cannot stand alone (optional): a plate that fitted none of its formats, a
-    /// face below the least size (1h Task 6: kept for the middle tier only). Such a read never skips the second pass whatever its
+    /// face below the least size (kept for the middle tier only). Such a read never skips the second pass whatever its
     /// confidence; a plate read so is also kept low (searchable, never alerting). Null: no read of the module is held so.
     /// </summary>
     public string? UnfittedKey { get; init; }
@@ -345,7 +345,7 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
 
     /// <summary>
     /// The setting of the break between pushes about one identity of one of the module's lists on one camera, for a list without a break of
-    /// its own (optional; 1h Task 11). One of the module's settings. Null: such a list follows the camera's
+    /// its own. One of the module's settings. Null: such a list follows the camera's
     /// <c>notifications.break_time</c>.
     /// </summary>
     public string? ListCooldown { get; init; }
@@ -358,7 +358,7 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
 
     /// <summary>
     /// The second pass reads its moments near each other in one job, as a module with a <see cref="ConsensusKey"/> does, but every read
-    /// counts against the confidence setting (1h Task 6: the faces' body re-ID checks a track's crops within one job, so its best moments
+    /// counts against the confidence setting (the faces' body re-ID checks a track's crops within one job, so its best moments
     /// meet there). False: one job per moment, unless the module pools for a consensus.
     /// </summary>
     public bool PoolMoments { get; init; }
@@ -516,7 +516,7 @@ public static class ModuleDeliveryStepRules
     }
 }
 
-/// <summary>The licence flag a module needs (D3) and what kind of licence it is: <c>free</c>, <c>paid</c> or <c>trial</c>.</summary>
+/// <summary>The licence flag a module needs and what kind of licence it is: <c>free</c>, <c>paid</c> or <c>trial</c>.</summary>
 public sealed record ModuleLicenceInfo(string Flag, string Kind);
 
 /// <summary>The on/off setting that switches a module on, and the layers it may be set at: <c>global</c> and <c>camera</c>.</summary>
@@ -531,10 +531,10 @@ public sealed record ModuleSwitch(string Setting, IReadOnlyList<string> Scopes)
 /// <summary>A screen the module adds: its id, its route in the web app and where its menu entry goes (<c>main</c>, <c>settings</c> or <c>none</c>).</summary>
 public sealed record ModuleScreen(string Id, string Route, string Menu);
 
-/// <summary>A table the module writes. A shared table has a <c>module</c> column, and the module's rows are those that name it (Q2).</summary>
+/// <summary>A table the module writes. A shared table has a <c>module</c> column, and the module's rows are those that name it.</summary>
 public sealed record ModuleTable(string Database, string Table, bool Shared);
 
-/// <summary>A module's declared resources; estimates until <paramref name="Measured"/>. Shown beside the measured figures, never a cap (D6b).</summary>
+/// <summary>A module's declared resources; estimates until <paramref name="Measured"/>. Shown beside the measured figures, never a cap.</summary>
 public sealed record ModuleBudget(double MemoryMiB, double CpuShare, double GpuSecondsPerHour, bool Measured);
 
 /// <summary>The hardware a worker must have to run the module, and the hardware it runs better on: <c>cpu</c>, <c>intel_gpu</c>, <c>nvidia</c>.</summary>

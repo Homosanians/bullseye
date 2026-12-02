@@ -1,0 +1,43 @@
+name: Public tree
+
+# The public-tree checks (web/src/publicTree.test.ts and noOtherProducts.test.ts) on the changes "On pull request"
+# skips: docs, internal documents and Markdown pages. A pull request that touches code runs them there too, with the
+# rest of the web tests. Light: no build, only the two scans of the tracked tree.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "docs/**"
+      - "internal/**"
+      - "**/*.md"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Self-hosted, so never a fork's code (see pull_request.yml).
+jobs:
+  public-tree:
+    name: Public tree - Scan
+    if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: self-hosted
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install
+        run: npm ci --ignore-scripts
+      - name: Scan the tracked tree
+        run: npx vitest run src/publicTree.test.ts src/noOtherProducts.test.ts

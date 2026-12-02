@@ -496,7 +496,7 @@ function isFieldError(value: unknown): value is FieldError {
 }
 
 /**
- * Accepts an answer without `me`, as a server from before Phase 1b sends: `withMe` (in the
+ * Accepts an answer without `me`, as an older server sends: `withMe` (in the
  * client) turns it into null before the UI sees it, as `knownKind` does for a device.
  */
 export function isSession(value: unknown): value is Session {
@@ -557,7 +557,7 @@ export function isRecordedSegment(value: unknown): value is RecordedSegment {
     isNumber(value.durationMs) &&
     isNumber(value.sizeBytes) &&
     typeof value.open === 'boolean' &&
-    // The server sends `audio` from Phase 1e Task 7; until then a missing key is no audio.
+    // An older server sends no `audio`; a missing key is no audio.
     (value.audio === undefined || isNullable(isSegmentAudio)(value.audio))
   );
 }
@@ -1127,7 +1127,7 @@ export function isPtzFollowState(value: unknown): value is PtzFollowState {
   );
 }
 
-/** A camera's follow rule (1k D13): the filter that starts its follows, and the filters that may. */
+/** A camera's follow rule: the filter that starts its follows, and the filters that may. */
 export function isCameraFollowRule(value: unknown): value is CameraFollowRule {
   return (
     isRecord(value) &&
@@ -1235,7 +1235,7 @@ export function isEncoderApplied(value: unknown): value is EncoderApplied {
   );
 }
 
-// ---------- Phase 1e ----------
+// ---------- Audio ----------
 
 const AUDIO_STATES = ['none', 'off', 'on'] as const;
 
@@ -1322,7 +1322,7 @@ export function isAudioEncoderApplied(value: unknown): value is AudioEncoderAppl
   );
 }
 
-// ---------- Phase 1b ----------
+// ---------- People, events, audit, notifications, cases, network and time ----------
 
 const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every(isString);
@@ -1897,12 +1897,12 @@ export function isCameraEventPath(value: unknown): value is CameraEventPath {
   );
 }
 
-/* Phase 1j: live views. */
+/* Live views. */
 
 const isWholeNumber = (value: unknown): value is number =>
   isNumber(value) && Number.isInteger(value);
 
-/** The slots of a preset, from its name: `CxR` is C × R, `1+N` is N + 1. Task 4 keeps the layout's own copy. */
+/** The slots of a preset, from its name: `CxR` is C × R, `1+N` is N + 1. The layout keeps its own copy. */
 function slotsOfPreset(preset: LiveViewPreset): number {
   if (preset.includes('+')) return Number(preset.split('+')[1]) + 1;
   const [columns = 0, rows = 0] = preset.split('x').map(Number);
@@ -1968,7 +1968,7 @@ export function isLiveViewsResponse(value: unknown): value is LiveViewsResponse 
 export function isLiveOrder(value: unknown): value is { order: string[] } {
   return isRecord(value) && Array.isArray(value.order) && value.order.every(isString);
 }
-// ---------- Phase 1c ----------
+// ---------- Search, footage days and the still ----------
 
 function isEventDetails(value: unknown): value is EventDetails {
   return (
@@ -2041,7 +2041,7 @@ export function isFootageDays(value: unknown): value is FootageDays {
   );
 }
 
-// ---------- Phase 1d ----------
+// ---------- Zones, the review feed and intelligence ----------
 
 const isUnit = (value: unknown): value is number => isNumber(value) && value >= 0 && value <= 1;
 
@@ -2537,7 +2537,7 @@ export const isFeedView = (value: unknown): value is FeedView =>
 
 export const isFeedViewList = (value: unknown): value is FeedView[] =>
   Array.isArray(value) && value.every(isFeedView);
-// ---------- Phase 1f ----------
+// ---------- Modules, the tier-2 queue, licence plates and re-index ----------
 
 const isTexts = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every(isString);
@@ -2844,7 +2844,7 @@ export function isReindexStaleResponse(value: unknown): value is ReindexStaleRes
   return isRecord(value) && Array.isArray(value.items) && value.items.every(isReindexStale);
 }
 
-// ---------- Phase 1h: face recognition ----------
+// ---------- Face recognition ----------
 
 const isFaceRef = (value: unknown): value is FaceIdentityRef =>
   isRecord(value) && isString(value.id) && isString(value.name);
@@ -3077,7 +3077,7 @@ const isPrivacyPreset = (value: unknown): value is PrivacyPreset =>
   value.values.every(isPrivacyPresetValue) &&
   isStringArray(value.sources);
 
-/** The jurisdiction presets (1h Task 10) and their notice. */
+/** The jurisdiction presets and their notice. */
 export function isPrivacyPresets(value: unknown): value is PrivacyPresets {
   return (
     isRecord(value) &&
@@ -3466,7 +3466,7 @@ export function readReplayTraceMessage(value: unknown): ReplayTraceMessage | nul
 export const isReplayTraceMessage = (value: unknown): value is ReplayTraceMessage =>
   readReplayTraceMessage(value) !== null;
 
-// ---------- Phase 1g: Smart search ----------
+// ---------- Smart search ----------
 
 const isSmartSearchReason = (value: unknown): value is SmartSearchReason =>
   isRecord(value) &&

@@ -114,7 +114,8 @@ export function stepAlong(
 // ---------- Speed ----------
 
 /**
- * The speeds of the menu on a computer. Browsers allow a playbackRate up to 16 (MAX_DECODED_RATE); from KEYFRAME_SPEED on, the
+ * The speeds of the menu on a computer. Browsers allow a playbackRate up to 16
+ * (MAX_DECODED_RATE); from KEYFRAME_SPEED on, the
  * one-camera view shows keyframes only (`video/keyframeWalk.ts`).
  */
 export const SPEEDS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128] as const;

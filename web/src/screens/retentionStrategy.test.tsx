@@ -80,7 +80,7 @@ test('the default is the automatic retention, with the slider at thirty percent 
   expect(share).toHaveAttribute('aria-valuemin', '10');
   expect(share).toHaveAttribute('aria-valuemax', '90');
 
-  // The days are not shown: the grid's cells say what is kept (retention grid plan, Task 6).
+  // The days are not shown: the grid's cells say what is kept.
   expect(within(form).queryByRole('spinbutton', { name: 'Total days' })).toBeNull();
   expect(
     within(form).getByRole('button', { name: /^Continuous, low quality: Max allocated/ }),
@@ -93,7 +93,7 @@ test('the slider reads out its value, and the timeline previews what it keeps', 
   const form = await retention();
   const share = slider(form);
   expect(share.getAttribute('aria-valuetext')).toBe('30% high quality');
-  // Look C (Task 7): the timeline above is the one estimate, previewed from the draft.
+  // Look C: the timeline above is the one estimate, previewed from the draft.
   const limit = (cell: string) =>
     Number(
       form
@@ -179,7 +179,7 @@ test('choosing Fixed days shows the days as they were in the grid, and saves the
   expect(
     within(grid).getByRole('button', { name: /^Continuous, low quality: Up to 30 days/ }),
   ).toBeEnabled();
-  // Presets fill Automatic cells only (Q7).
+  // Presets fill Automatic cells only.
   expect(within(grid).queryByRole('radiogroup', { name: 'Preset' })).toBeNull();
   await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(calls).toContain(
@@ -269,7 +269,7 @@ test('a camera overrides the share and the age limit, and the days it does not u
   expect(within(form).queryByRole('spinbutton', { name: 'Total days' })).toBeNull();
   const share = slider(form);
   expect(value(share)).toBe('30');
-  // The camera's own timeline is its estimate (look C, Task 7).
+  // The camera's own timeline is its estimate.
   expect(within(form).getByRole('img', { name: /^Kept footage over time/ })).toBeVisible();
   expect(share).toHaveAccessibleDescription(expect.stringContaining('Follows the global setting'));
 

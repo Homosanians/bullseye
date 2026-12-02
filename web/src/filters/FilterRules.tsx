@@ -55,7 +55,7 @@ export interface RuleCamera {
 }
 
 /**
- * Whether a camera's events can pass the filter (1k D13), as the box's `FilterConditions.Covers`: every camera condition lets
+ * Whether a camera's events can pass the filter, as the box's `FilterConditions.Covers`: every camera condition lets
  * it through, and some OR group does when there are groups. Other conditions do not narrow the cameras.
  */
 export function filterCovers(conditions: FilterConditions | null, cameraId: string): boolean {
@@ -84,7 +84,7 @@ function urgencyOfRule(rule: FilterRule | undefined): NoticeLevel {
 }
 
 /**
- * The administrator's rules of a public filter (R5), a card under
+ * The administrator's rules of a public filter, a card under
  * Then: Urgency (Normal | Important | Critical for everyone, normal is no rule, its
  * level said in one line with my own channels), Keep footage, one switch; and whether they act, or
  * are off for everyone for a while. Each saves at once (audited, for everyone): a refusal marks its
@@ -109,7 +109,7 @@ export function FilterRules({
   onUrgency,
 }: {
   filter: SavedFilter;
-  /** The box's cameras: those the filter covers and that turn are offered to follow with (1k D13). */
+  /** The box's cameras: those the filter covers and that turn are offered to follow with. */
   cameras?: readonly RuleCamera[];
   onUrgency?: (urgency: NoticeLevel) => void;
 }) {
@@ -120,7 +120,7 @@ export function FilterRules({
   const [inUse, setInUse] = useState(false);
   const [busy, setBusy] = useState(false);
   const refusals = useSaveFailures();
-  // The PTZ cameras the filter covers, by their capabilities (1k D13); null until read.
+  // The PTZ cameras the filter covers, by their capabilities; null until read.
   const [ptzIds, setPtzIds] = useState<ReadonlySet<string> | null>(null);
   const covered = cameras.filter((camera) => filterCovers(filter.conditions, camera.id));
   const coveredKey = covered.map((camera) => camera.id).join('\n');

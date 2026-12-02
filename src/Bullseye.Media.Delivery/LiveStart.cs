@@ -31,7 +31,7 @@ public sealed record LiveStart(TimeProvider Time)
 
     /// <summary>
     /// A cached group shorter than this is decoded at once: decoding it out of sight costs less than
-    /// the wait (about 35 ms per second of 1080p unloaded, Task 41), and a camera with a short group
+    /// the wait (about 35 ms per second of 1080p unloaded), and a camera with a short group
     /// of pictures sends its next keyframe within the wait anyway, which would be taken for the
     /// asked-for one. Three seconds: cameras with a GOP of 2 s never wait.
     /// </summary>

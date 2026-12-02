@@ -17,7 +17,7 @@ namespace Bullseye.Control.Host.Ptz;
 public sealed record PtzActionResult(bool Ok, bool Verified, string Note, PtzPresetView? Preset = null, PtzPoint? Position = null, bool Superseded = false, string? Method = null, PtzTiming? Timing = null, bool? SeenTurning = null);
 
 /// <summary>
-/// Where the time of a move went (Task 89): <paramref name="Prepare"/> is the lease and the camera's session, <paramref name="Queue"/> the wait in the camera's queue, and
+/// Where the time of a move went: <paramref name="Prepare"/> is the lease and the camera's session, <paramref name="Queue"/> the wait in the camera's queue, and
 /// <paramref name="Send"/> the round trip to the camera. For a stop the queue is zero and the send is the whole wait (behind a send in progress, then the stop itself).
 /// </summary>
 public sealed record PtzTiming(TimeSpan Prepare, TimeSpan Queue, TimeSpan Send);
@@ -25,7 +25,7 @@ public sealed record PtzTiming(TimeSpan Prepare, TimeSpan Queue, TimeSpan Send);
 /// <summary>Where a camera points (<paramref name="Position"/>) on its absolute pan and tilt ranges.</summary>
 public sealed record PtzPlace(PtzPoint Position, PtzSpan Pan, PtzSpan Tilt)
 {
-    /// <summary>How far the camera is zoomed, a share of its absolute zoom range (0 the widest); null where it does not say (1k Task 12).</summary>
+    /// <summary>How far the camera is zoomed, a share of its absolute zoom range (0 the widest); null where it does not say.</summary>
     public double? ZoomLevel { get; init; }
 }
 
@@ -55,7 +55,7 @@ public sealed record PtzOffer(
 
 public sealed record PtzCapabilitiesView(bool HasPtz, bool Tested, PtzCapabilities Capabilities, PtzOffer Offer)
 {
-    /// <summary>The measured response's speeds, read with the view shares in use now (1k D8); null when the response has not been measured.</summary>
+    /// <summary>The measured response's speeds, read with the view shares in use now; null when the response has not been measured.</summary>
     public Bullseye.Control.Domain.Autotrack.PtzResponseSpeeds? ResponseSpeeds { get; init; }
 
     /// <summary>What click to move's moves were seen to do, and how they go now (2026-11-15).</summary>
@@ -77,7 +77,7 @@ public sealed record PtzCapabilitiesView(bool HasPtz, bool Tested, PtzCapabiliti
 /// <summary>What deleting or rewriting a preset came to: done, or held back because something uses it.</summary>
 public sealed record PtzDeleteResult(PtzActionResult? Done, IReadOnlyList<PtzPresetUse> Uses);
 
-/// <summary>The part of a model's PTZ that is known without testing. Empty to begin with: profiles are added as test cameras show the need (spec rule 5).</summary>
+/// <summary>The part of a model's PTZ that is known without testing. Empty to begin with: profiles are added as test cameras show the need.</summary>
 public sealed record PtzQuirk(bool CanSavePreset, bool CanRemovePreset);
 
 public interface IPtzQuirkProfiles
@@ -92,11 +92,11 @@ public sealed class NoPtzQuirkProfiles : IPtzQuirkProfiles
 }
 
 /// <summary>
-/// A camera's PTZ for the API (spec, "PTZ"): moves through leases, presets whose names live in Bullseye and that are verified after
+/// A camera's PTZ for the API: moves through leases, presets whose names live in Bullseye and that are verified after
 /// every write, and the self-test that says what the camera really does. Every answer says what really happened; nothing is reported as done
 /// that was not seen.
 /// <para>
-/// Untested cameras (ruling for Task 65): moving, stopping, zooming, click-to-center and going to a camera's presets are offered, because
+/// Untested cameras: moving, stopping, zooming, click-to-center and going to a camera's presets are offered, because
 /// every PTZ camera does them and they change nothing stored on it. Saving, home and stored positions are offered only after the
 /// self-test passed them, or a quirk profile says the model works.
 /// </para>
@@ -149,7 +149,7 @@ public sealed partial class PtzService(
         PtzCapabilities? stored = store.Capabilities(cameraId);
         if (stored is { Node: not null })
         {
-            // The panel is being opened: the camera's session is opened now, in the background, so that the first press does not pay for it (Task 89).
+            // The panel is being opened: the camera's session is opened now, in the background, so that the first press does not pay for it.
             // The answer is what is kept, at once, tested or not; a node read long ago is read again behind it.
             Warm(camera);
             RefreshNodeIfOld(camera, stored);
@@ -168,7 +168,7 @@ public sealed partial class PtzService(
         }
 
         // Kept (as a claim, never with a model's quirks), so that the next opening of the view does not wait for the camera's session.
-        // A response measured before the node was kept (1k D8) is shown with it.
+        // A response measured before the node was kept is shown with it.
         PtzCapabilities found = PtzCapabilities.Untested with { Node = NodeFacts(ptz.Node), NodeReadAt = time.GetUtcNow(), Response = stored?.Response, Steps = stored?.Steps };
         KeepNode(cameraId, found.Node, onlyIfMissing: true);
         return View(camera, true, Effective(camera, found));
@@ -367,7 +367,7 @@ public sealed partial class PtzService(
             // click to move away, unlike the pad, whose buttons stay (2026-10-29).
             // A camera with a privacy mask does not turn, so nothing that only turns it is offered either.
             Follow: hasPtz && route != PtzStepRoute.None && !Masked(camera.Id),
-            // Autotrack zooms by timed continuous zooms whatever turns the camera (1k Task 12): offered where it zooms and says how far.
+            // Autotrack zooms by timed continuous zooms whatever turns the camera: offered where it zooms and says how far.
             FollowZoom: hasPtz && AutotrackFollow.CanZoom(caps, route) && !Masked(camera.Id));
         return new PtzCapabilitiesView(hasPtz, caps.Tested, caps, offer)
         {
@@ -464,7 +464,7 @@ public sealed partial class PtzService(
     }
 
     /// <summary>
-    /// A nudge (Task 89; the page's buttons on a camera that takes steps only): a continuous move that ends after <see cref="PtzNudge.TimedMilliseconds"/> where the
+    /// A nudge (the page's buttons on a camera that takes steps only): a continuous move that ends after <see cref="PtzNudge.TimedMilliseconds"/> where the
     /// camera moves continuously, otherwise a small relative move. The page's buttons on a continuous camera hold a move from the press to the release instead. <paramref name="pan"/>, <paramref name="tilt"/> and <paramref name="zoom"/> are directions, -1..1 (pan right, tilt up, zoom in are positive). The same
     /// lease, queue and stops as any move; the person's axis corrections apply.
     /// </summary>
@@ -544,13 +544,13 @@ public sealed partial class PtzService(
 
     /// <summary>
     /// Click to move (click-to-center): <paramref name="x"/> and <paramref name="y"/> are the point of the picture, 0..1 from the top left, which is brought to the
-    /// middle. How depends on the camera's move mode (<c>ptz.move_mode</c>, PTZ round 2): a relative move in the field-of-view space, a calibrated relative move,
+    /// middle. How depends on the camera's move mode (<c>ptz.move_mode</c>): a relative move in the field-of-view space, a calibrated relative move,
     /// or an absolute move to the worked-out position. The answer's method says which (<c>fov</c>, <c>proportional</c>, <c>absolute</c>).
     /// </summary>
     public Task<PtzActionResult> CenterAsync(string cameraId, PtzHolder holder, double x, double y, double? zoomStep, CancellationToken cancellationToken) =>
         CenterAsync(cameraId, holder, x, y, zoomStep, PtzLeases.ManualPriority, cancellationToken);
 
-    /// <summary>A step to a point (as click to move) at the lease <paramref name="priority"/> of its holder: autotrack's steps go this way (1k D6).</summary>
+    /// <summary>A step to a point (as click to move) at the lease <paramref name="priority"/> of its holder: autotrack's steps go this way.</summary>
     public async Task<PtzActionResult> CenterAsync(string cameraId, PtzHolder holder, double x, double y, double? zoomStep, int priority, CancellationToken cancellationToken)
     {
         CameraRecord camera = Camera(cameraId);
@@ -559,7 +559,7 @@ public sealed partial class PtzService(
         long leased = System.Diagnostics.Stopwatch.GetTimestamp();
 
         // A click on a slow camera can outlast its lease (a manual one is 15 s, autotrack's 5 s): it is renewed while the click runs, so that the camera is not
-        // let go of under it (2026-11-16 review).
+        // let go of under it (2026-11-16).
         using var renewing = new CancellationTokenSource();
         Task renewal = RenewWhileAsync(cameraId, holder, priority, renewing.Token);
         try
@@ -688,7 +688,7 @@ public sealed partial class PtzService(
 
     // ---- presets
 
-    /// <summary>Reads the camera's presets now, merges them with Bullseye's names and keeps the result (spec rules 2 and 7).</summary>
+    /// <summary>Reads the camera's presets now, merges them with Bullseye's names and keeps the result.</summary>
     public Task<PtzPresetList> PresetsAsync(string cameraId, CancellationToken cancellationToken)
     {
         _ = Camera(cameraId);
@@ -862,8 +862,8 @@ public sealed partial class PtzService(
 
     /// <summary>
     /// Saves where the camera points over an existing preset, which keeps its key and its name in Bullseye. Something that uses
-    /// it needs <paramref name="force"/> (spec rule 6): without it the uses are answered and nothing is touched. A slot is written under the camera's own
-    /// name for it, never Bullseye's (spec rule 2), and the save is checked in the camera's list (spec rule 4). Home has its own Set home.
+    /// it needs <paramref name="force"/>: without it the uses are answered and nothing is touched. A slot is written under the camera's own
+    /// name for it, never Bullseye's, and the save is checked in the camera's list. Home has its own Set home.
     /// </summary>
     public async Task<PtzDeleteResult> RewritePresetAsync(string cameraId, PtzHolder holder, string key, bool force, CancellationToken cancellationToken)
     {
@@ -917,7 +917,7 @@ public sealed partial class PtzService(
         PtzPreset listedBefore = before.FirstOrDefault(item => item.Token == token) ?? throw NoLongerListed();
 
         PtzStatus? status = await SettleAsync(cameraId, ptz, cancellationToken).ConfigureAwait(false);
-        // The camera's own name for the slot, as it lists it: the name in Bullseye is never written to the camera (spec rule 2).
+        // The camera's own name for the slot, as it lists it: the name in Bullseye is never written to the camera.
         string? cameraName = listedBefore.Name ?? preset.CameraName;
         string? returned = await CallAsync(cameraId, PtzOperation.SavePreset, call => ptz.SetPresetAsync(cameraName, token, call), cancellationToken).ConfigureAwait(false);
         IReadOnlyList<PtzPreset> after = await CallAsync(cameraId, PtzOperation.ReadPresets, ptz.GetPresetsAsync, cancellationToken).ConfigureAwait(false);
@@ -1000,7 +1000,7 @@ public sealed partial class PtzService(
     }
 
     /// <summary>
-    /// Raised when the camera took a go-to-preset, with the preset's key (1k D13: a camera sent to autotrack's return preset, by anyone, is back there). A handler
+    /// Raised when the camera took a go-to-preset, with the preset's key (a camera sent to autotrack's return preset, by anyone, is back there). A handler
     /// must be quick and must not throw.
     /// </summary>
     public event Action<string, string>? PresetReached;
@@ -1074,7 +1074,7 @@ public sealed partial class PtzService(
 
     /// <summary>
     /// Sets home where the camera points. Replacing a home that something depends on (the move home after idle time; later patrols and
-    /// rules) needs <paramref name="force"/>, as overwriting a preset does (spec rule 6); the first home, which nothing depends on yet, does not.
+    /// rules) needs <paramref name="force"/>, as overwriting a preset does; the first home, which nothing depends on yet, does not.
     /// </summary>
     public async Task<PtzActionResult> SetHomeAsync(string cameraId, PtzHolder holder, bool force, CancellationToken cancellationToken)
     {
@@ -1269,7 +1269,7 @@ public sealed partial class PtzService(
         }
     }
 
-    // ---- the home state the AI host is told (1d D26)
+    // ---- the home state the AI host is told
 
     /// <summary>
     /// Raised on the sending thread for each moving command, just before it goes to the camera, and for each go-home (or home set) the camera took. A handler
@@ -1303,7 +1303,7 @@ public sealed partial class PtzService(
     private readonly PerCameraWarnings _reportWarnings = new(time, ReportWarnEvery);
 
     /// <summary>
-    /// The home a read is compared with (1b PTZ rules): the camera's own, where it works and its position was read when it was set, or else the one Bullseye
+    /// The home a read is compared with: the camera's own, where it works and its position was read when it was set, or else the one Bullseye
     /// keeps. Null when there is none to compare with.
     /// </summary>
     public PtzPoint? HomePosition(string cameraId)
@@ -1343,7 +1343,7 @@ public sealed partial class PtzService(
     }
 
     /// <summary>
-    /// Where the camera points now and its absolute ranges (1k Task 8: autotrack tells the end of a range from them). A read, so no lease. Null when the camera
+    /// Where the camera points now and its absolute ranges (autotrack tells the end of a range from them). A read, so no lease. Null when the camera
     /// does not say where it points, has no absolute ranges, or did not answer.
     /// </summary>
     public async Task<PtzPlace?> ReadPlaceAsync(string cameraId, CancellationToken cancellationToken)
@@ -1372,7 +1372,7 @@ public sealed partial class PtzService(
 
     /// <summary>
     /// Takes or renews the lease of <paramref name="holder"/> at <paramref name="priority"/> without sending the camera anything: autotrack holds the camera so
-    /// from the start of a follow and between its commands (1k D5), as its lease is short. The box's own move home it takes over is stopped, as for any command.
+    /// from the start of a follow and between its commands, as its lease is short. The box's own move home it takes over is stopped, as for any command.
     /// </summary>
     /// <exception cref="PtzProblemException">409 <c>ptz-busy</c> while a person or a rule holds the camera.</exception>
     public async Task HoldAsync(string cameraId, PtzHolder holder, int priority, CancellationToken cancellationToken)
@@ -1413,7 +1413,7 @@ public sealed partial class PtzService(
 
         try
         {
-            // The one door every command goes through to the camera: each move is reported from here (1d D26), whoever sent it.
+            // The one door every command goes through to the camera: each move is reported from here, whoever sent it.
             IPtz? session = await sessions.GetAsync(camera.Id, target, cancellationToken).ConfigureAwait(false);
             string cameraId = camera.Id;
             // Every move through it is refused for a camera with a privacy mask, whoever sends it (a rule, a follow, the return home).
@@ -1515,7 +1515,7 @@ public sealed partial class PtzService(
             }
             else
             {
-                // A session opened from a kept plan that the camera turns down at once no longer holds (PTZ round 2).
+                // A session opened from a kept plan that the camera turns down at once no longer holds.
                 sessions.Failed(cameraId);
             }
 
@@ -1659,7 +1659,7 @@ public sealed partial class PtzService(
     /// <summary>
     /// What the actor sends for a move: through the camera's session, scaled to what its node takes. A send that is given up on (too slow, or a stop took its
     /// place) keeps the session: the HTTP client drops that one connection itself, and reopening the session is five requests at the camera's pace, which was
-    /// where the five to ten second waits came from (PTZ round 2). A refused login and an unreachable camera still drop it (<see cref="CallAsync{T}"/>).
+    /// where the five to ten second waits came from. A refused login and an unreachable camera still drop it (<see cref="CallAsync{T}"/>).
     /// </summary>
     private async Task SendMotionAsync(string cameraId, PtzVelocity velocity, TimeSpan timeout, CancellationToken cancellationToken)
     {
@@ -1877,10 +1877,10 @@ public sealed partial class PtzService(
             RefuseSwitchedOff(cameraId);
         }
 
-        // Autotrack's lease is short and renewed by each of its commands: a follow that went away lets the camera go soon (1k D5).
+        // Autotrack's lease is short and renewed by each of its commands: a follow that went away lets the camera go soon.
         TimeSpan life = timeToLive ?? (holder.Kind == PtzHolderKind.Autotrack ? PtzLeases.AutotrackTimeToLive : PtzLeases.ManualTimeToLive);
         // Autotrack never asks above its own priority, whatever the call passed: a route or an overload that defaults to the manual priority must not let it take
-        // the camera from a person (1k: a person always wins).
+        // the camera from a person (a person always wins).
         int asked = holder.Kind == PtzHolderKind.Autotrack ? Math.Min(priority, PtzLeases.AutotrackPriority) : priority;
         PtzLeaseResult result = leases.TryAcquire(cameraId, holder, asked, life);
         if (result.Granted)
@@ -1888,7 +1888,7 @@ public sealed partial class PtzService(
             if (result.Replaced is { Holder.Kind: PtzHolderKind.System or PtzHolderKind.Autotrack } replaced && holder.Kind != replaced.Holder.Kind)
             {
                 // The box's own move home and autotrack give way: the stop cancels their move or step, and the new holder's command waits behind the stop in the
-                // camera's queue. A person is never kept waiting by autotrack (1k).
+                // camera's queue. A person is never kept waiting by autotrack.
                 PostToActor(cameraId, actor => actor.PostStop());
             }
 
@@ -1902,7 +1902,7 @@ public sealed partial class PtzService(
     private PtzProblemException Busy(PtzLease held, PtzHolder holder)
     {
         int seconds = Math.Max(1, (int)Math.Ceiling((held.ExpiresAt - time.GetUtcNow()).TotalSeconds));
-        // Who holds it, in words that are true (PTZ round 2): "another user" only for another person; the person's own PTZ test is said as such.
+        // Who holds it, in words that are true: "another user" only for another person; the person's own PTZ test is said as such.
         bool test = held.Holder is { Kind: PtzHolderKind.Session, Client: PtzHolder.TestClient };
         string by = test ? "test" : held.Holder.Kind switch
         {
@@ -1945,7 +1945,7 @@ public sealed partial class PtzService(
         return script;
     }
 
-    /// <summary>The scripts of the call in progress, so that a cancelled one is told apart from a client that went away (PTZ round 2 review, I2).</summary>
+    /// <summary>The scripts of the call in progress, so that a cancelled one is told apart from a client that went away.</summary>
     private static readonly AsyncLocal<ScriptTrace?> Scripts = new();
 
     private sealed class ScriptTrace

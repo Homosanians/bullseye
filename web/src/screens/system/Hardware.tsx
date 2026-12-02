@@ -205,7 +205,7 @@ export function Hardware({
 }: {
   hardware: SystemHardware;
   cameras: readonly CameraFigures[];
-  /** The version Bullseye runs (`system/metrics`), first in the Server card (spec D2-a). */
+  /** The version Bullseye runs (`system/metrics`), first in the Server card. */
   version?: string;
 }): JSX.Element {
   const { t } = useTranslation('core');

@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.Analysis;
 
 /// <summary>
-/// A detection the AI host reported only as its track ended, short of D23's moved test (<c>late_kept</c>): a track autotrack followed, or a person a PTZ move
+/// A detection the AI host reported only as its track ended, short of the moved test (<c>late_kept</c>): a track autotrack followed, or a person a PTZ move
 /// ended. It is an event like any other, kept and found by search as any other, and its footage is kept as any event's. Its path was never read live and
 /// holds autotrack's own moves, so it tells no one, takes no critical urgency and starts no autotrack. Pure.
 /// </summary>

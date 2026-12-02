@@ -21,7 +21,7 @@ public interface IFeedSource
     /// <summary>The camera's feed, or null when it is not set.</summary>
     IAnalysisFeed? Feed(string cameraId);
 
-    /// <summary>The camera's packet buffer, for a trigger's seek back (Q5); null when there is none.</summary>
+    /// <summary>The camera's packet buffer, for a trigger's seek back; null when there is none.</summary>
     PacketBuffer? Buffer(string cameraId) => null;
 }
 
@@ -29,8 +29,8 @@ public interface IFeedSource
 /// The AI host's analysis: one <see cref="CameraRunner"/> per camera with our detector on, the one <see cref="InferenceWorker"/>,
 /// and the model. <see cref="ApplyAsync"/> diffs the configuration per camera: a camera turned on is added to the feed and gets a
 /// runner, one turned off is removed from the feed and its live tracks end, one whose settings changed starts its stages again.
-/// A change of <c>detection.model</c> ends every camera's live tracks and switches the model on the worker (D2). Track ids are
-/// <c>&lt;site id&gt;:&lt;start id&gt;:&lt;n&gt;</c> (D30), with <c>n</c> counted across every camera from the start.
+/// A change of <c>detection.model</c> ends every camera's live tracks and switches the model on the worker. Track ids are
+/// <c>&lt;site id&gt;:&lt;start id&gt;:&lt;n&gt;</c>, with <c>n</c> counted across every camera from the start.
 /// </summary>
 public sealed class AnalysisRuntime : IDisposable
 {
@@ -79,7 +79,7 @@ public sealed class AnalysisRuntime : IDisposable
 
     /// <param name="decoders">Makes a camera's decoder; null when FFmpeg's libraries are not available (<paramref name="decoderProblem"/> says why).</param>
     /// <param name="encoders">Makes a camera's best-frame encoder; it may return null (no picture).</param>
-    /// <param name="startId">D30: this run's global id, made at start.</param>
+    /// <param name="startId">This run's global id, made at start.</param>
     /// <param name="gpu">The GPU's figures for the status; null to report them unavailable.</param>
     /// <param name="hardwareDecode">What the codec probe found (<see cref="HardwareCodecs"/>); null, or not found yet, reports no codecs.</param>
     /// <param name="cpu">Reads this process's CPU for the status; null to leave it out.</param>
@@ -113,10 +113,10 @@ public sealed class AnalysisRuntime : IDisposable
         _hardwareDecode = hardwareDecode;
         _cpu = cpu;
         _analysisWidth = WidthOf(factory.DefaultModel);
-        meter?.CreateObservableCounter("bullseye.ai.detect.too_small", ObserveTooSmall, unit: "{detection}", description: "Detections dropped under the minimum box height before the tracker (D27), per camera.");
+        meter?.CreateObservableCounter("bullseye.ai.detect.too_small", ObserveTooSmall, unit: "{detection}", description: "Detections dropped under the minimum box height before the tracker, per camera.");
 
-        // D11: shown, never acted on. Beside too_small, since only the runtime knows the cameras' slots.
-        meter?.CreateObservableCounter("bullseye.ai.detect.shed", ObserveShed, unit: "{frame}", description: "Frames replaced in a camera's latest-frame slot before the worker took them (D11), per camera.");
+        // Shown, never acted on. Beside too_small, since only the runtime knows the cameras' slots.
+        meter?.CreateObservableCounter("bullseye.ai.detect.shed", ObserveShed, unit: "{frame}", description: "Frames replaced in a camera's latest-frame slot before the worker took them, per camera.");
     }
 
     public string StartId { get; }
@@ -182,7 +182,7 @@ public sealed class AnalysisRuntime : IDisposable
         }
     }
 
-    /// <summary>A camera event wakes tier 1 until the trigger's time (Q5).</summary>
+    /// <summary>A camera event wakes tier 1 until the trigger's time.</summary>
     public void Trigger(TriggerRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -195,7 +195,7 @@ public sealed class AnalysisRuntime : IDisposable
         runner?.Trigger(DateTimeOffset.FromUnixTimeMilliseconds(request.UntilUnixMs));
     }
 
-    /// <summary>D26: where a PTZ camera is, and (1k D4) whether the move is autotrack's own. Kept for a camera that is not running yet.</summary>
+    /// <summary>Where a PTZ camera is, and whether the move is autotrack's own. Kept for a camera that is not running yet.</summary>
     public void SetPtzState(PtzStateRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -210,13 +210,13 @@ public sealed class AnalysisRuntime : IDisposable
     }
 
     /// <summary>
-    /// 1k D2: how long a follow request waits for its camera's thread to take it (its next unit or frame). A camera whose feed is quiet
+    /// How long a follow request waits for its camera's thread to take it (its next unit or frame). A camera whose feed is quiet
     /// that long is answered <see cref="FollowTarget.NotRunning"/>.
     /// </summary>
     public static readonly TimeSpan FollowWait = TimeSpan.FromSeconds(2);
 
     /// <summary>
-    /// 1k D2: picks the camera's track at the request's point and follows it, or, with <c>stop</c>, follows nothing. A camera whose analysis
+    /// Picks the camera's track at the request's point and follows it, or, with <c>stop</c>, follows nothing. A camera whose analysis
     /// does not run is refused <see cref="FollowTarget.NotRunning"/>; a point on no track of the labels, <see cref="FollowTarget.NothingThere"/>.
     /// </summary>
     public async Task<FollowReply> FollowAsync(FollowRequest request, CancellationToken cancellation = default)
@@ -239,7 +239,7 @@ public sealed class AnalysisRuntime : IDisposable
             return new FollowReply { Refused = FollowTarget.NotRunning };
         }
 
-        // A filter's start names its track (1k Task 11): one that is not of this camera's tracks now is nothing there.
+        // A filter's start names its track: one that is not of this camera's tracks now is nothing there.
         long number = 0;
         if (request.TrackId.Length > 0 && (number = runner.TrackNumber(request.TrackId)) == 0)
         {
@@ -297,7 +297,7 @@ public sealed class AnalysisRuntime : IDisposable
     }
 
     /// <summary>
-    /// 1k D4: the image motion autotrack's commands should cause, for the camera's pipeline. Segments it cannot take are refused here with
+    /// The image motion autotrack's commands should cause, for the camera's pipeline. Segments it cannot take are refused here with
     /// <see cref="ArgumentException"/>, never on the camera's thread. A camera that is not running drops them: it has no tracks to shift.
     /// </summary>
     public void SetPtzMotion(PtzMotion request)
@@ -429,7 +429,7 @@ public sealed class AnalysisRuntime : IDisposable
     }
 
     /// <summary>
-    /// D20's values as the pipeline takes them, checked here once: percents to fractions (a zone's 0 is the camera's value),
+    /// The camera's analysis values as the pipeline takes them, checked here once: percents to fractions (a zone's 0 is the camera's value),
     /// defaults for unset numbers, and the shapes. Null, with the reason, for a camera that cannot run as configured.
     /// </summary>
     internal static CameraSettings? Parse(CameraAnalysis camera, out string? problem)
@@ -718,7 +718,7 @@ public sealed class AnalysisRuntime : IDisposable
     }
 
     /// <summary>
-    /// The owner's ruling: the analysis width is the input width of the model in force (its registry entry), or of the registry's
+    /// The owner's decision: the analysis width is the input width of the model in force (its registry entry), or of the registry's
     /// default before one is named; with no entry known, the stream's own width up to <see cref="UnknownModelWidth"/>.
     /// </summary>
     private int WidthOf(string? model) => _factory.Known.FirstOrDefault(entry => entry.Name == model)?.InputWidth ?? UnknownModelWidth;
@@ -816,7 +816,7 @@ public sealed class AnalysisRuntime : IDisposable
         }
     }
 
-    // Q8: "this box can analyse about N cameras", from the running cameras' mean decode and inference costs. 0 until both are measured.
+    // "this box can analyse about N cameras", from the running cameras' mean decode and inference costs. 0 until both are measured.
     private static int Capacity(List<CameraAnalysisStatus> running)
     {
         List<CameraAnalysisStatus> decoding = [.. running.Where(s => s.DecodeMsPerFrame > 0 && s.DecodedFps > 0)];
@@ -832,7 +832,7 @@ public sealed class AnalysisRuntime : IDisposable
         return CapacityEstimate.Cameras(Environment.ProcessorCount, decoding.Average(s => s.DecodeMsPerFrame), decoding.Average(s => s.DecodedFps), inferencesPerSecond, rate);
     }
 
-    // Q5, D11: the advice to lower a camera's sub stream, in the camera's status and logged once each time a camera comes to need it.
+    // The advice to lower a camera's sub stream, in the camera's status and logged once each time a camera comes to need it.
     private void Advise(List<CameraAnalysisStatus> running)
     {
         lock (_gate)

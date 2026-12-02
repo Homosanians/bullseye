@@ -4,7 +4,7 @@ namespace Bullseye.Control.Domain.Modules;
 public sealed record WorkerAccelerator(string Vendor, string Model);
 
 /// <summary>
-/// A worker modules can be placed on (1f D17): the AI host's machine, the box itself today, an added analysis server with deployment
+/// A worker modules can be placed on: the AI host's machine, the box itself today, an added analysis server with deployment
 /// shape b. <paramref name="Runtimes"/> are the inference devices it can use (<c>cpu</c>, <c>openvino-gpu</c>, ...).
 /// </summary>
 public sealed record ModuleWorker(string Id, int CpuCores, long RamBytes, IReadOnlyList<WorkerAccelerator> Accelerators, IReadOnlyList<string> Runtimes)
@@ -14,7 +14,7 @@ public sealed record ModuleWorker(string Id, int CpuCores, long RamBytes, IReadO
 
     /// <summary>
     /// The box's own worker as far as is known without its word: one CPU and nothing else. It stands for an AI host that is not
-    /// running (it runs only while a module has work, 1f D18) and for an older one whose status has no worker info.
+    /// running (it runs only while a module has work) and for an older one whose status has no worker info.
     /// </summary>
     public static ModuleWorker LocalCpu { get; } = new(LocalId, 1, 0, [], ["cpu"]);
 }
@@ -23,7 +23,7 @@ public sealed record ModuleWorker(string Id, int CpuCores, long RamBytes, IReadO
 public sealed record ModulePlace(string? Worker, IReadOnlyList<string> Unmet);
 
 /// <summary>
-/// Places a module on a worker that meets its manifest's <c>requires</c> (1f D17), preferring the one that meets most of its
+/// Places a module on a worker that meets its manifest's <c>requires</c>, preferring the one that meets most of its
 /// <c>prefers</c>, then the local worker, then by id. Requirements name hardware a module can use, not hardware merely present:
 /// <c>cpu</c> is any core; <c>intel_gpu</c> an Intel accelerator with the <c>openvino-gpu</c> runtime; <c>nvidia</c> an NVIDIA
 /// accelerator with a CUDA or TensorRT runtime (none in this build). A requirement this code does not know is met by no worker.

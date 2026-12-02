@@ -230,7 +230,7 @@ public sealed class CameraEventsApiTests
     [Fact]
     public async Task The_counted_list_gives_each_camera_its_effective_alert_types_with_its_override_until_the_conversion_and_none_after()
     {
-        // events.counted is retired (F8 item 7): the route answers the lists as they stood until the camera alarms conversion.
+        // events.counted is retired: the route answers the lists as they stood until the camera alarms conversion.
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(CountedBox.Held);
         await host.SignInAsync();
         MediaLinkTests.AddCamera(host, "gate");
@@ -264,7 +264,7 @@ public sealed class CameraEventsApiTests
         MediaLinkTests.AddCamera(host, "yard");
         CountedBox.Set(host.Services, [new CountedEvent(EventSource.OnvifProfileM, "person")], CountedBox.Own("gate", new CountedEvent(EventSource.OnvifProfileT, "tamper")));
 
-        await ScopedUser.Custom("lena", Permissions.Live, "gate").SignInAsync(host, host.Client);
+        await ScopedUser.Custom("userc", Permissions.Live, "gate").SignInAsync(host, host.Client);
 
         Assert.Equal(["gate:onvif_profile_t.tamper"], await CountedAsync(host.Client));
     }

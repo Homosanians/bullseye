@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// Plates precision, Task 5: admins list a module's static places (candidates, learned and blocked) per camera or on every camera, and
+/// Admins list a module's static places (candidates, learned and blocked) per camera or on every camera, and
 /// forget one by its id: scoped to the module, idempotent, audited once, its sightings cleared, and no read or crop touched. Places are
 /// made through the store; no plate text is involved.
 /// </summary>
@@ -76,7 +76,7 @@ public sealed class StaticPlacesApiTests
         StaticPlace place = Learn(host, "gate", Clock);
 
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.71"));
-        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, viewer);
+        await ScopedUser.ViewOnly("userf", "gate").SignInAsync(host, viewer);
         using HttpResponseMessage listed = await viewer.GetAsync(Places);
         using HttpResponseMessage forgot = await viewer.DeleteAsync($"{Places}/{place.Id}");
 

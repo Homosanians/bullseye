@@ -5,7 +5,7 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.SmartSearch;
 
 /// <summary>
-/// What a filter's <c>describes</c> condition reads of the box (1g D14), for the module that contributes it: a sentence's kept vectors
+/// What a filter's <c>describes</c> condition reads of the box, for the module that contributes it: a sentence's kept vectors
 /// (<see cref="TextVectorCache"/>, never the worker: a saved filter needs it no more once its sentence was read), each with its model's
 /// bands from the catalogue, and an object's best cosine to one of them (<see cref="VectorSearch.BestOf"/>). Given to a filter's context by
 /// <see cref="Over"/>; nothing is read until a <c>describes</c> condition asks.

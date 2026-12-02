@@ -51,7 +51,7 @@ public sealed record ZonePick(string? Name, string? Id)
     }
 }
 
-/// <summary>What an alert rule matches. Camera groups join <see cref="Cameras"/> when they exist (1d question 16).</summary>
+/// <summary>What an alert rule matches. Camera groups join <see cref="Cameras"/> when they exist.</summary>
 public sealed record RuleConditions(Pick<string> Cameras, Pick<ZonePick> Zones, Pick<string> Labels, Pick<string> Sources, Pick<string> Kinds)
 {
     public static RuleConditions Any { get; } = new(Pick.Any<string>(), Pick.Any<ZonePick>(), Pick.Any<string>(), Pick.Any<string>(), Pick.Any<string>());
@@ -60,7 +60,7 @@ public sealed record RuleConditions(Pick<string> Cameras, Pick<ZonePick> Zones, 
 /// <summary>The built-in rules, which can be switched off but not deleted.</summary>
 public static class BuiltinRules
 {
-    /// <summary>"Camera events ticked Alert" (1d question 6): a camera's own event that counts in <c>events.counted</c>.</summary>
+    /// <summary>"Camera events ticked Alert": a camera's own event that counts in <c>events.counted</c>.</summary>
     public const string CameraEvents = "camera_events";
 }
 
@@ -68,14 +68,14 @@ public static class BuiltinRules
 /// An alert rule: a named, shared filter an admin makes, with its actions. Every match is a row of the Alerts feed; with
 /// <see cref="Push"/> on, it pushes to whoever opted in on its row of the notification matrix (<c>alert_rule.&lt;id&gt;</c>).
 /// </summary>
-/// <param name="Id">A global id (D30).</param>
+/// <param name="Id">A global id.</param>
 /// <param name="Name">1 to 60 characters, unique whatever the case.</param>
 /// <param name="Builtin">Null, or one of <see cref="BuiltinRules"/>.</param>
 /// <param name="Schedule">When the rule is on, in the box's time zone; null is always.</param>
 /// <param name="MinScore">The lowest score that matches, 0 to 1; null is any.</param>
 /// <param name="Cooldown">After a push of this rule about a camera, how long the next waits, per user; null is the camera's break
 /// (<c>notifications.break_time</c>), zero is none.</param>
-/// <param name="ArmedOnly">Pushed only while the box was armed (1d Task 15b). Armed was removed: the stored flag decides nothing; the switch-over counts it for the admins' notice.</param>
+/// <param name="ArmedOnly">Pushed only while the box was armed. Armed was removed: the stored flag decides nothing; the switch-over counts it for the admins' notice.</param>
 /// <param name="PtzAwayWholeFrame">On a PTZ camera away from its home view, the whole picture stands for the rule's zones.</param>
 /// <param name="FromZoneId">The alert zone the rule was made from, by day one or the zone editor's write-through; null for every other.</param>
 /// <param name="MatrixFrom">The detector rows (<c>server_analytics.&lt;label&gt;</c>) a user without a row of this rule takes their push and

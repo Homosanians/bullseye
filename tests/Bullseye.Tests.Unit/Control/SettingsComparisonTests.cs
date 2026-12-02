@@ -250,7 +250,7 @@ public class SettingsComparisonTests
     [InlineData(RecordedStreams.Sub, new[] { StreamRole.Sub })]
     public void An_audio_change_restarts_no_stream_and_takes_effect_at_the_next_segment(RecordedStreams streams, StreamRole[] recorded)
     {
-        // D3: the recorder reads recording.audio when its next segment opens; every session already receives the audio.
+        // The recorder reads recording.audio when its next segment opens; every session already receives the audio.
         EffectiveSettings before = Base with { Streams = streams, Audio = false };
 
         SettingChange change = Assert.Single(SettingsComparison.Compare(before, before with { Audio = true }));

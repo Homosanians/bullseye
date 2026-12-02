@@ -7,7 +7,7 @@ import type { SettingsScope } from '../screens/settings/useSettingsScope';
  * How a module's setting draws, by its path: a field spec. Each module keeps its own in its folder,
  * `web/src/modules/<id>/fields.ts`, exporting `FIELDS`; they are found here by file, so adding a
  * module adds no import to the core. Placement is never here: where a row goes is the manifest's
- * `contributes`, so moving a card does not touch its spec. Plugins (Phase 3) will carry the same
+ * `contributes`, so moving a card does not touch its spec. Plugins will later carry the same
  * spec in their manifest.
  */
 

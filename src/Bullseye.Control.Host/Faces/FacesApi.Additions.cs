@@ -26,7 +26,7 @@ namespace Bullseye.Control.Host.Faces;
 public sealed record AddFaceGroupToPersonRequest(string? IdentityId, string? Resolve = null);
 
 /// <summary>
-/// The face found in an uploaded photo, held for its save (1h Q6): its <paramref name="Token"/>, its crop as a <c>data:</c> address for the
+/// The face found in an uploaded photo, held for its save: its <paramref name="Token"/>, its crop as a <c>data:</c> address for the
 /// preview (the crop Bullseye keeps, its metadata stripped), its height in pixels and its quality. Never its vector.
 /// </summary>
 public sealed record FacePhotoCheckModel(string Token, string Crop, int SizePx, double Quality);
@@ -34,7 +34,7 @@ public sealed record FacePhotoCheckModel(string Token, string Crop, int SizePx, 
 /// <summary>Saves a previewed photo's face: to the person <paramref name="IdentityId"/>, or as a new person named <paramref name="Name"/>; one of the two.</summary>
 public sealed record EnrolFacePhotoRequest(string? Token, string? IdentityId, string? Name);
 
-/// <summary>Add to person on a group, and enrolling from an uploaded photo (the faces docs' two gaps; 1h Q6).</summary>
+/// <summary>Add to person on a group, and enrolling from an uploaded photo (the faces docs' two gaps).</summary>
 public static partial class FacesApi
 {
     private static void MapPeopleAdditions(RouteGroupBuilder group, ModuleManifest module, string name)
@@ -113,7 +113,7 @@ public static partial class FacesApi
                 return Problems.Missing("The group");
             }
 
-            // A group split off from this person is never added to them, however alike its faces (PR 548 re-review).
+            // A group split off from this person is never added to them, however alike its faces (PR 548).
             if (chosen.SplitFrom.Contains(identityId))
             {
                 return Problems.Invalid(SplitFromThem(identities.Get(identityId)?.Name));
@@ -158,7 +158,7 @@ public static partial class FacesApi
     }
 
     /// <summary>
-    /// The preview of an uploaded photo (1h Q6): its pixels (<see cref="FacePhotos.ReadAsync"/>) through the AI host's faces detector and
+    /// The preview of an uploaded photo: its pixels (<see cref="FacePhotos.ReadAsync"/>) through the AI host's faces detector and
     /// embedder. Refused unless the photo holds exactly one face, at least the global <see cref="Domain.Settings.SettingPaths.FaceMinSize"/>
     /// high (and the 80 px floor) and sharp and frontal enough (<see cref="FaceEnrolment"/>), with the reason in words. The face is held
     /// in memory for its save (<see cref="FacePhotoHolds"/>); nothing is written or audited here. Faces manage on every camera (<see cref="FaceReaders.MayUpload"/>),
@@ -265,12 +265,12 @@ public static partial class FacesApi
     }
 
     /// <summary>
-    /// Saves a previewed photo's face (1h Q6): as a sample of the person chosen (200), or of a new person by that name (201), source
+    /// Saves a previewed photo's face: as a sample of the person chosen (200), or of a new person by that name (201), source
     /// <c>upload</c> and no camera, its crop the one file written. Audited. Only the manager who uploaded it, within
     /// <see cref="FacePhotoHolds.HeldFor"/>, may save it; another's or an old one is not there (404). The 20-sample cap applies: a face no
     /// better than a full gallery's worst is refused, and a new person whose face is refused is not kept.
     /// <para>
-    /// A photo is saved once (PR 512 review): the save keeps only its outcome, never the crop or the vector. The same save again answers the
+    /// A photo is saved once (PR 512): the save keeps only its outcome, never the crop or the vector. The same save again answers the
     /// same while its person is there and shown; once they are deleted, merged away or no longer shown it is 404, and a save to anyone else
     /// is 409. So a deleted person's face never comes back from a token.
     /// </para>

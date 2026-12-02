@@ -7,10 +7,10 @@ using Bullseye.Media.Mp4;
 namespace Bullseye.Media.Delivery;
 
 /// <summary>
-/// D19's playback views of a recorded segment, whose audio, when it has any, is track 2 (D3).
+/// The playback views of a recorded segment, whose audio, when it has any, is track 2.
 /// <list type="bullet">
 /// <item><see cref="VideoOnly"/>: the init without track 2 and the file without its audio fragments and free boxes. Chromium,
-/// Safari and ffmpeg refuse a muxed fragment under a video-only init (Task 1, V12), so both go. A segment without audio is
+/// Safari and ffmpeg refuse a muxed fragment under a video-only init, so both go. A segment without audio is
 /// the file itself.</item>
 /// <item><see cref="BothTracks"/>: the video as it is and the audio in one format, so that a run of segments plays in one
 /// SourceBuffer: passed through when the segment's audio is already in that format, or a silent track in that format for a
@@ -68,7 +68,7 @@ public static class SegmentViews
     }
 
     /// <summary>
-    /// D19's video-only view: for a segment with audio, the init without track 2 followed by every other top-level box but
+    /// The video-only view: for a segment with audio, the init without track 2 followed by every other top-level box but
     /// the audio fragments and the free boxes, as a read-only seekable stream whose positions are the view's own (a byte
     /// range is in view coordinates). For a segment without audio, <paramref name="segment"/> itself, positioned at 0:
     /// the file exactly as it was served before audio existed.
@@ -100,11 +100,11 @@ public static class SegmentViews
     }
 
     /// <summary>
-    /// D19's both-tracks view in one audio format. What is served is decided here, before any byte, so a format this view
+    /// The both-tracks view in one audio format. What is served is decided here, before any byte, so a format this view
     /// cannot produce is known before an answer starts.
     /// <list type="bullet">
     /// <item>A segment whose audio is there: its audio fragments as they are, when <paramref name="pipeFor"/> gives a pipe
-    /// that passes the segment's format through; or each audio fragment transcoded in its place, under its number, when the pipe changes the format (Task 8).</item>
+    /// that passes the segment's format through; or each audio fragment transcoded in its place, under its number, when the pipe changes the format.</item>
     /// <item>A segment without audio, or whose audio has expired: after each video fragment, a fragment of silence over the
     /// same span, in <paramref name="wanted"/> (an AAC format without a configuration is given AAC-LC's). The silent frames
     /// lie on a grid of whole frames from the segment's start, so the track is the same whichever fragment a response starts
@@ -120,7 +120,7 @@ public static class SegmentViews
     /// Null: the init, then every fragment. A number n: only the top-level fragments after the n-th (video and audio
     /// fragments of the file count alike; free boxes do not), and no init.
     /// </param>
-    /// <param name="audioExpired">The index says the segment's audio was expired in place (D18): it is treated as absent.</param>
+    /// <param name="audioExpired">The index says the segment's audio was expired in place: it is treated as absent.</param>
     /// <exception cref="NotSupportedException">No silent track can be made in <paramref name="wanted"/>.</exception>
     /// <exception cref="InvalidDataException">The segment's boxes cannot be walked, or it has no init yet.</exception>
     public static BothTracksView BothTracks(Stream segment, AudioFormat wanted, Func<AudioFormat, IAudioPipe?> pipeFor, int? after, bool audioExpired)
@@ -239,7 +239,7 @@ public static class SegmentViews
     }
 
     /// <summary>
-    /// The transcoded track of a both-tracks view (Task 8): its format, the pipe the segment's audio goes through, the
+    /// The transcoded track of a both-tracks view: its format, the pipe the segment's audio goes through, the
     /// units of each audio fragment and the place of each fragment in the file (1 for the first), by the moof's offset.
     /// </summary>
     internal sealed record TranscodePlan(AudioTrackConfiguration Configuration, IAudioPipe Pipe, Dictionary<long, IReadOnlyList<AudioUnit>> Units, Dictionary<long, int> Ordinals);

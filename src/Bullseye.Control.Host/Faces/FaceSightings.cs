@@ -10,11 +10,11 @@ using Bullseye.Security;
 
 namespace Bullseye.Control.Host.Faces;
 
-/// <summary>A middle-tier suggestion as the screen shows it: never a name (1h D5).</summary>
+/// <summary>A middle-tier suggestion as the screen shows it: never a name.</summary>
 public sealed record FaceSuggestionModel(ModuleNamedRef Identity, double Confidence);
 
 /// <summary>
-/// One face sighting (1h D6): a person track's face result. <paramref name="Identity"/>, <paramref name="Confidence"/> and
+/// One face sighting: a person track's face result. <paramref name="Identity"/>, <paramref name="Confidence"/> and
 /// <paramref name="Word"/> are all set or all null; <paramref name="Method"/> is <c>face</c> or <c>face_crops_body</c>. Its id is the track's.
 /// <paramref name="Sample"/>: whether its face may become a person's sample, and why not, by the add endpoint's own rule.
 /// <paramref name="Quality"/> is the quality of the face it is shown by (null when that face is gone); <paramref name="Unclear"/> why that
@@ -38,14 +38,14 @@ public sealed record FaceMatchedSampleModel(string Id, string CropUrl);
 public sealed record FaceSightingsPage(IReadOnlyList<FaceSightingModel> Items, string? Next);
 
 /// <summary>
-/// What a sightings page is asked for; every field optional. <paramref name="Objects"/> (1h Task 13): the faces of these tracks only, a page
+/// What a sightings page is asked for; every field optional. <paramref name="Objects"/>: the faces of these tracks only, a page
 /// of results' claims, in one page with no cursor.
 /// </summary>
 public sealed record FaceSightingsQuery(string? Camera, DateTimeOffset? From, DateTimeOffset? To, string? Identity, string? List, bool Unknown, string? Cursor,
     IReadOnlyList<string>? Objects = null);
 
 /// <summary>
-/// The Faces screen's Recent sightings (1h Task 12): the module's face events, one per track, newest first, read only from the cameras
+/// The Faces screen's Recent sightings: the module's face events, one per track, newest first, read only from the cameras
 /// whose recordings the user may watch (<see cref="FaceReaders"/>) and only while the track's faces are kept.
 /// <list type="bullet">
 /// <item><b>Bounded:</b> a page reads at most <see cref="ScanPerCamera"/> rows of <c>events_by_camera_type</c> per watched camera, merges

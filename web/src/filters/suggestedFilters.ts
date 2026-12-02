@@ -2,7 +2,7 @@ import type { FilterCondition, FilterConditions, SavedFilter } from '../api/type
 import type { Places } from './places';
 
 /*
- * Settings › Modes, Set up as suggested (modes plan, Task 5; the owner's O3): two ordinary public
+ * Settings › Modes, Set up as suggested: two ordinary public
  * filters, found again as the server finds them (`SuggestedSetup.Find`): by the conditions that
  * make them what they are alone, never by name (a renamed one is still found, so pressing twice
  * never makes duplicates) and never by a stored flag, so deleting them undoes the setup. Their

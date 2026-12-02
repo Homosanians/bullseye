@@ -91,10 +91,10 @@ public sealed class PrivacyMaskPicturesTests
     {
         await using ControlHostFixture host = await HostAsync();
         (await host.Client.PutAsJsonAsync(GateZones, Window)).Dispose();
-        HttpClient lena = host.NewBrowser(IPAddress.Parse("192.0.2.72"));
-        await ScopedUser.LiveOnly("lena", "gate").SignInAsync(host, lena);
+        HttpClient userc = host.NewBrowser(IPAddress.Parse("192.0.2.72"));
+        await ScopedUser.LiveOnly("userc", "gate").SignInAsync(host, userc);
 
-        System.Text.Json.JsonElement devices = await lena.GetFromJsonAsync<System.Text.Json.JsonElement>("api/v1/devices");
+        System.Text.Json.JsonElement devices = await userc.GetFromJsonAsync<System.Text.Json.JsonElement>("api/v1/devices");
         System.Text.Json.JsonElement gate = Assert.Single(devices.GetProperty("items").EnumerateArray());
         System.Text.Json.JsonElement mask = Assert.Single(gate.GetProperty("privacyMasks").EnumerateArray());
         Assert.Equal([0.1, 0.4, 0.4], mask.EnumerateArray().Select(point => point.GetProperty("x").GetDouble()));
@@ -130,14 +130,14 @@ public sealed class PrivacyMaskPicturesTests
     {
         await using ControlHostFixture host = await HostAsync();
         (await host.Client.PutAsJsonAsync(GateZones, Window)).Dispose();
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.72"));
-        await ScopedUser.ViewOnly("vera", "gate").SignInAsync(host, vera);
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.72"));
+        await ScopedUser.ViewOnly("userf", "gate").SignInAsync(host, userf);
         HttpClient pat = host.NewBrowser(IPAddress.Parse("192.0.2.73"));
         await ScopedUser.Custom("pat", Bullseye.Control.Domain.Access.Permissions.Playback, "gate").SignInAsync(host, pat);
         string recordings = $"api/v1/devices/gate/footage/still?at={host.Time.GetUtcNow().ToUnixTimeMilliseconds() - 120_000}";
 
         // A viewer with playback: the masks from the route, as from the list of devices.
-        System.Text.Json.JsonElement masks = await vera.GetFromJsonAsync<System.Text.Json.JsonElement>("api/v1/devices/gate/privacy-masks");
+        System.Text.Json.JsonElement masks = await userf.GetFromJsonAsync<System.Text.Json.JsonElement>("api/v1/devices/gate/privacy-masks");
         Assert.Single(masks.GetProperty("masks").EnumerateArray());
 
         // Playback with no live right (a stored user): a right holds only with the one it needs (playback needs live), so this user

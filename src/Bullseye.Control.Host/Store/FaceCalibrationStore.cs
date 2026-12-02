@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>
-/// The faces module's calibration (1h Task 9, D10) in <c>control.sqlite</c>, its own tables: the admins' reviews of face matches
+/// The faces module's calibration in <c>control.sqlite</c>, its own tables: the admins' reviews of face matches
 /// (<c>faces_verdicts</c>, one per sighting and person, the last one standing; they go with their person) and the thresholds accepted from
 /// them (<c>faces_calibrations</c>). The threshold is calibrated once one is accepted. May be used from several threads at once.
 /// </summary>

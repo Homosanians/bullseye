@@ -26,10 +26,10 @@ public sealed class DeliveryPipelineTests
     private static readonly string[] Both = ["push", "email"];
 
     private static Subscription Sub(NoticeLevel level, bool follows, params string[] channels) =>
-        new("s1", "anna", "f1", channels, level, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null) { FollowsLevel = follows };
+        new("s1", "usera", "f1", channels, level, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null) { FollowsLevel = follows };
 
     private static DeliveryRequest Request(Subscription subscription, DeliverySettings? settings = null, string camera = "gate") => new(
-        "anna",
+        "usera",
         subscription,
         new Filter("f1", "Door", null, FilterVisibility.Public, null, null, 1, null, Now, Now),
         subscription.Level,

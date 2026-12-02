@@ -68,7 +68,7 @@ const TESTS = [
 ] as const;
 
 /**
- * "Controls go the wrong way?" (Task 89): the three switches that swap or invert the camera's axes, saved for this camera at once and
+ * "Controls go the wrong way?": the three switches that swap or invert the camera's axes, saved for this camera at once and
  * applied by the box (so every screen agrees), and a short live test: press Up, see whether the camera went up. The words under the
  * test say which switch fits what was seen. Nothing here is a rule about a make or a model: it is the person's setting for the camera.
  */

@@ -6,7 +6,7 @@ public enum LiveViewLayout
     Fixed,
 }
 
-/// <summary>A grid shape. <paramref name="LargeSpan"/> is 1 for a plain grid, and the side of the large tile for a one-large preset (D3).</summary>
+/// <summary>A grid shape. <paramref name="LargeSpan"/> is 1 for a plain grid, and the side of the large tile for a one-large preset.</summary>
 public sealed record LiveViewPreset(string Name, int Columns, int Rows, int LargeSpan)
 {
     /// <summary>Slots on one page: Columns × Rows, less the cells the large tile covers beyond its first.</summary>
@@ -15,7 +15,7 @@ public sealed record LiveViewPreset(string Name, int Columns, int Rows, int Larg
 
 public static class LiveViewPresets
 {
-    /// <summary>In the contract's order: 1x1 2x1 2x2 3x2 3x3 4x3 4x4 5x5 1+5 1+7 1+12 (D2, D3).</summary>
+    /// <summary>In the contract's order: 1x1 2x1 2x2 3x2 3x3 4x3 4x4 5x5 1+5 1+7 1+12.</summary>
     public static IReadOnlyList<LiveViewPreset> All { get; } =
     [
         new("1x1", 1, 1, 1),

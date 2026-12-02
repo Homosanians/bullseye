@@ -9,7 +9,7 @@ import { DoDont } from './DoDont';
 /*
  * A zone's form on the design-system page (zones are places, masks hide): the real
  * form for a saved zone that a filter uses, beside the counter-example, a zone that carries its
- * own labels and hours, as the alert zone of 1d did.
+ * own labels and hours, as the old alert zone did.
  */
 
 const ZONE: EditZone = {

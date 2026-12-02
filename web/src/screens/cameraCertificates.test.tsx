@@ -23,7 +23,7 @@ import {
 import { Settings } from './Settings';
 
 /*
- * Settings for adding cameras (Task 50): certificate trust for HTTPS cameras in the
+ * Settings for adding cameras: certificate trust for HTTPS cameras in the
  * wizard, in the camera panel and in Settings › Cameras, and the search strategy
  * that Add camera follows when it opens. The mock's Loft answers ONVIF over HTTPS on 443 at
  * 198.51.100.40 with a made-up self-signed certificate.

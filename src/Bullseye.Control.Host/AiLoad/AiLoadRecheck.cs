@@ -19,7 +19,7 @@ public sealed record AiLoadRecheckTrend(bool Behind, int? GrewBy, int Dropped);
 public sealed record AiLoadRecheckNow(RecheckStatus Status, AiLoadRecheckTrend Trend);
 
 /// <summary>
-/// The second look's series in the AI load's ring, kept under <see cref="Source"/> a point a
+/// The second look's series in the AI load's ring (to see whether it keeps up), kept under <see cref="Source"/> a point a
 /// minute like the rows': the moments waiting, the moments added and looked at a minute, those let go because too many waited a minute, the
 /// detector's seconds a minute on its jobs, and from the AI host its pace (frames a second, the mean over the time a job ran; none in a minute
 /// no job ran) and the live frames a minute skipped for want of time because they waited behind its frames. Kept only while some camera has the option on. Not

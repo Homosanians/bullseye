@@ -77,7 +77,7 @@ export interface DeviceRowsProps {
 }
 
 /**
- * The cameras on a phone, where the table has no room (variant A): one dense
+ * The cameras on a phone, where the table has no room: one dense
  * row each, hairlines between. The state dot (for a camera with a warning, the warning glyph in
  * its place, its 44 px touch target laid over the padding and the gap, never over the words), the
  * name, the status word, and at the end one detail: the sorted

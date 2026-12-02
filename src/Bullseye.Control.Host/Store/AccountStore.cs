@@ -11,7 +11,7 @@ namespace Bullseye.Control.Host.Store;
 /// <summary>
 /// A user as the control plane keeps it: who, what they may do and on which cameras. It holds neither
 /// the password nor its hash. <see cref="Permissions"/> is what the user holds now: a stored empty set
-/// (every row from before Phase 1b) reads as what their role held then (<see cref="PermissionRules.DefaultFor"/>).
+/// (every row from before permissions existed) reads as what their role held then (<see cref="PermissionRules.DefaultFor"/>).
 /// </summary>
 public sealed record UserRecord(string Id, string Name, Role Role)
 {
@@ -198,7 +198,7 @@ public sealed class AccountStore
     // The stored "hash" of a user who has no password yet. It is no hash of ours, so no password matches it.
     private const string NoPassword = "!";
 
-    // The meta key that says Phase 1e's one-time grant of Talk has run (GrantTalkOnce).
+    // The meta key that says the one-time grant of Talk has run (GrantTalkOnce).
     private const string TalkGrantedKey = "talk_granted";
 
     // The meta key that says the one-time grant of Ptz has run (GrantPtzOnce).
@@ -673,9 +673,9 @@ public sealed class AccountStore
     }
 
     /// <summary>
-    /// Phase 1e's one-time grant of <see cref="Permissions.Talk"/> (Task 17, Q3). A stored set equal to every permission there was
+    /// The one-time grant of <see cref="Permissions.Talk"/>. A stored set equal to every permission there was
     /// before Talk (<see cref="PermissionRules.AllBeforeTalk"/>), or to the editor's default then
-    /// (<see cref="PermissionRules.EditorBeforeTalk"/>), gains Talk; an empty stored set (a row from before Phase 1b) counts as its
+    /// (<see cref="PermissionRules.EditorBeforeTalk"/>), gains Talk; an empty stored set (a row from before permissions existed) counts as its
     /// role's default then. Every other set is left alone. It runs once per database: a <c>meta</c> key, written in the same
     /// transaction, says it has, so a set an admin later makes equal to an old one on purpose keeps what the admin chose.
     /// </summary>
@@ -751,7 +751,7 @@ public sealed class AccountStore
     /// <summary>
     /// The one-time grant of <see cref="Permissions.Ptz"/>: moving a camera needed editing it before, so nobody
     /// who could move one loses it. Every admin and every stored set that holds <see cref="Permissions.EditDeviceSettings"/> gains
-    /// Ptz; an empty stored set (a row from before Phase 1b) is its role's default, which holds Ptz already for those roles, and is
+    /// Ptz; an empty stored set (a row from before permissions existed) is its role's default, which holds Ptz already for those roles, and is
     /// left as it is. It runs once per database, after <see cref="GrantTalkOnce"/>, which matches stored sets exactly: a <c>meta</c>
     /// key, written in the same transaction, says it has, so a Ptz an admin later clears stays cleared.
     /// </summary>
@@ -833,7 +833,7 @@ public sealed class AccountStore
     }
 
     /// <summary>
-    /// F5b (R9): once the box has switched to subscriptions, a user made or given another role gets the subscriptions their matrix in effect
+    /// Once the box has switched to subscriptions, a user made or given another role gets the subscriptions their matrix in effect
     /// sends by (the role's defaults), in the same write.
     /// </summary>
     private void Subscribe(SqliteConnection connection, SqliteTransaction transaction, string userId)
@@ -845,7 +845,7 @@ public sealed class AccountStore
             SubscriptionStore.JoinEveryone(connection, transaction, userId, DateTimeOffset.FromUnixTimeMilliseconds(Now()));
         }
 
-        // F8 item 7: our detector's kept-footage filter carries a rule only, which only an administrator writes: shown to them alone.
+        // Our detector's kept-footage filter carries a rule only, which only an administrator writes: shown to them alone.
         using SqliteCommand role = connection.CreateCommand();
         role.Transaction = transaction;
         role.CommandText = "SELECT role FROM users WHERE id = $id;";
@@ -1005,7 +1005,7 @@ public sealed class AccountStore
 
             if (role != current.Role && Notifications.SubscriptionSync.Switched(connection, transaction))
             {
-                // Only the rows whose default the new role changes (review finding 2).
+                // Only the rows whose default the new role changes.
                 IReadOnlyList<Domain.Notifications.RuleSetting> was = NotificationStore.Rules(connection, transaction, userId, current.Role == Role.Admin);
                 Notifications.SubscriptionSync.Changed(connection, transaction, userId, was, DateTimeOffset.FromUnixTimeMilliseconds(Now()));
             }
@@ -1068,7 +1068,7 @@ public sealed class AccountStore
     }
 
     /// <summary>
-    /// Raised after a user is deleted, with their id: what another database keeps of them goes too (1d Task 15d: their reviewed marks;
+    /// Raised after a user is deleted, with their id: what another database keeps of them goes too (their reviewed marks;
     /// their wrong-detection marks stay, the dataset being the box's).
     /// </summary>
     public event Action<string>? UserDeleted;
@@ -1405,7 +1405,7 @@ public sealed class AccountStore
     /// <summary>The feature levels as stored, by feature id in ordinal order.</summary>
     internal static string WriteFeatures(FeatureLevelDictionary levels) => levels.ToString();
 
-    /// <summary>The stored wire names; empty (a row from before Phase 1b) is what the role held then; a name nobody knows is no permission at all.</summary>
+    /// <summary>The stored wire names; empty (a row from before permissions existed) is what the role held then; a name nobody knows is no permission at all.</summary>
     private static Permissions ReadPermissions(string stored, Role role)
     {
         if (stored.Length == 0)

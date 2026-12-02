@@ -98,9 +98,9 @@ public static class DesiredConfigurationBuilder
             bool records = own.Mode != RecordingMode.Never;
             var camera = new Wire.CameraSettings { Id = stored.Camera.Id, UserName = login.StreamUserName, Password = login.StreamPassword, Retention = Retention(own, camera: true) };
 
-            // The interim scope of recorded reads (Phase 1f): a camera any job that reads recordings is on for, as RecordedReadScope lists them
+            // The interim scope of recorded reads: a camera any job that reads recordings is on for, as RecordedReadScope lists them
             // (a module's jobs with its catch-up and re-index, the second look). An analysis replay reads under its own grant, without this list.
-            // Signed grants replace it (Task 9).
+            // Signed grants replace it.
             camera.Tier2Reads = RecordedReadScope.Grants(own, modules ?? BuiltinModules.Value);
             (ulong mainGeneration, ulong subGeneration) = generations is not null && generations.TryGetValue(stored.Camera.Id, out (ulong Main, ulong Sub) found) ? found : (0UL, 0UL);
             camera.Streams.Add(Stream(Wire.StreamRole.Main, login.MainAddress, own.MainSilenceTimeout, records && own.Streams.Includes(StreamRole.Main), mainGeneration, own.Timestamps, own.Audio));
@@ -169,9 +169,9 @@ public static class DesiredConfigurationBuilder
     }
 
     /// <summary>
-    /// How the voice of a talk reaches a camera, from what its check found (Phase 1e, talk), or null when it takes none this box can send:
+    /// How the voice of a talk reaches a camera, from what its check found (talk), or null when it takes none this box can send:
     /// <list type="bullet">
-    /// <item>The ONVIF backchannel: the address of the stream that offered it (D14), rtsp:// only (the probe and the backchannel do not speak
+    /// <item>The ONVIF backchannel: the address of the stream that offered it, rtsp:// only (the probe and the backchannel do not speak
     /// RTSP over TLS), in its codec and rate when that is PCMA, PCMU or L16.</item>
     /// <item>A maker's API: the talk profile's path on the camera's own web address, which must be plain http (no certificate pin reaches
     /// the media core), in the profile's codec and rate.</item>
@@ -257,9 +257,9 @@ public static class DesiredConfigurationBuilder
             stream.RestartGeneration = generation;
         }
 
-        // recording.audio, resolved for the camera; only a recorded stream writes audio. Off is "absent", as before (D3).
-        // G.726 is recorded as the camera sends it (ms\0E), so D4's fallback never turns it off here. A segment with audio
-        // reaches today's player as its video-only view (D19, Task 7).
+        // recording.audio, resolved for the camera; only a recorded stream writes audio. Off is "absent", as before.
+        // G.726 is recorded as the camera sends it (ms\0E), so the audio fallback never turns it off here. A segment with audio
+        // reaches today's player as its video-only view.
         stream.RecordAudio = recorded && audio;
 
         // Auto is "absent" too: a camera that keeps the default sends what it always sent.
@@ -326,7 +326,7 @@ public static class DesiredConfigurationBuilder
         retention.EventQualityOwn = settings.RetentionEventQualityOwn;
         retention.EventHqPercent = settings.RetentionEventHqShare;
 
-        // D18: unset is the video's retention, which the media core is told by leaving the field out.
+        // Unset is the video's retention, which the media core is told by leaving the field out.
         if (settings.AudioRetentionDays is { } audio)
         {
             retention.AudioRetentionDays = audio;

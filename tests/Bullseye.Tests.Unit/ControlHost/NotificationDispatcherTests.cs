@@ -23,7 +23,7 @@ public sealed class NotificationDispatcherTests
     /// <summary>A host with the given channels registered, a camera "gate" named Gate, and "yard" named Yard. The dispatcher is not started: the tests drive it.</summary>
     private static async Task<ControlHostFixture> HostAsync(params INotificationChannel[] channels)
     {
-        // The counted gate as it was until the camera alarms conversion (F8 item 7): held back here; CameraAlarmsTests has the filters' path.
+        // The counted gate as it was until the camera alarms conversion: held back here; CameraAlarmsTests has the filters' path.
         ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
         {
             CountedBox.Held(services);
@@ -103,13 +103,13 @@ public sealed class NotificationDispatcherTests
         var push = new FakeNotificationChannel("push");
         var email = new FakeNotificationChannel("email");
         await using ControlHostFixture host = await HostAsync(push, email);
-        UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.All);
+        UserRecord userf = AddUser(host, "Userf", Role.Viewer, CameraScope.All);
         string admin = AdminId(host);
 
         await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), Raise(host, SystemEventKinds.CameraOffline, "gate"));
 
         // The admin's matrix has push and e-mail on; the viewer's has push only.
-        Assert.Equal(new[] { admin, vera.Id }.Order(StringComparer.Ordinal), push.Calls.Select(call => call.UserId).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { admin, userf.Id }.Order(StringComparer.Ordinal), push.Calls.Select(call => call.UserId).Order(StringComparer.Ordinal));
         Assert.Equal([admin], email.Calls.Select(call => call.UserId));
         Notice notice = email.Calls.Single().Notice;
         Assert.Equal("Gate is offline", notice.Title);
@@ -158,8 +158,8 @@ public sealed class NotificationDispatcherTests
         (ControlHostFixture host, FakeNotificationChannel push, NotificationDispatcher dispatcher, _) = await SubscribedAsync();
         await using ControlHostFixture owned = host;
         AddCamera(host, "yard", "Yard");
-        UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.NoneExcept("gate"));
-        UserRecord olga = AddUser(host, "Olga", Role.Viewer, CameraScope.NoneExcept("door"));
+        UserRecord userf = AddUser(host, "Userf", Role.Viewer, CameraScope.NoneExcept("gate"));
+        UserRecord userd = AddUser(host, "Userd", Role.Viewer, CameraScope.NoneExcept("door"));
         DateTimeOffset now = host.Time.GetUtcNow();
         var group = new BoxEvent(EventIds.New(now, Random), EventSources.System, SystemEventKinds.CamerasDownTogether, null, EventSeverity.Error, now, null,
             "2 cameras lost their streams at once.", new Dictionary<string, string> { [HealthData.Members] = "gate,yard", [HealthData.Count] = "1" });
@@ -176,14 +176,14 @@ public sealed class NotificationDispatcherTests
         await dispatcher.HandleAsync(new EventChange(ended, EventPhase.Ended), CancellationToken.None);
 
         // The viewer, through their camera offline subscription: the start and the end, naming only the Gate.
-        var hers = push.Calls.Where(call => call.UserId == vera.Id).Select(call => (call.Notice.Title, call.Notice.Body)).ToList();
+        var hers = push.Calls.Where(call => call.UserId == userf.Id).Select(call => (call.Notice.Title, call.Notice.Body)).ToList();
         Assert.Equal(
             [("Gate lost its stream", "The network between the server and the cameras is the likely cause."), ("Gate is back", "Gate lost 1 h 28 min.")],
             hers);
 
         // The admin, through the group's own row; a viewer who may see none of its cameras, nothing.
         Assert.Contains(push.Calls, call => call.UserId == AdminId(host) && call.Notice.Title == "2 cameras lost their streams at once");
-        Assert.DoesNotContain(push.Calls, call => call.UserId == olga.Id);
+        Assert.DoesNotContain(push.Calls, call => call.UserId == userd.Id);
         Assert.Single(push.Calls, call => call.UserId == AdminId(host) && call.Notice.Phase == "started");
     }
 
@@ -463,15 +463,15 @@ public sealed class NotificationDispatcherTests
     {
         var push = new FakeNotificationChannel("push");
         await using ControlHostFixture host = await HostAsync(push);
-        UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.All);
+        UserRecord userf = AddUser(host, "Userf", Role.Viewer, CameraScope.All);
         UserRecord wendy = AddUser(host, "Wendy", Role.Viewer, CameraScope.All);
         var store = host.Services.GetRequiredService<NotificationStore>();
-        store.Save(vera.Id, store.Rules(vera.Id, isAdmin: false), CameraScope.NoneExcept("yard"));
+        store.Save(userf.Id, store.Rules(userf.Id, isAdmin: false), CameraScope.NoneExcept("yard"));
         store.Save(wendy.Id, store.Rules(wendy.Id, isAdmin: false), CameraScope.AllExcept("yard"));
 
         await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), Raise(host, SystemEventKinds.CameraOffline, "gate"));
 
-        Assert.DoesNotContain(vera.Id, push.Calls.Select(call => call.UserId));
+        Assert.DoesNotContain(userf.Id, push.Calls.Select(call => call.UserId));
         Assert.Contains(wendy.Id, push.Calls.Select(call => call.UserId));
     }
 
@@ -502,7 +502,7 @@ public sealed class NotificationDispatcherTests
         await using ControlHostFixture host = await HostAsync(push);
         UserRecord disabled = AddUser(host, "Dora", Role.Viewer, CameraScope.All);
         host.Services.GetRequiredService<AccountStore>().UpdateUser(disabled.Id, new UserChange(null, null, false, null, null, null, null, true));
-        UserRecord invited = AddUser(host, "Ivan", Role.Viewer, CameraScope.All, activate: false);
+        UserRecord invited = AddUser(host, "Userb", Role.Viewer, CameraScope.All, activate: false);
         Assert.Equal(UserStatus.Invited, invited.Status);
 
         await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), Raise(host, SystemEventKinds.CameraOffline, "gate"));
@@ -515,9 +515,9 @@ public sealed class NotificationDispatcherTests
     {
         var push = new FakeNotificationChannel("push");
         await using ControlHostFixture host = await HostAsync(push);
-        UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.NoneExcept("yard"));
+        UserRecord userf = AddUser(host, "Userf", Role.Viewer, CameraScope.NoneExcept("yard"));
         var store = host.Services.GetRequiredService<NotificationStore>();
-        store.Save(vera.Id, [new RuleSetting("recorder_unreachable", true, false), new RuleSetting("storage_problem", true, false)], CameraScope.All);
+        store.Save(userf.Id, [new RuleSetting("recorder_unreachable", true, false), new RuleSetting("storage_problem", true, false)], CameraScope.All);
         NotificationDispatcher dispatcher = host.Services.GetRequiredService<NotificationDispatcher>();
 
         await HandleAsync(dispatcher, Raise(host, SystemEventKinds.StorageProblem, null, "The disk is slow."));
@@ -528,7 +528,7 @@ public sealed class NotificationDispatcherTests
 
         await HandleAsync(dispatcher, Raise(host, SystemEventKinds.RecorderUnreachable, null));
         FakeNotificationChannel.Call[] recorder = [.. push.Calls.Skip(1)];
-        Assert.Equal(new[] { AdminId(host), vera.Id }.Order(StringComparer.Ordinal), recorder.Select(call => call.UserId).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { AdminId(host), userf.Id }.Order(StringComparer.Ordinal), recorder.Select(call => call.UserId).Order(StringComparer.Ordinal));
         Assert.All(recorder, call => Assert.Equal("The recorder is not answering", call.Notice.Title));
         Assert.All(recorder, call => Assert.Equal("#/live", call.Notice.Path));
     }
@@ -683,27 +683,27 @@ public sealed class NotificationDispatcherTests
     {
         var push = new FakeNotificationChannel("push");
         await using ControlHostFixture host = await HostAsync(push);
-        UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.All);
+        UserRecord userf = AddUser(host, "Userf", Role.Viewer, CameraScope.All);
         NotificationDispatcher dispatcher = host.Services.GetRequiredService<NotificationDispatcher>();
 
         await HandleAsync(dispatcher, Raise(host, SystemEventKinds.CameraOffline, "gate"));
-        Assert.Contains(vera.Id, push.Calls.Select(call => call.UserId));
+        Assert.Contains(userf.Id, push.Calls.Select(call => call.UserId));
 
         // Her view scope now leaves the gate out; the next gate event, long after the first, does not reach her.
-        host.Services.GetRequiredService<AccountStore>().UpdateUser(vera.Id, new UserChange(null, null, false, null, null, CameraScope.NoneExcept("yard"), null, null));
+        host.Services.GetRequiredService<AccountStore>().UpdateUser(userf.Id, new UserChange(null, null, false, null, null, CameraScope.NoneExcept("yard"), null, null));
         host.Time.Advance(TimeSpan.FromMinutes(10));
-        int before = push.Calls.Count(call => call.UserId == vera.Id);
+        int before = push.Calls.Count(call => call.UserId == userf.Id);
         await HandleAsync(dispatcher, Raise(host, SystemEventKinds.CameraOffline, "gate"));
 
-        Assert.Equal(before, push.Calls.Count(call => call.UserId == vera.Id));
+        Assert.Equal(before, push.Calls.Count(call => call.UserId == userf.Id));
 
         // And a permission change: without Live she gets nothing for the yard either.
         await HandleAsync(dispatcher, Raise(host, SystemEventKinds.CameraOffline, "yard"));
-        Assert.Equal(before + 1, push.Calls.Count(call => call.UserId == vera.Id));
-        host.Services.GetRequiredService<AccountStore>().UpdateUser(vera.Id, new UserChange(null, null, false, null, Permissions.Playback, null, null, null));
+        Assert.Equal(before + 1, push.Calls.Count(call => call.UserId == userf.Id));
+        host.Services.GetRequiredService<AccountStore>().UpdateUser(userf.Id, new UserChange(null, null, false, null, Permissions.Playback, null, null, null));
         host.Time.Advance(TimeSpan.FromMinutes(10));
         await HandleAsync(dispatcher, Raise(host, SystemEventKinds.CameraOffline, "yard"));
-        Assert.Equal(before + 1, push.Calls.Count(call => call.UserId == vera.Id));
+        Assert.Equal(before + 1, push.Calls.Count(call => call.UserId == userf.Id));
     }
 
     /// <summary>A camera event that started now, in the log.</summary>
@@ -743,15 +743,15 @@ public sealed class NotificationDispatcherTests
     {
         var push = new FakeNotificationChannel("push");
         await using ControlHostFixture host = await HostAsync(push);
-        UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.All);
+        UserRecord userf = AddUser(host, "Userf", Role.Viewer, CameraScope.All);
         UserRecord yardOnly = AddUser(host, "Yvonne", Role.Viewer, CameraScope.NoneExcept("yard"));
-        UserRecord off = AddUser(host, "Olga", Role.Viewer, CameraScope.All);
+        UserRecord off = AddUser(host, "Userd", Role.Viewer, CameraScope.All);
         var store = host.Services.GetRequiredService<NotificationStore>();
         store.Save(off.Id, [new RuleSetting("onvif_profile_m.person", Push: false, Email: false)], CameraScope.All);
 
         await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), RaiseCameraEvent(host, "onvif_profile_m", "person", "gate"));
 
-        Assert.Equal(new[] { AdminId(host), vera.Id }.Order(StringComparer.Ordinal), push.Calls.Select(call => call.UserId).Order(StringComparer.Ordinal));
+        Assert.Equal(new[] { AdminId(host), userf.Id }.Order(StringComparer.Ordinal), push.Calls.Select(call => call.UserId).Order(StringComparer.Ordinal));
         Notice notice = push.Calls[0].Notice;
         Assert.Equal("Gate: person", notice.Title);
         Assert.StartsWith("At ", notice.Body, StringComparison.Ordinal);
@@ -815,7 +815,7 @@ public sealed class NotificationDispatcherTests
         var push = new FakeNotificationChannel("push");
         var email = new FakeNotificationChannel("email");
         await using ControlHostFixture host = await HostAsync(push, email);
-        AddUser(host, "Vera", Role.Viewer, CameraScope.All);
+        AddUser(host, "Userf", Role.Viewer, CameraScope.All);
 
         await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), RaiseCameraEvent(host, "onvif_profile_t", "motion", "gate"));
 
@@ -828,9 +828,9 @@ public sealed class NotificationDispatcherTests
     {
         var push = new FakeNotificationChannel("push");
         await using ControlHostFixture host = await HostAsync(push);
-        UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.All);
+        UserRecord userf = AddUser(host, "Userf", Role.Viewer, CameraScope.All);
         var store = host.Services.GetRequiredService<NotificationStore>();
-        store.Save(vera.Id, [new RuleSetting("onvif_profile_t.motion", Push: true, Email: false)], CameraScope.All);
+        store.Save(userf.Id, [new RuleSetting("onvif_profile_t.motion", Push: true, Email: false)], CameraScope.All);
 
         // The five minutes alone: no break between pushes (NotificationBreakTests has the two together).
         Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer { NotificationBreakTime = TimeSpan.Zero }).IsSaved);
@@ -845,7 +845,7 @@ public sealed class NotificationDispatcherTests
 
         Assert.Single(push.Calls);
         Assert.Equal("Gate: motion", push.Calls[0].Notice.Title);
-        Assert.Equal(vera.Id, push.Calls[0].UserId);
+        Assert.Equal(userf.Id, push.Calls[0].UserId);
 
         host.Time.Advance(TimeSpan.FromMinutes(5));
         await HandleAsync(dispatcher, RaiseCameraEvent(host, "onvif_profile_t", "motion", "gate"));
@@ -878,13 +878,13 @@ public sealed class NotificationDispatcherTests
     {
         var push = new FakeNotificationChannel("push");
         await using ControlHostFixture host = await HostAsync(push);
-        UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.All);
+        UserRecord userf = AddUser(host, "Userf", Role.Viewer, CameraScope.All);
         var store = host.Services.GetRequiredService<NotificationStore>();
-        store.Save(vera.Id, store.Rules(vera.Id, isAdmin: false), CameraScope.NoneExcept("yard"));
+        store.Save(userf.Id, store.Rules(userf.Id, isAdmin: false), CameraScope.NoneExcept("yard"));
 
         await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), RaiseCameraEvent(host, "onvif_profile_m", "vehicle", "gate"));
 
-        Assert.DoesNotContain(vera.Id, push.Calls.Select(call => call.UserId));
+        Assert.DoesNotContain(userf.Id, push.Calls.Select(call => call.UserId));
         Assert.Contains(AdminId(host), push.Calls.Select(call => call.UserId));
     }
 
@@ -896,8 +896,8 @@ public sealed class NotificationDispatcherTests
     {
         var push = new FakeNotificationChannel("push");
         await using ControlHostFixture host = await HostAsync(push);
-        UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.All);
-        host.Services.GetRequiredService<NotificationStore>().Save(vera.Id, [new RuleSetting("onvif_profile_t.motion", Push: true, Email: false)], CameraScope.All);
+        UserRecord userf = AddUser(host, "Userf", Role.Viewer, CameraScope.All);
+        host.Services.GetRequiredService<NotificationStore>().Save(userf.Id, [new RuleSetting("onvif_profile_t.motion", Push: true, Email: false)], CameraScope.All);
 
         await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), RaiseCameraEvent(host, "onvif_profile_t", "motion", "gate"));
 
@@ -910,13 +910,13 @@ public sealed class NotificationDispatcherTests
         var push = new FakeNotificationChannel("push");
         var email = new FakeNotificationChannel("email");
         await using ControlHostFixture host = await HostAsync(push, email);
-        UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.All);
-        host.Services.GetRequiredService<NotificationStore>().Save(vera.Id, [new RuleSetting("onvif_profile_t.audio_alarm", Push: false, Email: true)], CameraScope.All);
+        UserRecord userf = AddUser(host, "Userf", Role.Viewer, CameraScope.All);
+        host.Services.GetRequiredService<NotificationStore>().Save(userf.Id, [new RuleSetting("onvif_profile_t.audio_alarm", Push: false, Email: true)], CameraScope.All);
         CountGlobally(host, new CountedEvent(EventSource.OnvifProfileT, "audio_alarm"));
 
         await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), RaiseCameraEvent(host, "onvif_profile_t", "audio_alarm", "gate"));
 
-        Assert.Equal([vera.Id], email.Calls.Select(call => call.UserId));
+        Assert.Equal([userf.Id], email.Calls.Select(call => call.UserId));
         Assert.Empty(push.Calls);
     }
 
@@ -925,12 +925,12 @@ public sealed class NotificationDispatcherTests
     {
         var push = new FakeNotificationChannel("push");
         await using ControlHostFixture host = await HostAsync(push);
-        UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.All);
+        UserRecord userf = AddUser(host, "Userf", Role.Viewer, CameraScope.All);
 
         await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), RaiseCameraEvent(host, "onvif_profile_t", "tamper", "gate"));
 
         Assert.True(Bullseye.Control.Domain.Filters.CountedLists.None.Counts(null, "onvif_profile_t", "tamper"));
-        Assert.Contains(vera.Id, push.Calls.Select(call => call.UserId));
+        Assert.Contains(userf.Id, push.Calls.Select(call => call.UserId));
     }
 
     [Fact]
@@ -938,8 +938,8 @@ public sealed class NotificationDispatcherTests
     {
         var push = new FakeNotificationChannel("push");
         await using ControlHostFixture host = await HostAsync(push);
-        UserRecord vera = AddUser(host, "Vera", Role.Viewer, CameraScope.All);
-        host.Services.GetRequiredService<NotificationStore>().Save(vera.Id, [new RuleSetting("onvif_profile_t.motion", Push: true, Email: false)], CameraScope.All);
+        UserRecord userf = AddUser(host, "Userf", Role.Viewer, CameraScope.All);
+        host.Services.GetRequiredService<NotificationStore>().Save(userf.Id, [new RuleSetting("onvif_profile_t.motion", Push: true, Email: false)], CameraScope.All);
 
         await HandleAsync(host.Services.GetRequiredService<NotificationDispatcher>(), RaiseCameraEvent(host, "onvif_profile_t", "motion", "gate"));
 

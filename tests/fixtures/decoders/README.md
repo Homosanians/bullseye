@@ -1,7 +1,7 @@
 # Decoder fixtures
 
-One frame's raw output tensors per model family, captured by `tools/AiSpike --conventions --fixtures` (block 1d, Task 1) on
-ONNX Runtime's CPU execution provider. They are the inputs of Task 9's decoder tests: the decoder of each family must turn the
+One frame's raw output tensors per model family, captured by `tools/AiSpike --conventions --fixtures` on
+ONNX Runtime's CPU execution provider. They are the inputs of the decoder tests: the decoder of each family must turn the
 tensors into the boxes listed in `expected` (the spike's own decode, in the coordinates of the 640 x 360 source picture).
 
 | Family | Model file | Output tensors |

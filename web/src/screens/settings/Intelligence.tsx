@@ -666,7 +666,7 @@ export function DetectionCard({ scope }: { scope: SettingsScope }) {
 }
 
 /**
- * Analysis replay (Task 6's settings, drawn here by 9b): the longest span a replay takes, the
+ * Analysis replay's settings: the longest span a replay takes, the
  * warm-up before it, and how much a replay may slow live analysis. Global only, an administrator's.
  */
 export function ReplaySettingsCard({ scope }: { scope: SettingsScope }) {
@@ -887,11 +887,11 @@ function NothingRuns() {
 /**
  * Settings › Intelligence: what detection runs on and with which model, what it costs per camera,
  * how many cameras the server can analyse, the advice, and the dataset of wrong detections, in
- * section tabs (module settings tabs, Task 1): Detection, Background analysis, Models, then one tab per
- * module, its one home (Task 2). The status card stays above the panels. The global layer's drafts
+ * section tabs: Detection, Background analysis, Models, then one tab per
+ * module, its one home. The status card stays above the panels. The global layer's drafts
  * are the area's and the cameras' are the provider's, drawn around every panel: a draft survives a
  * tab switch, and the one Save bar saves them all. With detection off on every
- * camera its cards are not drawn (1f Task 4, Q8): the Detection tab is then detection's home as a
+ * camera its cards are not drawn: the Detection tab is then detection's home as a
  * module's tab is, where it is switched back on.
  */
 export function IntelligenceSection({
@@ -966,7 +966,7 @@ export function IntelligenceSection({
   );
   const configured = scope.stored(MODEL_PATH)?.value;
   const advised = rows.filter((row) => hasAdvice(row.status));
-  // Q8 (1f Task 4): with detection off on every camera its cards are not drawn; its tab is then its
+  // With detection off on every camera its cards are not drawn; its tab is then its
   // home as a module's tab is.
   const detecting = useDetectionShown();
   const modules = useModules();
@@ -985,7 +985,7 @@ export function IntelligenceSection({
   );
   // A module on runs on the AI host with detection off: where it runs stays said.
   const tier2 = [...modulesOn(modules)].some((id) => id !== DETECTION);
-  // 1f Task 19: the modules, the backlog and the re-analysis are an administrator's.
+  // The modules, the backlog and the re-analysis are an administrator's.
   const admin = usePermissions().isAdmin;
   const { backlog, readAt, stale, reloadStale } = useTier2(tier2 && admin);
   const showDetection = tab === 'detection' && detecting;

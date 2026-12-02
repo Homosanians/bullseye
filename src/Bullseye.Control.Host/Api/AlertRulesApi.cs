@@ -113,7 +113,7 @@ public sealed record RulePreviewRowModel(string CameraId, DateTimeOffset At, str
 public sealed record RulePreviewModel(int Count, bool Estimated, IReadOnlyList<RulePreviewRowModel> Rows, bool StaysApproximate);
 
 /// <summary>
-/// The alert rules (1d Task 15b) and "Mute this rule for 1 h".
+/// The alert rules and "Mute this rule for 1 h".
 /// <list type="bullet">
 /// <item><c>GET alert-rules</c>, <c>GET alert-rules/{id}/summary</c>: anyone signed in (the matrix and the feed need the names); a camera the
 /// user may not see is counted, never named.</item>
@@ -437,7 +437,7 @@ public static class AlertRulesApi
         DateTimeOffset until = time.GetUtcNow().AddMinutes(body.Value.Minutes.Value);
         UserRecord user = context.SignedInUser()!;
         bool cameraEvents = rules.Find(id)?.Builtin == BuiltinRules.CameraEvents;
-        // R9: the mute and the pause of the user's own subscription to the rule's filter, in one write; nothing more: a mute is notifications
+        // The mute and the pause of the user's own subscription to the rule's filter, in one write; nothing more: a mute is notifications
         // only.
         try
         {
@@ -697,7 +697,7 @@ public static class AlertRulesApi
     }
 
     /// <summary>
-    /// R9, F5b: once switched, the new tables are the truth, so a rule reads its filter's name and its filter's urgency rule (written through
+    /// Once switched, the new tables are the truth, so a rule reads its filter's name and its filter's urgency rule (written through
     /// <c>filters/{id}</c> and <c>filters/{id}/rules</c>, or synced from this route). Before the switch, as stored.
     /// </summary>
     private static IEnumerable<Rule> FromFilters(IReadOnlyList<Rule> rules, HttpContext context)

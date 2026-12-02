@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # bullseye-updater: the opt-in sidecar that installs a new release of Bullseye when an admin (or the schedule) asks, backs up
-# first and rolls back when the new release does not record again (spec D2-b). It is the only container that holds the Docker
+# first and rolls back when the new release does not record again. It is the only container that holds the Docker
 # socket; Bullseye itself never does. The Updating page (docs/src/content/docs/updating.md) says what it does for users.
 #
 # What it may touch, and nothing else:

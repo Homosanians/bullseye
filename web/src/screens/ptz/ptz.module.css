@@ -347,7 +347,7 @@
   cursor: not-allowed;
 }
 
-/* Click to move (PTZ round 2): a ring where the picture was clicked, for a moment. Above the picture, below the controls; never takes the pointer. */
+/* Click to move: a ring where the picture was clicked, for a moment. Above the picture, below the controls; never takes the pointer. */
 .ptzTarget {
   position: absolute;
   z-index: 2;
@@ -385,7 +385,8 @@
   position: absolute;
   z-index: 4;
   /*
-   * Docked along the left edge, under the heading row, and as tall as its content: it grows down to the controls, whose real height the overlay measures (--ptz-overlay-height;
+   * Docked along the left edge, under the heading row, and as tall as its content: it grows down to the controls, whose real
+   * height the overlay measures (--ptz-overlay-height;
    * 12.5rem until it has), and no further, so the middle of the picture stays free and so does the pad. What does not
    * fit scrolls under the head (.ptzPresets). The sides are --space-2 and the rows' own --space-2 inside them, so a
    * row's hover fill runs nearly edge to edge while every word lines up --space-4 in.
@@ -844,7 +845,7 @@
   pointer-events: none;
 }
 
-/* ---------- follow (1k D12) ---------- */
+/* ---------- follow ---------- */
 
 /*
  * The Following badge, Stop and the end of a follow, at the top right of a camera's tile (patterns/live-timeline.md,
@@ -894,7 +895,7 @@
 
 /*
  * The auto-follow status beside the badge (FollowStatus): "Auto-follow: everything" while nothing is
- * followed, "Person, started by Anna" beside Following while a follow runs. The badge's chip, on its backdrop; it wraps
+ * followed, "Person, started by Usera" beside Following while a follow runs. The badge's chip, on its backdrop; it wraps
  * rather than being cut, so a phone reads it whole without a tooltip.
  */
 .followChip {

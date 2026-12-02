@@ -12,7 +12,7 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1g Task 5: smart search's scenes and text vectors, and every path that deletes its rows: the scene sweep (footage gone,
+/// Smart search's scenes and text vectors, and every path that deletes its rows: the scene sweep (footage gone,
 /// <c>smart_search.vector_days</c>), the events purge and the module's data delete. Vectors are synthetic.
 /// </summary>
 public sealed class SmartSearchStoresTests : IDisposable

@@ -417,7 +417,7 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
                 throw new CameraExistsException(camera.Id);
             }
 
-            // In the same transaction, so no one ever sees the camera without the scopes having taken it in or left it out (D4).
+            // In the same transaction, so no one ever sees the camera without the scopes having taken it in or left it out.
             ScopesFollow(connection, transaction, user => ScopeRules.CameraAdded(user, camera.Id, addedByUserId), scope => scope.Forgetting(camera.Id));
             return database.NextConfigVersion(connection, transaction);
         });
@@ -691,7 +691,7 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
 
     /// <summary>
     /// Keeps what the camera said of its audio, in place of what was kept. When what it says of talk changed, the configuration version
-    /// moves on in the same transaction: the media core's talk target comes from it (Phase 1e, Task 18).
+    /// moves on in the same transaction: the media core's talk target comes from it.
     /// </summary>
     /// <returns>False when there is no such camera.</returns>
     public bool SaveAudioFacts(string id, CameraAudioFacts facts)
@@ -729,7 +729,7 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
         });
     }
 
-    /// <summary>What every camera's check found of talk (Phase 1e): a camera never checked, or whose facts cannot be read, is not listed.</summary>
+    /// <summary>What every camera's check found of talk: a camera never checked, or whose facts cannot be read, is not listed.</summary>
     public IReadOnlyDictionary<string, Talk.TalkFacts> AllTalkFacts()
     {
         using SqliteConnection connection = database.Connect();
@@ -792,7 +792,7 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
                 settings.ExecuteNonQuery();
             }
 
-            // Its zones (1d D9) have no foreign key: they go here, in the same transaction.
+            // Its zones have no foreign key: they go here, in the same transaction.
             using (SqliteCommand zones = connection.CreateCommand())
             {
                 zones.Transaction = transaction;
@@ -801,7 +801,7 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
                 zones.ExecuteNonQuery();
             }
 
-            // Its sub-to-main offset (1f Task 8) has no foreign key either; a measurement landing later is refused (StreamOffsetStore).
+            // Its sub-to-main offset has no foreign key either; a measurement landing later is refused (StreamOffsetStore).
             using (SqliteCommand offsets = connection.CreateCommand())
             {
                 offsets.Transaction = transaction;
@@ -840,7 +840,7 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
     }
 
     /// <summary>
-    /// Raised when a camera was added or deleted, after the commit, on the writing thread (the analysis pusher, 1d Task 12b, wakes on it).
+    /// Raised when a camera was added or deleted, after the commit, on the writing thread (wakes on it).
     /// A handler only takes note.
     /// </summary>
     public event Action? Changed;

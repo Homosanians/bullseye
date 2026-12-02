@@ -13,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// Home and Away, Task 3 (spec 2026-11-23): a filter's Mode condition matches the mode an event started in (<c>events.mode</c>). An event from
+/// Home and Away: a filter's Mode condition matches the mode an event started in (<c>events.mode</c>). An event from
 /// before modes existed has no mode and matches no Mode condition. The wire form is <c>{"kind": "mode", "include": ["away"]}</c>.
 /// </summary>
 public sealed class ModeConditionTests
@@ -22,7 +22,7 @@ public sealed class ModeConditionTests
 
     private static readonly FilterContext Context = new([], TimeZoneInfo.Utc);
 
-    private static readonly ModeActor Anna = new(ModeActor.User, "u-anna", "Anna");
+    private static readonly ModeActor Usera = new(ModeActor.User, "u-usera", "Usera");
 
     private static FilterEvent In(string? mode) => new("e", "gate", "server_analytics", "person", Start, []) { Mode = mode };
 
@@ -77,9 +77,9 @@ public sealed class ModeConditionTests
         OpenEvents open = host.Services.GetRequiredService<OpenEvents>();
         EventRules rules = host.Services.GetRequiredService<EventRules>();
 
-        clock.Switch(BuiltInModes.Away, ManualHold.Indefinite, Anna);
+        clock.Switch(BuiltInModes.Away, ManualHold.Indefinite, Usera);
         BoxEvent inAway = open.Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "gate", "m1", EventSeverity.Info, "Motion");
-        clock.Switch(BuiltInModes.Home, ManualHold.Indefinite, Anna);
+        clock.Switch(BuiltInModes.Home, ManualHold.Indefinite, Usera);
         BoxEvent inHome = open.Ensure(CameraEventSources.ProfileT, CameraEventKinds.Motion, "yard", "m2", EventSeverity.Info, "Motion");
 
         // An update after the switch reads the mode the event started in, never the mode of the moment.

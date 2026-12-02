@@ -10,9 +10,9 @@ namespace Bullseye.Contracts.Media;
 public static class ContractRevision
 {
     /// <summary>
-    /// The revision of this build. Revision 1 is the contract of Phase 1; revision 2 adds locked ranges, which a media core of
+    /// The revision of this build. Revision 1 is the first release's contract; revision 2 adds locked ranges, which a media core of
     /// revision 1 ignores; revision 3 adds the footage of counted events (<c>SetEventFootage</c>), which an older one answers UNIMPLEMENTED;
-    /// revision 4 adds recorded reads (<c>ReadRecorded</c>, Phase 1f D4), which an older one answers UNIMPLEMENTED.
+    /// revision 4 adds recorded reads (<c>ReadRecorded</c>), which an older one answers UNIMPLEMENTED.
     /// </summary>
     public const int Current = 4;
 

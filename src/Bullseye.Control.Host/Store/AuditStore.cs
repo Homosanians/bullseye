@@ -197,7 +197,7 @@ public sealed class AuditStore(LogDatabase database)
         long before = olderThan.ToUnixTimeMilliseconds();
         int removed = Batches("DELETE FROM audit WHERE id IN (SELECT id FROM audit WHERE at_ms < $value ORDER BY at_ms LIMIT $batch);", before, batch);
 
-        // F3 (R6): the notice log is kept like the audit log, by the same age. Its rows are not counted with the audit's.
+        // The notice log is kept like the audit log, by the same age. Its rows are not counted with the audit's.
         Batches("DELETE FROM notice_log WHERE id IN (SELECT id FROM notice_log WHERE at_ms < $value ORDER BY at_ms LIMIT $batch);", before, batch);
 
         // The row just past the newest $value, and everything before it, found again at each write so rows added meanwhile count; no row at

@@ -7,7 +7,7 @@ using Bullseye.Ai.Testing;
 namespace Bullseye.Tests.Unit.Ai;
 
 /// <summary>
-/// 1h Task 4: the five-point alignment to ArcFace's 112 px template. The reference values are the spike's own <c>similarity()</c>
+/// The five-point alignment to ArcFace's 112 px template. The reference values are the spike's own <c>similarity()</c>
 /// (Umeyama, as insightface's alignment) run on the same points (<c>tools/Tier2Spike/bench/faces_bench.py</c>, PR 370).
 /// </summary>
 public sealed class FaceAlignTests

@@ -10,7 +10,7 @@ import { LICENCE_WORDS, runsOn, stateWords } from './ModuleTab';
 import styles from './settings.module.css';
 
 /*
- * Settings › Modules (module settings tabs, Task 2): a list of the modules the server has, as the
+ * Settings › Modules: a list of the modules the server has, as the
  * Cameras page lists cameras. A row opens the module's home, its tab on Settings › Intelligence,
  * where it is switched on and set. Nothing is edited here, so there is no Save bar, and the Cameras
  * cell says what is saved. Nothing here names a module: all of it is read from `GET modules`.

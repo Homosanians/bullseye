@@ -28,7 +28,7 @@ const ZOOM_KEYS: Partial<Record<string, 'in' | 'out' | 'reset'>> = {
 
 /**
  * Where the picture is zoomed. The large picture takes everything: the plain wheel, double-click and
- * double-tap, the arrow keys. A tile of the grid (Task 76) takes only what the page does not need:
+ * double-tap, the arrow keys. A tile of the grid takes only what the page does not need:
  * Ctrl+wheel and a pinch zoom, a drag pans a zoomed tile, and a click or a double-click stays what it
  * is there (it opens the camera).
  */
@@ -68,7 +68,7 @@ export function useStageZoom<E extends HTMLElement = HTMLDivElement>(
   fit: PictureFit = DEFAULT_FIT,
   place: ZoomPlace = 'stage',
   /**
-   * While true (PTZ click to move, PTZ round 2), a single click or tap of the large picture hands its point to
+   * While true (PTZ click to move), a single click or tap of the large picture hands its point to
    * `centering` at once; a double-click then does nothing more.
    */
   singleClick?: RefObject<boolean>,

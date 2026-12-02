@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { FRAME_BYTES, FRAME_SAMPLES, TALK_RATE, createTalkFramer } from './talkWorklet.js';
 
 /*
- * The talk worklet's resampler and framer (Task 19, D15): whatever the audio context's rate, the
+ * The talk worklet's resampler and framer: whatever the audio context's rate, the
  * box gets 640-byte frames of 16 kHz mono signed 16-bit little-endian PCM.
  */
 

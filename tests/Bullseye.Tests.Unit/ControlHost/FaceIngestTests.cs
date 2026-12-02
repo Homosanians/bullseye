@@ -17,8 +17,8 @@ using Google.Protobuf;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1h Task 6: a person track's face jobs are queued (D2), and a done job's face crops become enrichments, crop files, vectors and one
-/// <c>server_analytics.face</c> event per track, named only against the people an admin enrolled (D4) and through the middle tier (D5), on
+/// A person track's face jobs are queued, and a done job's face crops become enrichments, crop files, vectors and one
+/// <c>server_analytics.face</c> event per track, named only against the people an admin enrolled and through the middle tier, on
 /// a real log database, event store, settings and crop folder. Vectors are synthetic (<see cref="FakeFaceFamily.VectorOf"/>); crops are
 /// placeholder bytes. No real face.
 /// </summary>
@@ -433,7 +433,7 @@ public sealed class FaceIngestTests : IDisposable
         Assert.False(face.Data.ContainsKey("identityId"));
         Assert.False(face.Data.ContainsKey("suggestion"));
         Assert.Equal("[]", face.Data[EnrichmentIngest.ListsData]);
-        // 1h Task 11: so no list's filter fires "Ann" from small crops, on any list she is on.
+        // So no list's filter fires "Ann" from small crops, on any list she is on.
         Assert.False(face.Data.ContainsKey(EnrichmentIngest.ListIdentitiesData));
         Assert.All(_enrichments.ForObject(first.ObjectId!, "faces"), row => Assert.Null(row.SearchKey));
     }
@@ -572,7 +572,7 @@ public sealed class FaceIngestTests : IDisposable
     [Fact]
     public void Each_outcome_writes_what_the_face_conditions_read_and_a_re_decide_to_a_name_clears_unknown_face()
     {
-        // 1h Task 13 follow-up: identity_match reads identityId with its word, unknown_face reads unknownFace; a suggestion is unknown.
+        // Identity_match reads identityId with its word, unknown_face reads unknownFace; a suggestion is unknown.
         (string ann, _) = Enrol(Ann, "Ann", onList: false);
         Tier2QueuedJob unknownJob = ConfirmedPerson(track: 1);
         _faces.Accept(unknownJob, Reply(unknownJob, Crop(Stranger)));

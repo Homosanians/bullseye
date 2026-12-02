@@ -4,7 +4,7 @@ using Bullseye.Control.Domain.SmartSearch;
 namespace Bullseye.Tests.Unit.Control;
 
 /// <summary>
-/// 1g Task 8 (D3, D13 amended): an owner scores by its best row, never an average; the words come from the model's measured bands for
+/// An owner scores by its best row, never an average; the words come from the model's measured bands for
 /// the query's language, read from its script.
 /// </summary>
 public sealed class SmartSearchRankingTests

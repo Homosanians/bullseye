@@ -12,7 +12,7 @@ public enum FilterRuleRefusal
     /// <summary>Written.</summary>
     None,
 
-    /// <summary>Only admins write rules ("The admin makes such rules").</summary>
+    /// <summary>Only admins write rules.</summary>
     NotAdmin,
 
     /// <summary>There is no such filter.</summary>
@@ -21,10 +21,10 @@ public enum FilterRuleRefusal
     /// <summary>There is no such rule.</summary>
     NoRule,
 
-    /// <summary>The filter has a rule of this kind already: one per filter and kind (F4's precondition for the routes).</summary>
+    /// <summary>The filter has a rule of this kind already: one per filter and kind (a precondition for the routes).</summary>
     Exists,
 
-    /// <summary>A rule acts box-wide: it goes on a public filter only, never on conditions a viewer edits (PR 137's review).</summary>
+    /// <summary>A rule acts box-wide: it goes on a public filter only, never on conditions a viewer edits (PR 137).</summary>
     NotPublic,
 
     /// <summary>The caller's check inside the write refused it.</summary>
@@ -32,8 +32,8 @@ public enum FilterRuleRefusal
 }
 
 /// <summary>
-/// The rules on filters (R5), in the control database (<c>filter_rules</c>). Only admins write them: every write here takes the
-/// writer and refuses anyone else (there are no routes until F5; they will ask the same). The one-shot migration writes inside its own
+/// The rules on filters, in the control database (<c>filter_rules</c>). Only admins write them: every write here takes the
+/// writer and refuses anyone else (the routes ask the same). The one-shot migration writes inside its own
 /// transaction (<see cref="Insert"/>). A row whose params this release cannot read is kept, and does nothing. May be used from several threads.
 /// </summary>
 public sealed class FilterRuleStore(ControlDatabase database, TimeProvider time)
@@ -135,7 +135,7 @@ public sealed class FilterRuleStore(ControlDatabase database, TimeProvider time)
                 return (null, FilterRuleRefusal.NotPublic);
             }
 
-            // One rule of a kind per filter (F4's precondition 8): checked inside the write, which the database's one writer serialises.
+            // One rule of a kind per filter: checked inside the write, which the database's one writer serialises.
             using SqliteCommand same = connection.CreateCommand();
             same.Transaction = transaction;
             same.CommandText = "SELECT 1 FROM filter_rules WHERE filter_id = $filter AND kind = $kind;";
@@ -232,12 +232,12 @@ public sealed class FilterRuleStore(ControlDatabase database, TimeProvider time)
         });
     }
 
-    /// <summary>The follow rules (1k D13) that name <paramref name="cameraId"/>, as the write sees them.</summary>
+    /// <summary>The follow rules that name <paramref name="cameraId"/>, as the write sees them.</summary>
     public static IReadOnlyList<FilterRule> FollowRulesOf(SqliteConnection connection, SqliteTransaction? transaction, string cameraId) =>
         [.. All(connection, transaction).Where(rule => rule.Params is PtzAutotrackParams target && string.Equals(target.CameraId, cameraId, StringComparison.Ordinal))];
 
     /// <summary>
-    /// An admin makes <paramref name="filterId"/> the one filter that starts the camera's follows (1k D13), or none with null, in one write: the rule on that
+    /// An admin makes <paramref name="filterId"/> the one filter that starts the camera's follows, or none with null, in one write: the rule on that
     /// filter made (or turned on), and the camera's rule on any other filter removed. Two such writes at once never leave two filters starting one camera.
     /// <paramref name="check"/> runs inside the write before a rule is made; false refuses it (<see cref="FilterRuleRefusal.Checked"/>).
     /// </summary>

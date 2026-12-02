@@ -3,12 +3,12 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Xunit.Abstractions;
 using Xunit.Sdk;
-using static Bullseye.Tests.E2E.Phase1bRig;
+using static Bullseye.Tests.E2E.BoxRig;
 
 namespace Bullseye.Tests.E2E;
 
 /// <summary>
-/// Smart search from the outside (1g Task 17), through the real stack deploy/e2e.sh starts, with the e2e image's fakes: CameraSim's two
+/// Smart search from the outside, through the real stack deploy/e2e.sh starts, with the e2e image's fakes: CameraSim's two
 /// redwalk cameras (one clip: a red figure in a magenta outline walks past a parked blue car), the colorblob detector, which takes the
 /// outline for a person and does not see the blue car, and the fake towers, which read a picture's mean colour and a sentence's colour
 /// words. One walk of three steps:

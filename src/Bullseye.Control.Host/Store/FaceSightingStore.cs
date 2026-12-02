@@ -7,7 +7,7 @@ namespace Bullseye.Control.Host.Store;
 public readonly record struct HeldSpan(string CameraId, DateTimeOffset Start, DateTimeOffset End);
 
 /// <summary>
-/// What face retention never deletes, computed by the caller from the other database (1h Task 8): the objects of the events a case holds
+/// What face retention never deletes, computed by the caller from the other database: the objects of the events a case holds
 /// and of the spans its clips cover, and the crop files a sample names.
 /// </summary>
 public sealed record FaceHolds(IReadOnlyCollection<string> EventIds, IReadOnlyCollection<HeldSpan> Spans, IReadOnlySet<string> Crops)
@@ -17,12 +17,12 @@ public sealed record FaceHolds(IReadOnlyCollection<string> EventIds, IReadOnlyCo
 }
 
 /// <summary>
-/// The face data of sightings in <c>logs.sqlite</c> (1h Task 3, D6): per crop kept, one <c>enrichments</c> row of kind <c>face</c>
+/// The face data of sightings in <c>logs.sqlite</c>: per crop kept, one <c>enrichments</c> row of kind <c>face</c>
 /// naming its crop file, and the crops' vectors in <c>embeddings</c> (owner an object, kind <c>face</c>). Rows are found by their kind,
 /// never by the module that wrote them: the core names no module (the amendment). A face enrichment's <c>search_key</c> is the id of the identity it named, null while the face is unknown. This is
-/// where that data is deleted short of the events purge and the module delete: a person's sightings (D11), unknown faces after
+/// where that data is deleted short of the events purge and the module delete: a person's sightings, unknown faces after
 /// <c>analysis.unknown_face_days</c>, and the vectors of unnamed faces after <see cref="Bullseye.Control.Domain.Settings.SettingPaths.FaceEmbeddingDays"/> (the callers turn
-/// the settings into cutoffs: <see cref="Faces.FaceRetentionSweep"/>, Task 8). A person's gallery is not here: it is <see cref="FaceSampleStore"/>'s. Every delete takes the
+/// the settings into cutoffs: <see cref="Faces.FaceRetentionSweep"/>). A person's gallery is not here: it is <see cref="FaceSampleStore"/>'s. Every delete takes the
 /// rows in one transaction and the crop files they named after it commits: only files inside <c>cropFolder</c>, and none at all without one,
 /// so a row naming anything else (another module's crop, a step out of the folder) never deletes it. The sweeps never take the faces of
 /// objects named in <see cref="FaceHolds"/>, nor a file a sample names. May be used from several threads at once.
@@ -44,7 +44,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     }
 
     /// <summary>
-    /// An object a case holds (1h Task 8): its event is a clip's, or its span meets a clip's on its camera (a clip's end is not part of
+    /// An object a case holds: its event is a clip's, or its span meets a clip's on its camera (a clip's end is not part of
     /// it). Read from <c>$held_events</c> and <c>$held_spans</c> (<see cref="AddHolds"/>).
     /// </summary>
     private static string Held(string owner) => $"""
@@ -101,7 +101,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         $"EXISTS (SELECT 1 FROM enrichments n WHERE n.object_id = {owner} AND n.kind = 'face' AND n.search_key IS NOT NULL)";
 
     /// <summary>
-    /// Stores one face job's answer about one object (1h Task 6): its face rows (each naming its crop file) and their vectors, one vector per
+    /// Stores one face job's answer about one object: its face rows (each naming its crop file) and their vectors, one vector per
     /// row under the row's id, in one transaction. A row or vector already there is left as it is (a job tried again). With
     /// <paramref name="replace"/> (a re-index) the object's face rows and vectors go first, and the crops they named are returned in
     /// <paramref name="gone"/> for the caller to delete once this has committed. False when the object is gone: nothing is written.
@@ -281,7 +281,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     }
 
     /// <summary>
-    /// A person merged into another (1h Task 16b): the tracks said not to be <paramref name="fromId"/> are not <paramref name="intoId"/>, and
+    /// A person merged into another: the tracks said not to be <paramref name="fromId"/> are not <paramref name="intoId"/>, and
     /// the samples matched keep their person's id. Idempotent.
     /// </summary>
     private static void RepointCorrections(SqliteConnection connection, SqliteTransaction transaction, string fromId, string intoId)
@@ -298,7 +298,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         command.ExecuteNonQuery();
     }
 
-    /// <summary>A person deleted (1h D11): every row of the corrections that names them goes. How many went.</summary>
+    /// <summary>A person deleted: every row of the corrections that names them goes. How many went.</summary>
     public int ForgetPerson(string identityId)
     {
         ArgumentNullException.ThrowIfNull(identityId);
@@ -319,7 +319,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     public sealed record SplitRow(string SplitId, string ObjectId, bool Apart);
 
     /// <summary>
-    /// Split off (PR 548 review): records split <paramref name="splitId"/>, the tracks <paramref name="apart"/> moved out
+    /// Split off (PR 548): records split <paramref name="splitId"/>, the tracks <paramref name="apart"/> moved out
     /// of a group and the tracks <paramref name="kept"/> left in it, in <c>faces_group_splits</c>, so the unknown face groups never join the
     /// two sides. Only that table is written, in one transaction: no face, vector, track or crop is touched, and a row already there is left
     /// as it is (the same split again changes nothing). Returns how many rows were added.
@@ -375,7 +375,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
 
     /// <summary>
     /// One face of a module's: the camera of its object and its crop file (null when it kept none); null when there is no such face
-    /// (1h Task 11: the picture of a face list's push).
+    /// (the picture of a face list's push).
     /// </summary>
     public (string CameraId, string? CropRef)? Crop(string module, string id)
     {
@@ -434,7 +434,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     }
 
     /// <summary>
-    /// The face events of these ids (a page of results' tracks, 1h Task 13), newest first, each with whether its track still has a face of
+    /// The face events of these ids (a page of results' tracks), newest first, each with whether its track still has a face of
     /// <paramref name="module"/>; an id that is no face event of <paramref name="source"/> and <paramref name="kind"/> is left out.
     /// </summary>
     public IReadOnlyList<FaceEventRow> EventsByIds(IReadOnlyCollection<string> eventIds, string source, string kind, string module)
@@ -480,7 +480,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     /// <summary>
     /// The newest face vectors of <paramref name="module"/>, at most <paramref name="scan"/> of them by <c>embeddings_by_module_time</c>, whose
     /// face row still names its crop, each with the person its track names (a face of it with a <c>search_key</c>) or null: what unknown faces
-    /// are grouped from, the named ones only linking (1h D9), newest first, and whether the scan was read to its budget (older faces were left
+    /// are grouped from, the named ones only linking, newest first, and whether the scan was read to its budget (older faces were left
     /// out). The caller drops small faces, cameras the user may not watch and unknown faces past their camera's retention.
     /// </summary>
     public (IReadOnlyList<UnknownFaceRow> Rows, bool ScanFull) Unknown(string module, int scan)
@@ -531,7 +531,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     }
 
     /// <summary>
-    /// The faces of the tracks <paramref name="objectIds"/> as <see cref="Unknown"/> reads them, whatever their age (PR 548 re-review: the sides
+    /// The faces of the tracks <paramref name="objectIds"/> as <see cref="Unknown"/> reads them, whatever their age (PR 548: the sides
     /// of a split past the newest faces grouped still hold it), by <c>embeddings_by_owner</c>.
     /// </summary>
     public IReadOnlyList<UnknownFaceRow> FacesOf(string module, IReadOnlyCollection<string> objectIds)
@@ -621,7 +621,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         return ReadIds(command);
     }
 
-    /// <summary>The objects with a face of <paramref name="module"/> that named <paramref name="identityId"/> (a person's delete, 1h Task 16).</summary>
+    /// <summary>The objects with a face of <paramref name="module"/> that named <paramref name="identityId"/> (a person's delete).</summary>
     public IReadOnlyList<string> NamingObjects(string identityId, string module)
     {
         ArgumentNullException.ThrowIfNull(identityId);
@@ -635,8 +635,8 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     }
 
     /// <summary>
-    /// Makes the faces of <paramref name="module"/> that named <paramref name="fromId"/> name <paramref name="intoId"/> (a merge of two people,
-    /// 1h Task 16b): by the search key, exactly. How many changed; none the second time.
+    /// Makes the faces of <paramref name="module"/> that named <paramref name="fromId"/> name <paramref name="intoId"/> (a merge of two people):
+    /// by the search key, exactly. How many changed; none the second time.
     /// </summary>
     public int Repoint(string fromId, string intoId, string module)
     {
@@ -663,7 +663,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     /// <summary>
     /// The face events (<paramref name="source"/>, <paramref name="kind"/>) whose data names <paramref name="identityId"/> under
     /// <paramref name="identityKey"/> or suggests them under <paramref name="suggestionKey"/> (a JSON object with its own <c>identityId</c>),
-    /// compared exactly, never by a pattern: what a person's delete rewrites (1h D11), and how it finds the sightings a suggestion alone ties
+    /// compared exactly, never by a pattern: what a person's delete rewrites, and how it finds the sightings a suggestion alone ties
     /// to them, since a suggestion carries no search key.
     /// </summary>
     public IReadOnlyList<ClaimRow> Claiming(string identityId, string source, string kind, string identityKey, string suggestionKey, string objectKey)
@@ -820,14 +820,14 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
     }
 
     /// <summary>
-    /// Deletes every face enrichment and face vector of <paramref name="objectIds"/> (a deleted person's sightings, D11), and then the
+    /// Deletes every face enrichment and face vector of <paramref name="objectIds"/> (a deleted person's sightings), and then the
     /// crop files they named. The objects and their events stay. Returns how many rows went.
     /// </summary>
     public int DeleteObjects(IReadOnlyCollection<string> objectIds) => DeleteObjects(objectIds, null);
 
     /// <summary>
     /// As <see cref="DeleteObjects(IReadOnlyCollection{string})"/>, only the face rows and vectors of <paramref name="module"/> (a person's
-    /// delete, 1h Task 16): another module's rows on the same objects stay, whatever their kind. With a module the log is not emptied
+    /// delete): another module's rows on the same objects stay, whatever their kind. With a module the log is not emptied
     /// here: the person's delete empties it once at its end (<see cref="Checkpoint"/>).
     /// </summary>
     public int DeleteObjects(IReadOnlyCollection<string> objectIds, string? module)
@@ -982,7 +982,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         }
     }
 
-    /// <summary>Empties the log, so no page a delete freed or an update replaced keeps face data there (a person's delete, 1h Task 16).</summary>
+    /// <summary>Empties the log, so no page a delete freed or an update replaced keeps face data there (a person's delete).</summary>
     /// <param name="patient">Tried a few times with short waits (off a request); otherwise once, never waiting.</param>
     /// <returns>True when the log was emptied.</returns>
     public bool Checkpoint(bool patient) => patient ? WalCheckpoint.Truncate(database.Connect) : WalCheckpoint.TryOnce(database.Connect);

@@ -40,7 +40,7 @@ public sealed class AnalysisConfigurationBuilderTests
             SettingsResolver.Resolve(BuiltInDefaults.Settings, global, null).Settings,
             [new AnalysisCameraInput("gate", SettingsResolver.Resolve(BuiltInDefaults.Settings, global, null).Settings, Ptz: false, [])]).Cameras.Single().WeakFloor;
 
-        // F7: off, the AI host is told nothing new (0 keeps nothing weak), even with a floor stored.
+        // keep_weak off: the AI host is told nothing new (0 keeps nothing weak), even with a floor stored.
         Assert.False(BuiltInDefaults.Settings.DetectionKeepWeak);
         Assert.Equal(0, Floor(Global));
         Assert.Equal(0, Floor(Global with { DetectionWeakFloor = 0.15 }));

@@ -16,14 +16,14 @@ public sealed class PushApiTests
     {
         await UsersApiTests.CreateAsync(host.Client, new
         {
-            name = "Vera",
+            name = "Userf",
             level = "viewOnly",
             viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() },
             password = "a-long-enough-password",
         });
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
-        return vera;
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(userf, "Userf");
+        return userf;
     }
 
     [Fact]
@@ -31,12 +31,12 @@ public sealed class PushApiTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await UsersApiTests.SignInAdminAsync(host);
-        HttpClient vera = await VeraAsync(host);
+        HttpClient userf = await VeraAsync(host);
         using var adminsPhone = new PushTestDevice();
         using var verasPhone = new PushTestDevice();
 
         (HttpStatusCode added, JsonElement adminDevice) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync(Subscriptions, Body(adminsPhone, "https://fcm.googleapis.com/fcm/send/admin")));
-        (_, JsonElement veraDevice) = await UsersApiTests.ReadAsync(await vera.PostAsJsonAsync(Subscriptions, Body(verasPhone, "https://web.push.apple.com/vera", "Safari on iPhone")));
+        (_, JsonElement veraDevice) = await UsersApiTests.ReadAsync(await userf.PostAsJsonAsync(Subscriptions, Body(verasPhone, "https://web.push.apple.com/userf", "Safari on iPhone")));
 
         Assert.Equal(HttpStatusCode.Created, added);
         Assert.Equal("Chrome on Android", adminDevice.GetProperty("label").GetString());
@@ -45,7 +45,7 @@ public sealed class PushApiTests
 
         // Each lists their own device alone; the answer never holds the address or the keys.
         (_, JsonElement admins) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Subscriptions));
-        (_, JsonElement veras) = await UsersApiTests.ReadAsync(await vera.GetAsync(Subscriptions));
+        (_, JsonElement veras) = await UsersApiTests.ReadAsync(await userf.GetAsync(Subscriptions));
         Assert.Equal([adminDevice.GetProperty("id").GetString()], admins.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString()));
         Assert.Equal([veraDevice.GetProperty("id").GetString()], veras.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString()));
         string text = admins.GetRawText() + veras.GetRawText() + adminDevice.GetRawText();
@@ -53,9 +53,9 @@ public sealed class PushApiTests
         Assert.DoesNotContain(adminsPhone.P256dhText, text, StringComparison.Ordinal);
         Assert.DoesNotContain(adminsPhone.AuthText, text, StringComparison.Ordinal);
 
-        // Vera cannot remove the admin's device: it answers as one that does not exist.
+        // Userf cannot remove the admin's device: it answers as one that does not exist.
         string adminId = adminDevice.GetProperty("id").GetString()!;
-        using HttpResponseMessage refused = await vera.DeleteAsync($"{Subscriptions}/{adminId}");
+        using HttpResponseMessage refused = await userf.DeleteAsync($"{Subscriptions}/{adminId}");
         Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
         (_, JsonElement stillThere) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Subscriptions));
         Assert.Single(stillThere.GetProperty("items").EnumerateArray());

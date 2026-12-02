@@ -34,7 +34,7 @@ export interface FilterColumnProps {
   /** The cameras' names, for others' filters read here. */
   cameraName: (id: string) => string;
   /**
-   * A wide screen edits in the middle column (E2 review): the row's pencil opens it there.
+   * A wide screen edits in the middle column: the row's pencil opens it there.
    * Absent: the editor sits under the row.
    */
   editingElsewhere?: { id: string | null; onEdit: (id: string | null) => void };

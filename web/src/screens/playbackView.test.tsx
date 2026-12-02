@@ -597,7 +597,7 @@ test('every control of the bar can be reached with Tab, in the order it reads', 
     await within(bar).findByRole('button', { name: 'Zoom' });
     await within(bar).findByRole('radio', { name: /High quality/ });
     await within(bar).findByRole('button', { name: 'Keyboard shortcuts' });
-    // Gate keeps sound: the speaker follows play/pause (Task 13).
+    // Gate keeps sound: the speaker follows play/pause.
     await within(bar).findByRole('button', { name: 'Turn sound on' });
     const pause = await within(bar).findByRole('button', { name: 'Pause' });
     act(() => {

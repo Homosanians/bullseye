@@ -3,13 +3,13 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Faces;
 
 /// <summary>
-/// The faces' crop files (1h D7), kept by the one owner of <c>&lt;data&gt;/crops/</c> (<see cref="EnrichmentCropStore"/>, VMS-1) in two
+/// The faces' crop files, kept by the one owner of <c>&lt;data&gt;/crops/</c> (<see cref="EnrichmentCropStore"/>, VMS-1) in two
 /// folders:
 /// <list type="bullet">
 /// <item>A sighting's crop under the module's own folder: it follows its object and unknown-face retention, and the folder is held under
 /// the manifest's <c>cropCapMiB</c> (1 GiB), oldest first.</item>
 /// <item>A gallery sample's crop under <see cref="GalleryFolder"/>, which no cap reaches: its own copy of the sighting's file, never the
-/// sighting's <c>crop_ref</c> (PR 183's review), kept until the sample is removed or its person deleted.</item>
+/// sighting's <c>crop_ref</c> (PR 183), kept until the sample is removed or its person deleted.</item>
 /// </list>
 /// The crop sweep takes only files no <c>enrichments</c> or <c>faces_samples</c> row names, so neither folder loses a named file to it.
 /// </summary>
@@ -50,7 +50,7 @@ public sealed class FaceCropStore(EnrichmentCropStore crops, string module)
     }
 
     /// <summary>
-    /// Writes an uploaded photo's face crop into the gallery folder, by person and day (1h Q6); returns its ref. The bytes are the crop the
+    /// Writes an uploaded photo's face crop into the gallery folder, by person and day; returns its ref. The bytes are the crop the
     /// AI host cut, its metadata stripped (<see cref="FacePhotos.StripMetadata"/>); the photo itself is never written.
     /// </summary>
     public string WriteGallery(string identityId, string name, DateTimeOffset day, ReadOnlySpan<byte> jpeg) => crops.Write(GalleryFolder, identityId, day, name, jpeg);

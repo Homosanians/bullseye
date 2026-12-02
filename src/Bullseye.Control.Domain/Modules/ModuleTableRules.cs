@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.Modules;
 
 /// <summary>
-/// The rules of a manifest's <c>tables</c> (Q2), which say what "Delete this module's data" may delete. A module's own table is named
+/// The rules of a manifest's <c>tables</c>, which say what "Delete this module's data" may delete. A module's own table is named
 /// <c>&lt;id&gt;_…</c>, so no module can name a core table or another module's as its own; a shared table is one of the core's tables that
 /// carry a <c>module</c> column (<see cref="Shared"/>), where only the rows naming the module are its. A table has one owner
 /// (<see cref="Conflicts"/>).
@@ -16,8 +16,8 @@ public static class ModuleTableRules
 
     /// <summary>
     /// The core tables a module may share, each with a <c>module</c> column naming whose a row is: the enrichments, the tier-2 queue, its
-    /// use and the re-index runs, and the identities and lists with their cooldowns, of 1f (plates now, faces later); the vectors of
-    /// objects and scenes (<c>embeddings</c>, 1h Task 3); the static places a module learns per camera and their sightings (plates precision,
+    /// use and the re-index runs, and the identities and lists with their cooldowns (plates, faces); the vectors of
+    /// objects and scenes (<c>embeddings</c>); the static places a module learns per camera and their sightings (plates precision,
     /// stage 1). A table not listed
     /// here is never shared. The cameras' sub-to-main offsets (<c>camera_stream_offsets</c>) are the core's, never a module's.
     /// </summary>

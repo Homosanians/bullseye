@@ -6,7 +6,7 @@ using Bullseye.Control.Host.Store;
 namespace Bullseye.Control.Host.Analysis;
 
 /// <summary>
-/// What the detection module made (1f Task 4), for "Delete this module's data": the events and objects of our source
+/// What the detection module made, for "Delete this module's data": the events and objects of our source
 /// (<see cref="AnalysisSources.ServerAnalytics"/>) with their best frames, their links, the rules' matches and marks of them, and the
 /// wrong-detection marks with their copies, all in one transaction. Other modules' rows that hang from our objects (plates' and faces' rows in
 /// <c>enrichments</c>, <c>tier2_jobs</c> and <c>embeddings</c>, with their crops) go with them: <see cref="Dependents"/> names them before, and the deletion counts them by
@@ -23,7 +23,7 @@ public sealed class DetectionData(EventStore events, WrongDetectionStore marks) 
     public string ModuleId => Id;
 
     /// <summary>
-    /// The kinds of our source that are other modules' events (their manifests' <c>tier2.event</c>, 1f D11), with the module whose they
+    /// The kinds of our source that are other modules' events (their manifests' <c>tier2.event</c>), with the module whose they
     /// are: they go with our events, counted as that module's dependents.
     /// </summary>
     public IReadOnlyDictionary<string, string> ModuleKinds { get; init; } = new Dictionary<string, string>(StringComparer.Ordinal);

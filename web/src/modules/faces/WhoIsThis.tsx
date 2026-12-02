@@ -237,7 +237,7 @@ export function WhoIsThis({
     }
   }
   // Words typed highlight a person only when they are that person's whole name (any case); else
-  // the new person, so "Ann" never adds a face to "Anna" (PR 546 review).
+  // the new person, so "Person" never adds a face to "Person A" (PR 546 review).
   const exact = rows.findIndex(
     (row) =>
       row.kind === 'person' && row.person.name.toLocaleLowerCase() === typed.toLocaleLowerCase(),

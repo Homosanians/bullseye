@@ -13,7 +13,7 @@ public sealed record RegisteredModel(ModelEntry Entry, string Directory, bool Is
 public sealed record RefusedModel(string Name, string Reason, ModelEntry? Entry);
 
 /// <summary>
-/// The model registry (D2): the built-in entries (<c>/app/models/models.json</c>), then the ones the control host sent from the
+/// The model registry: the built-in entries (<c>/app/models/models.json</c>), then the ones the control host sent from the
 /// library (the cache's <c>models.json</c>, optional), where a sent entry of the same name replaces the built-in one. An entry is
 /// refused, with its reason, when its family has no registered <see cref="IDetectorFamily"/>, when its file is missing or
 /// lies outside its directory, or when the file's SHA-256 differs from the entry's. A replaced built-in is not a fallback:
@@ -21,7 +21,7 @@ public sealed record RefusedModel(string Name, string Reason, ModelEntry? Entry)
 /// training data are recorded and refuse nothing. Nothing is downloaded. An entry whose <c>task</c> is not <c>detect</c> (a module's
 /// model) is not a detector: it is passed over here, neither usable nor refused.
 /// <para>
-/// The second directory is the AI host's own cache of the models the control host sent it (1d Task 18b): the control host holds the
+/// The second directory is the AI host's own cache of the models the control host sent it: the control host holds the
 /// library and sends each model over its link, so this host reads no folder of the control host's and downloads nothing.
 /// </para>
 /// </summary>

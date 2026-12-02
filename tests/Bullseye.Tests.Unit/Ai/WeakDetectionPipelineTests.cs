@@ -6,7 +6,7 @@ using Bullseye.Ai.Domain.Tracking;
 namespace Bullseye.Tests.Unit.Ai;
 
 /// <summary>
-/// Filters rework F7, <c>detection.keep_weak</c>: the camera's tracker stays exactly as with the setting off and is the only source of
+/// <c>detection.keep_weak</c>: the camera's tracker stays exactly as with the setting off and is the only source of
 /// strong tracks and of the stationary memory; a second tracker keeps, as weak tracks, the detections below the least score it left.
 /// </summary>
 public sealed class WeakDetectionPipelineTests
@@ -18,7 +18,7 @@ public sealed class WeakDetectionPipelineTests
     private static Seen Walker(double left, float score, string label = "person") => new(PipelineRig.Walker(left), score, label);
 
     /// <summary>
-    /// The scenarios: each says what the detector sees at a time. The first three are the review's: a single sure detection among unsure
+    /// The scenarios: each says what the detector sees at a time. The first three are the hard cases: a single sure detection among unsure
     /// ones, a lost track met again by unsure detections, and an unsure object standing where a sure one then appears.
     /// </summary>
     public static TheoryData<string> Scenarios => [.. Script.Keys];

@@ -19,7 +19,7 @@ public sealed record EventSearchResponseModel(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SearchTotal? Total);
 
 /// <summary>
-/// Search (Phase 1c). Every route needs a session (<see cref="AccessAction.UseApp"/>); every row is filtered for the user
+/// Search. Every route needs a session (<see cref="AccessAction.UseApp"/>); every row is filtered for the user
 /// by the rule of the event list (<see cref="EventsApi.MaySee"/>), on the server. A camera the user may not see answers
 /// as a camera that does not exist.
 /// </summary>
@@ -193,11 +193,11 @@ public static class SearchApi
     }
 
     /// <summary>
-    /// The conditions a module contributes, asked of Search as their own words (1f Task 18: they are the filter's conditions,
+    /// The conditions a module contributes, asked of Search as their own words (they are the filter's conditions,
     /// <c>text_match</c> and <c>list_match</c>, so a saved filter holds the same): <c>text</c>, a read's text (<c>?</c> one character, <c>*</c>
     /// any run, similar characters alike, one character off without a wildcard, from three characters a part of the plate, and from four one
     /// edit off a part), and <c>list</c>, the ids of lists a read is on (any of
-    /// them); 1h Task 13's <c>person</c>, people by id (a face that named one, <c>identity_match</c>), and <c>unknownFaces</c>, a face that named
+    /// them); <c>person</c>, people by id (a face that named one, <c>identity_match</c>), and <c>unknownFaces</c>, a face that named
     /// no one (<c>unknown_face</c>): both asked are either, as no face is both. Null when none is asked; refused (the error added) when one
     /// cannot be used.
     /// </summary>
@@ -247,7 +247,7 @@ public static class SearchApi
     }
 
     /// <summary>
-    /// Search's Person and Unknown faces (1h Task 13) in the scope of the modules that offer them, each by its own rule of who reads its faces
+    /// Search's Person and Unknown faces in the scope of the modules that offer them, each by its own rule of who reads its faces
     /// (<see cref="Modules.IListReaders"/>, the faces module's <c>FaceReaders</c>): every person asked must be one the asker is shown, else
     /// the ask is refused at <c>person</c> exactly as for an id that is no one's, so it never tells who exists; and a face passes only on the
     /// cameras whose faces the asker may read (the recordings of the camera, not only its events). Unchanged without such a condition.

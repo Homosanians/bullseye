@@ -28,7 +28,7 @@ public static class RecordedReadScope
         new(Tier2Classes.Recheck, [SettingPaths.DetectionEnabled, SettingPaths.DetectionRecheckSkipped],
             (settings, _) => settings is { DetectionEnabled: true, DetectionRecheckSkipped: true }),
 
-        // The offset measurement (1f Task 8) serves the modules' jobs on the main stream: on wherever one of them is.
+        // The offset measurement serves the modules' jobs on the main stream: on wherever one of them is.
         new(Tier2Classes.Offset, [], (settings, modules) => AnyModuleOn(settings, modules)),
     ];
 

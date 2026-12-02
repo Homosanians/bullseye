@@ -35,7 +35,7 @@ export type StillResult =
   | { kind: 'none'; reason: 'no-recording' | 'not-yet' | 'busy' | 'failed' | 'aborted' };
 
 /**
- * The one "best picture" rule of an event, until Phase 1d's best frame replaces it here: 2 s
+ * The one "best picture" rule of an event, where no best frame takes its place: 2 s
  * after the start, so the picture shows what the event is about rather than the instant it
  * began; the middle of an event shorter than 4 s; never past its end. An open event uses the
  * start plus 2 s. Times are Unix milliseconds.

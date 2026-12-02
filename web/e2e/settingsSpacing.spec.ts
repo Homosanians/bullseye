@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
- * The rhythm of the settings pages (Task 75): the cards and notes of a page sit in one stack, one
+ * The rhythm of the settings pages: the cards and notes of a page sit in one stack, one
  * token (16 px) apart everywhere, and no loose paragraph or text sits between cards.
  */
 

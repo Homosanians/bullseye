@@ -26,7 +26,7 @@ vi.mock('./searchZone', async (importOriginal) => ({
 const area = AREAS.find((candidate) => candidate.id === 'events') as Area;
 
 /**
- * Search is the Events page now (E-R1): an old Search address opens it on the same results, so
+ * Search is the Events page now: an old Search address opens it on the same results, so
  * these tests give it the address an old `#/search?…` turns into.
  */
 const eventsPathOf = (searchPath: string) =>

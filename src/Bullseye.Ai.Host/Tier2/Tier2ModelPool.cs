@@ -6,14 +6,14 @@ using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Ai.Host.Tier2;
 
-/// <summary>The executor's bounds. Constants until Task 21 measures them on the box.</summary>
+/// <summary>The executor's bounds. Constants until they are measured on a server.</summary>
 public sealed record Tier2Limits
 {
-    /// <summary>D16: a module's models unload after this long without a job.</summary>
+    /// <summary>A module's models unload after this long without a job.</summary>
     public TimeSpan IdleUnload { get; init; } = TimeSpan.FromSeconds(120);
 
     /// <summary>
-    /// The longest one job may take: the read's wait (at most 10 s) and the spike's 0.85-1.8 s job with ample room. Past it the job
+    /// The longest one job may take: the read's wait (at most 10 s) and the measured 0.85-1.8 s job with ample room. Past it the job
     /// fails "timeout"; the module's slot stays taken until the work really ends.
     /// </summary>
     public TimeSpan JobBound { get; init; } = TimeSpan.FromSeconds(30);
@@ -54,9 +54,9 @@ public sealed record Tier2Limits
 }
 
 /// <summary>
-/// The tier-2 modules' models (D16): each module's load on its first job and unload after <see cref="Tier2Limits.IdleUnload"/> without
+/// The tier-2 modules' models: each module's load on its first job and unload after <see cref="Tier2Limits.IdleUnload"/> without
 /// one, its one-job-at-a-time slot, and its circuit breaker. A failing module is cut off alone: the others keep their slots and models.
-/// After an unload the C heap is trimmed, or about half the memory saving is lost (Task 1); <c>MALLOC_ARENA_MAX</c> belongs to the image.
+/// After an unload the C heap is trimmed, or about half the memory saving is lost; <c>MALLOC_ARENA_MAX</c> belongs to the image.
 /// </summary>
 public sealed class Tier2ModelPool : IDisposable
 {
@@ -69,7 +69,7 @@ public sealed class Tier2ModelPool : IDisposable
     private readonly Func<long> _residentBytes;
 
     /// <param name="residentBytes">The process's memory now, read around a load; the working set by default.</param>
-    /// <param name="textFamilies">The modules' text models (1g D11), by model name; none by default.</param>
+    /// <param name="textFamilies">The modules' text models, by model name; none by default.</param>
     public Tier2ModelPool(IEnumerable<ITier2Family> families, Tier2Limits limits, TimeProvider time, ILogger logger, Tier2Metrics? metrics = null, Func<long>? residentBytes = null,
         IEnumerable<ITextEmbedFamily>? textFamilies = null)
     {
@@ -101,11 +101,11 @@ public sealed class Tier2ModelPool : IDisposable
 
     public ITier2Family? Family(string module) => _slots.TryGetValue(module, out Slot? slot) ? slot.Family : null;
 
-    /// <summary>The text model of that name this worker runs (1g D11), or null.</summary>
+    /// <summary>The text model of that name this worker runs, or null.</summary>
     public ITextEmbedFamily? TextFamily(string model) => _texts.TryGetValue(model, out TextSlot? slot) ? slot.Family : null;
 
     /// <summary>
-    /// One sentence through its text model (1g D11): loaded now if it is not, one sentence at a time (the next waits its turn), and
+    /// One sentence through its text model: loaded now if it is not, one sentence at a time (the next waits its turn), and
     /// unloaded after <see cref="Tier2Limits.IdleUnload"/> without one. Its time goes to its module's CPU or accelerator total (the AI
     /// load), never to the module's jobs. Null with the reason when there is no vector: <c>no_model</c> (no such model here, or it is
     /// not installed) or <c>unavailable</c> (it would not load, or it failed; a failed model is loaded afresh next time).
@@ -271,7 +271,7 @@ public sealed class Tier2ModelPool : IDisposable
     }
 
     /// <summary>
-    /// Counts a job answered <c>skipped_masked</c> (1g D17): done, with no time and no models. A name this worker does not run is not counted.
+    /// Counts a job answered <c>skipped_masked</c>: done, with no time and no models. A name this worker does not run is not counted.
     /// </summary>
     public void SkippedMasked(string module)
     {
@@ -287,7 +287,7 @@ public sealed class Tier2ModelPool : IDisposable
         }
     }
 
-    /// <summary>The module's jobs skipped as under the privacy masks since the start (1g D17).</summary>
+    /// <summary>The module's jobs skipped as under the privacy masks since the start.</summary>
     public long SkippedMaskedOf(string module)
     {
         if (!_slots.TryGetValue(module, out Slot? slot))
@@ -938,7 +938,7 @@ public sealed class Tier2ModelPool : IDisposable
     }
 }
 
-/// <summary>A text model's slot (1g D11): its gate lets one sentence through at a time and guards the rest.</summary>
+/// <summary>A text model's slot: its gate lets one sentence through at a time and guards the rest.</summary>
 internal sealed class TextSlot(ITextEmbedFamily family)
 {
     public ITextEmbedFamily Family { get; } = family;
@@ -1016,10 +1016,10 @@ public static class Tier2Reasons
     public const string Decoder = "decoder";
     public const string Read = "read";
 
-    /// <summary>1g D17: done with nothing read, the track half or more under the privacy masks at every moment.</summary>
+    /// <summary>Done with nothing read, the track half or more under the privacy masks at every moment.</summary>
     public const string SkippedMasked = "skipped_masked";
 
-    /// <summary>1g D11: no text model of the asked name here, or it is not installed.</summary>
+    /// <summary>No text model of the asked name here, or it is not installed.</summary>
     public const string NoModel = "no_model";
 }
 

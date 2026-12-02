@@ -32,12 +32,12 @@ public sealed class SystemMetricsApiTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await host.SignInAsync();
-        await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = "a-long-enough-password" });
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
+        await UsersApiTests.CreateAsync(host.Client, new { name = "Userf", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = "a-long-enough-password" });
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(userf, "Userf");
 
-        using HttpResponseMessage codecs = await vera.GetAsync("api/v1/system/codecs");
-        using HttpResponseMessage metrics = await vera.GetAsync("api/v1/system/metrics?range=1h");
+        using HttpResponseMessage codecs = await userf.GetAsync("api/v1/system/codecs");
+        using HttpResponseMessage metrics = await userf.GetAsync("api/v1/system/metrics?range=1h");
         using HttpResponseMessage nobody = await host.NewBrowser(IPAddress.Parse("192.0.2.21")).GetAsync("api/v1/system/codecs");
 
         Assert.Equal((HttpStatusCode.OK, HttpStatusCode.Forbidden, HttpStatusCode.Unauthorized), (codecs.StatusCode, metrics.StatusCode, nobody.StatusCode));

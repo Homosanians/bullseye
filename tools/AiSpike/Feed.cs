@@ -574,7 +574,7 @@ internal static class Certs
     }
 }
 
-/// <summary>Step 2.6: the parent that starts the feed server and the client as two processes and prints the figures.</summary>
+/// <summary>The parent that starts the feed server and the client as two processes and prints the figures.</summary>
 internal static class FeedTest
 {
     public static async Task<int> RunAsync(string[] args)

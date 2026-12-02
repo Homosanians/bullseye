@@ -77,7 +77,7 @@ public interface ISegmentStore
     void Delete(SegmentId id);
 
     /// <summary>
-    /// Overwrites each audio fragment of a closed segment in place with a <c>free</c> box of the same size (D18), and makes
+    /// Overwrites each audio fragment of a closed segment in place with a <c>free</c> box of the same size, and makes
     /// the file durable. Every other byte, the file's size and every keyframe offset stay. A store that cannot change a
     /// segment in place refuses.
     /// </summary>
@@ -90,7 +90,7 @@ public interface ISegmentStore
 }
 
 /// <summary>
-/// What an audio expiry did (D18): how many fragments it overwrote, and whether their bodies were given back to the
+/// What an audio expiry did: how many fragments it overwrote, and whether their bodies were given back to the
 /// filesystem (hole punching). Without that the zeros stay on the disk, and expiry frees no space.
 /// </summary>
 public readonly record struct AudioExpiryOutcome(int Fragments, bool SpaceFreed);

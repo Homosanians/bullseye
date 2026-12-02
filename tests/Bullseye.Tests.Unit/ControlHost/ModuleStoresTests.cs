@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>1f Task 10: the migrations of the enrichments, the queue, the identities and the lists, and their stores.</summary>
+/// <summary>The migrations of the enrichments, the queue, the identities and the lists, and their stores.</summary>
 public sealed class ModuleStoresTests : IDisposable
 {
     private readonly LogsHarness _logs = new();
@@ -201,7 +201,7 @@ public sealed class ModuleStoresTests : IDisposable
     [Fact]
     public void Tier2_usage_hours_past_what_is_shown_are_swept()
     {
-        // Task 9: the dispatcher sweeps hourly; what the budget and the backlog read (Tier2JobStore.UsageKept) stays.
+        // The dispatcher sweeps hourly; what the budget and the backlog read (Tier2JobStore.UsageKept) stays.
         var jobs = new Bullseye.Control.Host.Tier2.Tier2JobStore(_logs.Database, _logs.Time);
         jobs.RecordUsage("gate", "plates", 1, 2);
         _logs.Time.Advance(Bullseye.Control.Host.Tier2.Tier2JobStore.UsageKept);
@@ -216,7 +216,7 @@ public sealed class ModuleStoresTests : IDisposable
     [Fact]
     public void Finished_reindex_runs_are_swept()
     {
-        // Task 15: the dispatcher sweeps hourly with the event log's days; a run still going is kept whatever its age.
+        // The dispatcher sweeps hourly with the event log's days; a run still going is kept whatever its age.
         Run(_control, """
             INSERT INTO reindex_runs (id, camera_id, module, from_ms, to_ms, model_version, state, requested_by, requested_ms) VALUES ('done', 'gate', 'plates', 1, 2, 'v1', 'done', 'Ann', 1);
             INSERT INTO reindex_runs (id, camera_id, module, from_ms, to_ms, model_version, state, requested_by, requested_ms) VALUES ('cancelled', 'gate', 'plates', 1, 2, 'v1', 'cancelled', 'Ann', 1);

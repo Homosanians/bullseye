@@ -4,7 +4,7 @@ using Microsoft.ML.OnnxRuntime;
 
 namespace Bullseye.Tools.AiSpike;
 
-/// <summary>Step 2.1 and 2.5: what the container is, what ONNX Runtime and the OpenVINO plugin list, and the idle cost.</summary>
+/// <summary>What the container is, what ONNX Runtime and the OpenVINO plugin list, and the idle cost.</summary>
 internal static class EnvReport
 {
     public static int Run(string[] args)
@@ -74,7 +74,7 @@ internal static class EnvReport
         return string.Join(' ', want.Where(w => flags.Split(' ').Contains(w)));
     }
 
-    /// <summary>The ldd check of Step 1: every library that does not resolve, for the OpenVINO GPU plugin and the iHD driver.</summary>
+    /// <summary>The ldd check: every library that does not resolve, for the OpenVINO GPU plugin and the iHD driver.</summary>
     private static void Ldd()
     {
         Console.WriteLine("## ldd");

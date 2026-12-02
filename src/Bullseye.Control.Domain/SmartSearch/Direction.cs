@@ -4,7 +4,7 @@ using Bullseye.Control.Domain.Tier2;
 namespace Bullseye.Control.Domain.SmartSearch;
 
 /// <summary>
-/// Which way a track went, as the camera sees it (1g D3, D5's <c>direction</c>), from its stored paths (D8): towards or away when its box
+/// Which way a track went, as the camera sees it (the vocabulary's <c>direction</c>), from its stored paths: towards or away when its box
 /// grew or shrank by <see cref="Growth"/>, else by its ground point's travel: left or right across the picture, towards or away down or up
 /// it, still when it travelled less than <see cref="MoveDistance"/>. Without a ground-point path, the bottom middle of each box stands for
 /// it. Pure.
@@ -23,8 +23,8 @@ public static class Direction
     public const double Growth = 1.5;
 
     /// <summary>The track's direction, or null when its paths hold fewer than two records (nothing to tell a way from).</summary>
-    /// <param name="boxPath">The box path as stored (D8: a version byte, then int32 ms and four uint16 fractions per box).</param>
-    /// <param name="groundPointPath">The ground-point path as stored (D8: a version byte, then int32 ms and two uint16 fractions per point).</param>
+    /// <param name="boxPath">The box path as stored (a version byte, then int32 ms and four uint16 fractions per box).</param>
+    /// <param name="groundPointPath">The ground-point path as stored (a version byte, then int32 ms and two uint16 fractions per point).</param>
     public static string? Of(byte[]? boxPath, byte[]? groundPointPath)
     {
         IReadOnlyList<(int Ms, float X1, float Y1, float X2, float Y2)> boxes = Tier2Moments.Boxes(boxPath);

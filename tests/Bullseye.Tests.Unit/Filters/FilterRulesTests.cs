@@ -5,8 +5,8 @@ using Bullseye.Control.Domain.Notifications;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// F4 (R5): the rules on filters. Their params are typed JSON with a version, a kind this release does not know is kept and does
-/// nothing, and the reader gives an event's priority and whether it keeps footage from the on rules and their filters' predicates only (R7).
+/// The rules on filters. Their params are typed JSON with a version, a kind this release does not know is kept and does
+/// nothing, and the reader gives an event's priority and whether it keeps footage from the on rules and their filters' predicates only.
 /// </summary>
 public sealed class FilterRulesTests
 {

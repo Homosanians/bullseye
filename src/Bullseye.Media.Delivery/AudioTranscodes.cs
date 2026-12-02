@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Media.Delivery;
 
 /// <summary>
-/// The live transcodes (D8): one for each camera, stream and target, made when its first listener comes and shared by
+/// The live transcodes: one for each camera, stream and target, made when its first listener comes and shared by
 /// every later one, stopped <see cref="StopAfterLastListener"/> after its last listener left.
 /// <para>
 /// A transcode is one task on the thread pool, never the stream's receive thread: it listens to the stream's
@@ -29,7 +29,7 @@ public sealed partial class AudioTranscodes : IDisposable
     /// <summary>How long a transcode with no listener keeps running, so a listener that comes back soon finds it.</summary>
     public static readonly TimeSpan StopAfterLastListener = TimeSpan.FromSeconds(10);
 
-    /// <summary>The only target: Opus (Task 1's pick, through Concentus).</summary>
+    /// <summary>The only target: Opus (the audio comparison's pick, through Concentus).</summary>
     public const string Opus = "opus";
 
     private readonly Func<int, int, IAudioEncoder> _newEncoder;
@@ -61,7 +61,7 @@ public sealed partial class AudioTranscodes : IDisposable
         _frameSeconds = meter.CreateHistogram<double>("bullseye.audio.transcode.seconds", unit: "s", description: "How long the transcode of one camera audio frame took.");
     }
 
-    /// <summary>The Opus encoder Task 1 picked, for PCM at the given rate and channel count.</summary>
+    /// <summary>The Opus encoder the audio comparison picked, for PCM at the given rate and channel count.</summary>
     public static IAudioEncoder NewOpusEncoder(int sampleRate, int channels) => new OpusEncoderAdapter(sampleRate, channels);
 
     /// <summary>How many transcodes run now.</summary>

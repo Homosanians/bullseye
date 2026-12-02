@@ -3,7 +3,8 @@ import { expect, test } from './fixtures';
 import { expectNoSidewaysScroll } from './layout';
 
 /*
- * The other cameras of the one-camera view: at 1300 px and below they lie in one row under
+ * The other cameras of the one-camera view: at 1300 px and below they lie in
+ * one row under
  * the picture, in Live and in Playback, whatever View options say; wider, the column on the left
  * stays the default.
  */

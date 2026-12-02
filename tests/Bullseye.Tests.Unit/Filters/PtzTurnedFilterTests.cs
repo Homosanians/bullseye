@@ -14,7 +14,7 @@ namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
 /// While a PTZ camera is turned away from its home view (following, moved by hand, after a patrol, or where it points is not known), a filter's
-/// zone counts as the whole picture by default: an object of its
+/// zone counts as the whole picture by default (detections still become events during PTZ): an object of its
 /// labels anywhere in the picture makes the event, and the event says the camera was turned (<see cref="PtzTurned"/>). A filter may opt out
 /// (stay silent while turned). A line has no whole-picture meaning, so a line condition still pauses. At home, the zone is required.
 /// </summary>
@@ -41,7 +41,7 @@ public sealed class PtzTurnedFilterTests
     [Fact]
     public async Task On_the_filters_rules_a_turned_camera_makes_the_zone_filters_event_urgent()
     {
-        // The live path (EventRules, F5b): the rules on filters read each event as it is updated, the update that says the camera was turned too.
+        // The live path (EventRules): the rules on filters read each event as it is updated, the update that says the camera was turned too.
         await using FilterParityTests.Parity parity = await FilterParityTests.Parity.StartAsync(RulePath.FilterRules);
         IServiceProvider services = parity.Walk.Host.Services;
         Rule porch = parity.Add("Porch", RuleConditions.Any with { Zones = Pick.Only(ZonePick.ById(AlertWalk.PorchZone)) }, RuleTrigger.Enters);

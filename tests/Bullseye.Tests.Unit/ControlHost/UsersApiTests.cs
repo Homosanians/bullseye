@@ -72,11 +72,11 @@ public sealed partial class UsersApiTests
         AddCamera(host, "gate");
         AddCamera(host, "yard");
         await SignInAdminAsync(host);
-        await CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope = new { kind = "noneExcept", cameras = GateOnly }, password = Password });
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        await SignInAndChooseOwnPasswordAsync(vera, "Vera");
+        await CreateAsync(host.Client, new { name = "Userf", level = "viewOnly", viewScope = new { kind = "noneExcept", cameras = GateOnly }, password = Password });
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await SignInAndChooseOwnPasswordAsync(userf, "Userf");
 
-        (_, JsonElement mine) = await ReadAsync(await vera.GetAsync("api/v1/devices"));
+        (_, JsonElement mine) = await ReadAsync(await userf.GetAsync("api/v1/devices"));
         (_, JsonElement all) = await ReadAsync(await host.Client.GetAsync("api/v1/devices"));
 
         Assert.Equal(["gate"], mine.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString()!).ToArray());
@@ -99,29 +99,29 @@ public sealed partial class UsersApiTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await SignInAdminAsync(host);
-        JsonElement made = await CreateAsync(host.Client, ViewOnly("Vera", Password));
+        JsonElement made = await CreateAsync(host.Client, ViewOnly("Userf", Password));
         string id = made.GetProperty("user").GetProperty("id").GetString()!;
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        await SignInAndChooseOwnPasswordAsync(vera, "Vera");
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await SignInAndChooseOwnPasswordAsync(userf, "Userf");
 
         using var patch = new HttpRequestMessage(HttpMethod.Patch, $"api/v1/users/{id}") { Content = JsonContent.Create(new { name = "Veronica" }) };
         HttpResponseMessage[] answers =
         [
-            await vera.GetAsync("api/v1/users"),
-            await vera.PostAsJsonAsync("api/v1/users", ViewOnly("Mallory", Password)),
-            await vera.SendAsync(patch),
-            await vera.DeleteAsync($"api/v1/users/{id}"),
-            await vera.PostAsync($"api/v1/users/{id}/invite", null),
-            await vera.PutAsJsonAsync($"api/v1/users/{id}/password", new { newPassword = Password }),
+            await userf.GetAsync("api/v1/users"),
+            await userf.PostAsJsonAsync("api/v1/users", ViewOnly("Mallory", Password)),
+            await userf.SendAsync(patch),
+            await userf.DeleteAsync($"api/v1/users/{id}"),
+            await userf.PostAsync($"api/v1/users/{id}/invite", null),
+            await userf.PutAsJsonAsync($"api/v1/users/{id}/password", new { newPassword = Password }),
         ];
 
         Assert.All(answers, answer => Assert.Equal(HttpStatusCode.Forbidden, answer.StatusCode));
         Assert.Equal(2, (await ReadAsync(await host.Client.GetAsync("api/v1/users"))).Body.GetProperty("items").GetArrayLength());
 
         // But signing out, the device list and the health are any signed-in user's.
-        Assert.Equal(HttpStatusCode.OK, (await vera.GetAsync("api/v1/devices")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await vera.GetAsync("api/v1/health")).StatusCode);
-        Assert.Equal(HttpStatusCode.NoContent, (await vera.DeleteAsync("api/v1/session")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await userf.GetAsync("api/v1/devices")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await userf.GetAsync("api/v1/health")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await userf.DeleteAsync("api/v1/session")).StatusCode);
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public sealed partial class UsersApiTests
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(null, withAdmin: true, https: true);
         await SignInAdminAsync(host);
 
-        JsonElement made = await CreateAsync(host.Client, ViewOnly("Vera"));
+        JsonElement made = await CreateAsync(host.Client, ViewOnly("Userf"));
 
         Assert.Equal("invited", made.GetProperty("user").GetProperty("status").GetString());
         Assert.Equal("viewOnly", made.GetProperty("user").GetProperty("level").GetString());
@@ -153,7 +153,7 @@ public sealed partial class UsersApiTests
         using HttpResponseMessage saved = await host.Client.PatchAsJsonAsync("api/v1/settings", new { values = new Dictionary<string, object> { ["network.public_url"] = "https://nvr.example" } });
         Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
 
-        JsonElement made = await CreateAsync(host.Client, ViewOnly("Vera"));
+        JsonElement made = await CreateAsync(host.Client, ViewOnly("Userf"));
 
         Assert.StartsWith("https://nvr.example/#/invite/", made.GetProperty("invite").GetProperty("link").GetString(), StringComparison.Ordinal);
     }
@@ -288,18 +288,18 @@ public sealed partial class UsersApiTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await SignInAdminAsync(host);
-        JsonElement made = await CreateAsync(host.Client, new { name = "Vera", email = "vera@example.com", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = Password });
+        JsonElement made = await CreateAsync(host.Client, new { name = "Userf", email = "userf@example.com", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = Password });
         string id = made.GetProperty("user").GetProperty("id").GetString()!;
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        await SignInAndChooseOwnPasswordAsync(vera, "Vera");
-        Assert.Equal(HttpStatusCode.OK, (await vera.GetAsync("api/v1/devices")).StatusCode);
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await SignInAndChooseOwnPasswordAsync(userf, "Userf");
+        Assert.Equal(HttpStatusCode.OK, (await userf.GetAsync("api/v1/devices")).StatusCode);
 
         using var request = new HttpRequestMessage(HttpMethod.Patch, $"api/v1/users/{id}") { Content = JsonContent.Create(new { level = "liveOnly" }) };
         (HttpStatusCode status, JsonElement changed) = await ReadAsync(await host.Client.SendAsync(request));
 
         Assert.Equal(HttpStatusCode.OK, status);
         Assert.Equal("liveOnly", changed.GetProperty("level").GetString());
-        Assert.Equal(HttpStatusCode.Unauthorized, (await vera.GetAsync("api/v1/devices")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await userf.GetAsync("api/v1/devices")).StatusCode);
 
         using var clear = new HttpRequestMessage(HttpMethod.Patch, $"api/v1/users/{id}") { Content = JsonContent.Create(new { email = (string?)null }) };
         (_, JsonElement cleared) = await ReadAsync(await host.Client.SendAsync(clear));
@@ -315,7 +315,7 @@ public sealed partial class UsersApiTests
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(null, withAdmin: true, https: true);
         await SignInAdminAsync(host);
-        JsonElement made = await CreateAsync(host.Client, ViewOnly("Vera"));
+        JsonElement made = await CreateAsync(host.Client, ViewOnly("Userf"));
         string id = made.GetProperty("user").GetProperty("id").GetString()!;
         string first = made.GetProperty("invite").GetProperty("link").GetString()!;
 
@@ -327,8 +327,8 @@ public sealed partial class UsersApiTests
 
         using HttpResponseMessage set = await host.Client.PutAsJsonAsync($"api/v1/users/{id}/password", new { newPassword = Password });
         Assert.Equal(HttpStatusCode.NoContent, set.StatusCode);
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        (_, JsonElement session) = await ReadAsync(await vera.PostAsJsonAsync("api/v1/session", new { username = "Vera", password = Password }));
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        (_, JsonElement session) = await ReadAsync(await userf.PostAsJsonAsync("api/v1/session", new { username = "Userf", password = Password }));
         Assert.True(session.GetProperty("me").GetProperty("mustChangePassword").GetBoolean());
 
         using HttpResponseMessage weak = await host.Client.PutAsJsonAsync($"api/v1/users/{id}/password", new { newPassword = "short" });
@@ -344,7 +344,7 @@ public sealed partial class UsersApiTests
         const string secret = "marker-password-7QzX";
 
         JsonElement withPassword = await CreateAsync(host.Client, ViewOnly("Wim", secret));
-        JsonElement invited = await CreateAsync(host.Client, ViewOnly("Vera"));
+        JsonElement invited = await CreateAsync(host.Client, ViewOnly("Userf"));
         string token = invited.GetProperty("invite").GetProperty("link").GetString()![(invited.GetProperty("invite").GetProperty("link").GetString()!.LastIndexOf('/') + 1)..];
         string everyAnswer = withPassword.GetRawText();
         everyAnswer += (await host.Client.GetStringAsync("api/v1/users")) + invited.GetProperty("user").GetRawText();

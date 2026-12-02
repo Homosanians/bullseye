@@ -40,7 +40,7 @@ public sealed record Tier2BacklogModel(IReadOnlyList<Tier2BacklogRowModel> Rows)
 }
 
 /// <summary>
-/// The tier-2 backlog (1f D6, D7; the gate's "the backlog shows in the UI"): per camera and module the jobs waiting by class with the
+/// The tier-2 backlog (the gate's "the backlog shows in the UI"): per camera and module the jobs waiting by class with the
 /// oldest, the jobs dropped because their footage went first, and the rolling hour's wall seconds of that camera and module. Admins only.
 /// Seconds are whole-job wall time, a wait for the background pace not counted.
 /// </summary>

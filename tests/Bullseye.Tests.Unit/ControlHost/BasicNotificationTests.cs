@@ -23,7 +23,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// Camera events by ONVIF Basic Notification (Task 36): the one route a camera's network reaches without a session. The id, the sender
+/// Camera events by ONVIF Basic Notification: the one route a camera's network reaches without a session. The id, the sender
 /// check, the size limit and the identical refusals are each pinned here, against the real host with a fake camera, and once end to end
 /// over real sockets with the simulator's camera that has no PullPoint.
 /// </summary>
@@ -190,7 +190,7 @@ public sealed class BasicNotificationTests
 
         string accessTests = await File.ReadAllTextAsync(Path.Combine(RepoRoot(), "tests", "Bullseye.Tests.Unit", "ControlHost", "AccessTests.cs"));
         Assert.Contains("\"POST api/v1/camera-events/{subscriptionId}\",", accessTests, StringComparison.Ordinal);
-        Assert.Contains("<c>POST camera-events/{subscriptionId}</c> (Task 36)", accessTests, StringComparison.Ordinal);
+        Assert.Contains("<c>POST camera-events/{subscriptionId}</c>", accessTests, StringComparison.Ordinal);
     }
 
     [Fact]

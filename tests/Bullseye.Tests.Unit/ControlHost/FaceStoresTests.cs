@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// 1h Task 3: the face migrations and stores, and every path that deletes a face's crop and vector: the events purge, a person's
+/// The face migrations and stores, and every path that deletes a face's crop and vector: the events purge, a person's
 /// delete, sample replacement and removal, the module delete and both retentions. Vectors are synthetic; crop files are placeholder bytes.
 /// After each delete the crop file is gone from the disk and no row holds the vector.
 /// </summary>
@@ -203,7 +203,7 @@ public sealed class FaceStoresTests : IDisposable
         AFace("named", "s/named2.jpg", identity: person.Id, seed: 2);
         AFace("unknown", "s/unknown.jpg");
 
-        // D11's two halves: the sightings that named the person in logs.sqlite, then the person in control.sqlite.
+        // The delete's two halves: the sightings that named the person in logs.sqlite, then the person in control.sqlite.
         FaceSightingStore sightings = Sightings();
         Assert.Equal(["named"], sightings.NamingObjects(person.Id));
         Assert.Equal(4, sightings.DeleteObjects(sightings.NamingObjects(person.Id)));
@@ -388,7 +388,7 @@ public sealed class FaceStoresTests : IDisposable
     [Fact]
     public void Crop_files_no_row_names_are_swept()
     {
-        // The crop store of 1f Task 12 over real files: one crop a sighting names, one a sample names, one nobody names (a crash
+        // The plates' crop store over real files: one crop a sighting names, one a sample names, one nobody names (a crash
         // between a commit and its file delete).
         var store = new EnrichmentCropStore(_directory.Path, _logs.Loggers);
         string sighting = store.Write("faces", "door", LogsHarness.Start, "sighting", [0xFF, 0xD8]);

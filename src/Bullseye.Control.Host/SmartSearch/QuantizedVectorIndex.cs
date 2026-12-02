@@ -5,9 +5,9 @@ using Bullseye.Control.Domain.SmartSearch;
 namespace Bullseye.Control.Host.SmartSearch;
 
 /// <summary>
-/// One vector row of the index (1g D12): its owner (an object or a scene), the owner's camera, the model and version that made it, its
+/// One vector row of the index: its owner (an object or a scene), the owner's camera, the model and version that made it, its
 /// time and the span it describes. An object's crop is one moment (<paramref name="From"/> = <paramref name="To"/> = <paramref name="At"/>,
-/// the crop's moment, D3); a scene spans from its start to the last moment a still picture extended it (D8).
+/// the crop's moment); a scene spans from its start to the last moment a still picture extended it.
 /// </summary>
 /// <param name="At">The row's time, <c>embeddings.created_ms</c>: what the resident cap keeps the newest of.</param>
 public sealed record VectorRow(
@@ -34,11 +34,11 @@ public sealed record VectorQuery(
     DateTimeOffset To,
     int K)
 {
-    /// <summary>When given, only the owners it admits are ranked: the filter's other conditions, applied before top-k (D15).</summary>
+    /// <summary>When given, only the owners it admits are ranked: the filter's other conditions, applied before top-k.</summary>
     public Func<string, string, bool>? Owners { get; init; }
 }
 
-/// <summary>The vector index of 1g D12: rows in, owners out, an owner scored by its best row (<see cref="VectorRanking"/>).</summary>
+/// <summary>The vector index: rows in, owners out, an owner scored by its best row (<see cref="VectorRanking"/>).</summary>
 public interface IVectorIndex
 {
     /// <summary>Adds one row.</summary>
@@ -52,7 +52,7 @@ public interface IVectorIndex
 }
 
 /// <summary>
-/// The in-memory index of 1g D12 (Task 1 V7: brute force, not <c>sqlite-vec</c>). Rows are kept per (model, version), each vector as int8
+/// The in-memory index (brute force, not <c>sqlite-vec</c>, as measured in the model comparison). Rows are kept per (model, version), each vector as int8
 /// with its own scale (its largest component maps to 127), and scored by a brute-force dot product against the query in float: both are
 /// unit vectors, so the dot is the cosine. A scan skips, before any arithmetic, the rows outside the asked cameras and time, and whole
 /// chunks whose time is outside it.
@@ -68,7 +68,7 @@ public sealed class QuantizedVectorIndex(long residentBytes = QuantizedVectorInd
 {
     /// <summary>
     /// The memory the rows may take by default: 256 MiB, about 300,000 SigLIP 2 rows, a month of a busy box's crops and scenes. A
-    /// constant (no setting holds it): the owner confirms it with Task 18's measurements.
+    /// constant (no setting holds it): the owner confirms it with measurements on the box.
     /// </summary>
     public const long DefaultResidentBytes = 256L * 1024 * 1024;
 
@@ -78,7 +78,7 @@ public sealed class QuantizedVectorIndex(long residentBytes = QuantizedVectorInd
     /// <summary>What a row takes besides its vector and its owner id: the scale (4), the time and span (24), the owner and camera references (16), and its kind and liveness (2).</summary>
     public const int RowOverhead = 4 + 24 + 16 + 2;
 
-    /// <summary>The length of a global id (1d D30), an object's or a scene's.</summary>
+    /// <summary>The length of a global id, an object's or a scene's.</summary>
     private const int GlobalIdLength = 26;
 
     private const int ChunkRows = 1024;

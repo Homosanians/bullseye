@@ -36,7 +36,7 @@ afterEach(() => {
 });
 
 test('events is second in the rail and on the phone bar', async () => {
-  // E-R1: Live, Events, Recordings, Devices, Cases (Automations joins in Phase 3).
+  // Live, Events, Recordings, Devices, Cases (Automations joins later).
   viewportWidth(1280);
   const wide = renderApp();
   expect(
@@ -48,7 +48,7 @@ test('events is second in the rail and on the phone bar', async () => {
   wide.unmount();
 
   // Under 600 px the navigation is a bottom bar of three areas and More, not the rail. An old
-  // Alerts address opens Events (E-R1).
+  // Alerts address opens Events.
   window.location.hash = '#/alerts';
   viewportWidth(390);
   renderApp();
@@ -270,8 +270,8 @@ test('the old rules link opens the Events page', async () => {
 });
 
 test('a module that is off has no rail entry and its address is Page not found; an unbuilt area is never shown and its address opens Live', async () => {
-  // The spec: a module's UI exists only when it is on and built. The plates module is
-  // off in the mock: its address is a page that is not there. Automations comes in Phase 3.
+  // A module's UI exists only when it is on and built. The plates module is
+  // off in the mock: its address is a page that is not there. Automations comes later.
   viewportWidth(1280);
   window.location.hash = '#/plates';
   const first = renderApp();

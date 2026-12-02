@@ -13,7 +13,7 @@ import { sessionLost } from '../api/sessionLost';
 import { SessionGate } from './SessionGate';
 
 /*
- * The Phase 1b shell: what the signed-in user (`Session.me`) is shown, the public addresses, the
+ * The shell: what the signed-in user (`Session.me`) is shown, the public addresses, the
  * forced password change. The mocked box signs in as `you` (an administrator) or, with `as: 'live'`,
  * as `ben`, a live-only user.
  */
@@ -178,7 +178,7 @@ test('an admin sees every 1b section in settings; the ones not built yet say the
   ]);
   await user.click(within(menu).getByRole('link', { name: 'Users & Access' }));
   expect(await screen.findByRole('button', { name: 'Add user' })).toBeInTheDocument();
-  // The network page is built (Task 22).
+  // The network page is built.
   await user.click(within(menu).getByRole('link', { name: 'Network' }));
   expect(await screen.findByRole('form', { name: 'Network' })).toBeInTheDocument();
 });

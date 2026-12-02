@@ -9,16 +9,16 @@ using Microsoft.Data.Sqlite;
 
 namespace Bullseye.Control.Host.Alerts;
 
-/// <summary>What F5b's re-run made of the old tables' changes since F3's and F4's copies.</summary>
+/// <summary>What the switchover's re-run made of the old tables' changes since the subscriptions and rules copies.</summary>
 /// <param name="Rules">Alert rules synced to their filters and rules (made or changed since, the pending ones included).</param>
 /// <param name="Gone">Rule filters removed because their alert rule is gone.</param>
 /// <param name="MuteOffs">Rules on filters whose <c>off_until</c> came from a mute, cleared (a mute is notifications only).</param>
 /// <param name="Subscriptions">Subscriptions made, changed or removed to match the matrix in effect.</param>
-/// <param name="Views">Pending views with a rule or urgency list made their owners' filters, the lists dropped with a note (owner's ruling).</param>
+/// <param name="Views">Pending views with a rule or urgency list made their owners' filters, the lists dropped with a note (owner's decision).</param>
 public sealed record SwitchoverCopy(int Rules, int Gone, int MuteOffs, int Subscriptions, int Views = 0);
 
 /// <summary>
-/// Where the box is in the switch (F5b). The configured path (<see cref="NotificationPaths.Live"/>, <see cref="RulePaths.Live"/>)
+/// Where the box is in the switch. The configured path (<see cref="NotificationPaths.Live"/>, <see cref="RulePaths.Live"/>)
 /// is taken only once its re-run key is written (<see cref="SubscriptionMigration.ResyncKey"/>, <see cref="FilterRuleMigration.ResyncKey"/>):
 /// until then the box stays on today's paths, so a re-run that failed leaves it where it was. A test's choice of path is taken as it is. Once
 /// switched, always switched (the key is never removed).
@@ -43,7 +43,7 @@ public sealed class FilterPaths
         Alarms = new CameraAlarmsState(database);
     }
 
-    /// <summary>Where the box is in the camera alarms conversion (F8 item 7).</summary>
+    /// <summary>Where the box is in the camera alarms conversion.</summary>
     public CameraAlarmsState Alarms { get; }
 
     /// <summary>The meta key that says the admins' armed-only notice was sent: it goes once.</summary>
@@ -107,7 +107,7 @@ public sealed class FilterPaths
         return count;
     });
 
-    /// <summary>Takes the notice for one admin, once (review finding 7): true when this admin had not been told yet; marked before the send.</summary>
+    /// <summary>Takes the notice for one admin, once: true when this admin had not been told yet; marked before the send.</summary>
     public bool TakeArmedOnlyFor(string adminId) => _database.Write((connection, transaction) =>
     {
         var told = new SortedSet<string>(Read(connection, transaction, ArmedOnlyAdminsKey) is { } text ? System.Text.Json.JsonSerializer.Deserialize<string[]>(text) ?? [] : [],
@@ -139,13 +139,13 @@ public sealed class FilterPaths
 }
 
 /// <summary>
-/// F5b's re-run of F3's and F4's copies, once, in one transaction, before the switch is read; it writes both re-run keys
+/// The switchover: a re-run of the subscriptions and rules copies, once, in one transaction, before the switch is read; it writes both re-run keys
 /// (<see cref="SubscriptionMigration.ResyncKey"/>, <see cref="FilterRuleMigration.ResyncKey"/>) and so lets <see cref="FilterPaths"/> take the
-/// new paths. It waits for F4's copy (which waits for F3's, which waits for F2's backfill). It never stops the host: a failure writes nothing, is
+/// new paths. It waits for the rules copy (which waits for the subscriptions copy, which waits for the facts backfill). It never stops the host: a failure writes nothing, is
 /// logged, and is tried again at the next start, and the box stays on today's paths meanwhile.
 /// <list type="bullet">
 /// <item><b>Rules</b> (<c>filter_rules_from_alert_rules_2</c>): every alert rule is synced to its filter and its rules as the old routes do
-/// since F5a (<see cref="FilterSync.Rule"/>): the rules made or changed since, and those F3 and F4 left pending
+/// (<see cref="FilterSync.Rule"/>): the rules made or changed since, and those the two copies left pending
 /// (<see cref="SubscriptionMigration.PendingKey"/>, cleared). A rule filter whose alert rule is gone goes. Every <c>off_until</c> that came from
 /// a mute is cleared (a mute is notifications only).</item>
 /// <item><b>Subscriptions</b> (<c>subscriptions_from_matrix_2</c>): every user's matrix in effect, the users added since included, through
@@ -176,7 +176,7 @@ public sealed class Switchover(ControlDatabase database, TimeProvider time, ILog
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    /// <summary>Runs the re-run unless it ran already, or F4's copy has not (the next start tries again).</summary>
+    /// <summary>Runs the re-run unless it ran already, or the rules copy has not (the next start tries again).</summary>
     /// <returns>What it made; null when it did nothing.</returns>
     public SwitchoverCopy? Run()
     {
@@ -190,7 +190,7 @@ public sealed class Switchover(ControlDatabase database, TimeProvider time, ILog
                 return (SwitchoverCopy?)null;
             }
 
-            // The rules: each alert rule's filter and its rules as the old routes keep them since F5a.
+            // The rules: each alert rule's filter and its rules as the old routes keep them.
             IReadOnlyList<AlertRule> alertRules = AlertRuleStore.List(connection, transaction);
             var ruleIds = new HashSet<string>(alertRules.Select(rule => rule.Id), StringComparer.Ordinal);
             foreach (AlertRule rule in alertRules)
@@ -230,7 +230,7 @@ public sealed class Switchover(ControlDatabase database, TimeProvider time, ILog
     }
 
     /// <summary>
-    /// The <c>off_until</c> F4's first build set from admins' mutes (review finding 4): before the switch a rule on a rule's filter could not be
+    /// The <c>off_until</c> the rules copy's first build set from admins' mutes: before the switch a rule on a rule's filter could not be
     /// written through the new routes (409 <c>filter-in-use</c>), so every <c>off_until</c> on a migrated rule (its id made from the alert
     /// rule's) came from a mute, extended or ended since or not. All are cleared: a mute never turns rules off.
     /// </summary>

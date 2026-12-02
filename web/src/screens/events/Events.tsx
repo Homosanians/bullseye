@@ -43,7 +43,7 @@ export function useDevices(): Device[] | null {
 }
 
 /**
- * `#/events`, second in the navigation (the events page plan, E-R1): Search and the feed as one
+ * `#/events`, second in the navigation: Search and the feed as one
  * page. The filters and the selected one's editor on the left (Conditions, Notify, Rules), the
  * results in the middle and the selected result playing on the right (`EventsBrowser`). The
  * Notifications tab (`#/events/notifications`) lists every filter

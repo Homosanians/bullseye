@@ -1,7 +1,7 @@
 namespace Bullseye.Ai.Domain.Tier2;
 
 /// <summary>
-/// A text model of a module as the worker runs it (1g D11): it turns a search sentence into a vector comparable with the module's
+/// A text model of a module as the worker runs it: it turns a search sentence into a vector comparable with the module's
 /// image vectors. The tier-2 pool loads it on the first sentence and unloads it after the same idle time as a module's models.
 /// </summary>
 public interface ITextEmbedFamily

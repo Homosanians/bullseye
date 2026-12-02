@@ -153,7 +153,7 @@ test('a wide screen has three columns: the filters and the editor, the results, 
     'true',
   );
   // On a wide screen the filter is edited in the middle column, in place of the results; the
-  // left column keeps the list, the edited row marked (E2 review).
+  // left column keeps the list, the edited row marked.
   expect(screen.queryByRole('region', { name: 'Detections: conditions' })).toBeNull();
   // One line a row: no text lines under it; a pencil edits, and marks the row being edited.
   expect(within(filtersNav()).queryByText('Hide the conditions')).toBeNull();
@@ -225,7 +225,7 @@ test('a list as it is reads the feed, a condition makes it a search, and another
   // Save as view is retired: a search is saved as a filter (the editor's Save as filter).
   expect(screen.queryByRole('button', { name: 'View' })).toBeNull();
 
-  // Another list keeps the conditions: the list is the base, the search is over it (E-R3).
+  // Another list keeps the conditions: the list is the base, the search is over it.
   await user.click(within(filtersNav()).getByRole('button', { name: 'Detections' }));
   await waitFor(() => {
     expect(window.location.hash).toBe('#/events?show=detections&range=7d');

@@ -1,6 +1,6 @@
 namespace Bullseye.Tools.AiSpike;
 
-/// <summary>One candidate model (Q1). The licence, the training data and the published COCO AP are for the record and the pick.</summary>
+/// <summary>One candidate model. The licence, the training data and the published COCO AP are for the record and the pick.</summary>
 internal sealed record ModelSpec(
     string Name,
     string File,
@@ -18,7 +18,7 @@ internal static class Catalog
     private static readonly float[] Mean = [0.485f, 0.456f, 0.406f];
     private static readonly float[] Std = [0.229f, 0.224f, 0.225f];
 
-    // The default preprocess of each family is the combination Step 2.3 found (see the 1d spike notes).
+    // The default preprocess of each family is the combination that the conventions check found.
     public static readonly Preprocess Yolox = new(ResizeMode.Letterbox, false, 1f, null, null);
     public static readonly Preprocess Yolo = new(ResizeMode.Letterbox, true, 1f / 255f, null, null);
     public static readonly Preprocess Detr = new(ResizeMode.Stretch, true, 1f / 255f, Mean, Std);

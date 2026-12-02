@@ -12,7 +12,7 @@ public readonly record struct TopLevelBox(long Offset, long Size, uint Type, uin
 
 /// <summary>
 /// The walk over a segment file's top-level boxes, for the index (each audio fragment's place), index recovery and
-/// the playback views (D19: the video-only view leaves out the fragments of track 2, and <see cref="MuxedInitSegment.WithoutAudio"/>
+/// the playback views (the video-only view leaves out the fragments of track 2, and <see cref="MuxedInitSegment.WithoutAudio"/>
 /// is valid only together with that).
 /// </summary>
 public static class TopLevelBoxes
@@ -43,7 +43,7 @@ public static class TopLevelBoxes
     /// <summary>Walks a segment's top-level boxes; a moof's mdat is reported as part of the same fragment. Stops at the last whole box.</summary>
     /// <remarks>
     /// The stream must be seekable; the walk starts at its first byte and seeks before each read, so the caller may
-    /// read between steps. <c>free</c> and <c>skip</c> boxes (expired audio, D18) are passed over without being
+    /// read between steps. <c>free</c> and <c>skip</c> boxes are passed over without being
     /// reported. A moof counts as whole only with its whole mdat behind it; a box that states size 0 (to the end of
     /// the file) is never whole in a file that may still grow. The stream's length is read again at each step, so
     /// the walk of a growing file reaches what was written while it ran.
@@ -76,7 +76,7 @@ public static class TopLevelBoxes
 
     /// <summary>
     /// Every top-level box of a segment, as <see cref="Walk"/> reports them, and its <c>free</c> and <c>skip</c> boxes
-    /// too: for recovery, which tells expired audio (D18) by the free boxes where its fragments were.
+    /// too: for recovery, which tells expired audio by the free boxes where its fragments were.
     /// </summary>
     /// <exception cref="InvalidDataException">A box states a size smaller than its header.</exception>
     public static IEnumerable<TopLevelBox> WalkWithFree(Stream stream)

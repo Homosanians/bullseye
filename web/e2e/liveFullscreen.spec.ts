@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
- * Full screen for the live grid (Task 81), in a real browser on the mocked box. Chromium
+ * Full screen for the live grid, in a real browser on the mocked box. Chromium
  * supports the Fullscreen API headless, with a press as the user's gesture.
  */
 

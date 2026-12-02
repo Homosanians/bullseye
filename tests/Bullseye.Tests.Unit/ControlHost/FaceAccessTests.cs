@@ -382,7 +382,7 @@ public sealed class FaceAccessTests
     [Fact]
     public async Task A_manager_who_cannot_watch_every_camera_of_a_persons_data_cannot_delete_them()
     {
-        // 1h Task 16: deleting a person takes their faces on every camera they were seen on, so it needs manage and every one of those
+        // Deleting a person takes their faces on every camera they were seen on, so it needs manage and every one of those
         // cameras. Max manages faces on the gate only: he is shown the person (their gate picture) but is refused, before anything goes.
         await using ControlHostFixture host = await StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
@@ -459,7 +459,7 @@ public sealed class FaceAccessTests
     [InlineData("upload")]
     public async Task A_manager_who_cannot_watch_every_camera_of_either_persons_data_cannot_merge_them(string second)
     {
-        // 1h Task 16b: a merge moves B's faces on every camera B was seen on, so, like a delete, it needs manage and every camera of either
+        // A merge moves B's faces on every camera B was seen on, so, like a delete, it needs manage and every camera of either
         // person's data (an upload: every camera). Max manages faces on the gate only: he is shown both, and is refused before anything changes.
         await using ControlHostFixture host = await StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
@@ -484,7 +484,7 @@ public sealed class FaceAccessTests
     [Fact]
     public async Task A_manager_of_some_cameras_finishes_a_merge_cut_short_at_its_last_step_by_merging_again()
     {
-        // 1h Task 16b: B keeps their pictures until the merge's last write, so a manager who is shown B only through them (max, the gate)
+        // B keeps their pictures until the merge's last write, so a manager who is shown B only through them (max, the gate)
         // still finds B after a stop and can run the merge again.
         await using ControlHostFixture host = await StartAsync();
         (string a, string b) = await TwoPeopleAsync(host, "gate");

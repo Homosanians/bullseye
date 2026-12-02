@@ -16,7 +16,7 @@ import { readCachedCaps } from './ptz/capsCache';
 import { Settings } from './Settings';
 
 /*
- * The PTZ section of a camera's Settings (Task 66): the capability record, the self-test with its consent,
+ * The PTZ section of a camera's Settings: the capability record, the self-test with its consent,
  * progress and results, and the camera's own return-home time.
  */
 

@@ -18,7 +18,7 @@ namespace Bullseye.Media.Host;
 /// </summary>
 public static class WireMapping
 {
-    /// <summary>The range the settings validator enforces too: 2 s to 10 min (decision D28).</summary>
+    /// <summary>The range the settings validator enforces too: 2 s to 10 min.</summary>
     public const int MinSegmentSeconds = 2;
 
     public const int MaxSegmentSeconds = 600;

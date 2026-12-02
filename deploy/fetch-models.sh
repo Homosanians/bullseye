@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The detector model files for the image build (plan D25). The files are not in git: they are the assets of this repository's
+# The detector model files for the image build. The files are not in git: they are the assets of this repository's
 # release models-<date>, and src/Bullseye.Ai.Inference/models.json pins each one by SHA-256. Every path that builds the image
 # runs this first; the Dockerfile's models stage then runs it again, offline, with --stage.
 #

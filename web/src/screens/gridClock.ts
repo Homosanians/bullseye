@@ -1,5 +1,5 @@
 /*
- * The shared playback clock of the grid in Playback (Task 68), and the rules that keep each
+ * The shared playback clock of the grid in Playback, and the rules that keep each
  * tile's recorded picture on it. All of it is plain, so it is tested alone; gridTile.ts is the
  * hook that applies it to a tile.
  *

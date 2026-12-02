@@ -200,7 +200,7 @@ public sealed class SettingsStore
     public Func<SettingsLayer?>? ActiveModeLayer { get; set; }
 
     /// <summary>
-    /// One camera's settings with the active mode's layer last (modes spec 2026-11-23). Only what Bullseye does by itself reads it: an automatic follow
+    /// One camera's settings with the active mode's layer last (2026-11-23). Only what Bullseye does by itself reads it: an automatic follow
     /// (<see cref="Domain.Ptz.AutotrackDefault.Automatic"/>). <see cref="Resolve"/> and <see cref="ResolveGlobal"/> stay mode-free, so the settings API,
     /// its inherited values and resets, the validator and the replay never show a mode's value as the camera's own.
     /// </summary>
@@ -218,7 +218,7 @@ public sealed class SettingsStore
     private Domain.Filters.CountedLists? _countedBefore;
 
     /// <summary>
-    /// What the retired <c>events.counted</c> held (F8 item 7). Whoever reads it first takes it from the stored layers when no one has yet (in
+    /// What the retired <c>events.counted</c> held. Whoever reads it first takes it from the stored layers when no one has yet (in
     /// one write, as the camera alarms conversion and a save do), so a reader that starts before the conversion (the media link's footage)
     /// never reads the defaults in place of a box's own lists. The <c>counted</c> condition and the events from before the conversion read it.
     /// </summary>
@@ -264,7 +264,7 @@ public sealed class SettingsStore
 
     /// <summary>
     /// True when the global space limit is a fixed size with no record of fitting the disk when it was saved
-    /// (<see cref="SpaceLimitFitKey"/>). The ruling: a size with no record (one saved before the record was kept, or while the disk's
+    /// (<see cref="SpaceLimitFitKey"/>). The rule: a size with no record (one saved before the record was kept, or while the disk's
     /// figure was not known) counts as over when saved. Its shortfall is then the Settings row's to say, not a health warning.
     /// False for a share of the disk, which keeps its warning.
     /// </summary>
@@ -536,7 +536,7 @@ public sealed class SettingsStore
 
     /// <summary>
     /// Raised with every save that changed a layer, after the commit and outside the writer lock, on the saving thread. A handler only
-    /// takes note (the analysis pusher, 1d Task 12b, wakes on it) and reads the settings on its own time.
+    /// takes note (wakes on it) and reads the settings on its own time.
     /// </summary>
     public event Action? Changed;
 
@@ -635,7 +635,7 @@ public sealed class SettingsStore
     /// <summary>Stores the layer's JSON under the scope with its new revision. An empty layer is a row holding <c>{}</c>, so the revision is never reused.</summary>
     private void Write(SqliteConnection connection, SqliteTransaction transaction, string scope, string json, long revision)
     {
-        // F8 item 7: events.counted is retired and this save leaves it out; what it held is taken first, unless it was taken at the start.
+        // events.counted is retired and this save leaves it out; what it held is taken first, unless it was taken at the start.
         Alerts.CountedBefore.Capture(connection, transaction);
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;

@@ -13,7 +13,7 @@ using Xunit.Abstractions;
 namespace Bullseye.Tests.Unit.Storage;
 
 /// <summary>
-/// Expiring a segment's audio in place (D18): each audio fragment becomes a zeroed free box of its size, the free header
+/// Expiring a segment's audio in place: each audio fragment becomes a zeroed free box of its size, the free header
 /// first and synced, then the body. A real file store on a temporary directory, with a muxed segment the recorder wrote.
 /// </summary>
 public sealed class ExpireAudioTests : IDisposable

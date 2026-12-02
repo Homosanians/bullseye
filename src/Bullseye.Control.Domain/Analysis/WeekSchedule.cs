@@ -3,7 +3,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Bullseye.Control.Domain.Analysis;
 
 /// <summary>
-/// When an alert zone alerts (1d D9): seven days of 24 hours, Monday first, each hour on or off. Written as seven strings of 24
+/// When an alert zone alerts: seven days of 24 hours, Monday first, each hour on or off. Written as seven strings of 24
 /// characters <c>0</c> or <c>1</c>; the hours are the wall clock of the box's <c>time.zone</c>, so an hour block follows the
 /// clock across a daylight-saving change. A zone with no schedule alerts always.
 /// </summary>

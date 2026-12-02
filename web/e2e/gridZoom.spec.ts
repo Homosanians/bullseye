@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
- * Digital zoom of a tile in the grid (Task 76), in a real browser on the mocked box (which has
+ * Digital zoom of a tile in the grid, in a real browser on the mocked box (which has
  * no picture: the zoom is a transform of the box that holds the pictures, measured on the box).
  */
 

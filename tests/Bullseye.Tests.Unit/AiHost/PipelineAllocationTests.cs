@@ -42,7 +42,7 @@ public class PipelineAllocationTests(ITestOutputHelper output)
     }
 
     /// <summary>
-    /// 1k D2: a followed camera's frame costs no more: its target box goes out at every step as a value, and the pick allocates nothing
+    /// A followed camera's frame costs no more: its target box goes out at every step as a value, and the pick allocates nothing
     /// once made.
     /// </summary>
     [Fact]
@@ -190,7 +190,7 @@ public class PipelineAllocationTests(ITestOutputHelper output)
 
     /// <summary>The bytes a pipeline allocates over <see cref="Measured"/> frames of the steady state.</summary>
     /// <param name="extra">More detections on each due frame, none of which makes a track: half too small, half under the least score.</param>
-    /// <param name="follow">1k D2: the walker is followed from the end of the warm-up: one target box per detector step.</param>
+    /// <param name="follow">The walker is followed from the end of the warm-up: one target box per detector step.</param>
     private long MeasureLiveFrames(IPipelineTrace? trace, int extra = 0, bool follow = false)
     {
         // Everything a decoder and a detector would hand over is made first: 20 pictures of a walker pacing to and fro, their

@@ -84,7 +84,7 @@ export function formatChoices(
 }
 
 /*
- * How the licence plates module's settings draw (1f D10). Where they go is its manifest's
+ * How the licence plates module's settings draw. Where they go is its manifest's
  * `contributes` (`src/Bullseye.Control.Host/Modules/manifests/plates.json`); the bounds are the
  * catalogue's (`SettingCatalog.PlateMinConfidence`, `PlateMinHeight`).
  */

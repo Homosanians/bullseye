@@ -1,7 +1,7 @@
 namespace Bullseye.Ai.Domain.Detection.Decoders;
 
 /// <summary>
-/// The <c>yolox</c> family: one output <c>[1, N, 5 + classes]</c> of raw cells (Task 1: YOLOX's published ONNX export does
+/// The <c>yolox</c> family: one output <c>[1, N, 5 + classes]</c> of raw cells (YOLOX's published ONNX export does
 /// not decode, so the grid is always applied here). Each row is x, y, w, h relative to its cell, objectness, then one
 /// score per class. Cells run stride 8, then 16, then 32, row by row. Score = objectness × the best class score; then
 /// class-wise NMS at IoU 0.45.

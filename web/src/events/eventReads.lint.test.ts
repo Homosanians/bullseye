@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint';
 import { afterAll, expect, test } from 'vitest';
 
 /**
- * The lint guard of event reads,
+ * The lint guard of event reads (so that this can never happen again),
  * tried on the ways around it: each probe is a screen that reads events or opens the events
  * socket past `useLiveEventQuery`, and ESLint must stop every one.
  */

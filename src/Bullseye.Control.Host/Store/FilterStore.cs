@@ -12,7 +12,7 @@ public enum FilterRefusal
     None,
     NameTaken,
 
-    /// <summary>The owner has <see cref="FilterLimits.MaxPrivatePerUser"/> private filters already (R10).</summary>
+    /// <summary>The owner has <see cref="FilterLimits.MaxPrivatePerUser"/> private filters already.</summary>
     TooMany,
 
     /// <summary>There is no such filter.</summary>
@@ -21,7 +21,7 @@ public enum FilterRefusal
     /// <summary>A built-in filter (All events, Detections, a system filter) is not changed or deleted.</summary>
     BuiltIn,
 
-    /// <summary>A public filter is not made private: others have placed it, subscribed to it, or carry rules on it (F5's ruling).</summary>
+    /// <summary>A public filter is not made private: others have placed it, subscribed to it, or carry rules on it.</summary>
     NotToPrivate,
 
     /// <summary>A place names a filter the user may not use, or a system filter, or one filter twice.</summary>
@@ -31,12 +31,12 @@ public enum FilterRefusal
     Checked,
 }
 
-/// <summary>Where a user put a filter (R1): its place in their list, pinned, hidden.</summary>
+/// <summary>Where a user put a filter: its place in their list, pinned, hidden.</summary>
 public sealed record FilterPlace(string FilterId, int Position, bool Pinned, bool Hidden);
 
 /// <summary>
-/// The filters of a project decision (<c>filters</c>, <c>filter_places</c>, control database). F1 reads them and adds private ones; the routes, the
-/// editing and the audit come with F5. A row whose conditions this release cannot read keeps null conditions and matches nothing. Nothing here
+/// The filters of a project decision (<c>filters</c>, <c>filter_places</c>, control database). The filters copy reads them and adds private ones; the routes,
+/// the editing and the audit come with the filters sync. A row whose conditions this release cannot read keeps null conditions and matches nothing. Nothing here
 /// is secret. May be used from several threads at once.
 /// </summary>
 public sealed class FilterStore(ControlDatabase database, TimeProvider time)
@@ -223,9 +223,9 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
     }
 
     /// <summary>
-    /// Changes a filter's name, conditions and visibility. The revision goes up only when the conditions' text changes (R1). A private filter
+    /// Changes a filter's name, conditions and visibility. The revision goes up only when the conditions' text changes. A private filter
     /// made public leaves its owner, keeps <c>created_by</c>, and is placed at the end of every user's list; a public one is never made
-    /// private. Built-ins are not changed. <paramref name="conditions"/> null keeps the stored ones as they are, whatever their version (E2 review:
+    /// private. Built-ins are not changed. <paramref name="conditions"/> null keeps the stored ones as they are, whatever their version (so
     /// a rename of a filter this release cannot read never turns it into every event).
     /// </summary>
     public (Filter? Filter, FilterRefusal Refusal) Change(string id, string name, FilterConditions? conditions, FilterVisibility visibility,
@@ -307,7 +307,7 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
                 return FilterRefusal.BuiltIn;
             }
 
-            // F5b: the new tables are the truth; a filter that is still an alert rule's or a feed view's takes its old row with it, so the
+            // The new tables are the truth; a filter that is still an alert rule's or a feed view's takes its old row with it, so the
             // old routes, which answer for one release, do not show it or bring it back. The built-in camera events rule is never deleted.
             if (AlertRuleStore.List(connection, transaction).FirstOrDefault(rule => rule.Id == id) is { } rule)
             {
@@ -424,7 +424,7 @@ public sealed class FilterStore(ControlDatabase database, TimeProvider time)
 
     /// <summary>
     /// Every filter whose conditions name the person <paramref name="fromId"/> names <paramref name="intoId"/> instead, once (a merge of two
-    /// people, 1h Task 16b), inside a caller's transaction; each by its id, with its revision raised as for any change of its conditions. A
+    /// people), inside a caller's transaction; each by its id, with its revision raised as for any change of its conditions. A
     /// filter this release cannot read is left as stored. How many changed; none the second time.
     /// </summary>
     public static int RepointPerson(SqliteConnection connection, SqliteTransaction transaction, string fromId, string intoId, long nowMs)

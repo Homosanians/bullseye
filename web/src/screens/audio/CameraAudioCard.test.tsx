@@ -9,7 +9,7 @@ import { AsAdmin, ADMIN_ME } from '../../test/asAdmin';
 import { CameraAudioCard } from './CameraAudioCard';
 
 /*
- * The camera's audio facts in its panel Overview (Phase 1e, Task 14): `gate` carries AAC at 16 kHz,
+ * The camera's audio facts in its panel Overview: `gate` carries AAC at 16 kHz,
  * `porch` G.726 (recorded, as every codec the box knows), `orchard` G.711 on main and nothing on sub, and
  * `dune` has no audio input.
  */

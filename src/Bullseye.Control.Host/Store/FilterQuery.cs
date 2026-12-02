@@ -7,7 +7,7 @@ namespace Bullseye.Control.Host.Store;
 
 /// <summary>
 /// A filter's query form run over the log database ("every other filter is a query when someone opens it"): the events it lets
-/// through, read through the reader's scope, newest first, paged by the last id. F5's feed, Search and timeline marks read through it. It
+/// through, read through the reader's scope, newest first, paged by the last id. The feed, Search and timeline marks read through it. It
 /// opens its own read connections and never takes the writer lock.
 /// </summary>
 public sealed class FilterQuery(LogDatabase database)
@@ -40,7 +40,7 @@ public sealed class FilterQuery(LogDatabase database)
     }
 
     /// <summary>
-    /// "Would have matched N times in the last 24 h" (F5): how many events started since <paramref name="since"/> the filter lets
+    /// "Would have matched N times in the last 24 h": how many events started since <paramref name="since"/> the filter lets
     /// through, counted up to <paramref name="cap"/> (then <c>Capped</c>, "at least"), and the newest <paramref name="rows"/> of them.
     /// </summary>
     public (int Count, bool Capped, IReadOnlyList<FilterPreviewRow> Rows) Preview(Filter filter, FilterReader reader, FilterContext context, DateTimeOffset since, int cap, int rows,
@@ -158,7 +158,7 @@ public static class FilterSqlFunctions
             (string days, long startMs, string zone) =>
                 Schedule(days) is { } schedule && Zone(zone) is { } wallClock && schedule.IsOn(DateTimeOffset.FromUnixTimeMilliseconds(startMs), wallClock) ? 1L : 0L,
             isDeterministic: true);
-        // 1g D14: the describes condition's cosine, the vector search's own computation (SmartSearch.VectorSearch.CosineOfStored).
+        // The describes condition's cosine, the vector search's own computation (SmartSearch.VectorSearch.CosineOfStored).
         connection.CreateFunction<byte[]?, byte[]?, double?>(
             FilterSqlWriter.CosineFunction,
             SmartSearch.VectorSearch.CosineOfStored,

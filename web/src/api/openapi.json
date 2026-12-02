@@ -13434,7 +13434,7 @@
         "tags": [
           "PTZ"
         ],
-        "description": "1k D13, for administrators: which filter starts this PTZ camera\u0027s follows (its ptz_autotrack rule; none when no filter does), and the public filters that cover the camera, any of which may.",
+        "description": "For administrators: which filter starts this PTZ camera\u0027s follows (its ptz_autotrack rule; none when no filter does), and the public filters that cover the camera, any of which may.",
         "operationId": "GetDevicePtzFollowRule",
         "parameters": [
           {
@@ -13493,7 +13493,7 @@
         "tags": [
           "PTZ"
         ],
-        "description": "1k D13, for administrators: the filter that starts this camera\u0027s follows, or null for none. It writes the same ptz_autotrack rule on that filter that filters/{id}/rules does, and removes the camera\u0027s rule from any other filter; audited as a rule change. 422 in plain words when the filter does not cover the camera or the camera may not follow; 409 rule-exists when that filter starts another camera\u0027s follows.",
+        "description": "For administrators: the filter that starts this camera\u0027s follows, or null for none. It writes the same ptz_autotrack rule on that filter that filters/{id}/rules does, and removes the camera\u0027s rule from any other filter; audited as a rule change. 422 in plain words when the filter does not cover the camera or the camera may not follow; 409 rule-exists when that filter starts another camera\u0027s follows.",
         "operationId": "SetDevicePtzFollowRule",
         "parameters": [
           {
@@ -27547,7 +27547,7 @@
         "tags": [
           "Smart search"
         ],
-        "description": "The ranked search (D15): best first, each item with its reasons; the cameras and hours not searched are named.",
+        "description": "The ranked search: best first, each item with its reasons; the cameras and hours not searched are named.",
         "operationId": "SmartSearchSearch",
         "requestBody": {
           "content": {
@@ -27854,7 +27854,7 @@
         "tags": [
           "Smart search"
         ],
-        "description": "The attributes and their values, with words (D5).",
+        "description": "The attributes and their values, with words.",
         "operationId": "SmartSearchVocabulary",
         "responses": {
           "401": {

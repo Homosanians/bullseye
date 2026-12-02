@@ -60,7 +60,7 @@ public sealed record SuggestedSetupRequest(IReadOnlyList<string?>? Whole, IReadO
 public sealed record SuggestedSetupModel(IReadOnlyList<string> FilterIds, bool Already);
 
 /// <summary>
-/// Home and Away (spec 2026-11-23). <c>GET modes</c> for any signed-in user; <c>PUT</c> and <c>DELETE modes/active</c> (switch, and back to the
+/// Home and Away (2026-11-23). <c>GET modes</c> for any signed-in user; <c>PUT</c> and <c>DELETE modes/active</c> (switch, and back to the
 /// schedule) for whoever holds <see cref="Permissions.SwitchMode"/>; <c>PUT modes/schedule</c> for admins. Those three also take a Home
 /// Assistant mode token (<see cref="ModeTokenGate"/>); admins alone list, make and revoke tokens (<c>modes/tokens</c>), and only the answer
 /// that makes one holds its secret.
@@ -129,7 +129,7 @@ public static class ModesApi
     }
 
     /// <summary>
-    /// Set up as suggested (owner's O3): the two filters, the admin's subscriptions, and automatic autotrack per mode where no value is set.
+    /// Set up as suggested: the two filters, the admin's subscriptions, and automatic autotrack per mode where no value is set.
     /// Only when asked; a second run makes nothing and answers the filters there are.
     /// </summary>
     private static async Task<IResult> SetUpAsSuggestedAsync(

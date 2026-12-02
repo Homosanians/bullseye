@@ -63,7 +63,7 @@ test('a zone is said by its name and its camera, never its id', () => {
   ).toBe('Zones: Walkway on Fence');
 });
 
-test("a module's condition is said in its module's words, and by its kind's name without them, never a code (1g)", () => {
+test("a module's condition is said in its module's words, and by its kind's name without them, never a code", () => {
   const attribute: FilterCondition = {
     kind: 'attribute',
     attribute: 'upper_color',

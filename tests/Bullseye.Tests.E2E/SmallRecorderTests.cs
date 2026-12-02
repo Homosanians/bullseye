@@ -10,7 +10,7 @@ using Xunit.Sdk;
 namespace Bullseye.Tests.E2E;
 
 /// <summary>
-/// Phase 1 from the outside, in one story, because every step needs the one before it: a camera
+/// The small recorder from the outside, in one story, because every step needs the one before it: a camera
 /// is adopted through the API and then records, plays live and plays back.
 /// <para>
 /// The story ends with a second camera adopted and recording, with its segments open: deploy/e2e.sh

@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.Objects;
 
 /// <summary>
-/// Which review item an object belongs to (D19): chosen by the object's own times, never by "the camera's latest item", so that
+/// Which review item an object belongs to: chosen by the object's own times, never by "the camera's latest item", so that
 /// the items of one camera never overlap, whatever order the objects arrive in. An item's end is null while it is open.
 /// <para>
 /// Two items of a camera never overlap: an item ends before the next one starts. Only the camera's latest item can be open; an

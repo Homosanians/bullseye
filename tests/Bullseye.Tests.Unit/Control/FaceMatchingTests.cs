@@ -3,7 +3,7 @@ using Bullseye.Control.Domain.Faces;
 namespace Bullseye.Tests.Unit.Control;
 
 /// <summary>
-/// 1h Task 6 (D4, D5 and the 2026-11-24 amendment): matching a track's face crops against the enrolled galleries, and the middle tier.
+/// Matching a track's face crops against the enrolled galleries, and the middle tier.
 /// Vectors are synthetic: each synthetic person is one axis, a crop of them a unit vector at a chosen cosine to it. No real face.
 /// </summary>
 public sealed class FaceMatchingTests

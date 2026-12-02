@@ -3,7 +3,7 @@ using Bullseye.Control.Domain.Ptz;
 namespace Bullseye.Control.Domain.Tier2;
 
 /// <summary>
-/// How much a camera's picture changed between two small grey copies of it (1g D7, as amended by the spike and accepted, 2026-11-15):
+/// How much a camera's picture changed between two small grey copies of it (as amended by the model comparison and accepted, 2026-11-15):
 /// each copy is brought to mean <see cref="Mean"/> and spread <see cref="Spread"/> (its standard deviation) first, then the mean absolute
 /// difference of the two is taken. A change of light (the sun behind a cloud, headlights, the IR switch) moves every pixel together, so
 /// it is gone before the difference; a car parked or a gate left open stays. Pure.

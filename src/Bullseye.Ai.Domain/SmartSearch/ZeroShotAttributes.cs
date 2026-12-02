@@ -6,8 +6,8 @@ namespace Bullseye.Ai.Domain.SmartSearch;
 public sealed record ZeroShotPrompts(string Name, string Label, IReadOnlyList<(string Value, float[] Vector)> Values);
 
 /// <summary>
-/// Attributes zero-shot from a crop's vector (1g D6; Task 1: no person model gives a clothing colour, so the colours come from here):
-/// each value's prompt vector against the crop's, times <see cref="Scale"/>, then a softmax over the attribute's values, the spike's rule
+/// Attributes zero-shot from a crop's vector (no person model gives a clothing colour, so the colours come from here):
+/// each value's prompt vector against the crop's, times <see cref="Scale"/>, then a softmax over the attribute's values, the model comparison's rule
 /// (<c>attributes_bench.py</c>). The prompt vectors come with the image tower's file (<c>bullseye.prompts</c>), made by its own text
 /// tower, so the text tower is never loaded for a job. Pure.
 /// </summary>
@@ -33,7 +33,7 @@ public sealed class ZeroShotAttributes : IAttributeSource
         Dimensions = dim;
     }
 
-    /// <summary>What a cosine is multiplied by before the softmax (the spike's 100, CLIP's logit scale).</summary>
+    /// <summary>What a cosine is multiplied by before the softmax (the comparison's 100, CLIP's logit scale).</summary>
     public double Scale { get; }
 
     /// <summary>The prompt vectors' length; 0 when there are none.</summary>

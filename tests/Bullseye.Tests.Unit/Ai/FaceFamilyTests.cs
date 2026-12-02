@@ -10,7 +10,7 @@ using Bullseye.Control.Domain.Settings;
 namespace Bullseye.Tests.Unit.Ai;
 
 /// <summary>
-/// 1h Task 4: the face family over <see cref="FakeFaceFamily"/>: the least face size, the refusal of an enhanced picture, the best three
+/// The face family over <see cref="FakeFaceFamily"/>: the least face size, the refusal of an enhanced picture, the best three
 /// crops by quality and their unit vectors. Synthetic faces only: a patch whose red is the face's id and whose green and blue checks set
 /// its sharpness.
 /// </summary>

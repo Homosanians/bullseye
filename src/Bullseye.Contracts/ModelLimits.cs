@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace Bullseye.Contracts.Ai;
 
 /// <summary>
-/// What both ends of the model library (1d Task 18b) agree on: the control host, which holds the library, and the AI host,
+/// What both ends of the model library agree on: the control host, which holds the library, and the AI host,
 /// which gets each model over <c>PutModel</c> and tests one over <c>TestModel</c>.
 /// </summary>
 public static partial class ModelLimits

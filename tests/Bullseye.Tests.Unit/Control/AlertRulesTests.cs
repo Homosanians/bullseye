@@ -140,7 +140,7 @@ public class AlertRulesTests
         EffectiveSettings Camera(bool detector) =>
             SettingsResolver.Resolve(BuiltInDefaults.Settings, SettingsLayer.Empty, new SettingsLayer { DetectionEnabled = detector }).Settings;
 
-        // Counted is what the retired events.counted said (F8 item 7): the rule asks it with the gate.
+        // Counted is what the retired events.counted said: the rule asks it with the gate.
         Assert.False(AlertRules.MatchesCameraEvent(CameraEventSources.ProfileM, CameraEventKinds.Person, Camera(true), counted: true));
         Assert.True(AlertRules.MatchesCameraEvent(CameraEventSources.ProfileT, CameraEventKinds.Tamper, Camera(true), counted: true));
         Assert.True(AlertRules.MatchesCameraEvent(CameraEventSources.ProfileM, CameraEventKinds.LineCross, Camera(true), counted: true));
@@ -158,7 +158,7 @@ public class AlertRulesTests
     [Fact]
     public void Enters_never_matches_an_object_standing_still()
     {
-        // The "never for standing still" (1d Task 15c); the whole picture and the rules without zones are Enters too.
+        // The "never for standing still"; the whole picture and the rules without zones are Enters too.
         Rule zone = NewRule("zone", conditions: InZones(ZonePick.ById("z-gate")), ptzAway: true);
         Rule anywhere = NewRule("anywhere", position: 1);
         ObjectFacts standing = Facts(firstSeen: true, entered: "z-gate") with { Moving = false };

@@ -1,5 +1,5 @@
 /*
- * Review of PTZ round 2, I3: a camera's Settings offer only the move modes it supports. The move mode is per camera only.
+ * A camera's Settings offer only the move modes it supports. The move mode is per camera only.
  */
 import { expect, test } from 'vitest';
 import { moveModeChoices, PTZ_MOVE_MODE_CHOICES } from './ptzMoveModes';

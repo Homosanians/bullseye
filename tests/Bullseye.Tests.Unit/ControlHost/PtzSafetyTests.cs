@@ -18,7 +18,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
 /// A lost client never leaves a camera moving; a stop is the camera's last word; the self-test keeps what it learned; the box's own move home
-/// gives way; reads are coalesced; sessions are swept (fix round 1 of Task 65). The camera's side is recorded, and faults can be put into it.
+/// gives way; reads are coalesced; sessions are swept. The camera's side is recorded, and faults can be put into it.
 /// </summary>
 public class PtzSafetyTests(Xunit.Abstractions.ITestOutputHelper output)
 {
@@ -237,7 +237,7 @@ public class PtzSafetyTests(Xunit.Abstractions.ITestOutputHelper output)
     [Fact]
     public async Task A_preset_travel_behind_an_action_that_does_not_yield_is_turned_away_with_409_after_the_wait()
     {
-        // PTZ round 2 review (I1): a person's steps, centrings and preset travels are latest wins among themselves; only an action that must not be cut
+        // A person's steps, centrings and preset travels are latest wins among themselves; only an action that must not be cut
         // short (a save, the test) still turns them away.
         var options = new PtzOptions { MinInterval = TimeSpan.Zero, MinMove = TimeSpan.Zero, VerifyPoll = TimeSpan.FromMilliseconds(15), VerifyAttempts = 200, IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, ScriptWait = TimeSpan.FromMilliseconds(300), SessionIdle = TimeSpan.FromSeconds(5) };
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull, options: options);

@@ -1,7 +1,7 @@
 /*
  * The sound's volume: one level for every tile, since only one plays at a
  * time, set by the speaker's slider on a desktop and remembered by this browser. Whether a tile is
- * unmuted is never remembered (D13); only the level is. A phone has no slider: its own buttons set
+ * unmuted is never remembered; only the level is. A phone has no slider: its own buttons set
  * the level (an iPhone ignores a page's volume anyway).
  */
 import { useSyncExternalStore } from 'react';

@@ -13,7 +13,7 @@ namespace Bullseye.Control.Host.Api;
 /// <summary>
 /// One condition of the filter as re-checked against the event: its place in <c>filter.conditions.all</c>, its kind, and <c>matched</c>,
 /// <c>not_matched</c> or <c>counted_at_the_time</c> (a stateful condition: not re-checked). A label's line has the object's score; a zone's,
-/// the names of the zones the object entered; an attribute's, the event's value, its probability and word; a sentence's, the best score and word (1g D13).
+/// the names of the zones the object entered; an attribute's, the event's value, its probability and word; a sentence's, the best score and word.
 /// </summary>
 public sealed record ExplainConditionModel(
     int Index,

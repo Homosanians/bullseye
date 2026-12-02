@@ -137,7 +137,7 @@ const TKHD = 0x746b6864;
 
 /**
  * The tracks of an init segment, in order: each one's id (its `tkhd`, or its place counted from
- * one where it has none) and its timescale. A both-tracks recording (D19) has the video first and
+ * one where it has none) and its timescale. A both-tracks recording has the video first and
  * its audio, whose timescale is the sample rate, after it. Empty when the bytes say nothing.
  */
 export function fileTracks(bytes: ArrayBuffer): { id: number; timescale: number | null }[] {

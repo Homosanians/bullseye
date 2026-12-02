@@ -391,7 +391,7 @@ describe('columns of all cameras and automatic views', () => {
   it('full screen on auto keeps the wall fit', () => {
     const screen = { width: 1920, height: 1080 };
     expect(pageColumns(10, screen, 8, fit('auto', 1920, true))).toBe(wallColumns(10, screen, 8, 1));
-    // Task 4's form, without a fit, is the same wall fit.
+    // The form without a fit is the same wall fit.
     expect(autoPerPage(10, screen, 8)).toBe(autoPerPage(10, screen, 8, fit('auto', 1920, true)));
   });
 });

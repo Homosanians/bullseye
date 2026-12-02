@@ -4,7 +4,7 @@ using Bullseye.Tests.Unit.Filters;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// F5b: the switch to the rules on filters. The box's path is the filters' rules, but it takes it only once F5b's re-run of F4's copy has
+/// The switch to the rules on filters. The box's path is the filters' rules, but it takes it only once the switchover's re-run of the rules copy has
 /// written its key (<see cref="FilterRuleMigration.ResyncKey"/>): before that, or when the re-run failed, priority and footage keeping come from
 /// the alert rules.
 /// </summary>

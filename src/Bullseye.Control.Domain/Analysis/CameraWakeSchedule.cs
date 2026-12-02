@@ -3,7 +3,7 @@ using Bullseye.Control.Domain.Events;
 namespace Bullseye.Control.Domain.Analysis;
 
 /// <summary>
-/// When the camera's own events wake its detector (1d Q5): a wake at the event's start, then one every <see cref="RenewEvery"/> while the
+/// When the camera's own events wake its detector: a wake at the event's start, then one every <see cref="RenewEvery"/> while the
 /// event is open, each lasting <see cref="Window"/>, and none once the event has been open <c>events.max_duration</c>. Live sends these as
 /// they fall due; an analysis replay rebuilds them from the stored events. Both read the rules here. They still differ where the inputs do:
 /// <list type="bullet">
@@ -15,7 +15,7 @@ namespace Bullseye.Control.Domain.Analysis;
 /// </summary>
 public static class CameraWakeSchedule
 {
-    /// <summary>How long one wake keeps the detector on (the plan's tier-0 constant; no setting holds it).</summary>
+    /// <summary>How long one wake keeps the detector on (a tier-0 constant; no setting holds it).</summary>
     public static readonly TimeSpan Window = TimeSpan.FromSeconds(10);
 
     /// <summary>How often a wake is renewed while its event is open: well within <see cref="Window"/>, so the detector never lapses.</summary>

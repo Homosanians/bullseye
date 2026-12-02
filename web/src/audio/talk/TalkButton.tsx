@@ -63,7 +63,7 @@ interface TalkButtonProps {
 }
 
 /**
- * "Hold to talk" (Task 19, D15): held by the pointer, a finger or the space key, it sends the
+ * "Hold to talk": held by the pointer, a finger or the space key, it sends the
  * microphone to the camera's speaker. Letting go, the focus leaving it, the page going out of
  * sight or the window losing focus ends the talk and stops every microphone track. Why a talk
  * ended by itself is the button's tooltip and description, as the speaker's reasons are, and is

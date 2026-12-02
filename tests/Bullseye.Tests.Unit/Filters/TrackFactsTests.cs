@@ -2,7 +2,7 @@ using Bullseye.Control.Domain.Filters;
 
 namespace Bullseye.Tests.Unit.Filters;
 
-/// <summary>The fact writer of one track (F2): what each step writes, and what it must not write again.</summary>
+/// <summary>The fact writer of one track: what each step writes, and what it must not write again.</summary>
 public sealed class TrackFactsTests
 {
     private static readonly DateTimeOffset Start = new(2026, 11, 6, 9, 0, 0, TimeSpan.Zero);

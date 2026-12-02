@@ -29,10 +29,10 @@ export const modeFilters = (filters: readonly SavedFilter[]): SavedFilter[] =>
   filters.filter((filter) => filter.conditions !== null && checksMode(filter.conditions.all));
 
 /**
- * Settings › Modes, "Filters that check the mode" (spec 2026-11-23, card 3): a read-only list of
+ * Settings › Modes, "Filters that check the mode" (2026-11-23, card 3): a read-only list of
  * the filters with a Mode condition, each a link to its editor on Events. The filter decides what
  * matches; each user's delivery (quiet hours, Pause all) still applies after it. Its foot is Set
- * up as suggested (Task 5), once the filters are read.
+ * up as suggested, once the filters are read.
  */
 export function ModeFiltersCard() {
   const { t } = useTranslation('core');

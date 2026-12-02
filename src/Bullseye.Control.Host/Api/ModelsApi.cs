@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.Http.Features;
 namespace Bullseye.Control.Host.Api;
 
 /// <summary>
-/// One model of the library as the page shows it (1d Task 18b). Codes, never prose: the page says them in its own words.
+/// One model of the library as the page shows it. Codes, never prose: the page says them in its own words.
 /// </summary>
 /// <param name="Task">What it does: <c>detect</c>, or a module's task.</param>
 /// <param name="Module">The module whose manifest lists the task; null when none does.</param>
@@ -63,7 +63,7 @@ public sealed record ModelTestModel(IReadOnlyList<ModelTestDetection> Detections
 public sealed record ModelTestDetection(string Label, string? SubLabel, double Score, double X, double Y, double Width, double Height);
 
 /// <summary>
-/// The model library (1d Task 18b), for admins only (<see cref="AccessAction.ChangeSystemSettings"/>), every change and every
+/// The model library, for admins only (<see cref="AccessAction.ChangeSystemSettings"/>), every change and every
 /// refusal audited:
 /// <list type="bullet">
 /// <item><c>GET intelligence/models</c>: the catalogue's models and the custom ones, with their state, size and licence;</item>

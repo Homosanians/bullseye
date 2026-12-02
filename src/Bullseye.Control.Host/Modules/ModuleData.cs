@@ -24,7 +24,7 @@ public sealed record ModuleDataOwnerDeletion(IReadOnlyDictionary<string, int> Ro
 
 /// <summary>
 /// What a core module made that its manifest's <c>tables</c> cannot name: its rows in the core's tables, told apart by their source
-/// rather than by a <c>module</c> column, and its files. Detection (1d) is one: its objects predate modules (1f Task 4).
+/// rather than by a <c>module</c> column, and its files. Detection is one: its objects predate modules.
 /// </summary>
 public interface IModuleDataOwner
 {
@@ -51,7 +51,7 @@ public interface IModuleDataOwner
 public sealed record ModuleDataDependent(string Module, string What, int Count);
 
 /// <summary>
-/// Deletes what a module made, by its manifest's <c>tables</c> (Q2): in a shared table the rows whose <c>module</c> column names
+/// Deletes what a module made, by its manifest's <c>tables</c>: in a shared table the rows whose <c>module</c> column names
 /// it, and every row of a table that is its own. A table its manifest names that is not there yet (its code has not made it) has
 /// nothing to delete. Its settings are kept: they are the box's, not its data. The files its rows name in a <c>crop_ref</c> column
 /// (the enrichments' crops, faces among them) are deleted through <paramref name="crops"/> once their database has committed. A core
@@ -125,7 +125,7 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
             dependents.AddRange(done.Dependents);
         }
 
-        // A module with tier-2 work also has its events in the log (its manifest's tier2.event, 1f D11, those it retired, and what it added
+        // A module with tier-2 work also has its events in the log (its manifest's tier2.event, those it retired, and what it added
         // to objects' own events): they go in the log's transaction.
         string[] databases = [.. module.Tables.Select(table => table.Database).Concat(module.Tier2 is null ? [] : [Logs]).Distinct(StringComparer.Ordinal)];
         foreach (string name in databases)
@@ -144,7 +144,7 @@ public sealed class ModuleData(ControlDatabase control, LogDatabase logs, IEnric
                 {
                     files.Clear();
 
-                    // The filters born with its lists (1f Q1) go first, with their subscriptions: they matched only those lists.
+                    // The filters born with its lists go first, with their subscriptions: they matched only those lists.
                     int born = name == "control" && database.Any(table => table.Table == "lists") ? DeleteBornFilters(connection, transaction, module.Id) : 0;
                     Dictionary<string, int> rows = database.ToDictionary(
                         table => $"{table.Database}.{table.Table}",

@@ -22,7 +22,7 @@ namespace Bullseye.Ai.Host;
 /// </summary>
 public sealed class CameraRunner : IDisposable, IPipelineSink
 {
-    /// <summary>Server motion samples 5 times a second (D12); fewer decoded frames than this and it misses motion.</summary>
+    /// <summary>Server motion samples 5 times a second; fewer decoded frames than this and it misses motion.</summary>
     public const int MinMotionFps = 5;
 
     private readonly CameraPipelineDriver _driver;
@@ -64,10 +64,10 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
     /// <param name="decoder">The camera's decoder; the runner owns it.</param>
     /// <param name="encoder">The camera's JPEG encoder, owned by the runner; null when FFmpeg is not available (no best-frame picture).</param>
-    /// <param name="trackPrefix">D30's <c>&lt;site id&gt;:&lt;start id&gt;</c>, read for each change.</param>
+    /// <param name="trackPrefix">The track id prefix <c>&lt;site id&gt;:&lt;start id&gt;</c>, read for each change.</param>
     /// <param name="order">A number rising across every camera, for the worker's oldest-first choice.</param>
     /// <param name="analysisWidth">The model's input width: frames are decoded and scaled to it, never past the stream's own width.</param>
-    /// <param name="buffer">The camera's packet buffer, for the seek back on a camera trigger (Q5); null to start at the next keyframe instead.</param>
+    /// <param name="buffer">The camera's packet buffer, for the seek back on a camera trigger; null to start at the next keyframe instead.</param>
     /// <param name="trace">The pipeline's verdicts' observer: null in live analysis.</param>
     public CameraRunner(
         CameraSettings settings, IAnalysisFeed feed, IDecoder decoder, InferenceWorker worker, ResultQueue results, BestFrameEncoder? encoder,
@@ -114,10 +114,10 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     /// <summary>The camera's decoding ended on an error; the other cameras go on.</summary>
     public bool Failed => _decoding.Failed;
 
-    /// <summary>Detections dropped under the minimum size so far (D27); read by the meter from another thread, a count that may lag a frame.</summary>
+    /// <summary>Detections dropped under the minimum size so far; read by the meter from another thread, a count that may lag a frame.</summary>
     public long TooSmall => _driver.Pipeline.TooSmall;
 
-    /// <summary>The camera's decoder's last error (Task 8's N3); null before any.</summary>
+    /// <summary>The camera's decoder's last error; null before any.</summary>
     public string? LastDecoderError => _decoding.LastDecoderError;
 
     /// <summary>The format in force on the camera's feed; a runner started again on the feed opens it first.</summary>
@@ -142,13 +142,13 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
     internal long Delivered => Interlocked.Read(ref _delivered);
 
     /// <summary>
-    /// A camera event wakes tier 1 until <paramref name="until"/> (Q5). A camera whose own motion is its gate decodes again from
+    /// A camera event wakes tier 1 until <paramref name="until"/>. A camera whose own motion is its gate decodes again from
     /// the newest keyframe at or before the event's arrival, which is when it is taken to have happened: the request has no
     /// time of its own.
     /// </summary>
     public void Trigger(DateTimeOffset until) => _inbox.Enqueue(new DriverCommand.Wake(until, _time.GetUtcNow()));
 
-    /// <param name="ownMove">1k D4: the move is autotrack's own, whose motion <see cref="SetMotion"/> gave: its end keeps the tracks.</param>
+    /// <param name="ownMove">The move is autotrack's own, whose motion <see cref="SetMotion"/> gave: its end keeps the tracks.</param>
     /// <summary>
     /// The camera's last picture as a small grey copy (<see cref="PictureWidth"/> wide), for the box's check that a PTZ command turned it (2026-11-15); a
     /// reply without one before the first frame. Read from any thread.
@@ -219,14 +219,14 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
     public void SetPtz(bool atHome, bool moving, bool ownMove = false) => _inbox.Enqueue(new DriverCommand.Ptz(atHome, moving, ownMove));
 
-    /// <summary>1k D4: the image motion autotrack's commands should cause, checked by the caller (<see cref="MotionPlan.Check"/>).</summary>
+    /// <summary>The image motion autotrack's commands should cause, checked by the caller (<see cref="MotionPlan.Check"/>).</summary>
     public void SetMotion(IReadOnlyList<MotionSegment> segments) => _inbox.Enqueue(new DriverCommand.Motion(segments));
 
     /// <summary>
-    /// 1k D2: follow the track at a point. Answered on the camera's thread at its next unit or frame; a runner that has stopped answers
+    /// Follow the track at a point. Answered on the camera's thread at its next unit or frame; a runner that has stopped answers
     /// <see cref="FollowTarget.NotRunning"/> at once. The caller bounds the wait, since a quiet feed takes it late.
     /// </summary>
-    /// <param name="number">Above 0: follow the track of that number instead (1k Task 11: a filter's start), the point unused.</param>
+    /// <param name="number">Above 0: follow the track of that number instead (a filter's start), the point unused.</param>
     public Task<FollowOutcome> FollowAsync(float x, float y, IReadOnlyCollection<string> labels, FollowTicket ticket, long number = 0)
     {
         ArgumentNullException.ThrowIfNull(ticket);
@@ -241,16 +241,16 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         return reply.Task;
     }
 
-    /// <summary>1k D2: follow nothing any more.</summary>
+    /// <summary>Follow nothing any more.</summary>
     public void StopFollow() => _inbox.Enqueue(DriverCommand.StopFollow.Instance);
 
-    /// <summary>1k D2: the follow request <paramref name="token"/> made goes, its caller having given up on it; any other follow stays.</summary>
+    /// <summary>The follow request <paramref name="token"/> made goes, its caller having given up on it; any other follow stays.</summary>
     public void UndoFollow(long token) => _inbox.Enqueue(new DriverCommand.UndoFollow(token));
 
-    /// <summary>D30's id of the camera's track numbered <paramref name="number"/>.</summary>
+    /// <summary>The global id of the camera's track numbered <paramref name="number"/>.</summary>
     public string TrackId(long number) => _trackPrefix() + ":" + number.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>The number of the camera's track whose D30 id is <paramref name="trackId"/>; 0 when it is not one of this start's (1k Task 11).</summary>
+    /// <summary>The number of the camera's track whose global id is <paramref name="trackId"/>; 0 when it is not one of this start's.</summary>
     public long TrackNumber(string trackId)
     {
         ArgumentNullException.ThrowIfNull(trackId);
@@ -334,7 +334,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
 
     void IPipelineSink.Target(TargetReport report) => _results.Offer(new AnalysisResult { Target = ToWire(report, _trackPrefix()) });
 
-    /// <summary>1k D2: a followed track's box at one step, as the control host gets it.</summary>
+    /// <summary>A followed track's box at one step, as the control host gets it.</summary>
     internal static TargetBox ToWire(TargetReport report, string prefix) => new()
     {
         CameraId = report.CameraId,
@@ -534,7 +534,7 @@ public sealed class CameraRunner : IDisposable, IPipelineSink
         return _driver.DecodeFrom(unit.At);
     }
 
-    // Task 6's ruling: server motion needs 5 decoded frames a second; fewer (a keyframe-only or slow sub stream) leaves it blind
+    // Server motion needs 5 decoded frames a second; fewer (a keyframe-only or slow sub stream) leaves it blind
     // with no error. Said at most once a minute per camera.
     private void WarnOfLowRate()
     {

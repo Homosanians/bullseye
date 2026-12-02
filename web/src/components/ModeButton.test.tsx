@@ -38,7 +38,7 @@ const ANNAS_SWITCH: NonNullable<ModesView['manual']> = {
   mode: 'away',
   setAt: new Date(Date.UTC(2026, 10, 24, 9)).toISOString(),
   hold: 'schedule',
-  by: { kind: 'user', id: 'u1', name: 'Anna' },
+  by: { kind: 'user', id: 'u1', name: 'Usera' },
 };
 
 const AWAY_BY_ANNA = view({
@@ -86,7 +86,10 @@ test('shows name on desktop, icon only on phone', async () => {
   // "Away mode", never the bare name: a site may be called Home too.
   expect(button).toHaveTextContent(/^Away mode$/);
   // Its tooltip is the reason, never a status.
-  expect(button).toHaveAttribute('title', expect.stringMatching(/^Away, switched by Anna, until /));
+  expect(button).toHaveAttribute(
+    'title',
+    expect.stringMatching(/^Away, switched by Usera, until /),
+  );
   expect(button.querySelector('[data-tone]')).toBeNull();
 });
 
@@ -205,7 +208,7 @@ test('back to the schedule', async () => {
   phone(false);
   const api = setup(AWAY_BY_ANNA);
   await userEvent.click(await screen.findByRole('button', { name: 'Mode: Away' }));
-  expect(dialog()).toHaveTextContent(/Away, switched by Anna, until /);
+  expect(dialog()).toHaveTextContent(/Away, switched by Usera, until /);
 
   await userEvent.click(
     within(dialog()).getByRole('button', { name: 'Back to the schedule', hidden: true }),
@@ -232,7 +235,7 @@ test('read only without switch_mode', async () => {
   const api = setup(AWAY_BY_ANNA, { me: VIEW_ONLY });
   await userEvent.click(await screen.findByRole('button', { name: 'Mode: Away' }));
 
-  expect(dialog()).toHaveTextContent(/Away, switched by Anna, until /);
+  expect(dialog()).toHaveTextContent(/Away, switched by Usera, until /);
   expect(within(dialog()).queryByRole('radio', { hidden: true })).toBeNull();
   expect(within(dialog()).queryByRole('button', { hidden: true })).toBeNull();
   expect(api.switchMode).not.toHaveBeenCalled();

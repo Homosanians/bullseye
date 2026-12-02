@@ -4,7 +4,7 @@ using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Tests.Unit.Autotrack;
 
-/// <summary>Autotrack's settings (1k Task 7): their defaults, their levels and their ranges.</summary>
+/// <summary>Autotrack's settings: their defaults, their levels and their ranges.</summary>
 public class AutotrackSettingsTests
 {
     private static EffectiveSettings Defaults => BuiltInDefaults.Settings;

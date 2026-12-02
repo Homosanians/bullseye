@@ -15,7 +15,7 @@ public sealed record TalkOutputRead(string Path, string CountPattern);
 public sealed record TalkEndpoint(string Path, string ContentType);
 
 /// <summary>
-/// A maker's HTTP audio API (Phase 1e, talk), one entry of <c>talk-profiles.json</c>. <paramref name="Api"/> is the name the facts carry
+/// A maker's HTTP audio API (talk), one entry of <c>talk-profiles.json</c>. <paramref name="Api"/> is the name the facts carry
 /// (<c>vendorApi</c>), <paramref name="Label"/> the words the camera panel shows ("Talk: supported (Dahua audio API)"),
 /// <paramref name="Manufacturers"/> the names a camera's ONVIF manufacturer is matched against (ignoring case, as a part of it).
 /// <paramref name="Codec"/> and <paramref name="SampleRate"/> (Hz) are what the camera takes. <paramref name="Simulator"/> names the

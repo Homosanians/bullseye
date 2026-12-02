@@ -4,7 +4,7 @@ using Bullseye.Control.Domain.Ptz;
 
 namespace Bullseye.Tests.Unit.Autotrack;
 
-/// <summary>The pure part of the response measurement (1k Task 6): when the camera set off, how fast it went, and its speed steps.</summary>
+/// <summary>The pure part of the response measurement: when the camera set off, how fast it went, and its speed steps.</summary>
 public class PtzResponseFitTests
 {
     /// <summary>Reads every 50 ms of a camera that sets off at <paramref name="delayMs"/> and turns at <paramref name="unitsPerSecond"/>, held at <paramref name="limit"/>.</summary>

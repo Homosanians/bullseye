@@ -18,7 +18,7 @@ import formats from './plate-formats.json';
 import { Plates } from './Plates';
 
 /*
- * 1f Task 17: the Plates screen, at 375 px (a phone) as the plan asks, against the mock box, whose
+ * The Plates screen, at 375 px (a phone), against the mock box, whose
  * plates are made up. Reads open their moment in playback; an administrator adds a read to a list,
  * keeps lists (each born with its filter) and known vehicles; anyone else only looks.
  */

@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The version check (release plumbing, Task 8): on by default, it reads GitHub's list of releases and the picked
+/// The version check: on by default, it reads GitHub's list of releases and the picked
 /// release's <c>release.json</c>, and sends nothing about the server but a plain User-Agent with its version. Off sends nothing at all.
 /// A failure is quiet and keeps what the last good check found; a private repository or a release with no <c>release.json</c> (404, 401)
 /// is "no information", not an error; a rate limit keeps the usual schedule and a network failure backs off up to it.
@@ -135,7 +135,7 @@ public sealed class UpdateCheckTests
         }
     }
 
-    // Task 10: the release's date, from its release.json, is what updates.min_age_days waits on; a release.json without
+    // The release's date, from its release.json, is what updates.min_age_days waits on; a release.json without
     // one, or with one that is not a time, has none (and the schedule then waits), never a failure of the check.
     [Fact]
     public void TheReleaseDateIsReadFromReleaseJson()

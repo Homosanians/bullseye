@@ -4,7 +4,7 @@ using Bullseye.Control.Domain.Settings;
 namespace Bullseye.Control.Domain.Filters;
 
 /// <summary>
-/// What <c>events.counted</c> said when it was retired (F8 item 7): the global list (null: never set, the defaults) and each
+/// What <c>events.counted</c> said when it was retired: the global list (null: never set, the defaults) and each
 /// camera's own list. Control migration 24 copied it from the stored settings into <c>meta</c> before any save could drop it; the camera
 /// alarms conversion reads it, and so do the events that started before the conversion (their footage, their notices).
 /// </summary>

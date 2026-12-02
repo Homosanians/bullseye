@@ -11,7 +11,7 @@ namespace Bullseye.Media.Ingest.Rtsp;
 public sealed record BackchannelFinding(bool Answered, AudioTrackDescription? Track, RtspEndReason Ended);
 
 /// <summary>
-/// Asks one stream address for its ONVIF audio backchannel (Phase 1e, talk): a session of its own (<see cref="RtspStreamSession"/>,
+/// Asks one stream address for its ONVIF audio backchannel (talk): a session of its own (<see cref="RtspStreamSession"/>,
 /// with its login, its dial rule and its handshake timeout) that sends DESCRIBE with <see cref="BackchannelRequire"/>, reads the
 /// description and closes. It never sends SETUP or PLAY, so the camera plays nothing, and it shares nothing with a recording session.
 /// </summary>

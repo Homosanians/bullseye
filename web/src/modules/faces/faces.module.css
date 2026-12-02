@@ -1,4 +1,4 @@
-/* The Faces screen's tabs (1h Tasks 7 and 12): the People tab's own are people.module.css. */
+/* The Faces screen's tabs: the People tab's own are people.module.css. */
 
 .page {
   display: flex;
@@ -110,7 +110,7 @@
   overflow-wrap: anywhere;
 }
 
-/* Recent sightings (1h Task 12): one row each in a bordered list, hairlines between, as the plate
+/* Recent sightings: one row each in a bordered list, hairlines between, as the plate
    reads; never wider than the page. */
 .sightings {
   display: flex;
@@ -416,7 +416,7 @@
   border-top: var(--border-width) solid var(--color-border);
 }
 
-/* A face's claim where a result, a review item or a feed row shows it (1h Task 13): who, then how
+/* A face's claim where a result, a review item or a feed row shows it: who, then how
    sure on the line under it, then a suggestion; words inside the row's own press, never wider
    than it. */
 .claimRead {
@@ -460,7 +460,7 @@
   margin-top: 0;
 }
 
-/* Upload a photo (1h Q6): the face found, square, beside its button and the hint or the refusal;
+/* Upload a photo: the face found, square, beside its button and the hint or the refusal;
    stacked on a narrow dialog. */
 .photo {
   display: flex;

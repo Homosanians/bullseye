@@ -12,7 +12,7 @@ using Wire = Bullseye.Contracts.Media;
 namespace Bullseye.Tests.Unit.Host;
 
 /// <summary>
-/// Recording never depends on the analysis feed (Phase 1d Task 7, review C1 and C2): an AI key that cannot be used, a lock on it
+/// Recording never depends on the analysis feed: an AI key that cannot be used, a lock on it
 /// that is held, or a feed socket that cannot be made, costs the feed and is said in the status, and the media core starts and
 /// records as before. These need no Unix socket and run everywhere.
 /// </summary>

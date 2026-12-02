@@ -19,7 +19,7 @@ import { StillImage } from '../../search/StillImage';
 import styles from './faces.module.css';
 
 /*
- * What the Faces screen's tabs share (1h Tasks 7 and 12): Bullseye's refusals in its words, a
+ * What the Faces screen's tabs share: Bullseye's refusals in its words, a
  * face's picture, the words of a face's claim, and the dialog that asks a name.
  */
 
@@ -97,7 +97,7 @@ export interface FaceClaimWords {
 }
 
 /**
- * A face's claim in words (1h Global Constraints: every identity claim shows its method and
+ * A face's claim in words (every identity claim shows its method and
  * confidence). It names a person only with the score and the word that named them, so a crop that
  * only linked a track (a small face, a body link) is never drawn as a named match; a suggestion is
  * its own words, never the name. Shared by every place a face is shown.

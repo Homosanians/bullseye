@@ -5,7 +5,7 @@ using Bullseye.Media.Retention;
 namespace Bullseye.Media.Host;
 
 /// <summary>One stream of a camera. <paramref name="Recorded"/> false: received for live view, not written.</summary>
-#pragma warning disable CA1711 // It is a camera's stream, not a System.IO.Stream, and later tasks of the plan call it by this name.
+#pragma warning disable CA1711 // It is a camera's stream, not a System.IO.Stream, and the design calls it by this name.
 public sealed record CoreStream(StreamRole Role, Uri Address, TimeSpan SilenceTimeout, bool Recorded)
 {
     /// <summary>
@@ -43,7 +43,7 @@ public sealed class CoreCamera(string id, string? userName, string? password, IR
 
     public CameraRetention Retention { get; } = retention ?? throw new ArgumentNullException(nameof(retention));
 
-    /// <summary>How the voice of a talk reaches the camera (Phase 1e, talk); null when it takes none. A change of it alone restarts no stream.</summary>
+    /// <summary>How the voice of a talk reaches the camera (talk); null when it takes none. A change of it alone restarts no stream.</summary>
     public CoreTalk? Talk { get; init; }
 
     public override string ToString() => $"CoreCamera {{ Id = {Id}, Streams = {Streams.Count}, Talk = {Talk?.Method.ToString() ?? "none"} }}";
@@ -52,15 +52,15 @@ public sealed class CoreCamera(string id, string? userName, string? password, IR
 /// <summary>How a camera takes the voice of a talk.</summary>
 public enum CoreTalkMethod
 {
-    /// <summary>Its ONVIF backchannel, on an RTSP session of its own (D14).</summary>
+    /// <summary>Its ONVIF backchannel, on an RTSP session of its own.</summary>
     Backchannel,
 
-    /// <summary>Its maker's HTTP audio API: one POST whose body is the voice (D16).</summary>
+    /// <summary>Its maker's HTTP audio API: one POST whose body is the voice.</summary>
     HttpPost,
 }
 
 /// <summary>
-/// How the voice of a talk reaches one camera (Phase 1e, talk): the way, the address (an rtsp:// stream address, or the http:// address
+/// How the voice of a talk reaches one camera (talk): the way, the address (an rtsp:// stream address, or the http:// address
 /// posted to; never with a login), what the camera takes (<see cref="Codec"/>: PCMA, PCMU or L16, at <see cref="SampleRate"/> Hz), and
 /// the login it signs in with. Not a record: a record prints every member, and this holds a password.
 /// </summary>
@@ -139,7 +139,7 @@ public sealed record CoreConfiguration(
     public IReadOnlyList<LockedRange> Locked { get; init; } = [];
 
     /// <summary>
-    /// The cameras whose recordings a tier-2 module may read (<c>CameraSettings.tier2_reads</c>, Phase 1f): the interim scope of
+    /// The cameras whose recordings a tier-2 module may read (<c>CameraSettings.tier2_reads</c>): the interim scope of
     /// recorded reads until signed grants. Not a stream setting: a change of these alone restarts nothing.
     /// </summary>
     public IReadOnlySet<string> Tier2Cameras { get; init; } = new HashSet<string>(StringComparer.Ordinal);

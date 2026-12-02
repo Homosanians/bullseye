@@ -111,7 +111,7 @@ test('choosing Fixed days asks nothing when no footage is older than the days', 
 test('a camera that has its own share keeps it in the estimate the slider gives', async () => {
   const box = createMockControlPlane();
   renderSettings(box);
-  // The global timeline is the estimate (look C, Task 7).
+  // The global timeline is the estimate.
   const timeline = (form: HTMLElement) =>
     within(form)
       .getByRole('img', { name: /^Kept footage over time/ })

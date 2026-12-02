@@ -2,7 +2,7 @@ import { MOCK_PLATE_READS } from '../../api/mockPhase1f';
 
 /*
  * The demo box's plate crops (`api/v1/plates/reads/<id>/crop`): the mock's made-up text on a plain
- * plate, 4 by 1, as the reader's cut-out. No real plate is ever drawn or kept in git (1f).
+ * plate, 4 by 1, as the reader's cut-out. No real plate is ever drawn or kept in git.
  */
 
 const escape = (text: string) =>

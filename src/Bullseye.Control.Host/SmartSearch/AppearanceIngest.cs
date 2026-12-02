@@ -21,9 +21,9 @@ using Wire = Bullseye.Contracts.Ai;
 namespace Bullseye.Control.Host.SmartSearch;
 
 /// <summary>
-/// Smart search's answers for a track (1g Task 6, D3, D4), through <see cref="ITier2Results"/> like the plate reads.
+/// Smart search's answers for a track, through <see cref="ITier2Results"/> like the plate reads.
 /// <para>
-/// <b>What a job's answer holds</b> (the wire as Task 3 shaped it; the family is Task 4's): one <c>Enrichment</c> per crop the family kept
+/// <b>What a job's answer holds</b> (the wire and the family as built): one <c>Enrichment</c> per crop the family kept
 /// (the job's best k ≤ 3), of the module's tier-2 kind (<c>appearance</c>), with
 /// <list type="bullet">
 /// <item><c>vector</c>, <c>vector_model</c>, <c>vector_model_version</c>: the crop's own unit vector, never averaged with another's;</item>
@@ -45,7 +45,7 @@ namespace Bullseye.Control.Host.SmartSearch;
 /// and version.</item>
 /// </list>
 /// Ids are digests of the job and the crop or value, so a job tried again writes nothing twice. A re-index replaces the object's rows and
-/// vectors of the module (1f D15), the direction made again from the path.
+/// vectors of the module, the direction made again from the path.
 /// </para>
 /// <para>
 /// <b>The direction</b> is written once, when the track ends (<see cref="ITrackListener"/>, off the ingest's lock), from its paths
@@ -62,7 +62,7 @@ namespace Bullseye.Control.Host.SmartSearch;
 /// vectors and is found through them.
 /// </para>
 /// <para>
-/// <b>A scene job</b> (no object; 1g Task 7, D7, D8), queued by the <see cref="SceneScheduler"/>: its one <see cref="SceneKind"/>
+/// <b>A scene job</b>, queued by the <see cref="SceneScheduler"/>: its one <see cref="SceneKind"/>
 /// enrichment's vector makes a scene row in <see cref="Scenes"/>, or extends the camera's latest scene of the same model and version
 /// when the two are the same still picture by the model's <see cref="SceneExtendOf"/>. <see cref="SceneChanged"/> is told each scene
 /// added or extended.
@@ -73,16 +73,16 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// <summary>The tier-2 kind whose answers this ingest stores: a module whose manifest's <c>tier2.kind</c> is it gets this ingest.</summary>
     public const string Tier2Kind = "appearance";
 
-    /// <summary>The kind of the attribute rows (D3).</summary>
+    /// <summary>The kind of the attribute rows.</summary>
     public const string AttributeKind = "attribute";
 
     /// <summary>The kind of the crops' vectors.</summary>
     public const string VectorKind = SceneStore.VectorKind;
 
-    /// <summary>The most crops of one job kept (k, Task 1).</summary>
+    /// <summary>The most crops of one job kept.</summary>
     public const int CropsPerJob = 3;
 
-    /// <summary>The least probability of a value kept (Task 1); a value below the camera's min confidence is kept but names nothing.</summary>
+    /// <summary>The least probability of a value kept; a value below the camera's min confidence is kept but names nothing.</summary>
     public const double Floor = 0.2;
 
     /// <summary>The direction's maker: the box path, not a model.</summary>
@@ -130,11 +130,11 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// <summary>The scenes a still picture extended since the start: the running total of <see cref="ScenesExtendedFigure"/>.</summary>
     public long ScenesExtended => Interlocked.Read(ref _scenesExtended);
 
-    /// <summary>The module's reads are its attribute rows (D3), not rows of its tier-2 kind.</summary>
+    /// <summary>The module's reads are its attribute rows, not rows of its tier-2 kind.</summary>
     public string? ReadKind => AttributeKind;
 
     /// <summary>
-    /// An object's answer replaced its rows even when it found nothing (D18: re-index replaces); a scene moment's only when it held a
+    /// An object's answer replaced its rows even when it found nothing (re-index replaces); a scene moment's only when it held a
     /// scene vector. Either is let go, and counted unchanged, when made with masks the camera no longer has.
     /// </summary>
     public bool ReadAgain(Tier2QueuedJob job, Wire.Tier2Reply reply)
@@ -163,13 +163,13 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// <summary>Whether the module is on for a camera, by camera and module id (the enqueuer's word). Without it, the module's switch alone.</summary>
     public Func<string, string, bool>? ModuleOn { get; init; }
 
-    /// <summary>The vector index the crops' vectors are read into once stored (D12); none when null.</summary>
+    /// <summary>The vector index the crops' vectors are read into once stored; none when null.</summary>
     public VectorSearch? Index { get; init; }
 
-    /// <summary>Where the module's scenes are stored (D7, D9). Without it, a scene job's answer is let go.</summary>
+    /// <summary>Where the module's scenes are stored. Without it, a scene job's answer is let go.</summary>
     public SceneStore? Scenes { get; init; }
 
-    /// <summary>Where the camera's last scene's vector is read, for D8's extend-or-new. Without it, a scene never extends.</summary>
+    /// <summary>Where the camera's last scene's vector is read, for the scene's extend-or-new. Without it, a scene never extends.</summary>
     public EmbeddingStore? Embeddings { get; init; }
 
     /// <summary>What made each scene job (the scene scheduler's word); a job it does not know is stored as an interval scene.</summary>
@@ -177,31 +177,31 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
 
     /// <summary>
     /// The cosine at or above which a new scene extends the camera's last one, by image model and version: the model catalogue's
-    /// <c>sceneExtend</c> (D8, amended). Null for a model it gives none: such scenes never extend.
+    /// <c>sceneExtend</c>. Null for a model it gives none: such scenes never extend.
     /// </summary>
     public Func<string, string, double?>? SceneExtendOf { get; init; }
 
     /// <summary>
-    /// The camera's privacy masks' revision now, by camera (1g Task 11). An answer whose frames were masked with another (its reply's
+    /// The camera's privacy masks' revision now, by camera. An answer whose frames were masked with another (its reply's
     /// <c>mask_revision</c>; the masks changed while the job ran) is let go: what a mask drawn later removes is never written after it.
     /// Without it, every answer is taken.
     /// </summary>
     public Func<string, string>? MaskRevision { get; init; }
 
     /// <summary>
-    /// Told the id of every scene added or extended, after it is written (so the vector index can take it in, Task 8). Must be quick and
+    /// Told the id of every scene added or extended, after it is written (so the vector index can take it in). Must be quick and
     /// must not throw.
     /// </summary>
     public Action<string>? SceneChanged { get; init; }
 
     /// <summary>
-    /// Raised with the camera and the mask revision of every object answer stored (1g Task 11), so the mask change handling can tell an
+    /// Raised with the camera and the mask revision of every object answer stored, so the mask change handling can tell an
     /// object made with masks it has not handled. Must be quick and must not throw.
     /// </summary>
     public event Action<string, string>? ObjectAnswerWritten;
 
     /// <summary>
-    /// What <see cref="SceneChanged"/> is in the host: the scene's rows read into the vector index again (D12), so a scene added, or
+    /// What <see cref="SceneChanged"/> is in the host: the scene's rows read into the vector index again, so a scene added, or
     /// extended over a longer span, is found across it. The scene is stored: a failure is logged, as the objects' refresh is, and never
     /// fails the job.
     /// </summary>
@@ -380,7 +380,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
 
     /// <summary>
     /// Deletes the object's rows and vectors of the module, the index drops them, and the module's part leaves its event, so that names
-    /// nothing that is gone (1g Task 11: the object lay under a mask drawn later). False when the object is gone.
+    /// nothing that is gone (the object lay under a mask drawn later). False when the object is gone.
     /// </summary>
     public bool Clear(string objectId)
     {
@@ -406,7 +406,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     }
 
     /// <summary>
-    /// A walked moment's answer was written (D18): the camera's interval scenes made before the job was queued (before its run started)
+    /// A walked moment's answer was written: the camera's interval scenes made before the job was queued (before its run started)
     /// that start in the moment's slot, [moment, moment + interval) and before the camera's newest scene then (its live moment), go with
     /// their vectors, and the index drops them. Scenes of events,
     /// motion or a picture change stay, with their event links.
@@ -464,7 +464,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
         _module.Scenes is { } block ? SceneScheduler.IntervalOf(block, SettingsOf(cameraId)) : null;
 
     /// <summary>
-    /// A scene job's answer (D7, D8): its one <see cref="SceneKind"/> enrichment, the whole frame's vector. For an interval or change
+    /// A scene job's answer: its one <see cref="SceneKind"/> enrichment, the whole frame's vector. For an interval or change
     /// scene only (an event's or a motion episode's is always its own row), when the camera's latest scene at or before the moment, of
     /// the same model and version, ended no longer ago than the module's reach (<see cref="SceneScheduler.ExtendReachOf"/>: never across a
     /// gap that was not read) and has a vector whose cosine with it reaches the model's <see cref="SceneExtendOf"/>, that scene's end moves
@@ -472,7 +472,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
     /// wall time and the revision of the masks its frame was masked with (the reply's); a scene of other masks is never extended. The
     /// scene's id is a digest of the job's, so a job tried again writes nothing twice.
     /// <para>
-    /// A walked moment of a re-index (D18) extends only an interval scene its own run made (made after the job was queued), so it never
+    /// A walked moment of a re-index extends only an interval scene its own run made (made after the job was queued), so it never
     /// reaches into a slot still to be read; once written, it replaces the slot's older interval scenes (<see cref="ReplaceWalked"/>).
     /// </para>
     /// </summary>
@@ -503,7 +503,7 @@ public sealed class AppearanceIngest : BackgroundService, ITier2Results, ITrackL
             return;
         }
 
-        // Only a timer's or a change's scene may be absorbed (the spike: extend takes the false change triggers); an event's or a
+        // Only a timer's or a change's scene may be absorbed (measured: extend takes the false change triggers); an event's or a
         // motion episode's is always a row of its own, so its trigger and event are kept.
         bool mayExtend = origin.Trigger is SceneTriggers.Interval or SceneTriggers.Change;
         TimeSpan reach = _module.Scenes is { } block ? SceneScheduler.ExtendReachOf(block, SettingsOf(job.CameraId)) : TimeSpan.Zero;

@@ -9,9 +9,9 @@ using Xunit.Abstractions;
 namespace Bullseye.Tests.Component;
 
 /// <summary>
-/// Phase 1e, Task 6: a recorded stream with <c>recording.audio</c> on writes the simulator's audio into its segments as
+/// A recorded stream with <c>recording.audio</c> on writes the simulator's audio into its segments as
 /// track 2: cam2/main carries AAC (16 kHz mono), cam1/main G.711 A-law. The flag is set on the recorder once the stream
-/// runs, so it takes effect from the next segment (D3); the first segment is left out of what is checked.
+/// runs, so it takes effect from the next segment; the first segment is left out of what is checked.
 /// </summary>
 [Collection(SimulatorTestGroup.Name)]
 public class RecordingAudioTests(ITestOutputHelper output)
@@ -80,7 +80,7 @@ public class RecordingAudioTests(ITestOutputHelper output)
             {
                 Assert.Contains("h264,video", Streams(file), StringComparison.Ordinal);
 
-                // The mp4 muxer has no tag for G.711 (V6): a copy goes to .mov, as the spike found.
+                // The mp4 muxer has no tag for G.711: a copy goes to .mov, as the spike found.
                 string copy = file + ".copy.mov";
                 await Tool("ffmpeg", "-v", "error", "-y", "-i", file, "-map", "0", "-c", "copy", copy);
                 Assert.Contains("pcm_alaw,audio", Streams(copy), StringComparison.Ordinal);

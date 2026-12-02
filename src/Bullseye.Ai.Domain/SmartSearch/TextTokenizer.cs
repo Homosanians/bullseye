@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace Bullseye.Ai.Domain.SmartSearch;
 
 /// <summary>
-/// A text tower's tokenizer (1g Task 4), read from its model file's metadata (<c>bullseye.tokenizer</c>, written by
+/// A text tower's tokenizer, read from its model file's metadata (<c>bullseye.tokenizer</c>, written by
 /// <c>tools/ModelExport/smart_search.py</c>), so a text model is one file. Pure, and safe to share once made. Two kinds:
 /// <list type="bullet">
 /// <item><c>sentencepiece-bpe</c> (SigLIP 2, Gemma's vocabulary as Hugging Face runs it): lower case, each space a <c>▁</c>, the whole

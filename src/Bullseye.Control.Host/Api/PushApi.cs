@@ -35,7 +35,7 @@ public sealed record PushDeviceTestModel(bool Sent, string? Problem, PushDeviceM
 public sealed record PushKeyModel(string PublicKey, bool ContactSet);
 
 /// <summary>
-/// The devices a user is pushed to (Task 17). Every route is for the signed-in user's own devices; none takes a user id, and
+/// The devices a user is pushed to. Every route is for the signed-in user's own devices; none takes a user id, and
 /// another user's device answers 404 as one that does not exist.
 /// </summary>
 public static class PushApi

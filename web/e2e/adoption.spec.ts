@@ -274,15 +274,15 @@ test('a camera on another subnet is added by its address', async ({ page }) => {
   await expect(find.getByRole('button', { name: /Quay/ })).toHaveCount(0);
   await expect(find.getByRole('button', { name: 'Find' })).toBeDisabled();
 
-  await address.fill('10.0.8.99');
+  await address.fill('198.51.100.99');
   await find.getByRole('button', { name: 'Find' }).click();
   await expect(find.getByRole('alert')).toContainText('No camera answered at that address');
 
-  await address.fill('10.0.8.15');
+  await address.fill('198.51.100.15');
   await page.keyboard.press('Enter');
 
   const login = page.getByRole('dialog', { name: 'New camera found' });
-  await expect(login).toContainText('Dome 2K at 10.0.8.15');
+  await expect(login).toContainText('Dome 2K at 198.51.100.15');
   await login.getByLabel('Username').fill(MOCK_ONVIF_USERNAME);
   await login.getByLabel('Password', { exact: true }).fill(MOCK_ONVIF_PASSWORD);
   await login.getByRole('button', { name: 'Proceed' }).click();
@@ -300,7 +300,7 @@ test('a camera on another subnet is added by its address', async ({ page }) => {
     .click();
 
   await expect(table.getByRole('row', { name: /Quay/ }).getByRole('cell').nth(5)).toHaveText(
-    '10.0.8.15',
+    '198.51.100.15',
   );
 });
 

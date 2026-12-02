@@ -1,6 +1,6 @@
 # easyocr-cyrillic-g2 (the plate module's full-Cyrillic reader)
 
-The CTC reader of full Cyrillic since 2026-11-16 (the plate scripts spike of 2026-11-14; owner: Russia and full Cyrillic first), the entry
+The CTC reader of full Cyrillic since 2026-11-16 (after the plate scripts comparison of 2026-11-14; the owner put Russia and full Cyrillic first), the entry
 `easyocr-cyrillic-g2` of `src/Bullseye.Ai.Inference/models.json`, family `plate-ocr-ctc`. Not in the image: an admin installs it from the
 model library. It reads only the plate formats whose letters fpo-cct-xs-v2 cannot give; Russia's format, written in the
 Latin twins, stays with cct-xs-v2.

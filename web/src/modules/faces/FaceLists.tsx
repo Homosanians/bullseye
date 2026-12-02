@@ -128,7 +128,7 @@ function AddPersonDialog({
 const MAX_BREAK_SECONDS = 86_400;
 
 /**
- * A list's own break between pushes about one person on one camera (1h Task 11): a duration, or
+ * A list's own break between pushes about one person on one camera: a duration, or
  * empty to follow Bullseye's setting (`faces.list_cooldown`). Saved on its button, which closes the
  * dialog on success; a refusal is marked on the button too.
  */
@@ -393,7 +393,7 @@ function ListCard({ list, onChanged }: { list: FaceList; onChanged: () => void }
 
 /**
  * The Lists tab (the faces feature: view reads, manage changes): each face list with its people and the filter it was born with,
- * which alerts for it once list matches are wired (1h Task 11). Removing someone from a list keeps
+ * which alerts for it once list matches are wired. Removing someone from a list keeps
  * them enrolled.
  */
 export function FaceLists() {

@@ -60,7 +60,7 @@ public static class InferenceRuntimes
 
     /// <summary>
     /// What every session gets, whatever the device: one intra-op and one inter-op thread, sequential execution and full
-    /// graph optimisation. One thread per session makes the CPU path deterministic and its cost known (Task 9).
+    /// graph optimisation. One thread per session makes the CPU path deterministic and its cost known.
     /// </summary>
     internal static void Base(SessionOptions options)
     {
@@ -83,7 +83,7 @@ internal sealed class OrtCpuRuntime : IInferenceRuntime
 /// The OpenVINO plugin execution provider on one of its devices. Its library is registered once per process from the path
 /// in the configuration; it is not part of the default image and has no linux-arm64 build, so its absence
 /// is an ordinary refusal. OpenVINO's model cache goes to <c>&lt;cache&gt;/&lt;model SHA-256&gt;-ort&lt;version&gt;</c>, set through the
-/// plugin's <c>load_config</c> (its plain <c>cache_dir</c> option is ignored; Task 1).
+/// plugin's <c>load_config</c> (its plain <c>cache_dir</c> option is ignored).
 /// </summary>
 internal sealed class OpenVinoRuntime(string device, OrtHardwareDeviceType hardware, string openVinoDevice, DetectorOptions options) : IInferenceRuntime
 {

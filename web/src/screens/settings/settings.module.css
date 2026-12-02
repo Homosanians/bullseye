@@ -1,4 +1,4 @@
-/* The settings area (Task 42). Layout and rows come from the components; this is the glue. */
+/* The settings area. Layout and rows come from the components; this is the glue. */
 
 /*
  * The stack: every card and note of a settings page sits in one, and the gap between them is one
@@ -266,7 +266,7 @@
   );
 }
 
-/* ---------- Search results (Task 48) ---------- */
+/* ---------- Search results ---------- */
 
 /* The section's page: no box of its own while shown; hidden while the search shows. */
 .page:not([hidden]) {
@@ -374,7 +374,7 @@
 
 /*
  * The HQ split row's control: By days | By space, then the slider with its reset when the camera
- * owns the share; what it keeps is the timeline's above (look C). One group: its parts are --space-row apart, as wide as
+ * owns the share; what it keeps is the timeline's above. One group: its parts are --space-row apart, as wide as
  * the row's control column, never the full row on a wide window. The choice hugs its options, as every segmented
  * control does; only the slider's line takes the column's width.
  */
@@ -563,7 +563,7 @@
   white-space: nowrap;
 }
 
-/* Network (Task 22): the facts as plain text, the interfaces table and the connectivity results. */
+/* Network: the facts as plain text, the interfaces table and the connectivity results. */
 .fact {
   color: var(--color-text-secondary);
   overflow-wrap: anywhere;
@@ -717,7 +717,7 @@
 
 /*
  * A camera block's "All cameras" link after its rows: the card's rhythm between rows, as a note
- * there (12 px above, 8 px below), so it does not crowd the next row (module settings tabs, Task 3).
+ * there (12 px above, 8 px below), so it does not crowd the next row.
  */
 .blockLinks {
   padding: var(--space-3) 0 var(--space-2);
@@ -753,7 +753,7 @@
 }
 
 /*
- * Filters that check the mode, its foot (modes plan, Task 5): Set up as suggested, then a muted
+ * Filters that check the mode, its foot: Set up as suggested, then a muted
  * line that takes the rest of the row, or a line of its own on a phone.
  */
 .modeSuggestedNote {
@@ -801,7 +801,7 @@
   min-width: 0;
 }
 
-/* Switch from Home Assistant (modes plan, Task 6): the secret shown once, as the invite link is. */
+/* Switch from Home Assistant: the secret shown once, as the invite link is. */
 .modeTokenHint {
   margin: 0;
   color: var(--color-text-tertiary-small);
@@ -852,7 +852,7 @@
 }
 
 /*
- * "Kept footage" (retention look C, PR 533 review): a section of its own under the storage bar and Storage per
+ * "Kept footage": a section of its own under the storage bar and Storage per
  * camera, a hairline above its heading; its parts flow as a group's rows do.
  */
 .keptSection {

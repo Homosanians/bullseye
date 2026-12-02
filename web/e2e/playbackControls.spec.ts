@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { expectBoxesKept, fontsReady, sameBoxes, settledBoxes } from './boxes';
 
 /*
- * The control bar of Playback (Task 67) in a real browser, on the mocked box: the step and speed
+ * The control bar of Playback in a real browser, on the mocked box: the step and speed
  * menus by mouse and keyboard, the keys, the shortcuts popover and the recordings before and
  * after. The mocked box has no files to play (src/main.tsx), so the picture itself is proven
  * against a real box by e2e-full; here are the menus, the address and the layout.

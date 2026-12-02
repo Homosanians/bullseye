@@ -288,7 +288,7 @@ test('typing filters the people, and the new person comes last', async () => {
 });
 
 test("a name that only starts someone else's makes a new person on Enter, never adds to them", async () => {
-  // PR 546 review: "Ann" typed while "Anna" exists must not add the face to Anna.
+  // PR 546 review: "Person" typed while "Person A" exists must not add the face to Person A.
   const api = await box();
   const adding = vi.spyOn(api, 'addFaceSample');
   const naming = vi.spyOn(api, 'addFaceToList');

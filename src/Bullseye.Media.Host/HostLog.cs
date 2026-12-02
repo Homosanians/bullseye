@@ -335,11 +335,11 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Information, Message = "The space limit of {ConfiguredBytes} bytes fits the recordings location again: footage is kept under {LimitBytes} bytes")]
     public static partial void RetentionLimitUncapped(ILogger logger, long configuredBytes, long limitBytes);
 
-    // Phase 1c Task 4: footage days. Counts and timings only.
+    // Footage days. Counts and timings only.
     [LoggerMessage(Level = LogLevel.Debug, Message = "The footage of {Camera} was read in {Buckets} buckets in {Milliseconds} ms")]
     public static partial void FootageDaysRead(ILogger logger, string camera, int buckets, long milliseconds);
 
-    // Phase 1d Task 7: the analysis feed. Per call and per camera; never per packet (those are counters).
+    // The analysis feed. Per call and per camera; never per packet (those are counters).
     [LoggerMessage(Level = LogLevel.Information, Message = "The AI host opened the analysis feed")]
     public static partial void FeedOpened(ILogger logger);
 

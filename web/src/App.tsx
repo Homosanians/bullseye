@@ -96,7 +96,7 @@ function toRailItems(group: Area['group'], me: Me | null, on: ReadonlySet<string
 /**
  * What the phone's bottom bar holds, in the rail's order; the last place is More. The rest of
  * the rail (the other main areas, then settings and logs) is what More lists. Events took the
- * places of Alerts and Search (E-R1); Devices moves up from More into the freed place.
+ * places of Alerts and Search; Devices moves up from More into the freed place.
  */
 const BAR_AREA_IDS = ['live', 'events', 'timeline', 'devices'];
 

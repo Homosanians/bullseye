@@ -15,7 +15,7 @@ public sealed record ExtentLookup(bool Known, DateTimeOffset? Oldest)
 }
 
 /// <summary>
-/// How far back a camera's footage reaches, asked of the media core once per camera in 30 s (D7). The cache holds at most
+/// How far back a camera's footage reaches, asked of the media core once per camera in 30 s. The cache holds at most
 /// one entry per camera, and "the core did not answer" is kept for 5 s only.
 /// </summary>
 public sealed class FootageExtents(IMediaCore media, TimeProvider time)

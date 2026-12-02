@@ -3,8 +3,8 @@ using Bullseye.Ai.Domain.Faces;
 namespace Bullseye.Tests.Unit.Ai;
 
 /// <summary>
-/// 1h Task 4: the face quality rules of the spike's V2 (size, sharpness, pose, times the detector's score). The reference values are the
-/// spike's <c>pose_score</c> and <c>rule_quality</c> run on the same inputs (<c>tools/Tier2Spike/bench/faces_bench.py</c>, PR 370).
+/// The face quality rules of the spike (size, sharpness, pose, times the detector's score). The reference values are the
+/// spike's <c>pose_score</c> and <c>rule_quality</c> run on the same inputs (PR 370).
 /// </summary>
 public sealed class FaceQualityTests
 {

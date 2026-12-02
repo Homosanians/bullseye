@@ -85,7 +85,7 @@ internal sealed class FakeAiHost : IAiHost
         }
     }
 
-    /// <summary>The models sent to it (1d Task 18b), by name: the entry as sent and the file's bytes.</summary>
+    /// <summary>The models sent to it, by name: the entry as sent and the file's bytes.</summary>
     public Dictionary<string, (string Entry, byte[] File)> Models { get; } = new(StringComparer.Ordinal);
 
     /// <summary>What <see cref="TestModelAsync"/> answers; null throws as an AI host that does not answer.</summary>
@@ -357,7 +357,7 @@ internal sealed class FakeAiHost : IAiHost
         return Task.CompletedTask;
     }
 
-    /// <summary>Every PTZ state sent, in order (Task 12c).</summary>
+    /// <summary>Every PTZ state sent, in order.</summary>
     public IReadOnlyList<(string CameraId, bool AtHome, bool Moving)> PtzStates
     {
         get
@@ -394,7 +394,7 @@ internal sealed class FakeAiHost : IAiHost
         return Task.CompletedTask;
     }
 
-    /// <summary>The own-move flag of each PTZ state sent through the 1k overload, in order, with the state (1k D4).</summary>
+    /// <summary>The own-move flag of each PTZ state sent through the autotrack overload, in order, with the state.</summary>
     public IReadOnlyList<(string CameraId, bool AtHome, bool Moving, bool OwnMove)> OwnMoves
     {
         get
@@ -417,10 +417,10 @@ internal sealed class FakeAiHost : IAiHost
         }
     }
 
-    /// <summary>A result as the AI host's watch sends it (1k: a followed target's box).</summary>
+    /// <summary>A result as the AI host's watch sends it (autotrack: a followed target's box).</summary>
     public void Send(AnalysisResult result) => _results.Writer.TryWrite(result);
 
-    /// <summary>What <see cref="FollowAsync"/> answers (1k D2); null throws as an AI host that does not answer.</summary>
+    /// <summary>What <see cref="FollowAsync"/> answers; null throws as an AI host that does not answer.</summary>
     public Func<FollowRequest, FollowReply>? FollowReply { get; set; }
 
     /// <summary>Every follow asked for, stops too, in order.</summary>
@@ -470,7 +470,7 @@ internal sealed class FakeAiHost : IAiHost
         throw new AiHostUnavailableException("The fake AI host does not answer.");
     }
 
-    /// <summary>Every image motion sent (1k D2, D4), in order.</summary>
+    /// <summary>Every image motion sent, in order.</summary>
     public IReadOnlyList<PtzMotion> Motions
     {
         get

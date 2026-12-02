@@ -5,9 +5,9 @@ using Bullseye.Ai.Domain.Tier2;
 namespace Bullseye.Ai.Testing;
 
 /// <summary>
-/// The smart search family with no model (1g Task 4), for tests and e2e builds: the real <see cref="SmartSearchTier2Family"/> over a fake
+/// The smart search family with no model, for tests and e2e builds: the real <see cref="SmartSearchTier2Family"/> over a fake
 /// image tower whose vector is a part's mean colour (red, green, blue, and a constant so black has a length), and whose zero-shot prompts
-/// are the D5 colours' own colours. A red crop therefore reads red, as the real tower should.
+/// are the vocabulary colours' own colours. A red crop therefore reads red, as the real tower should.
 /// </summary>
 public sealed class FakeSmartSearchFamily : ITier2Family
 {
@@ -45,7 +45,7 @@ public sealed class FakeSmartSearchFamily : ITier2Family
 
     public SmartSearchCounters Counters => _family.Counters;
 
-    /// <summary>The prompts: per D5 colour attribute of its label, one vector per colour.</summary>
+    /// <summary>The prompts: per colour attribute of its label, one vector per colour.</summary>
     public static ZeroShotAttributes Prompts { get; } = new(
         [
             new ZeroShotPrompts("upper_color", "person", [.. Colours.Select(c => (c.Name, Of(c.R, c.G, c.B)))]),

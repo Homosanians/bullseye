@@ -5,7 +5,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Store;
 
 /// <summary>
-/// One face in a person's gallery (D8): the aligned crop's file, its vector with the model and version that made it, where it came
+/// One face in a person's gallery: the aligned crop's file, its vector with the model and version that made it, where it came
 /// from (a sighting's object, or an uploaded photo) and its quality.
 /// </summary>
 /// <param name="Source"><c>sighting</c> or <c>upload</c>.</param>
@@ -25,7 +25,7 @@ public sealed record FaceSample(
     string? CameraId = null);
 
 /// <summary>
-/// The galleries of the faces module's people: <c>faces_samples</c> in <c>control.sqlite</c> (1h Task 3), the module's own table. A
+/// The galleries of the faces module's people: <c>faces_samples</c> in <c>control.sqlite</c>, the module's own table. A
 /// sample is kept until it is removed or replaced, or its person is deleted; the events purge never reaches it, so a gallery vector
 /// outlives the sighting it came from. Every delete takes the rows in one transaction and the crop files they named after it commits.
 /// A person with samples is deleted here (<see cref="DeleteIdentity"/>): the identity row alone cannot be deleted while it has samples,
@@ -58,7 +58,7 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
         return registry.All.SingleOrDefault(manifest => manifest.Tables.Any(table => !table.Shared && table.Database == "control" && table.Table == Table))?.Id;
     }
 
-    /// <summary>The most samples one person has (D8); a better one replaces the lowest quality.</summary>
+    /// <summary>The most samples one person has; a better one replaces the lowest quality.</summary>
     public const int MostPerIdentity = 20;
 
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();
@@ -254,7 +254,7 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
 
     /// <summary>
     /// Raised after a sample was added, removed or replaced, or a person's gallery deleted, once the change is committed: the face index
-    /// reads the galleries again (1h Task 6, D4).
+    /// reads the galleries again.
     /// </summary>
     public event Action? Changed;
 
@@ -270,7 +270,7 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     }
 
     /// <summary>
-    /// Every enrolled person's samples, by person, best quality first: the galleries matching compares with (1h D4). Only people of this
+    /// Every enrolled person's samples, by person, best quality first: the galleries matching compares with. Only people of this
     /// module, of kind <c>person</c>.
     /// </summary>
     public IReadOnlyList<FaceSample> All()
@@ -287,8 +287,8 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     }
 
     /// <summary>
-    /// The crop of every sample, of any person and any module: files face retention never deletes, whatever a sighting's row names (1h
-    /// Task 8).
+    /// The crop of every sample, of any person and any module: files face retention never deletes, whatever a sighting's row
+    /// names.
     /// </summary>
     public IReadOnlySet<string> CropRefs()
     {
@@ -378,7 +378,7 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     /// <summary>
     /// Deletes a person of the faces module from <c>control.sqlite</c> in one transaction: the gallery (samples and their vectors), then
     /// the identity with its members, list memberships, cooldowns and reviewed matches (ON DELETE CASCADE); then the gallery's crop files.
-    /// The sightings in <c>logs.sqlite</c> are <see cref="FaceSightingStore.DeleteObjects"/>'s (<see cref="Faces.IdentityDeletion"/> runs both, D11).
+    /// The sightings in <c>logs.sqlite</c> are <see cref="FaceSightingStore.DeleteObjects"/>'s (<see cref="Faces.IdentityDeletion"/> runs both).
     /// False when there was no such person.
     /// </summary>
     public bool DeleteIdentity(string identityId)
@@ -423,7 +423,7 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
 
         // The person's gallery folder is named by their id. A stop after the rows committed and before their files went left files no
         // row names: they are found by the id's folder and go (none another sample names), then the folder once empty, also when this
-        // call found no person (a retry after that stop, 1h Task 16, PR 486 review).
+        // call found no person (a retry after that stop, PR 486).
         SweepGallery(identityId);
 
         if (deleted)
@@ -438,7 +438,7 @@ public sealed class FaceSampleStore(ControlDatabase database, string module, Tim
     }
 
     /// <summary>
-    /// The last step of a merge of two people (1h Task 16b), both people of this module: every sample of <paramref name="fromId"/> becomes
+    /// The last step of a merge of two people, both people of this module: every sample of <paramref name="fromId"/> becomes
     /// one of <paramref name="intoId"/>'s and the person merged in goes. Each crop is copied into the kept person's gallery folder first (a
     /// second run copies over the first); then, in one transaction, the rows move by sample id, the kept person keeps at most
     /// <see cref="MostPerIdentity"/> (the lowest quality go, as in <see cref="Add"/>'s replace) and the merged person's identity row goes, with

@@ -4,8 +4,8 @@ using Bullseye.Media.Domain;
 namespace Bullseye.Media.Delivery;
 
 /// <summary>
-/// What one listener's audio goes through on its way to the browser. <see cref="PassThroughAudioPipe"/>, or <see cref="TranscodingPipe"/> (Task 8).
-/// Live (Task 5) and recorded (Task 7) audio both feed it <see cref="AudioUnit"/>s. One listener's: not safe for use from
+/// What one listener's audio goes through on its way to the browser. <see cref="PassThroughAudioPipe"/>, or <see cref="TranscodingPipe"/>.
+/// Live and recorded audio both feed it <see cref="AudioUnit"/>s. One listener's: not safe for use from
 /// more than one thread at a time.
 /// </summary>
 public interface IAudioPipe
@@ -16,12 +16,12 @@ public interface IAudioPipe
     /// <summary>The units of <see cref="Output"/> one camera unit makes; none while an encoder still gathers samples.</summary>
     IReadOnlyList<AudioUnit> Push(AudioUnit unit);
 
-    /// <summary>Silent units of <see cref="Output"/> from <paramref name="start"/> up to <paramref name="until"/> at most (D9); none for a codec without a silent frame.</summary>
+    /// <summary>Silent units of <see cref="Output"/> from <paramref name="start"/> up to <paramref name="until"/> at most; none for a codec without a silent frame.</summary>
     IReadOnlyList<AudioUnit> Silence(MediaTime start, MediaTime until);
 }
 
 /// <summary>
-/// The camera's audio as it came (<c>codec=pass</c>): AAC, G.711 or Opus. Its silence is the codec's own silent frame (D9):
+/// The camera's audio as it came (<c>codec=pass</c>): AAC, G.711 or Opus. Its silence is the codec's own silent frame:
 /// AAC-LC's constant frame for the channel count, G.711's zero code, Opus's 3-byte CELT silence packet.
 /// </summary>
 public sealed class PassThroughAudioPipe : IAudioPipe

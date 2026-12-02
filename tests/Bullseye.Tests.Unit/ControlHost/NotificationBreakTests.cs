@@ -27,7 +27,7 @@ public sealed partial class NotificationBreakTests
     private static async Task<(ControlHostFixture Host, FakeNotificationChannel Push)> HostAsync()
     {
         var push = new FakeNotificationChannel("push");
-        // Per-kind matrix rows of the camera's events, as until the camera alarms conversion (F8 item 7): held back here.
+        // Per-kind matrix rows of the camera's events, as until the camera alarms conversion: held back here.
         ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
         {
             CountedBox.Held(services);
@@ -200,18 +200,18 @@ public sealed partial class NotificationBreakTests
     {
         (ControlHostFixture host, FakeNotificationChannel push) = await HostAsync();
         await using ControlHostFixture _ = host;
-        UserRecord vera = host.Services.GetRequiredService<AccountStore>().CreateUser(new NewUser(
-            "Vera", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        UserRecord userf = host.Services.GetRequiredService<AccountStore>().CreateUser(new NewUser(
+            "Userf", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
         var store = host.Services.GetRequiredService<NotificationStore>();
 
-        // Only the admin wants people; only Vera wants line crossings.
-        store.Save(vera.Id, [new RuleSetting("onvif_profile_m.person", Push: false, Email: false)], CameraScope.All);
+        // Only the admin wants people; only Userf wants line crossings.
+        store.Save(userf.Id, [new RuleSetting("onvif_profile_m.person", Push: false, Email: false)], CameraScope.All);
         store.Save(Admin(host), [new RuleSetting("onvif_profile_m.line_cross", Push: false, Email: false)], CameraScope.All);
         await PersonAsync(host);
         host.Time.Advance(TimeSpan.FromSeconds(5));
         await LineCrossAsync(host);
 
-        Assert.Equal([(Admin(host), "Gate: person"), (vera.Id, "Gate: line crossed")], push.Calls.Select(call => (call.UserId, call.Notice.Title)));
+        Assert.Equal([(Admin(host), "Gate: person"), (userf.Id, "Gate: line crossed")], push.Calls.Select(call => (call.UserId, call.Notice.Title)));
     }
 
     [Fact]
@@ -250,16 +250,16 @@ public sealed partial class NotificationBreakTests
         const string person = "onvif_profile_m.person";
 
         // The first sweep runs a second before the gate's push; the next runs at the first offer an hour or more after it.
-        Assert.True(coalescer.Offer("vera", person, "yard", start - TimeSpan.FromSeconds(1), longest).Send);
-        Assert.True(coalescer.Offer("vera", person, "gate", start, longest).Send);
+        Assert.True(coalescer.Offer("userf", person, "yard", start - TimeSpan.FromSeconds(1), longest).Send);
+        Assert.True(coalescer.Offer("userf", person, "gate", start, longest).Send);
 
         // A second before the gate's break ends, the sweep runs (an offer about the yard), and the gate's break is still held.
         DateTimeOffset late = start + longest - TimeSpan.FromSeconds(1);
         Assert.True(longest >= TimeSpan.FromHours(1), "the sweep runs at most once an hour");
-        Assert.True(coalescer.Offer("vera", person, "yard", late, longest).Send);
-        Assert.False(coalescer.Offer("vera", "onvif_profile_m.line_cross", "gate", late, longest).Send);
+        Assert.True(coalescer.Offer("userf", person, "yard", late, longest).Send);
+        Assert.False(coalescer.Offer("userf", "onvif_profile_m.line_cross", "gate", late, longest).Send);
 
-        CoalesceDecision after = coalescer.Offer("vera", "onvif_profile_m.vehicle", "gate", start + longest, longest);
+        CoalesceDecision after = coalescer.Offer("userf", "onvif_profile_m.vehicle", "gate", start + longest, longest);
         Assert.True(after.Send);
         Assert.Equal(1, after.HeldInBreak);
     }
@@ -267,7 +267,7 @@ public sealed partial class NotificationBreakTests
     [Fact]
     public async Task A_filter_s_motion_after_a_camera_alarm_s_push_waits_for_the_camera_s_break_unless_its_subscription_has_a_break_of_its_own()
     {
-        // The Phase 1b end-to-end walk, on a box after the camera alarms conversion: the person's push (Camera alarms) starts the camera's
+        // The notifications end-to-end walk (AccessAndNoticesTests), on a box after the camera alarms conversion: the person's push (Camera alarms) starts the camera's
         // break, so the admin's own motion filter is held by it and logged as held by the break; with a break of its own of 0 it goes.
         var push = new FakeNotificationChannel("push");
         await using ControlHostFixture host = await ControlHostFixture.StartAsync(services => services.AddSingleton<INotificationChannel>(push));

@@ -1,6 +1,6 @@
 /*
  * For tests of the one-camera view that count what one player is asked: the box says the
- * thumbnails do not follow the playback time (Task 84), so that the other cameras' tiles play
+ * thumbnails do not follow the playback time, so that the other cameras' tiles play
  * nothing recorded and add no calls of their own.
  */
 import type { Fetch } from '../api/client';

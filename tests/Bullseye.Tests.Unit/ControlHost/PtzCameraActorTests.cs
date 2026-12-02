@@ -175,7 +175,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
         Assert.Equal(1, _camera.Stops);
     }
 
-    // ---- promptness (Task 89)
+    // ---- promptness
 
     [Fact]
     public async Task A_stop_right_after_a_move_is_sent_at_once_whatever_the_minimum_interval()
@@ -495,7 +495,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     [Fact]
     public async Task A_turn_goes_out_at_once_without_waiting_for_a_slow_camera_to_answer_the_old_direction()
     {
-        // The camera takes the move and does not answer (the review of round 2: a direction change waited one round trip of a slow camera).
+        // The camera takes the move and does not answer (a direction change once waited one round trip of a slow camera).
         _camera.MoveIgnores = new TaskCompletionSource();
         Task<bool> first = Actor.MoveAsync(new PtzVelocity(1, 0, 0), Half, 1, CancellationToken.None);
         await HungAsync();

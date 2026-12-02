@@ -57,7 +57,7 @@ internal static class DetectorRig
 
     /// <summary>
     /// A clip's frames at <paramref name="fps"/>, 640 px wide, as BGR24, decoded by the <c>ffmpeg</c> binary (test only: the
-    /// AI host itself decodes with Task 8's <c>FfmpegDecoder</c>). Frame <c>i</c> is at <c>i / fps</c> seconds.
+    /// AI host itself decodes with <c>FfmpegDecoder</c>). Frame <c>i</c> is at <c>i / fps</c> seconds.
     /// </summary>
     public static IEnumerable<DecodedFrame> Frames(string clip, int fps)
     {
@@ -186,7 +186,7 @@ internal sealed class ModelsTheoryAttribute : TheoryAttribute
         }
         else if (needsClips && !Directory.Exists(DetectorRig.ClipsDirectory))
         {
-            Skip = $"The owner's clips are not in git (Q2): put them in {DetectorRig.ClipsDirectory} or set BULLSEYE_DETECT_CLIPS.";
+            Skip = $"The owner's clips are not in git, since they show people who have not agreed to publication: put them in {DetectorRig.ClipsDirectory} or set BULLSEYE_DETECT_CLIPS.";
         }
         else if (needsClips && DetectorRig.Ffmpeg is null)
         {

@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// "Mute this rule for 1 h" (1d Task 15b; question 9) on the alert flow: it holds notices only; the feed collects every match
+/// "Mute this rule for 1 h" on the alert flow: it holds notices only; the feed collects every match
 /// either way. Armed was removed: a rule stored as armed-only pushes like any other.
 /// </summary>
 public sealed class RuleMuteTests
@@ -17,7 +17,7 @@ public sealed class RuleMuteTests
         walk.Host.Services.GetRequiredService<AlertRuleStore>().List().Single(rule => rule.FromZoneId == AlertWalk.GateZone).Id;
 
     private static UserRecord AddVera(AlertWalk walk) => walk.Host.Services.GetRequiredService<AccountStore>().CreateUser(
-        new NewUser("Vera", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
+        new NewUser("Userf", null, Role.Viewer, PermissionRules.DefaultFor(Role.Viewer), CameraScope.All, CameraScope.None, "a-long-enough-password"));
 
     private static string Admin(AlertWalk walk) =>
         walk.Host.Services.GetRequiredService<AccountStore>().ListUsers().Single(user => user.Role == Role.Admin).Id;
@@ -27,7 +27,7 @@ public sealed class RuleMuteTests
     {
         await using AlertWalk walk = await AlertWalk.StartAsync();
         await walk.Host.SignInAsync();
-        UserRecord vera = AddVera(walk);
+        UserRecord userf = AddVera(walk);
         string rule = GateRule(walk);
 
         using HttpResponseMessage muted = await walk.Host.Client.PutAsJsonAsync($"api/v1/alert-rules/{rule}/mute", new { minutes = 60 });
@@ -35,8 +35,8 @@ public sealed class RuleMuteTests
         Assert.Equal(walk.Host.Time.GetUtcNow().AddHours(1), JsonDocument.Parse(await muted.Content.ReadAsStringAsync()).RootElement.GetProperty("mutedUntil").GetDateTimeOffset());
         await walk.WalkAsync(walk.Track("confirmed", 1, entered: [AlertWalk.GateZone]));
 
-        // Muted for the admin only: Vera is pushed, and the feed has its row, marked pushed by her push.
-        Assert.Equal([vera.Id], walk.Push.Calls.Select(call => call.UserId));
+        // Muted for the admin only: Userf is pushed, and the feed has its row, marked pushed by her push.
+        Assert.Equal([userf.Id], walk.Push.Calls.Select(call => call.UserId));
         AlertMatchRow row = Assert.Single(walk.Host.Services.GetRequiredService<AlertMatchStore>().ForEvent(walk.EventOf(1).Id), match => match.RuleId == rule);
         Assert.True(row.Pushed);
 

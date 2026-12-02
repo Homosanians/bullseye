@@ -10,7 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>What the API writes to the audit log (decision D18): the right rows, one for a playback and not one a segment, and never a secret.</summary>
+/// <summary>What the API writes to the audit log: the right rows, one for a playback and not one a segment, and never a secret.</summary>
 public sealed class AuditHooksTests
 {
     private const string Password = "a-long-enough-password";
@@ -130,13 +130,13 @@ public sealed class AuditHooksTests
     {
         await using ControlHostFixture host = await StartAsync();
         await host.SignInAsync();
-        await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = Password });
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
+        await UsersApiTests.CreateAsync(host.Client, new { name = "Userf", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = Password });
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(userf, "Userf");
 
         for (int attempt = 0; attempt < 20; attempt++)
         {
-            using HttpResponseMessage response = await vera.GetAsync("api/v1/logs/audit");
+            using HttpResponseMessage response = await userf.GetAsync("api/v1/logs/audit");
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
             host.Time.Advance(TimeSpan.FromMilliseconds(1500));
         }
@@ -144,8 +144,8 @@ public sealed class AuditHooksTests
         IReadOnlyList<StoredAudit> refused = [.. (await RowsAsync(host)).Where(row => row.Action == AuditActions.AccessRefused)];
 
         StoredAudit row = Assert.Single(refused);
-        Assert.Equal((20, "refused", "Vera"), (row.Count, row.Outcome, row.ActorName));
-        Assert.Equal("Vera was refused ViewAudit.", row.Description);
+        Assert.Equal((20, "refused", "Userf"), (row.Count, row.Outcome, row.ActorName));
+        Assert.Equal("Userf was refused ViewAudit.", row.Description);
     }
 
     [Fact]
@@ -169,10 +169,10 @@ public sealed class AuditHooksTests
     {
         await using ControlHostFixture host = await StartAsync();
         await host.SignInAsync();
-        JsonElement created = await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = Password });
+        JsonElement created = await UsersApiTests.CreateAsync(host.Client, new { name = "Userf", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = Password });
         string id = created.GetProperty("user").GetProperty("id").GetString()!;
 
-        using HttpResponseMessage changed = await host.Client.PatchAsJsonAsync($"api/v1/users/{id}", new { name = "Vera Q" });
+        using HttpResponseMessage changed = await host.Client.PatchAsJsonAsync($"api/v1/users/{id}", new { name = "Userf Q" });
         using HttpResponseMessage password = await host.Client.PutAsJsonAsync($"api/v1/users/{id}/password", new { newPassword = "another-long-enough-password" });
         using HttpResponseMessage deleted = await host.Client.DeleteAsync($"api/v1/users/{id}");
         Assert.Equal((HttpStatusCode.OK, HttpStatusCode.NoContent, HttpStatusCode.NoContent), (changed.StatusCode, password.StatusCode, deleted.StatusCode));
@@ -181,10 +181,10 @@ public sealed class AuditHooksTests
 
         Assert.Equal([AuditActions.UserCreated, AuditActions.UserChanged, AuditActions.PasswordChanged, AuditActions.UserDeleted], rows.Select(row => row.Action));
         Assert.All(rows, row => Assert.Equal(ControlHostFixture.AdminUser, row.ActorName));
-        Assert.Equal("admin created Vera (viewOnly).", rows[0].Description);
-        Assert.Equal("admin changed Vera Q: name.", rows[1].Description);
-        Assert.Equal("admin set a new password for Vera Q.", rows[2].Description);
-        Assert.Equal("admin deleted Vera Q.", rows[3].Description);
+        Assert.Equal("admin created Userf (viewOnly).", rows[0].Description);
+        Assert.Equal("admin changed Userf Q: name.", rows[1].Description);
+        Assert.Equal("admin set a new password for Userf Q.", rows[2].Description);
+        Assert.Equal("admin deleted Userf Q.", rows[3].Description);
     }
 
     [Fact]
@@ -255,15 +255,15 @@ public sealed class AuditHooksTests
         await using ControlHostFixture host = await StartAsync();
         AddCamera(host);
         await host.SignInAsync();
-        await UsersApiTests.CreateAsync(host.Client, new { name = "Vera", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = Password });
-        HttpClient vera = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
-        await UsersApiTests.SignInAndChooseOwnPasswordAsync(vera, "Vera");
+        await UsersApiTests.CreateAsync(host.Client, new { name = "Userf", level = "viewOnly", viewScope = new { kind = "allExcept", cameras = Array.Empty<string>() }, password = Password });
+        HttpClient userf = host.NewBrowser(IPAddress.Parse("192.0.2.20"));
+        await UsersApiTests.SignInAndChooseOwnPasswordAsync(userf, "Userf");
 
-        using HttpResponseMessage response = await vera.GetAsync("api/v1/devices/gate/settings");
+        using HttpResponseMessage response = await userf.GetAsync("api/v1/devices/gate/settings");
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
 
         StoredAudit row = Assert.Single((await RowsAsync(host)), row => row.Action == AuditActions.AccessRefused);
-        Assert.Equal(("Vera was refused EditCamera on Gate.", "gate"), (row.Description, row.CameraId));
+        Assert.Equal(("Userf was refused EditCamera on Gate.", "gate"), (row.Description, row.CameraId));
     }
 
     [Fact]

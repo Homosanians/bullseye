@@ -9,16 +9,16 @@ using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Autotrack;
 
-/// <summary>One firing of a filter's follow rule (1k D13), or of the camera's Everything (no filter, a null <c>FilterId</c>): the track matched, and what the start came to.</summary>
+/// <summary>One firing of a filter's follow rule, or of the camera's Everything (no filter, a null <c>FilterId</c>): the track matched, and what the start came to.</summary>
 public sealed record AutotrackRuleFiring(string CameraId, string? FilterId, string TrackId, AutotrackRuleOutcome Outcome, string? FollowedTrackId, DateTimeOffset At);
 
 /// <summary>
-/// The automatic start from a filter (1k D13, Task 11). A <c>ptz_autotrack</c> rule on a filter names a PTZ camera; a confirmed track of that same camera that
+/// The automatic start from a filter. A <c>ptz_autotrack</c> rule on a filter names a PTZ camera; a confirmed track of that same camera that
 /// the filter matches, as its event starts or is updated (a person usually walks into the zone after the track is confirmed, so the zone comes on an update),
 /// asks <see cref="AutotrackService"/> to follow that track by its id. The service keeps a running target, holds the start after a follow until the camera is
 /// back and the cooldown passed, and skips it while a person or a rule holds the camera; nothing is queued. Each firing is logged once per track and outcome.
-/// It listens on the event bus, never inside the ingest: a start may wait seconds on the AI host. Another camera's track never starts a follow (handoff is
-/// Phase 3).
+/// It listens on the event bus, never inside the ingest: a start may wait seconds on the AI host. Another camera's track never starts a follow (handoff
+/// comes later).
 /// <para>
 /// A person first (<c>autotrack.prefer_people</c>, on unless switched off): the starter keeps each camera's open tracks that its filter
 /// matched, so a start takes the best of them by <see cref="AutotrackTargets.Rank"/> (a person before a vehicle) rather than whichever changed last, and a
@@ -232,9 +232,9 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
 
         // Everything matches any object of the camera that was seen moving, wherever it is: no zone, and the moving test is a filter's own Moving condition
         // with no zone (the track's ground point travelled, as a project decision reads it), so a parked car or a person standing still never starts one. A track
-        // followed once is not started again (PR 333 review: no parked car followed over and over). A weak detection
+        // followed once is not started again (PR 333: no parked car followed over and over). A weak detection
         // (detection.keep_weak) is none, as a filter finds none unless it asks for one.
-        // A filter's zone standing for the whole picture while the camera turned never starts a follow (PR 396 review): a follow turns the camera, and
+        // A filter's zone standing for the whole picture while the camera turned never starts a follow (PR 396): a follow turns the camera, and
         // what it saw then would start the next one. Only a real zone entry at home does.
         (FilterEvent read, FilterContext readContext) = FilterEvents.Read(e, _objects, _zones, _settings, Vectors, alerting: true, events: Events);
         FilterContext context = readContext with { WholePictureWhenTurned = false };
@@ -359,7 +359,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
                 if (start.Outcome == AutotrackRuleOutcome.Started)
                 {
                     // Followed once: never started again while the track lasts (a car that parks stays parked; a person followed and lost is not
-                    // taken up again by a filter's rule once the camera is home, PR 396 review).
+                    // taken up again by a filter's rule once the camera is home, PR 396).
                     lock (_gate)
                     {
                         _followedBefore.Add(Key(cameraId, trackId));
@@ -397,7 +397,7 @@ public sealed class AutotrackRuleStarter : IHostedService, IDisposable
     }
 
     /// <summary>
-    /// The centre of the last box of a D8 box path (a version byte, then records of int32 ms and four uint16 fractions × 65535), the middle of the picture
+    /// The centre of the last box of a box path (a version byte, then records of int32 ms and four uint16 fractions × 65535), the middle of the picture
     /// when there is none: sent with the track's id for an AI host that picks by the point alone.
     /// </summary>
     internal static (double X, double Y) LastCentre(byte[]? path)

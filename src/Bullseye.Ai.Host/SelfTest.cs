@@ -8,7 +8,7 @@ using Microsoft.ML.OnnxRuntime;
 namespace Bullseye.Ai.Host;
 
 /// <summary>
-/// <c>--self-test</c> (Task 11): the image's proof that the detector runs. It loads the built-in default model on ONNX Runtime's
+/// <c>--self-test</c>: the image's proof that the detector runs. It loads the built-in default model on ONNX Runtime's
 /// CPU execution provider, runs one inference on a blank frame and says the model and the device. It reads only the built-in
 /// models directory, never the user's, and starts nothing else.
 /// </summary>

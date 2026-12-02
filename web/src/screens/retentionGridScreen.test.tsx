@@ -10,7 +10,7 @@ import { getResetButton } from '../test/settingReset';
 import { Settings } from './Settings';
 
 /*
- * The retention grid on its screens (retention grid plan, Task 6): the global Retention page and a
+ * The retention grid on its screens: the global Retention page and a
  * camera's Retention panel draw the grid in place of the day rows, the age limit per camera and the
  * event mode; the split moves under Space split. The screens hold the grid's drafts
  * (`useRetentionGridEdit`): Save sends exactly them, stays off while a cell has a problem, and

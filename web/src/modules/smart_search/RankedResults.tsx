@@ -64,7 +64,7 @@ async function goneOf(api: ApiClient, asked: SmartSearchRequest, error: unknown)
 }
 
 /**
- * Search's ranked results (1g Task 13, D15): a sentence, or a saved filter's attributes, asked of
+ * Search's ranked results: a sentence, or a saved filter's attributes, asked of
  * `POST smart-search/search`. One result per object (its read folded in), best first, each with
  * its reason in a word and a score; scenes as `SceneCard`s. The sentence's camera, zone and day
  * words are chips above, each removable (it then stays in the sentence). A sentence that could not

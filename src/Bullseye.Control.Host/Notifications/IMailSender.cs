@@ -31,7 +31,7 @@ public enum MailFailure
     Other,
 }
 
-/// <summary>Sends mail through the box's mail server (Task 16). A test swaps it for a fake.</summary>
+/// <summary>Sends mail through the box's mail server. A test swaps it for a fake.</summary>
 public interface IMailSender
 {
     /// <summary>True when a mail server is set up.</summary>
