@@ -229,7 +229,9 @@ public sealed class FaceIngest : ITier2Results
                 return false;
             }
 
-            FaceDecision decision = MiddleTier.Decide([.. faces.Select(each => each.Crop)], _index.Gallery(), _settings.Resolve(row.CameraId).Settings.FaceMatchThreshold);
+            // Without the people the track was said not to be, as every decision is: it is never settled on them.
+            FaceDecision decision = MiddleTier.Decide([.. faces.Select(each => each.Crop)], Allowed(_index.Gallery(), _sightings.NotPeople(row.Id)),
+                _settings.Resolve(row.CameraId).Settings.FaceMatchThreshold);
             return decision.IdentityId is { } who && IsPerson(who) && decision.Crops is [{ } first, ..]
                 && faces.First(each => each.Face.Id == first) is var lead && MiddleTier.Settled(decision, lead.Stored.SizePx, lead.Stored.Quality);
         }
