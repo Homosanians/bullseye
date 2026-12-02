@@ -280,6 +280,20 @@ test('Not <name> that takes but whose sample removal fails says so, and the row 
   expect(notPerson).toHaveBeenCalledTimes(1);
 });
 
+test('Move to… on a wide screen opens Identify beside the row, and it stays open', async () => {
+  stubViewportWidth(1440);
+  const api = await box();
+  const user = renderFaces(api, 'sightings');
+  const row = await within(await sightingsList()).findByTestId('sighting-face-1');
+
+  await command(user, row, 'Move to…');
+
+  const dialog = await screen.findByRole('dialog', { name: 'Identify' });
+  expect(await within(dialog).findByRole('option', { name: 'Person B' })).toBeInTheDocument();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(screen.getByRole('dialog', { name: 'Identify' })).toBeInTheDocument();
+});
+
 test('Move to… opens Identify and moves the sighting through Add to X?', async () => {
   const api = await box();
   const moving = vi.spyOn(api, 'moveFaceSighting');
