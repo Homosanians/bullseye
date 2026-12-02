@@ -66,7 +66,7 @@ placed for them does far better.
   64 to 79 pixels can name someone but never becomes a sample. The screens know this: such a face
   offers no **Add as sample** or **Identify** and says why, such as "Too small: 70 px, needs 80".
 - **Sharp and lit.** Bullseye looks at a person track when it is confirmed, and again when the
-  track ends, at up to 5 moments where the person was largest. Each time it compares the best 3
+  track ends unless it is surely named already, at up to 5 moments where the person was largest. Each time it compares the best 3
   faces by size, sharpness and how frontal they are. Give the camera light at night and a short
   enough shutter that a walking face does not smear. See [How faces are picked](#how-faces-are-picked).
 
@@ -497,20 +497,30 @@ for faces from cameras whose recordings they may watch.
 A person is usually nearest the camera, so their face is largest, just before they leave the
 picture. Bullseye picks faces so that this moment is read.
 
-- **Two looks at every track.** Bullseye reads a person track around the moment it is confirmed,
-  and again when it ends. The second look always runs, even when the first one already named
-  someone: a match made far away never stops the near look. After each look the track is decided
-  again from all its faces, so the second look can confirm a name, change it or take it back.
+- **Two looks at a track.** Bullseye reads a person track around the moment it is confirmed,
+  and again when it ends. A name from the first look stops the second only when it is sure: at
+  least 2 faces agree on the person and the best of them could be a sample (80 pixels or more,
+  quality 0.30 or more). A name resting on one face, or on a small or soft one, still gets the
+  near look, and so does every track that names no one. After each look the track is decided again
+  from all its faces, so the second look can confirm a name, change it or take it back.
+- **A changed name never pushes twice.** When the second look changes a name the event already
+  carried, or takes it back, the event is corrected quietly: no push, e-mail or list notice for
+  the new name, and no unknown-face notice for a name taken back. Only a first name (from Unknown
+  or a "Might be") or the same name again may notify.
 - **The near moment counts.** The second look reads up to 5 moments where the person's box was
   largest, half a second apart at least. A box cut at the bottom of the picture counts: a person
   close to the camera is cut at the feet while their head is whole. A box cut at the top or a
   side never counts, as the head itself may be cut there.
-- **The head, at its own resolution.** For an upright person (a box at least twice as tall as
-  wide) whose box is more than about 270 pixels high (320 with a tenth added above and below), the face detector reads only the top of the box:
-  its top 30%, a tenth of its height above it, and a quarter of its width on each side. That crop
-  is read at up to 480 pixels instead of the whole box squeezed into 320, so the detector sees a
-  near face about twice as large. A smaller box, or a person lying, bending or cut at the chest, is
-  read whole as before. Either way the face is cut and aligned from the main stream's own pixels.
+- **The head, at its own resolution.** For an upright person whose box is more than about 270
+  pixels high (320 with a tenth added above and below), the face detector reads only the top of
+  the box: its top 30%, a tenth of its height above it, and a quarter of its width on each side.
+  That crop is read at up to 480 pixels instead of the whole box squeezed into 320, so the
+  detector sees a near face about twice as large. Upright means a box at least twice as tall as
+  wide; a box cut at the bottom of the picture shows only the person's top part, so there it means
+  at least as tall as wide, and the crop reaches at least 0.8 of the box's width down, so a person
+  cut at the knees or the chest keeps their chin in it. A smaller box, or a person lying, bending
+  or sitting, is read whole as before. Either way the face is cut and aligned from the main
+  stream's own pixels.
 
 ### How a track's faces name a person
 

@@ -99,7 +99,7 @@ public sealed class FaceHeadCropTests
         (PixelRect region, int canvas) = Assert.Single(detector.Calls);
         Assert.Equal(FaceHead.Region(person, Width, Height), region);
         Assert.Equal(FaceModule.HeadCanvas, canvas);
-        Assert.True(region.Height < person.Height / 2);
+        Assert.True(region.Height < person.Height * 0.6);
     }
 
     [Fact]

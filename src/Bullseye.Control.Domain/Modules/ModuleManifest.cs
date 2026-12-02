@@ -377,12 +377,6 @@ public sealed record ModuleTier2(string Kind, IReadOnlyList<string> Labels, stri
     /// </summary>
     public bool BottomCutMoments { get; init; }
 
-    /// <summary>
-    /// The second pass runs whatever the reads so far: a read made far away never stops the near one, and the track is
-    /// decided again from all its reads. False: a read that settles the track (<see cref="Tier2.Tier2Tracks.Settles"/>) skips it.
-    /// </summary>
-    public bool AlwaysSecondPass { get; init; }
-
     /// <summary>Whether the second pass reads the moments near each other in one job: <see cref="PoolMoments"/> or a <see cref="ConsensusKey"/>.</summary>
     public bool Pooled => PoolMoments || ConsensusKey is not null;
 

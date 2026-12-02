@@ -19,6 +19,9 @@ public enum FaceOutcome
 /// </summary>
 public sealed record FaceDecision(FaceOutcome Outcome, string? IdentityId, double Confidence, string? Method, IReadOnlyList<string> Crops)
 {
+    /// <summary>How many usable crops have the named person as their top match at or above the threshold; 0 for no name.</summary>
+    public int Support { get; init; }
+
     public static FaceDecision Unknown { get; } = new(FaceOutcome.Unknown, null, 0, null, []);
 }
 
@@ -97,13 +100,31 @@ public static class MiddleTier
         if (Vote(usable, threshold) is { } named)
         {
             (FaceCrop Crop, IdentityScore Top) lead = ranked.First(each => each.Top.IdentityId == named);
-            return Decision(FaceOutcome.Named, ranked, lead, threshold);
+            return Decision(FaceOutcome.Named, ranked, lead, threshold) with
+            {
+                Support = ranked.Count(each => each.Top.IdentityId == named && each.Top.Score >= threshold),
+            };
         }
 
         // No name: the best crop may still suggest its person, never alerting. One lucky crop the track outvoted lands here too.
         return best.Top.Score >= threshold - SuggestMargin
             ? Decision(FaceOutcome.Suggested, ranked, best, threshold - SuggestMargin)
             : FaceDecision.Unknown;
+    }
+
+    /// <summary>
+    /// Whether a track's decision is settled, so its second look may be skipped (it costs up to about a second of one core per
+    /// track): a name resting on at least <see cref="NamingCrops"/> agreeing crops whose lead (<see cref="FaceDecision.Crops"/>'
+    /// first) is fit to be a sample, at least <see cref="FaceEnrolment.LeastSizePx"/> high and of <see cref="FaceEnrolment.LeastQuality"/>.
+    /// A name on one crop, or on a small or soft best face, and a track named by no one, still get it: the near moment may do better.
+    /// </summary>
+    /// <param name="leadSizePx">The lead crop's height in the main stream's pixels.</param>
+    /// <param name="leadQuality">The lead crop's quality.</param>
+    public static bool Settled(FaceDecision decision, int leadSizePx, double leadQuality)
+    {
+        ArgumentNullException.ThrowIfNull(decision);
+        return decision.Outcome == FaceOutcome.Named && decision.Support >= NamingCrops
+            && leadSizePx >= FaceEnrolment.LeastSizePx && leadQuality >= FaceEnrolment.LeastQuality;
     }
 
     /// <summary>

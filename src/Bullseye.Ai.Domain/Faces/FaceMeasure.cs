@@ -15,7 +15,7 @@ public static class FaceMeasure
     public const string Kind = "face_measure";
 
     /// <summary>How near the picture's edge (a fraction) a box side must be to count as cut: the control host's <c>Tier2Moments.EdgeMargin</c>.</summary>
-    public const float EdgeMargin = 0.005f;
+    public const float EdgeMargin = FaceHead.EdgeMargin;
 
     /// <summary>The largest canvas a head crop is read on: a crop larger than this (a person filling a 4K picture) is shrunk to it.</summary>
     public const int MostCanvas = 1280;

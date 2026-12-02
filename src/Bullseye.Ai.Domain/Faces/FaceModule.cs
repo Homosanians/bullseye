@@ -97,8 +97,8 @@ public static class FaceModule
 
     /// <summary>
     /// How many times taller than wide a person's box must be for its faces to be looked for in its head crop: an upright person (a standing
-    /// one is about 3 times, one cut at the knees about 2). A lower box (a person lying, bending or sitting, or a near one cut at the chest)
-    /// may hold the head anywhere, so the whole box is read.
+    /// one is about 3 times, one cut at the knees about 2). A lower box not cut at the picture's bottom (a person lying, bending or sitting)
+    /// may hold the head anywhere, so the whole box is read. A box cut at the bottom is judged by <see cref="FaceHead.Upright"/>.
     /// </summary>
     public const double UprightRatio = 2.0;
 }

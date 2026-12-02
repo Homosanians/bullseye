@@ -59,7 +59,8 @@ Some of these explain how faces get lost:
   unchanged, so tracks of before and after compare.
 - **Second pass skipped.** Before December 2026 the second pass ran only when no face read so far had a confidence at or above the least
   confidence (the camera's match threshold, `faces.match_threshold`; a face marked small never counted), so one such read made far away
-  stopped the near read. Now it always runs, and only older tracks, or a second pass that found no face, count here. The jobs themselves are gone once done, so this is worked out from the faces: every face of the track came from its first job, and
+  stopped the near read. Now only a sure name skips it (two faces agree and the best could be a sample), so a track counts here when it
+  is older, was named surely, or its second pass found no face. The jobs themselves are gone once done, so this is worked out from the faces: every face of the track came from its first job, and
   one of them reached the least confidence. A second pass that ran and found no face counts as skipped too.
 - **Head estimate.** A standing person's head is about a seventh (1/7) of their height. The estimate is a seventh of the largest box's
   height, in the main stream's pixels. A box cut at an edge is shorter than the person, so for such a track the estimate is lower than the

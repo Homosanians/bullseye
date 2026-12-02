@@ -256,7 +256,6 @@ public sealed partial class ModuleRegistry
                         PoolMoments = tier2.TryGetProperty("poolMoments", out JsonElement pool) && pool.GetBoolean(),
                         StaticPlaces = tier2.TryGetProperty("staticPlaces", out JsonElement places) && places.GetBoolean(),
                         BottomCutMoments = tier2.TryGetProperty("bottomCutMoments", out JsonElement bottomCut) && bottomCut.GetBoolean(),
-                        AlwaysSecondPass = tier2.TryGetProperty("alwaysSecondPass", out JsonElement always) && always.GetBoolean(),
                     }
                     : null,
                 RetiredEventKinds = root.TryGetProperty("retiredEventKinds", out _) ? Texts(root, "retiredEventKinds") : [],
