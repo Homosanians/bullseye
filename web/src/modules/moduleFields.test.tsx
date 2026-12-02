@@ -93,7 +93,7 @@ test('both on: the sentence takes the results, ranked', async () => {
 test('both off: neither is asked, and the address keeps both', async () => {
   const { searched, ranked } = await open({ plates: false, smartSearch: false });
   // The list as it is: the feed's results, newest first.
-  expect(await screen.findByText(/^[\d,]+\+? results?$/)).toBeInTheDocument();
+  expect(await screen.findByText('Results')).toBeInTheDocument();
   expect(searched.every((url) => url.searchParams.get('text') === null)).toBe(true);
   expect(ranked).toEqual([]);
   expect(address().get('text')).toBe('A12');

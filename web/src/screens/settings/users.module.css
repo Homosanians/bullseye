@@ -244,11 +244,6 @@
   color: var(--color-text-primary);
 }
 
-.listCount {
-  color: var(--color-text-tertiary-small);
-  font-variant-numeric: tabular-nums;
-}
-
 .listEnd {
   margin-left: auto;
 }

@@ -94,13 +94,11 @@
   fill: currentColor;
 }
 
-/* A row's count in the last 24 h, at the right. */
+/* A row's count in the last 24 h (`Count`, the title count's figure): here only where it sits, at
+   the right, and its small size. */
 .filtersCount {
-  flex: none;
   margin-left: auto;
-  color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
-  font-variant-numeric: tabular-nums;
 }
 
 /* The pencil, in the count's place: on hover, focus and the selected row; the count steps out of

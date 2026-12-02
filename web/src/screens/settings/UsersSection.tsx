@@ -17,6 +17,7 @@ import { NameChip } from '../../components/NameChip';
 import { SettingNote } from '../../components/SettingRow';
 import { Table, type TableColumn } from '../../components/Table';
 import { TextInput } from '../../components/TextInput';
+import { TitleCount } from '../../components/TitleCount';
 import { formatDateTime } from '../../time/boxTime';
 import { PHONE_QUERY, useMediaQuery, usePanelDocks } from '../../components/useMediaQuery';
 import { describeError } from '../errors';
@@ -229,8 +230,9 @@ export function UsersSection({ onDirty }: { onDirty?: (dirty: boolean) => void }
     <div className={panelOpen && docks ? settingsStyles.dockedRoom : undefined}>
       <div className={styles.stackGap}>
         <div className={styles.listHead}>
-          <h3 className={styles.listTitle}>Users</h3>
-          {users !== null && <span className={styles.listCount}>{users.length}</span>}
+          <h3 className={styles.listTitle}>
+            <TitleCount title="Users" {...(users !== null ? { count: users.length } : {})} />
+          </h3>
           <InfoTip about="Users">
             Everyone who can sign in to this server. Full is an administrator; the other levels
             watch, and Custom chooses what each person may do.

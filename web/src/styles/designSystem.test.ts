@@ -207,6 +207,66 @@ test('a finger-sized target is --size-touch-target: no 44 px written out', () =>
 });
 
 /**
+ * Counts named like one that are not a count after a title or at a row's end: a badge, a readout,
+ * a chip's figure, a sentence. Keep it short: a new entry needs its reason.
+ */
+const COUNT_KNOWN = [
+  // A badge over a face tile's picture.
+  'modules/faces/faces.module.css: .faceTileCount',
+  // A badge on the Sort & filter button: how many filters are set.
+  'screens/devices/devices.module.css: .toolsCount',
+  // The Live card's large figures of the cameras in each state (a readout).
+  'screens/screens.module.css: .cardStateCount',
+  // The bold figure inside an alert chip.
+  'screens/screens.module.css: .alertChipCount',
+  // How many filters are set, on the Logs filter button.
+  'screens/screens.module.css: .logFilterCount',
+  // The figure in a timeline pill that folds several events.
+  'screens/timeline/eventMarks.module.css: .foldCount',
+  // The skeleton in the place of the count over the results.
+  'screens/search/search.module.css: .skeletonCount',
+  // A spoken sentence over the settings search's results, not a count after a title.
+  'screens/settings/settings.module.css: .resultCount',
+  // A sentence under the time zone search.
+  'screens/settings/time.module.css: .zoneCount',
+];
+
+const components = files(SRC, '.tsx')
+  .filter((path) => !path.includes('.test.'))
+  .map((path) => readFileSync(path, 'utf8'));
+
+/** Every element the class is put on is a `Count`: the class only places the part's figure. */
+function placesCount(name: string): boolean {
+  const on = new RegExp(`className=\\{(?:cx\\()?\\w+\\.${name}\\b`, 'g');
+  const onCount = new RegExp(`<Count\\b[^<>]*className=\\{\\w+\\.${name}\\}`, 'g');
+  const uses = components.reduce((sum, text) => sum + (text.match(on)?.length ?? 0), 0);
+  const counts = components.reduce((sum, text) => sum + (text.match(onCount)?.length ?? 0), 0);
+  return uses > 0 && uses === counts;
+}
+
+/**
+ * A count beside a title is drawn by one part, `TitleCount`, and a row's count by its figure,
+ * `Count` (design-system/components.md): "Cameras 10", "Results 50+". A sheet with its own class
+ * named like a count (`.count`, `.listCount`, `.camerasCount`) is a screen drawing it again, in its
+ * own grey and weight (the audit's "Cameras (10)" beside "Users 3"). A host's class that only places
+ * a `Count` (the row's end) passes.
+ */
+test('a title count is TitleCount: no other style sheet has a class named like a count', () => {
+  const found = sheets
+    .filter((path) => !path.endsWith('TitleCount.module.css'))
+    .flatMap((path) => {
+      const css = readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      const file = relative(SRC, path).replaceAll('\\', '/');
+      // "Account" is no count.
+      const names = [...css.matchAll(/\.(\w*(?<!c)[cC]ount)(?![\w-])/g)].map((m) => m[1] ?? '');
+      return [...new Set(names)].map((name) => ({ file, name }));
+    })
+    .filter(({ file, name }) => !COUNT_KNOWN.includes(`${file}: .${name}`) && !placesCount(name))
+    .map(({ file, name }) => `${file}: .${name}`);
+  expect(found).toEqual([]);
+});
+
+/**
  * One radius per surface kind (foundations.md, Radii): what groups or floats takes
  * --radius-card, a control, tile, thumbnail or chip takes --radius-control. Listed per class.
  */

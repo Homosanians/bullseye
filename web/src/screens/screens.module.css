@@ -3594,19 +3594,11 @@ a.cardStorage:hover {
 }
 
 .camerasLabel {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-1);
   margin: 0;
   padding-bottom: var(--space-2);
   font-size: var(--font-size-md);
   font-weight: var(--font-weight-bold);
   color: var(--color-text-primary);
-}
-
-.camerasCount {
-  color: var(--color-text-secondary);
-  font-weight: var(--font-weight-regular);
 }
 
 /*

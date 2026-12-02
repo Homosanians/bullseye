@@ -11,10 +11,11 @@ import {
   Users,
 } from 'lucide-react';
 import { Fragment, useState, type ReactNode } from 'react';
-import type { FilterSummary, SavedFilter } from '../api/types';
+import type { SavedFilter } from '../api/types';
 import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { SortableList } from '../components/SortableList';
+import { Count, countOf } from '../components/TitleCount';
 import { type FeedChoice } from '../feed/feedChoice';
 import { choiceOf } from '../feed/FeedPicker';
 import { useModuleConditionWords } from '../modules/conditions';
@@ -23,12 +24,6 @@ import { filterSections, OTHER_GROUP, SYSTEM_GROUP, type FilterSection } from '.
 import { placesInOrder, placesWith, type Filters } from './useFilters';
 import { useFilterSummary } from './useFilterSummary';
 import styles from './filters.module.css';
-
-/** "46", "999+": a row's count in the last 24 h, at its right. */
-const countWords = (summary: FilterSummary | undefined) =>
-  summary === undefined
-    ? ''
-    : `${summary.count.toLocaleString('en-US')}${summary.capped ? '+' : ''}`;
 
 export interface FilterColumnProps {
   filters: Filters;
@@ -170,10 +165,15 @@ export function FilterColumn({
               </span>
             )}
             {!arranging && told !== undefined && (
-              <span className={styles.filtersCount} title="In the last 24 h">
-                {countWords(told)}
+              <>
+                {/* "46", "999+": the row's count in the last 24 h, at its right (`Count`). */}
+                <Count
+                  count={countOf(told.count, told.capped)}
+                  className={styles.filtersCount}
+                  title="In the last 24 h"
+                />
                 <span className={styles.filtersHiddenWords}> in the last 24 h</span>
-              </span>
+              </>
             )}
           </button>
           {arranging
