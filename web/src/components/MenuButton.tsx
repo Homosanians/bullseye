@@ -1,9 +1,13 @@
 import { ChevronDown, Ellipsis, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { COARSE_POINTER_QUERY, PHONE_QUERY } from '../breakpoints';
+import { BottomSheet } from './BottomSheet';
 import { Button } from './Button';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import { ListMenu, type ListMenuOption } from './ListMenu';
+import { useMediaQuery } from './useMediaQuery';
 import styles from './MenuButton.module.css';
 
 /** About one row of the list menu and its insets: enough to tell whether it fits below. */
@@ -54,6 +58,13 @@ export interface MenuButtonProps {
    * colour, the chip fill under the pointer, as the bar's other icon buttons are drawn.
    */
   quiet?: boolean;
+  /**
+   * On a phone (under 600 px) or a touch screen (a coarse pointer), the commands open in a
+   * `BottomSheet` named `menuLabel`, one finger-high row each, as the app's other phone menus do,
+   * never a list that could open over what it is about (a face tile's "⋯", 2026-12-02). A desktop
+   * keeps the list hanging from the button.
+   */
+  sheet?: boolean;
   className?: string;
 }
 
@@ -85,10 +96,14 @@ export function MenuButton({
   words,
   chosen = false,
   quiet = false,
+  sheet = false,
   className,
 }: MenuButtonProps) {
   const root = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const phone = useMediaQuery(PHONE_QUERY);
+  const touch = useMediaQuery(COARSE_POINTER_QUERY);
+  const inSheet = sheet && (phone || touch);
   const [open, setOpen] = useState<'pointer' | 'keyboard' | null>(null);
   const [side, setSide] = useState<'above' | 'below'>('below');
   const [room, setRoom] = useState<number | null>(null);
@@ -115,9 +130,9 @@ export function MenuButton({
     );
   }, [open, options.length, align]);
 
-  // A press outside the button and its menu closes it.
+  // A press outside the button and its menu closes it (a sheet closes itself, on its scrim).
   useEffect(() => {
-    if (open === null) return;
+    if (open === null || inSheet) return;
     const onDown = (event: PointerEvent) => {
       const element = root.current;
       if (element !== null && event.target instanceof Node && !element.contains(event.target)) {
@@ -128,7 +143,7 @@ export function MenuButton({
     return () => {
       document.removeEventListener('pointerdown', onDown);
     };
-  }, [open, close]);
+  }, [open, close, inSheet]);
 
   return (
     <span
@@ -170,7 +185,38 @@ export function MenuButton({
           <Icon icon={icon} size={rowAction ? 'sm' : 'md'} />
         )}
       </Button>
-      {open !== null && (
+      {open !== null && inSheet && (
+        <BottomSheet
+          title={menuLabel}
+          onClose={() => {
+            close(true);
+          }}
+        >
+          <ul className={styles.menuSheetList} role="menu" aria-label={menuLabel}>
+            {options.map((option) => (
+              <li key={option.value} role="none">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={styles.menuSheetRow}
+                  aria-disabled={option.disabled === true ? true : undefined}
+                  onClick={() => {
+                    if (option.disabled === true) return;
+                    // The sheet goes first and gives the focus back, then the command runs.
+                    flushSync(() => {
+                      close(true);
+                    });
+                    onChoose(option.value);
+                  }}
+                >
+                  {option.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </BottomSheet>
+      )}
+      {open !== null && !inSheet && (
         <ListMenu
           label={menuLabel}
           options={options}

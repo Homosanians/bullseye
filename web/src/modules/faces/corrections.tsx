@@ -178,6 +178,7 @@ export function FaceActions({
     >
       <MenuButton
         rowAction
+        sheet
         label={t('faces.tileMenu')}
         menuLabel={t('faces.tileMenu')}
         align="end"

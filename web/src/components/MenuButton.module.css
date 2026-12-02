@@ -87,3 +87,38 @@
 .menuButtonQuiet.menuButtonQuiet:hover:not(:disabled) {
   color: var(--color-text-primary);
 }
+
+/* `sheet` on a phone or a touch screen: the commands as finger-high rows in a BottomSheet. */
+.menuSheetList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.menuSheetRow {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--size-touch);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menuSheetRow:hover {
+  background: var(--color-surface-hover);
+}
+
+.menuSheetRow[aria-disabled='true'] {
+  color: var(--color-text-tertiary);
+  cursor: default;
+}
+
+.menuSheetRow[aria-disabled='true']:hover {
+  background: transparent;
+}
