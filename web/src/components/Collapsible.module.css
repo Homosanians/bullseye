@@ -71,9 +71,11 @@
   transform: rotate(180deg);
 }
 
+/* Its room below is padding, not a margin: closed, it is the last thing in the box, and a margin
+   there would fall through the box's foot (the flaw sweep's "outside parent"). */
 .description {
   margin-top: calc(-1 * var(--space-3));
-  margin-bottom: var(--space-3);
+  padding-bottom: var(--space-3);
   color: var(--color-text-tertiary-small);
 }
 
