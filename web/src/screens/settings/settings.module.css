@@ -664,6 +664,17 @@
 }
 
 /*
+ * Touch: the controls grow to 44 px, but a number field shows no steppers there (NumberField), so
+ * it gives their room back and still fits its column (Intelligence's Rate cap, 128 px: at 768 px
+ * on a tablet the field stuck 8 px out of its cell).
+ */
+@media (pointer: coarse) {
+  .settingCell {
+    --number-field-width: calc(2.5 * var(--size-control) - var(--space-6));
+  }
+}
+
+/*
  * One choice alone or a set (`AloneOrSome`): the two radios stacked, the set's boxes under them,
  * starting where the radio's words start, so they read as the second radio's own.
  */
