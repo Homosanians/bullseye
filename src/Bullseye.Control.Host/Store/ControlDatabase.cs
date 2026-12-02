@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 37;
+    public const int SchemaVersion = 38;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -1017,6 +1017,18 @@ public sealed class ControlDatabase : IDisposable
             vx2 REAL,
             vy2 REAL,
             PRIMARY KEY (place_id, object_id)
+        ) WITHOUT ROWID;
+        """,
+
+        // 38: Preferences: what follows one person from browser to browser, one row per user, none until they save one.
+        // The theme (system, light or dark; null: never saved, so the first browser's own choice is moved here once) and the language
+        // (null: the browser's). Only the user's own row is read or written (PreferencesApi); it goes with the user.
+        """
+        CREATE TABLE user_preferences (
+            user_id TEXT PRIMARY KEY REFERENCES users (id) ON DELETE CASCADE,
+            theme TEXT CHECK (theme IN ('system', 'light', 'dark')),
+            language TEXT,
+            updated_ms INTEGER NOT NULL
         ) WITHOUT ROWID;
         """,
     ];

@@ -33,13 +33,17 @@ public static class SessionApi
     private static IReadOnlyList<UserFeature> Features(HttpContext context) =>
         context.RequestServices.GetRequiredService<ModuleRegistry>().Features;
 
+    /// <summary>The user's own theme (Preferences › Account), for the first paint after sign-in.</summary>
+    private static string? Theme(HttpContext context, string userId) =>
+        context.RequestServices.GetRequiredService<UserPreferencesStore>().Of(userId).Theme;
+
     public static void Map(RouteGroupBuilder api)
     {
         ArgumentNullException.ThrowIfNull(api);
         RouteGroupBuilder session = api.MapGroup(string.Empty).WithTags("Session");
 
         session.MapGet("session", (HttpContext context, AccountStore accounts) =>
-            context.SignedInUser() is { } user ? SessionModel.SignedIn(user, EventLeadIn(context), Features(context))
+            context.SignedInUser() is { } user ? SessionModel.SignedIn(user, EventLeadIn(context), Features(context), Theme(context, user.Id))
             : accounts.AnyUser() ? SessionModel.SignedOut
             : SessionModel.Setup)
             .AllowWithoutSession()
@@ -193,7 +197,7 @@ public static class SessionApi
         context.Record(context.AuditAs(user, AuditActions.SignIn, $"{user.Name} signed in."));
         SessionTokens tokens = accounts.OpenSessionFromBrowser(user.Id, browserToken: null);
         SessionMiddleware.SetCookies(context, tokens.SessionToken, tokens.BrowserToken);
-        return Results.Ok(SessionModel.SignedIn(user, EventLeadIn(context), Features(context)));
+        return Results.Ok(SessionModel.SignedIn(user, EventLeadIn(context), Features(context), Theme(context, user.Id)));
     }
 
     private static async Task<IResult> ChangePasswordAsync(HttpContext context, AccountStore accounts, SignInService signIn, ILoggerFactory loggers)
@@ -291,7 +295,7 @@ public static class SessionApi
             ControlLog.SignedIn(logger, result.User!.Name, source);
             context.Record(context.AuditAs(result.User, AuditActions.SignIn, $"{result.User.Name} signed in."));
             SessionMiddleware.SetCookies(context, result.SessionToken!, result.BrowserToken!);
-            return Results.Ok(SessionModel.SignedIn(result.User, EventLeadIn(context), Features(context)));
+            return Results.Ok(SessionModel.SignedIn(result.User, EventLeadIn(context), Features(context), Theme(context, result.User.Id)));
         }
 
         if (previous is not null)

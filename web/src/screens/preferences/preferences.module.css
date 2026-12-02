@@ -1,0 +1,60 @@
+/* Preferences: one column of the settings' width, two sections, no Save. */
+.page {
+  overflow-y: auto;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+  max-width: calc(var(--size-settings-content) + 2 * var(--space-6));
+  padding: var(--space-4) var(--space-6) var(--space-6);
+  box-sizing: border-box;
+}
+
+.title {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-lg);
+  color: var(--color-text-primary);
+}
+
+/* A section: its icon and heading, the one caption saying where it is kept, then its cards. */
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.sectionHead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sectionTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  color: var(--color-text-primary);
+}
+
+.caption {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 599px) {
+  .content {
+    padding: var(--space-3) var(--space-4) var(--space-6);
+  }
+}

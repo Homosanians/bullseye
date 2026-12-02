@@ -52,6 +52,7 @@ import {
   isNotificationTestResult,
   isDeliverySettings,
   isMyEmail,
+  isPreferences,
   isPushDevice,
   isPushDeviceTest,
   isUserDelivery,
@@ -284,6 +285,8 @@ import type {
   NotificationTestResult,
   DeliverySettings,
   DeliverySettingsRequest,
+  Preferences,
+  PreferencesRequest,
   PushDevice,
   PushDeviceTest,
   UserDelivery,
@@ -743,6 +746,9 @@ export interface ApiClient {
   putMyEmail(email: string | null): Promise<string | null>;
   /** An admin's read of another user's delivery. */
   getUserDelivery(userId: string): Promise<UserDelivery>;
+  /** My own preferences (theme, language), kept with my account. */
+  getPreferences(): Promise<Preferences>;
+  putPreferences(request: PreferencesRequest): Promise<Preferences>;
   getMailServer(): Promise<MailServer>;
   putMailServer(request: MailServerRequest): Promise<MailServer>;
   deleteMailServer(): Promise<void>;
@@ -1261,6 +1267,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'PUT notifications/delivery': isDeliverySettings,
   'PUT notifications/email': isMyEmail,
   'GET users/{userId}/delivery': isUserDelivery,
+  'GET me/preferences': isPreferences,
+  'PUT me/preferences': isPreferences,
   'GET notifications/mail': isMailServer,
   'PUT notifications/mail': isMailServer,
   'DELETE notifications/mail': null,
@@ -2049,6 +2057,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getUserDelivery(userId) {
       return call('GET users/{userId}/delivery', userId, undefined);
+    },
+    getPreferences() {
+      return call('GET me/preferences', null, undefined);
+    },
+    putPreferences(request) {
+      return call('PUT me/preferences', null, request);
     },
     getMailServer() {
       return call('GET notifications/mail', null, undefined);

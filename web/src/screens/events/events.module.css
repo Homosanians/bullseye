@@ -276,8 +276,8 @@
 
   /* The remove button is a finger's size; the chip keeps its own height around it. */
   .eventsChips button {
-    min-width: 44px;
-    min-height: 44px;
+    min-width: var(--size-touch-target);
+    min-height: var(--size-touch-target);
     margin: -10px -12px -10px 0;
     justify-content: center;
     align-items: center;

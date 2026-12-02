@@ -12,6 +12,7 @@ import {
   type Session,
 } from '../api/types';
 import { Button } from '../components/Button';
+import { SourceCode } from '../components/SourceCode';
 import { Status } from '../components/Status';
 import { TextInput } from '../components/TextInput';
 import { describeError } from './errors';
@@ -250,6 +251,9 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
         )}
         <ErrorAlert className={styles.signInAlert}>{failure}</ErrorAlert>
       </form>
+      <footer className={styles.signInFooter}>
+        <SourceCode />
+      </footer>
     </div>
   );
 }

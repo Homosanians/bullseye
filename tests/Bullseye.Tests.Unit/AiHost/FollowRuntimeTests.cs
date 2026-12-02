@@ -120,7 +120,9 @@ public class FollowRuntimeTests
         FollowReply followed = await first.WaitAsync(TimeSpan.FromSeconds(30));
         Assert.Empty(followed.Refused);
 
-        // A re-pick of the other person, on a quiet feed, times out.
+        // A re-pick of the other person, on a quiet feed, times out. Quiet: the camera has finished its last unit, so it cannot take the re-pick
+        // there (taken, then given up, it would end every follow, 1k D2).
+        rig.Idle("gate");
         int timers = time.ActiveTimers;
         Task<FollowReply> second = rig.Runtime.FollowAsync(new FollowRequest { CameraId = "gate", X = 0.64f, Y = 0.6f });
         RuntimeRig.Until(() => time.ActiveTimers > timers, "the follow's wait to start");
@@ -173,6 +175,9 @@ public class FollowRuntimeTests
         rig.Scenes["gate"] = _ => [.. lefts.Select(PipelineRig.Walker)];
         rig.Runtime.Trigger(new TriggerRequest { CameraId = "gate", UntilUnixMs = RuntimeRig.Start.AddSeconds(2).ToUnixTimeMilliseconds(), Source = "camera", Kind = "motion" });
         rig.Pump("gate", 0, 2);
+
+        // Done with its last unit: a request sent now waits for the next unit, never taken by a frame still in hand.
+        rig.Idle("gate");
     }
 
     private static List<TargetBox> Targets(RuntimeRig rig)

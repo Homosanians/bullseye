@@ -7,7 +7,6 @@ import { Button } from '../../../components/Button';
 import { Icon } from '../../../components/Icon';
 import { RowHighlightContext, type RowHighlight } from '../../../components/SettingRow';
 import { Status } from '../../../components/Status';
-import { useTheme, type ThemeChoice } from '../../../theme';
 import { NetworkFactsCard, PublicAddressCard } from '../NetworkSection';
 import { SectionForm, UnreadableWarning } from '../SectionForm';
 import { TimeBoxCard, TimeCamerasCard } from '../TimeSection';
@@ -20,13 +19,7 @@ import { ModuleSwitchesCard } from '../ModuleTab';
 import { AutotrackCard } from '../AutotrackSettings';
 import { ModeAutotrackCard } from '../ModeAutotrackCard';
 import { modulesOn, useModules } from '../../../modules/useModules';
-import { DeliveryCards } from '../DeliveryCards';
-import {
-  BreakTimeCard,
-  MyEmailCard,
-  HealthThresholdsCard,
-  PushDevicesCard,
-} from '../NotificationsSection';
+import { BreakTimeCard, HealthThresholdsCard } from '../NotificationsSection';
 import {
   CertificatesCard,
   PtzCard,
@@ -42,8 +35,6 @@ import {
   RetentionCard,
   SpaceCard,
   StorageAdvancedCard,
-  TalkCard,
-  ThemeCard,
 } from '../sections';
 import { UpdatesCard } from '../UpdatesSection';
 import styles from '../settings.module.css';
@@ -67,13 +58,7 @@ import { rankCards, type CardHit, type IndexedRow } from './rank';
 export const MAX_CARDS = 8;
 
 /** Words to try when nothing matches, one per page. */
-const SUGGESTIONS = ['disk', 'retention', 'audio', 'detection', 'theme'];
-
-const THEME_WORDS: Record<ThemeChoice, string> = {
-  system: 'System',
-  light: 'Light',
-  dark: 'Dark',
-};
+const SUGGESTIONS = ['disk', 'retention', 'audio', 'detection', 'live'];
 
 export interface SettingsSearch {
   query: Query;
@@ -87,7 +72,6 @@ export interface SettingsSearch {
  * finds nothing is tried again as the Latin keys it was typed on ("вшыл" → "disk").
  */
 export function useSettingsSearch(text: string, scope: SettingsScope): SettingsSearch {
-  const { choice } = useTheme();
   const loaded = scope.settings !== null;
   const { stored } = scope;
   const paths = useMemo(
@@ -103,13 +87,13 @@ export function useSettingsSearch(text: string, scope: SettingsScope): SettingsS
       loaded
         ? buildIndex(
             { stored },
-            { themeLabel: THEME_WORDS[choice], paths, modulesOn: on, modules },
+            { paths, modulesOn: on, modules },
           ).filter((row) => {
             const card = searchCardOf(row.card, modules);
             return isAdmin || (!isAdminOnlyHref(card.href) && !card.adminOnly);
           })
         : [],
-    [loaded, stored, choice, isAdmin, paths, on, modules],
+    [loaded, stored, isAdmin, paths, on, modules],
   );
   const fresh = useMemo(() => {
     const query = parseQuery(text);
@@ -190,10 +174,6 @@ export function CardView({
     return <ModuleSettings target={target} module={module} scope={scope} />;
   }
   switch (id) {
-    case 'general.theme':
-      return <ThemeCard />;
-    case 'general.talk':
-      return <TalkCard />;
     case 'general.liveview':
       return <LiveViewCard scope={scope} />;
     case 'general.privacy':
@@ -226,12 +206,6 @@ export function CardView({
       return <DetectionCard scope={scope} />;
     case 'intelligence.replay':
       return <ReplaySettingsCard scope={scope} />;
-    case 'notifications.device':
-      return <PushDevicesCard />;
-    case 'notifications.email':
-      return <MyEmailCard />;
-    case 'notifications.delivery':
-      return <DeliveryCards />;
     case 'notifications.health':
       return <HealthThresholdsCard scope={scope} />;
     case 'notifications.mail':
@@ -442,13 +416,9 @@ export function SearchResults({
                       <Icon icon={ArrowRight} size="sm" />
                     </a>
                     <RowHighlightContext value={highlight}>
-                      {card.id === 'general.theme' ? (
-                        view
-                      ) : (
-                        <SectionForm scope={scope} name={cardPlace(card)} warnUnreadable={false}>
-                          {view}
-                        </SectionForm>
-                      )}
+                      <SectionForm scope={scope} name={cardPlace(card)} warnUnreadable={false}>
+                        {view}
+                      </SectionForm>
                     </RowHighlightContext>
                   </li>
                 );

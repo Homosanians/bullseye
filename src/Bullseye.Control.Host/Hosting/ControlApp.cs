@@ -1182,6 +1182,9 @@ public static class ControlApp
             // 1g Task 9: a track on a camera some live filter with the module's condition kinds covers is alert work (D2).
             RulesOn = (camera, module) => RulesOnFor(services.GetRequiredService<ModuleRegistry>(), services.GetRequiredService<FilterCache>().Current(), camera, module,
                 services.GetRequiredService<TimeProvider>().GetUtcNow()),
+            // A module whose answers have their own rule of when a track is settled (faces) decides whether its second pass is queued.
+            ModuleSettles = (module, objectId) => services.GetRequiredService<IReadOnlyList<Tier2.ITier2Results>>()
+                .FirstOrDefault(results => results.ModuleId == module)?.Settles(objectId),
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Enqueuer>());
         // 1g Task 7: the scene jobs of every module whose manifest declares scenes (D7): a review item's start (ours or the camera's), a
@@ -1479,6 +1482,7 @@ public static class ControlApp
             services.GetRequiredService<SettingsStore>(),
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
         builder.Services.AddSingleton(services => new DeliverySettingsStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new UserPreferencesStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<SubscriptionTestGate>();
         // PR 458 review: who reads a module's lists beyond its feature; the faces module decides it in FaceReaders (its feature and the camera).
         builder.Services.AddSingleton(services => new Modules.ListReaders([.. services.GetRequiredService<ModuleRegistry>().All
@@ -1811,6 +1815,7 @@ public static class ControlApp
         MailApi.Map(api);
         PushApi.Map(api);
         DeliveryApi.Map(api);
+        PreferencesApi.Map(api);
         NetworkApi.Map(api);
         SearchApi.Map(api);
         CasesApi.Map(api);

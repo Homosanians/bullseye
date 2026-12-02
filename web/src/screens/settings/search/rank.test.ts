@@ -27,7 +27,7 @@ function defaults(): SettingsScope {
   } as unknown as SettingsScope;
 }
 
-const index = buildIndex(defaults(), { themeLabel: 'System' });
+const index = buildIndex(defaults(), {});
 const find = (text: string) => rankCards(index, parseQuery(text));
 
 /** A made-up row with words in only some fields. */
@@ -63,10 +63,7 @@ describe('realistic searches and typos', () => {
   test.each<[string, CardId, string]>([
     ['retension', 'retention.kept', 'retention.total_days'],
     ['how long are recordings kept', 'retention.kept', 'retention.total_days'],
-    // Talk has a row named Microphone (the browser's input); recording sound is found by "audio".
-    ['micropone', 'general.talk', 'label:Microphone'],
     ['audoi', 'recording.main', 'recording.audio'],
-    ['dark mode', 'general.theme', 'label:Theme'],
     ['jurisdiciton', 'general.privacy', 'privacy.jurisdiction'],
     ['locked clips', 'storage.space', 'storage.locked_share_warning_percent'],
     ['lock', 'storage.space', 'storage.locked_share_warning_percent'],
@@ -84,9 +81,9 @@ describe('realistic searches and typos', () => {
 
   test.each<[string, CardId[]]>([
     ['disk too low', ['storage.space']],
-    ['theme', ['general.theme']],
-    ['them', ['general.theme']],
-    ['dark', ['general.theme']],
+    // The theme and Talk follow one person: they are in Preferences, found as its links (actions.ts).
+    ['theme', []],
+    ['dark', []],
     ['lock', ['storage.space']],
     ['user', ['notifications.mail']],
     ['account', ['notifications.mail']],
@@ -128,9 +125,9 @@ describe('realistic searches and typos', () => {
   });
 
   test('the current value is searched too', () => {
-    // The slow-disk priority's default is one of its options; "System" is the theme's. The System page's own
-    // cards (Updates, five rows) come too, by the page's name.
-    expect(find('system').map((hit) => hit.card)).toContain<CardId>('general.theme');
+    // The slow-disk priority's default is one of its options. The System page's own cards (Updates,
+    // five rows) come too, by the page's name.
+    expect(find('system').map((hit) => hit.card)).toContain<CardId>('system.updates');
   });
 
   test('the section names are searched: "storage" brings the storage cards', () => {

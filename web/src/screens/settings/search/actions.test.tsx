@@ -37,6 +37,24 @@ describe('the camera settings the search leads to', () => {
   });
 });
 
+describe('what follows one person: the search leads to Preferences', () => {
+  const where = (text: string) =>
+    matchActions(parseQuery(text)).map(
+      (action) => `${action.place ?? 'Cameras'} › ${action.label}`,
+    );
+
+  test.each([
+    ['theme', 'Preferences › Theme'],
+    ['dark', 'Preferences › Theme'],
+    ['microphone', 'Preferences › Talk'],
+  ])('"%s" lands on %s', (text, place) => {
+    expect(where(text)).toContain(place);
+    expect(
+      matchActions(parseQuery(text)).find((action) => action.label === place.split(' › ')[1])?.href,
+    ).toBe('#/preferences');
+  });
+});
+
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
   return () => {

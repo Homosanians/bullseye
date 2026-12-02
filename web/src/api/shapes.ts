@@ -306,6 +306,7 @@ import {
   type SmartSearchScene,
   type SmartSearchVocabulary,
   type SmartSearchVocabularyEntry,
+  type Preferences,
 } from './types';
 
 export type Guard<Value> = (value: unknown) => value is Value;
@@ -1360,7 +1361,12 @@ export function isMe(value: unknown): value is Me {
     isBoolean(value.mustChangePassword) &&
     (value.playback === undefined ||
       (isRecord(value.playback) && isNumber(value.playback.eventLeadInSeconds))) &&
-    (value.features === undefined || isFeatureLevels(value.features))
+    (value.features === undefined || isFeatureLevels(value.features)) &&
+    (value.theme === undefined ||
+      value.theme === null ||
+      value.theme === 'system' ||
+      value.theme === 'light' ||
+      value.theme === 'dark')
   );
 }
 
@@ -1580,6 +1586,17 @@ export function isDeliverySettings(value: unknown): value is DeliverySettings {
     isString(value.boxTimeZone) &&
     isNullableIso(value.pausedUntil) &&
     isStringArray(value.available)
+  );
+}
+
+export function isPreferences(value: unknown): value is Preferences {
+  return (
+    isRecord(value) &&
+    (value.theme === null ||
+      value.theme === 'system' ||
+      value.theme === 'light' ||
+      value.theme === 'dark') &&
+    (value.language === null || isString(value.language))
   );
 }
 
