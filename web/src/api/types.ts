@@ -1910,6 +1910,8 @@ export interface Me {
   playback?: { eventLeadInSeconds: number };
   /** The user's level of every feature, by id (add-only, permissions layer 1; an older box leaves it out). */
   features?: Record<string, FeatureLevel>;
+  /** Their own theme (add-only; null: never saved), so the first paint after sign-in has it. */
+  theme?: 'system' | 'light' | 'dark' | null;
 }
 
 export const USER_STATUSES = ['active', 'invited', 'disabled'] as const;

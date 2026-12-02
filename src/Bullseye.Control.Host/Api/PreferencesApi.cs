@@ -75,9 +75,7 @@ public static class PreferencesApi
             return Problems.Invalid([.. errors]);
         }
 
-        string userId = context.SignedInUser()!.Id;
-        UserPreferences before = store.Of(userId);
-        UserPreferences saved = store.Save(userId, new UserPreferences(request.Theme ?? before.Theme, request.Language ?? before.Language));
-        return Results.Ok(Describe(saved));
+        // One statement per save: a field left out keeps what is stored, even when another save changes it at the same moment.
+        return Results.Ok(Describe(store.Change(context.SignedInUser()!.Id, request.Theme, request.Language)));
     }
 }

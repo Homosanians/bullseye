@@ -170,10 +170,11 @@ export function redirectOf(areaId: string, path: string): string | null {
 
 /**
  * Settings is an admin's: anyone else's old Settings address (a link to General's theme and Talk, or
- * to their notification cards) opens Preferences, where those went. Null for an administrator.
+ * to their notification cards) opens Preferences, where those went. Null for an administrator, and
+ * while who is signed in is not known yet (`admin` null).
  */
-export function preferencesRedirect(areaId: string, admin: boolean): string | null {
-  return areaId === 'settings' && !admin ? areaHref('preferences') : null;
+export function preferencesRedirect(areaId: string, admin: boolean | null): string | null {
+  return areaId === 'settings' && admin === false ? areaHref('preferences') : null;
 }
 
 /** The live grid is the landing area. */

@@ -71,7 +71,7 @@ test('a viewer who may not change settings can still change this browsers column
   expect(window.localStorage.getItem('bullseye.liveColumns')).toBe('4');
   // Nothing of it goes to the box.
   expect(settings.change).toHaveBeenCalledTimes(1);
-  expect(within(browser).getByRole('switch', { name: /Keep sub streams/ })).toBeEnabled();
+  expect(within(browser).getByRole('switch', { name: 'Keep streams open' })).toBeEnabled();
 });
 
 test('auto shows its current number', async () => {

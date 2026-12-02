@@ -7,6 +7,7 @@ import { Select } from '../../components/Select';
 import { SettingGroup, SettingRow } from '../../components/SettingRow';
 import { Switch } from '../../components/Switch';
 import { WeekScheduleField } from '../../components/WeekScheduleField';
+import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { describeError } from '../errors';
 import { formatDayTime, LEVEL_WORDS, NIGHTS, PAUSE_CHOICES } from './deliveryText';
 import styles from './notifications.module.css';
@@ -65,9 +66,15 @@ const deviceZone = (): string | null => {
 export function DeliveryCards({
   now = () => new Date(),
   email,
+  after,
+  info,
 }: {
   now?: () => Date;
   email?: ReactNode;
+  /** Rows after Pause until: Your devices' row on a phone (mockup, 2026-12-02). */
+  after?: ReactNode;
+  /** The card's (i): what notifies you is chosen elsewhere. */
+  info?: ReactNode;
 }) {
   const api = useApi();
   const save = useCallback((next: DeliverySettings) => api.putDelivery(requestOf(next)), [api]);
@@ -112,7 +119,7 @@ export function DeliveryCards({
   if (value === null) return null;
 
   return (
-    <SettingGroup title="Notifications">
+    <SettingGroup title="Notifications" info={info}>
       <ChannelsRow
         value={value}
         failureOf={failures.of}
@@ -133,6 +140,7 @@ export function DeliveryCards({
         closeOnSave={closeOnSave}
         now={now}
       />
+      {after}
       {failures.announcer}
     </SettingGroup>
   );
@@ -145,6 +153,27 @@ interface CardProps {
   onChange: (next: DeliverySettings, control: string) => void;
   /** Runs `close` once the control's next save succeeds: a phone's sheet closes on success. */
   closeOnSave: (control: string, close: (() => void) | undefined) => void;
+}
+
+/** What the levels do, behind the Channels (i) rather than as lines under each level (copy budget). */
+const CHANNELS_INFO = [
+  "A filter's Notify picks its level. Each level reaches you only by the channels turned on here.",
+  ...LEVEL_WORDS.map(
+    ({ label, info }) => `${label}: ${info.charAt(0).toLowerCase()}${info.slice(1)}`,
+  ),
+].join(' ');
+
+/** The channels any level uses, in the grid's order: "Push, e-mail", or "None". */
+function channelsSummary(value: DeliverySettings): string {
+  const used = value.available.filter((channel) =>
+    LEVEL_WORDS.some(({ level }) => value.channels[level].includes(channel)),
+  );
+  if (used.length === 0) return 'None';
+  return used
+    .map((channel, index) =>
+      index === 0 ? channelLabel(channel) : channelLabel(channel).toLowerCase(),
+    )
+    .join(', ');
 }
 
 /** The level × channel grid: which channels each level uses. */
@@ -163,12 +192,16 @@ function ChannelsRow({ value, failureOf, onChange }: CardProps) {
       `${level}.${channel}`,
     );
   };
+  // On a phone (mockup, 2026-12-02) one row says the channels in use and opens the grid in a sheet.
+  const phone = useMediaQuery(PHONE_QUERY);
   return (
     <SettingRow
-      kind="block"
+      {...(phone
+        ? { kind: 'choice' as const, summary: channelsSummary(value) }
+        : { kind: 'block' as const })}
       label="Channels"
       labelFor="group"
-      info="A filter's Notify picks its level. Each level reaches you only by the channels turned on here."
+      info={CHANNELS_INFO}
     >
       <div
         role="table"
@@ -186,11 +219,10 @@ function ChannelsRow({ value, failureOf, onChange }: CardProps) {
             </span>
           ))}
         </div>
-        {LEVEL_WORDS.map(({ level, label, info }) => (
+        {LEVEL_WORDS.map(({ level, label }) => (
           <div key={level} role="row" className={styles.levelRow}>
             <span role="rowheader" className={styles.levelName}>
               {label}
-              <span className={styles.levelInfo}>{info}</span>
             </span>
             {value.available.map((channel) => {
               const on = value.channels[level].includes(channel);

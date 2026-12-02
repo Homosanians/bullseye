@@ -159,7 +159,7 @@ export function App({
   // one, and the address says so: the same results, without a new history entry.
   const me = session.me;
   const redirect =
-    redirectOf(route.areaId, route.path) ?? preferencesRedirect(route.areaId, me?.isAdmin ?? true);
+    redirectOf(route.areaId, route.path) ?? preferencesRedirect(route.areaId, me?.isAdmin ?? null);
   const target = redirect === null ? route : parseRoute(redirect);
   const areaId = target.areaId;
   const path = target.path;
@@ -190,8 +190,14 @@ export function App({
     : (AREAS.find((candidate) => candidate.id === areaId) ??
       AREAS.find((candidate) => candidate.id === DEFAULT_AREA_ID));
   // An area the user may not open is a page that is not there: a typed address does not reveal it.
+  // Signed in, but who is not known yet: no screen and no Not found until they are, so a Settings
+  // address never shows a person who is not an admin a page that is not there.
+  const meId = me?.id ?? null;
+  const meTheme = me?.theme ?? null;
+  const admin = me?.isAdmin ?? false;
+  const waiting = session.state === 'signedIn' && meId === null;
   const refused = found !== undefined && !opens(found, me, on);
-  const area = refused ? undefined : found;
+  const area = refused || waiting ? undefined : found;
   // The one-camera view in Playback (`?at=`) is the Recordings place, though its address is the live area's.
   const activeId =
     area?.id === 'live' && atIn(path) !== null && meets(me, 'playback')
@@ -208,20 +214,22 @@ export function App({
     document.title = `${title} – Bullseye`;
   }, [title]);
 
-  // The theme follows the signed-in account; the browser's own choice moves there once.
+  // The theme follows the signed-in account, from the session's copy before the first paint; the
+  // browser's own choice from before moves to the first account once.
   const api = useApi();
-  useEffect(
-    () =>
-      followAccountTheme({
+  useLayoutEffect(() => {
+    if (meId === null) return;
+    return followAccountTheme(
+      {
         read: () => api.getPreferences(),
         save: (theme) => api.putPreferences({ theme }),
-      }),
-    [api],
-  );
+      },
+      { id: meId, theme: meTheme },
+    );
+  }, [api, meId, meTheme]);
 
   // Ctrl+K (Cmd+K) anywhere: the settings search, ready to type in. Not over a dialog. Settings is
   // an admin's, so for anyone else the keys do nothing.
-  const admin = me?.isAdmin ?? false;
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (!admin || !isSearchShortcut(event) || event.defaultPrevented) return;
@@ -285,7 +293,7 @@ export function App({
                   <Screen area={area} path={path} />
                 </Suspense>
               )}
-              {refused && <NotFound />}
+              {refused && !waiting && <NotFound />}
             </ErrorBoundary>
           </main>
           {phone && !fullscreen && (
@@ -293,9 +301,7 @@ export function App({
               items={barItems}
               moreItems={moreItems}
               activeId={activeId}
-              more={
-                <MoreAccount userName={session.userName ?? ''} me={me} onSignOut={onSignOut} />
-              }
+              more={<MoreAccount userName={session.userName ?? ''} me={me} onSignOut={onSignOut} />}
             />
           )}
         </div>

@@ -89,7 +89,7 @@
   "screens/Settings.tsx": 11,
   "screens/settings/CameraPanel.tsx": 22,
   "screens/settings/CamerasSection.tsx": 6,
-  "screens/settings/DeliveryCards.tsx": 15,
+  "screens/settings/DeliveryCards.tsx": 14,
   "screens/settings/EventKindSettings.tsx": 4,
   "screens/settings/fields.tsx": 1,
   "screens/settings/Intelligence.tsx": 28,

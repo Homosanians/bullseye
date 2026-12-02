@@ -414,12 +414,12 @@ export function PushThisDeviceCard({ push }: { push: PushDevices }) {
   );
 }
 
-/** Every device the person gets push on (Preferences › Account), each named by them. */
-export function YourDevicesCard({ push }: { push: PushDevices }) {
+/** Every device the person gets push on, each named by them: Your devices' card, or its sheet on a phone. */
+export function YourDevicesList({ push }: { push: PushDevices }) {
   const { t } = useTranslation('core');
   const { devices, busy, removed, setDevices, setRemoved, turnOff } = push;
   return (
-    <SettingGroup title="Your devices">
+    <>
       {devices !== null && devices.length === 0 && (
         <EmptyState icon={Smartphone}>No device gets push yet</EmptyState>
       )}
@@ -454,6 +454,15 @@ export function YourDevicesCard({ push }: { push: PushDevices }) {
         </ul>
       )}
       <ErrorAlert>{removed}</ErrorAlert>
+    </>
+  );
+}
+
+/** Your devices (Preferences › Account), as a card of its own on a wider screen. */
+export function YourDevicesCard({ push }: { push: PushDevices }) {
+  return (
+    <SettingGroup title="Your devices">
+      <YourDevicesList push={push} />
     </SettingGroup>
   );
 }

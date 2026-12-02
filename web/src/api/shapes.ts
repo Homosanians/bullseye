@@ -1353,7 +1353,12 @@ export function isMe(value: unknown): value is Me {
     isBoolean(value.mustChangePassword) &&
     (value.playback === undefined ||
       (isRecord(value.playback) && isNumber(value.playback.eventLeadInSeconds))) &&
-    (value.features === undefined || isFeatureLevels(value.features))
+    (value.features === undefined || isFeatureLevels(value.features)) &&
+    (value.theme === undefined ||
+      value.theme === null ||
+      value.theme === 'system' ||
+      value.theme === 'light' ||
+      value.theme === 'dark')
   );
 }
 

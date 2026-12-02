@@ -25,8 +25,16 @@ Saved to your account on the server, so every browser and phone you sign in on s
 - **Your devices:** every device that gets your push notices.
 
 The first time you open Bullseye after this changed, the theme the browser had is saved to your
-account once. After that the account's theme wins: another browser with another theme takes yours
-when you sign in on it.
+account once, and only to the first account that signs in there. After that the account's theme
+wins: another browser with another theme takes yours as soon as you sign in on it. A browser keeps
+a copy of each person's theme, so on a shared computer the next person gets their own, not yours.
+If the server cannot save a theme you chose, Bullseye tries again twice, then marks the Theme
+control so you know it was not kept.
+
+On a phone, the wide controls are one row each that opens a sheet: **Channels** says the channels in
+use ("Push, e-mail"), **Talk** what shapes your voice now ("AI noise removal"), and **Your devices**
+how many there are. What each level of notice does, and where you choose what notifies you, are
+behind the (i) tips.
 
 Only you can read or change your own preferences. There is no way, for an admin either, to read or
 change another user's.
@@ -41,7 +49,7 @@ Saved in this browser only. Your phone, laptop and desktop each keep their own.
 - **Volume:** how loud cameras' sound plays here.
 - **Live view:** the grid's **Columns**, where **Other cameras** sit beside one camera shown
   large, which **Timeline events** the grid's timeline marks, and **Keep streams open**. These are
-  the same as the **This browser** rows of the live view's View options: change either, and both
+  the same as the **This browser** rows of the live view's View options, under the same names: change either, and both
   show it. On a phone held upright, **Grid timeline** and **Camera strip** take the place of
   Columns and Other cameras.
 - **Playback:** the **Step size** of the back and forward buttons.

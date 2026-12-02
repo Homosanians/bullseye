@@ -17,10 +17,10 @@ public sealed record SessionModel(string State, string? UserName, MeModel? Me = 
     /// The session of <paramref name="user"/>, with the box's playback values every user follows (<paramref name="eventLeadIn"/>) and their
     /// level of each of <paramref name="features"/> (the core's when null).
     /// </summary>
-    public static SessionModel SignedIn(UserRecord user, TimeSpan eventLeadIn, IReadOnlyList<UserFeature>? features = null)
+    public static SessionModel SignedIn(UserRecord user, TimeSpan eventLeadIn, IReadOnlyList<UserFeature>? features = null, string? theme = null)
     {
         ArgumentNullException.ThrowIfNull(user);
-        return new("signedIn", user.Name, MeModel.Of(user, eventLeadIn, features));
+        return new("signedIn", user.Name, MeModel.Of(user, eventLeadIn, features) with { Theme = theme });
     }
 }
 
@@ -29,8 +29,10 @@ public sealed record SessionModel(string State, string? UserName, MeModel? Me = 
 /// <paramref name="Playback"/> (add-only) carries the global playback values every user follows, since only admins may read the settings.
 /// <paramref name="Features"/> (add-only, permissions layer 1): the user's level of every feature the box declares, by feature id
 /// (<c>none</c>, <c>view</c>, <c>manage</c>), so the app shows what the box will allow.
+/// <paramref name="Theme"/> (add-only): the user's own theme (<c>system</c>, <c>light</c>, <c>dark</c>; null: never saved), so the app's first
+/// paint after sign-in has it without waiting for <c>me/preferences</c>.
 /// </summary>
-public sealed record MeModel(string Id, string Name, string? Email, string Level, IReadOnlyList<string> Permissions, bool IsAdmin, bool MustChangePassword, MePlaybackModel? Playback = null, IReadOnlyDictionary<string, string>? Features = null)
+public sealed record MeModel(string Id, string Name, string? Email, string Level, IReadOnlyList<string> Permissions, bool IsAdmin, bool MustChangePassword, MePlaybackModel? Playback = null, IReadOnlyDictionary<string, string>? Features = null, string? Theme = null)
 {
     public static MeModel Of(UserRecord user, TimeSpan eventLeadIn, IReadOnlyList<UserFeature>? features = null)
     {

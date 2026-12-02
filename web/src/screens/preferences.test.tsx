@@ -114,11 +114,11 @@ test('the avatar menu names the person and their role, then Preferences, Change 
   const menu = screen.getByRole('menu', { name: 'Account' });
   expect(within(menu).getByText('Ben')).toBeVisible();
   expect(within(menu).getByText('View only')).toBeVisible();
-  expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-    'Preferences',
-    'Change password',
-    'Sign out',
-  ]);
+  expect(
+    within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent),
+  ).toEqual(['Preferences', 'Change password', 'Sign out']);
   expect(within(menu).getByRole('menuitem', { name: 'Preferences' })).toHaveFocus();
   await user.keyboard('{Enter}');
   expect(window.location.hash).toBe('#/preferences');
@@ -270,8 +270,10 @@ test('the levels and what notifies you are said behind an (i), not as lines on t
   renderApp(VIEWER, createMockControlPlane(Date.now(), { as: 'view' }).fetch);
 
   await screen.findByRole('table', { name: 'Channels' });
-  expect(screen.queryByText('Held back in quiet hours and while paused.')).toBeNull();
-  expect(screen.queryByText(/What notifies you is chosen on the Events page/)).toBeNull();
+  // Behind an (i): its tip is in the page but not shown until asked.
+  for (const words of [/Held back in quiet hours and while paused/, /What notifies you is chosen/]) {
+    for (const found of screen.queryAllByText(words)) expect(found).not.toBeVisible();
+  }
 });
 
 test('a theme the account refuses is tried again, then marked on the Theme control', async () => {
@@ -299,7 +301,9 @@ test('a theme the account refuses is tried again, then marked on the Theme contr
       expect(
         calls.filter((call) => call.route === 'PUT me/preferences').length,
       ).toBeGreaterThanOrEqual(2);
-      expect(theme.closest('[data-save-failed]') ?? theme.querySelector('[data-save-failed]')).not.toBeNull();
+      expect(
+        theme.closest('[data-save-failed]') ?? theme.querySelector('[data-save-failed]'),
+      ).not.toBeNull();
     },
     { timeout: 5000 },
   );

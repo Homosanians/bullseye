@@ -9,16 +9,11 @@ import { useFilters } from '../../filters/useFilters';
 import { Icon } from '../../components/Icon';
 import { SegmentedControl } from '../../components/SegmentedControl';
 import { Select } from '../../components/Select';
-import {
-  segmentedKind,
-  SettingGroup,
-  SettingNote,
-  SettingRow,
-} from '../../components/SettingRow';
+import { segmentedKind, SettingGroup, SettingRow } from '../../components/SettingRow';
 import { Slider } from '../../components/Slider';
 import { Switch } from '../../components/Switch';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
-import { chooseTheme, useTheme, type ThemeChoice } from '../../theme';
+import { chooseTheme, useTheme, useThemeSaveFailure, type ThemeChoice } from '../../theme';
 import { useKeepSubOpen } from '../keepSubOpen';
 import { KEEP_SUB_OPEN_INFO } from '../liveOptions';
 import { COLUMNS_CHOICES, parseColumnsChoice } from '../live/layout';
@@ -28,8 +23,11 @@ import {
   MyEmailRow,
   PushThisDeviceCard,
   YourDevicesCard,
+  YourDevicesList,
   usePushDevices,
+  type PushDevices,
 } from '../settings/NotificationsSection';
+import { useTalkSettings } from '../../audio/talk/talkSettings';
 import { readStep, STEPS, writeStep, type StepId } from '../stepping';
 import styles from './preferences.module.css';
 
@@ -71,6 +69,8 @@ function Section({
 function AppearanceCard() {
   const { t } = useTranslation('core');
   const { choice } = useTheme();
+  // A refused save is tried again; after that the control is marked (README rule 23).
+  const failure = useThemeSaveFailure();
   const themes: { value: ThemeChoice; label: string }[] = [
     { value: 'system', label: t('themeMenu.system') },
     { value: 'light', label: t('themeMenu.light') },
@@ -85,11 +85,13 @@ function AppearanceCard() {
         info={t('themeMenu.settingsInfo')}
         kind="choice"
         summary={themes.find((one) => one.value === choice)?.label ?? choice}
+        saveFailure={failure}
       >
         <SegmentedControl
           label={t('preferences.theme')}
           options={themes}
           value={choice}
+          saveFailure={failure}
           onChange={chooseTheme}
         />
       </SettingRow>
@@ -112,6 +114,49 @@ function AppearanceCard() {
             onChange={() => undefined}
           />
         )}
+      </SettingRow>
+    </SettingGroup>
+  );
+}
+
+/** Your devices as one row of the Notifications card on a phone, its list in a sheet (mockup). */
+function YourDevicesRow({ push }: { push: PushDevices }) {
+  const { t } = useTranslation('core');
+  return (
+    <SettingRow
+      kind="choice"
+      label={t('preferences.yourDevices')}
+      labelFor="group"
+      summary={String(push.devices?.length ?? 0)}
+    >
+      <YourDevicesList push={push} />
+    </SettingRow>
+  );
+}
+
+/**
+ * Talk. On a phone one row with what shapes the voice now ("AI noise removal"), the whole panel in
+ * its sheet (mockup); wider, the panel's rows in a card.
+ */
+function TalkCard({ phone }: { phone: boolean }) {
+  const { t } = useTranslation('core');
+  const settings = useTalkSettings();
+  if (!phone) {
+    return (
+      <SettingGroup title={t('preferences.talk')}>
+        <TalkSettingsPanel layout="rows" />
+      </SettingGroup>
+    );
+  }
+  const summary = settings.aiNoiseRemoval
+    ? t('preferences.talkAi')
+    : settings.noiseSuppression
+      ? t('preferences.talkNoise')
+      : t('preferences.talkPlain');
+  return (
+    <SettingGroup>
+      <SettingRow kind="choice" label={t('preferences.talk')} labelFor="group" summary={summary}>
+        <TalkSettingsPanel layout="rows" />
       </SettingRow>
     </SettingGroup>
   );
@@ -294,6 +339,7 @@ export function Preferences() {
   const permissions = usePermissions();
   // One state for push: this browser's row (This device) and the person's devices (Account).
   const push = usePushDevices();
+  const phone = useMediaQuery(PHONE_QUERY);
   return (
     <div className={styles.page}>
       <div className={styles.content}>
@@ -304,12 +350,12 @@ export function Preferences() {
           caption={t('preferences.accountCaption')}
         >
           <AppearanceCard />
-          <DeliveryCards email={<MyEmailRow />} />
-          <SettingNote>
-            {t('preferences.whatNotifies')}{' '}
-            <a href="#/events/notifications">{t('preferences.notificationsTab')}</a>
-          </SettingNote>
-          <YourDevicesCard push={push} />
+          <DeliveryCards
+            email={<MyEmailRow />}
+            info={t('preferences.whatNotifies')}
+            after={phone ? <YourDevicesRow push={push} /> : undefined}
+          />
+          {!phone && <YourDevicesCard push={push} />}
         </Section>
         <Section
           icon={Smartphone}
@@ -317,11 +363,7 @@ export function Preferences() {
           caption={t('preferences.deviceCaption')}
         >
           <PushThisDeviceCard push={push} />
-          {permissions.has('talk') && (
-            <SettingGroup title={t('preferences.talk')}>
-              <TalkSettingsPanel layout="rows" />
-            </SettingGroup>
-          )}
+          {permissions.has('talk') && <TalkCard phone={phone} />}
           <SoundCard />
           <LiveViewCard />
           <PlaybackCard />
