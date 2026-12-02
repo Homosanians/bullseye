@@ -128,9 +128,9 @@
   --space-under-title: var(--space-4);    /* a dialog's title to its first line of content (Modal), as an intro sits under a heading */
 
   /* ---------- Radii ---------- */
-  --radius-control: 4px;                  /* inputs, buttons, checkboxes, tiles, cards, modal, thumbnails */
+  --radius-control: 4px;                  /* inputs, buttons, checkboxes, tiles, thumbnails, chips */
   --radius-round: 999px;                  /* radio, status dot, slider thumb, map cluster */
-  --radius-card: 8px;                     /* setting group card, side panel sections, callout */
+  --radius-card: 8px;                     /* what groups or floats: setting group, System card, side panel, modal, toast, menu, popover, callout, sheet */
 
   /* ---------- Motion ---------- */
   /* The general scale: pick by what moves. Every transition and animation uses a token. */

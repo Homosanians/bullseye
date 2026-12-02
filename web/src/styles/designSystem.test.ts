@@ -223,7 +223,7 @@ const CARD_SURFACES: { file: string; selector: string }[] = [
 
 function radiusOf(file: string, selector: string): string | undefined {
   const css = readFileSync(join(SRC, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  const start = css.indexOf(`\n${selector} {`);
+  const start = `\n${css}`.indexOf(`\n${selector} {`);
   if (start < 0) return undefined;
   const block = css.slice(start, css.indexOf('}', start));
   return /border-radius:\s*([^;]+);/.exec(block)?.[1]?.trim();
