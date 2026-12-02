@@ -282,10 +282,15 @@ test('Not <name> that takes but whose sample removal fails updates the row at on
 /** Makes `matchMedia` answer as a wide window with a touch screen: a coarse pointer. */
 function stubWideTouch(): void {
   stubViewportWidth(1440);
-  const wide = window.matchMedia;
+  const wide = window.matchMedia.bind(window);
   vi.stubGlobal('matchMedia', (query: string) => {
     const answer = wide(query);
-    return query.includes('pointer: coarse') ? { ...answer, matches: true } : answer;
+    return {
+      matches: query.includes('pointer: coarse') || answer.matches,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
   });
 }
 
