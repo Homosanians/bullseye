@@ -90,11 +90,11 @@ test('a sheet on a phone keeps the rows a popover draws: a lead before the label
     await userEvent.click(screen.getByRole('button', { name: 'More' }));
     const sheet = screen.getByRole('dialog', { name: 'Presets' });
     const menu = within(sheet).getByRole('menu', { name: 'Presets' });
-    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-      '1Gate',
-      '2Yard',
-      'Edit presets',
-    ]);
+    expect(
+      within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['1Gate', '2Yard', 'Edit presets']);
     // The lead is not read as part of the name; the divider is one separator.
     expect(within(menu).getByRole('menuitem', { name: 'Gate' })).toBeInTheDocument();
     expect(within(menu).getAllByRole('separator')).toHaveLength(1);

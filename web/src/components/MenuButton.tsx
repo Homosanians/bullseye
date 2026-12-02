@@ -193,7 +193,15 @@ export function MenuButton({
           }}
         >
           <ul className={styles.menuSheetList} role="menu" aria-label={menuLabel}>
-            {options.map((option) => (
+            {options.map((option, index) => [
+              // A new group starts, as in the popover (ListMenu's divider).
+              option.divider === true && index > 0 && (
+                <li
+                  key={`${option.value}-divider`}
+                  role="separator"
+                  className={styles.menuSheetDivider}
+                />
+              ),
               <li key={option.value} role="none">
                 <button
                   type="button"
@@ -209,10 +217,15 @@ export function MenuButton({
                     onChoose(option.value);
                   }}
                 >
-                  {option.label}
+                  {option.lead !== undefined && (
+                    <span className={styles.menuSheetLead} aria-hidden="true">
+                      {option.lead}
+                    </span>
+                  )}
+                  <span>{option.label}</span>
                 </button>
-              </li>
-            ))}
+              </li>,
+            ])}
           </ul>
         </BottomSheet>
       )}
