@@ -416,8 +416,10 @@
   padding-inline-end: calc(var(--size-chip) + var(--space-1));
 }
 
-.tileItem[data-foot='2'] .tileWords {
-  padding-inline-end: calc(2 * var(--size-chip) + 2 * var(--space-1));
+/* Both, on a tile a little over 100 px wide: a line of their own under the words, so neither the camera nor the time is cut. */
+.tileItem[data-foot='2'] .tileFoot {
+  position: static;
+  justify-content: flex-end;
 }
 
 /* Can be a sample, and Too small or unclear: each its own grid under a small muted title. */
