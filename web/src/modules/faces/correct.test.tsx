@@ -447,6 +447,33 @@ test('an add to a person the face was said not to be asks first, also when anoth
   });
 });
 
+test("a tile's Add as sample asks first when another tab said the face is not the person", async () => {
+  const api = await box();
+  const adding = vi.spyOn(api, 'addFaceSample');
+  const user = renderFaces(api);
+  await openPerson(user, 'Person A');
+  const { fit } = await seenLists('Person A');
+  const [tile] = within(fit).getAllByRole('listitem');
+  await api.notFaceSighting('face-1', { identityId: 'person-a' });
+
+  await user.click(within(tile as HTMLElement).getByRole('button', { name: 'Add as sample' }));
+
+  const dialog = await screen.findByRole('dialog', { name: 'Add as sample' });
+  expect(
+    within(dialog).getByText('You said this is not Person A. Add anyway?'),
+  ).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Add anyway' }));
+  await waitFor(() => {
+    expect(adding).toHaveBeenLastCalledWith('person-a', {
+      sightingId: 'face-1',
+      confirmNotPerson: true,
+    });
+  });
+  await waitFor(() => {
+    expect(screen.queryByRole('dialog', { name: 'Add as sample' })).toBeNull();
+  });
+});
+
 test("a group's sighting offers Move to…, which takes it out of the panel in place", async () => {
   const api = await box();
   const moving = vi.spyOn(api, 'addFaceSample');
