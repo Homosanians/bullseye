@@ -153,7 +153,7 @@ function renderPage(answerWrite?: (target: string) => Response | undefined) {
 async function editRate(user: ReturnType<typeof userEvent.setup>, value: string) {
   const panel = await screen.findByRole('tabpanel', { name: 'Detection' });
   const card = await within(panel).findByRole('region', { name: 'Detection' });
-  const rate = await within(card).findByRole('spinbutton', { name: 'Frames a second, at most' });
+  const rate = await within(card).findByRole('spinbutton', { name: 'Frame rate limit' });
   await user.clear(rate);
   await user.type(rate, value);
   expect(await screen.findByText('1 unsaved change')).toBeInTheDocument();
@@ -196,7 +196,7 @@ test('keeps a draft across tabs', async () => {
   renderPage();
   const panel = await screen.findByRole('tabpanel', { name: 'Detection' });
   const card = await within(panel).findByRole('region', { name: 'Detection' });
-  const rate = await within(card).findByRole('spinbutton', { name: 'Frames a second, at most' });
+  const rate = await within(card).findByRole('spinbutton', { name: 'Frame rate limit' });
   await user.clear(rate);
   await user.type(rate, '3');
   expect(await screen.findByText('1 unsaved change')).toBeInTheDocument();
@@ -209,7 +209,7 @@ test('keeps a draft across tabs', async () => {
   await user.click(within(await tabs()).getByRole('tab', { name: 'Detection' }));
   const back = await screen.findByRole('tabpanel', { name: 'Detection' });
   expect(
-    await within(back).findByRole('spinbutton', { name: 'Frames a second, at most' }),
+    await within(back).findByRole('spinbutton', { name: 'Frame rate limit' }),
   ).toHaveValue(3);
 });
 
@@ -261,7 +261,7 @@ test("a refusal of another tab's row links to that tab and its row", async () =>
   await openTab(user, 'Models');
   await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('Refused on another page:')).toBeInTheDocument();
-  const link = screen.getByRole('link', { name: 'Frames a second, at most, in Intelligence' });
+  const link = screen.getByRole('link', { name: 'Frame rate limit, in Intelligence' });
   expect(link).toHaveAttribute('href', '#/settings/intelligence/detection');
   await user.click(link);
   const panel = await screen.findByRole('tabpanel', { name: 'Detection' });

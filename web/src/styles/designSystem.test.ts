@@ -159,3 +159,47 @@ test('spacing comes from the space tokens: no margin, padding, gap or inset of 3
     .filter((line) => !SPACING_KNOWN.some((known) => line.startsWith(known)));
   expect(found).toEqual([]);
 });
+
+/** Hairlines written out before this guard, in files an open change owns; each goes with it. */
+const HAIRLINE_KNOWN = [
+  // Faces' correction PR (#562) rewrites this sheet; its three hairlines move to the token there.
+  'modules/faces/faces.module.css: border-top: 1px solid var(--color-border)',
+  'modules/faces/faces.module.css: border: 1px solid var(--color-border)',
+];
+
+test('a hairline is --border-width: no border written as 1px', () => {
+  const found = all
+    .filter((d) => /^border(-(top|right|bottom|left|block|inline)(-(start|end))?)?$/.test(d.property))
+    .filter((d) => /(^|\s)1px\s+(solid|dashed|dotted)\b/.test(d.value))
+    .map((d) => `${d.file}: ${d.property}: ${d.value}`)
+    .filter((line) => !HAIRLINE_KNOWN.includes(line));
+  expect(found).toEqual([]);
+});
+
+/**
+ * 44 px written out that is not a finger's target, or sits in a sheet an open change owns.
+ * Keep it short: a new entry needs its reason.
+ */
+const TOUCH_KNOWN = [
+  // A toast's row height: a layout height, not a target (Toast.module.css says so).
+  'components/Toast.module.css: height: 44px',
+  // The click-to-move ring: a mark drawn where the picture was clicked; it takes no pointer.
+  'screens/ptz/ptz.module.css: width: 44px',
+  'screens/ptz/ptz.module.css: height: 44px',
+  // The timeline's note box and the badge beside the stage's corner button: #565, #568 and #569
+  // all edit screens.module.css; these move to tokens after them.
+  'screens/screens.module.css: min-height: 44px',
+  'screens/screens.module.css: right: calc(44px + var(--space-1))',
+  'screens/screens.module.css: max-width: calc(100% - 44px - 2 * var(--space-1))',
+  // The scroller's event marks: #561 edits this sheet; its two targets move to the token after it.
+  'screens/timeline/eventMarks.module.css: width: 44px',
+  'screens/timeline/eventMarks.module.css: height: 44px',
+];
+
+test('a finger-sized target is --size-touch-target: no 44 px written out', () => {
+  const found = all
+    .filter((d) => /(^|[^\d.])44px\b/.test(d.value))
+    .map((d) => `${d.file}: ${d.property}: ${d.value}`)
+    .filter((line) => !TOUCH_KNOWN.includes(line));
+  expect(found).toEqual([]);
+});
