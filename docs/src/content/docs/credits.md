@@ -6,7 +6,7 @@ title: Credits
 
 The screenshots on these pages and in the README were taken from simulated cameras that loop stock video clips. The clips are not in the repository. The [camera simulator](development/camera-simulator.md) plays them from a folder on the machine that took the screenshots.
 
-All six clips are from Pexels, under the [Pexels licence](https://www.pexels.com/license/). It allows free use and editing, and asks for no attribution. We name the authors all the same, with thanks.
+All nine clips are from Pexels, under the [Pexels licence](https://www.pexels.com/license/). It allows free use and editing, and asks for no attribution. We name the authors all the same, with thanks.
 
 | Camera in the screenshots | Clip | Author |
 | --- | --- | --- |
@@ -16,5 +16,8 @@ All six clips are from Pexels, under the [Pexels licence](https://www.pexels.com
 | Bakery | [A dog playing fetch a ball in the home bakery](https://www.pexels.com/video/a-dog-playing-fetch-a-ball-in-the-home-bakery-3852659/) | [Andrew Kota](https://www.pexels.com/@andrew-kota-1968573/) |
 | Car park | [Rainy day in a busy parking lot](https://www.pexels.com/video/rainy-day-in-a-busy-parking-lot-31635329/) | [Altaf Shah](https://www.pexels.com/@altaf-shah-3143825/) |
 | Night road | [Night view of driving cars from the top of parking](https://www.pexels.com/video/night-view-of-driving-cars-from-the-top-of-parking-17721505/) | [Mr Clinci](https://www.pexels.com/@mr-clinci-660545027/) |
+| Porch | [Man putting the orders on the doorstep](https://www.pexels.com/video/man-putting-the-orders-on-the-doorstep-8926528/) | [Kampus Production](https://www.pexels.com/@kampus/) |
+| Side street | [Urban street scene with cars and plants](https://www.pexels.com/video/urban-street-scene-with-cars-and-plants-40529230/) | [Muhammad Khawar Nazir](https://www.pexels.com/@drmkhawarnazir/) |
+| Garden | [Two dogs playing in a yard](https://www.pexels.com/video/two-dogs-playing-in-a-yard-12541420/) | [Mauricio Franco](https://www.pexels.com/@mauricio-franco-1719694/) |
 
 Each camera shows the first 30 seconds of its clip, cropped to 16:9 and looped.
