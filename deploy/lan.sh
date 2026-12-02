@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Bullseye from this checkout and runs it on a machine on the LAN, over SSH. That machine needs
+# Builds a commit of Bullseye (origin/main by default) and runs it on a machine on the LAN, over SSH. That machine needs
 # Docker with the compose plugin, tar, gzip, bash, setsid and flock (util-linux); nothing else. This machine needs Docker
 # to build. One update or start runs on the machine at a time: another fails at once, before it changes anything.
 #
@@ -198,9 +198,13 @@ check_compose_version() {
 
 update() {
   local ref="${1:-origin/main}" sha
-  # A remote-tracking ref is only as new as the last fetch: fetch it first, so the default deploys what is merged now.
+  # A remote-tracking ref is only as new as the last fetch: fetch its branch first, so the default deploys what is merged now. The
+  # branch is the ref up to a revision suffix (origin/main~1 fetches main); the ref itself is resolved after.
   if [[ "$ref" == origin/* ]]; then
-    git -C "$root" fetch --quiet origin "${ref#origin/}" || fail "could not fetch $ref; nothing was changed"
+    local branch="${ref#origin/}"
+    branch="${branch%%[~^@:]*}"
+    [[ -n "$branch" ]] || fail "no branch in $ref"
+    git -C "$root" fetch --quiet origin "$branch" || fail "could not fetch $branch from origin; nothing was changed"
   fi
   sha="$(git -C "$root" rev-parse --verify "$ref^{commit}")" || fail "no commit $ref"
   if [[ "$ref" == "HEAD" ]] && [[ -n "$(git -C "$root" status --porcelain --untracked-files=no)" ]]; then
