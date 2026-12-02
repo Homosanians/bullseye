@@ -11,8 +11,8 @@
 }
 
 /*
- * A menu of values that names the one in force (`words`: the phone feed's saved filters, owner
- * 2026-11-26). The button gives way before its neighbours do: it shrinks to its icon, a few
+ * A menu of values that names the one in force (`words`: the phone feed's saved filters).
+ * The button gives way before its neighbours do: it shrinks to its icon, a few
  * letters and the chevron, its words ending in an ellipsis, so its line never scrolls sideways.
  */
 .menuButtonRootWords {

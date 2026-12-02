@@ -298,7 +298,7 @@
 
 /*
  * Dark theme, the main design; light
- * matches it. fills, dots, icons and borders keep the reference colours (the
+ * matches it. Fills, dots, icons and borders keep the reference colours (the
  * accent, the status colours, the series); small text gets lighter variants that pass 4.5:1 on
  * the page, the bar and the control fill (README, "Dark theme"). The theme follows the system
  * unless `data-theme` on <html> says otherwise; the two blocks below hold the same values.

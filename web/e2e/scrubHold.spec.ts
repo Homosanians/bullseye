@@ -2,8 +2,8 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /*
- * A fast drag of the event player's handle never shows the picture's grey background (the owner,
- * 2026-11-03). The drag plays another stream and the release the one wanted, so the video changes
+ * A fast drag of the event player's handle never shows the picture's grey background.
+ * The drag plays another stream and the release the one wanted, so the video changes
  * source; the last frame is held on a canvas over it until the new source has one. The mocked box
  * has no picture to decode, so no frame can be read back: the page pretends its videos have a
  * decoded 640 x 360 picture (a canvas copy of an empty video draws nothing and does not fail), as

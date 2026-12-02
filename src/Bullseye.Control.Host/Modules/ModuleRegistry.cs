@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Control.Host.Modules;
 
 /// <summary>
-/// A module whose manifest does not pass (the amendment: a broken manifest disables only that module). It is off whatever
+/// A module whose manifest does not pass (a broken manifest disables only that module). It is off whatever
 /// its switch says, listed with the state <c>failed</c>, and its API section refuses writes. <paramref name="Manifest"/> is null when
 /// the manifest could not be read at all; <paramref name="Id"/> is then its file's name. <paramref name="Clashed"/>: it claimed what a module
 /// accepted before it has (an id, a setting, an API section, a table), so its manifest says nothing about whose data is whose and its data

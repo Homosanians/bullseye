@@ -104,7 +104,7 @@ public sealed record WhyModel(
 
 /// <summary>
 /// A filter as a view keeps it: the shape of an alert rule's conditions, plus the rules and the urgency (<c>normal</c> or <c>critical</c>).
-/// <paramref name="Priority"/> is the urgency's name before a project decision (<c>normal</c> or <c>urgent</c>), still read for one release from a
+/// <paramref name="Priority"/> is the urgency's old name (<c>normal</c> or <c>urgent</c>), still read for one release from a
 /// cached app and never answered.
 /// </summary>
 public sealed record FeedFilterModel(
@@ -780,7 +780,7 @@ public static class FeedApi
             return new Pick<ZonePick>(Of(pick?.Include, "include"), Of(pick?.LeaveOut, "leaveOut"));
         }
 
-        // A cached app of before a project decision sends priority (urgent is critical); the new name wins when both come.
+        // A cached app from before urgency replaced priority sends priority (urgent is critical); the new name wins when both come.
         NoticeLevel? urgency = null;
         if ((sent.Urgency ?? sent.Priority) is { } named && (urgency = FeedFilter.UrgencyOf(named)) is null)
         {

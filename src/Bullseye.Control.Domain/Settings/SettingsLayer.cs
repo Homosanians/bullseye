@@ -969,7 +969,7 @@ public sealed record EffectiveSettings
 /// <item>Hold window, 10 minutes: a provisional default; the design leaves it open.</item>
 /// <item>Longest camera event, 10 minutes: the owner's decision of 2026-10-28.</item>
 /// <item>Unknown faces, 14 days: a provisional default.</item>
-/// <item>Face recognition, off: a project decision, "off by default, switched on per camera".</item>
+/// <item>Face recognition, off: off by default, switched on per camera.</item>
 /// <item>Jurisdiction, "none": no preset until one is picked.</item>
 /// </list>
 /// </summary>
@@ -1003,17 +1003,17 @@ public static class BuiltInDefaults
         FaceRecognition = false,
         UnknownFaceRetention = UnknownFaceRetention.OfDays(14),
 
-        // trust on first use by default. Multicast on, the network scan off.
+        // Trust on first use by default. Multicast on, the network scan off.
         TlsTrust = CameraTlsTrust.TrustOnFirstUse,
         Multicast = true,
         NetworkScan = false,
         NetworkScanRange = string.Empty,
 
-        // the box manages the proportion by default; 30 percent of a camera's space for the main stream.
+        // The box manages the proportion by default; 30 percent of a camera's space for the main stream.
         RetentionStrategy = RetentionStrategy.Space,
         RetentionHighQualityShare = 30,
 
-        // A project decision, and the Standard preset: event footage is kept by its share, a fifth of the space, both
+        // The Standard preset: event footage is kept by its share, a fifth of the space, both
         // streams, split as the camera's own footage is, so it outlives continuous footage within it. The days start at the total
         // days' default. Only the built-in value changed: a stored off stays off.
         RetentionEventMode = RetentionEventMode.Share,
@@ -1100,7 +1100,7 @@ public static class BuiltInDefaults
         // The plate formats: Russian first and alone for now; the formats file marks the same as on by default.
         PlateFormats = ["ru-car"],
 
-        // ("3 s for everyone"), 2 s since 2026-11-18: an event opens 2 s before it starts.
+        // An event opens 2 s before it starts, the same for everyone.
         EventLeadIn = TimeSpan.FromSeconds(2),
 
         // The analysis replay: two minutes is a long look at one moment; five seconds warms the tracker (a track confirms in a few frames).

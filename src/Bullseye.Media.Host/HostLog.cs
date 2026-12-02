@@ -251,6 +251,9 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Information, Message = "The segment index does not yet account for everything on the volume, so retention deletes nothing for space until it does; footage past its days still goes")]
     public static partial void RetentionSpaceSkipped(ILogger logger);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "No configuration is known yet (none was saved, and the control plane has sent none), so retention deletes nothing until one is")]
+    public static partial void RetentionWaitsForConfiguration(ILogger logger);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "The last footage of {Camera}, which is no longer configured, has been deleted: the camera has nothing left on the volume")]
     public static partial void RetentionLastFootageGone(ILogger logger, string camera);
 

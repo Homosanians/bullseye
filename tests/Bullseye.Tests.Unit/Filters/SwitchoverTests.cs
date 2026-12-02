@@ -155,7 +155,7 @@ internal sealed class SwitchoverBox : IDisposable
 }
 
 /// <summary>
-/// A project decision, the switchover: the re-run of the subscriptions and rules copies before the switch. Whatever the old routes changed since those copies (users added,
+/// The switchover: the re-run of the subscriptions and rules copies before the switch. Whatever the old routes changed since those copies (users added,
 /// matrix rows, mutes, rules made or changed, the pending rules) ends where a copy made now would end; a mute is notifications only (owner,
 /// 2026-11-06), and before the switch a rule on a rule's filter could not be written through the new routes (409), so every <c>off_until</c>
 /// on a migrated rule came from a mute and is cleared, whether or not the mute is still there.

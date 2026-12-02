@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 
 /*
  * The click-to-move calibration, in a real browser on the mocked box: from the camera's PTZ settings to its large picture in Live,
- * the clicks (manual only for now: ), each turn measured by two clicks on one
+ * the clicks (manual only for now), each turn measured by two clicks on one
  * thing, the result, and Calibrate again. The mocked Yard's widest picture spans 41% of its pan
  * range and 27% of its tilt range; never calibrated, the box turns it by the built-in shares (0.25 and 0.15), so a thing marked at
  * the middle lands at these points (a point at the middle counts as the right half and the lower one, so pan turns right and tilt

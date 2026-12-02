@@ -85,7 +85,7 @@ public sealed class OnnxDetectorTests : IDisposable
     [MemberData(nameof(ShippedModels))]
     public void Ort_cpu_and_openvino_cpu_give_the_same_detections_through_one_decoder(string model)
     {
-        // The  seam: two runtimes, the same tensors, one decoder.
+        // The runtime seam: two runtimes, the same tensors, one decoder.
         DecodedFrame frame = ClipFrame();
         using IDetector cpu = DetectorRig.Load(model, [InferenceRuntimes.Cpu]);
         using IDetector openVino = DetectorRig.Load(model, [InferenceRuntimes.OpenVinoCpu], openVino: DetectorRig.OpenVinoLibrary);

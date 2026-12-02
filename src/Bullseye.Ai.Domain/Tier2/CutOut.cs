@@ -18,7 +18,7 @@ public readonly record struct PixelRect(int X, int Y, int Width, int Height)
 public readonly record struct CutOutArea(PixelRect Source, float Scale);
 
 /// <summary>
-/// The  mapping from a sub-stream box to a cut-out of the full-resolution main frame. Pure.
+/// The mapping from a sub-stream box to a cut-out of the full-resolution main frame. Pure.
 /// </summary>
 public static class CutOut
 {

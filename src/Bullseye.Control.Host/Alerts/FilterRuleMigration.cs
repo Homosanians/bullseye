@@ -18,7 +18,7 @@ namespace Bullseye.Control.Host.Alerts;
 public sealed record FilterRuleCopy(int Made, int Muted, IReadOnlyList<string> PendingRules);
 
 /// <summary>
-/// A project decision, the rules copy: today's alert rules become rules on their filters, once, in one transaction with the <c>meta</c> key
+/// The rules copy: today's alert rules become rules on their filters, once, in one transaction with the <c>meta</c> key
 /// <see cref="DoneKey"/>, after the subscriptions copy (it waits for <see cref="SubscriptionMigration.DoneKey"/>, which waits for the facts backfill). It
 /// never stops the host: a failure writes nothing, is logged, and is tried again at the next start.
 /// <list type="bullet">

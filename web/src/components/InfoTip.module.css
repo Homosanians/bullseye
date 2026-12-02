@@ -135,7 +135,7 @@
   /*
    * `keepPlace` (the Devices phone rows only): the glyph keeps the (i)'s 20 px place, its 44 px
    * target laid 12 px over every side. Only where the host leaves 12 px free on each side (a
-   * row's padding and gap: a 44 px column pushed every row's name right).
+   * row's padding and gap; a 44 px column pushed every row's name right).
    * The tint stays the glyph's 20 px box, drawn under the glyph.
    */
   .badgeKeepsPlace {

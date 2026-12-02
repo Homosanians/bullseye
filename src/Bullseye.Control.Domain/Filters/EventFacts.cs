@@ -100,7 +100,7 @@ public sealed record StepFact(long AtMs, IReadOnlyList<string> Zones, bool Away,
 public sealed record LineFact(string Line, string Source, string? Direction, long AtMs);
 
 /// <summary>
-/// The stateful facts of a project decision as an event's data keeps them: written once per track, zone and line by the box, never per filter,
+/// The stateful facts as an event's data keeps them: written once per track, zone and line by the box, never per filter,
 /// and read by both forms of the fact conditions. Each value is JSON text:
 /// <list type="bullet">
 /// <item><c>fact.zone.&lt;zone id&gt;</c>: the visits of the zone, an array of <c>{"in","dwell","moving","count"}</c>, at most

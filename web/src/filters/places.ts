@@ -2,7 +2,7 @@ import { FILTER_CONDITIONS_MAX, type FilterCondition, type FilterZonePick } from
 
 /*
  * Where an event must be (2026-11-09: zones are
- * chosen here only, and "moving" is a switch over them). Stored with the own conditions,
+ * chosen here only, and "moving" is a switch over them). Stored as a filter's own conditions,
  * never a new kind:
  * - whole-picture cameras alone are one `camera` condition, and the switch one `moving` with no
  *   zones beside it ("seen moving");

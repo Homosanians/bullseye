@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
-/// <summary>The  one filter on Search and the event list: "In zone" through the events' objects, and what is left out.</summary>
+/// <summary>The one filter beyond the lanes on Search and the event list: "In zone" through the events' objects, and what is left out.</summary>
 public sealed class EventSearchZoneTests
 {
     private static readonly RandomNumberGenerator Random = RandomNumberGenerator.Create();

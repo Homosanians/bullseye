@@ -142,7 +142,7 @@ public sealed record PtzSelfTestFacts
     public bool? PositionChangedAfterNudge { get; init; }
 
     /// <summary>
-    /// The live picture turned with the nudge (<see cref="PictureShift"/>: a camera can report a position that never changes). Null where
+    /// The live picture turned with the nudge (<see cref="PictureShift"/>, since a camera can report a position that never changes). Null where
     /// the picture could not be had (its analysis is not running).
     /// </summary>
     public bool? PictureMovedAfterNudge { get; init; }

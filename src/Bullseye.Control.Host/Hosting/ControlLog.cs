@@ -356,7 +356,7 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack rule of filter {FilterId} on device {Id}: track {TrackId} ({Label}) skipped, already following track {FollowedTrackId}")]
     public static partial void AutotrackRuleKept(ILogger logger, string id, string filterId, string trackId, string label, string followedTrackId);
 
-    // (autotrack.prefer_people): a filter's follow of a vehicle moved to a person who came into view.
+    // autotrack.prefer_people: a filter's follow of a vehicle moved to a person who came into view.
     [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack on device {Id} moved from track {FromTrackId} ({FromLabel}) to track {TrackId} ({Label}): a person first")]
     public static partial void AutotrackSwitched(ILogger logger, string id, string fromTrackId, string fromLabel, string trackId, string label);
 

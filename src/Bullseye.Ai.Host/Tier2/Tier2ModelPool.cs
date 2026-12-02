@@ -36,7 +36,7 @@ public sealed record Tier2Limits
     /// <summary>How long a live job waits for background work on its module to give way, about one step of it.</summary>
     public TimeSpan YieldWait { get; init; } = TimeSpan.FromSeconds(10);
 
-    /// <summary>A project decision (2026-11-08): this many failures of a module in a row cut it off (its circuit breaker opens).</summary>
+    /// <summary>This many failures of a module in a row cut it off (its circuit breaker opens).</summary>
     public int BreakerFailures { get; init; } = 3;
 
     /// <summary>How long a cut-off module refuses jobs before one is let through to try it again.</summary>

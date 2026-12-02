@@ -4,8 +4,7 @@ import { expect, test } from 'vitest';
 /*
  * jsdom does not paint, so this reads the style sheet. A result off the screen is skipped
  * (`content-visibility: auto`) only where a mouse scrolls the list: on a phone the browser kept
- * skipping results that had scrolled onto the screen, and a row showed only its background
- *.
+ * skipping results that had scrolled onto the screen, and a row showed only its background.
  */
 const css = readFileSync('src/screens/search/search.module.css', 'utf8').replace(
   /\/\*[\s\S]*?\*\//g,

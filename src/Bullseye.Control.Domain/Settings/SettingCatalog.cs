@@ -529,7 +529,7 @@ public static class SettingCatalog
         SettingPaths.FaceEmbeddingDays, GlobalAndCamera, "days", "How long face vectors of people who are not enrolled are kept, 0 to 3650 days: 0 keeps them as long as their objects.");
 
     // A face list's break between pushes about one person on one camera, for a list without a break of its own.
-    // It starts at the break of a project decision (notifications.break_time's starting value), the one value a project decision had for every list.
+    // It starts at the notification break (notifications.break_time's starting value), the one value every list had before lists got their own.
     public static SettingInfo FaceListCooldown { get; } = new(
         SettingPaths.FaceListCooldown, GlobalOnly, "seconds", "After a push about a person on a face list, the next push about that person on the same camera waits this long; what comes in between is counted into it. For a list without a break of its own, 0 to a day; 0 is off.");
 

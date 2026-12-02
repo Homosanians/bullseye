@@ -271,7 +271,10 @@ test('the levels and what notifies you are said behind an (i), not as lines on t
 
   await screen.findByRole('table', { name: 'Channels' });
   // Behind an (i): its tip is in the page but not shown until asked.
-  for (const words of [/Held back in quiet hours and while paused/, /What notifies you is chosen/]) {
+  for (const words of [
+    /Held back in quiet hours and while paused/,
+    /What notifies you is chosen/,
+  ]) {
     for (const found of screen.queryAllByText(words)) expect(found).not.toBeVisible();
   }
 });

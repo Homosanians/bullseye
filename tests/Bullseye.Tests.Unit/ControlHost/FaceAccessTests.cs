@@ -380,6 +380,44 @@ public sealed class FaceAccessTests
     }
 
     [Fact]
+    public async Task A_manager_cannot_remove_a_sample_of_a_person_or_camera_they_are_not_shown_and_is_answered_as_for_no_such_sample()
+    {
+        // A delete that checked only that the person exists would tell a hidden person or sample apart from none by 204 against 404.
+        await using ControlHostFixture host = await StartAsync();
+        FaceSampleStore store = host.Services.GetRequiredService<FaceSampleStore>();
+        string hidden = await MadeAsync(await host.Client.PostAsJsonAsync(People,
+            new { name = "Person B", sightingId = FacesApiTests.Sighting(host, "yard", new FacesApiTests.Face(120, 0.8, Seed: 5)) }));
+        string shown = await MadeAsync(await host.Client.PostAsJsonAsync(People,
+            new { name = "Person A", sightingId = FacesApiTests.Sighting(host, "gate", new FacesApiTests.Face(120, 0.8, Seed: 4)) }));
+        using (HttpResponseMessage added = await host.Client.PostAsJsonAsync($"{People}/{shown}/samples",
+            new { sightingId = FacesApiTests.Sighting(host, "yard", new FacesApiTests.Face(130, 0.9, Seed: 6)) }))
+        {
+            Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        }
+
+        string hiddenSample = store.Samples(hidden).Single().Id;
+        string yardSample = store.Samples(shown).Single(sample => sample.CameraId == "yard").Id;
+        string gateSample = store.Samples(shown).Single(sample => sample.CameraId == "gate").Id;
+        HttpClient max = await UserAsync(host, ScopedUser.ViewOnly("max", "gate") with { Features = Manages }, 96);
+
+        using HttpResponseMessage ofHidden = await max.DeleteAsync($"{People}/{hidden}/samples/{hiddenSample}");
+        using HttpResponseMessage ofYard = await max.DeleteAsync($"{People}/{shown}/samples/{yardSample}");
+        using HttpResponseMessage ofNobody = await max.DeleteAsync($"{People}/nobody/samples/{hiddenSample}");
+        using HttpResponseMessage noSuchSample = await max.DeleteAsync($"{People}/{shown}/samples/no-such-sample");
+
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound), (ofHidden.StatusCode, ofYard.StatusCode));
+        Assert.Equal(await ProblemAsync(ofNobody), await ProblemAsync(ofHidden));
+        Assert.Equal(await ProblemAsync(noSuchSample), await ProblemAsync(ofYard));
+        Assert.Single(store.Samples(hidden));
+        Assert.Equal(2, store.Samples(shown).Count);
+
+        // The sample on his own camera is his to remove.
+        using HttpResponseMessage ofGate = await max.DeleteAsync($"{People}/{shown}/samples/{gateSample}");
+        Assert.Equal(HttpStatusCode.NoContent, ofGate.StatusCode);
+        Assert.Equal(yardSample, store.Samples(shown).Single().Id);
+    }
+
+    [Fact]
     public async Task A_manager_who_cannot_watch_every_camera_of_a_persons_data_cannot_delete_them()
     {
         // Deleting a person takes their faces on every camera they were seen on, so it needs manage and every one of those

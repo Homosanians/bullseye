@@ -35,7 +35,7 @@ public enum FilterRefusal
 public sealed record FilterPlace(string FilterId, int Position, bool Pinned, bool Hidden);
 
 /// <summary>
-/// The filters of a project decision (<c>filters</c>, <c>filter_places</c>, control database). The filters copy reads them and adds private ones; the routes,
+/// The filters (<c>filters</c>, <c>filter_places</c>, control database). The filters copy reads them and adds private ones; the routes,
 /// the editing and the audit come with the filters sync. A row whose conditions this release cannot read keeps null conditions and matches nothing. Nothing here
 /// is secret. May be used from several threads at once.
 /// </summary>

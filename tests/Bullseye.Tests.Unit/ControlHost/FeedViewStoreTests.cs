@@ -64,7 +64,7 @@ public sealed class FeedViewStoreTests
         using HttpResponseMessage second = await host.Client.PostAsJsonAsync(Views, new { name = "Gate" });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Views, new { name = "STREET" })).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Views, new { name = "Bad", filter = new { urgency = "loud" } })).StatusCode);
-        // A cached app of before a project decision still sends priority for one release; the answer says urgency only.
+        // A cached app from before urgency replaced priority still sends priority for one release; the answer says urgency only.
         JsonElement old = JsonDocument.Parse(await (await host.Client.PostAsJsonAsync(Views, new { name = "Old", filter = new { priority = "urgent" } })).Content.ReadAsStringAsync()).RootElement;
         Assert.Equal("critical", old.GetProperty("filter").GetProperty("urgency").GetString());
         Assert.False(old.GetProperty("filter").TryGetProperty("priority", out _));

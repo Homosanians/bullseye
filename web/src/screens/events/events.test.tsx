@@ -144,7 +144,7 @@ test('a wide screen has three columns: the filters and the editor, the results, 
   renderEvents('?show=detections', 1600);
   await screen.findByText('Results');
   expect(columns()).toHaveAttribute('data-layout', 'wide');
-  // A project decision and one grouping (2026-11-08): System, then Mine, then Shared; no Alerts.
+  // One grouping of saved filters: System, then Mine, then Shared; no Alerts.
   await waitFor(() => {
     expect(filterNames()).toEqual(['All events', 'Detections', 'My cars', 'Front door people']);
   });
@@ -471,7 +471,7 @@ test('a search after the feed starts fresh, and nothing is selected while result
 });
 
 test('a row is one line: a bell when it notifies me, the name, its count; no badges, pin or hide at rest', async () => {
-  // ("cluttered, needs elegance"): the icon, the name, the count; nothing else.
+  // Kept uncluttered: the icon, the name, the count; nothing else.
   renderEvents('?show=detections', 1600);
   await screen.findByText('Results');
   const door = await waitFor(() => {

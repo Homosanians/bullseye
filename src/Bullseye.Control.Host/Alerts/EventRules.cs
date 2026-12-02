@@ -182,7 +182,7 @@ public sealed class EventRules : IHostedService, IDisposable
 
     /// <summary>
     /// The footage rows with their alert flag from the path: unchanged on today's; on the filters' rules, true where the kept verdict keeps
-    /// footage (the "alert" footage), or, for an event from before the switch, as today's path left it. One read of the kept
+    /// footage (what was "alert" footage), or, for an event from before the switch, as today's path left it. One read of the kept
     /// verdicts, never one per row.
     /// </summary>
     public IReadOnlyList<EventFootageRow> Keeping(IReadOnlyList<EventFootageRow> rows)

@@ -191,7 +191,7 @@ public sealed class AppliedConfigurationFileTests : IDisposable
         Assert.Equal(share, File().Load(out _)!.GlobalRetention);
     }
 
-    /// <summary>A file of the format before its event days, and the alert days and share that are no longer settings.</summary>
+    /// <summary>A file of the format before the event footage mode: its event days, and the alert days and share that are no longer settings.</summary>
     private void SaveOldFormat(string eventDays)
     {
         File().Save(Sample());

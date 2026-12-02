@@ -15,8 +15,8 @@
  * kept instead (an axis that turns unevenly). When both fail, the first is kept; it never falls back to clicks a
  * second time. Each measurement refused is told to the box with the next `step` or `end`, as a code from a fixed list, for its log.
  *
- * By hand, the turn goes toward the half of the picture the marked point is in, so that the picture slides it toward the middle
- *; "Turn the other way" turns it the other way.
+ * By hand, the turn goes toward the half of the picture the marked point is in, so that the picture slides it toward the middle;
+ * "Turn the other way" turns it the other way.
  *
  * The guide opens on a choice of method: Automatic is the above; By hand measures each axis by
  * two clicks on one thing, then offers the fine measurement from the picture, which the person may skip. Nothing is sent to the box
@@ -82,8 +82,8 @@ export const CalibrationTimingContext = createContext<CalibrationTiming>({
   limitMs: CATCH_UP_LIMIT_MS,
 });
 /**
- * Whether the guide offers the automatic measurement (the choice, "Try automatic again", "Refine automatically"). Off: the owner,
- * 2026-10-30, after it could not measure the Dahua ("Lets make it manual then. Maybe later again will make automatic again"): the
+ * Whether the guide offers the automatic measurement (the choice, "Try automatic again", "Refine automatically"). Off since it could not
+ * measure the Dahua: the
  * pan peak stayed faint (scores 4 to 5 under the gate of 9) and the tilt's middle patch matched weakly. The code and its tests stay,
  * behind this switch; tests turn it on.
  */
@@ -834,8 +834,8 @@ export function usePtzCalibration(
   );
 
   /**
-   * The fine measurement of an axis whose first measurement stored `first`: a larger turn sized from it, once each way (owner,
-   * 2026-10-30: an axis that turns unevenly, the Dahua's tilt measuring 0.61 at a small turn and 0.72 at a larger one), the second
+   * The fine measurement of an axis whose first measurement stored `first`: a larger turn sized from it, once each way
+   * (an axis that turns unevenly, the Dahua's tilt measuring 0.61 at a small turn and 0.72 at a larger one), the second
    * sent with the first's share so that the box keeps the mean. A way the box has no room for is skipped, and a way refused from the
    * picture leaves the other; the one that measured is kept alone. `turned` is the picture of the first turn (null when it could not
    * be read). When both fail the first share stays and the person is told why; it never falls back to clicks. Runs inside the

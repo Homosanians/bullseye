@@ -80,7 +80,7 @@ public static class BuiltinRules
 /// <param name="FromZoneId">The alert zone the rule was made from, by day one or the zone editor's write-through; null for every other.</param>
 /// <param name="MatrixFrom">The detector rows (<c>server_analytics.&lt;label&gt;</c>) a user without a row of this rule takes their push and
 /// e-mail from: the rows the rule's alerts were sent by before it existed. Empty for a rule made new: no row, no push.</param>
-/// <param name="Urgency">How much the rule's matches matter (named by a project decision): the louder push first.</param>
+/// <param name="Urgency">How much the rule's matches matter: the louder push first.</param>
 /// <param name="Position">The rule's place in the list; the louder rules push first, then by place.</param>
 public sealed record AlertRule(
     string Id,

@@ -1614,8 +1614,8 @@ function TestStep({
   const unexplained = result !== null && !result.passed && broken.length === 0;
   const perDay = result?.storageBytesPerDay ?? null;
   const whose = streams.length > 1 ? 'both streams' : 'the stream';
-  // The streams that delivered a picture can be previewed: the sub stream by default (owner
-  // a project decision), the main stream when the user picks it.
+  // The streams that delivered a picture can be previewed: the sub stream by default,
+  // the main stream when the user picks it.
   const previewable = streams.filter((stream) => stream.connected).map((stream) => stream.role);
   let previewStream: StreamRole = 'main';
   if (chosen !== null && previewable.includes(chosen)) previewStream = chosen;
@@ -1798,8 +1798,8 @@ function ManualStep({
   const [loginNote, setLoginNote] = useState<string | null>(null);
 
   /**
-   * Takes a login typed into a link out of it and into the login fields, as the server would
-   *. A login that differs from one already in the fields is left for the server
+   * Takes a login typed into a link out of it and into the login fields, as the server would.
+   * A login that differs from one already in the fields is left for the server
    * to refuse. Answers the form with the link changed, for a send that follows at once.
    */
   function takeLoginOut(field: 'mainAddress' | 'subAddress', from: ManualDraft): ManualDraft {

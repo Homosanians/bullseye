@@ -258,8 +258,8 @@ export function OfflineBandLabels({
           const centre = labelTop(piece.wholeTop, piece.wholeBottom, 0, height, labelPx);
           const top = piece.top;
           const bottom = piece.top + piece.size;
-          // Beside the pictures the words keep out of every one of them, in the band (owner,
-          // 2026-11-03: a picture is whole or not drawn); where they cannot, on the scale's side.
+          // Beside the pictures the words keep out of every one of them, in the band
+          // (a picture is whole or not drawn); where they cannot, on the scale's side.
           const besidePictures =
             side === 'pictures' && pictures.length > 0
               ? clearOfEvery(centre, labelPx, top, bottom, avoid ? [...pictures, avoid] : pictures)

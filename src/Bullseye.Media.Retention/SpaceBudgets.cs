@@ -105,8 +105,8 @@ public sealed record SpaceBudgetResult(IReadOnlyList<StreamBudget> Streams)
 /// A stream is <b>settled</b> when its camera is not recording or it wrote nothing in the last day: its
 /// budget is what it holds, so it is never over budget and only shrinks by the cap on age or by the last-resort
 /// order. What the settled streams hold is taken off the limit. The rest, the pool, is shared between the cameras
-/// that write, in proportion to each camera's measured bytes per day (main and sub together, over the last week,
-/// ). A camera with less than an hour of data has no measured rate and weighs the mean of the cameras that
+/// that write, in proportion to each camera's measured bytes per day (main and sub together, over the last
+/// week). A camera with less than an hour of data has no measured rate and weighs the mean of the cameras that
 /// have one, or the same as the others when none does. A camera's share goes to its main stream by its
 /// <c>high_quality_share</c> and the rest to its sub stream; a camera that writes only one of them gives that one
 /// the whole share.
@@ -123,7 +123,7 @@ public static class SpaceBudgets
 
     /// <summary>
     /// A stream that wrote nothing within this is settled: it keeps what it holds. A day, as before the rates moved to a week
-    /// whether a camera is writing is about now, not about its rate, and a camera that went down is not handed a
+    ///: whether a camera is writing is about now, not about its rate, and a camera that went down is not handed a
     /// falling share of the week that would take its footage hour by hour while it is down. Also the window of the event part of a
     /// rate, a ratio that a day measures well enough without reading a week of rows.
     /// </summary>

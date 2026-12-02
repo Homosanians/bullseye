@@ -12,8 +12,8 @@ vi.mock('../../search/useStill', () => ({ useEventStill: () => undefined }));
 
 const NOTE = 'Camera was turned; the zone was not checked';
 
-// Seen while its PTZ camera was turned: the note is for the opened event's details only (owner,
-// 2026-11-23; patterns/events.md, Camera was turned), never under every card or row of the feed.
+// Seen while its PTZ camera was turned: the note is for the opened event's details only
+// (patterns/events.md, Camera was turned), never under every card or row of the feed.
 const turned = {
   event: {
     id: 'e1',

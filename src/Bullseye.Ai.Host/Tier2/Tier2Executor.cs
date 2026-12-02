@@ -18,7 +18,7 @@ namespace Bullseye.Ai.Host.Tier2;
 /// <see cref="Tier2Limits.ScanStep"/>.</item>
 /// <item>The camera's privacy masks are filled black on every decoded frame before any family sees it; a track half or more
 /// under them at every moment is answered <c>skipped_masked</c> without a read. A scene job runs one frame, whole.</item>
-/// <item>Isolation (2026-11-08): every job has a time limit; a module whose models throw is reloaded and counted as
+/// <item>Isolation: every job has a time limit; a module whose models throw is reloaded and counted as
 /// restarted; enough failures in a row cut it off for a while. Media and decoder trouble is the job's, not the module's.</item>
 /// </list>
 /// The process runs niced as a whole (the supervisor's <c>nice -n 10</c>), like the detector; each job's decoding and models run below it, on a

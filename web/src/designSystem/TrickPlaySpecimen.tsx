@@ -16,8 +16,8 @@ function SecondOfDrag({ pictures, label }: { pictures: number; label: string }) 
 }
 
 /**
- * The grid's drag preview is the cameras' own keyframes, decoded in the browser (owner,
- * 2026-11-11: "scrubbing by the handle is slow"), not a still the box makes for every moment.
+ * The grid's drag preview is the cameras' own keyframes, decoded in the browser
+ * (scrubbing by the handle was slow), not a still the box makes for every moment.
  */
 export function TrickPlaySpecimen() {
   return (

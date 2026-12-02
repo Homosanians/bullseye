@@ -18,7 +18,7 @@ import { isModuleOn } from './useModules';
  *   (`Find similar`), drawn with the event's details, under what was read, only while it is on. What
  *   a module read of the object is `READ`; what can be done with it is this.
  *
- * What a module asks is the filter in words the Search route takes (`text`, `list`): the
+ * What a module asks is a saved filter's conditions in words the Search route takes (`text`, `list`): the
  * box reads them as the conditions a saved filter holds (`text_match`, `list_match`).
  */
 
@@ -28,7 +28,7 @@ export interface ModuleSearch {
   text?: string;
   /**
    * With a `text` of four characters or more: also the reads one character off a part of it
-   * (`near=1`: near matches are asked for, never shown unasked).
+   * (`near=1`; near matches are asked for, never shown unasked).
    */
   near?: boolean;
   /** List ids: a read on any of them. */

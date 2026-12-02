@@ -95,7 +95,7 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX events_kinds ON events (source, kind, camera_id);
         """,
 
-        // Search: the two indexes a search lane reads through, and the tables of a project decision.
+        // Search: the two indexes a search lane reads through, and the tables search reads.
         // The camera's objects fill objects and review_items; object_links is made empty and filled once our detector's objects exist.
         // Times are unix milliseconds, as in events. Object and review-item ids are global ids (GlobalIds), so they begin with the start time like event ids.
         // box_path and ground_point_path were empty at first; the path codec fixes their format. zones_entered is a JSON array of zone ids.
@@ -228,7 +228,7 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX wrong_detections_by_alert ON wrong_detections (alert_id) WHERE alert_id IS NOT NULL;
         """,
 
-        // A project decision, the subscriptions copy: the notice log, the truth of what was sent (kept for pushes, owner).
+        // The subscriptions copy: the notice log, the truth of what was sent (kept for pushes, owner).
         // One row per notice and channel, keyed as the delivery log is (event, phase, user, channel), with the subscription, its filter and the
         // filter's revision it matched, the level the channel sent, and the result as the delivery goes on (sending, sent, pending, failed,
         // skipped). Kept like the audit log: purged with it, by age. No foreign keys: the users and filters live in the control database.
@@ -253,7 +253,7 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX notice_log_by_subscription ON notice_log (subscription_id, event_id);
         """,
 
-        // A project decision, the switchover: the rules' verdict of each event (a precondition of the rules copy), written as the event arrives and kept
+        // The switchover: the rules' verdict of each event (a precondition of the rules copy), written as the event arrives and kept
         // across restarts: its priority, whether it keeps footage, the filters carrying a rule that it passed, and of those the ones whose
         // urgent priority rule acted (a feed row or a notice through that filter is urgent). Add-only and sticky (once urgent or keeping,
         // always). Only an event some rule acted on has a row, so it is bounded by the event log, and its rows go with their events in the

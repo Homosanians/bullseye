@@ -19,7 +19,7 @@ public sealed record FaceHolds(IReadOnlyCollection<string> EventIds, IReadOnlyCo
 /// <summary>
 /// The face data of sightings in <c>logs.sqlite</c>: per crop kept, one <c>enrichments</c> row of kind <c>face</c>
 /// naming its crop file, and the crops' vectors in <c>embeddings</c> (owner an object, kind <c>face</c>). Rows are found by their kind,
-/// never by the module that wrote them: the core names no module (the amendment). A face enrichment's <c>search_key</c> is the id of the identity it named, null while the face is unknown. This is
+/// never by the module that wrote them: the core names no module, so modules stay open for extension. A face enrichment's <c>search_key</c> is the id of the identity it named, null while the face is unknown. This is
 /// where that data is deleted short of the events purge and the module delete: a person's sightings, unknown faces after
 /// <c>analysis.unknown_face_days</c>, and the vectors of unnamed faces after <see cref="Bullseye.Control.Domain.Settings.SettingPaths.FaceEmbeddingDays"/> (the callers turn
 /// the settings into cutoffs: <see cref="Faces.FaceRetentionSweep"/>). A person's gallery is not here: it is <see cref="FaceSampleStore"/>'s. Every delete takes the

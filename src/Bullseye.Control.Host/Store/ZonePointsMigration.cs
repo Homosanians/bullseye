@@ -10,7 +10,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed record SimplifiedZone(string CameraId, string ZoneId, string Name, int Corners);
 
 /// <summary>
-/// The  limit of 24 points a zone or mask (was 32), for the zones drawn before it: at each start, any zone of more than 24
+/// The limit of 24 points a zone or mask (was 32), for the zones drawn before it: at each start, any zone of more than 24
 /// points is simplified to 24, keeping its shape as closely as it can (<see cref="ZoneRules.Simplify"/>), all in one transaction, and
 /// each is written to the audit log, so the admins are told which. It finds nothing to do once every zone is within the limit, so it
 /// needs no mark that it ran. A failure leaves every zone as it was, read as before, for the next start to try again.

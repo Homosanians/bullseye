@@ -13,7 +13,7 @@ using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The triggers of a project decision on a real host: Enters only for a moving object, and Stays N seconds with the detector kept
+/// The alert rule triggers on a real host: Enters only for a moving object, and Stays N seconds with the detector kept
 /// awake. The walk's changes carry real ground-point paths and zone visits with their in and out times, as the AI host sends them.
 /// </summary>
 public sealed class StaysFlowTests

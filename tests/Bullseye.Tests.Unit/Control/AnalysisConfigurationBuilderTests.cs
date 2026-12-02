@@ -131,10 +131,10 @@ public sealed class AnalysisConfigurationBuilderTests
             drive =>
             {
                 Assert.Equal("z-drive", drive.Id);
-                // The names from before a project decision on the wire, for an AI host not upgraded yet.
+                // The old names on the wire, for an AI host not upgraded yet.
                 Assert.Equal("alert", drive.Kind);
                 Assert.Equal(Dune.Points, drive.Points);
-                // A zone's labels from before a project decision are day one's: the AI host is sent only an object mask's.
+                // A zone's labels from before alert rules are day one's: the AI host is sent only an object mask's.
                 Assert.Empty(drive.Labels);
                 Assert.Equal(12, drive.MinBoxHeight);
             },
@@ -231,7 +231,7 @@ public sealed class AnalysisConfigurationBuilderTests
     [Fact]
     public void The_kinds_go_to_the_ai_host_under_the_names_an_older_ai_host_reads()
     {
-        // The AI host may be a separate box upgraded later: one from before a project decision refuses any other name.
+        // The AI host may be a separate box upgraded later: an older one refuses any other name.
         Assert.Equal(["alert", "exclude", "motion_mask"], new[] { ZoneKind.Zone, ZoneKind.ObjectMask, ZoneKind.MotionMask }.Select(AnalysisConfigurationBuilder.WireKind));
         Zone cars = new("z-cars", "Cars", ZoneKind.ObjectMask, Dune.Points, [DetectorLabels.Vehicle], null, null, "muted");
 

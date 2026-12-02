@@ -19,8 +19,8 @@ import { SCREENS } from './screens';
 /*
  * The Faces screen's People and Lists tabs, at 375 px (a phone), against the mock,
  * whose people are made up ("Person A" on "Staff", "Person B"). The screen is an area now that the
- * manifest no longer marks faces "Coming later" (lifted 2026-11-28; a project decision still hides a module
- * that is).
+ * manifest no longer marks faces "Coming later" (lifted 2026-11-28; a module's
+ * screens still exist only while it is on).
  */
 
 const NOW = Date.now();

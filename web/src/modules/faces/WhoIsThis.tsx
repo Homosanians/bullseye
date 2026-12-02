@@ -687,8 +687,7 @@ export function WhoIsThisButton({
 }
 
 /**
- * The picker opened by something other than its own button (Move to…, a command of a face's "⋯",
- * ): a `Popover` under `anchor` on a wider screen, a `BottomSheet` on a phone. The
+ * The picker opened by something other than its own button (Move to…, a command of a face's "⋯"): a `Popover` under `anchor` on a wider screen, a `BottomSheet` on a phone. The
  * host closes it on Escape and a press outside (`useDismiss` on its own root); it closes itself on
  * Tab out and once Bullseye took the answer.
  */

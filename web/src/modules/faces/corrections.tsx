@@ -22,8 +22,8 @@ import styles from './faces.module.css';
 
 /**
  * A track's sighting as Recent sightings lists it now, or null when it lists none the user may
- * see: what a row is put back with after an edit, so the list around it stays as it was (owner,
- * 2026-11-30: never reload and jump to the top).
+ * see: what a row is put back with after an edit, so the list around it stays as it was
+ * (never reload and jump to the top).
  */
 export async function sightingNow(
   api: ApiClient,

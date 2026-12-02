@@ -24,7 +24,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// same event footage is protected on each camera. The listed differences, which never take a notice or footage away:
 /// <list type="bullet">
 /// <item>a subscription to a filter other than Camera alarms (here All events) that passes a camera kind which was not ticked Alert notifies of it now;</item>
-/// <item>a camera's event kept by Camera alarms' keep-footage rule is alert footage too (retention reads both alike since a project decision): the
+/// <item>a camera's event kept by Camera alarms' keep-footage rule is alert footage too (retention reads both alike since the event footage mode): the
 /// alert part only grows.</item>
 /// </list>
 /// </summary>

@@ -39,7 +39,7 @@ public static class DayOneRules
     public const string CameraEventsName = "Camera events ticked Alert";
 
     /// <summary>
-    /// The whole day one. <paramref name="existing"/> are rules already kept (the zone editor's old write-through (gone since a project decision) made them while a failed day
+    /// The whole day one. <paramref name="existing"/> are rules already kept (the zone editor's old write-through, since removed, made them while a failed day
     /// one waited for the next start): their names are taken, their zones, Objects anywhere and the built-in rule are not made again, and
     /// the new rules come after them.
     /// </summary>
@@ -75,7 +75,7 @@ public static class DayOneRules
         return new DayOneResult(rules, rows);
     }
 
-    /// <summary>"Objects anywhere" as day one or the zone editor's old write-through (gone since a project decision) made it: no zone, not built in, its pushes from the detector rows.</summary>
+    /// <summary>"Objects anywhere" as day one or the zone editor's old write-through (since removed) made it: no zone, not built in, its pushes from the detector rows.</summary>
     public static bool IsMadeAnywhere(AlertRule rule)
     {
         ArgumentNullException.ThrowIfNull(rule);
@@ -83,7 +83,7 @@ public static class DayOneRules
     }
 
     /// <summary>
-    /// The rules of one alert zone, for <paramref name="labels"/> of it (all of them on day one; the zone editor's old write-through (gone since a project decision) may ask for
+    /// The rules of one alert zone, for <paramref name="labels"/> of it (all of them on day one; the zone editor's old write-through, since removed, may ask for
     /// labels newly added), from <paramref name="position"/> on. <paramref name="names"/> holds the names taken and takes the new ones.
     /// </summary>
     public static DayOneResult ForZone(DayOneCamera camera, Zone zone, IReadOnlyList<string> labels, IReadOnlyList<DayOneUser> users, Func<string> newId, ISet<string> names, int position)

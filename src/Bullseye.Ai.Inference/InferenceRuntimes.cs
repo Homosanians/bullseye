@@ -5,7 +5,7 @@ using Microsoft.ML.OnnxRuntime;
 namespace Bullseye.Ai.Inference;
 
 /// <summary>
-/// One device a model can run on (the seam): it prepares a session's options for its execution provider, or
+/// One device a model can run on (the seam that keeps the engine out of the callers): it prepares a session's options for its execution provider, or
 /// says why it cannot. ONNX Runtime's CPU execution provider and the OpenVINO plugin are the two today; TensorRT, CUDA,
 /// MIGraphX or DirectML are one more class each, named in the device order. Tensors in and out, and the decoders, do not
 /// change with the device.
