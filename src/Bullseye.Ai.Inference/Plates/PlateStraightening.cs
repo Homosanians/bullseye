@@ -11,7 +11,7 @@ namespace Bullseye.Ai.Inference.Plates;
 public static class PlateStraightening
 {
     /// <summary>
-    /// The least slope, in degrees, that has a plate read a second time (<see cref="Straightens"/>). On the owner's crops the levelled
+    /// The least slope, in degrees, that has a plate read a second time (<see cref="Straightens"/>). Measured on dune crops, the levelled
     /// read gained nothing below 5 degrees, and reading every plate twice gave the same reads as reading only those from 5 degrees up.
     /// </summary>
     public const double MinSlope = 5;
@@ -82,11 +82,16 @@ public static class PlateStraightening
             {
                 for (int x = 0; x < w; x++)
                 {
+                    // Shared between the two nearest rows by distance: rounded to one, level rows line up with the pixels and win on a
+                    // small plate whatever its slope.
                     float e = edge[(y * w) + x];
-                    int bin = (int)Math.Round(((y - cy) * c) - ((x - cx) * s) + (bins / 2.0));
-                    if (e > 0 && (uint)bin < (uint)bins)
+                    double at = ((y - cy) * c) - ((x - cx) * s) + (bins / 2.0) - 0.5;
+                    int bin = (int)Math.Floor(at);
+                    double share = at - bin;
+                    if (e > 0 && bin >= 0 && bin + 1 < bins)
                     {
-                        sums[bin] += e;
+                        sums[bin] += e * (1 - share);
+                        sums[bin + 1] += e * share;
                     }
                 }
             }

@@ -70,13 +70,24 @@ public sealed class PlateStraighteningTests
     }
 
     [Fact]
-    public void Of_two_reads_that_fit_the_surer_is_kept()
+    public void A_plain_read_that_fits_is_kept_over_a_surer_levelled_one()
     {
-        using ITier2Models surerLevelled = Family(plain: ("Q12W", 0.7), levelled: ("Q13W", 0.9)).Load(default);
-        using ITier2Models surerPlain = Family(plain: ("Q12W", 0.9), levelled: ("Q13W", 0.7)).Load(default);
+        // A right plain fit at 0.85 never loses to a wrong levelled fit at 0.9, which could alert; the plate is not even read again.
+        var reader = new TwoReads(("Q12W", 0.85), ("Q13W", 0.9));
+        using ITier2Models models = new PlateTier2Family(_ => new PlateStages(new OnePlate(), reader), Invented).Load(default);
 
-        Assert.Contains("\"text\":\"Q13W\"", Assert.Single(surerLevelled.Run(Frame(), default)).ValueJson, StringComparison.Ordinal);
-        Assert.Contains("\"text\":\"Q12W\"", Assert.Single(surerPlain.Run(Frame(), default)).ValueJson, StringComparison.Ordinal);
+        Assert.Contains("\"text\":\"Q12W\"", Assert.Single(models.Run(Frame(), default)).ValueJson, StringComparison.Ordinal);
+        Assert.Equal(0, reader.Levelled);
+    }
+
+    [Theory]
+    [InlineData(20)]
+    [InlineData(24)]
+    public void The_slope_of_a_small_rendered_plate_is_measured_within_two_degrees(int plateHeight)
+    {
+        (byte[] bgr, int width, int height, PixelRect box) = Rendered(12, plateHeight);
+
+        Assert.InRange(PlateStraightening.Slope(bgr, width, height, box), 10, 14);
     }
 
     [Fact]
@@ -111,12 +122,12 @@ public sealed class PlateStraighteningTests
     private static double Difference(byte[] a, byte[] b) => a.Zip(b, (x, y) => (double)Math.Abs(x - y)).Average();
 
     /// <summary>A rendered plate on a grey ground, rotated by <paramref name="degrees"/>, and its box as a detector would give it.</summary>
-    private static (byte[] Bgr, int Width, int Height, PixelRect Box) Rendered(double degrees)
+    private static (byte[] Bgr, int Width, int Height, PixelRect Box) Rendered(double degrees, int plateHeight = 40)
     {
         const int Width = 400, Height = 300;
         var image = new RgbImage(Width, Height);
         image.Fill(new Rgb(90, 90, 96));
-        RgbImage plate = PlateRenderer.RenderPlate("Q12 WK34", 40, new Random(7));
+        RgbImage plate = PlateRenderer.RenderPlate("Q12 WK34", plateHeight, new Random(7));
         Box box = PlateRenderer.Place(image, plate, Width / 2.0, Height / 2.0, degrees * Math.PI / 180, 0);
         byte[] bgr = new byte[image.Pixels.Length];
         for (int p = 0; p < bgr.Length; p += 3)
@@ -172,8 +183,14 @@ public sealed class PlateStraighteningTests
         public PlateOutput Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation) =>
             FakePlateFamily.Output(plain.Text, plain.Confidence, 10);
 
-        public PlateOutput? ReadLevelled(DecodedFrame frame, PixelRect plate, CancellationToken cancellation) =>
-            levelled is { } read ? FakePlateFamily.Output(read.Text, read.Confidence, 10) : null;
+        /// <summary>How many times the plate was read levelled.</summary>
+        public int Levelled { get; private set; }
+
+        public PlateOutput? ReadLevelled(DecodedFrame frame, PixelRect plate, CancellationToken cancellation)
+        {
+            Levelled++;
+            return levelled is { } read ? FakePlateFamily.Output(read.Text, read.Confidence, 10) : null;
+        }
 
         public void Dispose()
         {

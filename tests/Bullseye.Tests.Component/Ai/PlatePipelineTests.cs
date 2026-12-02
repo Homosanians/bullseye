@@ -92,6 +92,57 @@ public sealed class PlatePipelineTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// What two-frame jobs over the same rendered plates keep with no format enabled (every read of unknown format), measured
+    /// 2026-12-02 on CPU over the 250 larger plates (35 px and up): 169 jobs kept an unknown-format read, 168 of them
+    /// right when folded.
+    /// </summary>
+    private const int MeasuredUnknownKept = 169, MeasuredUnknownRight = 168;
+
+    [PlateModelsFact]
+    public void A_two_frame_job_keeps_an_unknown_format_read_its_frames_agree_on()
+    {
+        string folder = PlateModelsFactAttribute.Folder!;
+        IReadOnlyList<ModelEntry> catalogue = PlateModelFiles.Entries(Path.Combine(AppContext.BaseDirectory, "models"));
+        ModelEntry detector = catalogue.Single(entry => entry.Name == DetectorName);
+        ModelEntry reader = catalogue.Single(entry => entry.Name == ReaderName);
+        var options = new DetectorOptions { DeviceOrder = [InferenceRuntimes.Cpu] };
+        var family = new PlateTier2Family(
+            cancellation => new PlateStages(
+                PlateDetectorFamily.Create(detector, Checked(folder, detector), options, cancellation),
+                PlateOcrFamily.Create(reader, Checked(folder, reader), options, cancellation)),
+            RenderedFormats());
+        using ITier2Models models = family.Load(default);
+        var settings = new Dictionary<string, string>(StringComparer.Ordinal) { [PlateModule.FormatsSetting] = "[]" };
+
+        int kept = 0, right = 0;
+        for (int i = Count / 2; i < Count; i++)
+        {
+            int plateHeight = MinPlate + (int)Math.Round((MaxPlate - MinPlate) * (i / (double)(Count - 1)));
+            PlateSample sample = PlateRenderer.RenderVehicle(1, i, Width, Height, plateHeight);
+            DecodedFrame frame = Bgr(sample.Image);
+            var area = new CutOutArea(new PixelRect(0, 0, Width, Height), PlateModule.DetectorInput / (float)Width);
+
+            // The same picture twice: two frames of a still car, which read alike.
+            List<Tier2Finding> found = [];
+            for (int k = 0; k < 2; k++)
+            {
+                found.AddRange(models.Run(new Tier2Frame(frame, area, frame.At) { Settings = settings }, default));
+            }
+
+            if (models.Conclude(found) is [{ } read, ..])
+            {
+                Assert.Contains("\"format\":\"unknown\"", read.ValueJson, StringComparison.Ordinal);
+                kept++;
+                right += EnrichmentText.Fold(Text(read.ValueJson)) == EnrichmentText.Fold(sample.Text) ? 1 : 0;
+            }
+        }
+
+        output.WriteLine($"two-frame jobs keeping an unknown-format read: {kept} (measured: {MeasuredUnknownKept}), right when folded {right} (measured: {MeasuredUnknownRight})");
+        Assert.True(kept >= MeasuredUnknownKept - Tolerance, $"Kept {kept}, measured {MeasuredUnknownKept}.");
+        Assert.True(right >= MeasuredUnknownRight - Tolerance, $"Right {right}, measured {MeasuredUnknownRight}.");
+    }
+
+    /// <summary>
     /// The renderer's made-up formats (<see cref="PlateRenderer.Formats"/>, no jurisdiction's) as plate formats, all on: the formats are
     /// data, so a set of invented plates gets invented formats and the decoding is measured as the product runs it.
     /// </summary>

@@ -79,22 +79,22 @@ public sealed class PlateTier2Family : ITier2Family
 
     /// <summary>
     /// The least detector score of a frame's box for that frame to count as evidence for a read that fits no format
-    /// (<see cref="Supported"/>). Of a month of the owner's stored boxes, 121 of 131 on real plates scored 0.6 or more, and 12 of 23 on
-    /// other things less. On the owner's footage 0.5, 0.6 and 0.7 kept and dropped the same reads, though a jacket's print had a second
+    /// (<see cref="Supported"/>). Measured on a month of dune and yard boxes, 121 of 131 on real plates scored 0.6 or more, and 12 of 23 on
+    /// other things less. On dune footage 0.5, 0.6 and 0.7 kept and dropped the same reads, though a jacket's print had a second
     /// frame at 0.50; 0.8 dropped 3 more real plates' reads.
     /// </summary>
     public const double UnfittedMinScore = 0.6;
 
     /// <summary>
     /// The fewest frames of a job that must agree on a read that fits no format (<see cref="Supported"/>). Of the 47 reads of lettering
-    /// and on-screen text kept in a month of the owner's footage (a taxi's door, a jacket, a van's side, a clock), 2 had two frames on
+    /// and on-screen text kept in a month of dune and yard footage (a taxi's door, a jacket, a van's side, a clock), 2 had two frames on
     /// boxes scored 0.6 or more; the rest came from one frame of their job or from boxes the detector doubted.
     /// </summary>
     public const int UnfittedMinFrames = 2;
 
     /// <summary>
     /// How many characters two frames' reads may differ by and still agree (<see cref="Supported"/>): a blurred real plate seldom reads
-    /// the same twice. On the owner's footage, exact agreement dropped 6 real plates' reads and one character's tolerance 2, and both
+    /// the same twice. Measured on dune footage, exact agreement dropped 6 real plates' reads and one character's tolerance 2, and both
     /// dropped the same lettering.
     /// </summary>
     public const int UnfittedTolerance = 1;
@@ -177,7 +177,7 @@ public sealed class PlateTier2Family : ITier2Family
 
     /// <summary>
     /// The letters the reader gives for a digit of on-screen text, counted as digits by the junk guard (<see cref="Plausible"/>): B for 8
-    /// and O for 0. Only these two: on the owner's footage they turned the clock's reads into digits only. Folding D, Q, I or L as well
+    /// and O for 0. Only these two: measured on dune footage, they turned the clock's reads into digits only. Folding D, Q, I or L as well
     /// caught no more on-screen text and made more misread real plates digits only; Z, S, G and T made several real plates digits only
     /// for each piece of on-screen text they caught.
     /// </summary>
@@ -199,15 +199,14 @@ public sealed class PlateTier2Family : ITier2Family
 
     /// <summary>
     /// The levelled read (<see cref="IPlateReader.ReadLevelled"/>) when it is the one to keep: it fits a format and the plain read fits
-    /// none, or both fit and it is the surer; null to keep the plain read. A levelled read that fits no format never replaces the plain
-    /// one. On the owner's month of crops, reading tilted plates levelled too read 3 more plates exactly and fitted 5 more to a format,
-    /// and fitted 2 more wrongly.
+    /// none; null to keep the plain read. A plain read that fits always stays, even against a surer levelled fit: a right plain fit lost
+    /// to a wrong levelled one that was surer, and a wrong fitted read can alert. Measured on a month of dune crops (129 tracks), it read 4 more plates exactly and fitted 8 more, 4 of them wrongly.
     /// </summary>
     public static PlateDecoded? Levelled(PlateDecoded plain, PlateDecoded levelled)
     {
         ArgumentNullException.ThrowIfNull(plain);
         ArgumentNullException.ThrowIfNull(levelled);
-        return levelled.Format is not null && (plain.Format is null || levelled.Read.Confidence > plain.Read.Confidence) ? levelled : null;
+        return levelled.Format is not null && plain.Format is null ? levelled : null;
     }
 
     /// <summary>The fewest single-character insertions, deletions and substitutions that turn one text into the other.</summary>
@@ -362,9 +361,10 @@ public sealed class PlateTier2Family : ITier2Family
                 PlateOutput output = stages.Reader.Read(frame.Frame, plate.Rect, cancellation);
                 decoded = PlateDecoder.Decode(output, enabled);
 
-                // A tilted plate is read again levelled (Levelled): the read that fits a format is kept, the surer when both do, and
-                // its slots are the ones the consensus pools.
-                if (stages.Reader.ReadLevelled(frame.Frame, plate.Rect, cancellation) is { } levelled
+                // A plain read that fits no format is read again levelled when the plate is tilted (Levelled); the kept read's slots
+                // are the ones the consensus pools. A plain read that fits is never read again, so a well-read plate costs nothing more.
+                if (decoded.Format is null
+                    && stages.Reader.ReadLevelled(frame.Frame, plate.Rect, cancellation) is { } levelled
                     && Levelled(decoded, PlateDecoder.Decode(levelled, enabled)) is { } better)
                 {
                     output = levelled;
