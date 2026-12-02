@@ -83,6 +83,19 @@ public sealed class PlateStraighteningTests
     }
 
     [Fact]
+    public void A_box_on_a_learned_place_that_only_its_levelled_read_fitted_is_set_aside_as_on_screen_text()
+    {
+        using ITier2Models models = Family(plain: ("12W", 0.95), levelled: ("Q12W", 0.99)).Load(default);
+        List<string> hits = [];
+
+        IReadOnlyList<Tier2Finding> found = models.Run(
+            Frame() with { Ignored = [new Tier2Ignored("p1", new PixelRect(800, 600, 160, 40))], IgnoredHit = hits.Add }, default);
+
+        Assert.Empty(found);
+        Assert.Equal(["p1"], hits);
+    }
+
+    [Fact]
     public void A_plain_read_that_fits_is_not_marked_unsure()
     {
         using ITier2Models models = Family(plain: ("Q12W", 0.9), levelled: ("Q13W", 0.99)).Load(default);

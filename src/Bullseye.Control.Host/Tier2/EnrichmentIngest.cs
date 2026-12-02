@@ -235,19 +235,26 @@ public sealed class EnrichmentIngest : ITier2Results
 
         foreach (Wire.Enrichment read in reads)
         {
-            if (StaticPlaces.Of(!_tier2.Unfitted(read.ValueJson), streamRead, read.CropWindow) == StaticLesson.Block)
+            if (StaticPlaces.Of(Fitted(read.ValueJson), streamRead, read.CropWindow) == StaticLesson.Block)
             {
                 Places.Blocked(_module.Id, row.CameraId, StaticPlaces.Box(read.CropWindow)!.Value, MomentOf(read));
             }
         }
 
         Wire.Enrichment chosen = reads[best];
-        if (StaticPlaces.Of(!_tier2.Unfitted(chosen.ValueJson), streamRead, chosen.CropWindow) == StaticLesson.Sight)
+        if (StaticPlaces.Of(Fitted(chosen.ValueJson), streamRead, chosen.CropWindow) == StaticLesson.Sight)
         {
             DateTimeOffset at = MomentOf(chosen);
             Places.Sighted(_module.Id, row.CameraId, StaticPlaces.Box(chosen.CropWindow)!.Value, objectId, at, StaticPlaces.ObjectBoxAt(row.BoxPath, row.Start, at));
         }
     }
+
+    /// <summary>
+    /// Whether a read counts as fitted for the learned places: it fitted a format and the module is sure of it. An unsure read (a plate
+    /// only its levelled read fitted) is no proof of a real plate, so it neither blocks nor un-learns a place, and is sighted as on-screen
+    /// text would be.
+    /// </summary>
+    private bool Fitted(string value) => !_tier2.Unfitted(value) && !_tier2.Unsure(value);
 
     /// <summary>A read's moment, or now for a read without one.</summary>
     private DateTimeOffset MomentOf(Wire.Enrichment read) => read.AtUnixMs > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(read.AtUnixMs) : _time.GetUtcNow();

@@ -1090,6 +1090,27 @@ public sealed class PlateIngestTests : IDisposable
     }
 
     [Fact]
+    public void An_unsure_read_on_a_learned_place_counts_as_unfitted_and_keeps_it_learned()
+    {
+        // Only a levelled read fitted it: not proof of a real plate, so it neither un-learns the place nor blocks it, and it is sighted.
+        StaticPlace learned = LearnThroughTheIngest();
+        Tier2QueuedJob job = CarOfTrack(9);
+        Tier2Reply reply = At(Reply(job, ("K456MP99", 0.95)), B + TimeSpan.FromHours(4));
+        foreach (Bullseye.Contracts.Ai.Enrichment read in reply.Enrichments)
+        {
+            var value = System.Text.Json.Nodes.JsonNode.Parse(read.ValueJson)!.AsObject();
+            value["unsure"] = true;
+            read.ValueJson = value.ToJsonString();
+        }
+
+        _plates.Accept(job, reply);
+
+        StaticPlace place = Assert.Single(_places.Learned("plates", Camera));
+        Assert.Equal(learned.Id, place.Id);
+        Assert.Null(place.Blocked);
+    }
+
+    [Fact]
     public void A_fitted_read_on_a_learned_place_un_learns_it()
     {
         StaticPlace learned = LearnThroughTheIngest();

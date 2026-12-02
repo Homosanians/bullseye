@@ -388,10 +388,11 @@ public sealed class PlateTier2Family : ITier2Family
                     (decoded, decider) = other;
                 }
 
-                // A box on a learned place is read first: one that fits an enabled format is a real plate there (a car parked on the place),
+                // A box on a learned place is read first: one that fits an enabled format plainly is a real plate there (a car parked on the place),
                 // kept so the control host un-learns the place. One that fits none is the on-screen text: set aside, the place reported, and
-                // the rest chosen among again, so a real plate in the same frame still wins.
-                if (decoded.Format is null && IgnoredAt(plate, frame) is { } place)
+                // the rest chosen among again, so a real plate in the same frame still wins. A fit only the levelled read made (unsure) is
+                // no proof of a plate, so it counts as fitting none here.
+                if ((decoded.Format is null || unsure) && IgnoredAt(plate, frame) is { } place)
                 {
                     frame.IgnoredHit?.Invoke(place.Id);
                     left.Remove(plate);
