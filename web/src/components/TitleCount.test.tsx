@@ -37,6 +37,27 @@ test('no count yet: the title alone', () => {
   expect(container.querySelector('.count')).toBeNull();
 });
 
+test('a zero is said, unless the caller asks it not to be: then the title alone', () => {
+  const { container, rerender } = render(<TitleCount title="Cameras" count={0} />);
+  expect(container).toHaveTextContent(/^Cameras 0$/);
+
+  rerender(<TitleCount title="Health" count={0} hideZero />);
+  expect(container).toHaveTextContent(/^Health$/);
+  expect(container.querySelector('.count')).toBeNull();
+
+  rerender(<TitleCount title="Health" count={2} hideZero />);
+  expect(container).toHaveTextContent(/^Health 2$/);
+});
+
+test('a card with nothing to count and hideZero is named by its title alone', () => {
+  render(
+    <Card title="Health" count={0} hideZero>
+      rows
+    </Card>,
+  );
+  expect(screen.getByRole('region', { name: 'Health' })).toBeInTheDocument();
+});
+
 test('a card and a collapsible say their count with the part, in their heading', () => {
   render(
     <>

@@ -395,6 +395,14 @@ test('healthAndHistorySayTheirCountsAfterTheirTitles', async () => {
   expect(await screen.findByRole('heading', { name: 'History 3' })).toBeInTheDocument();
 });
 
+test('healthWithNoProblemsIsItsTitleAloneNotHealthZero', async () => {
+  renderWith(fake([], warnings(3)));
+
+  await screen.findByRole('heading', { name: 'History 3' });
+  expect(screen.getByRole('heading', { name: 'Health' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Health 0' })).toBeNull();
+});
+
 test('historyCountsWhatItShowsAndAPlusWhileMoreIsLeft', async () => {
   renderWith(fake([], warnings(12)));
 
