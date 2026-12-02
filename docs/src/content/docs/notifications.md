@@ -1,0 +1,234 @@
+---
+title: Notifications
+---
+
+Bullseye tells you about events by **push** (to a browser or a phone) and by **e-mail**. Each user
+chooses their own under **Settings › Notifications**.
+
+## What to notify
+
+The page lists every kind of event as a row, with two switches: the bell is push, the envelope is
+e-mail. The rows are in three groups, and the groups are never merged:
+
+- **Camera alarms:** what the camera's basic alarms report: Motion, Tamper, Audio alarm and Input
+  signal.
+- **Camera analytics:** what the camera's own analytics report: Person, Vehicle, Face, Plate,
+  Line crossing and Intrusion.
+- **Server:** Camera offline, Camera back online, Recorder not answering and Storage problem,
+  and the camera health notices: Camera stream down, Camera stream keeps dropping, Recording low
+  quality only, Recording has gaps and Cameras down together, each with a row of its own for when
+  it is over. **Mode changed** tells you when Bullseye switches between Home and Away (see
+  [Home and Away](./modes.md)).
+
+**For cameras** under the matrix says which cameras may send you notices (All, All except, or
+Only). Whatever you choose, only cameras you may watch can send you anything.
+
+A camera event notifies only when its type is **detected** and is an **Alert** (see
+[Camera events](./camera-events.md#detect-and-alert)). When it is not, the row says so ("Not
+detected" or "Not an alert") and links admins to the place to change it.
+
+### The defaults
+
+Until a user changes their matrix:
+
+| Row | Admins | Everyone else |
+| --- | --- | --- |
+| Camera offline | push and e-mail | push |
+| Camera back online | push | off |
+| Recorder not answering | push and e-mail | off |
+| Storage problem | push and e-mail | (not listed) |
+| Camera stream down, Cameras down together | push and e-mail | off |
+| Camera stream keeps dropping, Recording low quality only, Recording has gaps | push | off |
+| Each health problem's "over" row | push | off |
+| Tamper, and every camera analytics row | push | push |
+| Motion, Audio alarm, Input signal | off | off |
+| Mode changed | off | off |
+
+Motion is off because many cameras report it all day. Storage problem and Cameras down together
+are listed for admins only. Anyone who gets Camera offline and would not get a group's notice by its own
+row (everyone but admins, and an admin who turned that row off) is told of a group of cameras they may
+see through it, on a server whose notices run on subscriptions; on the old notification matrix,
+cameras in a group send no Camera offline (see [Camera and recording health](./health.md#who-is-told)). A server that already had its notices moved to subscriptions gets the
+health rows once, at the first start of this version, with every admin subscribed as above.
+
+### How often you are told
+
+- **At most one notice per camera and kind in 5 minutes.** What comes in between is counted, and
+  the next notice says how many it stands for.
+- **At most 60 notices an hour per user.** Camera events and the server's own rows are counted
+  apart, so a busy scene cannot hold back a camera going offline. When the cap first holds a
+  notice back, one summary goes out in its place.
+
+### Camera health
+
+Admins set the **Camera health** thresholds on the same page, among them **Stream counts as down
+after** (`health.stream_down_after`): how long a stream may send no video before it counts as down.
+A camera whose streams are all down is offline. The default is 30 seconds, from 10 to 3600. It
+replaced **Camera counts as offline after** (`events.offline_after`): a value you set there is
+kept and read as the new setting. A camera's **Notifications** tab holds its own values of five of
+them; the two about cameras going down together are for the whole server. See
+[Camera and recording health](./health.md) for each threshold and for when the notices go out.
+
+## Notify only in a mode
+
+A filter can check the mode Bullseye was in when the event started: **Home** or **Away** (see
+[Home and Away](./modes.md)). Open the filter on **Events**, and tick the modes in its **Mode**
+card, under **What**, after the Schedule. Turn on **Notify me** on the filter as usual. The same
+filter then decides what the feed and search show, too.
+
+- **Nothing ticked** is any mode: the filter does not check the mode.
+- **Away ticked** notifies for events that started while Bullseye was in Away. An event keeps the
+  mode it started in: a person who arrives in Away and is still there after a switch to Home is
+  still an Away event, and a notice about it still goes out.
+- **Home and Away both ticked** is not the same as nothing ticked. Events from before modes existed
+  have no mode, and no Mode condition matches them, so such a filter leaves them out of search.
+- **The notification matrix** above is not a filter and does not check the mode. Its rows notify
+  in every mode until you turn them off. To be told only in Away, turn the matching rows off and
+  use a filter with a Mode condition instead.
+
+**Quiet hours and Pause all still apply.** The filter decides which events match; your own
+delivery settings below then decide how each notice reaches you. Away does not lift your quiet
+hours or a pause, and works as in any mode: in quiet hours a normal notice is held back, an
+important one arrives without a sound, and a critical one arrives as usual; during a pause only
+critical notices reach you. A notice is critical when the filter's urgency is **Critical**, or when
+your own **For me** on the filter raises it one level to critical.
+
+Admins see the filters that check the mode under **Settings › Modes**, in **Filters that check the
+mode**, each a link to its editor.
+
+## How notices reach you
+
+**Settings › Notifications** is how notices reach you; the Events page says what notifies you.
+Each control saves as soon as you change it.
+
+- **Channels for each level:** which of push and e-mail each level (normal, important, critical)
+  uses. A filter's Notify picks the level.
+- **Quiet hours:** a week of hours. In them normal notices are held back, important ones arrive
+  without a sound, and critical ones arrive as usual. Held notices stay in Events.
+- **Pause all:** until a time you pick, only critical notices reach you.
+- **Your devices:** rename a device in place. **Your e-mail address:** where e-mail notices go.
+
+## Push notifications
+
+**Push needs HTTPS with a certificate the phone or browser trusts.** Until a device trusts the
+server, **This device** says "Push isn't available in this browser", with why and how to fix it under it. A private or
+incognito window cannot receive push at all.
+
+There are two ways to get there:
+
+1. **Install the server's own certificate authority on each device** (below). The server makes a
+   small certificate authority (CA) for itself and issues its HTTPS certificate from it. Install the
+   CA once on a phone, and the phone trusts the server, also after the server's certificate is
+   renewed.
+2. **Use a name of your own with a publicly trusted certificate.** Put the server behind a reverse
+   proxy with your own domain and its certificate, or give the server such a certificate yourself
+   (`BULLSEYE_TLS_CERT` and `BULLSEYE_TLS_KEY`). See
+   [Installation](./installation.md#behind-a-reverse-proxy). No device needs anything installed,
+   and it is the way for public names and for people outside your network.
+
+Either way, open Bullseye by a name or an address that the certificate holds.
+
+Once the address is trusted, open **Settings › Notifications** on the device and choose **Turn on
+push on this device**, then allow notifications when the browser asks. **Send a test** checks it.
+**Your devices** lists every device that gets your push notices; remove the ones you no longer use.
+
+### The server's own certificate authority
+
+The CA can vouch only for **private addresses** (10.x, 172.16–31.x, 192.168.x, and the private
+IPv6 ones) and **local names**: names that end in `.local`, `.lan`, `.home.arpa` or `.internal`,
+and `localhost`. Browsers such as Chrome and Safari refuse it for public sites, but some apps may
+not check these limits, so **keep the key directory private**. A public name in
+`BULLSEYE_HOSTNAMES` or a public address in `BULLSEYE_CERT_ADDRESSES` is left out of the server's
+certificate, and the log says so: for a public name, use a reverse proxy.
+
+1. Make sure the certificate names the address you will use: list the server's local name in
+   `BULLSEYE_HOSTNAMES`, or its private LAN address in `BULLSEYE_CERT_ADDRESSES`, and restart. See
+   [HTTPS and the certificate](./installation.md#https-and-the-certificate).
+2. On the phone, open the certificate's address directly, without signing in:
+   `https://<server address>:8443/api/v1/network/ca.crt` (leave out `:8443` when the server is on
+   port 443). The browser warns about the connection this once; the file is `bullseye-ca.crt`.
+   **Do not sign in to Bullseye on the phone before the CA is installed**: on a connection the
+   phone does not trust yet, someone on your network could read the password.
+3. **Check the fingerprint somewhere you already trust.** Compare the SHA-256 fingerprint the phone
+   shows for the downloaded certificate with the one under **Settings › Network › Certificate for
+   phones** on a computer that already trusts the server, or with the one the server writes to its
+   log at every start ("Local CA … SHA-256 fingerprint …"). Install the certificate only if they
+   are the same. The page on the phone itself cannot prove anything before the CA is installed.
+
+**Never copy `local-ca.pfx` or `tls.pfx` from the key directory.** They hold the server's private
+keys. The download holds only the public certificate.
+
+### iPhone and iPad
+
+Push on iPhone and iPad needs **iOS or iPadOS 16.4 or later**, and works only from Bullseye
+**added to the Home Screen**. In Safari's ordinary tabs the page says to add it first.
+
+1. Open the certificate's address in Safari (above), not from the Home Screen app. Only Safari
+   offers the profile: Chrome and other browsers just save the file to Files. If that happened,
+   open it in the Files app and tap it. iOS says **Profile Downloaded**.
+2. Open **Settings › General › VPN & Device Management**, tap the downloaded profile (it is
+   called *Bullseye local CA* and a short id), compare its fingerprint under **More Details**, tap
+   **Install**, and confirm with your passcode.
+3. Open **Settings › General › About › Certificate Trust Settings**, and switch on full trust
+   for *Bullseye local CA*. Without this step, Safari still does not trust the server.
+4. Open Bullseye in Safari by the address in the certificate. There should be no warning.
+5. Tap **Share**, then **Add to Home Screen**, then **Add**.
+6. Open Bullseye **from the Home Screen icon**, sign in, and go to **Settings › Notifications ›
+   Turn on push on this device**. Allow notifications when iOS asks.
+
+### Android
+
+1. **Set a screen lock** (a PIN, pattern or password) if the phone has none. Android installs no
+   certificate without one.
+2. Download the certificate (above).
+3. Open **Settings › Security › Encryption & credentials › Install a certificate › CA
+   certificate**. The menu path varies by maker and version; if yours differs, search Settings for
+   **CA certificate**.
+4. Confirm **Install anyway**, and choose `bullseye-ca.crt` from Downloads. Tapping the file in
+   the browser or the Downloads list does not install it: Android only installs a CA from this
+   menu. To check the fingerprint, open
+   **Trusted credentials › User** and tap the certificate.
+5. Open Bullseye **in Chrome** by the address in the certificate, and turn on push under
+   **Settings › Notifications**. To keep it like an app, use Chrome's **Add to Home screen**.
+   Other browsers may ignore certificates installed this way.
+
+### Renewal
+
+The server's HTTPS certificate lasts 825 days and is renewed at a start when fewer than 30 days
+remain; a new name or address also makes a new one. The CA issues each of them, so **a device
+that has the CA installed keeps trusting the server** and needs nothing done.
+
+The CA itself lasts 10 years and is never replaced by itself. **Back up `local-ca.pfx`** with the
+other keys: if it is lost, the server makes a new CA, and every phone has to install the new one.
+
+### What the server needs
+
+The server sends push through the browser makers' push services: Google, Mozilla, Apple and
+Microsoft. It must reach them over HTTPS. **Check connections** under **Settings › Network ›
+Connectivity** tests this.
+
+## E-mail
+
+E-mail notices and [invites](./users.md#adding-a-user-invites) go through a mail server that
+you give the server under **Settings › Notifications › Mail server** (admins). Use your own mail
+account:
+
+| Field | What to enter |
+| --- | --- |
+| Mail host | Your provider's outgoing (SMTP) server, for example `smtp.gmail.com` or `smtp.yandex.ru`. |
+| Security | STARTTLS or TLS. |
+| Mail port | 587 is usual for STARTTLS, 465 for TLS. |
+| User name | The account's login, usually the full address. |
+| Password | For Gmail and Yandex, an **app password**, made in the account's security settings. These providers do not take the account's own password here. |
+| Mail from address | The sender of the mails, usually the same address. |
+
+The password is never shown again: the page says only that one is stored, and **Change** replaces
+it.
+
+- **Send a test e-mail** sends one to your own address, the one in your user record.
+- E-mail notices go to each user's own address. A user without one gets push only.
+- **Three failed mails in a row** raise the "mail failing" alert in the health indicator. The next
+  mail that goes, or a change of the mail server, clears it.
+- **Remove** stops all e-mail: notices and invites go nowhere until a mail server is set again.
+
+**Settings › Network › Connectivity** also checks that the mail server can be reached.

@@ -23,8 +23,14 @@ public class RecheckRunnerTests
 
     private static DecodedFrame Frame(double seconds) => new(T0.AddSeconds(seconds), 64, 36, new byte[64 * 36 * 3], new GreyPlane(160, 90, new byte[160 * 90]));
 
-    private static RecheckRunner Runner(ReplayRig rig, byte[]? jpeg = null) => new(
-        rig.Worker, rig.Recording, _ => rig.NewDecoder(), () => new BestFrameEncoder((_, _) => jpeg ?? [0xFF, 0xD8, 0xFF, 0xD9]), () => rig.AnalysisWidth, _ => null, TimeProvider.System, NullLogger.Instance);
+    // On a clock that stands still unless the test moves it: a job's bound and its looks never come from how fast this machine is today. A test that
+    // needs its looks moves the clock, or passes the real one.
+    private static RecheckRunner Runner(ReplayRig rig, byte[]? jpeg = null, TimeProvider? time = null) => new(
+        rig.Worker, rig.Recording, _ => rig.NewDecoder(), () => new BestFrameEncoder((_, _) => jpeg ?? [0xFF, 0xD8, 0xFF, 0xD9]), () => rig.AnalysisWidth, _ => null, time ?? Clock(),
+        NullLogger.Instance);
+
+    // A clock the test moves, past the footage's end: nothing waits for footage still to be written.
+    private static ManualTimeProvider Clock() => new(T0.AddHours(1));
 
     private static Tier2Job Job(double from, double to, string stream = RecheckRunner.SubStream) => new()
     {
@@ -38,10 +44,11 @@ public class RecheckRunnerTests
         ReadGrant = "grant-for-gate",
     };
 
-    private static Task<RecheckOutcome> Run(ReplayRig rig, Tier2Job job, CameraAnalysis? camera = null, Func<bool>? mustYield = null, TimeSpan? bound = null, byte[]? jpeg = null)
+    private static Task<RecheckOutcome> Run(
+        ReplayRig rig, Tier2Job job, CameraAnalysis? camera = null, Func<bool>? mustYield = null, TimeSpan? bound = null, byte[]? jpeg = null, TimeProvider? time = null)
     {
         job.RecheckCamera = camera ?? RuntimeRig.Camera("gate", rateFps: 5);
-        return Runner(rig, jpeg).RunAsync(job, "auto", mustYield ?? (() => false), bound ?? TimeSpan.FromSeconds(30), bound ?? TimeSpan.FromSeconds(30), default);
+        return Runner(rig, jpeg, time).RunAsync(job, "auto", mustYield ?? (() => false), bound ?? TimeSpan.FromSeconds(30), bound ?? TimeSpan.FromSeconds(30), default);
     }
 
     [Fact]
@@ -323,11 +330,16 @@ public class RecheckRunnerTests
         using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 0, 30) };
         rig.Recording.Add(0, 30);
         rig.Recording.PartGate = new SemaphoreSlim(1);
+        ManualTimeProvider time = Clock();
         bool live = false;
 
-        Task<RecheckOutcome> running = Run(rig, Job(0, 30), mustYield: () => live);
-        ReplayRig.Until(() => rig.DecodedNow().Count > 0, "the second look to start");
-        live = true;
+        Task<RecheckOutcome> running = Run(rig, Job(0, 30), mustYield: () => Volatile.Read(ref live), time: time);
+        await rig.UntilDecodedAsync(1);
+        Volatile.Write(ref live, true);
+
+        // Its next look, set on the clock, finds the live work.
+        await time.UntilAsync(t => t.ActiveTimers > 0);
+        time.Advance(TimeSpan.FromSeconds(1));
         RecheckOutcome outcome = await running.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded), (outcome.State, outcome.Reason));
@@ -339,10 +351,19 @@ public class RecheckRunnerTests
         using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 1, 30) };
         rig.Recording.Add(0, 30);
 
-        RecheckOutcome outcome = await Run(rig, Job(0, 30), mustYield: () => rig.DecodedNow().Count >= 80).WaitAsync(TimeSpan.FromSeconds(20));
+        // Two parts of the recording come, its first 5 s, and the rest waits: it gives way at its first look after those are decoded.
+        rig.Recording.PartGate = new SemaphoreSlim(2);
+        ManualTimeProvider time = Clock();
+        bool live = false;
+        Task<RecheckOutcome> running = Run(rig, Job(0, 30), mustYield: () => Volatile.Read(ref live), time: time);
+        await rig.UntilDecodedAsync(50);
+        Volatile.Write(ref live, true);
+        await time.UntilAsync(t => t.ActiveTimers > 0);
+        time.Advance(TimeSpan.FromSeconds(1));
+        RecheckOutcome outcome = await running.WaitAsync(TimeSpan.FromSeconds(20));
 
         Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded), (outcome.State, outcome.Reason));
-        Assert.InRange(outcome.ResumeFromUnixMs, ReplayRig.Ms(1), ReplayRig.Ms(29));
+        Assert.InRange(outcome.ResumeFromUnixMs, ReplayRig.Ms(1), ReplayRig.Ms(5));
         Assert.Equal("ended", Assert.Single(outcome.Found).Phase);
     }
 
@@ -375,7 +396,8 @@ public class RecheckRunnerTests
         rig.Recording.Add(0, 30);
         rig.Recording.PartGate = new SemaphoreSlim(0);
 
-        RecheckOutcome outcome = await Run(rig, Job(0, 30), bound: TimeSpan.FromMilliseconds(200)).WaitAsync(TimeSpan.FromSeconds(10));
+        // The read never comes back: on the real clock, however slow the machine, it is over at its bound.
+        RecheckOutcome outcome = await Run(rig, Job(0, 30), bound: TimeSpan.FromMilliseconds(200), time: TimeProvider.System).WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal((Tier2States.Failed, Tier2Reasons.Timeout, 0L), (outcome.State, outcome.Reason, outcome.ResumeFromUnixMs));
         Assert.Empty(outcome.Found);
@@ -388,17 +410,28 @@ public class RecheckRunnerTests
         // was given up. It still stops at its limit, inside the control host's call and its read grant, but gives way to go on later.
         using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 0, 30) };
         rig.Recording.Add(0, 30);
-        var pacing = new RecheckPacing(() => (0, TimeSpan.Zero), () => 0, TimeProvider.System);
+        ManualTimeProvider time = Clock();
+        var pacing = new BackgroundPacing(() => (0, TimeSpan.Zero), () => 0, time, startAtFloor: true);
         var runner = new RecheckRunner(
-            rig.Worker, rig.Recording, _ => rig.NewDecoder(), () => null, () => rig.AnalysisWidth, _ => null, TimeProvider.System, NullLogger.Instance, pacing: pacing);
+            rig.Worker, rig.Recording, _ => rig.NewDecoder(), () => null, () => rig.AnalysisWidth, _ => null, time, NullLogger.Instance, pacing: pacing);
         Tier2Job job = Job(0, 30);
         job.RecheckCamera = RuntimeRig.Camera("gate", rateFps: 5);
+        TimeSpan limit = TimeSpan.FromMilliseconds(500);
 
-        // The pace starts at its floor: a frame, then the next one only seconds later.
-        RecheckOutcome outcome = await runner.RunAsync(job, "auto", () => false, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(30), default).WaitAsync(TimeSpan.FromSeconds(5));
+        Task<RecheckOutcome> running = runner.RunAsync(job, "auto", () => false, limit, TimeSpan.FromSeconds(30), default);
+
+        // The pace starts at its floor: a frame at once, the next one only seconds later. Each of the job's looks, every 100 ms, finds that frame
+        // waiting for its turn (the pace's own look and its delay set beside the job's look), until the fifth reaches the limit.
+        for (int look = 0; look < 5; look++)
+        {
+            await time.UntilAsync(t => t.ActiveTimers == 3);
+            time.Advance(TimeSpan.FromMilliseconds(100));
+        }
+
+        RecheckOutcome outcome = await running.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Equal((Tier2States.Refused, Tier2Reasons.Yielded, 0L, true), (outcome.State, outcome.Reason, outcome.ResumeFromUnixMs, outcome.RanOut));
-        Assert.True(outcome.Paced > TimeSpan.FromMilliseconds(200), $"paced {outcome.Paced}");
+        Assert.Equal(limit, outcome.Paced);
     }
 
     [Fact]
@@ -440,7 +473,9 @@ public class RecheckRunnerTests
         rig.Recording.Add(0, 30);
         int reads = 0;
 
-        RecheckOutcome outcome = await Run(rig, Job(0, 30), mustYield: () => Interlocked.Increment(ref reads) < 0, jpeg: new byte[RecheckRunner.EnoughBytes + 1]);
+        // Its looks, which see the answer full, come on the real clock.
+        RecheckOutcome outcome = await Run(
+            rig, Job(0, 30), mustYield: () => Interlocked.Increment(ref reads) < 0, jpeg: new byte[RecheckRunner.EnoughBytes + 1], time: TimeProvider.System);
 
         if (outcome.State == Tier2States.Refused)
         {
@@ -476,14 +511,18 @@ public class RecheckRunnerTests
         Assert.Equal((Tier2States.NoFootage, Tier2Reasons.Empty), (outcome.State, outcome.Reason));
     }
 
-    private static Tier2Executor Executor(ReplayRig rig, Tier2Capacity? capacity = null, Func<bool>? replayRunning = null) =>
-        new(new Tier2ModelPool([], new Tier2Limits(), TimeProvider.System, NullLogger.Instance, residentBytes: () => 0), rig.Recording, _ => rig.NewDecoder(), null, () => null,
-            new Tier2Limits(), TimeProvider.System, NullLogger.Instance)
+    private static Tier2Executor Executor(ReplayRig rig, Tier2Capacity? capacity = null, Func<bool>? replayRunning = null, ManualTimeProvider? time = null)
+    {
+        // The job's bound around the second look on the standing clock too.
+        time ??= Clock();
+        return new(new Tier2ModelPool([], new Tier2Limits(), time, NullLogger.Instance, residentBytes: () => 0), rig.Recording, _ => rig.NewDecoder(), null, () => null,
+            new Tier2Limits(), time, NullLogger.Instance)
         {
-            Recheck = Runner(rig),
+            Recheck = Runner(rig, time: time),
             Capacity = capacity,
             ReplayRunning = replayRunning,
         };
+    }
 
     private static Tier2Job WithCamera(Tier2Job job)
     {
@@ -497,12 +536,19 @@ public class RecheckRunnerTests
         using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 2, 7) };
         rig.Recording.Add(0, 10);
 
-        Tier2Reply reply = await Executor(rig).RunAsync(WithCamera(Job(0, 10)), default);
+        // Its read waits until a second has passed on the clock: that second is its wall time.
+        rig.Recording.PartGate = new SemaphoreSlim(0);
+        ManualTimeProvider time = Clock();
+        Task<Tier2Reply> running = Executor(rig, time: time).RunAsync(WithCamera(Job(0, 10)), default);
+        await time.UntilAsync(t => t.ActiveTimers > 0); // the second look's next look: it runs
+        time.Advance(TimeSpan.FromSeconds(1));
+        rig.Recording.PartGate.Release(10);
+        Tier2Reply reply = await running;
 
         Assert.Equal(Tier2States.Done, reply.State);
         Assert.Single(reply.Found);
         Assert.Equal(RecheckRunner.SubStream, reply.StreamRead);
-        Assert.True(reply.WallSeconds > 0);
+        Assert.Equal(1, reply.WallSeconds);
     }
 
     [Fact]
@@ -533,24 +579,27 @@ public class RecheckRunnerTests
         // 2026-11-29: a faces job that ran out of time kept its slot while its work was out, and every second look gave way to it until a restart.
         using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 2, 7) };
         rig.Recording.Add(0, 10);
-        using var loading = new ManualResetEventSlim();
+        var loading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var release = new ManualResetEventSlim();
         var faces = new FakeTier2Family("faces", "face")
         {
             OnLoad = () =>
             {
-                loading.Set();
+                loading.TrySetResult();
                 release.Wait(TimeSpan.FromSeconds(30));
             },
         };
         var time = new ManualTimeProvider(DateTimeOffset.UtcNow);
         using var pool = new Tier2ModelPool([faces], new Tier2Limits(), time, NullLogger.Instance, residentBytes: () => 0);
         var configuration = new AnalysisConfiguration { Cameras = { new CameraAnalysis { CameraId = "gate", Modules = { "faces" } } } };
-        var executor = new Tier2Executor(pool, rig.Recording, _ => rig.NewDecoder(), null, () => configuration, new Tier2Limits(), time, NullLogger.Instance) { Recheck = Runner(rig) };
+        var executor = new Tier2Executor(pool, rig.Recording, _ => rig.NewDecoder(), null, () => configuration, new Tier2Limits(), time, NullLogger.Instance) { Recheck = Runner(rig, time: time) };
         var facesJob = new Tier2Job { JobId = "faces-1", Module = "faces", CameraId = "gate", Klass = "detection", FromUnixMs = ReplayRig.Ms(1), ToUnixMs = ReplayRig.Ms(3) };
 
         Task<Tier2Reply> answered = executor.RunAsync(facesJob, default);
-        Assert.True(loading.Wait(TimeSpan.FromSeconds(10)));
+        await loading.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        // The job's bound is set on the clock before its time is moved past it.
+        await time.UntilAsync(t => t.ActiveTimers > 0);
         time.Advance(new Tier2Limits().JobBound);
         Assert.Equal(Tier2Reasons.Timeout, (await answered.WaitAsync(TimeSpan.FromSeconds(10))).Reason);
         Assert.Equal(1, pool.RunningAll);
@@ -578,10 +627,12 @@ public class RecheckRunnerTests
         using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 2, 7) };
         rig.Recording.Add(0, 10);
         long shed = 0;
-        var capacity = new Tier2Capacity(() => shed, () => 0, 4, TimeProvider.System);
+        // The detector's skip is seen a second after the first reading, and stays seen however long the second look takes.
+        var time = new ManualTimeProvider(T0.AddHours(1));
+        var capacity = new Tier2Capacity(() => Volatile.Read(ref shed), () => 0, 4, time);
         Assert.False(capacity.DetectorBusy);
-        SpinWait.SpinUntil(() => false, TimeSpan.FromMilliseconds(1100));
-        shed = 1;
+        time.Advance(TimeSpan.FromSeconds(1));
+        Volatile.Write(ref shed, 1);
 
         Tier2Reply reply = await Executor(rig, capacity).RunAsync(WithCamera(Job(0, 10)), default);
 

@@ -1730,7 +1730,6 @@ const intelligenceWhere = (tab: string) => ({
 });
 const INTELLIGENCE_WHERE = intelligenceWhere('detection');
 const MODELS_WHERE = intelligenceWhere('models');
-const BUDGET_WHERE = intelligenceWhere('budget');
 
 /** Where each global setting's row is: a refusal of one not in the page links to it. */
 export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
@@ -1833,23 +1832,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'detection.keep_weak': { label: english.core.detectionWeak.keep, ...INTELLIGENCE_WHERE },
   'detection.weak_floor': { label: english.core.detectionWeak.floor, ...INTELLIGENCE_WHERE },
   'detection.weak_days': { label: english.core.detectionWeak.days, ...INTELLIGENCE_WHERE },
-  // The analysis budget (1f D6), drawn while a module of recorded footage is on.
-  'analysis.tier2_hourly_seconds': {
-    label: english.core.tier2.budget.hourly,
-    ...BUDGET_WHERE,
-  },
-  'analysis.overnight_from': { label: english.core.tier2.budget.nightFrom, ...BUDGET_WHERE },
-  'analysis.overnight_to': { label: english.core.tier2.budget.nightTo, ...BUDGET_WHERE },
-  'analysis.overnight_seconds': { label: english.core.tier2.budget.night, ...BUDGET_WHERE },
 };
-
-/** The analysis budget's settings (1f D6), on Settings › Intelligence while a tier-2 module is on. */
-export const BUDGET_PATHS = [
-  'analysis.tier2_hourly_seconds',
-  'analysis.overnight_from',
-  'analysis.overnight_to',
-  'analysis.overnight_seconds',
-] as const;
 
 /** The settings of the Notifications page. */
 export const NOTIFICATIONS_PATHS = [
@@ -1880,6 +1863,5 @@ export const SECTION_PATHS: Readonly<Record<string, readonly string[]>> = {
     ...DETECTION_PATHS.filter((path) => !(EVENTS_PATHS as readonly string[]).includes(path)),
     MODEL_PATH,
     ...WEAK_PATHS,
-    ...BUDGET_PATHS,
   ],
 };

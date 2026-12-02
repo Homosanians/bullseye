@@ -40,14 +40,14 @@ service AiHostControl {
   // its reported position does not change. has is false while the camera's analysis is not running or no frame came yet.
   rpc GetPicture(PictureRequest) returns (PictureReply);
   // 1g D11: a search sentence as a vector of the asked text model, on the worker. The model loads through the tier-2 pool on the first
-  // call and unloads after the same idle time as a module's; the work is not a tier-2 job and is not counted against the hourly cap.
+  // call and unloads after the same idle time as a module's; the work is not a tier-2 job and is not counted as one.
   // Refused: module_off (the model's module is on for no camera), no_model (no text model of that name here, or it would not load),
   // unavailable (this AI host runs no tier-2 work, or the model failed), invalid (no text or no model asked).
   rpc EmbedText(TextEmbedRequest) returns (TextEmbedReply);
   // 1h Q6: enrolling a person from an uploaded photo. The faces module's detector and embedder, through its tier-2 pool, run on one
   // picture the browser decoded: only its pixels come, so no file and none of its metadata reach the AI host. Every face the detector
   // finds is counted, whatever its size; with exactly one, its crop (a fresh JPEG of the pixels), value, confidence and unit vector come
-  // back. Nothing is enhanced or upscaled, and nothing is kept. Not a tier-2 job: no queue and no hourly cap, but it takes the module's
+  // back. Nothing is enhanced or upscaled, and nothing is kept. Not a tier-2 job: no queue, but it takes the module's
   // place in the pool like one. Refused: invalid (no module, a picture over ModelLimits' test size, or rows that are not its size),
   // unknown_module, module_off (the module is on for no camera), busy, module_failed, unavailable (no tier-2 work here, or the models failed).
   rpc ReadFacePhoto(FacePhotoRequest) returns (FacePhotoReply);
@@ -335,7 +335,7 @@ message Tier2Reply {
   string state = 2;                  // done | no_footage | failed | refused
   repeated Enrichment enrichments = 3;
   double accelerator_seconds = 4;    // inside the module's models
-  double wall_seconds = 5;           // the whole job, reading and decoding included (the hourly cap counts this; Task 1)
+  double wall_seconds = 5;           // the whole job, reading and decoding included (what the usage counts; Task 1)
   // Why, when not done. refused: busy | read_busy | yielded (background work that gave its place to a live job; worth asking again), module_off | module_failed | unknown_module | invalid |
   // read_not_allowed | unavailable. no_footage: gone | not_written | start_gone | empty. failed: timeout | model | decoder | read |
   // module_failed (anything else that went wrong in the job; it counts against the module). done without a reading on an offset
@@ -363,7 +363,7 @@ message Tier2Reply {
   // A recheck job stopped before its end (reason yielded): where to go on from, on the job's timeline; found holds what it saw until then. 0: from its start.
   int64 resume_from_unix_ms = 14;
   // A recheck job: the part of wall_seconds its frames waited for their turn at the pace that keeps live frames from being skipped. Waiting
-  // costs nothing, so the hourly cap does not count it.
+  // costs nothing, so the usage does not count it.
   double paced_seconds = 15;
   // A recheck job that answered yielded because its pace stayed paused (the live cameras left it no room): the control host waits before asking
   // again. Any other yielded with a resume point (its time ran out, its answer was full, a module's job came) goes on at once.

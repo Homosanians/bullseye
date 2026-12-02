@@ -224,6 +224,9 @@ public static class Problems
     /// <summary>409: a scan for cameras is running already; the box runs one at a time. It is to be waited for or cancelled.</summary>
     public const string ScanRunning = "urn:bullseye:problem:scan-running";
 
+    /// <summary>409: a face coverage measurement's dense re-read is still going; a new one waits for it.</summary>
+    public const string MeasureRunning = "urn:bullseye:problem:measure-running";
+
     /// <summary>
     /// 429: this session has as many recording files being read at once as it may (eight), with
     /// <c>Retry-After</c>. A player reads one or two; a page that opens files and never reads them is held to this.

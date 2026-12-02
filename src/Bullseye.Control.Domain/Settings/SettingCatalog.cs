@@ -118,10 +118,6 @@ public static class SettingPaths
     public const string PlateMinHeight = "plates.min_height";
     public const string PlateFormats = "plates.formats";
     public const string PlateOwnFormats = "plates.own_formats";
-    public const string Tier2HourlySeconds = "analysis.tier2_hourly_seconds";
-    public const string OvernightFrom = "analysis.overnight_from";
-    public const string OvernightTo = "analysis.overnight_to";
-    public const string OvernightSeconds = "analysis.overnight_seconds";
     public const string EventLeadIn = "playback.event_lead_in";
     public const string ReplayMaxSeconds = "analysis.replay_max_seconds";
     public const string ReplayPrerollSeconds = "analysis.replay_preroll_seconds";
@@ -498,19 +494,6 @@ public static class SettingCatalog
     public static SettingInfo PlateOwnFormats { get; } = new(
         SettingPaths.PlateOwnFormats, GlobalOnly, "own plate formats", "Plate formats of your own, for plates no listed country has: each a name, its letters in its script and a mask (a set's letter for one of its letters, 9 for a digit, ? after either when it may be left out, spaces and dashes as on the plate). Each joins the plate formats list, where it is switched on and ranked.");
 
-    // The tier-2 budget (1f D6, D6b, Q3): one cap shared by every tier-2 module, counted in whole-job wall time (decoding included).
-    public static SettingInfo Tier2HourlySeconds { get; } = new(
-        SettingPaths.Tier2HourlySeconds, GlobalAndCamera, "seconds", "How many seconds of recorded-footage analysis (plates, faces) may run in any hour, 0 to 3600: globally Bullseye's total, on a camera that camera's share. Alerts are never held by it, only counted; other work waits for the next hour or the night.");
-
-    public static SettingInfo OvernightFrom { get; } = new(
-        SettingPaths.OvernightFrom, GlobalOnly, "HH:MM", "When the night's catch-up budget starts, in the server's time zone.");
-
-    public static SettingInfo OvernightTo { get; } = new(
-        SettingPaths.OvernightTo, GlobalOnly, "HH:MM", "When the night's catch-up budget ends, in the server's time zone; before the start means the next morning.");
-
-    public static SettingInfo OvernightSeconds { get; } = new(
-        SettingPaths.OvernightSeconds, GlobalOnly, "seconds", "How many seconds of held analysis work may run over the night, on top of the hourly cap, 0 to 86400.");
-
     // The event lead-in ("3 s for everyone"): one value for every user,
     // given to each in the session, since only admins read the settings.
     public static SettingInfo EventLeadIn { get; } = new(
@@ -760,10 +743,6 @@ public static class SettingCatalog
         PlateMinHeight,
         PlateFormats,
         PlateOwnFormats,
-        Tier2HourlySeconds,
-        OvernightFrom,
-        OvernightTo,
-        OvernightSeconds,
         EventLeadIn,
         ReplayMaxSeconds,
         ReplayPrerollSeconds,

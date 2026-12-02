@@ -27,6 +27,32 @@ public sealed class Tier2MomentsTests
     }
 
     [Fact]
+    public void A_box_cut_at_the_bottom_is_a_moment_where_the_module_allows_it_and_top_and_side_cuts_never_are()
+    {
+        // A person nearest the camera is cut at the feet, the head whole; a cut at the top or a side may cut the head itself.
+        byte[] path = PathCodec.WriteBoxes([
+            (0, new Box(0.40f, 0.30f, 0.60f, 0.70f)),
+            (1000, new Box(0.30f, 0.20f, 0.70f, 1.00f)),
+            (2000, new Box(0.30f, 0.00f, 0.70f, 0.70f)),
+            (3000, new Box(0.00f, 0.20f, 0.45f, 0.90f)),
+            (4000, new Box(0.55f, 0.20f, 1.00f, 0.90f)),
+            (5000, new Box(0.00f, 0.30f, 0.40f, 1.00f)),
+        ]);
+
+        Assert.Equal([Start.AddSeconds(1), Start], Tier2Moments.Largest(path, Start, 5, bottomCut: true));
+        Assert.Equal([Start], Tier2Moments.Largest(path, Start, 5));
+    }
+
+    [Fact]
+    public void Faces_read_the_near_moment_while_plates_keep_today_s_rule()
+    {
+        var registry = Bullseye.Control.Host.Modules.ModuleRegistry.Builtin();
+
+        Assert.True(registry.Find("faces")!.Tier2!.BottomCutMoments);
+        Assert.False(registry.Find("plates")!.Tier2!.BottomCutMoments);
+    }
+
+    [Fact]
     public void Two_moments_are_never_closer_than_the_spacing()
     {
         byte[] path = PathCodec.WriteBoxes([

@@ -19,7 +19,7 @@ public sealed record CoreReadKind(string Klass, IReadOnlyList<string> Settings, 
 public static class RecordedReadScope
 {
     /// <summary>The classes a module's own jobs are queued under: each is on for a camera where the module's switch is.</summary>
-    public static IReadOnlyList<string> ModuleClasses { get; } = [Tier2Classes.Alert, Tier2Classes.Detection, Tier2Classes.Reindex, Tier2Classes.Catchup];
+    public static IReadOnlyList<string> ModuleClasses { get; } = [Tier2Classes.Alert, Tier2Classes.Detection, Tier2Classes.Reindex, Tier2Classes.Catchup, Tier2Classes.Measure];
 
     /// <summary>The core's own classes, each with what puts it on.</summary>
     public static IReadOnlyList<CoreReadKind> CoreKinds { get; } =

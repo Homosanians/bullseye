@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bullseye-updater: the opt-in sidecar that installs a new release of Bullseye when an admin (or the schedule) asks, backs up
 # first and rolls back when the new release does not record again (spec D2-b). It is the only container that holds the Docker
-# socket; Bullseye itself never does. The Updating page (docs/docs/updating.md) says what it does for users.
+# socket; Bullseye itself never does. The Updating page (docs/src/content/docs/updating.md) says what it does for users.
 #
 # What it may touch, and nothing else:
 # - this compose project's own services, bullseye and bullseye-updater, through the install's own compose file and .env;
@@ -273,7 +273,7 @@ check_release() { # release.json is the target, of this repository, and one the 
   updater_digest="$(json_field updaterDigest "$f")" || updater_digest=""
   [[ "$updater_digest" =~ ^($sha|null)$ ]] || { updater_digest=null; refuse "release.json's updaterDigest is neither a digest nor null"; return 1; }
   got="$(json_field breaking "$f")" || got=""
-  [ "$got" = false ] || { refuse "release $to is breaking: update by hand, following its Upgrade notes and the steps under Update by hand on the Updating page (docs/docs/updating.md#update-by-hand)"; return 1; }
+  [ "$got" = false ] || { refuse "release $to is breaking: update by hand, following its Upgrade notes and the steps under Update by hand on the Updating page (docs/src/content/docs/updating.md#update-by-hand)"; return 1; }
   got="$(sed -n 's/^[[:space:]]*"schemas":.*"index":[[:space:]]*\([0-9]\{1,9\}\)[^0-9].*$/\1/p' "$f" | head -n 1)"
   index_to="${got:-null}"
 }

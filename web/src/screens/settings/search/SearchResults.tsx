@@ -12,7 +12,6 @@ import { NetworkFactsCard, PublicAddressCard } from '../NetworkSection';
 import { SectionForm, UnreadableWarning } from '../SectionForm';
 import { TimeBoxCard, TimeCamerasCard } from '../TimeSection';
 import { DetectionCard, IntelligenceModelCard, ReplaySettingsCard } from '../Intelligence';
-import { BudgetCard } from '../ModulesBudget';
 import { isAdminOnlyHref } from '../sectionList';
 import { MailServerCard } from '../MailServerCard';
 import { ModuleSettings } from '../../../modules/ModuleSettings';
@@ -225,9 +224,6 @@ export function CardView({
       return <IntelligenceModelCard scope={scope} />;
     case 'intelligence.detection':
       return <DetectionCard scope={scope} />;
-    case 'intelligence.budget':
-      // The settings alone: no backlog, so no time is said.
-      return <BudgetCard scope={scope} backlog={null} readAt={0} />;
     case 'intelligence.replay':
       return <ReplaySettingsCard scope={scope} />;
     case 'notifications.device':

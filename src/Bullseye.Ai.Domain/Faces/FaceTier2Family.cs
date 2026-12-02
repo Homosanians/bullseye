@@ -8,8 +8,8 @@ using Bullseye.Ai.Domain.Tier2;
 namespace Bullseye.Ai.Domain.Faces;
 
 /// <summary>
-/// The faces module's tier-2 family (1h Task 4, D3): in each frame the detector looks for faces in the track's box widened by
-/// <see cref="FaceModule.TargetMargin"/>; each face at least <c>faces.min_size</c> high is aligned from the frame's original pixels
+/// The faces module's tier-2 family (1h Task 4, D3): in each frame the detector looks for faces in an upright person's head crop, else in
+/// the track's box widened by <see cref="FaceModule.TargetMargin"/> (<see cref="Region"/>); each face at least <c>faces.min_size</c> high is aligned from the frame's original pixels
 /// (<see cref="FaceAlign"/>) and scored (<see cref="FaceQuality"/>); a detection that is not a face (<see cref="FaceShape"/>: the detector
 /// unsure, or landmarks no face has) is dropped first. Once the job's frames are run, the best
 /// <see cref="FaceModule.BestCrops"/> crops by quality are embedded, each answered with its own unit vector. A face below the least size
@@ -51,12 +51,35 @@ public sealed class FaceTier2Family : ITier2Family
     }
 
     /// <summary>
-    /// Where faces are looked for: the track's box widened by <see cref="FaceModule.TargetMargin"/> on each side, inside the frame; the
-    /// cut-out when the job has no box. Null when that has no pixels inside the frame.
+    /// Where faces are looked for and on what canvas. An upright person (<see cref="FaceHead.Upright"/>) whose
+    /// widened box would be shrunk onto <see cref="FaceModule.DetectorInput"/>: their head crop (<see cref="FaceHead"/>) on a canvas of its own
+    /// size up to <see cref="FaceModule.HeadCanvas"/>, so a near face keeps its pixels. Otherwise the track's box widened by
+    /// <see cref="FaceModule.TargetMargin"/> on each side, inside the frame, on <see cref="FaceModule.DetectorInput"/>: a box read unshrunk
+    /// anyway, or a person lying, bending or sitting, whose head may lie anywhere in it; the cut-out when the job has no box. The
+    /// faces found are in the frame's pixels either way, and aligned from them. Null when the region has no pixels inside the frame.
     /// </summary>
-    public static PixelRect? Region(Tier2Frame frame)
+    public static (PixelRect Region, int Canvas)? Region(Tier2Frame frame)
     {
         ArgumentNullException.ThrowIfNull(frame);
+        if (Whole(frame) is not { } whole)
+        {
+            return null;
+        }
+
+        if (frame.Target is { } person
+            && FaceHead.Upright(person, frame.Frame.Height)
+            && Math.Max(whole.Width, whole.Height) > FaceModule.DetectorInput
+            && FaceHead.Region(person, frame.Frame.Width, frame.Frame.Height) is { } head)
+        {
+            return (head, FaceModule.HeadCanvas);
+        }
+
+        return (whole, FaceModule.DetectorInput);
+    }
+
+    /// <summary>The track's box widened by <see cref="FaceModule.TargetMargin"/> on each side, inside the frame; the cut-out without a box.</summary>
+    private static PixelRect? Whole(Tier2Frame frame)
+    {
         PixelRect box = frame.Target ?? frame.Area.Source;
         int x = frame.Target is null ? 0 : (int)Math.Round(box.Width * FaceModule.TargetMargin);
         int y = frame.Target is null ? 0 : (int)Math.Round(box.Height * FaceModule.TargetMargin);
@@ -119,9 +142,14 @@ public sealed class FaceTier2Family : ITier2Family
         public IReadOnlyList<Tier2Finding> Run(Tier2Frame frame, CancellationToken cancellation)
         {
             ArgumentNullException.ThrowIfNull(frame);
+            if (frame.Measure)
+            {
+                // A measurement reads the head crop at its own resolution and keeps nothing (FaceMeasure).
+                return frame.Enhanced || FaceMeasure.Read(frame, stages.Detector, cancellation) is not { } measured ? [] : [measured];
+            }
 
             // Never on an enhanced or upscaled picture: refused before the detector sees it.
-            if (frame.Enhanced || Region(frame) is not { } region)
+            if (frame.Enhanced || Region(frame) is not (var region, var canvas))
             {
                 return [];
             }
@@ -133,7 +161,7 @@ public sealed class FaceTier2Family : ITier2Family
             bool missing = wanted && !middle && FaceModule.MiddleTierForced(frame.Settings);
             var found = new List<Tier2Finding>();
             Body? body = null;
-            foreach (FaceBox face in stages.Detector.Detect(frame.Frame, region, cancellation))
+            foreach (FaceBox face in stages.Detector.Detect(frame.Frame, region, canvas, cancellation))
             {
                 bool small = face.Rect.Height < least;
                 if ((small && !middle) || face.Rect.Width <= 0 || face.Landmarks.Count != FaceAlign.Template.Count)
@@ -253,6 +281,11 @@ public sealed class FaceTier2Family : ITier2Family
         public IReadOnlyList<Tier2Conclusion> Conclude(IReadOnlyList<Tier2Finding> found, CancellationToken cancellation)
         {
             ArgumentNullException.ThrowIfNull(found);
+            if (found.Any(finding => finding.Kind == FaceMeasure.Kind))
+            {
+                return FaceMeasure.Conclude(found);
+            }
+
             var faces = new List<(int Index, Aligned Face)>();
             for (int i = 0; i < found.Count; i++)
             {

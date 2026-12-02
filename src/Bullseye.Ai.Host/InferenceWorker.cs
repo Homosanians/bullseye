@@ -287,12 +287,15 @@ public sealed class InferenceWorker : IDisposable
     /// <summary>
     /// The live frames the worker took since it started, and the time they waited in their slots behind the second look, added up. A live frame's
     /// share is the second look's detector time while it waited (<see cref="Rechecks"/>), at most its own wait: a frame queued behind live frames
-    /// that a second-look inference pushed back waited behind it too. What the second look's pace (<see cref="Tier2.RecheckPace"/>) reads.
+    /// that a second-look inference pushed back waited behind it too. What the second look's pace (<see cref="Tier2.BackgroundPace"/>) reads.
     /// </summary>
     public (long Frames, TimeSpan WaitedBehindRecheck) LiveWait => (Interlocked.Read(ref _liveFrames), TimeSpan.FromTicks(Interlocked.Read(ref _liveWaitTicks)));
 
     /// <summary>The second look's time in the detector, which live frames are stamped with as they go into their slots.</summary>
     public RecheckLedger Rechecks { get; } = new();
+
+    /// <summary>A module's background tier-2 work computing, which live frames are stamped with as they go into their slots.</summary>
+    public ModuleWorkLedger ModuleWork { get; } = new();
 
     /// <summary>
     /// Whether a live frame replaced in its slot at <paramref name="now"/> (Stopwatch ticks) is a skip the second look caused: the second look held the

@@ -3,7 +3,7 @@ import type { PushState } from '../../push/pushSetup';
 import { formatClock, formatDateWords } from '../../time/boxTime';
 
 /**
- * Where the docs explain push. The docs site's address is the one `docs/docusaurus.config.ts`
+ * Where the docs explain push. The docs site's address is the one `docs/astro.config.mjs`
  * builds for; its Push notifications section.
  */
 export const PUSH_DOCS_URL = 'https://bullseye.invalid/notifications#push-notifications';

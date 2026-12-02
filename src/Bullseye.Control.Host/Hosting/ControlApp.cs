@@ -1040,7 +1040,7 @@ public static class ControlApp
                 services.GetRequiredService<TimeProvider>());
         });
 
-        // 1f Task 9: the persistent tier-2 queue, its dispatcher and budget, and the read grants it sends with each job (key rotated at start).
+        // 1f Task 9: the persistent tier-2 queue, its dispatcher, and the read grants it sends with each job (key rotated at start).
         builder.Services.AddSingleton(services => new Tier2.Tier2JobStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services =>
         {
@@ -1114,6 +1114,22 @@ public static class ControlApp
             services.GetRequiredService<PrivacyMasks>().Changed += handler.Changed;
             return handler;
         });
+        // The face coverage measurement: its measure jobs' answers are only counted, never stored. One per module whose
+        // tier-2 kind is a face, so a missing or failed faces manifest leaves none (a bad manifest disables only its module).
+        builder.Services.AddSingleton<IReadOnlyList<Faces.FaceCoverageRuns>>(services =>
+        [
+            .. services.GetRequiredService<ModuleRegistry>().All.Where(module => module.Tier2?.Kind == FaceSightingStore.Kind).Select(module => new Faces.FaceCoverageRuns(
+                module,
+                services.GetRequiredService<ObjectStore>(),
+                services.GetRequiredService<EnrichmentStore>(),
+                services.GetRequiredService<SettingsStore>(),
+                services.GetRequiredService<Tier2.Tier2JobStore>(),
+                services.GetRequiredService<TimeProvider>(),
+                camera => services.GetRequiredService<MediaLink>().LastStatus?.Streams
+                    .FirstOrDefault(stream => stream.CameraId == camera && stream.Role == Bullseye.Contracts.Media.StreamRole.Main) is { Width: > 0, Height: > 0 } main
+                        ? (main.Width, main.Height)
+                        : null)),
+        ]);
         builder.Services.AddSingleton<IReadOnlyList<Tier2.ITier2Results>>(services =>
         [
             .. services.GetRequiredService<IReadOnlyList<AppearanceIngest>>(),
@@ -1166,6 +1182,9 @@ public static class ControlApp
             // 1g Task 9: a track on a camera some live filter with the module's condition kinds covers is alert work (D2).
             RulesOn = (camera, module) => RulesOnFor(services.GetRequiredService<ModuleRegistry>(), services.GetRequiredService<FilterCache>().Current(), camera, module,
                 services.GetRequiredService<TimeProvider>().GetUtcNow()),
+            // A module whose answers have their own rule of when a track is settled (faces) decides whether its second pass is queued.
+            ModuleSettles = (module, objectId) => services.GetRequiredService<IReadOnlyList<Tier2.ITier2Results>>()
+                .FirstOrDefault(results => results.ModuleId == module)?.Settles(objectId),
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Enqueuer>());
         // 1g Task 7: the scene jobs of every module whose manifest declares scenes (D7): a review item's start (ours or the camera's), a
@@ -1283,6 +1302,7 @@ public static class ControlApp
                 ? Domain.Modules.ModuleSettingValues.For(manifest, services.GetRequiredService<SettingsStore>().Resolve(camera).Settings)
                 : new Dictionary<string, string>(StringComparer.Ordinal),
             Results = services.GetRequiredService<IReadOnlyList<Tier2.ITier2Results>>(),
+            Measures = [.. services.GetRequiredService<IReadOnlyList<Faces.FaceCoverageRuns>>()],
             Reindex = services.GetRequiredService<Tier2.ReindexJobs>(),
             CatchUp = services.GetRequiredService<Tier2.CatchUpSweep>(),
             Recheck = services.GetRequiredService<Tier2.RecheckResults>(),
@@ -1809,6 +1829,7 @@ public static class ControlApp
         Tier2.Tier2Api.Map(api);
         Tier2.StaticPlacesApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         Tier2.ReindexApi.Map(api);
+        Faces.FaceCoverageApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         SmartSearchApi.Map(api, app.Services);
         ReplayApi.Map(api);
         I18nApi.Map(api);
@@ -2119,7 +2140,7 @@ public static class ControlApp
     /// <summary>
     /// Whether a live filter could fire on a module's read on a camera (1f Q3, 1g D2): the filter of a subscription not paused, or of a rule
     /// that acts now, holds a condition kind the module contributes (its manifest's <c>contributes.filterConditions</c>) and covers the
-    /// camera. Its tier-2 work there is then alert work, never held by the hourly cap. Core code names no module: the kinds are the manifest's.
+    /// camera. Its tier-2 work there is then alert work, first in the queue. Core code names no module: the kinds are the manifest's.
     /// </summary>
     internal static bool RulesOnFor(ModuleRegistry registry, FilterSnapshot snapshot, string camera, string module, DateTimeOffset now)
     {

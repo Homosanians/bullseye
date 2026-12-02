@@ -287,6 +287,13 @@
   }
 }
 
+.signInFooter {
+  display: flex;
+  justify-content: center;
+  width: var(--size-modal);
+  max-width: 100%;
+}
+
 .signInTitle {
   margin: 0;
   font-size: var(--font-size-page-title);
@@ -1122,7 +1129,6 @@
   border-radius: var(--radius-control);
   background: var(--color-surface-page);
   color: var(--color-text-primary);
-  font: inherit;
 }
 
 /*

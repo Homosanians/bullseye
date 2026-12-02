@@ -138,10 +138,6 @@ public static class SettingsCodec
         new Plain<int>(SettingPaths.PlateMinHeight, layer => layer.PlateMinHeight, (layer, value) => layer with { PlateMinHeight = value }, Kinds.Int, settings => settings.PlateMinHeight),
         new Reference<IReadOnlyList<string>>(SettingPaths.PlateFormats, layer => layer.PlateFormats, (layer, value) => layer with { PlateFormats = value }, Kinds.Labels, settings => settings.PlateFormats),
         new Reference<IReadOnlyList<OwnPlateFormat>>(SettingPaths.PlateOwnFormats, layer => layer.PlateOwnFormats, (layer, value) => layer with { PlateOwnFormats = value }, Kinds.OwnPlateFormats, settings => settings.PlateOwnFormats),
-        new Plain<int>(SettingPaths.Tier2HourlySeconds, layer => layer.Tier2HourlySeconds, (layer, value) => layer with { Tier2HourlySeconds = value }, Kinds.Int, settings => settings.Tier2HourlySeconds),
-        new Reference<string>(SettingPaths.OvernightFrom, layer => layer.OvernightFrom, (layer, value) => layer with { OvernightFrom = value }, Kinds.Text, settings => settings.OvernightFrom),
-        new Reference<string>(SettingPaths.OvernightTo, layer => layer.OvernightTo, (layer, value) => layer with { OvernightTo = value }, Kinds.Text, settings => settings.OvernightTo),
-        new Plain<int>(SettingPaths.OvernightSeconds, layer => layer.OvernightSeconds, (layer, value) => layer with { OvernightSeconds = value }, Kinds.Int, settings => settings.OvernightSeconds),
         new Plain<TimeSpan>(SettingPaths.EventLeadIn, layer => layer.EventLeadIn, (layer, value) => layer with { EventLeadIn = value }, Kinds.Seconds, settings => settings.EventLeadIn),
         new Plain<TimeSpan>(SettingPaths.ReplayMaxSeconds, layer => layer.ReplayMax, (layer, value) => layer with { ReplayMax = value }, Kinds.Seconds, settings => settings.ReplayMax),
         new Plain<TimeSpan>(SettingPaths.ReplayPrerollSeconds, layer => layer.ReplayPreroll, (layer, value) => layer with { ReplayPreroll = value }, Kinds.Seconds, settings => settings.ReplayPreroll),
@@ -349,6 +345,9 @@ public static class SettingsCodec
     /// A box that stored them reads and saves its settings as before, and the next save leaves them out.</item>
     /// <item><c>alerts.disabled_rules</c>: a mode's list of alert rules to switch off, retired with Home and Away (spec 2026-11-23). A project decision
     /// moved those rules onto filters, so the ids named nothing; a filter's Mode condition does the job.</item>
+    /// <item><c>analysis.tier2_hourly_seconds</c> (global or a camera's), <c>analysis.overnight_from</c>, <c>analysis.overnight_to</c> and
+    /// <c>analysis.overnight_seconds</c>: the owner removed the tier-2 hourly cap and the overnight budget on 2026-11-30 (the detector sat idle for half
+    /// an hour behind the cap while moments waited); background work is paced by the live load instead.</item>
     /// </list>
     /// </summary>
     private static readonly (string Path, string? Value)[] Retired =
@@ -358,6 +357,10 @@ public static class SettingsCodec
         ("alerts.arm_schedule", null),
         ("alerts.disabled_rules", null),
         (SettingPaths.CountedEvents, null),
+        ("analysis.tier2_hourly_seconds", null),
+        ("analysis.overnight_from", null),
+        ("analysis.overnight_to", null),
+        ("analysis.overnight_seconds", null),
     ];
 
     /// <summary>
