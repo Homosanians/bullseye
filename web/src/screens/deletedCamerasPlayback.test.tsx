@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import { useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { parseRoute } from '../App';
-import { createApiClient } from '../api/client';
+import { createApiClient, type Fetch } from '../api/client';
 import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import { withoutFollow } from './withoutFollow';
@@ -46,12 +46,12 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-function renderRoute(fetchBytes: FetchBytes) {
+function renderRoute(fetchBytes: FetchBytes, wrap: (fetch: Fetch) => Fetch = (fetch) => fetch) {
   const sockets = fakeSockets();
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   const box = createMockControlPlane(NOW);
   render(
-    <ApiContext value={createApiClient({ fetch: withoutFollow(box.fetch) })}>
+    <ApiContext value={createApiClient({ fetch: wrap(withoutFollow(box.fetch)) })}>
       <LiveSocketContext value={sockets.create}>
         <FetchBytesContext value={fetchBytes}>
           <WithTopBar>
@@ -106,6 +106,29 @@ test('a deleted camera opened without a moment opens in Playback, never live', a
   window.location.hash = '#/live/bakery';
   const { opened } = renderRoute(unavailable);
 
+  await waitFor(() => {
+    expect(window.location.hash).toMatch(/^#\/live\/bakery\?at=\d+/);
+  });
+  expect(opened('bakery')).toHaveLength(0);
+});
+
+test('a deleted camera opened without a moment opens no live stream while its moment is found', async () => {
+  // The moment comes from the camera's coverage: held here, as long as a slow box would take.
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  window.location.hash = '#/live/bakery';
+  const { opened } = renderRoute(unavailable, (fetch) => async (input, init) => {
+    if (input.includes('/devices/bakery/coverage')) await held;
+    return fetch(input, init);
+  });
+
+  await screen.findByRole('heading', { level: 2, name: 'Bakery' });
+  // Past the 300 ms a tile waits for the live settings before it connects.
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  expect(opened('bakery')).toHaveLength(0);
+  release();
   await waitFor(() => {
     expect(window.location.hash).toMatch(/^#\/live\/bakery\?at=\d+/);
   });
