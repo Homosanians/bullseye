@@ -149,6 +149,34 @@ public sealed class FaceCorrectionTests
         Assert.DoesNotContain("Person A", host.Logs.Text, StringComparison.Ordinal);
     }
 
+    /// <summary>One more face of the track, a moment after its first, with its crop file and vector.</summary>
+    private static void AnotherFace(ControlHostFixture host, string track, float[] vector)
+    {
+        ObjectRow row = host.Services.GetRequiredService<ObjectStore>().Find(track)!;
+        var enrichments = host.Services.GetRequiredService<EnrichmentStore>();
+        string id = enrichments.NewId();
+        DateTimeOffset at = row.Start.AddSeconds(1);
+        string crop = new FaceCropStore(host.Services.GetRequiredService<EnrichmentCropStore>(), "faces")
+            .WriteSighting(row.CameraId, at, id, [0xFF, 0xD8, 80, 0xFF, 0xD9]);
+        Assert.True(enrichments.Add(new Bullseye.Control.Host.Store.Enrichment(id, track, "faces", "face", "recorded", "scrfd", "1",
+            """{"quality":0.8,"size_px":120}""", 0.1, null, crop, at, at)));
+        Assert.True(host.Services.GetRequiredService<EmbeddingStore>().Add(new Embedding(id, "object", track, "faces", "face", "arcface", "1", vector, at)));
+    }
+
+    [Fact]
+    public async Task A_track_said_not_to_be_a_person_is_never_settled_on_them_so_it_keeps_its_second_look()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string a = await PersonAsync(host, "Person A", Track(host, "gate", FaceOf(1)));
+        string track = Track(host, "gate", FaceOf(1, 0.04));
+        AnotherFace(host, track, FaceOf(1, 0.05));
+        Assert.True(Ingest(host).Settles(track));
+
+        await Json(await host.Client.PostAsJsonAsync($"{SightingsPath}/{track}/not-person", new { identityId = a }), HttpStatusCode.OK);
+
+        Assert.False(Ingest(host).Settles(track));
+    }
+
     [Fact]
     public async Task A_negative_holds_through_a_re_index_and_a_decision_taken_again()
     {
