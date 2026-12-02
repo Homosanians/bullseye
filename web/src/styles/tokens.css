@@ -191,6 +191,7 @@
   /* Where the page starts under the top bar: the status bar's inset (the app is drawn under it), the bar and the connection strip. */
   --shell-top: calc(env(safe-area-inset-top, 0px) + var(--size-topbar) + var(--shell-notice));
   --size-touch: 48px;                     /* the target of a phone sheet's title bar, close and bar items */
+  --size-touch-target: 44px;              /* a finger's target that is not a control: a chip's remove, a grip, a pad cell, a phone's menu row (README rule 10) */
   --size-sheet-bar: 56px;                 /* a phone sheet's title bar */
   --size-sheet-max: 85%;                  /* the most of the screen's height a phone sheet from the bottom edge takes */
   --size-strip: 100px;                    /* the thumbnail strip of the stacked one-camera view */

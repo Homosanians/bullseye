@@ -194,6 +194,12 @@ import { PhoneRowSpecimen } from './PhoneRowSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
 import { PtzSwitchSpecimen } from './PtzSwitchSpecimen';
 import { SectionTabsSpecimen } from './SectionTabsSpecimen';
+import {
+  HairlineSpecimen,
+  LabelBudgetSpecimen,
+  TouchTargetSpecimen,
+  ZeroCountSpecimen,
+} from './ConsistencySpecimen';
 import { DeletedFootageSpecimen } from './DeletedFootageSpecimen';
 import { RemoveCameraFootageSpecimen } from './RemoveCameraFootageSpecimen';
 import {
@@ -890,6 +896,10 @@ export function DesignSystemPage() {
         <TopBarOrderPattern />
         <ModeButtonPattern />
         <ThemeMenuPattern />
+        <HairlinePattern />
+        <TouchTargetPattern />
+        <ZeroCountPattern />
+        <LabelBudgetPattern />
         <ModeSchedulePattern />
         <ModeAutotrackPattern />
         <ModeCaptionPattern />
@@ -3904,6 +3914,54 @@ function ModeButtonPattern() {
       rule="The mode button (modes plan, Task 2; components.md, ModeButton): in the top bar before the health indicator, a borderless button with the mode's icon and words, House Home mode or DoorOpen Away mode (never the bare name: a site may be called Home), its tooltip the reason (Away, switched by Anna, until 18:00); on a phone the icon alone, a 44 px target named Mode: Away. Its box is there from the first frame: skeletons while the mode is asked, and if it could not be read, the button disabled with the reason on its tooltip; never an empty gap that moves the health indicator. It is a mode, never a status: no dot, no warning tone. It opens a Popover (a BottomSheet on a phone): the state line; for a user who may switch, Home | Away (a SegmentedControl, the focus on it), How long (a RadioGroup: Until the schedule changes (18:00), the default, or Until I change it; hidden when no change is ahead), the primary Switch to Away, busy until Bullseye answers, the popup closing on success; a refusal is marked on the button that asked (saveFailure: its ring, the reason on its tooltip and in its description, its label kept), the popup staying open, never an ErrorBlock or a Try again; Back to the schedule while a switch holds, its refusal marked the same way. A view-only user sees the state line only. Don't: the mode as a coloured badge or dot beside the health indicator; a one-tap flip with no hold choice; Mode · Away."
     >
       <ModeButtonSpecimen />
+    </Block>
+  );
+}
+
+function HairlinePattern() {
+  return (
+    <Block
+      id="hairline"
+      title="A hairline is the hairline token"
+      rule="Every divider, rule and edge of one line takes --border-width (foundations.md, Lines); a sheet never writes 1px solid. designSystem.test.ts refuses it."
+    >
+      <HairlineSpecimen />
+    </Block>
+  );
+}
+
+function TouchTargetPattern() {
+  return (
+    <Block
+      id="touch-target"
+      title="A finger's target is the touch-target token"
+      rule="A target that is not a control (a chip's remove, a grip, a pad cell, a phone's menu row) is at least --size-touch-target, 44 px; a control grows by itself on touch (--size-control). Never 44px written out (README rule 10); designSystem.test.ts refuses it."
+    >
+      <TouchTargetSpecimen />
+    </Block>
+  );
+}
+
+function ZeroCountPattern() {
+  return (
+    <Block
+      id="zero-count"
+      title="A zero takes no state colour"
+      rule="A count of cameras or problems in a state takes that state's colour only while it is above zero; a zero is plain text (README rule 8: colour carries meaning)."
+    >
+      <ZeroCountSpecimen />
+    </Block>
+  );
+}
+
+function LabelBudgetPattern() {
+  return (
+    <Block
+      id="label-budget"
+      title="A label is three words at most"
+      rule="A setting's label names it in three words at most, with one figure on its row; what it limits, its range and when it applies go in its (i) (writing.md, Short)."
+    >
+      <LabelBudgetSpecimen />
     </Block>
   );
 }

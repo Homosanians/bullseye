@@ -190,13 +190,13 @@ test('a whole-number field refuses a fraction, as the box would', async () => {
     socket.text(end());
   });
   fireEvent.click(screen.getByRole('button', { name: 'Try other values' }));
-  fireEvent.change(screen.getByLabelText('Frames a second, at most'), {
+  fireEvent.change(screen.getByLabelText('Frame rate limit'), {
     target: { value: '2.5' },
   });
   expect(screen.getByText('From 1 to 10')).toBeInTheDocument();
   expect(screen.getByTestId('replay-again')).toBeDisabled();
   // A fraction where the field takes one (Least score) still replays.
-  fireEvent.change(screen.getByLabelText('Frames a second, at most'), { target: { value: '3' } });
+  fireEvent.change(screen.getByLabelText('Frame rate limit'), { target: { value: '3' } });
   fireEvent.change(screen.getByLabelText('Least score'), { target: { value: '0.55' } });
   fireEvent.click(screen.getByTestId('replay-again'));
   await waitFor(() => {
