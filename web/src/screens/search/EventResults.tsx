@@ -4,6 +4,7 @@ import type { EventHit, FeedShow } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
+import { TitleCount, countOf } from '../../components/TitleCount';
 import { cx } from '../../components/cx';
 import { isRouteMissing } from '../coverageServed';
 import { ZoneClock } from '../zoneClock';
@@ -85,12 +86,6 @@ export function daysOf(hits: readonly EventHit[], now: number, zone: string): Da
   }
   const byDay = [...days.values()].sort((a, b) => b.key.localeCompare(a.key));
   return critical.hits.length > 0 ? [critical, ...byDay] : byDay;
-}
-
-export function countWords(count: number, more: boolean): string {
-  const text = count.toLocaleString('en-US');
-  if (more) return `${text}+ results`;
-  return count === 1 ? '1 result' : `${text} results`;
 }
 
 /** The first result in view, and its top on the screen. */
@@ -306,8 +301,11 @@ export function EventResults({
   return (
     <>
       <div ref={list} className={search.stale ? styles.stale : undefined} aria-busy={search.stale}>
-        <p className={styles.count}>
-          {total === null ? countWords(loaded, hasMore) : countWords(total.count, total.more)}
+        <p className={styles.resultsHead}>
+          <TitleCount
+            title="Results"
+            count={total === null ? countOf(loaded, hasMore) : countOf(total.count, total.more)}
+          />
         </p>
         {loaded === 0 ? (
           <div className={styles.state}>

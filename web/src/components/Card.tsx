@@ -3,10 +3,13 @@ import { useId, type ReactNode } from 'react';
 import { cx } from './cx';
 import { Icon } from './Icon';
 import styles from './Card.module.css';
+import { TitleCount, type CountValue } from './TitleCount';
 
 export interface CardProps {
   /** Header title. Without it the card is a plain container. */
   title?: string;
+  /** How many the card holds, after its title (`TitleCount`): "Health 3", "History 5+". */
+  count?: CountValue;
   icon?: LucideIcon;
   /** Content at the right end of the header, such as a text link. */
   action?: ReactNode;
@@ -24,6 +27,7 @@ export interface CardProps {
 
 export function Card({
   title,
+  count,
   icon,
   action,
   status,
@@ -34,6 +38,7 @@ export function Card({
   className,
 }: CardProps) {
   const titleId = useId();
+  const named = count === undefined ? title : <TitleCount title={title} count={count} />;
 
   return (
     <section
@@ -46,11 +51,11 @@ export function Card({
           <h2 id={titleId}>
             {href ? (
               <a href={href} className={styles.titleLink}>
-                {title}
+                {named}
                 <Icon icon={ChevronRight} size="sm" />
               </a>
             ) : (
-              title
+              named
             )}
           </h2>
           {status}

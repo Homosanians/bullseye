@@ -13,6 +13,7 @@ import { Badge } from '../components/Badge';
 import { BottomSheet } from '../components/BottomSheet';
 import { Icon } from '../components/Icon';
 import { InfoTip } from '../components/InfoTip';
+import { TitleCount } from '../components/TitleCount';
 import {
   cameraStates,
   formatAge,
@@ -289,7 +290,7 @@ export function SystemCards({
         <section className={styles.systemCard} aria-labelledby={`${columnId}-cameras`}>
           <div className={styles.cardTitleLine}>
             <h2 id={`${columnId}-cameras`} className={styles.cardTitle}>
-              Cameras ({devices.length})
+              <TitleCount title="Cameras" count={devices.length} />
             </h2>
             <InfoTip about="Cameras">With warnings also counts cameras listed above.</InfoTip>
           </div>

@@ -5,6 +5,7 @@ import { cx } from './cx';
 import { Icon } from './Icon';
 import { InfoTip } from './InfoTip';
 import styles from './CheckboxTree.module.css';
+import { Count } from './TitleCount';
 
 export interface CheckboxTreeItem {
   id: string;
@@ -316,9 +317,7 @@ export function CheckboxTree({
                   <>
                     {ownBox}
                     {item.count !== undefined && (
-                      <span className={styles.count} aria-hidden="true">
-                        {item.count}
-                      </span>
+                      <Count count={item.count} className={styles.rowCount} aria-hidden />
                     )}
                     {item.trailing !== undefined && (
                       <span className={styles.trailing}>{item.trailing}</span>

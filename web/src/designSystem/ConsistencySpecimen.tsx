@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import { TitleCount } from '../components/TitleCount';
 import { DoDont } from './DoDont';
 
 /*
@@ -130,6 +131,43 @@ export function ZeroCountSpecimen() {
       bad={{
         example: <States zeroColour="var(--color-text-warning)" />,
         why: 'a zero in a status colour: it asks for attention that nothing needs.',
+      }}
+    />
+  );
+}
+
+const HEADS: CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: 'var(--space-6)',
+  color: 'var(--color-text-primary)',
+};
+
+const DRAWN: CSSProperties = { fontWeight: 'var(--font-weight-bold)' };
+
+const MUTED: CSSProperties = { color: 'var(--color-text-tertiary-small)' };
+
+export function TitleCountSpecimen() {
+  return (
+    <DoDont
+      good={{
+        example: (
+          <div style={HEADS}>
+            <TitleCount title="Cameras" count={10} />
+            <TitleCount title="Health" count={3} />
+            <TitleCount title="Results" count="50+" />
+          </div>
+        ),
+        why: 'one part: the title in bold, the count after it, regular, muted and tabular.',
+      }}
+      bad={{
+        example: (
+          <div style={HEADS}>
+            <span style={DRAWN}>Cameras (10)</span>
+            <span style={MUTED}>50+ results</span>
+          </div>
+        ),
+        why: 'each screen its own count: brackets on one, the count first and in words on another.',
       }}
     />
   );

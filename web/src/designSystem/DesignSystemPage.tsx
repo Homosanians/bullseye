@@ -197,6 +197,7 @@ import { SectionTabsSpecimen } from './SectionTabsSpecimen';
 import {
   HairlineSpecimen,
   LabelBudgetSpecimen,
+  TitleCountSpecimen,
   TouchTargetSpecimen,
   ZeroCountSpecimen,
 } from './ConsistencySpecimen';
@@ -900,6 +901,7 @@ export function DesignSystemPage() {
         <TouchTargetPattern />
         <ZeroCountPattern />
         <LabelBudgetPattern />
+        <TitleCountPattern />
         <ModeSchedulePattern />
         <ModeAutotrackPattern />
         <ModeCaptionPattern />
@@ -3950,6 +3952,18 @@ function ZeroCountPattern() {
       rule="A count of cameras or problems in a state takes that state's colour only while it is above zero; a zero is plain text (README rule 8: colour carries meaning)."
     >
       <ZeroCountSpecimen />
+    </Block>
+  );
+}
+
+function TitleCountPattern() {
+  return (
+    <Block
+      id="title-count"
+      title="A count follows its title"
+      rule="Every heading with a count is one part, TitleCount: the title in bold, then the count in regular weight, muted and tabular, --space-2 after it (Cameras 10, Health 3, Results 50+). Never in brackets, never the count first in words. A page title, a Card's count and a Collapsible's count all draw it; designSystem.test.ts refuses a .count class in any other sheet."
+    >
+      <TitleCountSpecimen />
     </Block>
   );
 }

@@ -113,8 +113,13 @@ function renderSearch({
   return { box, sent, sockets, user: userEvent.setup(), ...view };
 }
 
-const COUNT = /^[\d,]+\+? results?$/;
-const loaded = () => screen.findByText(COUNT);
+/** The title of the count over the results (TitleCount): "Results 50+". */
+const COUNT = 'Results';
+/** The count over the results, title and figure ("Results 50+"), once the results are in. */
+const loaded = async () => {
+  const title = await screen.findByText(COUNT);
+  return title.parentElement ?? title;
+};
 /** The results, one element each, whatever the layout. */
 const results = () =>
   [...document.querySelectorAll<HTMLElement>('section section[aria-label] > ul > li')].filter(
@@ -734,7 +739,8 @@ function arriving(id: string, overrides: Partial<BoxEventModel> = {}): BoxEventM
 }
 
 /** The count's number, as the line above the results says it. */
-const countOf = () => Number(screen.getByText(COUNT).textContent.replace(/\D/g, ''));
+const countOf = () =>
+  Number((screen.getByText(COUNT).parentElement?.textContent ?? '').replace(/\D/g, ''));
 const resultIds = () => results().map((item) => item.dataset.eventId);
 const settle = () =>
   act(async () => {
