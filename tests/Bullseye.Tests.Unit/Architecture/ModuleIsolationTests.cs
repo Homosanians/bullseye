@@ -5,7 +5,7 @@ using Bullseye.Tests.Unit.Contracts;
 namespace Bullseye.Tests.Unit.Architecture;
 
 /// <summary>
-/// Open/closed for modules (the amendment): core code never names a module. Adding one is its manifest
+/// Open/closed for modules: core code never names a module. Adding one is its manifest
 /// and its own folder (<c>web/src/modules/&lt;id&gt;/</c>), with no core edit. The scan reads the control host outside its
 /// manifests (<c>Modules/manifests/</c>, the only place a module is named on the server), the whole control domain, and the web app outside
 /// each module's folder, for a module's id in
@@ -18,7 +18,7 @@ namespace Bullseye.Tests.Unit.Architecture;
 public partial class ModuleIsolationTests
 {
     /// <summary>
-    /// The modules whose code is the core's, by id, and why: their manifest fits them to the shape (a switch, UI only when on,
+    /// The modules whose code is the core's, by id, and why: their manifest fits them to the module shape (a switch, UI only when on,
     /// their data deleted as one action), while their code stays where it was. The spec keeps detection in the open core.
     /// </summary>
     private static readonly Dictionary<string, string> CoreModules = new(StringComparer.Ordinal)
@@ -64,7 +64,7 @@ public partial class ModuleIsolationTests
     [Fact]
     public void The_known_list_only_shrinks()
     {
-        // Lower this when an entry goes; raising it is a decision for the owner (the amendment), with a dated reason.
+        // Lower this when an entry goes; raising it is a decision for the maintainers, with a dated reason.
         const int KnownAtMost = 12;
         Assert.True(Known.Count <= KnownAtMost, $"{Known.Count} files name a module outside its folder; at most {KnownAtMost} may.");
         Assert.All(Known.Values, why => Assert.Matches(@"^\d{4}-\d{2}-\d{2}: ", why));
@@ -73,7 +73,7 @@ public partial class ModuleIsolationTests
     [Fact]
     public void Only_detection_is_a_core_module()
     {
-        // Raising this is a decision for the owner (the amendment): every other module is its manifest and its folder.
+        // Raising this is a decision for the maintainers: every other module is its manifest and its folder.
         Assert.Equal(["detection"], CoreModules.Keys);
         Assert.All(CoreModules.Values, why => Assert.Matches(@"^\d{4}-\d{2}-\d{2}: ", why));
         Assert.All(CoreModules.Keys, id => Assert.NotNull(ModuleRegistry.Builtin().Find(id)));

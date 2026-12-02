@@ -320,7 +320,7 @@ public sealed class CameraStoreTests : IDisposable
     public void A_secret_sealed_before_the_streams_own_login_existed_opens_without_one()
     {
         _store.Add(Camera("gate"), Secret());
-        // Exactly what a store of the version before a project decision wrote: no StreamUser, no StreamPassword.
+        // Exactly what a store of the version before stream credentials wrote: no StreamUser, no StreamPassword.
         byte[] old = new SecretBox(Key, SecretPurposes.CameraCredential).Seal(
             Encoding.UTF8.GetBytes("{\"User\":\"viewer\",\"Password\":\"sim-password\",\"Main\":\"rtsp://192.0.2.10:554/main\",\"Sub\":null}"),
             Encoding.UTF8.GetBytes("gate"));

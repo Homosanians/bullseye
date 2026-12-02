@@ -579,7 +579,7 @@ public static class AlertRulesApi
             errors.Add(new FieldError("schedule", "Must be seven days of 24 hours, each 0 or 1, Monday first."));
         }
 
-        // A cached app of before a project decision sends priority (urgent is critical); the new name wins when both come.
+        // A cached app from before urgency replaced priority sends priority (urgent is critical); the new name wins when both come.
         NoticeLevel urgency = NoticeLevel.Normal;
         switch (request.Urgency ?? request.Priority)
         {

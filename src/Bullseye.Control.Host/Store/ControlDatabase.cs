@@ -279,7 +279,7 @@ public sealed class ControlDatabase : IDisposable
         ) WITHOUT ROWID;
         """,
 
-        // 7: A project decision. Live views, their filled slots, and each user's order of All cameras. The first migration with a trigger.
+        // 7: Live views, their filled slots, and each user's order of All cameras. The first migration with a trigger.
         """
         CREATE TABLE live_views (
             id TEXT PRIMARY KEY,
@@ -368,10 +368,10 @@ public sealed class ControlDatabase : IDisposable
         WHERE json_valid(json) AND json_type(json, '$."detection.motion_source"') IS NOT NULL;
         """,
 
-        // 12: A project decision. The event footage mode replaces retention.event_days at every layer that stored it: a number becomes the
+        // 12: The event footage mode replaces retention.event_days at every layer that stored it: a number becomes the
         // days mode with both streams' days equal to it (1 to 3650), the explicit "same as the total days" (null) becomes off, and
         // anything else is dropped, so the layer inherits. A global layer whose event days chose fixed days before the strategy
-        // existed keeps them, as the strategy upgrade of a project decision would have read them. retention.alert_hq_days and
+        // existed keeps them, as the retention strategy upgrade would have read them. retention.alert_hq_days and
         // retention.event_share are no longer settings and are dropped. A touched layer takes a new revision.
         """
         UPDATE settings
@@ -397,7 +397,7 @@ public sealed class ControlDatabase : IDisposable
             AND (json_type(json, '$."retention.alert_hq_days"') IS NOT NULL OR json_type(json, '$."retention.event_share"') IS NOT NULL);
         """,
 
-        // 13: A project decision. The wanted audio codecs replace audio.auto_aac at every layer that stored it: on becomes ["AAC"]; a camera's
+        // 13: The wanted audio codecs replace audio.auto_aac at every layer that stored it: on becomes ["AAC"]; a camera's
         // own off becomes its own empty list, so a global on still does not reach it; a global off, or anything else, is dropped, so the
         // layer inherits (the built-in value is empty). A touched layer takes a new revision.
         """
@@ -411,7 +411,7 @@ public sealed class ControlDatabase : IDisposable
         WHERE json_valid(json) AND json_type(json, '$."audio.auto_aac"') IS NOT NULL;
         """,
 
-        // 14: A project decision. Alert rules decide what alerts. The rules are made from today's zones, settings and matrix by the one-shot day one
+        // 14: Alert rules decide what alerts. The rules are made from today's zones, settings and matrix by the one-shot day one
         // at the first start (DayOneMigration: SQL cannot make the rules' ids), which also moves detection.ptz_away_alerts into them.
         // matrix_from names the detector rows a user without a row of the rule takes their push from: the rows its alerts went by before.
         """
@@ -443,7 +443,7 @@ public sealed class ControlDatabase : IDisposable
         END;
         """,
 
-        // 15: A project decision. "Mute this rule for 1 h", per user: the user's notices of the rule wait until until_ms; the
+        // 15: "Mute this rule for 1 h", per user: the user's notices of the rule wait until until_ms; the
         // feed still collects. A mute goes with its user and with its rule.
         """
         CREATE TABLE rule_mutes (
@@ -454,7 +454,7 @@ public sealed class ControlDatabase : IDisposable
         ) WITHOUT ROWID;
         """,
 
-        // 16: A project decision. Personal views of the Alerts feed: a user's own saved filters, the feed's tabs. A view has no priority,
+        // 16: Personal views of the Alerts feed: a user's own saved filters, the feed's tabs. A view has no priority,
         // review state or actions; it goes with its user. At most 20 per user, names unique per user whatever the case.
         """
         CREATE TABLE feed_views (
@@ -473,7 +473,7 @@ public sealed class ControlDatabase : IDisposable
         END;
         """,
 
-        // 17: A project decision, the filters copy. One entity, the filter: conditions as typed JSON with a version, a revision raised on every change
+        // 17: The filters copy. One entity, the filter: conditions as typed JSON with a version, a revision raised on every change
         // of them. A private filter has its owner and goes with them (the key cascades); a public one belongs to the box (no owner) and keeps
         // created_by for the record, with no key, so it stays when its creator goes. Built-in filters are rows with fixed ids, never deleted.
         // Each user places filters for themselves (filter_places: order, pin, hide), never someone else's private one. At most 100 private
@@ -550,7 +550,7 @@ public sealed class ControlDatabase : IDisposable
                 CAST(strftime('%s', 'now') AS INTEGER) * 1000, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
         """,
 
-        // 18: A project decision, the subscriptions copy. A subscription is one user's "notify me about this filter": its channels (a JSON array of
+        // 18: The subscriptions copy. A subscription is one user's "notify me about this filter": its channels (a JSON array of
         // channel names), level, break between notices (null: the camera's notifications.break_time), quiet hours (seven days of 24 hours, as a
         // schedule), who set it, whether its user may leave it, and until when it is paused. One per user and filter; it goes with its
         // user and with its filter. There is no "only while armed" (Armed is deferred). The system filters (built_in 'system:<trigger>')
@@ -589,7 +589,7 @@ public sealed class ControlDatabase : IDisposable
         END;
         """,
 
-        // 19: A project decision, the rules copy. A rule on a filter is an admin's record on top of it: its kind, its params (typed JSON
+        // 19: The rules copy. A rule on a filter is an admin's record on top of it: its kind, its params (typed JSON
         // with a version), on or off, off until a moment (then on again by itself), and who made it (null: the migration). It goes with its
         // filter. The kind has no CHECK: a later action (ptz_autotrack, webhook, mqtt, siren) is a new kind, never a change of this table.
         // The one-shot FilterRuleMigration fills it from today's alert rules.
@@ -608,7 +608,7 @@ public sealed class ControlDatabase : IDisposable
         CREATE INDEX filter_rules_by_filter ON filter_rules (filter_id);
         """,
 
-        // 20: A project decision, the switchover. One stamp for the filters, the subscriptions and the rules on filters: every write of any of
+        // 20: The switchover. One stamp for the filters, the subscriptions and the rules on filters: every write of any of
         // them, by whatever path (a store, a sync inside an old route's write, a migration, a cascade), raises it. The readers at event time
         // (the dispatcher's subscriptions, the rules' reader) keep them in memory and read them again only when the stamp has moved.
         """
@@ -625,7 +625,7 @@ public sealed class ControlDatabase : IDisposable
         CREATE TRIGGER filter_rules_stamp_delete AFTER DELETE ON filter_rules BEGIN UPDATE filter_stamp SET stamp = stamp + 1; END;
         """,
 
-        // 21: A project decision, the switchover (owner's decision): a filter's note, a short line about how it came to be, for example the limits a feed view
+        // 21: The switchover (owner's decision): a filter's note, a short line about how it came to be, for example the limits a feed view
         // had that filters dropped ("Rule limit removed: open the Front door filter instead."). Null for most filters.
         """
         ALTER TABLE filters ADD COLUMN note TEXT;
@@ -853,7 +853,7 @@ public sealed class ControlDatabase : IDisposable
             kind TEXT NOT NULL CHECK (kind IN ('zone', 'object_mask', 'motion_mask')),
             points TEXT NOT NULL,          -- JSON [[x,y],…], fractions 0..1
             labels TEXT NOT NULL DEFAULT '[]',
-            schedule TEXT,                 -- an alert zone's from before a project decision, for day one only
+            schedule TEXT,                 -- an alert zone's from before alert rules, for day one only
             min_box_height REAL,
             color TEXT NOT NULL,
             updated_ms INTEGER NOT NULL,
@@ -890,7 +890,7 @@ public sealed class ControlDatabase : IDisposable
             kind TEXT NOT NULL CHECK (kind IN ('zone', 'object_mask', 'motion_mask', 'privacy_mask')),
             points TEXT NOT NULL,          -- JSON [[x,y],…], fractions 0..1
             labels TEXT NOT NULL DEFAULT '[]',
-            schedule TEXT,                 -- an alert zone's from before a project decision, for day one only
+            schedule TEXT,                 -- an alert zone's from before alert rules, for day one only
             min_box_height REAL,
             color TEXT NOT NULL,
             updated_ms INTEGER NOT NULL,

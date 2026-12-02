@@ -15,7 +15,7 @@ using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// A project decision, the rules copy: today's alert rules become rules on their filters, once, in one transaction, after the subscriptions copy: a priority rule from each
+/// The rules copy: today's alert rules become rules on their filters, once, in one transaction, after the subscriptions copy: a priority rule from each
 /// rule's priority, a keep-footage rule wherever its matches make "alert" footage today, an admin's live mute as the rules off
 /// until it ends. Only admins write rules.
 /// </summary>
@@ -83,7 +83,7 @@ public sealed class FilterRuleMigrationTests : IDisposable
         FilterRuleCopy? copy = Migration().Run();
         IReadOnlyList<FilterRule> all = new FilterRuleStore(_database, _time).All();
 
-        // ("only a"): a mute is notifications only, for everyone, admins included. Ada and Bob (admins) muted the door rule,
+        // A mute is notifications only, for everyone, admins included. Ada and Bob (admins) muted the door rule,
         // Usera (viewer) the quiet one, and a mute of the camera events rule has ended: each is only its user's own pause; every rule acts.
         Assert.Equal(0, copy!.Muted);
         Assert.All(all, rule => Assert.Null(rule.OffUntil));

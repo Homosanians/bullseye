@@ -3,7 +3,7 @@ using Bullseye.Control.Domain.Settings;
 namespace Bullseye.Tests.Unit.Control;
 
 /// <summary>
-/// The event footage settings of the mode (off, days, share), each stream's days, the share of the space, and the
+/// The event footage settings: the mode (off, days, share), each stream's days, the share of the space, and the
 /// quality with its own split.
 /// </summary>
 public class EventFootageSettingsTests

@@ -91,8 +91,8 @@ internal static class SyntheticScene
 }
 
 /// <summary>
-/// The camera's zoom curve: the phase correlation that measures how far a small turn shifts the picture, and the curve of narrowings it gives (decision: the
-/// ), read between and beyond its points, with the 1 + 7 × level guess where none was measured.
+/// The camera's zoom curve: the phase correlation that measures how far a small turn shifts the picture, and the curve of narrowings it gives,
+/// read between and beyond its points, with the 1 + 7 × level guess where none was measured.
 /// </summary>
 public class PtzZoomCurveTests
 {

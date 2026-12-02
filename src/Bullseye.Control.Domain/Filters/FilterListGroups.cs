@@ -7,7 +7,7 @@ namespace Bullseye.Control.Domain.Filters;
 public sealed record FilterListGroup(string Id, string Label, int Order);
 
 /// <summary>
-/// The filter groups (an additive extension point of the amendment): the core's four, and any a module adds beside them. A module's
+/// The filter groups (an additive extension point, so modules add groups side by side): the core's four, and any a module adds beside them. A module's
 /// group comes in through its declaration (a field of a later manifest schema), never by core code naming the module; the core here names
 /// none. Pure: the host builds it once from what is registered.
 /// </summary>

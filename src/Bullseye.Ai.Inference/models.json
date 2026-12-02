@@ -231,7 +231,7 @@
       "trainingData": "not stated; 'global' (its config lists 65 countries plus Unknown, Russia not among them)",
       "runtimes": [ "onnx" ]
     },
-    // The CTC reader of full Cyrillic (the plate scripts comparison, 2026-11-14: Russia and full Cyrillic first). It reads
+    // The CTC reader of full Cyrillic (chosen by a comparison of the plate scripts; Russia and full Cyrillic first). It reads
     // only the formats whose letters cct-xs-v2 cannot give (Mongolia's Б Г Д Э Ө Ү З, an admin's own Cyrillic format); every format
     // written in the Latin twins, Russia's among them, stays with cct-xs-v2. On the comparison's 300 invented full-Cyrillic plates: 100 %
     // format-constrained, 295 through the gate of 0.1 with none wrong, and none of 300 invented Latin plates kept; 18 ms on the build PC,

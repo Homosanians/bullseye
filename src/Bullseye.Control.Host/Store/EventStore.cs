@@ -338,7 +338,7 @@ public sealed class EventStore(LogDatabase database, TimeProvider time, BestFram
             command.Parameters.AddWithValue("$before", query.BeforeId);
         }
 
-        // The  one filter: leave-out lists, and "In zone" and labels through the event's objects.
+        // The one filter beyond the lanes: leave-out lists, and "In zone" and labels through the event's objects.
         if (query.Filter is { } filter && new FilterSql(command, "$f").Where(filter, "camera_id", "source", "kind", "o.event_id = events.id") is { Length: > 0 } filtered)
         {
             where.Add(filtered);

@@ -198,10 +198,10 @@ message RetentionSettings {
   // is overwritten in place and its picture is kept. Absent: the video's retention, so audio goes
   // with its segment. 1 to 100000; outside that, no audio is expired early.
   optional int32 audio_retention_days = 8;
-  // No longer read (a project decision replaced it with event_mode): alert footage is event footage like
+  // No longer read (event_mode replaced it): alert footage is event footage like
   // any other. A sender of this revision leaves it absent.
   optional int32 alert_hq_days = 9;
-  // No longer read (a project decision replaced it with event_space_percent). A sender of this revision
+  // No longer read (event_space_percent replaced it). A sender of this revision
   // leaves it absent.
   optional int32 event_percent = 10;
   // Under both strategies: how event footage (CameraEventFootage's ranges) is kept. Unspecified: see
@@ -685,7 +685,7 @@ message StorageStatus {
   // the field, which deletes by days.
   RetentionStrategy strategy = 10;
   // The figures of every stream that has footage, ordered by camera id, main before sub. Under the
-  // space strategy: its budget and estimated history. Under the days strategy (since a project decision,
+  // space strategy: its budget and estimated history. Under the days strategy (since the event footage mode,
   // so that the settings page can show what event footage costs): its used bytes and its rates
   // only, with budget_bytes 0 and no estimated_days. A media core older than that sends none
   // under days.
@@ -1188,7 +1188,7 @@ message CameraEventFootage {
   optional int64 open_from_unix_ms = 4;
   // The starts of the part of these ranges that alerts protect (events whose review item is an alert, pre- and
   // post-roll included), inclusive. They count toward the 100,000 ranges and are checked as the other ranges are,
-  // but since a project decision retention no longer reads them: alert footage is event footage like any other. As many
+  // but since the event footage mode retention no longer reads them: alert footage is event footage like any other. As many
   // as alert_end_unix_ms. Absent: no footage of the camera is an alert's.
   repeated int64 alert_start_unix_ms = 5;
   // The ends of the alert ranges, inclusive, as end_unix_ms. Not before the start at the same position.

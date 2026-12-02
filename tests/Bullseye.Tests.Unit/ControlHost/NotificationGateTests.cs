@@ -52,7 +52,7 @@ public sealed partial class NotificationGateTests(ITestOutputHelper output)
         // The subscriptions' channels become each user's channels for each level, every one that differs keeping its own
         // as an override; once, after the re-run, as the box's start runs it. Not one notice changes.
         DeliveryChannelsMove moved = subscribed.Host.Services.GetRequiredService<DeliveryChannelsMigration>().Run()!;
-        // A project decision at the end of the chain (the two copies, the re-run, the channels): the urgency moves to the filters and every
+        // The urgency move at the end of the chain (the two copies, the re-run, the channels): the urgency moves to the filters and every
         // subscription gets the nudge that keeps its level. Still not one notice changes.
         UrgencyMove urgency = new UrgencyMigration(subscribed.Host.Services.GetRequiredService<ControlDatabase>(), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
             afterCameraAlarms: false).Run()!;

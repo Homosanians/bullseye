@@ -15,7 +15,7 @@ using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// A project decision, the subscriptions copy: today's matrix becomes subscriptions, once, in one transaction. Every row a user has in effect today (their own, or the
+/// The subscriptions copy: today's matrix becomes subscriptions, once, in one transaction. Every row a user has in effect today (their own, or the
 /// default of their role, or an alert rule's row taken from the rows it was made from) that sends by some channel becomes a subscription to
 /// that row's filter with the same channels and break; a mute becomes a pause; the rules that pushed only while armed are audited and
 /// counted for the admins' one-time notice at the flip.

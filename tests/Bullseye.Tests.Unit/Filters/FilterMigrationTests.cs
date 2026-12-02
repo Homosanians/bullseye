@@ -14,7 +14,7 @@ using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// A project decision, the filters copy: a box with today's rules, views, mutes, matrix rows and review marks becomes a box with filters, and loses nothing. The
+/// The filters copy: a box with today's rules, views, mutes, matrix rows and review marks becomes a box with filters, and loses nothing. The
 /// fixture starts at schema 16 (before filters) and opens at the latest, as an update does.
 /// </summary>
 public sealed class FilterMigrationTests : IDisposable

@@ -1,7 +1,7 @@
 namespace Bullseye.Control.Domain.Filters;
 
 /// <summary>
-/// The event is a face that names no one (the "an unknown face"): a module's read event whose data's
+/// The event is a face that names no one ("an unknown face"): a module's read event whose data's
 /// <see cref="DataKey"/> is <c>true</c>, written by the module's ingest for every face it could not name (a suggestion included: a
 /// suggestion is never a name). An event of any other kind has no such key and never passes.
 /// </summary>
