@@ -9,12 +9,11 @@ import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { CellStack } from '../../components/CellStack';
 import { Table, type TableColumn } from '../../components/Table';
-import { useModuleOn } from '../../modules/useModules';
 import { formatDateTime } from '../../time/boxTime';
-import { describeError } from '../errors';
-import { formatPercent } from '../format';
-import { figure } from './systemWords';
-import styles from './system.module.css';
+import { describeError } from '../../screens/errors';
+import { formatPercent } from '../../screens/format';
+import { figure } from '../../screens/system/systemWords';
+import styles from '../../screens/system/system.module.css';
 
 /** While its dense re-read still reads, the measurement is asked again this often. */
 export const FACE_COVERAGE_POLL_MS = 30_000;
@@ -240,19 +239,18 @@ function rereadColumns(
 /**
  * The System page's face coverage card: the latest measurement of where good
  * faces are lost, per camera, read only. Numbers alone: no face, name or picture. Drawn for an admin
- * while face recognition is on, with or without a result: before the first it says so and offers
+ * (the System page's card slot draws it only while face recognition is on), with or without a result: before the first it says so and offers
  * Run; after, Run again. The button carries the wait (busy while Bullseye answers and while the
  * measurement runs); the server's own days and sample are used.
  */
-export function FaceCoverageView({
+export function SystemCard({
   cameras,
 }: {
   cameras: readonly { id: string; name: string }[];
 }): JSX.Element | null {
   const { t } = useTranslation('core');
   const { isAdmin } = usePermissions();
-  const on = useModuleOn('faces');
-  const shown = isAdmin && on;
+  const shown = isAdmin;
   const { latest, start, starting, refusal } = useFaceCoverage(shown);
   if (!shown || latest.state === 'loading') return null;
   const names = new Map(cameras.map((camera) => [camera.id, camera.name]));

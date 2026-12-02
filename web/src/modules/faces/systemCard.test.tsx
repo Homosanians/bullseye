@@ -1,13 +1,14 @@
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, test, vi } from 'vitest';
 import { ApiError, createApiClient, type ApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
 import { PROBLEM_MEASURE_RUNNING, type FaceCoverageReport } from '../../api/types';
-import manifest from '../../modules/faces/manifest.json';
+import manifest from './manifest.json';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
-import { FaceCoverageView } from './FaceCoverage';
+import { SystemCard } from './systemCard';
+import { SystemCardSlots } from '../systemCards';
 
 const NOW = Date.UTC(2026, 10, 30, 12, 0);
 
@@ -24,7 +25,7 @@ async function mockClient(): Promise<ApiClient> {
 function renderView(client: ApiClient, cameras: { id: string; name: string }[] = []) {
   return render(
     <ApiContext value={client}>
-      <FaceCoverageView cameras={cameras} />
+      <SystemCard cameras={cameras} />
     </ApiContext>,
   );
 }
@@ -102,7 +103,7 @@ test('a non-admin never sees the card, and nothing is asked', async () => {
   const { container } = render(
     <ApiContext value={{ ...client, getFaceCoverage }}>
       <AsAdmin me={{ ...ADMIN_ME, isAdmin: false }}>
-        <FaceCoverageView cameras={[]} />
+        <SystemCard cameras={[]} />
       </AsAdmin>
     </ApiContext>,
   );
@@ -137,4 +138,28 @@ test('a dense re-read is a second table beside the normal reads', async () => {
   for (const header of ['Best face', 'Normal face', 'Gained', 'Best at']) {
     expect(within(table).getAllByText(header).length).toBeGreaterThan(0);
   }
+});
+
+test('the System page slot draws the card only while face recognition is on', async () => {
+  const mock = createMockControlPlane(NOW, { catalogued: manifest.models });
+  const client = createApiClient({ fetch: (input, init) => mock.fetch(input, init) });
+  render(
+    <ApiContext value={client}>
+      <AsAdmin>
+        <SystemCardSlots cameras={[]} />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  await new Promise((settle) => setTimeout(settle, 20));
+  expect(screen.queryByRole('region', { name: 'Face coverage' })).toBeNull();
+  cleanup();
+
+  render(
+    <ApiContext value={await mockClient()}>
+      <AsAdmin>
+        <SystemCardSlots cameras={[]} />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  expect(await screen.findByRole('region', { name: 'Face coverage' })).toBeInTheDocument();
 });
