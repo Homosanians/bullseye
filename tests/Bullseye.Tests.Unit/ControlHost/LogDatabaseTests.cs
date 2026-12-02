@@ -146,6 +146,8 @@ public sealed class LogDatabaseTests
             InsertRows(old, 5);
         }
 
+        byte[] before = File.ReadAllBytes(path);
+
         // Migration four is real and runs; the fifth fails half way, after a statement that would delete the rows.
         IReadOnlyList<string> failing = [.. LogDatabase.Migrations.Take(4), "DELETE FROM events; CREATE TABLE broken (;"];
         using (LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance, failing))
@@ -154,6 +156,8 @@ public sealed class LogDatabaseTests
             Assert.Throws<LogDatabaseRefusedException>(() => database.Connect().Dispose());
         }
 
+        // Undone whole: the file has every byte it had (review of PR 571).
+        Assert.Equal(before, File.ReadAllBytes(path));
         Assert.Equal("3", RawScalar(path, "SELECT value FROM meta WHERE key = 'schema_version';"));
         Assert.Equal(5L, RawScalar(path, "SELECT COUNT(*) FROM events;"));
         Assert.Equal(0L, RawScalar(path, "SELECT COUNT(*) FROM sqlite_master WHERE name = 'objects';"));
@@ -196,7 +200,9 @@ public sealed class LogDatabaseTests
 
         foreach (int version in new[] { 1, 2, 3 })
         {
-            File.WriteAllText(path + FormattableString.Invariant($".v{version}.bak"), "copy " + version);
+            string copy = path + FormattableString.Invariant($".v{version}.bak");
+            File.WriteAllText(copy, "copy " + version);
+            File.SetLastWriteTimeUtc(copy, DateTime.UtcNow.AddHours(version - 10));
         }
 
         string[] others =
@@ -252,6 +258,143 @@ public sealed class LogDatabaseTests
         }
 
         Assert.Equal(4, Directory.GetFiles(directory.Path, LogDatabase.FileName + ".v*.bak").Length);
+    }
+
+    [Fact]
+    public void The_copy_just_taken_stays_when_older_copies_hold_higher_versions()
+    {
+        // Review of PR 571: v20 and v21 copies are there and a v15 file was put back; its migration's copy is the newest written, and stays.
+        using var directory = new TempDirectory();
+        var time = new ManualTimeProvider(LogsHarness.Start);
+        string path = Path.Combine(directory.Path, LogDatabase.FileName);
+        using (LogDatabase old = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(15)]))
+        {
+            InsertRows(old, 3);
+        }
+
+        foreach ((int version, int hoursAgo) in new[] { (20, 48), (21, 24) })
+        {
+            string copy = path + FormattableString.Invariant($".v{version}.bak");
+            File.WriteAllText(copy, "copy " + version);
+            File.SetLastWriteTimeUtc(copy, DateTime.UtcNow.AddHours(-hoursAgo));
+        }
+
+        using (LogDatabase database = LogDatabase.Open(path, time, NullLogger.Instance))
+        {
+            Assert.Null(database.Problem);
+        }
+
+        Assert.Equal(3L, RawScalar(path + ".v15.bak", "SELECT COUNT(*) FROM events;"));
+        Assert.Equal("copy 21", File.ReadAllText(path + ".v21.bak"));
+        Assert.False(File.Exists(path + ".v20.bak"));
+    }
+
+    [Fact]
+    public void A_logs_file_a_crash_left_open_is_read_through_its_log_and_a_newer_one_is_kept_as_it_is()
+    {
+        // The version is only in the log a crash left beside the file: the look reads it there, and refuses without writing either.
+        using var directory = new TempDirectory();
+        string crashed = CrashedWithLog(directory.Path, "UPDATE meta SET value = '99' WHERE key = 'schema_version';");
+        byte[] file = File.ReadAllBytes(crashed);
+        byte[] log = File.ReadAllBytes(crashed + "-wal");
+
+        using (LogDatabase database = LogDatabase.Open(crashed, new ManualTimeProvider(LogsHarness.Start), NullLogger.Instance))
+        {
+            Assert.Contains("schema version 99", database.Problem, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(file, File.ReadAllBytes(crashed));
+        Assert.Equal(log, File.ReadAllBytes(crashed + "-wal"));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(crashed)!, "*.bak*"));
+    }
+
+    [Fact]
+    public void A_logs_file_a_crash_left_open_is_copied_with_the_rows_of_its_log_before_its_migration()
+    {
+        using var directory = new TempDirectory();
+        string crashed = CrashedWithLog(directory.Path, FormattableString.Invariant(
+            $"INSERT INTO events (id, source, kind, camera_id, severity, start_ms, end_ms, message, data, updated_ms) VALUES ('{7:x12}0000000000000000', 'system', 'camera_offline', 'gate', 'warning', 7, 8, 'm', '{{}}', 7);"));
+
+        using (LogDatabase database = LogDatabase.Open(crashed, new ManualTimeProvider(LogsHarness.Start), NullLogger.Instance))
+        {
+            Assert.Null(database.Problem);
+            Assert.Equal(3L, Scalar(database, "SELECT COUNT(*) FROM events;"));
+        }
+
+        Assert.Equal(3L, RawScalar(crashed + ".v3.bak", "SELECT COUNT(*) FROM events;"));
+    }
+
+    [Fact]
+    public void No_refusal_names_the_data_directory()
+    {
+        // Review of PR 571: the reason reaches health; the path is in the Error line only.
+        using var directory = new TempDirectory();
+        var time = new ManualTimeProvider(LogsHarness.Start);
+        string path = Path.Combine(directory.Path, LogDatabase.FileName);
+        using (LogDatabase old = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(3)]))
+        {
+            InsertRows(old, 1);
+        }
+
+        List<string?> problems = [];
+        using (LogDatabase failed = LogDatabase.Open(path, time, NullLogger.Instance, [.. LogDatabase.Migrations.Take(4), "CREATE TABLE broken (;"]))
+        {
+            problems.Add(failed.Problem);
+        }
+
+        using (LogDatabase full = LogDatabase.Open(path, time, NullLogger.Instance, LogDatabase.Migrations, _ => 0))
+        {
+            problems.Add(full.Problem);
+        }
+
+        string corrupt = Path.Combine(directory.Path, "corrupt-" + LogDatabase.FileName);
+        File.WriteAllText(corrupt, new string('x', 4096), Encoding.ASCII);
+        using (LogDatabase unreadable = LogDatabase.Open(corrupt, time, NullLogger.Instance))
+        {
+            problems.Add(unreadable.Problem);
+        }
+
+        Assert.All(problems, problem =>
+        {
+            Assert.NotNull(problem);
+            Assert.DoesNotContain(directory.Path, problem, StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    /// <summary>
+    /// A version-3 logs file as a crash leaves it: <paramref name="sql"/> committed to its log and never folded into the file, the
+    /// file, its log and the log's index copied while the connection was open. Returns the copy's path, in a directory of its own.
+    /// </summary>
+    private static string CrashedWithLog(string directory, string sql)
+    {
+        string live = Path.Combine(directory, "live", LogDatabase.FileName);
+        using (LogDatabase old = LogDatabase.Open(live, new ManualTimeProvider(LogsHarness.Start), NullLogger.Instance, [.. LogDatabase.Migrations.Take(3)]))
+        {
+            InsertRows(old, 2);
+        }
+
+        string crashed = Path.Combine(directory, "crashed", LogDatabase.FileName);
+        Directory.CreateDirectory(Path.GetDirectoryName(crashed)!);
+        var builder = new SqliteConnectionStringBuilder { DataSource = live, Pooling = false };
+        using (var connection = new SqliteConnection(builder.ToString()))
+        {
+            connection.Open();
+            using (SqliteCommand command = connection.CreateCommand())
+            {
+                command.CommandText = "PRAGMA wal_autocheckpoint = 0; " + sql;
+                command.ExecuteNonQuery();
+            }
+
+            foreach (string suffix in new[] { string.Empty, "-wal", "-shm" })
+            {
+                using var from = new FileStream(live + suffix, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var to = new FileStream(crashed + suffix, FileMode.CreateNew, FileAccess.Write);
+                from.CopyTo(to);
+            }
+        }
+
+        Assert.True(new FileInfo(crashed + "-wal").Length > 0);
+        return crashed;
     }
 
     /// <summary>The database and its lock file, and nothing else: no file set aside, no copy, no log left beside it.</summary>
