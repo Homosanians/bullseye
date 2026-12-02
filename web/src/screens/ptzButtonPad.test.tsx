@@ -189,7 +189,11 @@ test('a camera that takes neither a move nor a step has no pad', async () => {
 
 test('the buttons are at least 44 px, in the stylesheet', () => {
   const css = readFileSync(join(__dirname, 'ptz', 'ptz.module.css'), 'utf8');
-  expect(css).toMatch(/--cell:\s*max\(44px,/);
+  // A pad cell is a finger's target: the touch-target token, which the tokens make 44 px.
+  expect(css).toMatch(/--cell:\s*max\(var\(--size-touch-target\),/);
+  const tokens = readFileSync(join(__dirname, '..', 'styles', 'tokens.css'), 'utf8');
+  const touch = /--size-touch-target:\s*(\d+)px/.exec(tokens)?.[1];
+  expect(Number(touch)).toBeGreaterThanOrEqual(44);
   expect(css).toMatch(/\.ptzDir\s*\{[^}]*width:\s*var\(--cell\)/);
   expect(css).toMatch(/\.ptzDir\s*\{[^}]*height:\s*var\(--cell\)/);
 });
