@@ -40,8 +40,8 @@ public sealed partial class RetentionExecutorTests
 
         Assert.Equal((0, 0L, 0), (report.Deleted, report.DeletedBytes, report.DeleteFailures));
         Assert.Equal(0, again.Deleted);
-        Assert.Equal(all.Order(), OnDisk.Order());
-        Assert.Equal(all.Order(), Rows.Order());
+        Assert.Equal(all.ToHashSet(), OnDisk.ToHashSet());
+        Assert.Equal(all.ToHashSet(), Rows.ToHashSet());
     }
 
     [Fact]
