@@ -10,11 +10,15 @@
 
 const TRIED_KEY = 'bullseye:stale-build-reload';
 
+/** How long a reload may take to happen before the screen says it could not be loaded. */
+export const RELOAD_GRACE_MS = 3_000;
+
 /** The page itself, so a test can stand in for the reload. */
 export const page = {
   reload: () => {
     window.location.reload();
   },
+  readEntry: (): Promise<string | null> => Promise.resolve(null),
 };
 
 /**

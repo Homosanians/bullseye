@@ -3,15 +3,21 @@ import userEvent from '@testing-library/user-event';
 import { Suspense, lazy } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { page } from './staleBuild';
+import { RELOAD_GRACE_MS, page } from './staleBuild';
 
 /*
- * A tab left open across an update still runs the old build: the screens it has not opened yet are
- * files the server no longer has, so their import fails. The page reloads once, for the new build;
- * if that does not help, the screen says so and offers Reload, and nothing loops.
+ * A screen's code that cannot be fetched is either a tab left open across an update (the server
+ * has a new build and no longer the old files) or a server out of reach (a restart during a deploy,
+ * a phone off its Wi-Fi). Only the first is mended by a reload, and only once: the page asks the
+ * server for its index.html and reloads when it names another entry script than the one running.
+ * Otherwise the shell stays and the screen offers Reload, so an installed app never lands on the
+ * browser's offline page.
  */
 
-/** A screen whose code is gone, as the browser says it (Chrome's words). */
+const RUNNING = './assets/index-old.js';
+const NEWER = './assets/index-new.js';
+
+/** A screen whose code could not be fetched, as the browser says it (Chrome's words). */
 function goneScreen() {
   return lazy(() =>
     Promise.reject(
@@ -33,19 +39,39 @@ function renderScreen(Screen: ReturnType<typeof lazy>) {
 }
 
 let reload: ReturnType<typeof vi.fn<() => void>>;
+let entryScript: HTMLScriptElement;
 
 beforeEach(() => {
   window.sessionStorage.clear();
+  entryScript = document.createElement('script');
+  entryScript.type = 'module';
+  entryScript.setAttribute('src', RUNNING);
+  document.head.append(entryScript);
   reload = vi.fn<() => void>();
   vi.spyOn(page, 'reload').mockImplementation(reload);
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 
 afterEach(() => {
+  entryScript.remove();
   vi.restoreAllMocks();
 });
 
-test('a screen whose code is gone after an update reloads the page, once, and says nothing', async () => {
+test('Bullseye out of reach (offline, restarting): no reload, the shell stays and the screen offers Reload', async () => {
+  vi.spyOn(page, 'readEntry').mockRejectedValue(new TypeError('Failed to fetch'));
+
+  renderScreen(goneScreen());
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('This screen could not be loaded.');
+  expect(reload).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
+test('a new build on the server (its index.html names another entry): the page reloads once and says nothing', async () => {
+  vi.spyOn(page, 'readEntry').mockResolvedValue(NEWER);
+
   renderScreen(goneScreen());
 
   await waitFor(() => {
@@ -54,26 +80,44 @@ test('a screen whose code is gone after an update reloads the page, once, and sa
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
-test('when the reloaded page fails the same way, the screen offers Reload and does not reload by itself', async () => {
-  // The first page: it reloads.
+test('the same build on the server: no reload, the screen offers Reload', async () => {
+  vi.spyOn(page, 'readEntry').mockResolvedValue(RUNNING);
+
+  renderScreen(goneScreen());
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('This screen could not be loaded.');
+  expect(reload).not.toHaveBeenCalled();
+});
+
+test('a page that already reloaded for this build does not reload again: the screen offers Reload', async () => {
+  vi.spyOn(page, 'readEntry').mockResolvedValue(NEWER);
   const first = renderScreen(goneScreen());
   await waitFor(() => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
   first.unmount();
 
-  // The page after the reload, the same build (the server still has no such file): no second reload.
+  // The page after the reload still runs the old entry (a cache kept it): no loop.
   renderScreen(goneScreen());
-  const alert = await screen.findByRole('alert');
-  expect(alert).toHaveTextContent('This screen could not be loaded.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('This screen could not be loaded.');
   expect(reload).toHaveBeenCalledTimes(1);
-
-  // Reload is the person's own choice.
-  await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
-  expect(reload).toHaveBeenCalledTimes(2);
 });
 
-test('a screen that throws for another reason does not reload: it says so and can be tried again', async () => {
+test('a reload that does not happen (the person stayed to keep their edits) leaves the screen offering Reload, never blank', async () => {
+  vi.spyOn(page, 'readEntry').mockResolvedValue(NEWER);
+
+  renderScreen(goneScreen());
+
+  await waitFor(() => {
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+  expect(
+    await screen.findByRole('alert', {}, { timeout: RELOAD_GRACE_MS + 2_000 }),
+  ).toHaveTextContent('This screen could not be loaded.');
+});
+
+test('a screen that throws for another reason does not ask the server: it says so and can be tried again', async () => {
+  const readEntry = vi.spyOn(page, 'readEntry').mockResolvedValue(NEWER);
   function Broken(): never {
     throw new Error('the screen broke');
   }
@@ -85,10 +129,12 @@ test('a screen that throws for another reason does not reload: it says so and ca
 
   expect(await screen.findByRole('alert')).toHaveTextContent('This screen stopped working');
   expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  expect(readEntry).not.toHaveBeenCalled();
   expect(reload).not.toHaveBeenCalled();
 });
 
 test('without session storage to remember the try, the page does not reload: the screen offers Reload', async () => {
+  vi.spyOn(page, 'readEntry').mockResolvedValue(NEWER);
   vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
     throw new Error('storage is off');
   });
