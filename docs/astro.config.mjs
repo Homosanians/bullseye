@@ -97,6 +97,10 @@ export default defineConfig({
           label: 'Roadmap',
           items: ['roadmap'],
         },
+        {
+          label: 'Credits',
+          items: ['credits'],
+        },
       ],
     }),
   ],

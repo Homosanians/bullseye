@@ -1,0 +1,18 @@
+# The clip cameras of compose.clips.yaml: anyone may read clips/<name>/main and clips/<name>/sub, only
+# the looping ffmpeg processes in the same container publish. No login: the footage is a folder of files
+# on this machine.
+authMethod: internal
+authInternalUsers:
+  - user: any
+    ips: ['127.0.0.1', '::1']
+    permissions:
+      - action: publish
+      - action: read
+      - action: api
+  - user: any
+    permissions:
+      - action: read
+        path: '~^clips/'
+
+paths:
+  '~^clips/[a-z0-9-]+/(main|sub)$':
