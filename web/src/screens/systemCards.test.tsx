@@ -14,6 +14,8 @@ import {
   stateHrefs,
   storageLine,
 } from './dashboardFacts';
+import titleCount from '../components/TitleCount.module.css';
+import { cssClass } from '../test/cssClass';
 import { coverageServed } from './coverageServed';
 import { CARDS_STORAGE_KEY, SystemCards } from './SystemCards';
 
@@ -112,7 +114,9 @@ test('a health report without storage draws no storage card', async () => {
   });
   // The count is the shared part's, after the title: never in brackets (proposal C).
   expect(within(cards).queryByText(/\(10\)/)).not.toBeInTheDocument();
-  expect(within(cards).getByText('10', { selector: '.count' })).toBeInTheDocument();
+  expect(
+    within(cards).getByText('10', { selector: `.${cssClass(titleCount, 'count')}` }),
+  ).toBeInTheDocument();
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(within(cards).queryByRole('link', { name: /Recordings use/ })).not.toBeInTheDocument();
 });

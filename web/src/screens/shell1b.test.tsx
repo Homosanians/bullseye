@@ -83,12 +83,13 @@ const rail = () => screen.findByRole('navigation', { name: 'Main' });
 const names = (links: HTMLElement[]) =>
   links.map((link) => link.getAttribute('aria-label') ?? link.textContent);
 
-test('a live-only user sees no timeline, cases or logs in the rail, and System for its codecs', async () => {
+test('a live-only user sees no timeline, cases, settings or logs in the rail, and System for its codecs', async () => {
   renderShell({ as: 'live' });
 
   const links = names(within(await rail()).getAllByRole('link'));
 
-  expect(links).toEqual(['Live', 'Events', 'Devices', 'Settings', 'System']);
+  // Settings is an administrator's: this user's own settings are in Preferences.
+  expect(links).toEqual(['Live', 'Events', 'Devices', 'System']);
 });
 
 test('an administrator sees every area in the rail, Cases after Devices', async () => {
@@ -129,25 +130,20 @@ test('an administrator opens Cases, which lists the cases', async () => {
   expect(await screen.findByRole('link', { name: 'Shed break-in' })).toBeInTheDocument();
 });
 
-test('a live-only user sees only General and Notifications in settings', async () => {
+test('a live-only user who opens the settings address gets Preferences, with no settings menu', async () => {
   renderShell({ as: 'live', hash: '#/settings' });
 
-  const menu = await screen.findByRole('navigation', { name: 'Settings' });
-  expect(
-    within(menu)
-      .getAllByRole('link')
-      .map((link) => link.textContent),
-  ).toEqual(['General', 'Notifications']);
+  expect(await screen.findByRole('heading', { name: 'Preferences', level: 2 })).toBeVisible();
+  expect(window.location.hash).toBe('#/preferences');
+  expect(screen.queryByRole('navigation', { name: 'Settings' })).not.toBeInTheDocument();
 });
 
-test('a live-only user who types an administrator section gets General', async () => {
+test('a live-only user who types an administrator section gets Preferences', async () => {
   renderShell({ as: 'live', hash: '#/settings/system' });
 
-  const menu = await screen.findByRole('navigation', { name: 'Settings' });
-  expect(within(menu).getByRole('link', { name: 'General' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  expect(await screen.findByRole('heading', { name: 'Preferences', level: 2 })).toBeVisible();
+  expect(window.location.hash).toBe('#/preferences');
+  expect(screen.queryByRole('navigation', { name: 'Settings' })).not.toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'System health' })).not.toBeInTheDocument();
 });
 
@@ -183,16 +179,13 @@ test('an admin sees every 1b section in settings; the ones not built yet say the
   expect(await screen.findByRole('form', { name: 'Network' })).toBeInTheDocument();
 });
 
-test('the settings search does not find a card of a section the user cannot open', async () => {
+test('a live-only user has no settings search, so no card of a section they cannot open', async () => {
   renderShell({ as: 'live', hash: '#/settings' });
-  const user = userEvent.setup();
 
-  await screen.findByRole('navigation', { name: 'Settings' });
-  await user.type(screen.getByRole('searchbox', { name: 'Search settings' }), 'retention');
-
-  await waitFor(() => {
-    expect(screen.queryByText(/Retention/, { selector: 'h2, h3' })).not.toBeInTheDocument();
-  });
+  // The search lives in Settings, an administrator's: this user's settings address is Preferences.
+  await screen.findByRole('heading', { name: 'Preferences', level: 2 });
+  expect(screen.queryByRole('searchbox', { name: 'Search settings' })).not.toBeInTheDocument();
+  expect(screen.queryByText(/Retention/, { selector: 'h2, h3' })).not.toBeInTheDocument();
   expect(screen.queryByRole('link', { name: /Storage & Retention/ })).not.toBeInTheDocument();
 });
 
