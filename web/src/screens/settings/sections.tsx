@@ -95,6 +95,9 @@ import { UPDATES_PATHS, UpdatesCard } from './UpdatesSection';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 
+/** A whole number of days with its noun: "1 day", "41 days". */
+const daysOf = (days: number) => `${days} ${days === 1 ? 'day' : 'days'}`;
+
 export interface SectionProps {
   scope: SettingsScope;
 }
@@ -639,12 +642,12 @@ function StorageFigures({ health }: { health: Health | null }) {
           </p>
         )}
         {storage.reachDays !== null && (
-          <p>The space limit holds about {Math.round(storage.reachDays)} days of footage.</p>
+          <p>The space limit holds about {daysOf(Math.round(storage.reachDays))} of footage.</p>
         )}
         {storage.audioSpaceFreed === false && <p>Expired audio frees no space on this disk.</p>}
         {short && (
           <p className={styles.warning}>
-            That is fewer than the {storage.totalDays} days asked for: when space runs out, the
+            That is fewer than the {daysOf(storage.totalDays)} asked for: when space runs out, the
             oldest footage is removed first.
           </p>
         )}

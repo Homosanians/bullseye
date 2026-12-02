@@ -8,6 +8,8 @@ answered under Troubleshooting.
 
 A security problem is not a bug report. Do not open an issue for it. Follow [SECURITY.md](SECURITY.md) instead.
 
+Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Report a bug
 
 Search the open and closed issues first. If your problem is there, add what is new to that issue.
