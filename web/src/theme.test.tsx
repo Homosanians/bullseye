@@ -1,8 +1,15 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { ThemeToggle } from './components/ThemeToggle';
-import { applyThemeChoice, readThemeChoice, watchThemeColor } from './theme';
+import {
+  applyThemeChoice,
+  chooseTheme,
+  followAccountTheme,
+  readThemeChoice,
+  useThemeSaveFailure,
+  watchThemeColor,
+} from './theme';
 
 afterEach(() => {
   applyThemeChoice('system');
@@ -118,4 +125,58 @@ test('the status bar takes the top bar colour of the theme chosen now', () => {
 
   meta.remove();
   style.remove();
+});
+
+// ---------- The account's theme (PR 569 re-review) ----------
+
+test("the next person never sees the last one's theme while their account is read, or after it fails", async () => {
+  const stopFirst = followAccountTheme(
+    { read: () => Promise.resolve({ theme: 'dark' }), save: () => Promise.resolve() },
+    { id: 'usera', theme: 'dark' },
+  );
+  expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+  stopFirst();
+
+  // No theme in the session and no copy here: System at once, not the dark left on screen.
+  const pending = followAccountTheme(
+    { read: () => new Promise(() => undefined), save: () => Promise.resolve() },
+    { id: 'userb', theme: null },
+  );
+  expect(document.documentElement.getAttribute('data-theme')).toBeNull();
+  pending();
+
+  applyThemeChoice('dark', false);
+  const failing = followAccountTheme(
+    { read: () => Promise.reject(new Error('down')), save: () => Promise.resolve() },
+    { id: 'userc', theme: null },
+  );
+  await Promise.resolve();
+  expect(document.documentElement.getAttribute('data-theme')).toBeNull();
+  failing();
+});
+
+test("signing out clears a not-saved mark, so the next person's Theme control is not marked", async () => {
+  const stop = followAccountTheme(
+    {
+      read: () => Promise.resolve({ theme: 'light' }),
+      save: () => Promise.reject(new Error('no')),
+    },
+    { id: 'usera', theme: 'light' },
+  );
+  const { result } = renderHook(() => useThemeSaveFailure());
+  act(() => {
+    chooseTheme('dark');
+  });
+  await waitFor(
+    () => {
+      expect(result.current).not.toBeNull();
+    },
+    { timeout: 4000 },
+  );
+
+  act(() => {
+    stop();
+  });
+
+  expect(result.current).toBeNull();
 });
