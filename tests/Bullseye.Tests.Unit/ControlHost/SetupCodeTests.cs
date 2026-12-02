@@ -166,6 +166,21 @@ public partial class SetupCodeTests
     }
 
     [Fact]
+    public async Task The_setup_lines_name_Bullseye_not_the_box()
+    {
+        await using ControlHostFixture made = await StartWithMadeCodeAsync();
+        await using ControlHostFixture preset = await ControlHostFixture.StartAsync(withAdmin: false, options: options => options with { SetupCode = "preset-code-4f9e" });
+
+        CapturedLogs.Line printed = Assert.Single(made.Logs.Lines, line => line.Message.Contains("First-run setup code", StringComparison.Ordinal));
+        CapturedLogs.Line named = Assert.Single(preset.Logs.Lines, line => line.Message.Contains(SetupCode.Variable, StringComparison.Ordinal));
+        foreach (CapturedLogs.Line line in new[] { printed, named })
+        {
+            Assert.StartsWith("Bullseye has no account yet.", line.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("box", line.Message, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
     public async Task A_preset_code_is_the_code_and_is_not_printed()
     {
         const string Preset = "preset-code-4f9e";

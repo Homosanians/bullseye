@@ -35,4 +35,4 @@ English is the root locale: its pages are at the top of `src/content/docs/` and 
 
 To translate a page, copy it to the same path under the language folder, `src/content/docs/ru/faces.md` for `faces.md`, and translate the title and the text. Keep the file name and the headings' meaning: the address comes from the file name, and links point at headings. Links to other pages stay as file links (`./models.md`); they go to the page in the reader's language, translated or not. A sidebar group's label is translated with `translations: { ru: '...' }` beside its `label`. When the English page changes, its translation is out of date until someone updates it.
 
-The app's own text is translated through our Weblate (see `locales/` and the Web app page). The documentation is not connected to Weblate yet; that is planned.
+Translating through Weblate, for the app's own text (see `locales/` and the Web app page) and for the documentation, is planned; nothing is set up yet. Until then, a translation comes as a pull request.

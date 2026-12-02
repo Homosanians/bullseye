@@ -49,7 +49,8 @@ not expose it directly to the internet.
 - **Analysis and search on a separate machine.** Today a tier is one machine.
 - **Measured hardware tiers.** The tiers on [Hardware](./hardware.md) are planned targets, not
   measurements.
-- **Testing on ARM hardware.** The ARM image is built and started under emulation only.
+- **Testing on ARM hardware.** Each release's ARM image is only checked to start and answer its health check on
+  an ARM machine; no end-to-end test runs on ARM, and it has not been tested on ARM servers.
 
 ## Licence and source
 
