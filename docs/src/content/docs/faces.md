@@ -278,8 +278,10 @@ the group looks like). The row changes where it is; the list keeps its place and
   it matches. A merge carries it to the person kept; deleting the person removes it.
 - **The sample it matched.** A named row shows, beside its claim, the person's sample the name
   rests on. When that sample caused the wrong name, **Not Person A** shows it and offers **Remove
-  that sample too**. If the Not is saved but the sample cannot be removed, the dialog says so and
-  offers the removal again. A sighting named before Bullseye kept this shows none.
+  that sample too**. If the Not is saved but the sample cannot be removed, the row still changes at
+  once and says, in red, that the sample was not removed and why. A sighting named before Bullseye
+  kept this shows none.
+- **On a phone or a touch screen** the **⋯** opens its commands in a sheet from the bottom edge.
 - **Move to…** opens the Identify picker without the person it is taken off: pick someone else, or
   a new person. It is **Not Person A** and an add together, by the add's own rules and questions
   ("Add to Person B?", a face that looks like someone else). When the face is itself one of Person
