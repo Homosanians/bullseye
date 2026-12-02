@@ -660,8 +660,10 @@ describe('the index covers every row', () => {
     section.id === 'storage'
       ? STORAGE_TABS.map((tab) => `#/settings/storage/${tab.value}`)
       : section.id === 'intelligence'
-        ? // Its core tabs; a module's tab draws nothing yet.
-          ['detection', 'budget', 'models'].map((tab) => `#/settings/intelligence/${tab}`)
+        ? // Its core tabs with settings; a module's tab draws nothing yet, and Background
+          // analysis none since its budget went: this box has no such tab,
+          // so its address shows Detection, already walked.
+          ['detection', 'models'].map((tab) => `#/settings/intelligence/${tab}`)
         : [`#/settings/${section.id}`],
   );
   /** The pages the index has cards on; the others must draw no setting rows. */
