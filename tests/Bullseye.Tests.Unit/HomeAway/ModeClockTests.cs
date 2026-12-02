@@ -81,6 +81,24 @@ public sealed class ModeClockTests
     }
 
     [Fact]
+    public void A_tick_that_fails_once_does_not_stop_the_clock()
+    {
+        // The timer is armed for one hour at a time: a tick that throws before it arms the next would leave the mode where it was for good.
+        using var rig = new Rig(MondayTen);
+        rig.SaveSchedule(EveningsAway);
+        rig.FailModeSaves(true);
+        rig.Time.Advance(TimeSpan.FromHours(8));
+        rig.FailModeSaves(false);
+
+        rig.Time.Advance(TimeSpan.FromHours(4));
+
+        Assert.Equal(new ActiveMode(BuiltInModes.Home, ActiveModeReason.Schedule), rig.Clock.Current);
+        BoxEvent last = rig.ModeEvents()[^1];
+        AssertText("Home, by the schedule.", last.Message);
+        Assert.Equal(Berlin(12, 22), last.StartUtc);
+    }
+
+    [Fact]
     public void HoldEndLogsHoldEnded()
     {
         using var rig = new Rig(MondayTen);
@@ -389,6 +407,17 @@ public sealed class ModeClockTests
                 [SettingPaths.TimeZone] = JsonSerializer.SerializeToElement(zone),
             });
             Assert.True(saved.IsSaved);
+        }
+
+        /// <summary>While on, every write of the stored mode fails, as a full or locked database would.</summary>
+        public void FailModeSaves(bool on)
+        {
+            using Microsoft.Data.Sqlite.SqliteConnection connection = _control.Connect();
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.CommandText = on
+                ? "CREATE TRIGGER mode_state_fault BEFORE UPDATE ON mode_state BEGIN SELECT RAISE(ABORT, 'the database refused'); END;"
+                : "DROP TRIGGER mode_state_fault;";
+            command.ExecuteNonQuery();
         }
 
         public void SaveSchedule(ModeSchedule? schedule)

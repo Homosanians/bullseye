@@ -215,8 +215,14 @@ public sealed class ModeClock : IHostedService, IDisposable
                 }
 
                 _zoneId = zone;
-                Evaluate(Cause.Zone, null);
-                Arm();
+                try
+                {
+                    Evaluate(Cause.Zone, null);
+                }
+                finally
+                {
+                    Arm();
+                }
             }
         }
         catch (Exception error) when (error is not OperationCanceledException)
@@ -231,8 +237,15 @@ public sealed class ModeClock : IHostedService, IDisposable
         {
             lock (_gate)
             {
-                Evaluate(Cause.Tick, null);
-                Arm();
+                try
+                {
+                    Evaluate(Cause.Tick, null);
+                }
+                finally
+                {
+                    // The timer is armed one hour at a time: a tick that failed must still arm the next, or the mode would stay as it is.
+                    Arm();
+                }
             }
         }
         catch (Exception error) when (error is not OperationCanceledException)
@@ -354,7 +367,18 @@ public sealed class ModeClock : IHostedService, IDisposable
     private void Arm()
     {
         DateTimeOffset now = _time.GetUtcNow();
-        TimeSpan due = NextHour(now, Zone()) - now;
+        TimeSpan due;
+        try
+        {
+            due = NextHour(now, Zone()) - now;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            // The zone could not be read: try again in a quarter hour rather than never.
+            ControlLog.ModeClockFailed(_logger, error.GetType().Name);
+            due = Quarter;
+        }
+
         if (_timer is null)
         {
             _timer = _time.CreateTimer(_ => Tick(), null, due, Timeout.InfiniteTimeSpan);
