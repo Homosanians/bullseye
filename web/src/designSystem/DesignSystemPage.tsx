@@ -43,6 +43,7 @@ import { EmptyState } from '../components/EmptyState';
 import { Button, useConfirmation } from '../components/Button';
 import { CopyButton } from '../components/CopyButton';
 import { ConnectionBar } from '../components/ConnectionBar';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { Unreachable } from '../components/LoadFailure';
 import { ConnectionContext, createConnection } from '../api/connection';
 import { ErrorAlert } from '../screens/ErrorAlert';
@@ -1839,6 +1840,11 @@ function ExpandableTable() {
   );
 }
 
+/** A screen whose code could not be fetched; asked, the page's server names no newer build. */
+function CodeGoneSpecimen(): never {
+  throw new TypeError('Failed to fetch dynamically imported module: design-system specimen');
+}
+
 function SectionTabsPattern() {
   return (
     <Block
@@ -3463,7 +3469,7 @@ function FeedPattern() {
         <Block
           id="connection"
           title="Connection"
-          rule="While Bullseye cannot be reached (a restart, a deploy, the network), the app says it once, calmly, and tries again by itself (1, 2, 5, 10 s, then every 10 s). One place says the connection is lost: from 600 px up the top bar's health (Reconnecting), on a phone a muted strip under the top bar with a spinner (ConnectionBar), never both; one hidden live region says losing it and getting it back. The strip is a row of the shell's own: the screen starts under it, so it never covers the page or live video. The data a screen holds kept on screen, and where a screen has none a centred EmptyState (LoadFailure): Can't reach Bullseye, a muted line, a quiet Try now. When Bullseye answers every screen reads again. Back on another version: Bullseye was updated, with Reload, in the same strip (on a phone the one line Bullseye updated); never a reload by itself. A real error (a 4xx, a refused action) keeps its own message."
+          rule="While Bullseye cannot be reached (a restart, a deploy, the network), the app says it once, calmly, and tries again by itself (1, 2, 5, 10 s, then every 10 s). One place says the connection is lost: from 600 px up the top bar's health (Reconnecting), on a phone a muted strip under the top bar with a spinner (ConnectionBar), never both; one hidden live region says losing it and getting it back. The strip is a row of the shell's own: the screen starts under it, so it never covers the page or live video. The data a screen holds kept on screen, and where a screen has none a centred EmptyState (LoadFailure): Can't reach Bullseye, a muted line, a quiet Try now. When Bullseye answers every screen reads again. Back on another version: Bullseye was updated, with Reload, in the same strip (on a phone the one line Bullseye updated); never a reload by itself. The one exception: a screen whose code could not be fetched (a tab left open across an update) reloads the page by itself once, and only when the server sends a newer build; while Bullseye cannot be reached it says This screen could not be loaded, with Reload, and the shell stays. A real error (a 4xx, a refused action) keeps its own message."
         >
           <DoDont
             good={{
@@ -3490,6 +3496,27 @@ function FeedPattern() {
                 </div>
               ),
               why: 'Red "server could not be reached" text on each screen while Bullseye restarts: alarming, said once per screen, and the user must press Try again on each.',
+            }}
+          />
+          <h3 className={styles.sub}>A screen whose code could not be fetched</h3>
+          <DoDont
+            good={{
+              example: (
+                <div className={styles.feedDemoNarrow}>
+                  <ErrorBoundary>
+                    <CodeGoneSpecimen />
+                  </ErrorBoundary>
+                </div>
+              ),
+              why: 'The shell stays and the screen offers Reload. The page reloads by itself only when the server sends a newer build, and only once (staleBuild.ts).',
+            }}
+            bad={{
+              example: (
+                <div className={styles.feedDemoNarrow}>
+                  <p className={styles.caption}>No internet. ERR_INTERNET_DISCONNECTED</p>
+                </div>
+              ),
+              why: "A reload by itself while Bullseye is restarting or the phone is off its Wi-Fi: the installed app lands on the browser's offline page and stays there (PR 572 review, 2026-12-02).",
             }}
           />
           <h3 className={styles.sub}>One place says the connection is lost</h3>
