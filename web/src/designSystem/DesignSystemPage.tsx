@@ -187,7 +187,6 @@ import { UpdatesSpecimen } from './UpdatesSpecimen';
 import { BeyondPresetSpecimen, JurisdictionSpecimen } from './JurisdictionSpecimen';
 import { LowQualitySpecimen } from './LowQualitySpecimen';
 import { StillFallbackSpecimen } from './StillFallbackSpecimen';
-import { FaceTileSpecimen, RefusedAddSpecimen } from './FaceCorrectionsSpecimen';
 import { TurnedEventSpecimen } from './TurnedEventSpecimen';
 import { AutotrackSpecimen } from './AutotrackSpecimen';
 import { ZonesSpecimen } from './ZonesSpecimen';
@@ -934,8 +933,6 @@ export function DesignSystemPage() {
         <LiveStepPattern />
         <LowQualityPattern />
         <StillFallbackPattern />
-        <FaceTilePattern />
-        <RefusedAddPattern />
         <CameraSwipePattern />
         <CameraPickerPattern />
         <LiveGridFillPattern />
@@ -4240,30 +4237,6 @@ function UserFeaturesPattern() {
       rule="A user's panel has a Features group after Level (and Custom's permissions), before the cameras (permissions layer 1). Each feature Bullseye offers, the core's Cases and each module's while it is on, is its name over a SegmentedControl of three, No access, View and Manage, filling the panel's width, and one quiet line under it saying what the chosen level lets them do. Picking a level shows every feature at that level's default, which is what is saved; a level picked for a feature after it stays. An admin's panel says Admins manage every feature. and offers no choice. Don't: a tick per feature, a Select, or features in the camera permission tree: the cameras say whose footage, the features say what they may do with it."
     >
       <UserFeaturesSpecimen />
-    </Block>
-  );
-}
-
-function FaceTilePattern() {
-  return (
-    <Block
-      id="face-tile"
-      title="A face tile's (i) and ⋯"
-      rule="Seen N times is two grids: Can be a sample, and Too small or unclear. A tile is the face, then a words line, the camera and the time. Its InfoTip (Why not a sample: Too small: 70 px, needs 80, Turned away, Blurred, Face unclear or No face kept, the app's own info icon, no box) and a manager's ⋯ (MenuButton rowAction: Add as sample where it can be one, Not <name>, Move to…) end that words line, never over the face, so the tip and the menu open below the tile (2026-12-02). An edited tile is put back in place, or leaves the grid once it no longer names the person; a Recent sightings row likewise leaves a filtered list it no longer matches. Don't: the ⋯ at the face's corner, its menu over the tile, or the (i) as a boxed blue square."
-    >
-      <FaceTileSpecimen />
-    </Block>
-  );
-}
-
-function RefusedAddPattern() {
-  return (
-    <Block
-      id="refused-add"
-      title="An Add Bullseye would refuse"
-      rule="Every Identify, Move to… and Add as sample on one face follows Bullseye's own check of that face (its sample check): where it would refuse, the Add is disabled and the reason is said before any press (Too small: 70 px, needs 80), in the picker's confirm and on the row. Bullseye's questions still come after a press: a face that looks like someone else, one split off from the person earlier, and one said not to be them (You said this is not <name>. Add anyway?), each asked once with Back and Add anyway. A Move of a face that is the person's own sample says Also removes it from <name>'s samples. Don't: an enabled Add that only brings back a refusal."
-    >
-      <RefusedAddSpecimen />
     </Block>
   );
 }
