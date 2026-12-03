@@ -272,8 +272,15 @@ draft_step="$(awk '/^      - name: Draft the release$/ { on = 1; print; next } o
 if [ "$(grep -c 'GH_TOKEN' <<<"$release_job")" -eq 1 ] && grep -qxF '          GH_TOKEN: ${{ github.token }}' <<<"$draft_step"; then
   pass "only the drafting step holds the job token"; else fail "only the drafting step holds the job token"; fi
 check "the release is a draft, with generated notes, of an existing tag" grep -qF 'gh release create "$TAG" --draft --generate-notes --verify-tag' <<<"$release_job"
-check "a prerelease tag makes a prerelease" grep -qF -- '--prerelease' <<<"$release_job"
-if grep -qE 'gh release (edit|upload|delete)|--draft=false|--latest' <<<"$release_job"; then fail "the release job never publishes or changes a release"
+# Latest is set on purpose, never left to GitHub's guess: the detector models' releases (deploy/fetch-models.sh) live in the
+# same repository, and releases/latest/download/install.sh must reach the app's newest release.
+check "a prerelease tag makes a prerelease, never Latest" grep -qF -- 'flags+=(--prerelease --latest=false)' <<<"$release_job"
+check "a release tag is drafted as Latest" grep -qF -- 'flags+=(--latest)' <<<"$release_job"
+check "a release of an older line is compared with the Latest one" \
+  grep -qF 'bash deploy/release/semver-newer.sh "${TAG#v}" "${current#v}"' <<<"$release_job"
+check "a release of an older line does not take Latest from a newer one" grep -qF -- 'flags+=(--latest=false)' <<<"$release_job"
+check "the drafting step reads Latest from its own repository" grep -qxF '          GH_REPO: ${{ github.repository }}' <<<"$draft_step"
+if grep -qE 'gh release (edit|upload|delete)|--draft=false' <<<"$release_job"; then fail "the release job never publishes or changes a release"
 else pass "the release job never publishes or changes a release"; fi
 
 # The compose contract: the compose file and the template a release publishes. compose pull never delivers
