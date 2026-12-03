@@ -150,7 +150,10 @@ interface StoredSighting {
 }
 
 /** Whether a sighting's face may be a sample, and why not: the server's `FaceEnrolment.Verdict`. */
-function sampleCheck(sighting: StoredSighting, minSize: number): FaceSampleCheck {
+function sampleCheck(
+  sighting: Pick<StoredSighting, 'quality' | 'sizePx' | 'small'>,
+  minSize: number,
+): FaceSampleCheck {
   const neededPx = Math.max(SAMPLE_LEAST_PX, minSize);
   const high = sighting.sizePx >= neededPx;
   const small = sighting.small === true;
@@ -396,6 +399,15 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
 
   const checkOf = (sighting: StoredSighting) =>
     sampleCheck(sighting, env.minSize?.(sighting.camera) ?? SAMPLE_LEAST_PX);
+  /** As the server's `HasFaceFitToEnrol`: a group shown has a face fit to be a sample, by the rule naming refuses by. */
+  const hasFaceFitToEnrol = (group: StoredGroup) =>
+    group.sightings.some(
+      (one) =>
+        sampleCheck(
+          { quality: one.quality, sizePx: one.sizePx ?? 120, small: one.small },
+          env.minSize?.(one.camera) ?? SAMPLE_LEAST_PX,
+        ).eligible,
+    );
   /** The refusal of a sighting whose face may not be a sample, as the server answers it; null when it may. */
   const unusable = (sighting: StoredSighting, path: string) => {
     const check = checkOf(sighting);
@@ -1006,7 +1018,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       return noContent;
     },
 
-    // A group shows only the faces seen on cameras whose recordings the user may watch; one with none is not shown.
+    // A group shows only the faces seen on cameras whose recordings the user may watch; one with none is not shown, nor one with
+    // no face fit to be a sample (whole: its other faces still count).
     'GET faces/unknown-groups': () =>
       refuseRead() ??
       ok(200, {
@@ -1015,7 +1028,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
             ...group,
             sightings: group.sightings.filter((one) => env.mayPlayBack(one.camera)),
           }))
-          .filter((group) => group.sightings.length > 0)
+          .filter((group) => group.sightings.length > 0 && hasFaceFitToEnrol(group))
           .map(asGroup),
         truncated: false,
       }),

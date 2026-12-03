@@ -279,6 +279,20 @@ public sealed class UnknownFaceGroups(ModuleManifest module, FaceSightingStore s
     }
 
     /// <summary>
+    /// Whether <paramref name="group"/> has a track the manager may read with a face fit to be a sample (<see cref="FaceGallery.Enrolable"/>:
+    /// <see cref="FaceEnrolment"/>'s rule at the track's camera's <see cref="Domain.Settings.SettingPaths.FaceMinSize"/>). The Unknown faces
+    /// tab shows only such groups, and naming one without is refused by this same rule, so the two never disagree. Asked of whole groups,
+    /// after grouping: the unfit faces still group, and the counts, cameras and times shown describe all of a group.
+    /// </summary>
+    public static bool HasFaceFitToEnrol(UnknownGroup group, FaceGallery gallery, Func<string, bool> mayRead)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        ArgumentNullException.ThrowIfNull(gallery);
+        ArgumentNullException.ThrowIfNull(mayRead);
+        return TracksByBestFace(group).Where(mayRead).Any(track => gallery.Enrolable(track) is not null);
+    }
+
+    /// <summary>
     /// The tracks of <paramref name="group"/> to enrol into one person: of its tracks the manager may read and that have
     /// a face fit to enrol, those that agree with each other (<see cref="FaceAgreement"/>) at the global match threshold plus
     /// the module's high margin setting, and, adding to someone, each at least its camera's match threshold to one of <paramref name="person"/>'s
