@@ -60,8 +60,8 @@ jobs:
   image:
     name: Image - Build and push
     runs-on: ${{ github.ref_type == 'tag' && 'ubuntu-24.04' || 'self-hosted' }}
-    # Two architectures.
-    timeout-minutes: 45
+    # Two architectures, then the cache export: the build alone took about 40 minutes on the self-hosted runner.
+    timeout-minutes: 75
     # A job's permissions replace the workflow's.
     permissions:
       contents: read
@@ -154,7 +154,8 @@ jobs:
           # tag neither reads nor writes it. Main keeps it.
           no-cache: ${{ github.ref_type == 'tag' }}
           cache-from: ${{ github.ref_type == 'tag' && '' || 'type=gha' }}
-          cache-to: ${{ github.ref_type == 'tag' && '' || 'type=gha,mode=max' }}
+          # Only the final image's layers: every intermediate stage, the model layers among them, made the export outlast the job.
+          cache-to: ${{ github.ref_type == 'tag' && '' || 'type=gha,mode=min' }}
           # Both are written by BuildKit into the registry next to the image and need no secret.
           provenance: mode=max
           sbom: true

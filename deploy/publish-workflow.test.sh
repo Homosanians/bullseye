@@ -125,7 +125,7 @@ for build in build updater-build; do
   step="$(awk -v k="^      - id: $build\$" '$0 ~ k { on = 1; print; next } on && /^      - / { exit } on' <<<"$image_job")"
   check "$build: a tag builds with no cache" grep -qxF "$no_cache_tag" <<<"$step"
   check "$build: a tag reads no cache" grep -qE "^          cache-from: \\$\\{\\{ github\\.ref_type == 'tag' && '' \\|\\| 'type=gha[^']*' \\}\\}$" <<<"$step"
-  check "$build: a tag writes no cache" grep -qE "^          cache-to: \\$\\{\\{ github\\.ref_type == 'tag' && '' \\|\\| 'type=gha,mode=max[^']*' \\}\\}$" <<<"$step"
+  check "$build: a tag writes no cache" grep -qE "^          cache-to: \\$\\{\\{ github\\.ref_type == 'tag' && '' \\|\\| 'type=gha,mode=m(in|ax)[^']*' \\}\\}$" <<<"$step"
 done
 # A hosted runner has none of the self-hosted runner's local folders: nothing in the file may lean on them.
 if grep -qE '\.superpowers|tool_cache|RUNNER_TOOL_CACHE|DOTNET_INSTALL_DIR' <<<"$code"; then fail "no job leans on the self-hosted runner's folders"
