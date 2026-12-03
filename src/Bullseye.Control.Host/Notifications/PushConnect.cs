@@ -8,7 +8,7 @@ namespace Bullseye.Control.Host.Notifications;
 /// <para>
 /// A combined lookup sends the A and AAAA queries together, and some home routers drop one of the pair's answers: every
 /// lookup then waits out the resolver's 5 s timeout, which is the whole connect timeout, so every push failed as "did not
-/// answer" (seen on ). Asked one family at a time, the same router answers in milliseconds.
+/// answer" (seen on a real server). Asked one family at a time, the same router answers in milliseconds.
 /// </para>
 /// </summary>
 public static class PushConnect

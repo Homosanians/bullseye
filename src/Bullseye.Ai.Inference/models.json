@@ -279,7 +279,7 @@
     // model comparison on its public set at k = 3; the owner's own set replaces them. "sceneExtend": the cosine at or
     // above which a new scene extends the camera's last one. "dim": the vectors' length. "title": the model's name as people read it, the
     // same on both towers: the page names a set by it when the admin chooses one (2026-11-16).
-    // "imageScoreBands" ("Find similar", 2026-11-18): picture against picture, measured on the owner's box (each object by its best pair of
+    // "imageScoreBands" ("Find similar", 2026-11-18): picture against picture, measured on a real server (each object by its best pair of
     // crops, the example's from the main stream): "least" and "margin" under the query's best set the floor, "good" and "strong" the words.
     // SigLIP 2: 2,049 objects, 400 sources. MobileCLIP2: 138 objects only, to measure again when a box holds more.
     //

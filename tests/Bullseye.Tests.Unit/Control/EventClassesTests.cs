@@ -5,7 +5,7 @@ namespace Bullseye.Tests.Unit.Control;
 public class EventClassesTests
 {
     [Theory]
-    // The status reports seen on the owner's cameras after PullPoint (2026-10-26), as the topic map keeps them.
+    // The status reports seen on some cameras after PullPoint, as the topic map keeps them.
     [InlineData("vendor.Device/HardwareFailure/StorageFailure")]
     [InlineData("vendor.Monitoring/OperatingTime/LastClockSynchronization")]
     [InlineData("vendor.Monitoring/OperatingTime/LastReboot")]

@@ -53,7 +53,7 @@ public sealed class ExampleSink(IScoreSink inner, string example, string objectK
 /// Which results a search by an example answers: those within <see cref="ImageScoreBands.Margin"/> of the best in the cameras and time asked,
 /// and at least <see cref="ImageScoreBands.Least"/>. The best is taken before the other conditions, so a filter only narrows.
 /// <para>
-/// Measured on the owner's box (2026-11-18, SigLIP 2, 2,049 objects, 400 sources, each owner by its best pair of crops). Scores are compressed
+/// Measured on a real server (SigLIP 2, 2,049 objects, 400 sources, each owner by its best pair of crops). Scores are compressed
 /// and how high a source's best lies varies, so a fixed score alone is the weaker floor: at 0.90 it keeps 87% of the same label, near the best
 /// (with the page's 50) it keeps 94%; the least only stops a scope with nothing alike from answering its nearest. Results now keep the
 /// example's label by default: among them, those that share a described colour with it are 49% against 15% by chance (37% against 12% on

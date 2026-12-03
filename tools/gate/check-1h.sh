@@ -9,7 +9,7 @@
 #   3  A newly adopted camera takes face recognition from the global setting: off unless faces is on for all cameras
 #   4  Deleting a person removes all their data, and the audit log shows it
 #   5  Memory and CPU per feature recorded: PASS once faces.json's budget says measured: true, else OWNER (tools/gate/measure-1h.sh day on
-#      the owner's server gives budget.json)
+#      a real server gives budget.json)
 #
 # Lines 1 and 2 on the owner's real cameras, and the rest of the gate, are the owner's: docs/src/content/docs/development/measuring-faces.md.
 # It reads and writes nothing outside the build's own output, and talks to no server.

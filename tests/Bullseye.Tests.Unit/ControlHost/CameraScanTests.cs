@@ -284,7 +284,7 @@ public class CameraScanTests
     [Theory]
     [InlineData("192.0.2.0/24", 1)]
     [InlineData("192.0.2.0/24,192.168.9.0/24", 2)]
-    [InlineData(" 10.0.0.0/17 ,192.168.1.0/24", 2)]
+    [InlineData(" 10.20.0.0/17 ,192.168.1.0/24", 2)]
     [InlineData("192.0.2.0/24,192.0.2.0/24", 1)]
     public void A_list_of_ranges_is_parsed_in_order_each_once(string typed, int count)
     {
@@ -299,8 +299,8 @@ public class CameraScanTests
     [InlineData("")]
     [InlineData("192.0.2.0/24,")]
     [InlineData("192.0.2.0/24;192.168.9.0/24")]
-    [InlineData("10.0.0.0/16,10.1.0.0/16")]
-    [InlineData("10.0.0.0/15")]
+    [InlineData("10.20.0.0/16,10.1.0.0/16")]
+    [InlineData("10.20.0.0/15")]
     [InlineData("8.8.8.0/24")]
     public void A_list_that_is_empty_public_too_wide_or_too_large_in_all_is_refused(string? typed)
     {
@@ -352,7 +352,7 @@ public class CameraScanTests
     [InlineData("ports", "localhost", null, "address")]
     [InlineData("network", null, "8.8.8.0/24", "range")]
     [InlineData("network", null, "192.168.0.0/15", "range")]
-    [InlineData("network", null, "10.0.0.0/16,192.168.0.0/16", "range")]
+    [InlineData("network", null, "10.20.0.0/16,192.168.0.0/16", "range")]
     [InlineData("network", null, "192.0.2.0/24,8.8.8.0/24", "range")]
     [InlineData("network", null, "192.0.2.0/24,,192.0.2.0/25", "range")]
     [InlineData("network", null, "127.0.0.0/24", "range")]
@@ -443,22 +443,22 @@ public class CameraScanTests
     public async Task A_box_on_a_16_is_offered_its_whole_network_and_the_24s_of_the_cameras_found_and_adopted()
     {
         await using ControlHostFixture hosted = await ControlHostFixture.StartAsync(services => services.AddSingleton(
-            new ScanNetworkFacts(() => [], InContainer: false, () => [new OwnInterface(IPAddress.Parse("10.0.77.110"), 16)])));
+            new ScanNetworkFacts(() => [], InContainer: false, () => [new OwnInterface(IPAddress.Parse("10.20.30.110"), 16)])));
         await hosted.SignInAsync();
-        hosted.Services.GetRequiredService<DiscoveryCache>().Remember(new Uri("http://10.0.50.40/onvif/device_service"), "Gate", null);
-        hosted.Services.GetRequiredService<DiscoveryCache>().Remember(new Uri("http://10.0.0.9:8899/onvif/device_service"), "Pier", null);
-        hosted.Services.GetRequiredService<DiscoveryCache>().Remember(new Uri("http://10.0.50.41/onvif/device_service"), "Loft", null);
+        hosted.Services.GetRequiredService<DiscoveryCache>().Remember(new Uri("http://10.20.50.40/onvif/device_service"), "Gate", null);
+        hosted.Services.GetRequiredService<DiscoveryCache>().Remember(new Uri("http://10.20.0.9:8899/onvif/device_service"), "Pier", null);
+        hosted.Services.GetRequiredService<DiscoveryCache>().Remember(new Uri("http://10.20.50.41/onvif/device_service"), "Loft", null);
 
         (_, JsonElement networks, _) = await SendAsync(hosted.Client, HttpMethod.Get, "discovery/networks");
 
-        Assert.Equal("10.0.0.0/16", networks.GetProperty("suggested").GetString());
-        Assert.Equal(["10.0.77.0/24"], networks.GetProperty("networks").EnumerateArray().Select(range => range.GetString()));
-        Assert.Equal(["10.0.0.0/24", "10.0.50.0/24"], networks.GetProperty("cameraNetworks").EnumerateArray().Select(range => range.GetString()).Order(StringComparer.Ordinal));
+        Assert.Equal("10.20.0.0/16", networks.GetProperty("suggested").GetString());
+        Assert.Equal(["10.20.30.0/24"], networks.GetProperty("networks").EnumerateArray().Select(range => range.GetString()));
+        Assert.Equal(["10.20.0.0/24", "10.20.50.0/24"], networks.GetProperty("cameraNetworks").EnumerateArray().Select(range => range.GetString()).Order(StringComparer.Ordinal));
         Assert.False(networks.GetProperty("inContainer").GetBoolean());
     }
 
     [Theory]
-    [InlineData("10.0.77.110", 8, "10.0.77.0/24")]
+    [InlineData("10.20.30.110", 8, "10.20.30.0/24")]
     [InlineData("192.168.2.9", 23, "192.168.2.0/23")]
     [InlineData("192.0.2.9", 32, "192.0.2.0/24")]
     public async Task The_prefix_of_the_interface_is_used_unless_it_is_wider_than_a_16_or_no_network(string address, int prefix, string expected)
@@ -474,28 +474,28 @@ public class CameraScanTests
     public async Task The_certificate_address_as_a_24_is_offered_only_when_no_lan_interface_is_visible()
     {
         await using ControlHostFixture seen = await ControlHostFixture.StartAsync(
-            services => services.AddSingleton(new ScanNetworkFacts(() => [], InContainer: true, () => [new OwnInterface(IPAddress.Parse("10.0.77.110"), 16)])),
-            options: options => options with { CertificateAddresses = [IPAddress.Parse("10.0.77.110")] });
+            services => services.AddSingleton(new ScanNetworkFacts(() => [], InContainer: true, () => [new OwnInterface(IPAddress.Parse("10.20.30.110"), 16)])),
+            options: options => options with { CertificateAddresses = [IPAddress.Parse("10.20.30.110")] });
         await seen.SignInAsync();
         (_, JsonElement networks, _) = await SendAsync(seen.Client, HttpMethod.Get, "discovery/networks");
-        Assert.Equal(("10.0.0.0/16", false), (networks.GetProperty("suggested").GetString(), networks.GetProperty("inContainer").GetBoolean()));
+        Assert.Equal(("10.20.0.0/16", false), (networks.GetProperty("suggested").GetString(), networks.GetProperty("inContainer").GetBoolean()));
 
         await using ControlHostFixture blind = await ControlHostFixture.StartAsync(
             services => services.AddSingleton(new ScanNetworkFacts(() => [], InContainer: true, () => [new OwnInterface(IPAddress.Parse("172.18.0.3"), 16)])),
-            options: options => options with { CertificateAddresses = [IPAddress.Parse("10.0.77.110")] });
+            options: options => options with { CertificateAddresses = [IPAddress.Parse("10.20.30.110")] });
         await blind.SignInAsync();
         (_, JsonElement fallback, _) = await SendAsync(blind.Client, HttpMethod.Get, "discovery/networks");
-        Assert.Equal(("10.0.77.0/24", true), (fallback.GetProperty("suggested").GetString(), fallback.GetProperty("inContainer").GetBoolean()));
+        Assert.Equal(("10.20.30.0/24", true), (fallback.GetProperty("suggested").GetString(), fallback.GetProperty("inContainer").GetBoolean()));
     }
 
     [Fact]
     public void A_range_inside_another_is_dropped_before_the_addresses_are_summed()
     {
-        IReadOnlyList<ScanRange>? ranges = ScanRanges.Parse("10.0.50.0/24,10.0.0.0/16,10.0.0.0/16");
+        IReadOnlyList<ScanRange>? ranges = ScanRanges.Parse("10.20.50.0/24,10.20.0.0/16,10.20.0.0/16");
         Assert.NotNull(ranges);
-        Assert.Equal(["10.0.0.0/16"], ranges.Select(range => range.ToString()));
+        Assert.Equal(["10.20.0.0/16"], ranges.Select(range => range.ToString()));
         // Two /16 that do not overlap are too many; a /16 and a /24 inside it are not.
-        Assert.Null(ScanRanges.Parse("10.0.0.0/16,10.1.0.0/24"));
+        Assert.Null(ScanRanges.Parse("10.20.0.0/16,10.1.0.0/24"));
     }
 
     [Theory]
@@ -527,9 +527,9 @@ public class CameraScanTests
     [Fact]
     public async Task A_compose_bridge_on_a_192_168_network_is_not_the_lan()
     {
-        Assert.Equal("10.0.0.0/16", await SuggestedAsync(false,
+        Assert.Equal("10.20.0.0/16", await SuggestedAsync(false,
             new OwnInterface(IPAddress.Parse("192.168.208.1"), 20, "br-4f5e6d7a", false, 0),
-            new OwnInterface(IPAddress.Parse("10.0.77.110"), 16, "eth0", true, 1)));
+            new OwnInterface(IPAddress.Parse("10.20.30.110"), 16, "eth0", true, 1)));
     }
 
     [Fact]
@@ -543,10 +543,10 @@ public class CameraScanTests
     [Fact]
     public async Task With_several_interfaces_the_one_with_the_gateway_comes_first_and_then_the_lowest_in_the_systems_order()
     {
-        Assert.Equal("10.0.0.0/16", await SuggestedAsync(false,
+        Assert.Equal("10.20.0.0/16", await SuggestedAsync(false,
             new OwnInterface(IPAddress.Parse("192.168.1.5"), 24, "wlan0", false, 0),
             new OwnInterface(IPAddress.Parse("100.64.0.9"), 10, "tailscale0", true, 1),
-            new OwnInterface(IPAddress.Parse("10.0.77.110"), 16, "eth0", true, 2)));
+            new OwnInterface(IPAddress.Parse("10.20.30.110"), 16, "eth0", true, 2)));
         Assert.Equal("192.168.7.0/24", await SuggestedAsync(false,
             new OwnInterface(IPAddress.Parse("10.9.9.9"), 24, "eth1", false, 5),
             new OwnInterface(IPAddress.Parse("192.168.7.2"), 24, "eth0", false, 2)));

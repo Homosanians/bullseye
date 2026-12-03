@@ -11,7 +11,7 @@ namespace Bullseye.Tests.Unit.Control;
 /// <summary>
 /// The guard on the media core's read scope (<c>CameraSettings.tier2_reads</c>): every kind of tier-2 job reads a camera's recordings, so whatever
 /// can queue one for a camera must open that camera's recordings, and a push must follow the switch. A new job class, a new tier-2 module or a
-/// new switch a kind hangs on fails here until it is wired, rather than having its reads refused on the owner's box.
+/// new switch a kind hangs on fails here until it is wired, rather than having its reads refused on a real server.
 /// </summary>
 public class RecordedReadScopeTests
 {

@@ -628,7 +628,7 @@ public sealed class CameraEventWatchTests
         Assert.True(camera.Renews >= 4, "the subscription was renewed while the camera held its pulls");
         Assert.Equal("receiving", rig.Paths.Find("gate")?.State);
 
-        // How long the camera really held its first pulls is written down, so the owner's box shows what a real camera does.
+        // How long the camera really held its first pulls is written down, so a real server shows what a real camera does.
         Assert.Contains(rig.Logs.Logs.Lines, line => line.Level == Microsoft.Extensions.Logging.LogLevel.Debug && line.Message.Contains("asked 20 s and answered in 29 s", StringComparison.Ordinal));
     }
 

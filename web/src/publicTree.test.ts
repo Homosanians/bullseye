@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 
 /*
- * The repository is public: nothing tracked carries the owner's network, a local user's path,
+ * The repository is public: nothing tracked carries a private network of ours, a local user's path,
  * a chat quoted in Russian, or the names of the instruction files coding tools read. Other products' names are
  * noOtherProducts.test.ts's. Each scan lists what it found as path:line, so a failure says where.
  *
@@ -350,7 +350,7 @@ describe('the public tree', () => {
     expect(scan(ruling)).toBe('');
   }, 300_000);
 
-  test("has the owner's network in no tracked file, this one and the exempt ones included", () => {
+  test("has our private network in no tracked file, this one and the exempt ones included", () => {
     expect(scan((line) => ownerNetwork(line), allTexts())).toBe('');
   }, 300_000);
 

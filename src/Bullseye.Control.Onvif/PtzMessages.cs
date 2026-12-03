@@ -65,7 +65,7 @@ public static class PtzMessages
     }
 
     /// <summary>
-    /// The timeout a continuous move tells the camera: the length asked, rounded up to whole seconds and at least one. A tested camera ignores a timeout with a
+    /// The timeout a continuous move tells the camera: the length asked, rounded up to whole seconds and at least one. A Dahua PTZ camera we tested ignores a timeout with a
     /// fraction of a second, with no fault (it reads <c>PT0.864S</c> as nothing, it seems), while whole seconds move it. The box's own stop still ends a move at
     /// the length asked; the camera's timeout only ends it if the box is gone.
     /// </summary>

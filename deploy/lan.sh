@@ -293,8 +293,8 @@ EOF
     exit 1
   fi
   [[ "$started" == 1 ]] || fail "the start step failed, though the box is running; see: bash deploy/lan.sh status"
-  # Each update leaves the image it replaced untagged, ~0.3 GB on the recordings disk (247 of them,
-  # 68 GB). Once the new one is healthy, remove only untagged images labelled as ours, never a prune, and the earlier src.
+  # Each update leaves the image it replaced untagged, ~0.3 GB on the recordings disk (one server had
+  # 247 of them, 68 GB). Once the new one is healthy, remove only untagged images labelled as ours, never a prune, and the earlier src.
   remote "cd '$dir' && $ours && rm -rf src.prev src.failed && $docker_cmd images -q -f dangling=true -f label=bullseye.commit | xargs -r $docker_cmd image rm >/dev/null 2>&1 || true" || true
   echo "lan: running ${sha:0:7}; open https://<the machine>:8443"
 }

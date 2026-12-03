@@ -16,8 +16,8 @@ Picked on 2026-11-24 (owner-approved): torchreid's OSNet x0.25 as ONNX FP32 at 2
   by Bullseye.
 - **Threshold:** T = 0.67, a named constant (`BodyReid.OsnetX025Threshold`), not calibrated for this model. It is the figure measured,
   when the face models were chosen, for OpenVINO's OSNet-class `person-reidentification-retail-0288` with a medoid anchor. To be calibrated on the owner's clips.
-- **Latency:** median 11.7 ms per crop, p90 15.6 ms, measured on the owner's desktop PC (not the server): ONNX Runtime 1.32, CPU,
-  one thread. Not yet measured on the owner's server: run the component test `ReidLatencyTests` there
+- **Latency:** median 11.7 ms per crop, p90 15.6 ms, measured on a desktop PC (not a server): ONNX Runtime 1.32, CPU,
+  one thread. Not yet measured on a real server: run the component test `ReidLatencyTests` there
   (`BULLSEYE_REID_MODEL=<export>`). The target is about 0.1 to 0.2 s of CPU per 10 s person track (5 crops per second,
   about half passing the gates).
 

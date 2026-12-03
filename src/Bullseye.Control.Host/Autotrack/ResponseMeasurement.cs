@@ -45,7 +45,7 @@ public sealed partial class PtzService
     /// <summary>How big the timed step is: this share of the widest picture, about a click to move toward an edge.</summary>
     private const double ResponseStepShare = 0.25;
 
-    /// <summary>The timeout a speed run is sent with: whole seconds (a tested camera refuses others), longer than the run, which is stopped by its own stop.</summary>
+    /// <summary>The timeout a speed run is sent with: whole seconds (a Dahua PTZ camera we tested refuses others), longer than the run, which is stopped by its own stop.</summary>
     private static readonly TimeSpan ResponseRunTimeout = TimeSpan.FromSeconds(2);
 
     /// <summary>How long a command may take to set the camera off before it is taken as one that did not move it.</summary>

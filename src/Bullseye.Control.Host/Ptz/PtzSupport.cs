@@ -67,7 +67,7 @@ public sealed class PtzOptions
     /// <summary>
     /// The timeout a held move (a control a person holds, kept alive by the page's resends) is sent to the camera with. Longer than the camera's round trip, so that the
     /// camera never runs out of its move between two sends of it: with the page's one second, a camera that takes a second and a half to answer stopped between every two
-    /// resends, and a hold moved in bursts (a tested camera). The box still stops the camera when the page's resends stop (the move's own timeout and
+    /// resends, and a hold moved in bursts (a Dahua PTZ camera we tested). The box still stops the camera when the page's resends stop (the move's own timeout and
     /// <see cref="WatchdogGrace"/>); this is how long the camera keeps going only if the box itself is gone.
     /// </summary>
     public TimeSpan HeldCameraTimeout { get; init; } = TimeSpan.FromSeconds(5);
@@ -205,7 +205,7 @@ public sealed class PtzOptions
     /// <summary>How long the self-test's nudge runs.</summary>
     public TimeSpan Nudge { get; init; } = TimeSpan.FromMilliseconds(600);
 
-    /// <summary>The most the self-test takes. It usually takes under ten seconds; a slow camera (a tested camera ran past 30) takes longer.</summary>
+    /// <summary>The most the self-test takes. It usually takes under ten seconds; a slow camera (a Dahua PTZ camera we tested ran past 30) takes longer.</summary>
     public TimeSpan SelfTestBudget { get; init; } = TimeSpan.FromSeconds(60);
 
     /// <summary>

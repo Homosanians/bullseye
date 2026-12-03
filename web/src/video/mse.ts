@@ -85,7 +85,7 @@ export const BEHIND_SAY_MS = 1000;
 /** A live player with more than this buffered ahead jumps to the edge. */
 export const LIVE_LAG_LIMIT_SECONDS = LIVE_EDGE_SECONDS + 0.5;
 /**
- * The edge while a person steers the camera's PTZ from this tab (`setLowLatency`). Measured on the owner's PTZ camera: a
+ * The edge while a person steers the camera's PTZ from this tab (`setLowLatency`). Measured on a PTZ camera we tested: a
  * command reaches it in about 30 ms, and the frames of its move reach the browser about 0.7 s after the command (the
  * camera's share); LIVE_EDGE_SECONDS then added 0.5 s, about 1.2 s in all. A cushion of 0.2 s saves about 0.3 s of that
  * while it matters most, at the price of an occasional stall (each one adds PTZ_STALL_STEP_SECONDS, see below).

@@ -604,7 +604,7 @@ public class PtzSafetyTests(Xunit.Abstractions.ITestOutputHelper output)
 
     // ---- what a camera's node lists is kept, so the controls show at once
 
-    /// <summary>How long each request of the slow camera takes to be answered: a tested camera takes about this.</summary>
+    /// <summary>How long each request of the slow camera takes to be answered: a Dahua PTZ camera we tested takes about this.</summary>
     private static readonly TimeSpan SlowCall = TimeSpan.FromMilliseconds(400);
 
     private static async Task<string> CapabilitiesTextAsync(Rig rig)
