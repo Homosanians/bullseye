@@ -189,7 +189,7 @@ Runs for a push to `main` and for a version tag (`v1.2.3`, or `v1.2.3-rc.1` for 
 | Image - arm64 smoke | `main`, a tag | Self-hosted under QEMU for `main`, `ubuntu-24.04-arm` natively for a tag | Starts the arm64 image and checks `--version` and `--health`. |
 | Release - Assets | A tag | `ubuntu-24.04` | Makes `release.json`, the compose file, the environment template, `install.sh` and `SHA256SUMS`. |
 | Release - Sign the checksums | A tag, once the repository is public | `ubuntu-24.04` | Signs `SHA256SUMS` with cosign, keyless. |
-| Release - Draft | A tag | `ubuntu-24.04` | Drafts the GitHub release with the assets. A maintainer publishes it. |
+| Release - Draft | A tag | `ubuntu-24.04` | Drafts the GitHub release with the assets, as Latest unless it is a prerelease or a newer version is Latest already. A maintainer publishes it. |
 | Release - Move the version's tags | A tag | `ubuntu-24.04` | Points `latest`, `X.Y`, `X` or `beta` at the checked digest. |
 
 ### Rules the workflows follow

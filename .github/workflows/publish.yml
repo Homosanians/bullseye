@@ -30,7 +30,7 @@ name: Publish image
 # ref and the commit, so a private repository signs nothing.
 #
 # A version tag also makes a draft GitHub release (the release job): release.json, the compose file, the environment template,
-# install.sh and SHA256SUMS. The owner publishes it. The build pushes only the version's own tag; latest, X.Y, X and beta move to the same
+# install.sh and SHA256SUMS, marked Latest unless it is a prerelease or a newer version is Latest. The owner publishes it. The build pushes only the version's own tag; latest, X.Y, X and beta move to the same
 # digest afterwards (the promote job), and only when the release job passed.
 #
 # Old "sha-" tags are not pruned: that waits until the repository is public. Deleting the untagged
@@ -423,14 +423,26 @@ jobs:
           name: release-signature
           path: release-assets
       # The job token, in this step alone: the only one that writes to GitHub.
+      # Latest is set on purpose, not left to GitHub's guess by date: the detector models' releases (models-<date>) live in this
+      # repository too, and releases/latest/download/install.sh must reach the app's newest release. A release is Latest unless
+      # the Latest one is a newer version (this tag patches an older line); a prerelease never is. The draft carries the choice;
+      # the owner keeps "Set as the latest release" when publishing it.
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           command -v gh >/dev/null || { echo "::error::The runner has no GitHub CLI (gh)"; exit 1; }
           assets="$GITHUB_WORKSPACE/release-assets"
           flags=()
-          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease --latest=false)
+          else
+            # The Latest release's tag, empty when there is none; a models release's tag is not a version and is replaced.
+            current="$(gh release view --json tagName --jq .tagName 2>/dev/null || true)"
+            rc=0
+            if [[ "$current" == v* ]]; then bash deploy/release/semver-newer.sh "${TAG#v}" "${current#v}" || rc=$?; fi
+            if [ "$rc" -eq 1 ]; then flags+=(--latest=false); else flags+=(--latest); fi
+          fi
           if [ -f deploy/release/upgrade-notes.md ]; then flags+=(--notes-file deploy/release/upgrade-notes.md); fi
           gh release create "$TAG" --draft --generate-notes --verify-tag "${flags[@]}" "$assets"/*
       - name: Clean up
