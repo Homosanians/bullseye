@@ -20,6 +20,14 @@ needs no export; take `yolox_s.onnx` from the YOLOX `0.1.1rc0` release.
 
 The licence of each shipped model is in `deploy/licenses/models/`.
 
+A new export goes out as a new `models-<date>` release of this repository, with its files as assets, and `deploy/fetch-models.sh`
+and `models.json` name it and its hashes. Create it with `--latest=false`: the repository's Latest release must stay the app's,
+because `releases/latest/download/install.sh` follows it.
+
+```
+gh release create models-<date> --latest=false --title "Detector models <date>" --notes "..." <files>
+```
+
 ## Smart search
 
 `smart_search.py` makes the four smart search files of `src/Bullseye.Ai.Inference/models.json` from fp32 exports of
