@@ -254,7 +254,8 @@ jobs:
         run: |
           ref="$IMAGE@$DIGEST"
           docker pull --quiet --platform linux/arm64 "$ref" >/dev/null
-          arch="$(docker image inspect --format '{{.Architecture}}' "$ref")"
+          # The digest names the two-architecture index, which has no architecture of its own in the containerd image store.
+          arch="$(docker image inspect --platform linux/arm64 --format '{{.Architecture}}' "$ref")"
           [ "$arch" = arm64 ] || { echo "::error::pulled a $arch image, not arm64"; exit 1; }
           printed="$(docker run --rm --platform linux/arm64 --entrypoint dotnet "$ref" /app/control/Bullseye.Control.Host.dll --version)"
           [ "$printed" = "$VERSION+$GITHUB_SHA" ] || { echo "::error::--version printed '$printed', not '$VERSION+$GITHUB_SHA'"; exit 1; }
