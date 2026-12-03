@@ -85,12 +85,15 @@ public sealed class FaceGroupEnrolTests
     public async Task A_linked_group_with_no_face_fit_to_enrol_is_refused_on_its_field_before_anyone_is_asked(double quality, int size, int? minSize)
     {
         // The web's sequence: Name this person (no resolve), then Add to Person C. A group of blurry faces, or faces under 80 px on a
-        // camera whose faces.min_size is lower, is shown but can never be enrolled: it is refused on "id" at once, never asked about first.
+        // camera whose faces.min_size is lower, can never be enrolled: it is not shown, and asked by its id all the same it is refused on
+        // "id" at once, never asked about first.
         await using ControlHostFixture host = await StartAsync(minSize);
         string personC = await PersonCAsync(host);
-        Track(host, "gate", FaceOf(1, 0.9), quality: quality, size: size);
-        Track(host, "gate", FaceOf(1, 0.95), quality: quality, size: size);
-        string group = await OnlyGroupAsync(host);
+        string[] faces = [.. new[] { Track(host, "gate", FaceOf(1, 0.9), quality: quality, size: size), Track(host, "gate", FaceOf(1, 0.95), quality: quality, size: size) }
+            .Select(track => Assert.Single(host.Services.GetRequiredService<EnrichmentStore>().ForObject(track, "faces")).Id)];
+        Assert.Empty(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups)));
+        // Known by its best face: of equal quality, the lower id.
+        string group = faces.Min(StringComparer.Ordinal)!;
 
         JsonElement asked = await Json(await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", new { name = "Person D", listIds = Array.Empty<string>() }),
             HttpStatusCode.UnprocessableEntity);

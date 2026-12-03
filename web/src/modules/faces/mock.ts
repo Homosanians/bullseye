@@ -187,8 +187,18 @@ interface StoredIdentity {
 
 interface StoredGroup {
   id: string;
-  /** Its sightings, one per track (`id`), the face's picture under the track's id. */
-  sightings: { id: string; camera: string; at: string; quality: number }[];
+  /**
+   * Its sightings, one per track (`id`), the face's picture under the track's id: the best face's quality, its height (120 px when
+   * left out) and whether the AI host marked it small.
+   */
+  sightings: {
+    id: string;
+    camera: string;
+    at: string;
+    quality: number;
+    sizePx?: number;
+    small?: boolean;
+  }[];
   /** The person enrolled already whom the group looks like, if any: naming it asks first. */
   linkedTo?: string;
 }
@@ -334,6 +344,17 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       {
         id: 'group-4',
         sightings: [{ id: 'track-4a', camera: 'gate', at: iso(-5 * 60_000), quality: 0.6 }],
+      },
+    ],
+    [
+      // No face fit to be a sample: too blurry, or under the 80 px floor. Its faces stay in Recent sightings, never in Unknown faces.
+      'group-5',
+      {
+        id: 'group-5',
+        sightings: [
+          { id: 'track-5a', camera: 'porch', at: iso(-8 * 3_600_000), quality: 0.2 },
+          { id: 'track-5b', camera: 'porch', at: iso(-9 * 3_600_000), quality: 0.7, sizePx: 64 },
+        ],
       },
     ],
   ]);
