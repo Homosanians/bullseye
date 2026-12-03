@@ -253,7 +253,8 @@ no new person.
   faces, the faces of up to five of its tracks that look alike to the person picked and to each
   other, as naming a group takes them (see [Which faces of a group are enrolled](#which-faces-of-a-group-are-enrolled)).
   Each sample keeps the camera it was seen on. A face too small or unclear is refused with the
-  reason, and nothing is added.
+  reason, and nothing is added. **Unknown faces** shows only groups with at least one face fit to
+  be a sample, by this same rule, so a group you can open there can be named.
 - **The 20-sample cap.** A person with 20 samples keeps the best 20: a better face replaces the
   weakest, and a face no better than all of them is refused with that reason.
 - **A face that names someone else asks first.** When the face already names someone you are shown
@@ -390,6 +391,15 @@ faces**. Users with Face recognition at View see all four. Only users at Manage 
   watch is left out before the groups are made, so it never shows and never joins two of your
   faces into one group: someone who watches fewer cameras may see a smaller group, or none.
   Faces older than their camera's `analysis.unknown_face_days` are in no group.
+- **Only groups you can name are shown.** The tab is for naming people, so a group is shown only
+  when at least one of its faces is fit to be a sample: at least 80 pixels high, or its camera's
+  **Minimum face height** if that is larger, and sharp and frontal enough (the rule of
+  **Which face** in [Saying who a face is](#saying-who-a-face-is)). A group of faces that are all too small, blurred or turned
+  away is missing from the tab, because naming it would be refused. Its faces are not deleted: they
+  stay in **Recent sightings** and are found by the Events search's **Unknown faces** filter until
+  their camera's `analysis.unknown_face_days` takes them. The groups are worked out first and
+  checked after, so the faces unfit to be a sample still join the group of a face that is fit, and
+  a group's count, cameras and days include them.
 - The groups are a grid of faces. Each tile shows the group's best face, the camera it was seen
   on (or how many cameras) and how many times it was seen. **Most seen** puts the groups seen most
   often first, **Most recent** the ones seen last. The time choice (**Last 7 days** at first, then

@@ -144,6 +144,14 @@ test('naming an unknown group makes one person on the lists chosen, and the grou
   expect((await api.listFaceIdentities()).filter((one) => one.name === 'Person D')).toHaveLength(1);
 });
 
+test('a group with no face fit to be a sample is not among the unknown faces', async () => {
+  const api = await on();
+  const ids = (await api.listUnknownFaceGroups()).items.map((one) => one.id);
+  // Group 5's faces are all too blurry or too small to add to a person.
+  expect(ids).not.toContain('group-5');
+  expect(ids).toContain('group-1');
+});
+
 test('calibration proposes nothing until enough matches are reviewed', async () => {
   const api = await on();
   await api.setFaceVerdict('face-1', 'right');

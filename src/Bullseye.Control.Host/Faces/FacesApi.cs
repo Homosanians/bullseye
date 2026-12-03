@@ -319,9 +319,12 @@ public static partial class FacesApi
                 Principal? who = context.Principal();
                 UnknownGroups found = groups.Groups(who, readers);
                 IdentityStore identities = context.RequestServices.GetRequiredService<IdentityStore>();
-                // Whom a group looks like, by the add's own rule, and only when this manager is shown them: a link to someone they may not
-                // see is never told.
-                return Results.Ok(new UnknownFaceGroupsResponse([.. found.Groups.Select(each => groups.Model(each,
+                // Only groups that could be named: with a face fit to be a sample, by the rule naming refuses by. The others' faces stay
+                // in Recent sightings and the Events search. Whom a group looks like, by the add's own rule, and only when this manager is
+                // shown them: a link to someone they may not see is never told.
+                return Results.Ok(new UnknownFaceGroupsResponse([.. found.Groups
+                    .Where(each => UnknownFaceGroups.HasFaceFitToEnrol(each, gallery, track => readers.MayReadSighting(who, track)))
+                    .Select(each => groups.Model(each,
                     LooksLike(context, module, groups, gallery, samples, readers, who, each) is { } person
                         ? new ModuleNamedRef(person.Id, person.Name ?? string.Empty) : null))], found.Truncated));
             })
@@ -432,12 +435,14 @@ public static partial class FacesApi
                 return Problems.Missing("The group");
             }
 
-            // A group with no face fit to enrol is refused at once, before anyone is asked about a link.
-            GroupEnrolment plain = groups.Enrolment(chosen, gallery, track => readers.MayReadSighting(who, track));
-            if (plain.Usable == 0)
+            // A group with no face fit to enrol is refused at once, before anyone is asked about a link: the rule the Unknown faces tab
+            // shows groups by.
+            if (!UnknownFaceGroups.HasFaceFitToEnrol(chosen, gallery, track => readers.MayReadSighting(who, track)))
             {
                 return Problems.Invalid(NoGroupFace("enrol"));
             }
+
+            GroupEnrolment plain = groups.Enrolment(chosen, gallery, track => readers.MayReadSighting(who, track));
 
             string[] tracks = [.. chosen.Faces.Select(face => face.ObjectId).Distinct(StringComparer.Ordinal)];
             Identity? linked = LooksLike(context, module, groups, gallery, samples, readers, who, chosen);
