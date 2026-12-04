@@ -508,11 +508,18 @@ nothing and is not told; an update an admin asked for is on the card where they 
 
 ## Backups
 
-**Made for you.** When a release changes the database's layout, the control plane first copies the
-database whole, then changes it:
-- the copy goes to the `data` volume as `control.sqlite.v<N>.bak`, where `<N>` is the layout's
-  version before the update;
-- the change is all or nothing: a failed update leaves the database as it was.
+**Made for you.** When a release changes a database's layout, the control plane first copies the
+database whole, then changes it. Both databases in the `data` volume are copied this way: the
+settings database (`control.sqlite`) and the event and audit logs, with the faces Bullseye has seen
+(`logs.sqlite`):
+- the copy goes to the `data` volume as `control.sqlite.v<N>.bak` or `logs.sqlite.v<N>.bak`, where
+  `<N>` is the layout's version before the update;
+- the change is all or nothing: a failed update leaves the database as it was, and keeps the copy;
+- of the `logs.sqlite` copies, the two newest stay and older ones are deleted after an update that
+  worked. Nothing else in the volume is deleted with them;
+- `logs.sqlite` is copied only when the volume has twice its size free. Without that room, or when
+  its update fails, Bullseye keeps it as it is and runs without the logs until it is fixed (see
+  [the event log](./logs.md#how-long-they-are-kept)).
 
 No copy is made when the layout did not change. The recordings are never copied: an update does not
 touch the footage.
@@ -556,6 +563,18 @@ In that case the way back is the copy made before the change:
 
    This runs as Bullseye's own user, so the files keep their owner. The newer database stays in
    `/data/newer` until you delete it.
+
+   Do the same for `logs.sqlite` when the update made a `logs.sqlite.v<M>.bak`: the copy whose time
+   (`ls -l /data/logs.sqlite*`) is the update's. Without it the earlier release refuses the newer
+   `logs.sqlite`, keeps it as it is, and runs without events and faces; System, Health then names
+   the version it knows. Replace `<M>` with that copy's number:
+
+   ```bash
+   docker compose run --rm --no-deps --entrypoint sh bullseye -c '
+     cd /data && mkdir -p newer &&
+     for f in logs.sqlite logs.sqlite-wal logs.sqlite-shm; do [ ! -e "$f" ] || mv "$f" newer/; done &&
+     cp -p logs.sqlite.v<M>.bak logs.sqlite'
+   ```
 4. Set `BULLSEYE_VERSION` back to the earlier release, then run `docker compose up --detach`.
 
 Everything changed since the update is lost: cameras, settings, users and events. The footage

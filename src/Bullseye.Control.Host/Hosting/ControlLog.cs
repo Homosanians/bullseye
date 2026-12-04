@@ -560,8 +560,11 @@ internal static partial class ControlLog
     // ids on any line, so none is set here either. No line holds an
     // address, a token or a camera's login; a camera is named by its id.
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "{Path} is not a log database this release can use ({Reason}); it was moved to {SetAside} and a new one was made. Events and audit rows in the old file are not shown")]
-    public static partial void LogsSetAside(ILogger logger, string path, string setAside, string reason);
+    [LoggerMessage(Level = LogLevel.Error, Message = "{Path} is not in use: {Reason}. It is kept as it is; events, faces, background analysis and the audit log are off until it is fixed. System, Health says how")]
+    public static partial void LogsRefused(ILogger logger, string path, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The old copy {Path} of the logs database (version {Version}) could not be deleted ({Error}); it stays")]
+    public static partial void LogsCopyNotDeleted(ILogger logger, string path, int version, string error);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The event subscriber {Subscriber} cannot keep up: its queue of {Queue} is full and its oldest changes are dropped ({Dropped} in this run)")]
     public static partial void EventSubscriberFull(ILogger logger, string subscriber, long dropped, int queue);

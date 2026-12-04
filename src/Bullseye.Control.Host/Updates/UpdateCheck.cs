@@ -222,7 +222,8 @@ public sealed partial class UpdateCheck : BackgroundService
                 continue;
             }
 
-            TimeSpan wait = due - now < Wake ? due - now : Wake;
+            // Up to a whole millisecond: Task.Delay counts whole ones, and a wait of less would end at once and loop without waiting.
+            TimeSpan wait = due - now < Wake ? WholeMilliseconds(due - now) : Wake;
             try
             {
                 await Task.Delay(wait, _time, stoppingToken).ConfigureAwait(false);
@@ -239,6 +240,9 @@ public sealed partial class UpdateCheck : BackgroundService
         _one.Dispose();
         base.Dispose();
     }
+
+    private static TimeSpan WholeMilliseconds(TimeSpan span) =>
+        TimeSpan.FromTicks((span.Ticks + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond * TimeSpan.TicksPerMillisecond);
 
     private static TimeSpan Interval(UpdateCheckSettings settings) =>
         settings.Interval > TimeSpan.Zero ? settings.Interval : TimeSpan.FromHours(24);

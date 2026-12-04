@@ -93,7 +93,7 @@ To stop it, run `down` with the same two `-f` options. Add `--volumes` to forget
 
 ### On a machine on the LAN
 
-`deploy/lan.sh` builds this checkout and runs it on another machine over SSH (its header lists the commands). It gives every compose call the version `0.0.0-lan` itself. To run compose by hand on that machine, from its `bullseye-lan` directory, give the version too: `BULLSEYE_VERSION=0.0.0-lan docker compose --env-file .env -f src/deploy/docker-compose.yml -f src/deploy/docker-compose.lan.yml ps`.
+`deploy/lan.sh` builds a commit and runs it on another machine over SSH (its header lists the commands). `bash deploy/lan.sh update` builds `origin/main`, fetched first, so what runs is what was merged; give it `HEAD`, a branch or a commit to run something else (`bash deploy/lan.sh update HEAD`). Only committed code is built. It gives every compose call the version `0.0.0-lan` itself. To run compose by hand on that machine, from its `bullseye-lan` directory, give the version too: `BULLSEYE_VERSION=0.0.0-lan docker compose --env-file .env -f src/deploy/docker-compose.yml -f src/deploy/docker-compose.lan.yml ps`.
 
 ## Record from the simulator
 

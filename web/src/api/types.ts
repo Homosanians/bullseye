@@ -226,6 +226,11 @@ export const PROBLEM_MEDIA_UNAVAILABLE = 'urn:bullseye:problem:media-core-unavai
  * says when to ask again. A clip, an export or a share waits for it; playback shows a quiet note.
  */
 export const PROBLEM_RECORDINGS_INDEXING = 'urn:bullseye:problem:recordings-indexing';
+/**
+ * 503: the event and audit log database (`logs.sqlite`) is not in use: a newer release wrote it, it cannot be read, or its
+ * update failed. It is kept as it is; System, Health says why. Events, faces and background analysis are off until it is fixed.
+ */
+export const PROBLEM_LOGS_OFF = 'urn:bullseye:problem:logs-off';
 /** 415: the recording cannot be served in the asked audio format (a transcode not built yet, or `pass` of G.726). */
 export const PROBLEM_AUDIO_FORMAT_UNAVAILABLE = 'urn:bullseye:problem:audio-format-unavailable';
 /**
@@ -1666,6 +1671,7 @@ export const ALERT_KINDS = [
   'ai-model-refused',
   'ai-module-stuck',
   'ai-module-over-usual',
+  'logs-database-refused',
 ] as const;
 
 export interface HealthAlert {
