@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Control.Host.Modules;
 
 /// <summary>
-/// A module whose manifest does not pass (the amendment: a broken manifest disables only that module). It is off whatever
+/// A module whose manifest does not pass (a broken manifest disables only that module). It is off whatever
 /// its switch says, listed with the state <c>failed</c>, and its API section refuses writes. <paramref name="Manifest"/> is null when
 /// the manifest could not be read at all; <paramref name="Id"/> is then its file's name. <paramref name="Clashed"/>: it claimed what a module
 /// accepted before it has (an id, a setting, an API section, a table), so its manifest says nothing about whose data is whose and its data
@@ -249,6 +249,7 @@ public sealed partial class ModuleRegistry
                         CalibratedKey = tier2.TryGetProperty("calibratedKey", out JsonElement calibrated) ? calibrated.GetString() : null,
                         ConsensusKey = tier2.TryGetProperty("consensusKey", out JsonElement consensus) ? consensus.GetString() : null,
                         UnfittedKey = tier2.TryGetProperty("unfittedKey", out JsonElement unfitted) ? unfitted.GetString() : null,
+                        UnsureKey = tier2.TryGetProperty("unsureKey", out JsonElement unsure) ? unsure.GetString() : null,
                         CatchUp = tier2.TryGetProperty("catchUp", out JsonElement catchUp) && catchUp.GetBoolean(),
                         KeptDays = tier2.TryGetProperty("keptDays", out JsonElement keptDays) ? keptDays.GetString() : null,
                         ListCooldown = tier2.TryGetProperty("listCooldown", out JsonElement listCooldown) ? listCooldown.GetString() : null,

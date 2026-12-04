@@ -22,8 +22,7 @@ export interface LiveHeaderProps {
    */
   systemStatus?: () => void;
   /**
-   * Shown at the top of the phone's "⋯" sheet, above its rows: the Alert type chips of the grid
-   *.
+   * Shown at the top of the phone's "⋯" sheet, above its rows: the Alert type chips of the grid.
    */
   menuTop?: ReactNode;
 }

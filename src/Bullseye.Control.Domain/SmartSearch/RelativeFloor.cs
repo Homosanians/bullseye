@@ -195,8 +195,8 @@ public sealed class ScopedRanking(int capacity, Func<string, string, bool>? owne
 /// <see cref="FloorScores.BroadBand"/> of it, and <see cref="BroadPlausibleShare"/> of them are plausible, so one outlier over a crowd of
 /// poor scores is no class. Objects only: a scene is a whole picture, of no class.</item>
 /// </list>
-/// Every input is taken before the filter's other conditions, so a filter only narrows. Constants, measured on the owner's box (2026-11-18,
-/// SigLIP 2, 2,029 objects and 868 scenes), not settings. Saved conditions, notices and rules do not come here: a floor over a query's
+/// Every input is taken before the filter's other conditions, so a filter only narrows. Constants, measured on a real server
+/// (SigLIP 2, 2,029 objects and 868 scenes), not settings. Saved conditions, notices and rules do not come here: a floor over a query's
 /// results means nothing for one event.
 /// </summary>
 public static class RelativeFloor

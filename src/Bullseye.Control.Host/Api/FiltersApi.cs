@@ -192,8 +192,8 @@ public sealed record AdminSubscriptionRequest(
     string? UserId, string? FilterId, IReadOnlyList<string?>? Channels, string? Level, int? BreakSeconds, IReadOnlyList<string?>? QuietHours, string? Policy, int? Nudge = null);
 
 /// <summary>
-/// A rule on a filter. <paramref name="Kind"/>: <c>urgency</c> (params <c>{"level":"normal"|"important"|"critical"}</c>,
-/// a project decision; an older app's <c>priority</c> with <c>normal</c> or <c>urgent</c> is taken as it) or
+/// A rule on a filter. <paramref name="Kind"/>: <c>urgency</c> (params <c>{"level":"normal"|"important"|"critical"}</c>;
+/// an older app's <c>priority</c> with <c>normal</c> or <c>urgent</c> is taken as it) or
 /// <c>keep_footage</c> (no params), <c>ptz_autotrack</c> (params <c>{"camera_id"}</c>: a PTZ camera the filter covers follows what it matches there),
 /// or a later kind this release keeps and does not act on (params null). <paramref name="On"/>, and off until
 /// <paramref name="OffUntil"/> when given. <paramref name="MadeByUserId"/> null: made by the migration ("System").
@@ -242,7 +242,7 @@ public sealed record NoticeLogModel(
 public sealed record NoticeLogPageModel(IReadOnlyList<NoticeLogModel> Items, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Next);
 
 /// <summary>
-/// The filters of one entity for the feed, Search, the timeline and notifications.
+/// The filters: one entity for the feed, Search, the timeline and notifications.
 /// <list type="bullet">
 /// <item><c>filters</c>, <c>filters/{id}</c>, <c>filters/{id}/preview</c>, <c>filters/places</c>, <c>filters/{id}/subscription</c>,
 /// <c>notice-log</c>: anyone signed in, for what they may use. A private filter is its owner's; an admin may read others' (never write them). A

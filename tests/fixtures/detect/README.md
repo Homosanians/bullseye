@@ -8,7 +8,7 @@ never will be**: one of them shows a car's number plate. No frame of them is com
 
 - **Who made them:** the project owner, on their own cameras at their own property, for this test.
 - **Consent:** the owner provided them for testing. Whether everyone who appears in them agreed to that use is for the owner
-  to confirm; until then, the clips stay on the owner's machine and are not shared further.
+  to confirm; until then, the clips stay out of the repository and are not shared further.
 - **Where they live:** `.superpowers/fixtures/detect/` of a checkout (git-ignored), or wherever `BULLSEYE_DETECT_CLIPS` points.
   `clips.sha256` here pins each file; the test refuses a clip that differs.
 

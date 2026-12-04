@@ -22,9 +22,10 @@ public sealed class TalkLines(TalkSenderFactory open, TimeProvider time, ILogger
 
     /// <summary>
     /// The way the media core opens a camera's speaker: its backchannel (<see cref="BackchannelSession"/>) or its audio API
-    /// (<see cref="HttpTalkSender"/>), each dialled only where <paramref name="mayConnectTo"/> allows, as a stream is.
+    /// (<see cref="HttpTalkSender"/>), each dialled only where <paramref name="mayConnectTo"/> allows, as a stream is. A backchannel login
+    /// reads and adds to <paramref name="digestOffers"/> (<see cref="MediaCore.DigestOffers"/>), as a stream's does; null remembers nothing.
     /// </summary>
-    public static TalkSenderFactory Senders(Func<Func<System.Net.IPAddress, bool>?> mayConnectTo, TimeProvider time, ILogger logger)
+    public static TalkSenderFactory Senders(Func<Func<System.Net.IPAddress, bool>?> mayConnectTo, TimeProvider time, ILogger logger, DigestOffers? digestOffers = null)
     {
         ArgumentNullException.ThrowIfNull(mayConnectTo);
         ArgumentNullException.ThrowIfNull(time);
@@ -46,6 +47,7 @@ public sealed class TalkLines(TalkSenderFactory open, TimeProvider time, ILogger
                 ReceiveAudio = false,
                 MayConnectTo = mayConnectTo(),
                 BackchannelCodec = (talk.Codec, talk.SampleRate),
+                DigestOffers = digestOffers,
             };
             BackchannelSession session;
             try

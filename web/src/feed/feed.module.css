@@ -32,8 +32,8 @@
 
 /*
  * Short of room, the segments' side room gives way first, then the button's words end in an
- * ellipsis: "Filters" keeps its letters in the docked feed while Detections still has its padding
- *. The segments' large shrink takes nearly all of the shortfall until they are
+ * ellipsis: "Filters" keeps its letters in the docked feed while Detections still has its padding.
+ * The segments' large shrink takes nearly all of the shortfall until they are
  * at their least (words and padding); what is left then goes to the button.
  */
 .feedPickerSegments.feedPickerSegments {

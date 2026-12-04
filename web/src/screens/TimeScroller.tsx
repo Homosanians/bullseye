@@ -630,8 +630,8 @@ export interface TimeScrollerProps {
   } | null;
   /**
    * The grid's standing scale on a wider screen (with `cameras`): the tabs of one camera's panel,
-   * whose Detections lists the day's detections of every camera of the grid in one list (owner,
-   * 2026-11-01), each row named by `nameOf`. A press opens that camera at the event through
+   * whose Detections lists the day's detections of every camera of the grid in one list,
+   * each row named by `nameOf`. A press opens that camera at the event through
    * `onOpen`, as a mark of the grid's timeline does. Whatever the timeline's marks show.
    */
   gridDetections?: {
@@ -640,8 +640,8 @@ export interface TimeScrollerProps {
   } | null;
   /**
    * A phone held upright: LIVE at the top, one zoom button at the top right
-   * (pinch zooms too) with a calendar button under it that opens the day picker (owner,
-   * 2026-10-30), a round Live button over the scale's bottom right while not live, the event filter
+   * (pinch zooms too) with a calendar button under it that opens the day picker,
+   * a round Live button over the scale's bottom right while not live, the event filter
    * in the bar's "⋯" (`StageMenuSlot`) and the pictures always open.
    */
   phone?: boolean;
@@ -1056,8 +1056,8 @@ export function TimeScroller({
   // The strip of event pictures beside the scale: always open wherever there are marks, one
   // camera's and the grid's, on a phone and wider. The scale never lies on its side.
   const stripOpen = marksOn;
-  // One camera's standing panel has two tabs: the scale, and the Feed (decision
-  // 75: Alerts, Detections, All events and the user's views, under one filter), read only while it
+  // One camera's standing panel has two tabs: the scale, and the Feed
+  // (Alerts, Detections, All events and the user's views, under one filter), read only while it
   // is open. The grid's standing scale on a wider screen has the same two, its
   // feed every camera's of the grid.
   const gridTabs = cameras !== undefined && gridDetections !== null && !phone;
@@ -1073,8 +1073,8 @@ export function TimeScroller({
     null,
   );
   /**
-   * The list's day: the day played or paused on, else the one picked; none live (owner,
-   * 2026-11-25: on another day the list opens on it at once, never headed by Today). Taken by its
+   * The list's day: the day played or paused on, else the one picked; none live
+   * (on another day the list opens on it at once, never headed by Today). Taken by its
    * day, not its moment: the playhead moving within a day asks for nothing again.
    */
   const playedAt = live ? null : (playbackAt ?? heldAt ?? listDay?.fromMs ?? null);
@@ -1633,7 +1633,7 @@ export function TimeScroller({
 
   const playheadY = positionOf(at, view, height);
   const onScale = playheadY >= 0 && playheadY <= height;
-  // On a phone the playhead's pill is wider than the narrow scale and lies across the label column
+  // On a phone the playhead's pill is wider than the narrow scale and lies across the label column:
   // a label it covers is hidden (its tick stays) and comes back once it moves on.
   const pillCovers = (labelY: number) =>
     phone && onScale && !rangeOn && Math.abs(labelY - playheadY) < PILL_LABEL_CLEAR_PX;

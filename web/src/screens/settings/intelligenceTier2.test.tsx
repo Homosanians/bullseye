@@ -464,7 +464,7 @@ test('a model installed on Intelligence reads the modules again, so Needs models
 }, 25_000);
 
 test('a module switched on before it became unavailable is not offered for re-analysis', async () => {
-  // Faces stored on, no face model in the catalogue; the box answers 409.
+  // Seen on a real server: faces stored on, no face model in the catalogue; the box answers 409.
   const facesStoredOn: ModuleInfo = {
     ...FACES_MODULE,
     on: true,

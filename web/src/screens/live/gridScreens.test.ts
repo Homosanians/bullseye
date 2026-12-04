@@ -44,7 +44,7 @@ describe('gridScreens', () => {
       expect(fit.rowHeight).toBeCloseTo(318, 6);
       expect(tall(fit, 8)).toBeCloseTo(970, 6);
     }
-    // Seamless (no gap), as the owner's box: 593 x 323.
+    // Seamless (no gap), as on a real server: 593 x 323.
     const seamless = gridScreens({ ...room, gap: 0, chosen: false });
     expect(seamless.columns).toBe(3);
     expect(seamless.tileWidth).toBeCloseTo(593.33, 1);

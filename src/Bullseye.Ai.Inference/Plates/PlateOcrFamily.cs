@@ -13,7 +13,7 @@ namespace Bullseye.Ai.Inference.Plates;
 /// of pixels (<c>[1, height, width, 3]</c>). Output: one probability per slot and character of the entry's <c>alphabet</c> (<c>slots</c> ×
 /// its length), the entry's <c>pad</c> marking an empty slot; the formats are decoded from all of them (<see cref="PlateDecoder"/>). A
 /// model with more outputs (cct-xs-v2 adds a region head) names the plate's first in the entry's <c>outputNames</c>; with none named, the
-/// model's first output.
+/// model's first output. A plate whose rows slope is also read levelled (<see cref="PlateStraightening"/>).
 /// </summary>
 public static class PlateOcrFamily
 {
@@ -26,7 +26,11 @@ public static class PlateOcrFamily
 
     public const string CalibratedOutput = "plate";
 
-    /// <summary>How much of the box's size is added on each side before reading: the comparison's end-to-end figure was measured with 4 %.</summary>
+    /// <summary>
+    /// How much of the box's size is added on each side before reading: the comparison's end-to-end figure was measured with 4 %, and on
+    /// dune crops wider ones read fewer of 61 legible plates exactly (4 %: 22, 8 %: 20, 12 %: 12, 15 %: 3), the plate smaller in
+    /// the reader's picture. The levelled read (<see cref="PlateStraightening"/>) adds the same.
+    /// </summary>
     public const double CropMargin = 0.04;
 
     /// <summary>Loads the entry's file. Throws <see cref="DetectorLoadException"/> when the entry lacks its alphabet, slots or pad, or no device takes it.</summary>
@@ -145,6 +149,19 @@ public static class PlateOcrFamily
             }
 
             Stretch(frame.Bgr.Span, frame.Width, part, _image, _entry.InputWidth, _entry.InputHeight);
+            return Infer(_image, cancellation);
+        }
+
+        public PlateOutput? ReadLevelled(DecodedFrame frame, PixelRect plate, CancellationToken cancellation)
+        {
+            ArgumentNullException.ThrowIfNull(frame);
+            double slope = PlateStraightening.Slope(frame.Bgr.Span, frame.Width, frame.Height, plate);
+            if (!PlateStraightening.Straightens(slope) || plate.Width <= 0 || plate.Height <= 0)
+            {
+                return null;
+            }
+
+            PlateStraightening.Stretch(frame.Bgr.Span, frame.Width, frame.Height, plate, slope, _image, _entry.InputWidth, _entry.InputHeight);
             return Infer(_image, cancellation);
         }
 

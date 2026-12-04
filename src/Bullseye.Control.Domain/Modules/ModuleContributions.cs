@@ -3,8 +3,8 @@ using Bullseye.Control.Domain.Settings;
 namespace Bullseye.Control.Domain.Modules;
 
 /// <summary>
-/// What a module adds to Bullseye's extension points (manifest schema 2). Every point here is <em>additive</em> (a project decision's
-/// amendment): several modules contribute side by side, in a fixed order (<see cref="AdditivePoint"/>), and none
+/// What a module adds to Bullseye's extension points (manifest schema 2). Every point here is <em>additive</em>,
+/// so that several modules contribute side by side, in a fixed order (<see cref="AdditivePoint"/>), and none
 /// overwrites another. An <em>exclusive</em> point (one provider per camera, such as PTZ with ONVIF as the built-in) is a different
 /// kind and will sit beside these, not inside them.
 /// </summary>

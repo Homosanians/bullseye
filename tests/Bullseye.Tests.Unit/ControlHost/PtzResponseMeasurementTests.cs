@@ -31,7 +31,7 @@ public class PtzResponseMeasurementTests
     /// <summary>The simulated camera's travel time for a step, after the start delay.</summary>
     private static readonly TimeSpan MoveTime = TimeSpan.FromMilliseconds(400);
 
-    /// <summary>The camera as a tested one is: a delay before it sets off, a step that takes a while, and no diagonal continuous move.</summary>
+    /// <summary>The camera as a Dahua PTZ camera we tested is: a delay before it sets off, a step that takes a while, and no diagonal continuous move.</summary>
     private static SimulatedCamera Camera(SimulatedPtz? ptz = null) =>
         SimulatedCamera.PtzFull with { Ptz = ptz ?? new SimulatedPtz { StartDelay = StartDelay, MoveTime = MoveTime, NoDiagonalMoves = true } };
 

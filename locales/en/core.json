@@ -1510,7 +1510,8 @@
     "updated": "Bullseye was updated. Reload to get the new version.",
     "updatedShort": "Bullseye updated",
     "reload": "Reload",
-    "health": "Reconnecting"
+    "health": "Reconnecting",
+    "logsOff": "Event log unavailable"
   },
   "loadFailure": {
     "devices": "The devices could not be loaded",

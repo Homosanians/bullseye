@@ -3,7 +3,7 @@ using Bullseye.Control.Domain.Faces;
 namespace Bullseye.Tests.Unit.Control;
 
 /// <summary>
-/// And the PR 532 reviews: which faces of a group of unknown faces become one person's samples. Naming: the group's
+/// Which faces of a group of unknown faces become one person's samples. Naming: the group's
 /// best face anchors and the others must agree with every face kept at the bar (match threshold plus faces.high_margin). Adding to
 /// someone: a face is eligible when it scores the match threshold to one of their samples (the matcher's own rule), the most alike
 /// anchors, and the others agree within the group at the bar. Made-up unit vectors only.

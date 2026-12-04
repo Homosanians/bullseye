@@ -508,10 +508,10 @@ public sealed record SimulatedCamera(
     /// </summary>
     public static SimulatedCamera PtzDefaultCrossed { get; } = Cam1 with { Name = "Sim ptz default crossed", Model = "H264 PTZ DefaultCrossed", Ptz = new SimulatedPtz { DefaultSpaceSwapsAxes = true, FovTranslation = false } };
 
-    /// <summary>A camera that refuses a move whose timeout is not whole seconds, as a tested camera seems to: a held button works, a shorter move does not. In-process only: no port.</summary>
+    /// <summary>A camera that refuses a move whose timeout is not whole seconds, as a Dahua PTZ camera we tested seems to: a held button works, a shorter move does not. In-process only: no port.</summary>
     public static SimulatedCamera PtzWholeSecondTimeouts { get; } = Cam1 with { Name = "Sim ptz whole second timeouts", Model = "H264 PTZ WholeSeconds", Ptz = new SimulatedPtz { WholeSecondTimeoutsOnly = true } };
 
-    /// <summary>A camera that moves on one axis at a time: a diagonal ContinuousMove is taken and does nothing (a tested camera). In-process only: no port.</summary>
+    /// <summary>A camera that moves on one axis at a time: a diagonal ContinuousMove is taken and does nothing (a Dahua PTZ camera we tested). In-process only: no port.</summary>
     public static SimulatedCamera PtzNoDiagonal { get; } = Cam1 with { Name = "Sim ptz no diagonal", Model = "H264 PTZ NoDiagonal", Ptz = new SimulatedPtz { NoDiagonalMoves = true } };
 
     /// <summary>A camera that takes a move at once and answers it two seconds later (PTZ round 2, the latency spikes). In-process only: no port.</summary>

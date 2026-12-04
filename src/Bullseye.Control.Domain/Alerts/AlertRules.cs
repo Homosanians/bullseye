@@ -98,7 +98,7 @@ public static class AlertRules
     {
         RuleConditions conditions = rule.Conditions;
         if (!rule.Enabled || rule.Builtin is not null || rule.Trigger.Kind != RuleTriggerKind.Enters
-            // The Enters is never for standing still.
+            // Enters is never for standing still.
             || !facts.Moving
             || !Passes(conditions.Cameras, facts.CameraId, StringComparer.Ordinal)
             || !Passes(conditions.Labels, facts.Label, StringComparer.Ordinal)

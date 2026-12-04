@@ -12,8 +12,8 @@ import {
 } from '../api/types';
 
 /*
- * A box for the feed's tests: the feed's three lists, the user's views, the saved filters (decision
- * 76) and the feed under one (`filter=`: its rows of a person), zones per camera and the rule
+ * A box for the feed's tests: the feed's three lists, the user's views, the saved filters
+ * and the feed under one (`filter=`: its rows of a person), zones per camera and the rule
  * routes the feed calls, each request kept. Not part of the app.
  */
 

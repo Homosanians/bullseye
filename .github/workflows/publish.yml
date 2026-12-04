@@ -18,7 +18,7 @@ name: Publish image
 # Both linux/amd64 and linux/arm64 are built. The .NET and web stages cross-publish from the runner's
 # architecture; the updater image runs apk in its arm64 stage, which needs QEMU on an amd64 runner (registered once on the
 # self-hosted runner; set up by the image job on a hosted one). The arm64 smoke (--version and --health, no end-to-end test)
-# runs a tag's image natively on a hosted arm64 runner, and main's under QEMU on the self-hosted amd64 runner.
+# runs natively on a hosted arm64 runner, for a tag and for main alike.
 #
 # The same job builds the updater sidecar (deploy/updater) as $IMAGE-updater, under the same tags, and the sign job signs both
 # digests; release.json names the updater's (updaterDigest).
@@ -30,7 +30,7 @@ name: Publish image
 # ref and the commit, so a private repository signs nothing.
 #
 # A version tag also makes a draft GitHub release (the release job): release.json, the compose file, the environment template,
-# install.sh and SHA256SUMS. The owner publishes it. The build pushes only the version's own tag; latest, X.Y, X and beta move to the same
+# install.sh and SHA256SUMS, marked Latest unless it is a prerelease or a newer version is Latest. The owner publishes it. The build pushes only the version's own tag; latest, X.Y, X and beta move to the same
 # digest afterwards (the promote job), and only when the release job passed.
 #
 # Old "sha-" tags are not pruned: that waits until the repository is public. Deleting the untagged
@@ -60,8 +60,8 @@ jobs:
   image:
     name: Image - Build and push
     runs-on: ${{ github.ref_type == 'tag' && 'ubuntu-24.04' || 'self-hosted' }}
-    # Two architectures.
-    timeout-minutes: 45
+    # Two architectures, then the cache export: the build alone took about 40 minutes on the self-hosted runner.
+    timeout-minutes: 75
     # A job's permissions replace the workflow's.
     permissions:
       contents: read
@@ -154,7 +154,8 @@ jobs:
           # tag neither reads nor writes it. Main keeps it.
           no-cache: ${{ github.ref_type == 'tag' }}
           cache-from: ${{ github.ref_type == 'tag' && '' || 'type=gha' }}
-          cache-to: ${{ github.ref_type == 'tag' && '' || 'type=gha,mode=max' }}
+          # Only the final image's layers: every intermediate stage, the model layers among them, made the export outlast the job.
+          cache-to: ${{ github.ref_type == 'tag' && '' || 'type=gha,mode=min' }}
           # Both are written by BuildKit into the registry next to the image and need no secret.
           provenance: mode=max
           sbom: true
@@ -216,16 +217,17 @@ jobs:
       #     push-to-registry: true
 
   # The arm64 image started: it says the version it was built as, and its control plane answers. No end-to-end test. A release
-  # tag runs it natively on a GitHub-hosted arm64 runner (ubuntu-24.04-arm), with no emulation; main runs it on the self-hosted
-  # amd64 runner under QEMU, which setup-qemu-action registers through a privileged container (allowed by the owner). A job of
-  # its own, after the push, so that it can be switched off alone: set the repository variable BULLSEYE_ARM64_SMOKE to "off"
+  # tag and main both run it natively on a GitHub-hosted arm64 runner (ubuntu-24.04-arm), with no emulation: the self-hosted
+  # runner is an unprivileged container, where the binfmt that QEMU registers never reaches docker run ("exec format error").
+  # Hosted arm64 runners are free for a public repository only. A job of its own, after the push, so that it can be switched
+  # off alone: set the repository variable BULLSEYE_ARM64_SMOKE to "off"
   # (Settings, Secrets and variables, Actions, Variables); no commit needed. The container and the image are removed by name,
   # never pruned.
   arm64-smoke:
     name: Image - arm64 smoke
     needs: image
     if: vars.BULLSEYE_ARM64_SMOKE != 'off'
-    runs-on: ${{ github.ref_type == 'tag' && 'ubuntu-24.04-arm' || 'self-hosted' }}
+    runs-on: ubuntu-24.04-arm
     # The pull and --version take a few minutes under emulation; --health then gets up to 10 (HEALTH_BUDGET); 20 holds both.
     timeout-minutes: 20
     permissions:
@@ -242,18 +244,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # An arm64 runner runs the image as it is; only an amd64 one needs the emulator.
-      - if: runner.arch != 'ARM64'
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-        with:
-          platforms: arm64
-          # The binfmt image runs privileged on the runner: pinned by digest, not the action's default "latest".
-          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
       - name: Smoke-test the arm64 image
         run: |
           ref="$IMAGE@$DIGEST"
           docker pull --quiet --platform linux/arm64 "$ref" >/dev/null
-          arch="$(docker image inspect --format '{{.Architecture}}' "$ref")"
+          # The digest names the two-architecture index, which has no architecture of its own in the containerd image store.
+          arch="$(docker image inspect --platform linux/arm64 --format '{{.Architecture}}' "$ref")"
           [ "$arch" = arm64 ] || { echo "::error::pulled a $arch image, not arm64"; exit 1; }
           printed="$(docker run --rm --platform linux/arm64 --entrypoint dotnet "$ref" /app/control/Bullseye.Control.Host.dll --version)"
           [ "$printed" = "$VERSION+$GITHUB_SHA" ] || { echo "::error::--version printed '$printed', not '$VERSION+$GITHUB_SHA'"; exit 1; }
@@ -423,14 +419,26 @@ jobs:
           name: release-signature
           path: release-assets
       # The job token, in this step alone: the only one that writes to GitHub.
+      # Latest is set on purpose, not left to GitHub's guess by date: the detector models' releases (models-<date>) live in this
+      # repository too, and releases/latest/download/install.sh must reach the app's newest release. A release is Latest unless
+      # the Latest one is a newer version (this tag patches an older line); a prerelease never is. The draft carries the choice;
+      # the owner keeps "Set as the latest release" when publishing it.
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           command -v gh >/dev/null || { echo "::error::The runner has no GitHub CLI (gh)"; exit 1; }
           assets="$GITHUB_WORKSPACE/release-assets"
           flags=()
-          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease --latest=false)
+          else
+            # The Latest release's tag, empty when there is none; a models release's tag is not a version and is replaced.
+            current="$(gh release view --json tagName --jq .tagName 2>/dev/null || true)"
+            rc=0
+            if [[ "$current" == v* ]]; then bash deploy/release/semver-newer.sh "${TAG#v}" "${current#v}" || rc=$?; fi
+            if [ "$rc" -eq 1 ]; then flags+=(--latest=false); else flags+=(--latest); fi
+          fi
           if [ -f deploy/release/upgrade-notes.md ]; then flags+=(--notes-file deploy/release/upgrade-notes.md); fi
           gh release create "$TAG" --draft --generate-notes --verify-tag "${flags[@]}" "$assets"/*
       - name: Clean up

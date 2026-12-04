@@ -23,7 +23,7 @@ using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// A project decision, the facts backfill: a fixture stream of tracks and camera events goes through today's alert-rule matching
+/// The facts backfill: a fixture stream of tracks and camera events goes through today's alert-rule matching
 /// (the rows of <c>alert_matches</c>, and the built-in rule's <see cref="AlertRules.MatchesCameraEvent"/>) and through the backfilled rule
 /// filters' in-memory predicates, checked on each event as it starts or is updated (what the subscriptions' dispatcher will see; an end brings no new
 /// match). The matched events must be the same, rule by rule. A rule shape that does not agree here is refused by

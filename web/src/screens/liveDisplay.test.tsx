@@ -251,9 +251,9 @@ test('every layer of a tile takes the fit, and a camera’s own beats the global
   });
 });
 
-test('the fit is Fit (contain) unless a setting says otherwise', async () => {
+test('the fit is Stretch unless a setting says otherwise', async () => {
   const { tile } = await renderWith();
-  expect(await tile('Gate')).toHaveAttribute('data-fit', 'contain');
+  expect(await tile('Gate')).toHaveAttribute('data-fit', 'stretch');
 });
 
 // ---------- The View options popover ----------
@@ -295,7 +295,7 @@ test('a fresh box shows the built-in defaults in the View options popover', asyn
   expect(
     within(dialog).getByRole('switch', { name: 'Dim the picture while catching up' }),
   ).not.toBeChecked();
-  expect(within(dialog).getByRole('radio', { name: 'Fit (bars)' })).toBeChecked();
+  expect(within(dialog).getByRole('radio', { name: 'Stretch' })).toBeChecked();
   expect(within(dialog).getByRole('switch', { name: 'Seamless tiles' })).toBeChecked();
   expect(within(dialog).getByRole('radio', { name: 'Auto' })).toBeChecked();
 });

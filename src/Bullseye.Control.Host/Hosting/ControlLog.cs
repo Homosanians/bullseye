@@ -36,10 +36,10 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "The first admin account was not made: {Problem}")]
     public static partial void FirstAdminRefused(ILogger logger, string problem);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "This box has no account yet. First-run setup code: {Code}. Type it on the first-run screen to make the admin account; a new code is made at each start until then")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Bullseye has no account yet. First-run setup code: {Code}. Type it on the first-run screen to make the admin account; a new code is made at each start until then")]
     public static partial void SetupCodeMade(ILogger logger, string code);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "This box has no account yet. The first-run setup code is the one {Variable} sets; it is not printed")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Bullseye has no account yet. The first-run setup code is the one {Variable} sets; it is not printed")]
     public static partial void SetupCodePreset(ILogger logger, string variable);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The setup code {Variable} sets is shorter than {Length} letters and digits, so it is easier to guess than one the box makes. It is used all the same; set a longer one, or leave {Variable} unset on a real installation")]
@@ -356,7 +356,7 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack rule of filter {FilterId} on device {Id}: track {TrackId} ({Label}) skipped, already following track {FollowedTrackId}")]
     public static partial void AutotrackRuleKept(ILogger logger, string id, string filterId, string trackId, string label, string followedTrackId);
 
-    // (autotrack.prefer_people): a filter's follow of a vehicle moved to a person who came into view.
+    // autotrack.prefer_people: a filter's follow of a vehicle moved to a person who came into view.
     [LoggerMessage(Level = LogLevel.Information, Message = "Autotrack on device {Id} moved from track {FromTrackId} ({FromLabel}) to track {TrackId} ({Label}): a person first")]
     public static partial void AutotrackSwitched(ILogger logger, string id, string fromTrackId, string fromLabel, string trackId, string label);
 
@@ -560,8 +560,11 @@ internal static partial class ControlLog
     // ids on any line, so none is set here either. No line holds an
     // address, a token or a camera's login; a camera is named by its id.
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "{Path} is not a log database this release can use ({Reason}); it was moved to {SetAside} and a new one was made. Events and audit rows in the old file are not shown")]
-    public static partial void LogsSetAside(ILogger logger, string path, string setAside, string reason);
+    [LoggerMessage(Level = LogLevel.Error, Message = "{Path} is not in use: {Reason}. It is kept as it is; events, faces, background analysis and the audit log are off until it is fixed. System, Health says how")]
+    public static partial void LogsRefused(ILogger logger, string path, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The old copy {Path} of the logs database (version {Version}) could not be deleted ({Error}); it stays")]
+    public static partial void LogsCopyNotDeleted(ILogger logger, string path, int version, string error);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The event subscriber {Subscriber} cannot keep up: its queue of {Queue} is full and its oldest changes are dropped ({Dropped} in this run)")]
     public static partial void EventSubscriberFull(ILogger logger, string subscriber, long dropped, int queue);

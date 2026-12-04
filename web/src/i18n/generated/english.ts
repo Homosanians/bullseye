@@ -1646,6 +1646,7 @@ export const english = {
       updatedShort: 'Bullseye updated',
       reload: 'Reload',
       health: 'Reconnecting',
+      logsOff: 'Event log unavailable',
     },
     loadFailure: {
       devices: 'The devices could not be loaded',

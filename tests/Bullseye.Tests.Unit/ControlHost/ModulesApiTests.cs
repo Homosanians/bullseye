@@ -518,7 +518,7 @@ public class ModulesApiTests
     [Fact]
     public async Task A_module_whose_model_tasks_the_catalogue_has_none_of_is_unavailable_not_needs_models_even_if_switched_on_before()
     {
-        // Faces switched on before the upgrade, and no face model in the catalogue to download. It is
+        // Seen on a real server: faces switched on before the upgrade, and no face model in the catalogue to download. It is
         // "not available yet", never "needs models" with a download link that leads nowhere; plates, catalogued but not downloaded, still need models.
         // A catalogue without the reid entry stands for that box.
         await using ControlHostFixture host = await StartWithoutReid();

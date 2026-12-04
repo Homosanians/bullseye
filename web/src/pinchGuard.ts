@@ -1,6 +1,6 @@
 /**
- * In the installed app (display-mode standalone) a pinch does not zoom the page (owner,
- * 2026-12-02: on a phone the app zoomed by accident, and its bars and settings no longer fit).
+ * In the installed app (display-mode standalone) a pinch does not zoom the page
+ * (on a phone the app zoomed by accident, and its bars and settings no longer fit).
  * iOS ignores `touch-action` for a pinch and zooms with its own gesture events, so the page's
  * default is cancelled here; Chrome on Android is held by `touch-action: pan-x pan-y` on #root
  * (base.css). A place that zooms by itself (the picture's digital zoom, useStageZoom.ts) listens

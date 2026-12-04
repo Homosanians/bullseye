@@ -65,6 +65,7 @@ export const HEALTH_LABELS: Readonly<Record<string, string>> = {
   'ai-model-refused': 'Detection model or camera refused',
   'ai-module-stuck': 'An AI module is stuck',
   'ai-module-over-usual': 'An AI module works far over its usual load',
+  'logs-database-refused': 'Event and audit logs are off',
 };
 
 export const GENERIC_HEALTH_LABEL = 'Needs attention';

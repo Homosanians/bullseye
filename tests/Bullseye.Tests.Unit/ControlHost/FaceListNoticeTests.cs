@@ -302,7 +302,7 @@ public sealed class FaceListNoticeTests
     [Fact]
     public async Task A_person_filter_names_the_person_to_a_recipient_who_may_see_them_and_tells_anyone_else_the_filter_s_name_only()
     {
-        // /27: identity_match in a saved filter notifies; each recipient is checked against the faces feature and the face's
+        // An identity_match condition in a saved filter notifies; each recipient is checked against the faces feature and the face's
         // camera. One who may see the face is told who it named, "Person A, Door"; anyone else, told by the filter's other
         // branch, is told its name only, never the person's.
         await using Box box = await StartAsync(email: true);

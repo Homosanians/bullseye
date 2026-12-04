@@ -891,7 +891,7 @@ public sealed record FilterConditions(IReadOnlyList<FilterCondition> All)
     private static string Invariant(FormattableString text) => text.ToString(CultureInfo.InvariantCulture);
 }
 
-/// <summary>The limits of a project decision.</summary>
+/// <summary>The limits on a filter's conditions.</summary>
 public static class FilterLimits
 {
     /// <summary>A user's private filters at most: about 100 per user (owner).</summary>

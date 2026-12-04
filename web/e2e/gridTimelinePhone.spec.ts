@@ -2,8 +2,7 @@ import { settledBox } from './boxes';
 import { expect, test } from './fixtures';
 
 /*
- * The zoom slider of the grid's standing timeline on an upright phone ("Timeline in multi-view",
- * ): behind the Zoom button at the top right, as on one camera,
+ * The zoom slider of the grid's standing timeline on an upright phone ("Timeline in multi-view"): behind the Zoom button at the top right, as on one camera,
  * its track shows, a finger's target, and a tap or a drag on it sets the zoom.
  */
 

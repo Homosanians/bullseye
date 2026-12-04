@@ -10,7 +10,7 @@ namespace Bullseye.Media.Retention;
 /// Classes. A segment covers [start, start + duration); one of no length counts as the instant at its start.
 /// It is <b>locked</b> when it overlaps a locked range of its camera, and locked footage is never in a plan.
 /// Otherwise it is <b>event</b> footage when it overlaps the protected range of a counted event of its camera,
-/// by any amount and as a whole, and its camera's event footage mode protects it (<see cref="EventFootageRules"/>,
+/// by any amount and as a whole, and its camera's event footage mode protects it (<see cref="EventFootageRules"/>:
 /// off protects nothing; days while younger than its stream's days; share within its stream's cap).
 /// Everything else is <b>regular</b>, event footage that is not protected included.
 /// </para>

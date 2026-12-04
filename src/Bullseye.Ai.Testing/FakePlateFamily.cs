@@ -40,6 +40,9 @@ public sealed class FakePlateFamily : ITier2Family
     /// <summary>The plate's height in the frame's pixels.</summary>
     public int PlateHeight { get; init; } = 40;
 
+    /// <summary>The detector's score of the plate it finds.</summary>
+    public double PlateScore { get; init; } = 0.9;
+
     /// <summary>The fixed slot count of the fake reader (the pick's, cct-xs-v2: 10).</summary>
     public int Slots { get; init; } = 10;
 
@@ -92,7 +95,7 @@ public sealed class FakePlateFamily : ITier2Family
             PixelRect source = area.Source;
             int height = Math.Min(owner.PlateHeight, source.Height);
             int width = Math.Min(height * 4, source.Width);
-            return [new PlateBox(new PixelRect(source.X + ((source.Width - width) / 2), source.Y + ((source.Height - height) / 2), width, height), 0.9)];
+            return [new PlateBox(new PixelRect(source.X + ((source.Width - width) / 2), source.Y + ((source.Height - height) / 2), width, height), owner.PlateScore)];
         }
 
         public void Dispose() => Interlocked.Increment(ref owner._unloads);

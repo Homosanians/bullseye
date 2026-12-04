@@ -659,6 +659,12 @@ public sealed class MediaCore : IAsyncDisposable
     public bool EventFootageKnown => _eventFootageKnown;
 
     /// <summary>
+    /// The cameras that have offered Digest, one record for every session the core opens (recording, preview, probe and talk), so a camera
+    /// that offered Digest to one is never answered with Basic by another.
+    /// </summary>
+    public DigestOffers DigestOffers { get; } = new();
+
+    /// <summary>
     /// What a pipeline is made with, as the core makes its own (the store, the writing thread, the clock, the budget, the
     /// segment length and GOP cache of the configuration that runs when it is asked), without the core's index sink: for
     /// pipelines that are never recorded, such as the wizard's previews, so they receive and measure as the core's do.
@@ -1827,6 +1833,7 @@ public sealed class MediaCore : IAsyncDisposable
         Events = events,
         LiveBudget = LiveBudget,
         MayConnectTo = _options.MayConnectTo,
+        DigestOffers = DigestOffers,
     };
 
     private Running Create(CoreCamera camera, CoreStream stream, CoreConfiguration configuration)

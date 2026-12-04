@@ -95,6 +95,12 @@ public sealed class RtspStreamOptions
     /// </summary>
     public Func<System.Net.IPAddress, bool>? MayConnectTo { get; init; }
 
+    /// <summary>
+    /// The cameras that have offered Digest, shared by every stream of the process, so one that offered it once is never
+    /// answered with Basic afterwards, by this stream or another, in this session or a later one; null remembers nothing.
+    /// </summary>
+    public DigestOffers? DigestOffers { get; init; }
+
     /// <summary>The stream role as it appears in logs and paths.</summary>
     public string RoleName => Role == StreamRole.Main ? "main" : "sub";
 }

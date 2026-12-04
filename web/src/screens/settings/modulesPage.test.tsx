@@ -99,7 +99,7 @@ test('no Save bar on Modules', async () => {
 });
 
 test("the Cameras cell agrees with the module's switch: on for some cameras is not Off", async () => {
-  // Plates ticked for some cameras read Off.
+  // Seen on a real server: plates ticked for some cameras read Off.
   await renderApp('#/settings/modules', async (api) => {
     await api.updateCameraSettings('gate', { values: { 'analysis.plates': true } });
     await api.updateCameraSettings('yard', { values: { 'analysis.plates': true } });

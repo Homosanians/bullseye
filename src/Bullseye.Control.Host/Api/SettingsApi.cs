@@ -90,7 +90,7 @@ public static class SettingsApi
     }
 
     /// <summary>
-    /// The settings that vary by mode (2026-11-23): <c>autotrack.enabled</c> alone, read by automatic follows. The catalog
+    /// The settings that vary by mode: <c>autotrack.enabled</c> alone, read by automatic follows. The catalog
     /// lets <c>recording.mode</c> take the mode level too, but nothing resolves recording with a mode ("recording as usual"), so a mode may not store it.
     /// </summary>
     public static IReadOnlyList<string> ModePaths { get; } = [SettingPaths.AutotrackEnabled];

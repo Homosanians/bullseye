@@ -226,6 +226,11 @@ export const PROBLEM_MEDIA_UNAVAILABLE = 'urn:bullseye:problem:media-core-unavai
  * says when to ask again. A clip, an export or a share waits for it; playback shows a quiet note.
  */
 export const PROBLEM_RECORDINGS_INDEXING = 'urn:bullseye:problem:recordings-indexing';
+/**
+ * 503: the event and audit log database (`logs.sqlite`) is not in use: a newer release wrote it, it cannot be read, or its
+ * update failed. It is kept as it is; System, Health says why. Events, faces and background analysis are off until it is fixed.
+ */
+export const PROBLEM_LOGS_OFF = 'urn:bullseye:problem:logs-off';
 /** 415: the recording cannot be served in the asked audio format (a transcode not built yet, or `pass` of G.726). */
 export const PROBLEM_AUDIO_FORMAT_UNAVAILABLE = 'urn:bullseye:problem:audio-format-unavailable';
 /**
@@ -1666,6 +1671,7 @@ export const ALERT_KINDS = [
   'ai-model-refused',
   'ai-module-stuck',
   'ai-module-over-usual',
+  'logs-database-refused',
 ] as const;
 
 export interface HealthAlert {
@@ -2563,7 +2569,7 @@ export interface CameraEventPath {
   /**
    * The ONVIF profiles the camera says it offers, by letter ("S", "T", "M", ...), as the box read
    * them from its scopes when it opened the camera's events; null or absent until read, or when the
-   * camera would not say. Added with a project decision; older servers leave it out.
+   * camera would not say. Older servers leave it out.
    */
   profiles?: string[] | null;
 }
@@ -3094,13 +3100,13 @@ export interface ApiRoutes {
   /** Needs `ViewEvents` on the camera. A camera with no zones answers `[]`. 404. */
   'GET devices/{id}/zones': Route<undefined, Zone[]>;
   /**
-   * A project decision. The camera's privacy masks, for anyone who may watch it live or recorded, to black
+   * The camera's privacy masks, for anyone who may watch it live or recorded, to black
    * them out at display. A camera with none answers `{ masks: [] }`. 404.
    */
   'GET devices/{id}/privacy-masks': Route<undefined, PrivacyMasksAnswer>;
   /** Replaces the whole list (200, the list as kept). Needs `EditDeviceSettings`. 404; 422 `PROBLEM_VALIDATION` (see `ZONES_MAX`). */
   'PUT devices/{id}/zones': Route<Zone[], Zone[]>;
-  /** A project decision. Anyone signed in; a camera the user may not see is counted in `hiddenCameras`, never named. */
+  /** Anyone signed in; a camera the user may not see is counted in `hiddenCameras`, never named. */
   'GET alert-rules': Route<undefined, AlertRule[]>;
   /** 201. Admins. 422 `PROBLEM_VALIDATION` at the field (see `ALERT_RULES_MAX`). */
   'POST alert-rules': Route<AlertRuleDraft, AlertRule>;
@@ -3147,7 +3153,7 @@ export interface ApiRoutes {
    */
   'POST intelligence/models/{name}/test': Route<Blob, ModelTest>;
   /**
-   * A project decision. Query: `show` (`alerts`, the default, `detections` or `all`), `reviewed` (`all`, the default, or
+   * Query: `show` (`alerts`, the default, `detections` or `all`), `reviewed` (`all`, the default, or
    * `unreviewed`), `from`, `to`, `before` (a row id), `limit` (1 to `FEED_MAX_LIMIT`), and the one filter (`FEED_FILTER_QUERY`;
    * a zone is an id or `name:<name>`). Alerts critical first, then newest; `groups` on the first page of alerts. 422.
    */
@@ -3477,7 +3483,7 @@ export interface RuleConditions {
   kinds: RulePick;
 }
 /**
- * The  one filter of the feed, Search and the timeline: a rule's conditions, plus the
+ * The one filter of the feed, Search and the timeline: a rule's conditions, plus the
  * rules and the urgency (the feed's). In a query each list is a repeatable parameter and its
  * leave-out list the same name with `not` (`FEED_FILTER_QUERY`); a zone is an id or `name:<name>`.
  */

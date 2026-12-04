@@ -231,7 +231,7 @@
       "trainingData": "not stated; 'global' (its config lists 65 countries plus Unknown, Russia not among them)",
       "runtimes": [ "onnx" ]
     },
-    // The CTC reader of full Cyrillic (the plate scripts comparison, 2026-11-14: Russia and full Cyrillic first). It reads
+    // The CTC reader of full Cyrillic (chosen by a comparison of the plate scripts; Russia and full Cyrillic first). It reads
     // only the formats whose letters cct-xs-v2 cannot give (Mongolia's Б Г Д Э Ө Ү З, an admin's own Cyrillic format); every format
     // written in the Latin twins, Russia's among them, stays with cct-xs-v2. On the comparison's 300 invented full-Cyrillic plates: 100 %
     // format-constrained, 295 through the gate of 0.1 with none wrong, and none of 300 invented Latin plates kept; 18 ms on the build PC,
@@ -279,7 +279,7 @@
     // model comparison on its public set at k = 3; the owner's own set replaces them. "sceneExtend": the cosine at or
     // above which a new scene extends the camera's last one. "dim": the vectors' length. "title": the model's name as people read it, the
     // same on both towers: the page names a set by it when the admin chooses one (2026-11-16).
-    // "imageScoreBands" ("Find similar", 2026-11-18): picture against picture, measured on the owner's box (each object by its best pair of
+    // "imageScoreBands" ("Find similar", 2026-11-18): picture against picture, measured on a real server (each object by its best pair of
     // crops, the example's from the main stream): "least" and "margin" under the query's best set the floor, "good" and "strong" the words.
     // SigLIP 2: 2,049 objects, 400 sources. MobileCLIP2: 138 objects only, to measure again when a box holds more.
     //
@@ -434,8 +434,8 @@
       "trainingData": "WIDER FACE (CC BY-NC-ND 4.0 per its Hugging Face dataset card, read 2026-11-24); det_500m.onnx of buffalo_sc.zip, insightface release v0.7, unchanged",
       "runtimes": [ "onnx" ]
     },
-    // The face embedders: one family, two sizes. The first present is the one in use, so MobileFaceNet is the default (
-    // on the server, a 4-vCPU Xeon without AVX2 or GPU, 56 ms per face against 720 for ResNet-50). ResNet-50 is the AI tier's: it holds on
+    // The face embedders: one family, two sizes. The first present is the one in use, so MobileFaceNet is the default
+    // (on the server, a 4-vCPU Xeon without AVX2 or GPU, 56 ms per face against 720 for ResNet-50). ResNet-50 is the AI tier's: it holds on
     // small soft faces (TAR 0.989 at 48 px blurred and noisy, against 0.86 for MobileFaceNet). Vectors carry the embedder's name, so the two
     // are never compared. faces.match_threshold starts at 0.28: the comparison's cosine at a false-match rate of 1 in 10,000 on LFW was
     // 0.284 for MobileFaceNet and 0.259 for ResNet-50, so 0.28 is stricter for ResNet-50. A threshold per model in this catalogue and

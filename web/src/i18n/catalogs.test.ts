@@ -10,7 +10,7 @@ import {
 import { flattenCatalog, problemsAgainstEnglish, shapeOf } from './catalogChecks';
 
 /*
- * The catalog checks of a project decision, run in CI with the web tests: the generated English types are
+ * The checks of the translation catalogs, run in CI with the web tests: the generated English types are
  * current, every message is valid ICU, every language matches English's arguments and plurals,
  * every key the code uses is in English, and every English key is used by the web app or the
  * server (no dead keys). The server's own test (LocalizerTests) checks the keys it names.

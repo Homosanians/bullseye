@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bullseye.Control.Domain.Access;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Adoption;
@@ -386,9 +387,12 @@ public static class DeviceApi
         {
             // The streams' own login (from the camera's ONVIF stream addresses) stays, unless the
             // links now give a login of their own: a new ONVIF login does not change the streams'.
-            StreamCredential? kept = links.LoginFromLinks
+            // It stays only with the camera it was given for: a stream moved to another host or port
+            // would be sent a password that belongs to another device.
+            CameraSecret? stored = cameras.ListWithSecrets().FirstOrDefault(entry => entry.Camera.Id == id)?.Secret;
+            StreamCredential? kept = links.LoginFromLinks || stored is null || !SameCamera(stored, main!, sub)
                 ? null
-                : cameras.ListWithSecrets().FirstOrDefault(stored => stored.Camera.Id == id)?.Secret?.StreamLogin;
+                : stored.StreamLogin;
             secret = new CameraSecret(links.UserName, links.Password, main!, sub) { StreamLogin = kept };
         }
         catch (ArgumentException error)
@@ -409,6 +413,25 @@ public static class DeviceApi
         keyframes.Forget(id);
         link.Changed();
         return Results.NoContent();
+    }
+
+    /// <summary>Whether every new stream address is on a host and port one of the stored addresses was on.</summary>
+    private static bool SameCamera(CameraSecret stored, Uri main, Uri? sub)
+    {
+        HashSet<string> known = [Endpoint(stored.MainAddress)];
+        if (stored.SubAddress is { } storedSub)
+        {
+            known.Add(Endpoint(storedSub));
+        }
+
+        return known.Contains(Endpoint(main)) && (sub is null || known.Contains(Endpoint(sub)));
+    }
+
+    /// <summary>The host in lower case and the port written out, so rtsp://cam/ and rtsp://CAM:554/ are one camera.</summary>
+    private static string Endpoint(Uri address)
+    {
+        int port = address.Port > 0 ? address.Port : string.Equals(address.Scheme, "rtsps", StringComparison.OrdinalIgnoreCase) ? 322 : 554;
+        return string.Create(CultureInfo.InvariantCulture, $"{address.Host.ToLowerInvariant()}:{port}");
     }
 
     private static string UserOf(HttpContext context) => context.SignedInUser()?.Name ?? "-";

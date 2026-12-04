@@ -746,16 +746,63 @@ public sealed class FaceSightingsApiTests
     }
 
     [Fact]
-    public async Task A_group_with_no_face_fit_to_enrol_names_nobody()
+    public async Task A_group_with_no_face_fit_to_enrol_is_not_shown_and_names_nobody()
     {
         await using ControlHostFixture host = await StartAsync();
-        Track(host, "gate", FaceOf(1), quality: 0.2);
-        string group = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups))).GetProperty("id").GetString()!;
+        string track = Track(host, "gate", FaceOf(1), quality: 0.2);
+        Assert.Empty(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups)));
 
+        // Asked by its id all the same (a list read before its faces changed), it is refused as before.
+        string group = Assert.Single(host.Services.GetRequiredService<EnrichmentStore>().ForObject(track, "faces")).Id;
         using HttpResponseMessage refused = await host.Client.PostAsJsonAsync($"{Groups}/{group}/name", new { name = "Person C", listIds = Array.Empty<string>() });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
         Assert.Empty(host.Services.GetRequiredService<IdentityStore>().List("faces", "person"));
+    }
+
+    [Theory]
+    [InlineData(0.25, 120, null)]
+    [InlineData(0.9, 70, 60)]
+    [InlineData(0.9, 90, 100)]
+    public async Task Unknown_faces_shows_only_groups_with_a_face_fit_to_be_a_sample_and_the_rest_stay_in_recent_sightings(double quality, int size,
+        int? minSize)
+    {
+        // Blurry faces, faces under the 80 px floor, and faces under their camera's faces.min_size can never be added to a person: their
+        // group is not shown. Their faces are still unknown sightings, and nothing is deleted.
+        await using ControlHostFixture host = await StartAsync();
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { FaceRecognition = true, FaceMinSize = minSize });
+        string[] unfit = [Track(host, "gate", FaceOf(4), quality: quality, size: size), Track(host, "gate", FaceOf(4, 0.05), quality: quality, size: size)];
+        string fit = Track(host, "gate", FaceOf(1), quality: 0.8, size: 120);
+        foreach (string track in unfit.Append(fit))
+        {
+            FaceEvent(host, track, new Dictionary<string, string>());
+        }
+
+        JsonElement only = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups)));
+        Assert.Equal(1, only.GetProperty("count").GetInt32());
+        Assert.Equal(Assert.Single(host.Services.GetRequiredService<EnrichmentStore>().ForObject(fit, "faces")).Id, only.GetProperty("id").GetString());
+
+        string?[] unknown = [.. Items(await host.Client.GetFromJsonAsync<JsonElement>($"{Sightings}?unknown=true")).Select(item => item.GetProperty("id").GetString())];
+        Assert.All(unfit, track => Assert.Contains(track, unknown));
+        Assert.All(unfit, track => Assert.Single(host.Services.GetRequiredService<EnrichmentStore>().ForObject(track, "faces")));
+    }
+
+    [Fact]
+    public async Task A_group_with_one_face_fit_to_be_a_sample_is_shown_whole()
+    {
+        // Filtered after grouping: the faces unfit to be a sample still group with the fit one, and the group's count, cameras and times
+        // describe all of it.
+        await using ControlHostFixture host = await StartAsync();
+        Track(host, "gate", FaceOf(1), quality: 0.8, ago: TimeSpan.FromHours(1));
+        Track(host, "yard", FaceOf(1, 0.1), quality: 0.2, ago: TimeSpan.FromHours(3));
+        Track(host, "gate", FaceOf(1, 0.15), size: 60, ago: TimeSpan.FromHours(2));
+
+        JsonElement group = Assert.Single(Items(await host.Client.GetFromJsonAsync<JsonElement>(Groups)));
+
+        Assert.Equal(3, group.GetProperty("count").GetInt32());
+        Assert.Equal(["gate", "yard"], group.GetProperty("cameras").EnumerateArray().Select(camera => camera.GetString()));
+        Assert.Equal((host.Time.GetUtcNow() - TimeSpan.FromHours(3)).ToUnixTimeMilliseconds(), group.GetProperty("firstAt").GetDateTimeOffset().ToUnixTimeMilliseconds());
+        Assert.Equal((host.Time.GetUtcNow() - TimeSpan.FromHours(1)).ToUnixTimeMilliseconds(), group.GetProperty("lastAt").GetDateTimeOffset().ToUnixTimeMilliseconds());
     }
 
     [Fact]

@@ -281,7 +281,8 @@ public static class ControlApp
             services.GetRequiredService<CameraStates>(),
             services.GetRequiredService<MailFailureAlerts>(),
             services.GetRequiredService<AiLoad.AiLoadSampler>(),
-            services.GetRequiredService<OpenEvents>()));
+            services.GetRequiredService<OpenEvents>(),
+            services.GetRequiredService<LogDatabase>()));
 
         // Cases: the cases and clips, and the reader that copies their segments into the archive.
         builder.Services.AddSingleton(services => new CaseStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
@@ -644,7 +645,7 @@ public static class ControlApp
             Vectors = FilterVectors.From(services),
             Events = services.GetService<EventStore>(),
         });
-        builder.Services.AddHostedService(services => services.GetRequiredService<EventRules>());
+        AddOnLogs(builder.Services, services => services.GetRequiredService<EventRules>());
 
         // The AI host, local on its socket or remote over mutual TLS, dialled only while a camera uses the
         // detector; the marker that has the supervisor run a local one; the pusher that keeps it at the configuration (a test swaps in its fake).
@@ -684,7 +685,7 @@ public static class ControlApp
                 services.GetRequiredService<Tier2.Tier2Enqueuer>(), .. services.GetRequiredService<IReadOnlyList<AppearanceIngest>>(), services.GetRequiredService<Tier2.SceneScheduler>()]),
         });
         // The stays rules' clock, each second.
-        builder.Services.AddHostedService(services => new Alerts.StaysSweep(services.GetRequiredService<AnalysisResultsIngest>(), services.GetRequiredService<TimeProvider>()));
+        AddOnLogs(builder.Services, services => new Alerts.StaysSweep(services.GetRequiredService<AnalysisResultsIngest>(), services.GetRequiredService<TimeProvider>()));
         // The camera's own motion and objects wake the detector of a camera that takes the camera's word; started with the logs' services.
         builder.Services.AddSingleton(services => new CameraEventWake(
             services.GetRequiredService<IEventBus>(),
@@ -693,7 +694,7 @@ public static class ControlApp
             services.GetRequiredService<CameraStore>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<ILoggerFactory>()));
-        builder.Services.AddHostedService(services => new BestFrameSweep(
+        AddOnLogs(builder.Services, services => new BestFrameSweep(
             services.GetRequiredService<ObjectStore>(),
             services.GetRequiredService<BestFrameStore>(),
             services.GetRequiredService<IMediaCore>(),
@@ -707,7 +708,7 @@ public static class ControlApp
                 : []);
         builder.Services.AddSingleton(services => new TextVectorCache(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<IHostedService>(services => services.GetRequiredService<IReadOnlyList<SceneStore>>() is [{ } scenes]
-            ? new SceneSweep(
+            ? OnLogs(services, () => new SceneSweep(
                 scenes,
                 services.GetRequiredService<LogDatabase>(),
                 services.GetRequiredService<SettingsStore>(),
@@ -716,7 +717,10 @@ public static class ControlApp
                 services.GetRequiredService<ILoggerFactory>())
             {
                 Index = services.GetRequiredService<IReadOnlyList<VectorSearch>>() is [{ } index] ? index : null,
-            }
+
+                // The host's one clock, as the best frames' sweep it follows.
+                Pace = services.GetRequiredService<TimeProvider>(),
+            })
             : new NothingToRun());
         // The vector index of the module whose tier-2 answers are image vectors (its manifest's tier2.kind), built on
         // its first query while the module is on; the events purge and a source's deletion drop the objects they delete. None when no
@@ -903,7 +907,7 @@ public static class ControlApp
             Vectors = FilterVectors.From(services),
             Events = services.GetService<EventStore>(),
         });
-        builder.Services.AddHostedService(services => services.GetRequiredService<Autotrack.AutotrackRuleStarter>());
+        AddOnLogs(builder.Services, services => services.GetRequiredService<Autotrack.AutotrackRuleStarter>());
 
         // The box's time and the cameras' clocks. A test swaps NtpQuery, so no test sends to a network.
         builder.Services.AddSingleton(services => new SntpClient(services.GetRequiredService<TimeProvider>()));
@@ -942,7 +946,7 @@ public static class ControlApp
         builder.Services.AddSingleton<IEnrichmentCrops>(services => services.GetRequiredService<EnrichmentCropStore>());
         // Plates precision, stage 1: the static places of the modules that learn them (tier2.staticPlaces), aged out beside the crops' sweep.
         builder.Services.AddSingleton(services => new StaticPlaceStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
-        builder.Services.AddHostedService(services => new Tier2.EnrichmentCropSweep(
+        AddOnLogs(builder.Services, services => new Tier2.EnrichmentCropSweep(
             services.GetRequiredService<EnrichmentCropStore>(),
             services.GetRequiredService<LogDatabase>(),
             services.GetRequiredService<ControlDatabase>(),
@@ -980,7 +984,7 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new ListCooldowns(services.GetRequiredService<ControlDatabase>()));
         builder.Services.AddSingleton(services => new TextReadStore(services.GetRequiredService<LogDatabase>()));
         // The reads there were before the trigram index of read keys go into it after the box is open (log migration 22).
-        builder.Services.AddHostedService<TextIndexFill>();
+        AddOnLogs(builder.Services, services => ActivatorUtilities.CreateInstance<TextIndexFill>(services));
         // The vectors of objects and scenes, the face data of sightings, and the faces module's galleries.
         builder.Services.AddSingleton(services => new EmbeddingStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
         // Its deletes take only files in the faces module's own crop folder.
@@ -989,9 +993,9 @@ public static class ControlApp
         // Unknown faces and face vectors per camera, hourly; nothing when no module owns the galleries (its manifest failed).
         builder.Services.AddSingleton<IHostedService>(services => FaceSampleStore.OwnerOf(services.GetRequiredService<ModuleRegistry>()) is null
             ? new NothingToRun()
-            : new Faces.FaceRetentionSweep(services.GetRequiredService<FaceSightingStore>(),
+            : OnLogs(services, () => new Faces.FaceRetentionSweep(services.GetRequiredService<FaceSightingStore>(),
             services.GetRequiredService<FaceSampleStore>(), services.GetRequiredService<SettingsStore>(), services.GetRequiredService<CameraStore>(),
-            services.GetRequiredService<CaseStore>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILoggerFactory>()));
+            services.GetRequiredService<CaseStore>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILoggerFactory>())));
         builder.Services.AddSingleton(services => new FaceSampleStore(services.GetRequiredService<ControlDatabase>(),
             FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>()), services.GetRequiredService<TimeProvider>(),
             services.GetService<IEnrichmentCrops>(), services.GetRequiredService<LogDatabase>(), services.GetRequiredService<IdentityStore>()));
@@ -1029,8 +1033,8 @@ public static class ControlApp
         });
         builder.Services.AddSingleton<IHostedService>(services => FaceSampleStore.OwnerOf(services.GetRequiredService<ModuleRegistry>()) is null
             ? new NothingToRun()
-            : new Faces.IdentityDeletionResume(services.GetRequiredService<Faces.IdentityDeletion>(), services.GetRequiredService<ILoggerFactory>(),
-                services.GetRequiredService<TimeProvider>()));
+            : OnLogs(services, () => new Faces.IdentityDeletionResume(services.GetRequiredService<Faces.IdentityDeletion>(), services.GetRequiredService<ILoggerFactory>(),
+                services.GetRequiredService<TimeProvider>())));
         builder.Services.AddSingleton(services =>
         {
             string module = FaceSampleStore.ModuleOf(services.GetRequiredService<ModuleRegistry>());
@@ -1087,7 +1091,7 @@ public static class ControlApp
 
             // The scenes extended on the AI load, when the module's manifest declares the figure.
             services.GetRequiredService<AiLoad.ModuleFigureIntake>().Watch(appearance.ModuleId, AppearanceIngest.ScenesExtendedFigure, () => appearance.ScenesExtended);
-            return appearance;
+            return OnLogs(services, () => appearance);
         });
         // A privacy mask drawn, changed or removed later takes what the module made under it, and queues a re-index.
         builder.Services.AddSingleton<IHostedService>(services =>
@@ -1097,22 +1101,26 @@ public static class ControlApp
                 return new NothingToRun();
             }
 
-            var handler = new MaskChangeHandler(ingest, services.GetRequiredService<LogDatabase>(), services.GetRequiredService<PrivacyMasks>().Set,
-                services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILoggerFactory>())
+            // Made, and told of mask changes, only while the logs are in use: a refused log takes no change.
+            return OnLogs(services, () =>
             {
-                Scenes = services.GetRequiredService<IReadOnlyList<SceneStore>>().FirstOrDefault(scenes => scenes.Module == ingest.ModuleId),
-                Index = services.GetRequiredService<IReadOnlyList<VectorSearch>>() is [{ } index] ? index : null,
-                Reindex = services.GetRequiredService<Tier2.ReindexJobs>(),
-                ModuleOn = camera => ModuleOnFor(services, camera, ingest.ModuleId),
-                Cameras = () => [.. services.GetRequiredService<CameraStore>().List().Select(camera => camera.Id)],
-                Sizes = camera => services.GetRequiredService<MediaLink>().LastStatus?.Streams is { } streams
-                    && streams.FirstOrDefault(stream => stream.CameraId == camera && stream.Role == Bullseye.Contracts.Media.StreamRole.Sub) is { Width: > 0, Height: > 0 } sub
-                    && streams.FirstOrDefault(stream => stream.CameraId == camera && stream.Role == Bullseye.Contracts.Media.StreamRole.Main) is { Width: > 0, Height: > 0 } main
-                        ? new Domain.Tier2.PictureSizes(sub.Width, sub.Height, main.Width, main.Height)
-                        : null,
-            };
-            services.GetRequiredService<PrivacyMasks>().Changed += handler.Changed;
-            return handler;
+                var handler = new MaskChangeHandler(ingest, services.GetRequiredService<LogDatabase>(), services.GetRequiredService<PrivacyMasks>().Set,
+                    services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILoggerFactory>())
+                {
+                    Scenes = services.GetRequiredService<IReadOnlyList<SceneStore>>().FirstOrDefault(scenes => scenes.Module == ingest.ModuleId),
+                    Index = services.GetRequiredService<IReadOnlyList<VectorSearch>>() is [{ } index] ? index : null,
+                    Reindex = services.GetRequiredService<Tier2.ReindexJobs>(),
+                    ModuleOn = camera => ModuleOnFor(services, camera, ingest.ModuleId),
+                    Cameras = () => [.. services.GetRequiredService<CameraStore>().List().Select(camera => camera.Id)],
+                    Sizes = camera => services.GetRequiredService<MediaLink>().LastStatus?.Streams is { } streams
+                        && streams.FirstOrDefault(stream => stream.CameraId == camera && stream.Role == Bullseye.Contracts.Media.StreamRole.Sub) is { Width: > 0, Height: > 0 } sub
+                        && streams.FirstOrDefault(stream => stream.CameraId == camera && stream.Role == Bullseye.Contracts.Media.StreamRole.Main) is { Width: > 0, Height: > 0 } main
+                            ? new Domain.Tier2.PictureSizes(sub.Width, sub.Height, main.Width, main.Height)
+                            : null,
+                };
+                services.GetRequiredService<PrivacyMasks>().Changed += handler.Changed;
+                return handler;
+            });
         });
         // The face coverage measurement: its measure jobs' answers are only counted, never stored. One per module whose
         // tier-2 kind is a face, so a missing or failed faces manifest leaves none (a bad manifest disables only its module).
@@ -1186,7 +1194,7 @@ public static class ControlApp
             ModuleSettles = (module, objectId) => services.GetRequiredService<IReadOnlyList<Tier2.ITier2Results>>()
                 .FirstOrDefault(results => results.ModuleId == module)?.Settles(objectId),
         });
-        builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Enqueuer>());
+        AddOnLogs(builder.Services, services => services.GetRequiredService<Tier2.Tier2Enqueuer>());
         // The scene jobs of every module whose manifest declares scenes: a review item's start (ours or the camera's), a
         // confirmed track, a server-motion episode's end, a changed picture at a tick, and the interval floor.
         builder.Services.AddSingleton(_ => new Tier2.SceneJobOrigins());
@@ -1216,7 +1224,7 @@ public static class ControlApp
             objects.Logger = services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.AiCategory);
             return scheduler;
         });
-        builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.SceneScheduler>());
+        AddOnLogs(builder.Services, services => services.GetRequiredService<Tier2.SceneScheduler>());
         builder.Services.AddSingleton(services => new Tier2.StreamOffsetRecorder(new StreamOffsetStore(services.GetRequiredService<ControlDatabase>()), services.GetRequiredService<TimeProvider>()));
         // The re-index runs; their jobs go through the dispatcher with the run's audited wide grant.
         builder.Services.AddSingleton(services => new Tier2.ReindexJobs(
@@ -1257,7 +1265,7 @@ public static class ControlApp
             ModelsPresent = module => ModelsPresentFor(services.GetRequiredService<Library.ModelLibrary>(), module),
             LiveMoment = services.GetRequiredService<Tier2.SceneScheduler>().LiveMoment,
         });
-        builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.CatchUpSweep>());
+        AddOnLogs(builder.Services, services => services.GetRequiredService<Tier2.CatchUpSweep>());
 
         // The second look at frames the detector had no time for (detection.recheck_skipped): off unless a camera asks for it.
         builder.Services.AddSingleton(services => new Tier2.RecheckStore(services.GetRequiredService<LogDatabase>(), services.GetRequiredService<TimeProvider>()));
@@ -1284,7 +1292,7 @@ public static class ControlApp
             Cameras = () => [.. services.GetRequiredService<CameraStore>().List().Select(camera => camera.Id)
                 .Where(camera => RecheckOnFor(services, camera))],
         });
-        builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.RecheckSweep>());
+        AddOnLogs(builder.Services, services => services.GetRequiredService<Tier2.RecheckSweep>());
         builder.Services.AddSingleton(services => new Tier2.Tier2Dispatcher(
             services.GetRequiredService<Tier2.Tier2JobStore>(),
             services.GetRequiredService<IAiHost>() as ITier2Runner ?? new Tier2.NoTier2Runner(),
@@ -1323,7 +1331,7 @@ public static class ControlApp
                     ? (sub.Width, sub.Height)
                     : null,
         });
-        builder.Services.AddHostedService(services => services.GetRequiredService<Tier2.Tier2Dispatcher>());
+        AddOnLogs(builder.Services, services => services.GetRequiredService<Tier2.Tier2Dispatcher>());
 
         // Search: it only reads. The footage state of a result is asked of the media core once per camera in 30 s.
         builder.Services.AddSingleton(services => new EventSearchStore(services.GetRequiredService<LogDatabase>()));
@@ -1523,7 +1531,7 @@ public static class ControlApp
             ListReaders = services.GetRequiredService<Modules.ListReaders>(),
             Vectors = FilterVectors.From(services),
         });
-        builder.Services.AddHostedService<LogServices>();
+        AddOnLogs(builder.Services, services => ActivatorUtilities.CreateInstance<LogServices>(services));
 
         // The network page. One named client for the connectivity check: 15 s to connect, 60 s a request, no redirect, no cookie.
         builder.Services.AddHttpClient(ConnectivityCheck.ClientName, client => client.Timeout = TimeSpan.FromSeconds(60))
@@ -1844,6 +1852,19 @@ public static class ControlApp
         return app;
     }
 
+    /// <summary>
+    /// A hosted service built on <c>logs.sqlite</c>: made and started only while the logs database is in use (<see cref="NeedsLogs{TService}"/>),
+    /// so a refused one (architecture review, 2026-12-02) leaves the host up and the file untouched.
+    /// </summary>
+    private static void AddOnLogs<TService>(IServiceCollection services, Func<IServiceProvider, TService> make)
+        where TService : class, IHostedService =>
+        services.AddHostedService(provider => OnLogs(provider, () => make(provider)));
+
+    /// <summary>The same for a hosted service registered behind a condition (one module's): its place, made only while the logs are in use.</summary>
+    private static NeedsLogs<TService> OnLogs<TService>(IServiceProvider services, Func<TService> make)
+        where TService : class, IHostedService =>
+        new(services.GetRequiredService<LogDatabase>(), make);
+
     /// <summary>The start-up work that must succeed before anything listens.</summary>
     private static void Prepare(WebApplication app, ControlOptions options)
     {
@@ -1883,10 +1904,14 @@ public static class ControlApp
             // Then admins and editors gain Ptz, once, the same way: after Talk, whose grant matches stored sets exactly.
             PtzGrant.GrantToExistingUsers(accounts, app.Services.GetRequiredService<IAuditLog>());
 
-            // The reviewed marks of users deleted while the log database was not told go now.
-            AlertMarkStore marks = app.Services.GetRequiredService<AlertMarkStore>();
-            accounts.UserDeleted += marks.ForgetUser;
-            marks.ForgetUsersExcept(accounts.ListUsers().Select(user => user.Id).ToHashSet(StringComparer.Ordinal));
+            // The reviewed marks of users deleted while the log database was not told go now. A refused logs database is
+            // not told either: its marks go at the first start that uses it.
+            if (app.Services.GetRequiredService<LogDatabase>().Problem is null)
+            {
+                AlertMarkStore marks = app.Services.GetRequiredService<AlertMarkStore>();
+                accounts.UserDeleted += marks.ForgetUser;
+                marks.ForgetUsersExcept(accounts.ListUsers().Select(user => user.Id).ToHashSet(StringComparer.Ordinal));
+            }
             MakeFirstAdmin(logger, accounts, options);
             ArmSetupCode(logger, accounts, app.Services.GetRequiredService<SetupCode>(), options);
             WriteUpdateToken(logger, app.Services.GetRequiredService<UpdateToken>(), options);

@@ -7,7 +7,7 @@ public readonly record struct FollowCandidate(long Number, string Label, string?
 
 /// <summary>
 /// What a follow request came to: the track picked, with its label and box, or the refusal's code (<see cref="FollowTarget.NothingThere"/>,
-/// <see cref="FollowTarget.NotRunning"/>: worded at display).
+/// <see cref="FollowTarget.NotRunning"/>; worded at display, so the record stays the truth).
 /// </summary>
 public sealed record FollowOutcome(long Number, string Label, string? SubLabel, Box Box, string? Refused)
 {
@@ -52,8 +52,8 @@ public readonly record struct TargetReport(string CameraId, long Number, Box Box
 /// <summary>
 /// The pick by point: among the camera's confirmed tracks of the asked labels, reported or not, the one whose box holds the point
 /// (of several, the one whose centre is nearest it), else the one whose box is nearest the point, within <see cref="NearWithin"/>. Of
-/// several boxes holding the point, or of several near it, the one whose label comes first in the asked labels wins (a person first,
-/// ); a box holding the point still beats one only near it.
+/// several boxes holding the point, or of several near it, the one whose label comes first in the asked labels wins (a person
+/// first); a box holding the point still beats one only near it.
 /// </summary>
 public static class FollowTarget
 {

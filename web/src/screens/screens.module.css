@@ -592,7 +592,7 @@
 }
 
 /*
- * Scrolling, the rows run to whole screens (`--live-rows`: PageDown ends on the
+ * Scrolling, the rows run to whole screens (`--live-rows`, PageDown ends on the
  * last screen's top), the last screen's empty places kept, so its first row comes as near the
  * room's top as the grid's end allows.
  */
@@ -2306,8 +2306,8 @@ a.cardStorage:hover {
 }
 
 /*
- * A control-bar menu that lists named items (Presets) has the menu sizing of the design system (owner,
- * 2026-10-28: the presets menu was too compact): rows of --size-menu-item with --space-3 at the sides,
+ * A control-bar menu that lists named items (Presets) has the menu sizing of the design system
+ * (the presets menu was too compact): rows of --size-menu-item with --space-3 at the sides,
  * at least --size-menu-min wide, on the menu surface. A finger keeps its taller row. The list menu's own
  * cap (20 rem) still holds. The speed and step menus keep the list menu's own rows. The row rules name
  * the item's role so they outweigh the list menu's `.menu .option` (two classes), which took the rows
@@ -3604,8 +3604,8 @@ a.cardStorage:hover {
 }
 
 /*
- * The grid's timeline on a phone held upright (View options, or the grid playing a recording;
- * ): the cameras on top as a compact block of small tiles,
+ * The grid's timeline on a phone held upright (View options, or the grid playing a recording):
+ * the cameras on top as a compact block of small tiles,
  * at most 40% of the height under the header and scrolling inside itself; the grid's bar under
  * it on one row; then the one-camera view's standing scale in the rest of the height, down to the
  * bottom bar. Nothing else scrolls. The scale is full width, as the one-camera view's.
@@ -4039,8 +4039,8 @@ a.cardStorage:hover {
   /*
    * No row of its own for LIVE and the zoom (2026-10-28: the scale starts right under the row of
    * controls): they lie over the scale's top, at the right end, where the pictures
-   * (`--size-phone-picture`) leave the strip empty; the zoom on top, the calendar under it (owner,
-   * 2026-10-30: "make calendar button under zoom button"), LIVE under that. None covers a label,
+   * (`--size-phone-picture`) leave the strip empty; the zoom on top, the calendar under it,
+   * LIVE under that. None covers a label,
    * the playhead's pill or a picture.
    */
   .scroller[data-phone] .scrollerPhoneTop {
@@ -4577,7 +4577,7 @@ a.cardStorage:hover {
 
 /*
  * On a phone, and a tablet held upright, the scroller stands in a band of its own above the
- * pictures, the full width (never on its side: ).
+ * pictures, the full width (never on its side).
  */
 @media (max-width: 599px), (max-width: 1023px) and (orientation: portrait) {
   /* A tablet keeps its cards beside the pictures; the scroller takes a band of its own above. */

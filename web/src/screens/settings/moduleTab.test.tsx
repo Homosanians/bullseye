@@ -299,7 +299,7 @@ test("a camera's panel has a module's block only where the module runs", async (
 });
 
 test('a module the catalogue has no models for is coming later: its switch cannot be turned on', async () => {
-  // Faces said "Needs models" with a download link to a library
+  // Seen on a real server: faces said "Needs models" with a download link to a library
   // that has no face models. It says it is not available yet, even with its switch stored on.
   const noModels: ModuleChange = (module) =>
     module.id === 'plates' ? { ...module, on: false, onCameras: [], state: 'unavailable' } : module;

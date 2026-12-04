@@ -24,6 +24,12 @@ public static class PlateModule
     /// </summary>
     public const string UnfittedKey = "unfitted";
 
+    /// <summary>
+    /// The key of a read's value that is true when only its levelled read fitted a format (the manifest's <c>tier2.unsureKey</c>): the
+    /// ingest keeps it low at its own confidence, so it is stored, searchable and shown, but never alerts.
+    /// </summary>
+    public const string UnsureKey = "unsure";
+
     /// <summary>The setting of the least plate height, in the main frame's pixels of the detector's box (<c>plates.min_height</c>).</summary>
     public const string MinHeightSetting = "plates.min_height";
 

@@ -109,7 +109,7 @@ public class ZoneRulesTests
     {
         string[] week = [.. Enumerable.Repeat(new string('1', 24), 7)];
 
-        // A tab of the web app from before a project decision sends an alert zone with labels and hours: they live on filters now.
+        // A tab of the web app from before alert rules sends an alert zone with labels and hours: they live on filters now.
         Zone zone = Assert.Single(Check([Draft("Gate", "alert", labels: ["person", "cat"]) with { Schedule = week }]).Zones);
 
         Assert.Equal((ZoneKind.Zone, 0, (WeekSchedule?)null), (zone.Kind, zone.Labels.Count, zone.Schedule));

@@ -32,7 +32,7 @@ public class RecorderBoundSettingsTests
         "StreamSettings.restart_generation",
         "StreamSettings.address",
 
-        // Read only from a sender older than a project decision, or no longer read: no setting of this release feeds them.
+        // Read only from a sender older than the event footage mode, or no longer read: no setting of this release feeds them.
         "RetentionSettings.event_days",
         "RetentionSettings.alert_hq_days",
         "RetentionSettings.event_percent",

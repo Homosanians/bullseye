@@ -15,10 +15,10 @@ public sealed record SimulatedPtz
     /// <summary>False: the node lists no absolute space and AbsoluteMove is refused.</summary>
     public bool SupportsAbsolute { get; init; } = true;
 
-    /// <summary>True: a ContinuousMove whose Timeout is not a whole number of seconds is refused, as a tested camera seems to do.</summary>
+    /// <summary>True: a ContinuousMove whose Timeout is not a whole number of seconds is refused, as a Dahua PTZ camera we tested seems to do.</summary>
     public bool WholeSecondTimeoutsOnly { get; init; }
 
-    /// <summary>True: a ContinuousMove with both pan and tilt non-zero is answered as taken and does nothing; one on a single axis works (a tested camera).</summary>
+    /// <summary>True: a ContinuousMove with both pan and tilt non-zero is answered as taken and does nothing; one on a single axis works (a Dahua PTZ camera we tested).</summary>
     public bool NoDiagonalMoves { get; init; }
 
     /// <summary>True: a camera with fixed slots. A name given to SetPreset is dropped and the slot is listed as <c>Preset00N</c>.</summary>

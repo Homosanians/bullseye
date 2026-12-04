@@ -41,7 +41,18 @@ public sealed class OpenEvents
         _bus = bus;
         _time = time;
         _logger = loggers.CreateLogger(ControlLog.HostCategory);
-        foreach (BoxEvent left in store.OpenEvents())
+        IReadOnlyList<BoxEvent> stillOpen;
+        try
+        {
+            stillOpen = store.OpenEvents();
+        }
+        catch (LogDatabaseRefusedException)
+        {
+            // The logs were refused at the start: none of their events is known to be open, and health, which reads this set, still answers.
+            stillOpen = [];
+        }
+
+        foreach (BoxEvent left in stillOpen)
         {
             // An event of another maker, or one without a key, is not ours to close.
             if (left.Data.TryGetValue(KeyName, out string? key))

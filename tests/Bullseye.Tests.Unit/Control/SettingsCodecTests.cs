@@ -441,7 +441,7 @@ public class SettingsCodecTests
     [Fact]
     public void DropsDisabledAlertRules()
     {
-        // Home and Away: the mode's disabled alert rules are retired (a project decision moved the rules they named onto filters).
+        // Home and Away: the mode's disabled alert rules are retired (the filters took over the rules they named).
         (SettingsLayer stored, List<SettingProblem> storedProblems) = Parse("""{ "alerts.disabled_rules": ["camera_offline"], "retention.total_days": 14 }""");
         (_, List<SettingProblem> changeProblems) = Apply("""{ "alerts.disabled_rules": ["camera_offline"] }""");
 
@@ -572,7 +572,7 @@ public class SettingsCodecTests
         Assert.False(SettingsCodec.HasNoValueState(null!));
     }
 
-    // Updates.auto is off, notify or install. A value saved while it was on/off is read as install (true) or off
+    // The setting updates.auto is off, notify or install. A value saved while it was on/off is read as install (true) or off
     // (false), without a problem, so an admin's earlier choice holds.
     [Theory]
     [InlineData("true", UpdateAuto.Install)]

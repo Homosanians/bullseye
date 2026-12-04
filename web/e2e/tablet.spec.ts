@@ -57,7 +57,7 @@ test.describe('at the narrowest tablet, 600 px', () => {
     expect(fit.words).toEqual([true, true, true]);
   });
 
-  // ("the icon, as on the phone"): the bar's end did not fit, and its words are
+  // The icon, as on the phone: the bar's end did not fit, and its words are
   // never cut to "A c…": the health status is the phone's icon, its name and details on a tap.
   test("Live's top bar fits, its health status the phone's icon with its name", async ({
     page,

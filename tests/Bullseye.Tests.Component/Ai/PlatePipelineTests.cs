@@ -29,9 +29,11 @@ public sealed class PlatePipelineTests(ITestOutputHelper output)
     /// What this pair measured with cct-xs-v2 and the renderer's made-up formats decoded (2026-11-10, CPU): 350 of 500 exact, 397 folded
     ///. The figure with cct-xs-v1 and no formats, when the models were chosen, was 348 exact, 409
     /// folded: the formats turn doubtful reads of a wrong shape into reads of unknown format (kept, unsure) rather than near misses. The
-    /// pipeline must stay within a few reads of it.
+    /// pipeline must stay within a few reads of it. Since a read of unknown format needs two frames of its job to agree (2026-12-02), each
+    /// one-frame job here keeps only reads that fit a format, so folded fell to exact: 350 and 350, the 47 unknown-format reads that matched
+    /// folded no longer kept. Reading tilted plates levelled as well changed neither.
     /// </summary>
-    private const int MeasuredFolded = 397, MeasuredExact = 350, Tolerance = 10;
+    private const int MeasuredFolded = 350, MeasuredExact = 350, Tolerance = 10;
 
     [PlateModelsFact]
     public void The_plate_pipeline_reads_rendered_plates_as_well_as_task_1_measured()
@@ -78,6 +80,7 @@ public sealed class PlatePipelineTests(ITestOutputHelper output)
         // cct-xs-v1 without formats (2026-11-10, CPU): 0.50 kept 417 (83 % right), 0.60 kept 395 (86 %), 0.90 kept 330 (91 %).
         // cct-xs-v2 with the made-up formats (2026-11-10, CPU): 0.50 kept 343 (342 right), 0.60 kept 340 (339), 0.70 kept 337 (336),
         // 0.80 kept 330 (all right), 0.90 kept 318 (all), 0.95 kept 308 (all). The default (0.6) is the owner's call.
+        // With tilted plates also read levelled (2026-12-02): the same, but 0.90 kept 319 (all right).
         foreach (double threshold in new[] { 0.50, 0.60, 0.70, 0.80, 0.90, 0.95 })
         {
             (double Confidence, bool Right)[] kept = [.. reads.Where(read => read.Confidence >= threshold)];
@@ -86,6 +89,57 @@ public sealed class PlatePipelineTests(ITestOutputHelper output)
 
         Assert.True(folded >= MeasuredFolded - Tolerance, $"Folded {folded}/{Count}, measured {MeasuredFolded}.");
         Assert.True(exact >= MeasuredExact - Tolerance, $"Exact {exact}/{Count}, measured {MeasuredExact}.");
+    }
+
+    /// <summary>
+    /// What two-frame jobs over the same rendered plates keep with no format enabled (every read of unknown format), measured
+    /// 2026-12-02 on CPU over the 250 larger plates (35 px and up): 169 jobs kept an unknown-format read, 168 of them
+    /// right when folded.
+    /// </summary>
+    private const int MeasuredUnknownKept = 169, MeasuredUnknownRight = 168;
+
+    [PlateModelsFact]
+    public void A_two_frame_job_keeps_an_unknown_format_read_its_frames_agree_on()
+    {
+        string folder = PlateModelsFactAttribute.Folder!;
+        IReadOnlyList<ModelEntry> catalogue = PlateModelFiles.Entries(Path.Combine(AppContext.BaseDirectory, "models"));
+        ModelEntry detector = catalogue.Single(entry => entry.Name == DetectorName);
+        ModelEntry reader = catalogue.Single(entry => entry.Name == ReaderName);
+        var options = new DetectorOptions { DeviceOrder = [InferenceRuntimes.Cpu] };
+        var family = new PlateTier2Family(
+            cancellation => new PlateStages(
+                PlateDetectorFamily.Create(detector, Checked(folder, detector), options, cancellation),
+                PlateOcrFamily.Create(reader, Checked(folder, reader), options, cancellation)),
+            RenderedFormats());
+        using ITier2Models models = family.Load(default);
+        var settings = new Dictionary<string, string>(StringComparer.Ordinal) { [PlateModule.FormatsSetting] = "[]" };
+
+        int kept = 0, right = 0;
+        for (int i = Count / 2; i < Count; i++)
+        {
+            int plateHeight = MinPlate + (int)Math.Round((MaxPlate - MinPlate) * (i / (double)(Count - 1)));
+            PlateSample sample = PlateRenderer.RenderVehicle(1, i, Width, Height, plateHeight);
+            DecodedFrame frame = Bgr(sample.Image);
+            var area = new CutOutArea(new PixelRect(0, 0, Width, Height), PlateModule.DetectorInput / (float)Width);
+
+            // The same picture twice: two frames of a still car, which read alike.
+            List<Tier2Finding> found = [];
+            for (int k = 0; k < 2; k++)
+            {
+                found.AddRange(models.Run(new Tier2Frame(frame, area, frame.At) { Settings = settings }, default));
+            }
+
+            if (models.Conclude(found) is [{ } read, ..])
+            {
+                Assert.Contains("\"format\":\"unknown\"", read.ValueJson, StringComparison.Ordinal);
+                kept++;
+                right += EnrichmentText.Fold(Text(read.ValueJson)) == EnrichmentText.Fold(sample.Text) ? 1 : 0;
+            }
+        }
+
+        output.WriteLine($"two-frame jobs keeping an unknown-format read: {kept} (measured: {MeasuredUnknownKept}), right when folded {right} (measured: {MeasuredUnknownRight})");
+        Assert.True(kept >= MeasuredUnknownKept - Tolerance, $"Kept {kept}, measured {MeasuredUnknownKept}.");
+        Assert.True(right >= MeasuredUnknownRight - Tolerance, $"Right {right}, measured {MeasuredUnknownRight}.");
     }
 
     /// <summary>

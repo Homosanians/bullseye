@@ -24,7 +24,7 @@ using Rule = Bullseye.Control.Domain.Alerts.AlertRule;
 namespace Bullseye.Tests.Unit.Filters;
 
 /// <summary>
-/// A project decision, the rules copy's gate: a fixture day goes through today's alert rules and, on a second host set up alike, through the rules on filters
+/// The rules copy's gate: a fixture day goes through today's alert rules and, on a second host set up alike, through the rules on filters
 /// that the rules copy made from them, read as each event arrives. The same segments are kept, camera by camera, in the days mode and the
 /// share mode, and the same events are urgent. Every event whose alert footage differs is listed here with its reason.
 /// </summary>
@@ -65,7 +65,7 @@ public sealed class FilterRuleParityTests(ITestOutputHelper output)
                 output.WriteLine($"{name}: alert footage today {today.Alert[name]}, on the rules {rules.Alert[name]}");
             }
 
-            // Kept segments, camera by camera, in both modes. Since a project decision an alert range is read as a counted event's, nothing more, so the
+            // Kept segments, camera by camera, in both modes. Since the event footage mode an alert range is read as a counted event's, nothing more, so the
             // listed differences keep the same segments.
             foreach ((string mode, RetentionPolicy policy, DateTimeOffset at) in Modes(today))
             {

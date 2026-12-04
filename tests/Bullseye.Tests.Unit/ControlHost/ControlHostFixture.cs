@@ -229,7 +229,7 @@ internal sealed class ControlHostFixture : IAsyncDisposable
         // The background parts of the logs (the audit writer, the daily purges, the system event watch) keep timers on the test clock,
         // and tests that read what timers the code under test sets (the media link's) would read these too. Left out unless a test
         // puts them back: services.AddHostedService<LogServices>().
-        foreach (ServiceDescriptor logServices in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationType == typeof(LogServices)).ToList())
+        foreach (ServiceDescriptor logServices in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationFactory is Func<IServiceProvider, NeedsLogs<LogServices>>).ToList())
         {
             builder.Services.Remove(logServices);
         }
@@ -272,13 +272,13 @@ internal sealed class ControlHostFixture : IAsyncDisposable
 
         // Likewise the sweep of old best frames (every ten minutes): its timer on the test clock would be the first delay that the
         // media link's tests read. Its tests build one of their own.
-        foreach (ServiceDescriptor bestFrames in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationFactory is Func<IServiceProvider, Bullseye.Control.Host.Analysis.BestFrameSweep>).ToList())
+        foreach (ServiceDescriptor bestFrames in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationFactory is Func<IServiceProvider, NeedsLogs<Bullseye.Control.Host.Analysis.BestFrameSweep>>).ToList())
         {
             builder.Services.Remove(bestFrames);
         }
 
         // Likewise the stays rules' clock: the tests of the stays rules run its pass themselves.
-        foreach (ServiceDescriptor stays in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationFactory is Func<IServiceProvider, Bullseye.Control.Host.Alerts.StaysSweep>).ToList())
+        foreach (ServiceDescriptor stays in builder.Services.Where(descriptor => descriptor.ServiceType == typeof(IHostedService) && descriptor.ImplementationFactory is Func<IServiceProvider, NeedsLogs<Bullseye.Control.Host.Alerts.StaysSweep>>).ToList())
         {
             builder.Services.Remove(stays);
         }

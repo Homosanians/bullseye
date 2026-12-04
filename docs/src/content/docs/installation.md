@@ -3,7 +3,7 @@ title: Installation
 ---
 
 Bullseye ships as one container image, `ghcr.io/homosanians/bullseye`, for x86-64 and 64-bit ARM
-Linux. The ARM image is built and started under emulation, but not tested on ARM hardware yet. While
+Linux. Each release's ARM image is checked to start on an ARM machine, but not tested on ARM servers yet. While
 the repository is private the package is private too: sign in to the registry with a token that
 may read packages (`docker login ghcr.io`). You need Docker with Compose, and a disk for the
 recordings.
@@ -195,9 +195,12 @@ Then add your cameras under **Devices › Add camera**.
 - `share-link.key` signs the share links of cases. **Losing it breaks every share link**; new links
   work again.
 
-`logs.sqlite` in `/data` holds the [event log and the audit log](./logs.md). Losing it breaks no
-feature: the server makes a new, empty one. The event history and the audit log are lost, and
-footage that was kept longer for its events goes back to the ordinary ages.
+`logs.sqlite` in `/data` holds the [event log and the audit log](./logs.md), and the faces Bullseye
+has seen. Losing it breaks no feature: the server makes a new, empty one. The event history, the
+audit log and those faces are lost, and footage that was kept longer for its events goes back to the
+ordinary ages. One that is there and cannot be used (a newer release wrote it, or it is damaged) is
+never replaced: it is kept as it is, and the logs are off until it is fixed (see
+[the event log](./logs.md#how-long-they-are-kept)).
 
 A `media.key` or `media-ticket.key` that is not a key any more (a bad restore, a hand edit, a disk
 that filled up) is moved aside as `media.key.unusable-<milliseconds>` (or

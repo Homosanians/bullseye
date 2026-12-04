@@ -931,6 +931,21 @@ test('no warning is shown when the space limit holds exactly the days asked for'
   expect(screen.queryByText(/fewer than/)).not.toBeInTheDocument();
 });
 
+test('one day of reach is said in the singular', async () => {
+  window.location.hash = '#/settings/storage';
+  renderSettings(withHealth(1.2, 1));
+
+  expect(await screen.findByText('The space limit holds about 1 day of footage.')).toBeInTheDocument();
+  expect(screen.queryByText(/about 1 days/)).not.toBeInTheDocument();
+});
+
+test('a one-day limit that is not met is said in the singular', async () => {
+  window.location.hash = '#/settings/storage';
+  renderSettings(withHealth(0.4, 1));
+
+  expect(await screen.findByText(/That is fewer than the 1 day asked for/)).toBeInTheDocument();
+});
+
 test('the space limit takes a fraction and the days have no invented ceiling', async () => {
   // The phone's sheet of a grid cell comes in with a transition that jsdom never ends.
   const user = userEvent.setup({ pointerEventsCheck: 0 });

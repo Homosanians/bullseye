@@ -27,7 +27,7 @@ for (const { width, height } of [
       await expect(time.getByRole('button', { name: /^Saved filter/ })).toBeVisible();
       await expect(time.getByTestId('feed-row').first()).toBeVisible();
       expect(await noSidewaysScroll(page)).toBe(true);
-      // A project decision, one Filter: the feed shows the saved filter chosen, nothing more.
+      // One filter: the feed shows the saved filter chosen, nothing more.
       await expect(time.getByRole('button', { name: /^Filter/ })).toHaveCount(0);
       await expect(time.getByRole('menuitem', { name: /^Edit conditions/ })).toHaveCount(0);
     });
@@ -89,7 +89,7 @@ for (const { width, height } of [
       expect(Math.abs((picture?.x ?? 0) - date)).toBeLessThanOrEqual(1);
 
       // The scrollbar has its own gutter. (An alert row's quiet "⋯" came with the Alerts list,
-      // which a project decision retired: FeedList's unit tests keep it.)
+      // which saved filters retired: FeedList's unit tests keep it.)
       expect(await list.evaluate((element) => getComputedStyle(element).scrollbarGutter)).toBe(
         'stable',
       );

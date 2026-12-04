@@ -8,6 +8,8 @@ answered under Troubleshooting.
 
 A security problem is not a bug report. Do not open an issue for it. Follow [SECURITY.md](SECURITY.md) instead.
 
+Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Report a bug
 
 Search the open and closed issues first. If your problem is there, add what is new to that issue.
@@ -143,8 +145,8 @@ and listed under `locales` in `docs/astro.config.mjs`. Russian (`ru`) is set up 
 - A page with no translation shows the English text, with a notice that it is not translated yet.
 - To add a language, add it under `locales` in `docs/astro.config.mjs` with its label and code.
 
-The app's text goes through our own Weblate (see [Text and translations](#text-and-translations)). Connecting the
-documentation to Weblate is planned; until then a translation comes as a pull request.
+Translating through Weblate, for the app's text and the documentation, is planned (see
+[Text and translations](#text-and-translations)). Until it is set up, a translation comes as a pull request.
 
 ## Pull requests
 
@@ -161,6 +163,10 @@ Bullseye is under the GNU AGPL, version 3 or later ([LICENSE](LICENSE)); your co
 `VITE_SOURCE_URL` to your repository's address when you build the web app (`web/src/sourceCode.ts`), or pass
 `--build-arg BULLSEYE_SOURCE_URL=<address>` when you build the image. Your commit must be published there.
 
+**Mobile app stores (to be decided).** The AGPL does not sit easily with the terms of the mobile app stores. If Bullseye
+is ever distributed through them, contributors may be asked to agree to a contributor licence agreement (CLA), or the
+licence may gain an exception for app-store distribution. Nothing of this is decided yet, and no CLA is asked for today.
+
 ### The rules
 
 - **Tests first.** Write a test that fails without your change. Commit it, then commit the change that makes it pass.
@@ -175,6 +181,19 @@ Bullseye is under the GNU AGPL, version 3 or later ([LICENSE](LICENSE)); your co
 - **No secrets and no real addresses.** Never commit a password, token, key, real IP address, host name or camera serial
   number. This holds for code, tests, fixtures, logs, screenshots and commit messages. Use the simulated cameras, and
   the address ranges reserved for documentation (RFC 5737) where an example needs one.
+
+### Commits and pull requests
+
+- **Red, then green.** The commit with the failing test starts with `Red: `, the commit that makes it pass with
+  `Green: `. A change with no test of its own (documentation, a dependency) has a plain subject.
+- **Say what changed, in a sentence.** The subject describes the behaviour, such as
+  `Green: a core face counts other tracks, not crops`. No type prefixes such as `feat:` or `fix(ui):`.
+- **One branch per pull request**, cut from the latest `main`. Merge `main` into it when it falls behind; do not rebase
+  a branch that is under review.
+- **Open it as a draft** while you are still pushing. Mark it ready for review when it is done: the checks run then.
+- **Describe it**: what changed and why, how you tested it, which checks you ran, and, for a change in the UI,
+  screenshots of both themes. Use the simulated cameras for screenshots, never your own cameras.
+- **Labels** group the release notes, as [.github/release.yml](.github/release.yml) lists them. A maintainer sets them.
 
 ### Changes to the UI
 
@@ -194,7 +213,9 @@ The design system is the one source for how the app looks. Read
 
 ### Text and translations
 
-Every word on screen comes from a catalog in `locales/`. English, in `locales/en/`, is the source.
+Every word on screen comes from a catalog in `locales/`. English, in `locales/en/`, is the source. The other languages
+are planned to be translated through Weblate; until it is set up, a translated catalog comes as a pull request to
+`locales/<lang>/`, with the same files and keys as English.
 
 - Add new text to `locales/en/core.json`, or to the namespace of the screen or module, under a key named
   `<screen>.<thing>`.

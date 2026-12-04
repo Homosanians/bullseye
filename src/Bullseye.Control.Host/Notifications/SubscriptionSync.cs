@@ -254,7 +254,7 @@ public static class SubscriptionSync
     public static NoticeLevel LevelOf(IEnumerable<FilterRule> rules, string filterId, NoticeLevel fallback)
     {
         ArgumentNullException.ThrowIfNull(rules);
-        // The stored level of a subscription from before a project decision (one with a nudge goes by the filter's urgency instead).
+        // The stored level of a subscription from before urgency moved to the filter (one with a nudge goes by the filter's urgency instead).
         NoticeLevel urgency = rules.Where(rule => rule.FilterId == filterId).Select(rule => rule.Params).OfType<UrgencyParams>()
             .Select(p => (NoticeLevel?)(p.Critical ? NoticeLevel.Critical : NoticeLevel.Normal)).FirstOrDefault() ?? fallback;
         return NoticeLevels.ForRule(urgency);

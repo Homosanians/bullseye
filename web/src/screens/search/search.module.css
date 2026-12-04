@@ -602,8 +602,8 @@ button.cardBody:focus-visible {
 
 /*
  * The last frame, held over the video while the player changes source (a drag of the handle, a
- * seek outside the buffer, a quality): the video's own background never shows (owner,
- * 2026-11-03). Let go of, it fades out over the new picture, as the Playback tile's does
+ * seek outside the buffer, a quality): the video's own background never shows.
+ * Let go of, it fades out over the new picture, as the Playback tile's does
  * (`.stageHoldFade`); laid out even when hidden, so the copy is sized to the box it is shown in.
  */
 .playerHold {

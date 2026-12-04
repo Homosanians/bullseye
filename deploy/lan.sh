@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Builds Bullseye from this checkout and runs it on a machine on the LAN, over SSH. That machine needs
+# Builds a commit of Bullseye (origin/main by default) and runs it on a machine on the LAN, over SSH. That machine needs
 # Docker with the compose plugin, tar, gzip, bash, setsid and flock (util-linux); nothing else. This machine needs Docker
 # to build. One update or start runs on the machine at a time: another fails at once, before it changes anything.
 #
-#   bash deploy/lan.sh [update [REF]]   build REF (default HEAD, committed code only) here, send the image
-#                                       and the compose files over, and (re)start the box there;
+#   bash deploy/lan.sh [update [REF]]   build REF (committed code only) here, send the image and the compose
+#                                       files over, and (re)start the box there. REF defaults to origin/main,
+#                                       fetched first, so what runs is what was merged, not this checkout;
+#                                       give HEAD (or a branch or commit) to deploy something else;
 #                                       recordings, data and .env are kept. Nothing on the machine changes
 #                                       until the new image is built and loaded there. Ends by checking that
 #                                       the box runs and turns healthy (the image's healthcheck); if not, the
@@ -195,7 +197,15 @@ check_compose_version() {
 }
 
 update() {
-  local ref="${1:-HEAD}" sha
+  local ref="${1:-origin/main}" sha
+  # A remote-tracking ref is only as new as the last fetch: fetch its branch first, so the default deploys what is merged now. The
+  # branch is the ref up to a revision suffix (origin/main~1 fetches main); the ref itself is resolved after.
+  if [[ "$ref" == origin/* ]]; then
+    local branch="${ref#origin/}"
+    branch="${branch%%[~^@:]*}"
+    [[ -n "$branch" ]] || fail "no branch in $ref"
+    git -C "$root" fetch --quiet origin "$branch" || fail "could not fetch $branch from origin; nothing was changed"
+  fi
   sha="$(git -C "$root" rev-parse --verify "$ref^{commit}")" || fail "no commit $ref"
   if [[ "$ref" == "HEAD" ]] && [[ -n "$(git -C "$root" status --porcelain --untracked-files=no)" ]]; then
     echo "lan: note: uncommitted changes are not copied; only commit ${sha:0:7} is"
@@ -293,8 +303,8 @@ EOF
     exit 1
   fi
   [[ "$started" == 1 ]] || fail "the start step failed, though the box is running; see: bash deploy/lan.sh status"
-  # Each update leaves the image it replaced untagged, ~0.3 GB on the recordings disk (247 of them,
-  # 68 GB). Once the new one is healthy, remove only untagged images labelled as ours, never a prune, and the earlier src.
+  # Each update leaves the image it replaced untagged, ~0.3 GB on the recordings disk (one server had
+  # 247 of them, 68 GB). Once the new one is healthy, remove only untagged images labelled as ours, never a prune, and the earlier src.
   remote "cd '$dir' && $ours && rm -rf src.prev src.failed && $docker_cmd images -q -f dangling=true -f label=bullseye.commit | xargs -r $docker_cmd image rm >/dev/null 2>&1 || true" || true
   echo "lan: running ${sha:0:7}; open https://<the machine>:8443"
 }
@@ -309,7 +319,7 @@ start() {
 }
 
 case "${1:-update}" in
-  update) shift || true; update "${1:-HEAD}" ;;
+  update) shift || true; update "${1:-origin/main}" ;;
   start) start ;;
   logs) remote "cd '$dir' && $write_version && $compose logs --no-color --tail '${2:-200}' bullseye" ;;
   # The version is the container's image label (the Dockerfile's BULLSEYE_VERSION) with the commit in src/COMMIT. Nothing is

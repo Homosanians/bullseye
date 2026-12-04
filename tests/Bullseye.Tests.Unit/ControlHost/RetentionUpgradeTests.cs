@@ -6,7 +6,7 @@ using Bullseye.Tests.Unit.Storage;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// The  upgrade: a box that set a number of days before the strategy existed keeps fixed days; every other box gets the
+/// The retention strategy upgrade: a box that set a number of days before the strategy existed keeps fixed days; every other box gets the
 /// automatic retention.
 /// </summary>
 public sealed class RetentionUpgradeTests : IDisposable

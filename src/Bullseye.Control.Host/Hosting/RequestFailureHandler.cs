@@ -13,7 +13,8 @@ namespace Bullseye.Control.Host.Hosting;
 /// nothing here can tell which do. The type and the stack are what a developer needs to find it.
 /// Because this handler answers, the exception handler middleware writes no line of its own.
 /// A <see cref="BadHttpRequestException"/> is the client's doing, not a failure, and is answered
-/// with its own status instead (<see cref="RefuseAsync"/>).
+/// with its own status instead (<see cref="RefuseAsync"/>). A <see cref="Store.LogDatabaseRefusedException"/> is not a failure of
+/// the request either: the logs database was refused at the start, and the answer is a 503 of type <see cref="Problems.LogsOff"/>.
 /// </summary>
 internal sealed class RequestFailureHandler(ILoggerFactory loggers) : IExceptionHandler
 {
@@ -31,6 +32,18 @@ internal sealed class RequestFailureHandler(ILoggerFactory loggers) : IException
         if (exception is BadHttpRequestException refused)
         {
             return await RefuseAsync(httpContext, route, refused).ConfigureAwait(false);
+        }
+
+        // Not a failure of this request: the logs database was refused at the start, which its own Error line and health already say.
+        if (exception is Store.LogDatabaseRefusedException && !httpContext.Response.HasStarted)
+        {
+            // The reason as health says it, without the file's path; the web app puts it in the (i) of "Event log unavailable".
+            string? reason = httpContext.RequestServices.GetService<Store.LogDatabase>()?.Problem;
+            httpContext.Response.Clear();
+            await Problems.Of(StatusCodes.Status503ServiceUnavailable, Problems.LogsOff, "The event log is unavailable", Sentence(reason))
+                .ExecuteAsync(httpContext)
+                .ConfigureAwait(false);
+            return true;
         }
 
         string trace = Activity.Current?.TraceId.ToString() ?? httpContext.TraceIdentifier;
@@ -74,6 +87,12 @@ internal sealed class RequestFailureHandler(ILoggerFactory loggers) : IException
         await Problems.Of(status, Problems.Validation, title).ExecuteAsync(context).ConfigureAwait(false);
         return true;
     }
+
+    /// <summary>The refusal's reason as a sentence of its own ("It has schema version 31 …."), or where to read it when there is none.</summary>
+    private static string Sentence(string? reason) =>
+        string.IsNullOrEmpty(reason)
+            ? "System, Health says why."
+            : string.Concat(reason[..1].ToUpperInvariant(), reason.AsSpan(1), ".");
 
     /// <summary>The type of every exception in the chain, outer first, and each one's stack without its message.</summary>
     internal static (string Types, string Stack) Describe(Exception exception)

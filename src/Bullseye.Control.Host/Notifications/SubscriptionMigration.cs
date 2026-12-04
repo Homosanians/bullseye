@@ -21,7 +21,7 @@ namespace Bullseye.Control.Host.Notifications;
 public sealed record SubscriptionCopy(int Made, int SystemFilters, int ArmedOnly, IReadOnlyList<string> PendingRules);
 
 /// <summary>
-/// A project decision, the subscriptions copy: today's matrix becomes subscriptions, once, in one transaction with the <c>meta</c> key <see cref="DoneKey"/>, after
+/// The subscriptions copy: today's matrix becomes subscriptions, once, in one transaction with the <c>meta</c> key <see cref="DoneKey"/>, after
 /// the facts backfill (it waits for that key, so a rule filter has its facts before anyone subscribes to it). It never stops the host: a failure
 /// writes nothing, is logged, and is tried again at the next start.
 /// <list type="bullet">

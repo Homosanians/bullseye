@@ -158,7 +158,7 @@ public class AlertRulesTests
     [Fact]
     public void Enters_never_matches_an_object_standing_still()
     {
-        // The "never for standing still"; the whole picture and the rules without zones are Enters too.
+        // "Never for standing still"; the whole picture and the rules without zones are Enters too.
         Rule zone = NewRule("zone", conditions: InZones(ZonePick.ById("z-gate")), ptzAway: true);
         Rule anywhere = NewRule("anywhere", position: 1);
         ObjectFacts standing = Facts(firstSeen: true, entered: "z-gate") with { Moving = false };

@@ -9,14 +9,21 @@ namespace Bullseye.Control.Host.Store;
 /// log. They go to a file of their own so that their writes never wait for the control database's
 /// disk flush. It follows <see cref="ControlDatabase"/>'s pattern: a lock file held for as long as it
 /// is open, a <c>meta</c> table with <c>schema_version</c>, one list of migrations, and one writer at a
-/// time. It differs in three ways:
+/// time. Like it, opening a database of an older version first copies it, whole, to
+/// <c>logs.sqlite.v&lt;old&gt;.bak</c> and then runs the migrations after it in one transaction; the
+/// <see cref="BackupsKept"/> newest copies stay and older ones are deleted, and nothing else is.
+/// It differs in two ways:
 /// <list type="bullet">
 /// <item>It runs at <c>synchronous = NORMAL</c>: a power cut may take back the last commits, never
 /// damage the file. A log is not worth the wait.</item>
-/// <item>A file that will not open as a database, or one written by a newer release, is not refused:
-/// it is renamed to <c>logs.sqlite.unusable-&lt;unix ms&gt;</c> and a new one is made, with an Error line
-/// in the log. The logs are not worth refusing to start over, and nothing is deleted.</item>
-/// <item>Only the logs are in it: nothing the box needs to run.</item>
+/// <item>A file it must not use does not stop the host. A database of a newer release, a file that is
+/// not a database this release can read, one whose schema version is not a number, one whose
+/// migration failed (and was undone), and one that needs a migration when the disk lacks the space
+/// for the copy before it are refused: <see cref="Problem"/> says why, every <see cref="Connect"/>
+/// and <see cref="Write{T}"/> throws <see cref="LogDatabaseRefusedException"/>, the services built on
+/// the logs do not start, and health says so. The file is never renamed, replaced or written: it holds
+/// the owner's faces, verdicts and the tier-2 queue (architecture review, 2026-12-02). Only a missing
+/// or empty file is made anew. Recreating one that is there is the owner's to do, by hand.</item>
 /// </list>
 /// </summary>
 public sealed class LogDatabase : IDisposable
@@ -88,7 +95,7 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX events_kinds ON events (source, kind, camera_id);
         """,
 
-        // Search: the two indexes a search lane reads through, and the tables of a project decision.
+        // Search: the two indexes a search lane reads through, and the tables search reads.
         // The camera's objects fill objects and review_items; object_links is made empty and filled once our detector's objects exist.
         // Times are unix milliseconds, as in events. Object and review-item ids are global ids (GlobalIds), so they begin with the start time like event ids.
         // box_path and ground_point_path were empty at first; the path codec fixes their format. zones_entered is a JSON array of zone ids.
@@ -221,7 +228,7 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX wrong_detections_by_alert ON wrong_detections (alert_id) WHERE alert_id IS NOT NULL;
         """,
 
-        // A project decision, the subscriptions copy: the notice log, the truth of what was sent (kept for pushes, owner).
+        // The subscriptions copy: the notice log, the truth of what was sent (kept for pushes, owner).
         // One row per notice and channel, keyed as the delivery log is (event, phase, user, channel), with the subscription, its filter and the
         // filter's revision it matched, the level the channel sent, and the result as the delivery goes on (sending, sent, pending, failed,
         // skipped). Kept like the audit log: purged with it, by age. No foreign keys: the users and filters live in the control database.
@@ -246,7 +253,7 @@ public sealed class LogDatabase : IDisposable
         CREATE INDEX notice_log_by_subscription ON notice_log (subscription_id, event_id);
         """,
 
-        // A project decision, the switchover: the rules' verdict of each event (a precondition of the rules copy), written as the event arrives and kept
+        // The switchover: the rules' verdict of each event (a precondition of the rules copy), written as the event arrives and kept
         // across restarts: its priority, whether it keeps footage, the filters carrying a rule that it passed, and of those the ones whose
         // urgent priority rule acted (a feed row or a notice through that filter is urgent). Add-only and sticky (once urgent or keeping,
         // always). Only an event some rule acted on has a row, so it is bounded by the event log, and its rows go with their events in the
@@ -662,19 +669,31 @@ public sealed class LogDatabase : IDisposable
     /// <summary>The path of the file, for a test that looks beside it.</summary>
     public string FilePath => _path;
 
+    /// <summary>How many copies taken before a migration stay beside the file: the newest, by the version they hold.</summary>
+    internal const int BackupsKept = 2;
+
+    /// <summary>Null while the file is in use; otherwise why it was refused at the start (see the class remarks). It holds until the next start.</summary>
+    public string? Problem { get; private set; }
+
     /// <summary>
-    /// Opens the log database at <paramref name="path"/>, making or migrating it. A file that is not a
-    /// database this release can use is set aside and replaced (see the class remarks).
+    /// Opens the log database at <paramref name="path"/>, making or migrating it. A file that is there and
+    /// cannot be used is refused and kept as it is (see the class remarks); the open still succeeds.
     /// </summary>
     /// <exception cref="IOException">The database is already open, here or in another process, or the directory cannot be written.</exception>
-    public static LogDatabase Open(string path, TimeProvider time, ILogger logger) => Open(path, time, logger, Migrations);
+    public static LogDatabase Open(string path, TimeProvider time, ILogger logger) => Open(path, time, logger, Migrations, FreeBytes);
 
-    internal static LogDatabase Open(string path, TimeProvider time, ILogger logger, IReadOnlyList<string> migrations)
+    /// <summary>Opens with the given migrations as the whole history, so that tests can have a version after the last real one.</summary>
+    internal static LogDatabase Open(string path, TimeProvider time, ILogger logger, IReadOnlyList<string> migrations) =>
+        Open(path, time, logger, migrations, FreeBytes);
+
+    /// <param name="freeBytes">The bytes free on the volume of a directory, for the check before a copy.</param>
+    internal static LogDatabase Open(string path, TimeProvider time, ILogger logger, IReadOnlyList<string> migrations, Func<string, long> freeBytes)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(logger);
         ArgumentNullException.ThrowIfNull(migrations);
+        ArgumentNullException.ThrowIfNull(freeBytes);
         string full = System.IO.Path.GetFullPath(path);
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(full)!);
         FileStream held = TakeLock(full);
@@ -682,13 +701,12 @@ public sealed class LogDatabase : IDisposable
         try
         {
             database = new LogDatabase(full, held);
-            string? problem = database.TryPrepare(migrations);
-            if (problem is not null)
+            database.Problem = database.TryPrepare(migrations, freeBytes, logger);
+            if (database.Problem is { } problem)
             {
+                // The connections the look made go now, so that nothing of this process holds the file open while it is refused.
                 using (var pooled = new SqliteConnection(database._connectionString)) { SqliteConnection.ClearPool(pooled); }
-                string setAside = SetAside(full, time);
-                ControlLog.LogsSetAside(logger, full, setAside, problem);
-                database.TryPrepare(migrations);
+                ControlLog.LogsRefused(logger, full, problem);
             }
 
             return database;
@@ -709,8 +727,14 @@ public sealed class LogDatabase : IDisposable
     }
 
     /// <summary>A new open connection, for the caller to dispose.</summary>
+    /// <exception cref="LogDatabaseRefusedException">The file was refused at the start (<see cref="Problem"/>).</exception>
     public SqliteConnection Connect()
     {
+        if (Problem is { } problem)
+        {
+            throw new LogDatabaseRefusedException($"The logs database {_path} is not in use: {problem}");
+        }
+
         var connection = new SqliteConnection(_connectionString);
         try
         {
@@ -757,14 +781,34 @@ public sealed class LogDatabase : IDisposable
         _held.Dispose();
     }
 
-    /// <summary>Null when the file is ready; otherwise why it cannot be used.</summary>
-    private string? TryPrepare(IReadOnlyList<string> migrations)
+    /// <summary>
+    /// Null when the file is ready; otherwise why it cannot be used, with the file as it was. What is there is looked at through a
+    /// connection that cannot write before anything else touches it, so a file of a newer release, or one that is not a database, is
+    /// refused unchanged; a migration runs only after its copy is whole, and is undone whole when it fails.
+    /// </summary>
+    private string? TryPrepare(IReadOnlyList<string> migrations, Func<string, long> freeBytes, ILogger logger)
     {
+        int latest = migrations.Count;
         try
         {
-            if (!File.Exists(_path) || new FileInfo(_path).Length == 0)
+            int found = 0;
+            if (HasContent(_path))
             {
-                OpenOwnerOnly(_path, FileMode.OpenOrCreate).Dispose();
+                found = LookAtVersion(_path);
+                if (found > latest)
+                {
+                    return string.Create(CultureInfo.InvariantCulture, $"it has schema version {found} and this release knows {latest}: a newer release wrote it");
+                }
+
+                if (found > 0 && found < latest && !RoomForCopy(freeBytes, out long needed, out long free))
+                {
+                    return string.Create(CultureInfo.InvariantCulture, $"it needs a migration from version {found}, and the disk has {free} bytes of free space where the copy before it needs {needed}");
+                }
+            }
+            else
+            {
+                // An empty file is a new database to SQLite; making it here is what gives it its mode.
+                OpenOwnerOnly(_path, FileMode.Create).Dispose();
             }
 
             using SqliteConnection connection = Connect();
@@ -772,18 +816,41 @@ public sealed class LogDatabase : IDisposable
             // Kept in the file; asking again for the mode it has changes nothing.
             if (ReadText(connection, "PRAGMA journal_mode = WAL;") is not "wal")
             {
-                throw new IOException($"The database {_path} could not be put into write-ahead-log mode. Keep the data directory on a local disk.");
+                return "it could not be put into write-ahead-log mode: keep the data directory on a local disk";
             }
 
-            int found = ReadSchemaVersion(connection);
-            if (found > migrations.Count)
+            if (found >= latest)
             {
-                return string.Create(CultureInfo.InvariantCulture, $"it has schema version {found} and this release knows {migrations.Count}");
+                return null;
             }
 
-            if (found < migrations.Count)
+            string? copy = null;
+            if (found > 0)
+            {
+                try
+                {
+                    copy = Backup(connection, found);
+                }
+                catch (Exception error) when (error is SqliteException or IOException or UnauthorizedAccessException)
+                {
+                    return string.Create(CultureInfo.InvariantCulture, $"the copy before its migration from version {found} could not be made ({error.GetType().Name}), so it was not migrated");
+                }
+            }
+
+            try
             {
                 Migrate(connection, found, migrations);
+            }
+            catch (Exception error) when (error is SqliteException or InvalidDataException)
+            {
+                string kept = copy is null ? string.Empty : $", and the copy taken before it is {System.IO.Path.GetFileName(copy)}";
+                string why = error is SqliteException sqlite ? string.Create(CultureInfo.InvariantCulture, $"SQLite error {sqlite.SqliteErrorCode}") : error.Message;
+                return string.Create(CultureInfo.InvariantCulture, $"its migration from version {found} to {latest} failed ({why}) and was undone: it is as it was{kept}");
+            }
+
+            if (copy is not null)
+            {
+                PruneCopies(copy, logger);
             }
 
             return null;
@@ -792,16 +859,155 @@ public sealed class LogDatabase : IDisposable
         {
             return string.Create(CultureInfo.InvariantCulture, $"it is not a database this release can read (SQLite error {error.SqliteErrorCode})");
         }
+        catch (SqliteException error)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"it could not be opened (SQLite error {error.SqliteErrorCode})");
+        }
         catch (InvalidDataException error)
         {
             return error.Message;
         }
     }
 
+    /// <summary>
+    /// The schema version of the file, read without the means to change it. A database that was closed properly has no log beside it,
+    /// and is then read as a file that cannot change (<c>immutable</c>), which makes no file beside it either. When a log or a journal
+    /// is there, a process died with the database open; the look then goes the ordinary read-only way, which reads the log.
+    /// </summary>
+    private static int LookAtVersion(string full)
+    {
+        bool leftOpen = HasContent(full + "-wal") || HasContent(full + "-journal");
+        var look = new SqliteConnectionStringBuilder
+        {
+            DataSource = leftOpen ? full : new Uri(full).AbsoluteUri + "?immutable=1",
+            Mode = SqliteOpenMode.ReadOnly,
+            Pooling = false,
+        };
+        using var connection = new SqliteConnection(look.ToString());
+        connection.Open();
+        return ReadSchemaVersion(connection, null);
+    }
+
+    /// <summary>
+    /// Whether the volume has room for the copy and the migration after it: twice the file and its log, as the updater asks of its
+    /// backup. A volume whose free space cannot be read is taken to have room; a copy that then fails still refuses the migration.
+    /// </summary>
+    private bool RoomForCopy(Func<string, long> freeBytes, out long needed, out long free)
+    {
+        string log = _path + "-wal";
+        needed = 2 * (new FileInfo(_path).Length + (File.Exists(log) ? new FileInfo(log).Length : 0));
+        free = freeBytes(System.IO.Path.GetDirectoryName(_path)!);
+        return free >= needed;
+    }
+
+    private static long FreeBytes(string directory)
+    {
+        try
+        {
+            // On Linux any path names its volume; on Windows only a root does.
+            return new DriveInfo(OperatingSystem.IsWindows() ? System.IO.Path.GetPathRoot(directory)! : directory).AvailableFreeSpace;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return long.MaxValue;
+        }
+    }
+
+    /// <summary>
+    /// A whole copy of the database as it is now, under the old version's name, taken as <see cref="ControlDatabase"/> takes one.
+    /// SQLite writes it itself (<c>VACUUM INTO</c>), so it holds every commit whether or not the log has been folded in. It is written
+    /// under another name, flushed, and moved into place, so a file of the copy's name is always whole. Returns the copy's path.
+    /// </summary>
+    private string Backup(SqliteConnection connection, int found)
+    {
+        string backup = string.Create(CultureInfo.InvariantCulture, $"{_path}.v{found}.bak");
+        string temporary = backup + ".tmp";
+        try
+        {
+            // SQLite fills an empty file that is there, and one made here has the mode given here.
+            OpenOwnerOnly(temporary, FileMode.Create).Dispose();
+            using (SqliteCommand command = connection.CreateCommand())
+            {
+                command.CommandText = "VACUUM INTO $path;";
+                command.Parameters.AddWithValue("$path", temporary);
+                command.ExecuteNonQuery();
+            }
+
+            using (var stream = new FileStream(temporary, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                stream.Flush(flushToDisk: true);
+            }
+
+            // A copy left by an earlier try at this migration is older than this one.
+            File.Move(temporary, backup, overwrite: true);
+            return backup;
+        }
+        catch
+        {
+            // Only this try's own half-made copy goes, never a whole one.
+            File.Delete(temporary);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Deletes the copies beyond the <see cref="BackupsKept"/> newest, oldest first, by when they were written: a file put back from an
+    /// older copy takes a copy of a lower version than those there, and it is the newest (review of PR 571). The copy
+    /// <paramref name="taken"/> just now always stays. A copy is a file beside the database named exactly
+    /// <c>&lt;file&gt;.v&lt;digits&gt;.bak</c>; nothing else is touched. A copy that cannot be deleted stays, with a Warning line.
+    /// </summary>
+    private void PruneCopies(string taken, ILogger logger)
+    {
+        string name = System.IO.Path.GetFileName(_path);
+        List<(string File, int Version)> old =
+        [
+            .. Directory.EnumerateFiles(System.IO.Path.GetDirectoryName(_path)!, name + ".v*.bak")
+                .Select(file => (File: file, Version: CopyVersion(name, System.IO.Path.GetFileName(file))))
+                .Where(copy => copy.Version > 0)
+                .OrderByDescending(copy => string.Equals(copy.File, taken, StringComparison.Ordinal))
+                .ThenByDescending(copy => File.GetLastWriteTimeUtc(copy.File))
+                .ThenByDescending(copy => copy.Version)
+                .Skip(BackupsKept)
+                .Reverse(),
+        ];
+        foreach ((string file, int version) in old)
+        {
+            try
+            {
+                File.Delete(file);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                ControlLog.LogsCopyNotDeleted(logger, file, version, error.GetType().Name);
+            }
+        }
+    }
+
+    /// <summary>The version a copy's name holds, or zero for a name that is not exactly a copy's.</summary>
+    private static int CopyVersion(string name, string candidate)
+    {
+        const string Suffix = ".bak";
+        string prefix = name + ".v";
+        if (!candidate.StartsWith(prefix, StringComparison.Ordinal) || !candidate.EndsWith(Suffix, StringComparison.Ordinal))
+        {
+            return 0;
+        }
+
+        ReadOnlySpan<char> digits = candidate.AsSpan(prefix.Length, candidate.Length - prefix.Length - Suffix.Length);
+        return digits.Length is > 0 and <= 9 && !digits.ContainsAnyExceptInRange('0', '9')
+            ? int.Parse(digits, NumberStyles.None, CultureInfo.InvariantCulture)
+            : 0;
+    }
+
     private static void Migrate(SqliteConnection connection, int found, IReadOnlyList<string> migrations)
     {
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: false);
         Execute(connection, transaction, "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;");
+        if (ReadSchemaVersion(connection, transaction) != found)
+        {
+            throw new InvalidDataException("it was changed by another process while it was being opened; run one control plane on a data directory");
+        }
+
         for (int version = found; version < migrations.Count; version++)
         {
             Execute(connection, transaction, migrations[version]);
@@ -817,10 +1023,11 @@ public sealed class LogDatabase : IDisposable
     }
 
     /// <summary>Zero for a database that has no version yet: a new one.</summary>
-    private static int ReadSchemaVersion(SqliteConnection connection)
+    private static int ReadSchemaVersion(SqliteConnection connection, SqliteTransaction? transaction)
     {
         using (SqliteCommand command = connection.CreateCommand())
         {
+            command.Transaction = transaction;
             command.CommandText = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta';";
             if (command.ExecuteScalar() is null)
             {
@@ -828,7 +1035,9 @@ public sealed class LogDatabase : IDisposable
             }
         }
 
+        // A version that cannot be read must not be taken for "none": that would run every migration again.
         using SqliteCommand read = connection.CreateCommand();
+        read.Transaction = transaction;
         read.CommandText = "SELECT value FROM meta WHERE key = $key;";
         read.Parameters.AddWithValue("$key", SchemaVersionKey);
         return read.ExecuteScalar() switch
@@ -839,20 +1048,7 @@ public sealed class LogDatabase : IDisposable
         };
     }
 
-    /// <summary>Renames the file, and the log and index files beside it, out of the way. Returns the new name of the database file.</summary>
-    private static string SetAside(string full, TimeProvider time)
-    {
-        string setAside = string.Create(CultureInfo.InvariantCulture, $"{full}.unusable-{time.GetUtcNow().ToUnixTimeMilliseconds()}");
-        foreach (string suffix in new[] { string.Empty, "-wal", "-shm", "-journal" })
-        {
-            if (File.Exists(full + suffix))
-            {
-                File.Move(full + suffix, setAside + suffix, overwrite: true);
-            }
-        }
-
-        return setAside;
-    }
+    private static bool HasContent(string path) => File.Exists(path) && new FileInfo(path).Length > 0;
 
     private static FileStream TakeLock(string full)
     {
@@ -893,5 +1089,26 @@ public sealed class LogDatabase : IDisposable
         command.Transaction = transaction;
         command.CommandText = sql;
         command.ExecuteNonQuery();
+    }
+}
+
+/// <summary>
+/// The logs database was refused at the start (<see cref="LogDatabase.Problem"/>), so nothing reads or writes it until the next start.
+/// A request that reaches it is answered 503 with <c>Problems.LogsOff</c>.
+/// </summary>
+public sealed class LogDatabaseRefusedException : InvalidOperationException
+{
+    public LogDatabaseRefusedException()
+    {
+    }
+
+    public LogDatabaseRefusedException(string message)
+        : base(message)
+    {
+    }
+
+    public LogDatabaseRefusedException(string message, Exception innerException)
+        : base(message, innerException)
+    {
     }
 }

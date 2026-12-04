@@ -30,6 +30,12 @@ public interface IPlateReader : IDisposable
 
     /// <summary>Reads the plate at <paramref name="plate"/> (the frame's pixels): every slot's probabilities, for the formats to be decoded from.</summary>
     PlateOutput Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation);
+
+    /// <summary>
+    /// Reads the plate again, rotated back to level by the slope of its rows; null when it lies level enough to be read once, or the
+    /// reader does not level plates. The family keeps whichever of the two reads fits a format, the surer when both do.
+    /// </summary>
+    PlateOutput? ReadLevelled(DecodedFrame frame, PixelRect plate, CancellationToken cancellation) => null;
 }
 
 /// <summary>

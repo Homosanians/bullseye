@@ -107,8 +107,8 @@ export function useLiveFramesVersion(): number {
 export const LIVE_EDGE_HOLD_MS = BLOCK_STALE_MS;
 
 /**
- * What the box's own word says of a camera's frames when no live picture of it plays (owner,
- * 2026-11-05: "Player just plays beyond lines"): a stream the box was recording when it was
+ * What the box's own word says of a camera's frames when no live picture of it plays
+ * (else the player plays past the footage drawn): a stream the box was recording when it was
  * asked goes on being written until the socket says it stopped (`recordingWords.ts`), for at
  * most `LIVE_EDGE_HOLD_MS`. A start said after the ask draws nothing: the box's next answer says
  * where the footage resumed.

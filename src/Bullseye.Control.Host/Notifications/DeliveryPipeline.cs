@@ -24,7 +24,7 @@ public interface IModuleDeliveryPolicy : IDeliveryPolicy
 /// point: by slot, then module id), then the critical guarantee. A module step its manifest does not declare is refused at start and logged,
 /// never run.
 /// <para>
-/// A module never brings Bullseye down (2026-11-08): a step that throws is passed over (the plan stays as before it), logged with
+/// A module never brings Bullseye down: a step that throws is passed over (the plan stays as before it), logged with
 /// its module, and the critical guarantee still holds; after <see cref="BreakAfter"/> failures in a row the step's breaker opens and it is
 /// skipped until the host starts again, its module shown as failed (<see cref="FailedModules"/>, <c>GET modules</c>).
 /// </para>

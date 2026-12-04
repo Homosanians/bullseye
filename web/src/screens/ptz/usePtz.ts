@@ -234,8 +234,8 @@ export interface PtzControl {
   setCalibrating: (on: boolean) => void;
   /**
    * True while the person steers the camera by hand from this tab: a move, a step, a click to move or home, and for
-   * STEERING_LINGER_MS after the last one. The live picture then plays with low latency. Nothing else turns it on (owner,
-   * 2026-11-19): a follow, a preset, a rule, the box's own moves or another user's.
+   * STEERING_LINGER_MS after the last one. The live picture then plays with low latency. Nothing else turns it on:
+   * a follow, a preset, a rule, the box's own moves or another user's.
    */
   steering: boolean;
 }

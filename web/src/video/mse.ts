@@ -85,7 +85,7 @@ export const BEHIND_SAY_MS = 1000;
 /** A live player with more than this buffered ahead jumps to the edge. */
 export const LIVE_LAG_LIMIT_SECONDS = LIVE_EDGE_SECONDS + 0.5;
 /**
- * The edge while a person steers the camera's PTZ from this tab (`setLowLatency`). Measured on the owner's PTZ camera: a
+ * The edge while a person steers the camera's PTZ from this tab (`setLowLatency`). Measured on a PTZ camera we tested: a
  * command reaches it in about 30 ms, and the frames of its move reach the browser about 0.7 s after the command (the
  * camera's share); LIVE_EDGE_SECONDS then added 0.5 s, about 1.2 s in all. A cushion of 0.2 s saves about 0.3 s of that
  * while it matters most, at the price of an occasional stall (each one adds PTZ_STALL_STEP_SECONDS, see below).
@@ -126,14 +126,14 @@ export const STEP_LEAVE_SECONDS = 0.3;
 export const GENTLE_RATE = 1.25;
 /**
  * Further behind than this, a player let go gently catches up patiently instead (PATIENT_RATE,
- * said as catching up). It used to jump; a jump of seconds while live is what a project decision rules
+ * said as catching up). It used to jump; a jump of seconds while live is ruled
  * out (measured after hand-overs under load).
  */
 export const GENTLE_MAX_SECONDS = 3;
 /**
  * A picture let go patiently (a hand-over that held it as long as a picture may stand still)
- * catches up at this rate, however far behind, and is said to be catching up meanwhile (owner,
- * 2026-10-16: by speed, never by a jump).
+ * catches up at this rate, however far behind, and is said to be catching up meanwhile
+ * (by speed, never by a jump).
  */
 export const PATIENT_RATE = 1.5;
 /**

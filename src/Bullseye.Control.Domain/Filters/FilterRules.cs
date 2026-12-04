@@ -17,12 +17,12 @@ public static class FilterRuleKinds
     public const string Urgency = "urgency";
 
     /// <summary>
-    /// The kind before a project decision (normal or urgent): still read, as <see cref="UrgencyParams"/> (urgent is critical), until
+    /// The kind before urgency replaced priority (normal or urgent): still read, as <see cref="UrgencyParams"/> (urgent is critical), until
     /// <c>UrgencyMigration</c> rewrites it; never written.
     /// </summary>
     public const string LegacyPriority = "priority";
 
-    /// <summary>The event's footage is event footage (the keeping, which today reads "alert").</summary>
+    /// <summary>The event's footage is event footage (the event footage mode's keeping, which today reads "alert").</summary>
     public const string KeepFootage = "keep_footage";
 
     /// <summary>

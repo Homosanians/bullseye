@@ -1,7 +1,7 @@
 /*
  * The mock's face recognition routes: sightings, face lists, people and their samples,
  * unknown face groups and calibration. Served from memory: what is saved here stays until the page
- * reloads. Kept in the module's folder (the open/closed rule) and served through the
+ * reloads. Kept in the module's folder (so that the core names no module) and served through the
  * `mockPhase1f`, which owns `GET modules` and so knows whether face recognition is on.
  *
  * While the module is off, every write answers 409 `PROBLEM_MODULE_OFF`; its reads always answer.
@@ -150,7 +150,10 @@ interface StoredSighting {
 }
 
 /** Whether a sighting's face may be a sample, and why not: the server's `FaceEnrolment.Verdict`. */
-function sampleCheck(sighting: StoredSighting, minSize: number): FaceSampleCheck {
+function sampleCheck(
+  sighting: Pick<StoredSighting, 'quality' | 'sizePx' | 'small'>,
+  minSize: number,
+): FaceSampleCheck {
   const neededPx = Math.max(SAMPLE_LEAST_PX, minSize);
   const high = sighting.sizePx >= neededPx;
   const small = sighting.small === true;
@@ -187,8 +190,18 @@ interface StoredIdentity {
 
 interface StoredGroup {
   id: string;
-  /** Its sightings, one per track (`id`), the face's picture under the track's id. */
-  sightings: { id: string; camera: string; at: string; quality: number }[];
+  /**
+   * Its sightings, one per track (`id`), the face's picture under the track's id: the best face's quality, its height (120 px when
+   * left out) and whether the AI host marked it small.
+   */
+  sightings: {
+    id: string;
+    camera: string;
+    at: string;
+    quality: number;
+    sizePx?: number;
+    small?: boolean;
+  }[];
   /** The person enrolled already whom the group looks like, if any: naming it asks first. */
   linkedTo?: string;
 }
@@ -336,6 +349,17 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
         sightings: [{ id: 'track-4a', camera: 'gate', at: iso(-5 * 60_000), quality: 0.6 }],
       },
     ],
+    [
+      // No face fit to be a sample: too blurry, or under the 80 px floor. Its faces stay in Recent sightings, never in Unknown faces.
+      'group-5',
+      {
+        id: 'group-5',
+        sightings: [
+          { id: 'track-5a', camera: 'porch', at: iso(-8 * 3_600_000), quality: 0.2 },
+          { id: 'track-5b', camera: 'porch', at: iso(-9 * 3_600_000), quality: 0.7, sizePx: 64 },
+        ],
+      },
+    ],
   ]);
   /** The photos checked, by token, and the save each came to. */
   const photos = new Map<
@@ -375,6 +399,15 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
 
   const checkOf = (sighting: StoredSighting) =>
     sampleCheck(sighting, env.minSize?.(sighting.camera) ?? SAMPLE_LEAST_PX);
+  /** As the server's `HasFaceFitToEnrol`: a group shown has a face fit to be a sample, by the rule naming refuses by. */
+  const hasFaceFitToEnrol = (group: StoredGroup) =>
+    group.sightings.some(
+      (one) =>
+        sampleCheck(
+          { quality: one.quality, sizePx: one.sizePx ?? 120, small: one.small },
+          env.minSize?.(one.camera) ?? SAMPLE_LEAST_PX,
+        ).eligible,
+    );
   /** The refusal of a sighting whose face may not be a sample, as the server answers it; null when it may. */
   const unusable = (sighting: StoredSighting, path: string) => {
     const check = checkOf(sighting);
@@ -985,7 +1018,8 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
       return noContent;
     },
 
-    // A group shows only the faces seen on cameras whose recordings the user may watch; one with none is not shown.
+    // A group shows only the faces seen on cameras whose recordings the user may watch; one with none is not shown, nor one with
+    // no face fit to be a sample (whole: its other faces still count).
     'GET faces/unknown-groups': () =>
       refuseRead() ??
       ok(200, {
@@ -994,7 +1028,7 @@ export function createFacesMock(env: FacesMockEnv): FacesMock {
             ...group,
             sightings: group.sightings.filter((one) => env.mayPlayBack(one.camera)),
           }))
-          .filter((group) => group.sightings.length > 0)
+          .filter((group) => group.sightings.length > 0 && hasFaceFitToEnrol(group))
           .map(asGroup),
         truncated: false,
       }),

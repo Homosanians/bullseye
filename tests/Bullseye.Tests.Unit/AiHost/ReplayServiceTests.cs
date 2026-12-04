@@ -180,7 +180,7 @@ public class ReplayServiceTests
     [Fact]
     public async Task A_replay_makes_progress_while_live_cameras_keep_the_detector_saturated()
     {
-        // Live skipped about 312 frames a minute, so a live frame always waited at the worker and a
+        // On a real server, live skipped about 312 frames a minute, so a live frame always waited at the worker and a
         // replay at priority -1 never got one inference: no first batch, and the control host gave up after a minute.
         using var rig = new ReplayRig();
         rig.Factory.OnDetect = () => Thread.Sleep(2);

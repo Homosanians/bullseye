@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Bullseye.Control.Domain.Filters;
 
 /// <summary>
-/// The event is a match of one of the lists (the "plate or face list matches"): its data's <see cref="DataKey"/> is a JSON
+/// The event is a match of one of the lists ("plate or face list matches"): its data's <see cref="DataKey"/> is a JSON
 /// array of the ids of the lists its read matched, written by the module's ingest (empty until then). A list is named by its id, so
 /// renaming it keeps the filter. A list that is gone matches nothing. Missing or unreadable data is no list.
 /// </summary>

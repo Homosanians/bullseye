@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Bullseye.Tests.Component;
 
 /// <summary>
-/// Moves and stops against the two HTTPS PTZ cameras of the simulator (a tested camera failed to move while its presets worked): one that takes a second
+/// Moves and stops against the two HTTPS PTZ cameras of the simulator (a Dahua PTZ camera we tested failed to move while its presets worked): one that takes a second
 /// and a half over every request, and one that names its PTZ service on plain HTTP, port 80, while it is reached on its pinned HTTPS port.
 /// </summary>
 [Collection(SimulatorTestGroup.Name)]

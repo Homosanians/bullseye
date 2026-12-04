@@ -61,7 +61,7 @@ public static class SearchApi
         return Results.Ok(new CameraRolls(settings.Snapshot()).Of(hit.Event.CameraId) is { } own ? hit with { PreRollMs = own.Pre, PostRollMs = own.Post } : hit);
     }
 
-    // The leave-out, label and zone parameters are the one filter, read from the query as one (FeedApi.QueryFilter); named here so
+    // The leave-out, label and zone parameters are the one filter beyond the lanes, read from the query as one (FeedApi.QueryFilter); named here so
     // the document lists them.
     private static async Task<IResult> SearchEventsAsync(
         HttpContext context, EventSearch search, SettingsStore settings, CameraStore cameraStore, ZoneStore zones, FilterStore filters,

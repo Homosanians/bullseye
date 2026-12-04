@@ -38,6 +38,7 @@
     "calibratedKey": "calibrated",
     "consensusKey": "consensus",
     "unfittedKey": "unfitted",
+    "unsureKey": "unsure",
     "staticPlaces": true
   },
   "identities": { "kind": "plate", "member": "plate_text", "route": "vehicles" },

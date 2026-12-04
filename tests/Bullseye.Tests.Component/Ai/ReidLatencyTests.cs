@@ -10,7 +10,7 @@ namespace Bullseye.Tests.Component.Ai;
 /// <summary>
 /// The re-ID benchmark hook: the CPU time per person crop of an OSNet re-ID export through ONNX Runtime on one thread, and that
 /// two crops of one picture agree. The file is not in git: set <c>BULLSEYE_REID_MODEL</c> to an export of
-/// <c>tools/ModelExport/osnet_reid.py</c>. The figure is this machine's, not the owner's server's.
+/// <c>tools/ModelExport/osnet_reid.py</c>. The figure is this machine's, not a real server's.
 /// </summary>
 public sealed class ReidLatencyTests(ITestOutputHelper output)
 {

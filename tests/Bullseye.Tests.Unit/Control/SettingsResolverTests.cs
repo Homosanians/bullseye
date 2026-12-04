@@ -344,11 +344,11 @@ public class SettingsResolverTests
         Assert.Null(d.PtzViewTiltShare);
         Assert.Equal(CameraTimestamps.Auto, d.Timestamps);
 
-        // Labels on hover, no dimming; the whole picture, Fit.
+        // Labels on hover, no dimming; the picture stretched to fill its tile.
         Assert.Equal(LiveLabels.Hover, d.LiveLabels);
         Assert.False(d.DimWhenCatchingUp);
         Assert.True(d.ThumbnailsFollowPlayback);
-        Assert.Equal(PictureFit.Contain, d.LiveFit);
+        Assert.Equal(PictureFit.Stretch, d.LiveFit);
 
         // A stream is down after 30 s (recording health), the logs keep a year and three months, cameras follow the box's clock.
         Assert.Equal(TimeSpan.FromSeconds(30), d.StreamDownAfter);
@@ -372,7 +372,7 @@ public class SettingsResolverTests
         Assert.Equal(TimeSpan.FromSeconds(60), d.NotificationBreakTime);
         Assert.Equal(TimeSpan.FromSeconds(2), d.EventLeadIn);
         Assert.Equal((0.28, 80, MiddleTierMode.Auto, 14), (d.FaceMatchThreshold, d.FaceMinSize, d.FaceMiddleTier, d.FaceEmbeddingDays));
-        // A face list without a break of its own starts at the break.
+        // A face list without a break of its own starts at the notification break.
         Assert.Equal(d.NotificationBreakTime, d.FaceListCooldown);
         Assert.Equal(0.05, d.FaceHighMargin);
 

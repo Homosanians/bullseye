@@ -25,7 +25,7 @@ public sealed class ZoneTrackerTests
     [Fact]
     public void An_object_mask_hides_only_its_labels_and_one_without_labels_hides_every_label()
     {
-        // The "vehicles" for parked cars, so a person walking past them is still a detection.
+        // An object mask of "vehicles" for parked cars, so a person walking past them is still a detection.
         var cars = new ZoneTracker([new ZoneSpec("cars", ZoneKinds.ObjectMask, Square(), ["vehicle"], null)]);
         Assert.True(cars.Step(1, At(0), Inside, "vehicle").Excluded);
         Assert.False(cars.Step(2, At(0), Inside, "person").Excluded);
@@ -33,7 +33,7 @@ public sealed class ZoneTrackerTests
         var hedge = new ZoneTracker([new ZoneSpec("hedge", ZoneKinds.ObjectMask, Square(), [], null)]);
         Assert.True(hedge.Step(1, At(0), Inside, "person").Excluded);
 
-        // A configuration from before a project decision still names the kinds alert and exclude.
+        // A configuration from before the kinds were renamed still names the kinds alert and exclude.
         Assert.True(new ZoneTracker([Exclude()]).Step(1, At(0), Inside, "animal").Excluded);
         var zone = new ZoneTracker([new ZoneSpec("gate", ZoneKinds.Zone, Square(), [], null)]);
         ZoneStep step = default!;

@@ -6,7 +6,7 @@ namespace Bullseye.Control.Host.Store;
 public readonly record struct ListCooldownDecision(bool Push, int Held);
 
 /// <summary>
-/// The cooldown of a list's matches (the "a cooldown of its own per list"): <c>list_cooldowns</c> in <c>control.sqlite</c>,
+/// The cooldown of a list's matches ("a cooldown of its own per list"): <c>list_cooldowns</c> in <c>control.sqlite</c>,
 /// one row per (list, identity, camera). After a push about an identity of a list on a camera, its next matches there are held and counted
 /// until the cooldown ends; the next push says how many. It replaces the camera's break for list matches. Kept on the disk, so a restart
 /// neither forgets a cooldown nor its count. Deleting the list or the identity takes its rows (the keys cascade).

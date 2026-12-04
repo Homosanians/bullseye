@@ -18,7 +18,7 @@ namespace Bullseye.Control.Host.Alerts;
 public sealed record FilterRuleCopy(int Made, int Muted, IReadOnlyList<string> PendingRules);
 
 /// <summary>
-/// A project decision, the rules copy: today's alert rules become rules on their filters, once, in one transaction with the <c>meta</c> key
+/// The rules copy: today's alert rules become rules on their filters, once, in one transaction with the <c>meta</c> key
 /// <see cref="DoneKey"/>, after the subscriptions copy (it waits for <see cref="SubscriptionMigration.DoneKey"/>, which waits for the facts backfill). It
 /// never stops the host: a failure writes nothing, is logged, and is tried again at the next start.
 /// <list type="bullet">
@@ -29,7 +29,7 @@ public sealed record FilterRuleCopy(int Made, int Muted, IReadOnlyList<string> P
 /// <item><b>On or off:</b> a rule switched off matched nothing, so its filter's rules are off.</item>
 /// <item><b>Mutes are not read:</b> a mute is notifications only, for everyone, admins included; it stays its
 /// user's own subscription's pause, and the filter's rules start on. Turning rules off for everyone is the admin's explicit
-/// <c>filters/{id}/rules</c> route. The first build of this migration set <c>off_until</c> from admins' live mutes (the owner's box had none);
+/// <c>filters/{id}/rules</c> route. The first build of this migration set <c>off_until</c> from admins' live mutes (the server it first ran on had none);
 /// The switchover's re-run (<see cref="ResyncKey"/>) clears any <c>off_until</c> that came from a mute.</item>
 /// <item><b>A rule with no filter yet</b> (made after the filters copy) joins <see cref="SubscriptionMigration.PendingKey"/>, the list the filters sync takes.</item>
 /// </list>

@@ -85,9 +85,9 @@ test('the help of the fields is in tips beside their labels, not in paragraphs u
 });
 
 test('the scan range is the box’s own network, and the container sentence is said only when the box cannot see a LAN', async () => {
-  renderFind({ suggested: '10.0.0.0/16', inContainer: false });
+  renderFind({ suggested: '10.20.0.0/16', inContainer: false });
   const find = await findDialog();
-  expect(within(find).getByLabelText('Network to scan')).toHaveValue('10.0.0.0/16');
+  expect(within(find).getByLabelText('Network to scan')).toHaveValue('10.20.0.0/16');
   expect(find).not.toHaveTextContent(CONTAINER_HINT);
 });
 
@@ -114,7 +114,7 @@ test('a scan of up to one /24 starts at once', async () => {
 
 test('a scan of more than one /24 shows what it covers and starts only on "Scan all"', async () => {
   const user = userEvent.setup();
-  const { calls } = renderFind({ suggested: '10.0.0.0/16' });
+  const { calls } = renderFind({ suggested: '10.20.0.0/16' });
   const find = await findDialog();
 
   await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
@@ -123,7 +123,7 @@ test('a scan of more than one /24 shows what it covers and starts only on "Scan 
   expect(confirm).toHaveTextContent('65,536 addresses');
   expect(confirm).toHaveTextContent('about 13 minutes');
   expect(within(confirm).getByRole('list', { name: 'Ranges to scan' })).toHaveTextContent(
-    '10.0.0.0/16',
+    '10.20.0.0/16',
   );
   expect(scanCalls(calls)).toHaveLength(0);
 
@@ -132,12 +132,12 @@ test('a scan of more than one /24 shows what it covers and starts only on "Scan 
   await waitFor(() => {
     expect(scanCalls(calls)).toHaveLength(1);
   });
-  expect(scanCalls(calls)[0]?.body).toBe(JSON.stringify({ kind: 'network', range: '10.0.0.0/16' }));
+  expect(scanCalls(calls)[0]?.body).toBe(JSON.stringify({ kind: 'network', range: '10.20.0.0/16' }));
 });
 
 test('cancelling the confirm scans nothing', async () => {
   const user = userEvent.setup();
-  const { calls } = renderFind({ suggested: '10.0.0.0/16' });
+  const { calls } = renderFind({ suggested: '10.20.0.0/16' });
   const find = await findDialog();
   await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
   const confirm = await screen.findByRole('dialog', { name: 'Scan this network?' });
@@ -152,9 +152,9 @@ test('cancelling the confirm scans nothing', async () => {
 test('"Edit ranges" starts from the box’s /24 and the /24s of the cameras found, and scans the list', async () => {
   const user = userEvent.setup();
   const { calls } = renderFind({
-    suggested: '10.0.0.0/16',
-    networks: ['10.0.77.0/24'],
-    cameraNetworks: ['10.0.0.0/24', '10.0.50.0/24'],
+    suggested: '10.20.0.0/16',
+    networks: ['10.20.30.0/24'],
+    cameraNetworks: ['10.20.0.0/24', '10.20.50.0/24'],
   });
   const find = await findDialog();
   await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
@@ -164,7 +164,7 @@ test('"Edit ranges" starts from the box’s /24 and the /24s of the cameras foun
 
   const edit = await screen.findByRole('dialog', { name: 'Edit ranges' });
   const field = within(edit).getByLabelText('Ranges to scan');
-  expect(field).toHaveValue('10.0.77.0/24, 10.0.0.0/24, 10.0.50.0/24');
+  expect(field).toHaveValue('10.20.30.0/24, 10.20.0.0/24, 10.20.50.0/24');
 
   await user.click(within(edit).getByRole('button', { name: 'Scan' }));
 
@@ -172,13 +172,13 @@ test('"Edit ranges" starts from the box’s /24 and the /24s of the cameras foun
     expect(scanCalls(calls)).toHaveLength(1);
   });
   expect(scanCalls(calls)[0]?.body).toBe(
-    JSON.stringify({ kind: 'network', range: '10.0.77.0/24, 10.0.0.0/24, 10.0.50.0/24' }),
+    JSON.stringify({ kind: 'network', range: '10.20.30.0/24, 10.20.0.0/24, 10.20.50.0/24' }),
   );
 });
 
 test('a list that is not networks is refused in the field before anything is sent', async () => {
   const user = userEvent.setup();
-  const { calls } = renderFind({ suggested: '10.0.0.0/16', networks: ['10.0.77.0/24'] });
+  const { calls } = renderFind({ suggested: '10.20.0.0/16', networks: ['10.20.30.0/24'] });
   const find = await findDialog();
   await user.click(within(find).getByRole('button', { name: 'Scan my network' }));
   await user.click(await screen.findByRole('button', { name: 'Edit ranges' }));
@@ -186,7 +186,7 @@ test('a list that is not networks is refused in the field before anything is sen
   const field = within(edit).getByLabelText('Ranges to scan');
 
   await user.clear(field);
-  await user.type(field, '10.0.0.0/24, cameras');
+  await user.type(field, '10.20.0.0/24, cameras');
   await user.click(within(edit).getByRole('button', { name: 'Scan' }));
 
   expect(field).toHaveAccessibleDescription(
@@ -196,7 +196,7 @@ test('a list that is not networks is refused in the field before anything is sen
 });
 
 test('a scan on open of more than one /24 asks first, as a typed one does', async () => {
-  const { calls } = renderFind({ suggested: '10.0.0.0/16', scanOnOpen: true, networkScan: true });
+  const { calls } = renderFind({ suggested: '10.20.0.0/16', scanOnOpen: true, networkScan: true });
 
   const confirm = await screen.findByRole('dialog', { name: 'Scan this network?' });
 
@@ -250,15 +250,15 @@ test('a scan whose start is answered after the window was closed is cancelled', 
 });
 
 test('the list of ranges is counted, checked and timed', () => {
-  expect(listAddresses('10.0.0.0/24')).toBe(256);
-  expect(listAddresses('10.0.0.0/24, 10.0.50.0/24, 10.0.0.0/24')).toBe(512);
-  expect(listAddresses('10.0.0.0/16')).toBe(65536);
+  expect(listAddresses('10.20.0.0/24')).toBe(256);
+  expect(listAddresses('10.20.0.0/24, 10.20.50.0/24, 10.20.0.0/24')).toBe(512);
+  expect(listAddresses('10.20.0.0/16')).toBe(65536);
   expect(listAddresses('nonsense')).toBeNull();
-  expect(rangesProblem('10.0.0.0/16, 10.1.0.0/16')).toMatch(/at most 65536/);
+  expect(rangesProblem('10.20.0.0/16, 10.1.0.0/16')).toMatch(/at most 65536/);
   expect(rangesProblem('')).toMatch(/at least one/);
-  expect(rangesProblem('10.0.0.0/24, 10.0.50.0/24')).toBeNull();
-  expect(editableRanges(['10.0.77.0/24', '172.18.0.0/24'], ['10.0.77.0/24', '10.0.50.0/24'])).toBe(
-    '10.0.77.0/24, 10.0.50.0/24',
+  expect(rangesProblem('10.20.0.0/24, 10.20.50.0/24')).toBeNull();
+  expect(editableRanges(['10.20.30.0/24', '172.18.0.0/24'], ['10.20.30.0/24', '10.20.50.0/24'])).toBe(
+    '10.20.30.0/24, 10.20.50.0/24',
   );
   expect(scanTime(256)).toBe('under a minute');
   expect(scanTime(65536)).toBe('about 13 minutes');

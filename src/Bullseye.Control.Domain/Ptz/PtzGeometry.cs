@@ -91,7 +91,7 @@ public readonly record struct PtzStepSpaces(bool Fov, bool Relative, bool Absolu
 public static class PtzStepChoice
 {
     /// <summary>
-    /// How to send a move by an amount in <paramref name="mode"/>. Auto takes the absolute move first on a calibrated camera that has one (a tested camera went
+    /// How to send a move by an amount in <paramref name="mode"/>. Auto takes the absolute move first on a calibrated camera that has one (a Dahua PTZ camera we tested went
     /// the wrong way by its relative move, and the calibration is what it was measured for); otherwise the field-of-view space, else the generic relative move,
     /// else an absolute move. A camera with one share measured is not calibrated. A mode the camera does not have is
     /// <see cref="PtzStepKind.Unsupported"/>, never quietly another.
@@ -234,8 +234,8 @@ public static class PtzGeometry
     public const double MinCalibrationScale = 0.1;
 
     /// <summary>
-    /// The largest scale of a calibration step: the fine measurement turns by 1.2 (the old middle lands about 30% of the picture away; the old steps moved too little,
-    /// ). Even at a share of 1 a step of 1.5 is 0.375 of the range, which fits on the side with more room.
+    /// The largest scale of a calibration step: the fine measurement turns by 1.2 (the old middle lands about 30% of the picture away; the old steps moved
+    /// too little). Even at a share of 1 a step of 1.5 is 0.375 of the range, which fits on the side with more room.
     /// </summary>
     public const double MaxCalibrationScale = 1.5;
 

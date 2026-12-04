@@ -70,7 +70,7 @@ public static class FaceModule
     public const int BestCrops = 3;
 
     /// <summary>
-    /// The face detector's largest square canvas: SCRFD-500M at 320 (the comparison's pick, 2026-11-23: 21 ms on the owner's server against 84
+    /// The face detector's largest square canvas: SCRFD-500M at 320 (the comparison's pick: 21 ms on a real server against 84
     /// at 640). A smaller region gets a canvas of its own size (<see cref="FaceCanvas"/>).
     /// </summary>
     public const int DetectorInput = 320;

@@ -32,8 +32,8 @@ import styles from './faces.module.css';
  * sharp or frontal) offers no Identify, whose every answer enrols it: a muted line says why. A face
  * too unclear to recognise reads "Face unclear" in the name's place and offers nothing; its quality
  * and why are in the event's details, never on the row. A named face shows the person's sample its
- * name matched beside the claim, and a manager's "⋯" offers Not <name> and Move to… (owner,
- * 2026-11-30) in Identify's place; the row is then put back as Bullseye says it is now.
+ * name matched beside the claim, and a manager's "⋯" offers Not <name> and Move to…
+ * in Identify's place; the row is then put back as Bullseye says it is now.
  */
 function SightingRow({
   sighting,

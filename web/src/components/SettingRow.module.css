@@ -170,10 +170,9 @@
 
 /*
  * Compact (a side panel such as a camera's settings, and any row below 1024 px): the label on the
- * left and one right column where every control sits on one right edge (
- * controls "align to one right edge"). The column is at least `--size-setting-control` (half the
- * row at most) and grows to its control, up to 60 % of the row; the label wraps beside it (owner,
- * PR 478 review: "the right column grows to its control"). A choice still too wide for it is a
+ * left and one right column where every control sits on one right edge
+ * (controls "align to one right edge"). The column is at least `--size-setting-control` (half the
+ * row at most) and grows to its control, up to 60 % of the row; the label wraps beside it. A choice still too wide for it is a
  * sheet row (`useNeededWidth` in SettingRow.tsx). The note and the error run the full width under
  * both.
  */

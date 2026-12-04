@@ -131,7 +131,7 @@ public sealed class AnalysisConfigurationPusherTests
     [Fact]
     public void A_module_the_catalogue_has_no_models_for_starts_nothing_though_its_switch_was_stored_on()
     {
-        // Faces switched on before the upgrade, and no face model in the catalogue. The built-in catalogue
+        // Seen on a real server: faces switched on before the upgrade, and no face model in the catalogue. The built-in catalogue
         // now has all three of its tasks, so this one has the plates' models only.
         var registry = Bullseye.Control.Host.Modules.ModuleRegistry.Builtin();
         EffectiveSettings faces = SettingsResolver.Resolve(BuiltInDefaults.Settings, new SettingsLayer { FaceRecognition = true, DetectionEnabled = false }, null).Settings;

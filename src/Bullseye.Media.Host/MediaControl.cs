@@ -775,6 +775,7 @@ public sealed class MediaControl
             Password = login ? request.Password : null,
             ReceiveAudio = false,
             MayConnectTo = services.MayConnectTo,
+            DigestOffers = services.DigestOffers,
         };
         BackchannelFinding found = Prober is { } prober
             ? await prober(options, cancellation).ConfigureAwait(false)

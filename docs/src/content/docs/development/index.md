@@ -93,7 +93,7 @@ To stop it, run `down` with the same two `-f` options. Add `--volumes` to forget
 
 ### On a machine on the LAN
 
-`deploy/lan.sh` builds this checkout and runs it on another machine over SSH (its header lists the commands). It gives every compose call the version `0.0.0-lan` itself. To run compose by hand on that machine, from its `bullseye-lan` directory, give the version too: `BULLSEYE_VERSION=0.0.0-lan docker compose --env-file .env -f src/deploy/docker-compose.yml -f src/deploy/docker-compose.lan.yml ps`.
+`deploy/lan.sh` builds a commit and runs it on another machine over SSH (its header lists the commands). `bash deploy/lan.sh update` builds `origin/main`, fetched first, so what runs is what was merged; give it `HEAD`, a branch or a commit to run something else (`bash deploy/lan.sh update HEAD`). Only committed code is built. It gives every compose call the version `0.0.0-lan` itself. To run compose by hand on that machine, from its `bullseye-lan` directory, give the version too: `BULLSEYE_VERSION=0.0.0-lan docker compose --env-file .env -f src/deploy/docker-compose.yml -f src/deploy/docker-compose.lan.yml ps`.
 
 ## Record from the simulator
 
@@ -137,7 +137,7 @@ Every pull request runs the checks below on GitHub Actions. They are defined in 
 | --- | --- | --- |
 | A pull request from a branch of this repository (`pull_request.yml`, `docs.yml`) | The project's self-hosted runner | It has Docker, the simulated cameras and warm caches, and costs nothing per minute. |
 | A pull request from a fork (`pull_request_fork.yml`) | GitHub-hosted, `ubuntu-24.04` | A fork's code never runs on the self-hosted runner. |
-| A push to `main` (`publish.yml`) | The self-hosted runner | The same reasons. The `edge` image is built there. |
+| A push to `main` (`publish.yml`) | The self-hosted runner, and `ubuntu-24.04-arm` for the arm64 smoke | The same reasons. The `edge` image is built there. The arm64 smoke needs a real arm64 machine: in the self-hosted runner's container, QEMU cannot start arm64 programs. |
 | A version tag, a release (`publish.yml`) | GitHub-hosted runners: `ubuntu-24.04`, and `ubuntu-24.04-arm` for the arm64 smoke | A release is built, signed and drafted on a clean machine that holds nothing of the self-hosted one. |
 
 Every job of `pull_request.yml` and `docs.yml` checks that the pull request's branch is in this repository, so the self-hosted runner never runs a fork's code. A fork's pull request gets the light checks of `pull_request_fork.yml` instead. No workflow uses `pull_request_target`.
@@ -186,10 +186,10 @@ Runs for a push to `main` and for a version tag (`v1.2.3`, or `v1.2.3-rc.1` for 
 | --- | --- | --- | --- |
 | Image - Build and push | `main`, a tag | Self-hosted for `main`, `ubuntu-24.04` for a tag | Builds the image and the updater image for amd64 and arm64 and pushes them to GHCR. |
 | Image - Sign | `main`, a tag, once the repository is public | The same | Signs both pushed digests with cosign, keyless. |
-| Image - arm64 smoke | `main`, a tag | Self-hosted under QEMU for `main`, `ubuntu-24.04-arm` natively for a tag | Starts the arm64 image and checks `--version` and `--health`. |
+| Image - arm64 smoke | `main`, a tag | `ubuntu-24.04-arm`, natively. Hosted arm64 runners are free for a public repository only; while the repository is private, the repository variable `BULLSEYE_ARM64_SMOKE` is `off`. | Starts the arm64 image and checks `--version` and `--health`. |
 | Release - Assets | A tag | `ubuntu-24.04` | Makes `release.json`, the compose file, the environment template, `install.sh` and `SHA256SUMS`. |
 | Release - Sign the checksums | A tag, once the repository is public | `ubuntu-24.04` | Signs `SHA256SUMS` with cosign, keyless. |
-| Release - Draft | A tag | `ubuntu-24.04` | Drafts the GitHub release with the assets. A maintainer publishes it. |
+| Release - Draft | A tag | `ubuntu-24.04` | Drafts the GitHub release with the assets, as Latest unless it is a prerelease or a newer version is Latest already. A maintainer publishes it. |
 | Release - Move the version's tags | A tag | `ubuntu-24.04` | Points `latest`, `X.Y`, `X` or `beta` at the checked digest. |
 
 ### Rules the workflows follow

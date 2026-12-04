@@ -9,8 +9,8 @@ import { SECTION_PATHS, SETTING_PLACES } from './sections';
 /*
  * A settings page's paths are its own (`SECTION_PATHS`) and what the modules that are on contribute
  * to its targets; Settings › Modules owns every module's switch. Its Save bar, dirty count and
- * "saved in …" links read these, so a contributed row saves, counts and links like the page's own
- * (the amendment): no page lists a module's paths by hand. Every module's switch is on its
+ * "saved in …" links read these, so a contributed row saves, counts and links like the page's own:
+ * no page lists a module's paths by hand. Every module's switch is on its
  * tab of Settings › Intelligence.
  */
 

@@ -145,7 +145,7 @@ public sealed class RetentionExecutorDeletedCameraSpaceTests : IDisposable
     [Fact]
     public async Task A_deleted_camera_whose_last_hour_of_low_quality_is_all_it_holds_gives_it_up_first_and_the_live_camera_keeps_everything()
     {
-        // The owner's server: nvt-3 was deleted 29 days ago and all it holds is the last hour of its sub stream.
+        // Seen on a real server: nvt-3 was deleted 29 days ago and all it holds is the last hour of its sub stream.
         SegmentId[] gone = Record("nvt-3", StreamRole.Sub, 1 / 24.0, 50, startDaysAgo: 29);
         HashSet<SegmentId> gate = [.. Record("gate", StreamRole.Main, 3, 50), .. Record("gate", StreamRole.Sub, 3, 5)];
         long limit = _index.Totals().ClosedBytes - (gone.Length * 50 * U);

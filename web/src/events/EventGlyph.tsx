@@ -23,8 +23,8 @@ import styles from './EventGlyph.module.css';
 /**
  * A person walking to the right (a walking figure over a standing one): the
  * head, the torso leaning slightly forward, one arm forward and one back, the legs in a stride.
- * It spans the same height as Lucide's car front (y 5 to 20), not the whole grid (
- * the person stood taller than the vehicle beside it).
+ * It spans the same height as Lucide's car front (y 5 to 20), not the whole grid
+ * (the person stood taller than the vehicle beside it).
  */
 export const Walking = createLucideIcon({
   name: 'kind-person-walking',

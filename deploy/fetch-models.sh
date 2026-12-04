@@ -20,6 +20,8 @@
 set -euo pipefail
 
 # The release the files are attached to, and its repository. A new export is a new release and new hashes in models.json.
+# It is never the repository's Latest release, which releases/latest/download/install.sh must find as the app's:
+#   gh release create models-<date> --latest=false --title "Detector models <date>" --notes "..." <files>
 release=models-2026-11-19
 repository="${GITHUB_REPOSITORY:-Homosanians/bullseye}"
 models_json=src/Bullseye.Ai.Inference/models.json

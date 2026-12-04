@@ -454,4 +454,69 @@ public sealed class UpdateCheckTests
         Assert.True(UpdateCheck.FirstDelay(0.999, TimeSpan.FromHours(24)) < TimeSpan.FromHours(6));
         Assert.True(UpdateCheck.FirstDelay(0.999, TimeSpan.FromHours(2)) < TimeSpan.FromHours(2));
     }
+
+    // PR 571: the first check fell due half a millisecond past a ten-minute wake. Task.Delay counts whole milliseconds, so the last
+    // wait of 0.5 ms ended at once and the loop asked the clock again without waiting: a busy loop until the clock passed the due
+    // time, which on a clock that only moves when told (or a paused one) is for ever. Each wait must be on the clock.
+    [Fact]
+    public async Task TheScheduleWaitsOnTheClockWhenTheCheckIsDueWithinAMillisecond()
+    {
+        var manual = new ManualTimeProvider(Start);
+        TimeSpan first = TimeSpan.FromMinutes(10) + TimeSpan.FromTicks(5_000);
+        var github = new FakeGitHub();
+        UpdateCheck? check = null;
+        var time = new ReadsCounted(manual, onTooMany: () => _ = check!.StopAsync(CancellationToken.None));
+        check = new UpdateCheck(
+            github,
+            () => new UpdateCheckSettings(true, UpdateChannel.Stable, TimeSpan.FromHours(24)),
+            time,
+            new KeptLogger(),
+            V("0.1.0"),
+            random: () => (first.Ticks + 0.5) / UpdateCheck.FirstWindow.Ticks);
+        Assert.Equal(first, UpdateCheck.FirstDelay((first.Ticks + 0.5) / UpdateCheck.FirstWindow.Ticks, TimeSpan.FromHours(24)));
+
+        await check.StartAsync(CancellationToken.None);
+        try
+        {
+            await manual.UntilAsync(clock => clock.ActiveTimers > 0).WaitAsync(TimeSpan.FromSeconds(30));
+            await Task.Run(() => manual.Advance(TimeSpan.FromMinutes(10))).WaitAsync(TimeSpan.FromSeconds(30));
+            await Task.Run(() => manual.Advance(TimeSpan.FromMilliseconds(1))).WaitAsync(TimeSpan.FromSeconds(30));
+
+            Assert.False(time.TooMany, $"The schedule read the clock {time.Reads} times in ten minutes: it did not wait.");
+            Assert.Equal([ReleaseFeed.ReleasesUrl, ReleaseFeed.ManifestUrl("v0.2.0")], github.Requests.Select(request => request.RequestUri!.AbsoluteUri));
+        }
+        finally
+        {
+            await check.StopAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+            check.Dispose();
+        }
+    }
+
+    /// <summary>The test clock, counting reads of the time; past a bound it calls <c>onTooMany</c> once, so a busy loop ends instead of hanging the run.</summary>
+    private sealed class ReadsCounted(ManualTimeProvider inner, Action onTooMany) : TimeProvider
+    {
+        private const int Bound = 10_000;
+        private int _reads;
+
+        public int Reads => Volatile.Read(ref _reads);
+
+        public bool TooMany => Reads > Bound;
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            if (Interlocked.Increment(ref _reads) == Bound + 1)
+            {
+                onTooMany();
+            }
+
+            return inner.GetUtcNow();
+        }
+
+        public override long GetTimestamp() => inner.GetTimestamp();
+
+        public override long TimestampFrequency => inner.TimestampFrequency;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            inner.CreateTimer(callback, state, dueTime, period);
+    }
 }

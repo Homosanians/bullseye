@@ -40,7 +40,7 @@ Skeletons, and in the design system. A skeleton stands where event data is on it
   - The Logs table and its phone cards.
   - The Events page's results (Search's), as rows or as cards depending on the view.
   - The Detections tab of one camera's time panel: rows of a picture and two lines, as its rows (`DetectionList`).
-  - A result's picture (`StillImage`): the whole 16:9 slot is a skeleton while its picture is on its way, **including while its recording is still being written** (Bullseye's 409, as for a new event from the socket: new events in Search showed nothing, not even a skeleton): the slot asks again every 10 s while on screen (`STILL_NOT_YET_RETRY_MS`) until the picture is there. A slot with no picture to show (no recording, busy, failed) shows the camera and the time instead.
+  - A result's picture (`StillImage`): the whole 16:9 slot is a skeleton while its picture is on its way, **including while its recording is still being written** (Bullseye's 409, as for a new event from the socket; new events in Search showed nothing, not even a skeleton): the slot asks again every 10 s while on screen (`STILL_NOT_YET_RETRY_MS`) until the picture is there. A slot with no picture to show (no recording, busy, failed) shows the camera and the time instead.
   - The timeline's marks: a lane `--size-mark-pill-width` wide (`--size-mark-pill` high on a scale on its side), in the marks' place, over the part of the view whose events have not come yet.
   - Only the first load of a list is a skeleton. A new search keeps the last results dimmed and busy, and "Load more" says so on its button.
 - **Not after a failure.** A failed load shows its error and Try again, never a skeleton that waits for ever.
@@ -96,6 +96,7 @@ While Bullseye cannot be reached (a restart after a deploy or an update, the net
 - **A screen with nothing yet** shows the centred `EmptyState` in its content area (`LoadFailure`): a cloud icon, "Can't reach Bullseye", the muted line "Bullseye is starting or the network is down. Trying again on its own.", and a quiet "Try now".
 - **Back on another version:** "Bullseye was updated. Reload to get the new version." with Reload in the strip, from 600 px up; on a phone the one line "Bullseye updated" with Reload, so it never wraps (the live region still says the whole sentence). At every width; the top bar does not say it. Never a reload by itself: the user may be typing.
 - **A real error** (a 4xx, a refused action, a bad request) keeps its own message ([Error](#error)).
+- **The event log off** (a 503 `logs-off`: Bullseye refused `logs.sqlite` at the start and keeps it as it is; review of PR 571): faces, events and smart search show one centred `EmptyState` (`LoadFailure`, `LogsOff`), a database icon and "Event log unavailable", the reason in its (i); no Try again, since it holds until the next start, and System, Health says how to fix it. Nothing where data is shown beside it (`quiet`). **Don't:** each screen's own red error ("Service Unavailable", "The people could not be loaded") while the event log is off.
 - **Do:** one connection indicator and the centred "Can't reach Bullseye", which goes away by itself. **Don't:** red "The devices could not be loaded. The server could not be reached." with a Try again button on each screen while Bullseye restarts.
 
 ## Error
