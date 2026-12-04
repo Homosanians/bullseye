@@ -380,9 +380,11 @@ public sealed class BasicNotificationTests
     }
 
     /// <summary>
-    /// End to end over real sockets, which run by themselves as the tests that measure time do. The simulator gives each post five seconds
-    /// of wall time, as a camera does, and drops it after. Beside the parallel classes the thread pool was starved, the box had not read
-    /// the body when those five seconds ran out, and the one motion raised never became an event.
+    /// End to end over real sockets, which run by themselves as the tests that measure time do. The simulator gives each post five seconds,
+    /// as a camera does, and drops it after. Beside the parallel classes the thread pool was starved, the box had not read the body when
+    /// five seconds of wall time ran out, and the one motion raised never became an event. Run by itself it still failed once, at the end of a long
+    /// run on a machine that other work kept busy, where those five seconds were the one wall-clock deadline left on its path. The camera's five seconds now run on a clock of its own that this test never moves: what is tested is that
+    /// the post becomes an event, not how fast a loaded machine reads it.
     /// </summary>
     [Collection(MeasuredAlone.Name)]
     public sealed class OverRealSockets
@@ -395,7 +397,7 @@ public sealed class BasicNotificationTests
             using var directory = new TempDirectory();
             var time = new ManualTimeProvider(new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero));
             var logs = new CapturedLogs();
-            using var poster = new NotificationPoster();
+            using var poster = new NotificationPoster(new ManualTimeProvider(new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero)));
             var responder = new OnvifResponder(SimulatedCamera.EventsBasicOnly, TimeProvider.System) { NotificationSender = poster.PostAsync };
             WebApplication? started = null;
             ControlOptions options = ControlHostFixture.OptionsFor(directory.Path, withAdmin: true) with

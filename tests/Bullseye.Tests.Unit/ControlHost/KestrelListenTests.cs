@@ -19,11 +19,15 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// The control host on a real Kestrel, bound to loopback on ports the system picks: what the
 /// in-memory server cannot show (the TLS handshake, the plain-HTTP redirect, a port that is
 /// taken). Clients accept the box's certificate by its thumbprint; nothing is installed anywhere.
+/// The health probe's five seconds (<see cref="HealthProbe.Timeout"/>) run on <see cref="_probeClock"/>, which these tests never move:
+/// late in a full run each loopback request here took about a second, the first well over five, and the probe said the box was down.
+/// What is tested is the address the probe asks and what it makes of the answer, not how fast a loaded machine gives it.
 /// </summary>
 public sealed class KestrelListenTests : IDisposable
 {
     private readonly TempDirectory _directory = new();
     private readonly ManualTimeProvider _time = new(new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero));
+    private readonly ManualTimeProvider _probeClock = new(new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero));
     private readonly CapturedLogs _logs = new();
 
     public void Dispose() => _directory.Dispose();
@@ -273,11 +277,11 @@ public sealed class KestrelListenTests : IDisposable
             await ListenSetup.StartAsync(app);
             options = Options() with { HttpsPort = Addresses(app).Https.Port };
 
-            Assert.Equal(0, await HealthProbe.RunAsync(options));
+            Assert.Equal(0, await HealthProbe.RunAsync(options, _probeClock));
             await app.StopAsync();
         }
 
-        Assert.Equal(1, await HealthProbe.RunAsync(options));
+        Assert.Equal(1, await HealthProbe.RunAsync(options, _probeClock));
     }
 
     [Fact]
@@ -290,9 +294,9 @@ public sealed class KestrelListenTests : IDisposable
         ControlOptions options = proxied with { HttpPort = new Uri(bound).Port };
 
         Assert.Equal(new Uri($"http://127.0.0.1:{options.HttpPort}/bullseye/api/v1/health/ready"), HealthProbe.AddressFor(options));
-        Assert.Equal(0, await HealthProbe.RunAsync(options));
+        Assert.Equal(0, await HealthProbe.RunAsync(options, _probeClock));
 
         // Without the base path the box answers 404, which is not healthy.
-        Assert.Equal(1, await HealthProbe.RunAsync(options with { BasePath = string.Empty }));
+        Assert.Equal(1, await HealthProbe.RunAsync(options with { BasePath = string.Empty }, _probeClock));
     }
 }

@@ -17,6 +17,12 @@ public static class HealthProbe
     /// <summary>How long the probe waits for the answer; the image's health check gives it 10 s in all.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// The client's own limit in wall time, far past <see cref="Timeout"/>: the clock given decides the five seconds, and this only ends a
+    /// request that would otherwise wait for ever on a clock that does not move.
+    /// </summary>
+    internal static readonly TimeSpan Backstop = TimeSpan.FromMinutes(2);
+
     /// <summary>The address the probe asks.</summary>
     public static Uri AddressFor(ControlOptions options) => AddressFor(options, "health/ready");
 
@@ -30,13 +36,20 @@ public static class HealthProbe
     }
 
     /// <returns>0 when the control plane answers 200, 1 otherwise.</returns>
-    public static async Task<int> RunAsync(ControlOptions options)
+    public static Task<int> RunAsync(ControlOptions options) => RunAsync(options, TimeProvider.System);
+
+    /// <summary>The probe with its <see cref="Timeout"/> counted on <paramref name="time"/>.</summary>
+    /// <returns>0 when the control plane answers 200, 1 otherwise.</returns>
+    internal static async Task<int> RunAsync(ControlOptions options, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(options);
-        using HttpClient http = NewClient();
+        ArgumentNullException.ThrowIfNull(time);
+        // The five seconds are counted on the clock given; the client's own limit is only a backstop.
+        using HttpClient http = NewClient(Backstop);
+        using var deadline = new CancellationTokenSource(Timeout, time);
         try
         {
-            using HttpResponseMessage response = await http.GetAsync(AddressFor(options)).ConfigureAwait(false);
+            using HttpResponseMessage response = await http.GetAsync(AddressFor(options), deadline.Token).ConfigureAwait(false);
             return response.StatusCode == System.Net.HttpStatusCode.OK ? 0 : 1;
         }
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
@@ -46,7 +59,9 @@ public static class HealthProbe
     }
 
     /// <summary>A client for the loopback, which follows no redirect, keeps no cookie, uses no proxy and waits <see cref="Timeout"/>.</summary>
-    internal static HttpClient NewClient()
+    internal static HttpClient NewClient() => NewClient(Timeout);
+
+    private static HttpClient NewClient(TimeSpan timeout)
     {
         var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false };
 
@@ -56,6 +71,6 @@ public static class HealthProbe
 #pragma warning disable CA5359
         handler.SslOptions.RemoteCertificateValidationCallback = static (_, _, _, _) => true;
 #pragma warning restore CA5359
-        return new HttpClient(handler, disposeHandler: true) { Timeout = Timeout };
+        return new HttpClient(handler, disposeHandler: true) { Timeout = timeout };
     }
 }

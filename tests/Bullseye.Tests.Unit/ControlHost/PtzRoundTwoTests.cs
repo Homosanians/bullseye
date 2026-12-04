@@ -31,7 +31,28 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
 
         public string[] Calls => [.. Bodies.Select(Name)];
 
+        /// <summary>The moves the camera has been sent: continuous, relative and absolute moves, and goes to a preset.</summary>
+        public int MovesSent => Bodies
+            .Where(body => body.Contains("<s:Body>", StringComparison.Ordinal))
+            .Select(Name)
+            .Count(call => call.EndsWith("Move", StringComparison.Ordinal) || call == "GotoPreset");
+
         public ValueTask DisposeAsync() => Host.DisposeAsync();
+
+        /// <summary>
+        /// Waits until the camera has been sent <paramref name="count"/> moves. The request that sent the last of them holds the camera from then
+        /// on, so a request made after this one comes later; a fixed wait does not say that on a loaded machine, where the earlier request may
+        /// not have reached the box yet and the two arrive the other way round.
+        /// </summary>
+        public async Task UntilMovesSentAsync(int count = 1)
+        {
+            for (int i = 0; i < 1000 && MovesSent < count; i++)
+            {
+                await Task.Delay(10);
+            }
+
+            Assert.True(MovesSent >= count, $"the camera was sent {MovesSent} moves, not {count}");
+        }
 
         private static string Name(string body)
         {
@@ -148,8 +169,9 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
         await PostAsync(rig, "move", new { pan = 0.1, timeoutMs = 1000 });
 
         // The camera takes the move at once and answers two seconds later; the person lets go meanwhile.
+        int before = rig.MovesSent;
         Task<JsonElement> moving = PostAsync(rig, "move", new { pan = 0.6, timeoutMs = 1000 });
-        await Task.Delay(150);
+        await rig.UntilMovesSentAsync(before + 1);
         var clock = Stopwatch.StartNew();
         await PostAsync(rig, "stop");
         TimeSpan stopTook = clock.Elapsed;
@@ -172,7 +194,7 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
 
         // The step (a relative move) is answered two seconds late; the stop cancels it meanwhile.
         Task<JsonElement> step = PostAsync(rig, "nudge", new { pan = 1 });
-        await Task.Delay(200);
+        await rig.UntilMovesSentAsync();
         await PostAsync(rig, "stop");
         JsonElement stepped = await step;
 
@@ -187,7 +209,7 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
         await using Rig rig = await RigAsync(SimulatedCamera.PtzSlowMoves);
 
         Task<JsonElement> centring = PostAsync(rig, "center", new { x = 0.9, y = 0.5 });
-        await Task.Delay(200);
+        await rig.UntilMovesSentAsync();
         JsonElement moved = await PostAsync(rig, "move", new { tilt = 0.4, timeoutMs = 500 });
         JsonElement centred = await centring;
 
@@ -204,7 +226,7 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
         await using Rig rig = await RigAsync(SimulatedCamera.PtzSlowMoves);
 
         Task<JsonElement> earlier = PostAsync(rig, path, JsonDocument.Parse(first).RootElement);
-        await Task.Delay(200);
+        await rig.UntilMovesSentAsync();
         JsonElement later = await PostAsync(rig, path, JsonDocument.Parse(second).RootElement);
         JsonElement taken = await earlier;
 
@@ -219,7 +241,7 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { MoveTime = TimeSpan.FromSeconds(3) } });
 
         Task<JsonElement> earlier = PostAsync(rig, "presets/slot:1/go");
-        await Task.Delay(300);
+        await rig.UntilMovesSentAsync();
         JsonElement later = await PostAsync(rig, "presets/slot:2/go");
         JsonElement taken = await earlier;
 
