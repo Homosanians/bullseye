@@ -547,6 +547,28 @@ public partial class OnvifEventsResponderTests
         Assert.Equal(["/notify"], hits);
     }
 
+    /// <summary>
+    /// A consumer that never answers: the post is given up after the camera's five seconds on the poster's own clock, so a test that hands it
+    /// a clock of its own decides when, however busy the machine is.
+    /// </summary>
+    [Fact]
+    public async Task A_basic_notification_that_gets_no_answer_is_given_up_after_five_seconds_of_the_posters_clock()
+    {
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+        var clock = new ManualTimeProvider(new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero));
+        using var poster = new NotificationPoster(clock);
+
+        Task post = poster.PostAsync(new Uri($"http://127.0.0.1:{port}/notify"), "<x/>", None);
+        using System.Net.Sockets.TcpClient accepted = await listener.AcceptTcpClientAsync();
+        clock.Advance(NotificationPoster.Timeout);
+
+        // Given up because the clock passed the five seconds, not by the client's own count of wall time (which says so with a TimeoutException).
+        OperationCanceledException given = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => post);
+        Assert.IsNotType<TimeoutException>(given.InnerException);
+    }
+
     private static string Subscribe(string consumer) =>
         $"<wsnt:Subscribe {Tev}><wsnt:ConsumerReference><wsa:Address>{consumer}</wsa:Address></wsnt:ConsumerReference>"
         + "<wsnt:InitialTerminationTime>PT60S</wsnt:InitialTerminationTime></wsnt:Subscribe>";
