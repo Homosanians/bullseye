@@ -77,12 +77,10 @@ check "the image job hands the updater's digest on" grep -qxF '      updater_dig
 check "the updater digest reaches cosign through env" grep -qxF '      UPDATER_DIGEST: ${{ needs.image.outputs.updater_digest }}' <<<"$sign_job"
 check "cosign signs both digests in its one step" grep -qF 'cosign sign --yes "$IMAGE@$DIGEST" "$IMAGE-updater@$UPDATER_DIGEST"' <<<"$sign_job"
 
-# The arm64 smoke under QEMU: a job of its own after the push, on by default (the owner allowed the privileged binfmt),
-# switched off by the repository variable BULLSEYE_ARM64_SMOKE=off with no commit.
+# The arm64 smoke on a native arm64 runner: a job of its own after the push, on by default, switched off by the repository variable BULLSEYE_ARM64_SMOKE=off with no commit.
 check "the arm64 smoke follows the image job" grep -qx '    needs: image' <<<"$smoke_job"
 check "the arm64 smoke can be switched off" grep -qxF "    if: vars.BULLSEYE_ARM64_SMOKE != 'off'" <<<"$smoke_job"
-check "QEMU is set up by a pinned action" grep -qE 'uses: docker/setup-qemu-action@[0-9a-f]{40}' <<<"$smoke_job"
-check "the privileged binfmt image is pinned by digest" grep -qE '^ +image: docker\.io/tonistiigi/binfmt:[^@ ]+@sha256:[0-9a-f]{64}$' <<<"$smoke_job"
+if grep -q 'setup-qemu-action@' <<<"$smoke_job"; then fail "the smoke needs no emulator"; else pass "the smoke needs no emulator"; fi
 if grep -q 'setup-qemu-action@' <<<"$sign_job"; then fail "the sign job sets up no QEMU"; else pass "the sign job sets up no QEMU"; fi
 check "the smoke runs the arm64 image" grep -qF -- '--platform linux/arm64' <<<"$smoke_job"
 check "the smoke asks --version" grep -qF 'Bullseye.Control.Host.dll --version' <<<"$smoke_job"
@@ -99,20 +97,18 @@ if grep -qE 'prune' <<<"$code"; then fail "nothing is pruned"; else pass "nothin
 # Where each job runs. A release (a version tag) runs on GitHub-hosted runners only; a push to main stays on the self-hosted
 # runner. The jobs a tag and main share pick their runner by the ref; the jobs only a tag runs name the hosted runner outright.
 on_tag_hosted='    runs-on: ${{ github.ref_type == '"'tag'"' && '"'ubuntu-24.04'"' || '"'self-hosted'"' }}'
-on_tag_arm='    runs-on: ${{ github.ref_type == '"'tag'"' && '"'ubuntu-24.04-arm'"' || '"'self-hosted'"' }}'
+on_arm='    runs-on: ubuntu-24.04-arm'
 check "the image job runs a tag on a hosted runner, main on the self-hosted one" grep -qxF "$on_tag_hosted" <<<"$image_job"
 check "the sign job runs a tag on a hosted runner, main on the self-hosted one" grep -qxF "$on_tag_hosted" <<<"$sign_job"
-check "the arm64 smoke runs a tag on a native arm64 hosted runner" grep -qxF "$on_tag_arm" <<<"$smoke_job"
+check "the arm64 smoke runs on a native arm64 hosted runner" grep -qxF "$on_arm" <<<"$smoke_job"
 for name in release-assets release-sign release promote; do
   check "the $name job runs on a hosted runner" grep -qx '    runs-on: ubuntu-24.04' <<<"$(job "$name")"
 done
 # Every runs-on line is one of those three: no job takes the self-hosted runner for a tag.
-others="$(grep -E '^    runs-on:' <<<"$code" | grep -vxF -e "$on_tag_hosted" -e "$on_tag_arm" -e '    runs-on: ubuntu-24.04' || true)"
+others="$(grep -E '^    runs-on:' <<<"$code" | grep -vxF -e "$on_tag_hosted" -e "$on_arm" -e '    runs-on: ubuntu-24.04' || true)"
 if [ -z "$others" ]; then pass "no job runs a tag on the self-hosted runner"; else fail "no job runs a tag on the self-hosted runner" "$others"; fi
-# A native arm64 runner needs no emulation: the smoke's QEMU is for an amd64 runner alone (main's self-hosted one).
 # qemu_step <job>: the step of that job that uses setup-qemu-action, whole.
 qemu_step() { awk '/^      - / { if (s ~ /setup-qemu-action@/) { printf "%s", s; exit } s = "" } { s = s $0 "\n" } END { if (s ~ /setup-qemu-action@/) printf "%s", s }' <<<"$1"; }
-check "the smoke sets up QEMU only on an amd64 runner" grep -qF "if: runner.arch != 'ARM64'" <<<"$(qemu_step "$smoke_job")"
 # The updater image runs apk in its arm64 stage, so a hosted amd64 runner needs QEMU to build it; the self-hosted runner has it
 # registered already.
 check "the image job sets up QEMU on a hosted runner alone" grep -qF "if: runner.environment == 'github-hosted'" <<<"$(qemu_step "$image_job")"
