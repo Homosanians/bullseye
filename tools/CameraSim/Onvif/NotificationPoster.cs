@@ -12,7 +12,9 @@ public sealed class NotificationPoster(TimeProvider time) : IDisposable
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
     private readonly TimeProvider _time = time;
-    private readonly HttpClient _http = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = Timeout };
+
+    // The five seconds are counted on the poster's clock (below), not by the client.
+    private readonly HttpClient _http = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
 
     /// <summary>A poster that counts its five seconds on the wall clock, as a camera does.</summary>
     public NotificationPoster()
@@ -24,7 +26,9 @@ public sealed class NotificationPoster(TimeProvider time) : IDisposable
     public async Task PostAsync(Uri consumer, string envelope, CancellationToken cancellation)
     {
         using var content = new StringContent(envelope, Encoding.UTF8, "application/soap+xml");
-        using HttpResponseMessage reply = await _http.PostAsync(consumer, content, cancellation).ConfigureAwait(false);
+        using var deadline = new CancellationTokenSource(Timeout, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, deadline.Token);
+        using HttpResponseMessage reply = await _http.PostAsync(consumer, content, linked.Token).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
