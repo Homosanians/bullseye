@@ -44,7 +44,8 @@ public sealed class HealthProbeTests
         await ReadRequestAsync(accepted.GetStream());
         clock.Advance(HealthProbe.Timeout);
 
-        Assert.Equal(1, await probe);
+        // Ended by the clock: well before the client's own backstop of wall time could end it.
+        Assert.Equal(1, await probe.WaitAsync(HealthProbe.Backstop / 2));
     }
 
     /// <summary>Reads the probe's request up to the blank line after its headers.</summary>

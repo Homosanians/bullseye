@@ -13,8 +13,14 @@ public sealed class NotificationPoster(TimeProvider time) : IDisposable
 
     private readonly TimeProvider _time = time;
 
-    // The five seconds are counted on the poster's clock (below), not by the client.
-    private readonly HttpClient _http = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+    /// <summary>
+    /// The client's own limit in wall time, far past <see cref="Timeout"/>: the poster's clock decides the five seconds, and this only ends a
+    /// post that would otherwise wait for ever on a clock that does not move.
+    /// </summary>
+    public static readonly TimeSpan Backstop = TimeSpan.FromMinutes(2);
+
+    // The five seconds are counted on the poster's clock (below); the client's own limit is only a backstop.
+    private readonly HttpClient _http = new(new SocketsHttpHandler { AllowAutoRedirect = false }) { Timeout = Backstop };
 
     /// <summary>A poster that counts its five seconds on the wall clock, as a camera does.</summary>
     public NotificationPoster()

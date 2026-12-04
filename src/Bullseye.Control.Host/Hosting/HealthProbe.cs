@@ -17,6 +17,12 @@ public static class HealthProbe
     /// <summary>How long the probe waits for the answer; the image's health check gives it 10 s in all.</summary>
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// The client's own limit in wall time, far past <see cref="Timeout"/>: the clock given decides the five seconds, and this only ends a
+    /// request that would otherwise wait for ever on a clock that does not move.
+    /// </summary>
+    internal static readonly TimeSpan Backstop = TimeSpan.FromMinutes(2);
+
     /// <summary>The address the probe asks.</summary>
     public static Uri AddressFor(ControlOptions options) => AddressFor(options, "health/ready");
 
@@ -38,8 +44,8 @@ public static class HealthProbe
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(time);
-        // The five seconds are counted on the clock given, not by the client.
-        using HttpClient http = NewClient(System.Threading.Timeout.InfiniteTimeSpan);
+        // The five seconds are counted on the clock given; the client's own limit is only a backstop.
+        using HttpClient http = NewClient(Backstop);
         using var deadline = new CancellationTokenSource(Timeout, time);
         try
         {
