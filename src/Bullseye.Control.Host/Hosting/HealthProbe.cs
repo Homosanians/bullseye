@@ -38,10 +38,12 @@ public static class HealthProbe
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(time);
-        using HttpClient http = NewClient();
+        // The five seconds are counted on the clock given, not by the client.
+        using HttpClient http = NewClient(System.Threading.Timeout.InfiniteTimeSpan);
+        using var deadline = new CancellationTokenSource(Timeout, time);
         try
         {
-            using HttpResponseMessage response = await http.GetAsync(AddressFor(options)).ConfigureAwait(false);
+            using HttpResponseMessage response = await http.GetAsync(AddressFor(options), deadline.Token).ConfigureAwait(false);
             return response.StatusCode == System.Net.HttpStatusCode.OK ? 0 : 1;
         }
         catch (Exception error) when (error is HttpRequestException or TaskCanceledException)
@@ -51,7 +53,9 @@ public static class HealthProbe
     }
 
     /// <summary>A client for the loopback, which follows no redirect, keeps no cookie, uses no proxy and waits <see cref="Timeout"/>.</summary>
-    internal static HttpClient NewClient()
+    internal static HttpClient NewClient() => NewClient(Timeout);
+
+    private static HttpClient NewClient(TimeSpan timeout)
     {
         var handler = new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false };
 
@@ -61,6 +65,6 @@ public static class HealthProbe
 #pragma warning disable CA5359
         handler.SslOptions.RemoteCertificateValidationCallback = static (_, _, _, _) => true;
 #pragma warning restore CA5359
-        return new HttpClient(handler, disposeHandler: true) { Timeout = Timeout };
+        return new HttpClient(handler, disposeHandler: true) { Timeout = timeout };
     }
 }
