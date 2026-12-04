@@ -30,9 +30,14 @@ public static class HealthProbe
     }
 
     /// <returns>0 when the control plane answers 200, 1 otherwise.</returns>
-    public static async Task<int> RunAsync(ControlOptions options)
+    public static Task<int> RunAsync(ControlOptions options) => RunAsync(options, TimeProvider.System);
+
+    /// <summary>The probe with its <see cref="Timeout"/> counted on <paramref name="time"/>.</summary>
+    /// <returns>0 when the control plane answers 200, 1 otherwise.</returns>
+    internal static async Task<int> RunAsync(ControlOptions options, TimeProvider time)
     {
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(time);
         using HttpClient http = NewClient();
         try
         {
