@@ -3,6 +3,7 @@ using System.Text.Json;
 using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Store;
+using Bullseye.Tests.Unit.Media;
 using Bullseye.Tools.CameraSim.Onvif;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -153,17 +154,38 @@ public partial class PtzApiTests
         Assert.True(took < TimeSpan.FromSeconds(3), $"the third click took {took}");
     }
 
+    /// <summary>
+    /// Real time for the camera's head, and <paramref name="landings"/> for its timers: a move that lands late (<see cref="SimulatedPtz.MovesLandLate"/>) lands
+    /// when the test moves that clock on, whatever the box's real-time bounds did meanwhile.
+    /// </summary>
+    private sealed class HeldLandings(ManualTimeProvider landings) : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => landings.CreateTimer(callback, state, dueTime, period);
+    }
+
     [Fact]
     public async Task A_working_step_that_lands_after_it_was_given_up_on_is_not_ignored_by_one_click_and_does_not_credit_the_pulse()
     {
+        // The step lands only once the click has given up on it and sent its pulse: the order the test is about, which on real time (a 2 s landing against a
+        // 0.5 s silence) a loaded machine could turn around. The silence is long enough for a look at the picture to end within it.
+        var landings = new ManualTimeProvider(new DateTimeOffset(2026, 10, 13, 8, 0, 0, TimeSpan.Zero));
         await using StepRig rig = await StepRigAsync(
             new SimulatedPtz { FovTranslation = false, FrozenPosition = true, MoveReplyDelay = TimeSpan.FromSeconds(2), MovesLandLate = true },
             picture: true,
             tested: PictureOnly,
-            options: SlowCameraOptions(TimeSpan.FromSeconds(7), silence: TimeSpan.FromSeconds(0.5)));
+            options: SlowCameraOptions(TimeSpan.FromSeconds(12), silence: TimeSpan.FromSeconds(2)),
+            cameraClock: new HeldLandings(landings));
 
-        await ClickAsync(rig);
+        Task<JsonElement> clicking = ClickAsync(rig);
+        Task heldBoth = landings.UntilAsync(clock => clock.ActiveTimers >= 2 && rig.Count("ContinuousMove") > 0);
+        await Task.WhenAny(clicking, heldBoth).WaitAsync(TimeSpan.FromMinutes(2));
+        Assert.False(clicking.IsCompleted, "the click ended before its pulse reached the camera");
+        Assert.Equal(1, rig.Count("RelativeMove"));
+        landings.Advance(TimeSpan.FromSeconds(2));
+        JsonElement answer = await clicking.WaitAsync(TimeSpan.FromMinutes(2));
 
+        Assert.Equal("pulse", answer.GetProperty("method").GetString());
+        Assert.True(answer.GetProperty("seenTurning").GetBoolean());
         Assert.NotEqual(PtzStepVerdict.Ignored, Steps(rig)?.Steps);
         Assert.Equal(1, Steps(rig)?.StepsMissed);
         Assert.NotEqual(PtzStepVerdict.Works, Steps(rig)?.Pulses);
