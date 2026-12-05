@@ -151,7 +151,22 @@ public sealed class BodyMatchingTests
 
         Assert.Equal(3, same.Best.Pairs);
         Assert.Equal(1, same.Best.Scored);
-        Assert.Equal(1.0, same.Best.P50!.Value, 6);
+        Assert.Null(same.Best.P50);   // one scored pair is under the spread's floor
+    }
+
+    [Fact]
+    public void ASpreadOfFewerThanFiveScoredPairsHasNoPercentiles()
+    {
+        ArmResult four = BodyMatching.Of("arm", TwoEach(4), [.. Enumerable.Range(0, 4).Select(i => False(0.5, i))]);
+        ArmResult five = BodyMatching.Of("arm", TwoEach(5), [.. Enumerable.Range(0, 5).Select(i => False(0.5, i))]);
+
+        Assert.Equal(5, BodyMatching.LeastScoredForSpread);
+        Assert.Equal(new ScoreSpread(4, 4, null, null, null, null), four.OnePicture);
+        Assert.Equal(new ScoreSpread(4, 4, null, null, null, null), Bucket(four, MatchBucket.SameCameraSameDay).Best);
+        Assert.Equal(new ScoreSpread(4, 4, null, null, null, null), Bucket(four, MatchBucket.SameCameraSameDay).Top3);
+        Assert.Equal(0.5, five.OnePicture.P50!.Value, 4);
+        Assert.Equal(1.0, Bucket(five, MatchBucket.SameCameraSameDay).Best.P10!.Value, 6);
+        Assert.Equal(1.0, Bucket(five, MatchBucket.SameCameraSameDay).Top3.P99!.Value, 6);
     }
 
     [Fact]

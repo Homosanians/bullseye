@@ -21,7 +21,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// </summary>
 public sealed class BodyMatchingRunTests : IDisposable
 {
-    private const string Gate = "gate", Door = "door";
+    private const string Gate = "gate", Door = "door", Yard = "yard";
     private static readonly DateTimeOffset Now = LogsHarness.Start;
     private static readonly DateTimeOffset B = Now.AddMinutes(-30);
 
@@ -127,6 +127,31 @@ public sealed class BodyMatchingRunTests : IDisposable
         _ids.Add(rowId);
     }
 
+    /// <summary>
+    /// Two more people, one track each on the yard two days ago with a vector: with the test's own person they make the
+    /// <see cref="BodyMatchingRuns.LeastPeople"/> a report shows its arms and hops for, and they add no pair of one person, no hop and
+    /// no pair of one picture.
+    /// </summary>
+    private void Others()
+    {
+        Track(90, Yard, Now.AddDays(-2), Person("Cy"), [0f, 1f]);
+        Track(91, Yard, Now.AddDays(-2).AddHours(1), Person("Di"), [0f, 1f]);
+    }
+
+    /// <summary>
+    /// <paramref name="walks"/> walks of <paramref name="person"/> from <paramref name="from"/> to <paramref name="to"/>, each 117 s from
+    /// leaving to appearing, half an hour apart from <paramref name="at"/>: a hop each and none back. Track numbers from <paramref name="n"/>.
+    /// </summary>
+    private void Walks(int n, Identity person, string from, string to, DateTimeOffset at, int walks)
+    {
+        for (int walk = 0; walk < walks; walk++)
+        {
+            DateTimeOffset start = at.AddMinutes(30 * walk);
+            Track(n + (walk * 2), from, start, person);
+            Track(n + (walk * 2) + 1, to, start.AddMinutes(2), person);
+        }
+    }
+
     private static BucketResult Bucket(BodyMatchingReport report, MatchBucket bucket) =>
         Assert.Single(Assert.Single(report.Arms).Buckets, each => each.Bucket == bucket.ToString());
 
@@ -140,17 +165,19 @@ public sealed class BodyMatchingRunTests : IDisposable
         Identity ann = Person("Ann");
         Track(1, Gate, B, ann, [1f, 0f]);
         Track(2, Door, B.AddMinutes(5), ann, [0.8f, 0.6f]);
+        Others();
 
         BodyMatchingReport report = Measure();
 
         Assert.Equal(BodyMatchingRuns.Done, report.State);
+        Assert.False(report.TooFewPeople);
         Assert.Equal(BodyMatchingRuns.StoredArm, Assert.Single(report.Arms).Arm);
         BucketResult within = Bucket(report, MatchBucket.OtherCameraWithinHour);
         Assert.Equal(1, within.Best.Pairs);
         Assert.Equal(1, within.Best.Scored);
-        Assert.Equal(0.8, within.Best.P50!.Value, 2);
+        Assert.Null(within.Best.P50);   // one scored pair is under the spread's floor
         Assert.All(report.Arms[0].Buckets.Where(each => each != within), each => Assert.Equal(0, each.Best.Pairs));
-        Assert.Equal(new TruthCounts(2, 0, 2, 0, 1, 0, false), report.Truth);
+        Assert.Equal(new TruthCounts(4, 0, 4, 0, 3, 0, false), report.Truth);
     }
 
     [Fact]
@@ -163,7 +190,6 @@ public sealed class BodyMatchingRunTests : IDisposable
 
         BodyMatchingReport report = Measure();
 
-        Assert.Equal(0, Bucket(report, MatchBucket.OtherCameraWithinHour).Best.Pairs);
         Assert.Equal(new TruthCounts(1, 0, 1, 1, 1, 0, false), report.Truth);
     }
 
@@ -177,7 +203,6 @@ public sealed class BodyMatchingRunTests : IDisposable
 
         BodyMatchingReport report = Measure();
 
-        Assert.Equal(0, Bucket(report, MatchBucket.OtherCameraWithinHour).Best.Pairs);
         Assert.Equal(new TruthCounts(1, 0, 1, 1, 1, 0, false), report.Truth);
     }
 
@@ -192,7 +217,6 @@ public sealed class BodyMatchingRunTests : IDisposable
 
         BodyMatchingReport report = Measure();
 
-        Assert.Equal(0, Bucket(report, MatchBucket.OtherCameraWithinHour).Best.Pairs);
         Assert.Equal(new TruthCounts(1, 0, 1, 1, 1, 0, false), report.Truth);
     }
 
@@ -215,14 +239,59 @@ public sealed class BodyMatchingRunTests : IDisposable
     public void HopsCountNamedWalksBetweenCamerasWithinTenMinutes()
     {
         Identity ann = Person("Ann");
-        Track(1, Gate, B.AddHours(-2), ann, [1f, 0f]);
-        Track(2, Door, B.AddHours(-2).AddSeconds(123), ann, [1f, 0f]);   // 120 s after the gate's end: a hop
-        Track(3, Gate, B.AddHours(-1), ann, [1f, 0f]);                   // long after: no hop back
-        Track(4, Door, B.AddHours(-1).AddMinutes(11), ann, [1f, 0f]);    // 11 minutes after: no hop
+        Identity bob = Person("Bob");
+        Others();
+        Walks(1, ann, Gate, Door, Now.AddDays(-3), 3);
+        Walks(11, bob, Gate, Door, Now.AddDays(-4), 2);
+        Track(21, Gate, Now.AddDays(-5), ann);
+        Track(22, Door, Now.AddDays(-5).AddMinutes(11), ann);   // 11 minutes after: no hop
 
         BodyMatchingReport report = Measure();
 
-        Assert.Equal(new CameraHop(Gate, Door, 1, 120), Assert.Single(report.Hops));
+        Assert.Equal(new CameraHop(Gate, Door, 5, 117), Assert.Single(report.Hops));
+        Assert.Equal(0, report.HiddenHops);
+    }
+
+    [Fact]
+    public void AHopRowNeedsFiveWalksFromTwoPeopleOrItIsHidden()
+    {
+        Identity ann = Person("Ann");
+        Identity bob = Person("Bob");
+        Identity cy = Person("Cy");
+        Walks(1, cy, Gate, Door, Now.AddDays(-3), 5);    // five walks of one person: hidden
+        Walks(21, ann, Gate, Yard, Now.AddDays(-4), 2);  // four walks of two people: hidden
+        Walks(31, bob, Gate, Yard, Now.AddDays(-5), 2);
+
+        BodyMatchingReport report = Measure();
+
+        Assert.Equal((5, 2), (BodyMatchingRuns.LeastHopsSeen, BodyMatchingRuns.LeastHopPeople));
+        Assert.Empty(report.Hops);
+        Assert.Equal(9, report.HiddenHops);
+    }
+
+    [Fact]
+    public void FewerThanThreePeopleGiveTruthAndReadinessOnly()
+    {
+        Identity ann = Person("Ann");
+        Identity bob = Person("Bob");
+        Walks(1, ann, Gate, Door, Now.AddDays(-3), 3);
+        Walks(11, bob, Gate, Door, Now.AddDays(-4), 3);
+        Track(21, Gate, Now.AddDays(-3), 3, new Box(0.6f, 0.2f, 0.8f, 0.8f), null, [0f, 1f]);   // in one picture with Ann's first
+
+        BodyMatchingReport two = Measure();
+        Track(22, Yard, Now.AddDays(-2), Person("Cy"));
+        BodyMatchingReport three = Measure();
+
+        Assert.Equal(3, BodyMatchingRuns.LeastPeople);
+        Assert.True(two.TooFewPeople);
+        Assert.Empty(two.Arms);
+        Assert.Empty(two.Hops);
+        Assert.Equal(0, two.HiddenHops);
+        Assert.Equal(new TruthCounts(12, 0, 12, 0, 2, 12, false), two.Truth);
+        Assert.Equal(2, two.Readiness.Count);
+        Assert.False(three.TooFewPeople);
+        Assert.Single(three.Arms);
+        Assert.Equal(new CameraHop(Gate, Door, 6, 117), Assert.Single(three.Hops));
     }
 
     [Fact]
@@ -234,7 +303,8 @@ public sealed class BodyMatchingRunTests : IDisposable
 
         Assert.Equal(BodyMatchingRuns.Done, report.State);
         Assert.Equal(new TruthCounts(0, 0, 0, 0, 0, 0, false), report.Truth);
-        Assert.Equal(BodyMatchingRuns.StoredArm, Assert.Single(report.Arms).Arm);
+        Assert.True(report.TooFewPeople);
+        Assert.Empty(report.Arms);
         Assert.Empty(report.Hops);
         Assert.Equal(1, Assert.Single(report.Readiness).Tracks);
         Assert.False(report.ReadinessCapped);
@@ -249,6 +319,7 @@ public sealed class BodyMatchingRunTests : IDisposable
         string wrong = Track(2, Door, B.AddMinutes(5), ann, [0.8f, 0.6f]);
         string not = Track(3, Door, B.AddMinutes(8), bob, [0.6f, 0.8f]);
         Track(4, Gate, B, 3, new Box(0.6f, 0.2f, 0.8f, 0.8f), null, [0f, 1f]);   // in one picture with the first
+        Others();
         _calibration.SetVerdict(right, ann.Id, "admin", FaceCalibrationStore.Right, 0.9);
         _calibration.SetVerdict(wrong, ann.Id, "admin", FaceCalibrationStore.Wrong, 0.4);
         Assert.True(_sightings.AddNotPerson(not, bob.Id, B));
@@ -295,6 +366,7 @@ public sealed class BodyMatchingRunTests : IDisposable
         Identity ann = Person("Ann");
         Track(1, Gate, Now.AddDays(-20), ann, [1f, 0f]);
         Track(2, Door, Now.AddDays(-10), ann, [0.8f, 0.6f]);
+        Others();
         _harness.Database.Write((connection, transaction) =>
         {
             using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
@@ -320,7 +392,7 @@ public sealed class BodyMatchingRunTests : IDisposable
         BodyMatchingReport report = Measure();
 
         Assert.True(report.ReadinessCapped);
-        Assert.Equal(2, report.Truth.Tracks);
+        Assert.Equal(4, report.Truth.Tracks);
         Assert.Equal(1, Bucket(report, MatchBucket.Days8To30).Best.Pairs);
     }
 
@@ -328,20 +400,17 @@ public sealed class BodyMatchingRunTests : IDisposable
     public void HopsAreCountedBeforeTheCap()
     {
         Identity ann = Person("Ann");
-        DateTimeOffset day = new(Now.UtcDateTime.Date.AddHours(1), TimeSpan.Zero);
-        for (int walk = 0; walk < 5; walk++)
-        {
-            DateTimeOffset at = day.AddMinutes(30 * walk);
-            Track((walk * 2) + 1, Gate, at, ann, [1f, 0f]);
-            Track((walk * 2) + 2, Door, at.AddMinutes(2), ann, [1f, 0f]);   // back at the gate 28 minutes later: no hop back
-        }
+        DateTimeOffset day = new(Now.UtcDateTime.Date.AddDays(-1).AddHours(1), TimeSpan.Zero);
+        Walks(1, ann, Gate, Door, day, 4);   // four gate tracks in one day: one over the cap
+        Walks(11, Person("Bob"), Gate, Door, day.AddHours(5), 1);
+        Others();
 
         BodyMatchingReport report = Measure();
 
         CameraHop hop = Assert.Single(report.Hops);
         Assert.Equal((Gate, Door, 5), (hop.From, hop.To, hop.Seen));
         Assert.Equal(117, hop.MedianSeconds);
-        Assert.Equal(10, report.Truth.Tracks);
+        Assert.Equal(12, report.Truth.Tracks);
     }
 
     [Fact]
@@ -353,11 +422,15 @@ public sealed class BodyMatchingRunTests : IDisposable
         Track(2, Door, B.AddMinutes(5), ann, [0.8f, 0.6f]);
         Track(3, Door, B.AddMinutes(9), bob, [0.6f, 0.8f]);
         Track(4, Gate, B, 3, new Box(0.6f, 0.2f, 0.8f, 0.8f), null, [0f, 1f]);
+        Identity cy = Person("Xavier Vantongeren");
+        Track(5, Yard, B.AddDays(-2), cy, [0f, 1f]);
         _calibration.SetVerdict(first, ann.Id, "admin", FaceCalibrationStore.Right, 0.9);
 
-        string json = JsonSerializer.Serialize(Measure());
+        BodyMatchingReport report = Measure();
+        string json = JsonSerializer.Serialize(report);
 
-        string[] secrets = [.. _ids, ann.Id, bob.Id, ann.Name!, bob.Name!, "admin"];
+        Assert.Single(report.Arms);
+        string[] secrets = [.. _ids, ann.Id, bob.Id, cy.Id, ann.Name!, bob.Name!, cy.Name!, "admin"];
         Assert.Contains(Gate, json, StringComparison.Ordinal);
         Assert.All(secrets, secret => Assert.DoesNotContain(secret, json, StringComparison.Ordinal));
     }
@@ -468,6 +541,8 @@ public sealed class BodyMatchingRunTests : IDisposable
         Track(1, Gate, B, 3, new Box(0.0f, 0.2f, 0.2f, 0.8f), null, [1f, 0f]);
         Track(2, Gate, B, 3, new Box(0.4f, 0.2f, 0.6f, 0.8f), null, [0f, 1f]);
         Track(3, Gate, B, 3, new Box(0.8f, 0.2f, 1.0f, 0.8f), null, [0.6f, 0.8f]);
+        Track(4, Door, B, Person("Ann"), [1f, 0f]);
+        Others();
 
         BodyMatchingReport whole = Measure();
         BodyMatchingReport sampled = Measure(Limited(pairs: 2));
