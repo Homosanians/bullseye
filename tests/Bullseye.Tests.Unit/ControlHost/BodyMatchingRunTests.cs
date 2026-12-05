@@ -63,13 +63,22 @@ public sealed class BodyMatchingRunTests : IDisposable
         return Task.CompletedTask;
     }
 
-    private BodyMatchingRuns Runs(Func<Action, Task>? background = null) =>
+    private BodyMatchingRuns Runs(Func<Action, Task>? background = null, Func<string, (int Height, double? Fps)?>? main = null) =>
         new(ModuleRegistry.Builtin().Find("faces")!, _objects, _enrichments, _identities, _calibration, _sightings, _embeddings, _harness.Time,
-            _ => (1080, 25.0), background ?? Inline);
+            main ?? (_ => (1080, 25.0)), background ?? Inline);
 
-    private BodyMatchingReport Measure(int days = BodyMatchingRuns.DefaultDays)
+    private BodyMatchingRuns Limited(int named = BodyMatchingRuns.MostNamedRows, int pairs = BodyMatching.MostFalsePairs) =>
+        new(ModuleRegistry.Builtin().Find("faces")!, _objects, _enrichments, _identities, _calibration, _sightings, _embeddings, _harness.Time,
+            _ => (1080, 25.0), Inline)
+        {
+            MostNamedReads = named,
+            MostOnePicturePairs = pairs,
+        };
+
+    private BodyMatchingReport Measure(int days = BodyMatchingRuns.DefaultDays) => Measure(Runs(), days);
+
+    private static BodyMatchingReport Measure(BodyMatchingRuns runs, int days = BodyMatchingRuns.DefaultDays)
     {
-        BodyMatchingRuns runs = Runs();
         runs.Start(days);
         return runs.Latest()!;
     }
@@ -110,9 +119,9 @@ public sealed class BodyMatchingRunTests : IDisposable
     }
 
     /// <summary>A clear face of the track naming <paramref name="person"/>.</summary>
-    private void Name(string objectId, DateTimeOffset at, Identity person, int i)
+    private void Name(string objectId, DateTimeOffset at, Identity person, int i, string? value = null)
     {
-        string value = JsonSerializer.Serialize(new Dictionary<string, object> { ["size_px"] = 90, ["quality"] = 0.6 });
+        value ??= JsonSerializer.Serialize(new Dictionary<string, object> { ["size_px"] = 90, ["quality"] = 0.6 });
         string rowId = objectId + $"f{i}";
         Assert.True(_enrichments.Add(new StoredEnrichment(rowId, objectId, "faces", FaceSightingStore.Kind, Tier2Tracks.Source, "m", "1", value, 0.9, person.Id, null, at, at)));
         _ids.Add(rowId);
@@ -141,7 +150,7 @@ public sealed class BodyMatchingRunTests : IDisposable
         Assert.Equal(1, within.Best.Scored);
         Assert.Equal(0.8, within.Best.P50!.Value, 2);
         Assert.All(report.Arms[0].Buckets.Where(each => each != within), each => Assert.Equal(0, each.Best.Pairs));
-        Assert.Equal(new TruthCounts(2, 0, 2, 0, 1, 0), report.Truth);
+        Assert.Equal(new TruthCounts(2, 0, 2, 0, 1, 0, false), report.Truth);
     }
 
     [Fact]
@@ -155,7 +164,7 @@ public sealed class BodyMatchingRunTests : IDisposable
         BodyMatchingReport report = Measure();
 
         Assert.Equal(0, Bucket(report, MatchBucket.OtherCameraWithinHour).Best.Pairs);
-        Assert.Equal(new TruthCounts(1, 0, 1, 1, 1, 0), report.Truth);
+        Assert.Equal(new TruthCounts(1, 0, 1, 1, 1, 0, false), report.Truth);
     }
 
     [Fact]
@@ -169,7 +178,7 @@ public sealed class BodyMatchingRunTests : IDisposable
         BodyMatchingReport report = Measure();
 
         Assert.Equal(0, Bucket(report, MatchBucket.OtherCameraWithinHour).Best.Pairs);
-        Assert.Equal(new TruthCounts(1, 0, 1, 1, 1, 0), report.Truth);
+        Assert.Equal(new TruthCounts(1, 0, 1, 1, 1, 0, false), report.Truth);
     }
 
     [Fact]
@@ -184,7 +193,7 @@ public sealed class BodyMatchingRunTests : IDisposable
         BodyMatchingReport report = Measure();
 
         Assert.Equal(0, Bucket(report, MatchBucket.OtherCameraWithinHour).Best.Pairs);
-        Assert.Equal(new TruthCounts(1, 0, 1, 1, 1, 0), report.Truth);
+        Assert.Equal(new TruthCounts(1, 0, 1, 1, 1, 0, false), report.Truth);
     }
 
     [Fact]
@@ -199,7 +208,7 @@ public sealed class BodyMatchingRunTests : IDisposable
 
         BodyMatchingReport report = Measure();
 
-        Assert.Equal(new TruthCounts(3, 1, 2, 0, 2, 1), report.Truth);
+        Assert.Equal(new TruthCounts(3, 1, 2, 0, 2, 1, false), report.Truth);
     }
 
     [Fact]
@@ -224,7 +233,7 @@ public sealed class BodyMatchingRunTests : IDisposable
         BodyMatchingReport report = Measure();
 
         Assert.Equal(BodyMatchingRuns.Done, report.State);
-        Assert.Equal(new TruthCounts(0, 0, 0, 0, 0, 0), report.Truth);
+        Assert.Equal(new TruthCounts(0, 0, 0, 0, 0, 0, false), report.Truth);
         Assert.Equal(BodyMatchingRuns.StoredArm, Assert.Single(report.Arms).Arm);
         Assert.Empty(report.Hops);
         Assert.Equal(1, Assert.Single(report.Readiness).Tracks);
@@ -351,5 +360,119 @@ public sealed class BodyMatchingRunTests : IDisposable
         string[] secrets = [.. _ids, ann.Id, bob.Id, ann.Name!, bob.Name!, "admin"];
         Assert.Contains(Gate, json, StringComparison.Ordinal);
         Assert.All(secrets, secret => Assert.DoesNotContain(secret, json, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ANamedReadThatReachesItsLimitIsCapped()
+    {
+        Identity ann = Person("Ann");
+        Track(1, Gate, B, ann, [1f, 0f]);
+        Track(2, Door, B.AddMinutes(5), ann, [1f, 0f]);
+        Track(3, Gate, B.AddMinutes(10), ann, [1f, 0f]);
+
+        BodyMatchingReport capped = Measure(Limited(named: 2));
+        BodyMatchingReport whole = Measure(Limited(named: 4));
+
+        Assert.True(capped.Truth.Capped);
+        Assert.Equal(2, capped.Truth.Tracks);
+        Assert.False(whole.Truth.Capped);
+        Assert.Equal(3, whole.Truth.Tracks);
+    }
+
+    [Fact]
+    public void TheNamedReadTakesTheWindowBySeenThenMadeTime()
+    {
+        Identity ann = Person("Ann");
+        string inside = Track(1, Gate, Now.AddDays(-5), null);
+        string seenInside = Track(2, Gate, Now.AddDays(-6), null);
+        string before = Track(3, Gate, Now.AddDays(-40), null);
+        string after = Track(4, Gate, Now.AddDays(-7), null);
+        string value = JsonSerializer.Serialize(new { quality = 0.6 });
+        void Face(string objectId, DateTimeOffset? at, DateTimeOffset created) =>
+            Assert.True(_enrichments.Add(new StoredEnrichment(objectId + "f0", objectId, "faces", FaceSightingStore.Kind, Tier2Tracks.Source, "m", "1", value, 0.9, ann.Id, null, at, created)));
+        Face(inside, null, Now.AddDays(-5));
+        Face(seenInside, Now.AddDays(-6), Now.AddDays(-50));
+        Face(before, Now.AddDays(-40), Now.AddDays(-5));
+        Face(after, Now.AddDays(1), Now.AddDays(-7));
+
+        IReadOnlyList<StoredEnrichment> read = _enrichments.ByKeyBetween(FaceSightingStore.Kind, ann.Id, Now.AddDays(-30), Now, 10);
+
+        Assert.Equal([inside, seenInside], read.Select(row => row.ObjectId).Order(StringComparer.Ordinal).Reverse());
+    }
+
+    [Fact]
+    public void PlanningThatThrowsIsFailedAndANewRunMayStart()
+    {
+        Track(1, Gate, B, Person("Ann"), [1f, 0f]);
+        BodyMatchingRuns runs = Runs(main: _ => throw new NotSupportedException("a bug"));
+
+        Assert.Equal(BodyMatchingRuns.Failed, Measure(runs).State);
+        Assert.Equal(BodyMatchingRuns.Failed, Measure(runs).State);
+    }
+
+    [Fact]
+    public void AFaceWithNoQualityStillNamesItsTrack()
+    {
+        Identity ann = Person("Ann");
+        string track = Track(1, Gate, B, null, [1f, 0f]);
+        Name(track, B, ann, 0, JsonSerializer.Serialize(new { size_px = 90 }));
+        string unclear = Track(2, Door, B.AddMinutes(5), null, [1f, 0f]);
+        Name(unclear, B.AddMinutes(5), ann, 0, JsonSerializer.Serialize(new { size_px = 90, quality = 0.01 }));
+
+        BodyMatchingReport report = Measure();
+
+        Assert.Equal(new TruthCounts(1, 0, 1, 0, 1, 0, false), report.Truth);
+    }
+
+    [Fact]
+    public void AReviewOrMarkForAnotherPersonKeepsTheTrack()
+    {
+        Identity ann = Person("Ann");
+        Identity bob = Person("Bob");
+        string track = Track(1, Gate, B, ann, [1f, 0f]);
+        _calibration.SetVerdict(track, bob.Id, "admin", FaceCalibrationStore.Wrong, 0.4);
+        Assert.True(_sightings.AddNotPerson(track, bob.Id, B));
+
+        BodyMatchingReport report = Measure();
+
+        Assert.Equal(new TruthCounts(1, 0, 1, 0, 1, 0, false), report.Truth);
+    }
+
+    [Fact]
+    public void OpenAndDeletedTracksAreSkippedNotExcluded()
+    {
+        Identity ann = Person("Ann");
+        string open = GlobalIds.Prefix(B) + $"{1:x20}";
+        Assert.NotNull(_objects.UpsertDetector(new ObjectRow(open, Gate, AnalysisSources.ServerAnalytics, "person", null, B, null, null, 0.8, "site:s:1", null, null, B,
+            Stream: "sub", Model: "m", ModelVersion: "1")));
+        Name(open, B, ann, 0);
+        string gone = Track(2, Door, B.AddMinutes(5), ann, [1f, 0f]);
+        _harness.Database.Write((connection, transaction) =>
+        {
+            using Microsoft.Data.Sqlite.SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "DELETE FROM objects WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", gone);
+            return command.ExecuteNonQuery();
+        });
+
+        BodyMatchingReport report = Measure();
+
+        Assert.Equal(BodyMatchingRuns.Done, report.State);
+        Assert.Equal(new TruthCounts(0, 0, 0, 0, 0, 0, false), report.Truth);
+    }
+
+    [Fact]
+    public void OnePicturePairsAreSampledToTheCap()
+    {
+        Track(1, Gate, B, 3, new Box(0.0f, 0.2f, 0.2f, 0.8f), null, [1f, 0f]);
+        Track(2, Gate, B, 3, new Box(0.4f, 0.2f, 0.6f, 0.8f), null, [0f, 1f]);
+        Track(3, Gate, B, 3, new Box(0.8f, 0.2f, 1.0f, 0.8f), null, [0.6f, 0.8f]);
+
+        BodyMatchingReport whole = Measure();
+        BodyMatchingReport sampled = Measure(Limited(pairs: 2));
+
+        Assert.Equal(3, Assert.Single(whole.Arms).OnePicture.Pairs);
+        Assert.Equal(2, Assert.Single(sampled.Arms).OnePicture.Pairs);
     }
 }
