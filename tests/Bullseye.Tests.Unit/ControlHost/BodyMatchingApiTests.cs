@@ -87,6 +87,7 @@ public sealed class BodyMatchingApiTests
         using HttpResponseMessage read = await host.Client.GetAsync("api/v1/faces/body-matching");
 
         Assert.Equal(HttpStatusCode.NotFound, read.StatusCode);
+        Assert.Equal("A body matching measurement was not found", (await read.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
     }
 
     private static Task<ControlHostFixture> StartHeldAsync() => ControlHostFixture.StartAsync(Held);

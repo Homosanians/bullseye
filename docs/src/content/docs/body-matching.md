@@ -56,7 +56,7 @@ The answer's `truth` counts what was read:
 | `excluded` | Named tracks left out, for the reasons above. |
 | `people` | People the truth holds. |
 | `withoutVector` | Truth tracks with no stored vector: none of their pairs can be scored. |
-| `capped` | One person had more than 50,000 named faces in the window, and only their newest were read. |
+| `capped` | One person's named faces in the window reached 50,000, and only their newest were read. |
 
 ## How pairs are scored
 
@@ -92,13 +92,15 @@ Each bucket shows:
 | Field | What it means |
 |---|---|
 | `best`, `top3` | The spread of the pairs' scores by each rule: `pairs`, how many could be `scored` (both tracks have vectors), and the 10th, 50th, 90th and 99th percentile. |
-| `acceptedAt1` | The share of scored pairs at or above the 1 % threshold: how often the same person would be matched. |
+| `acceptedAt1` | The share of scored pairs whose **Best** score is at or above the 1 % threshold: how often the same person would be matched. |
 | `acceptedAt5` | The same at the 5 % threshold. |
 | `rightFirst` | For each track with the same person in the bucket, whether the track closest to it there is that person. A tie counts as wrong. |
 
-A share is empty when it rests on fewer than 20 pairs (or tracks, for `rightFirst`): a share of a handful says little.
+A share is empty when it rests on fewer than 20 pairs (or tracks, for `rightFirst`), since a share of a handful says little, and
+`acceptedAt1` or `acceptedAt5` is empty when its threshold is.
 
-`namedApart` and `onePicture` show the spread of the two kinds of pairs known to be two people, the same way.
+`namedApart` and `onePicture` show the spread of the two kinds of pairs known to be two people. In `namedApart`, `pairs` counts every
+pair of two named people, while the percentiles come from the sample of up to 20,000 only. In `onePicture`, `pairs` is the sample.
 
 ## Hops
 
@@ -119,7 +121,8 @@ is:
 
 A stretch ends at a gap of a second or more between two boxes. `stretchMedianSeconds` is the median of each track's longest stretch at
 64 px, over the tracks that have one. The counts are empty for a camera whose main stream size or frame rate is not known yet. A window
-with more than 20,000 tracks reads the newest 20,000, and the answer says so (`readinessCapped`).
+with more than 20,000 detected objects reads the newest 20,000, and the answer says so (`readinessCapped`). The pairs seen in one picture
+together come from the same read.
 
 **Known gap.** Readiness does not know how steeply a camera looks down. A gait model reads a body walking seen from the side; a camera
 high above a door sees mostly the tops of heads and shoulders. Such a camera can count many tracks as ready that a gait model would read
@@ -129,6 +132,6 @@ poorly.
 
 - It never names anyone. Tracks are grouped by the person a face named only in memory, while it runs. The answer holds numbers and camera
   ids only: no name, no track and no picture.
-- It never links two tracks, never makes or raises a suggestion and never changes what
-  [face recognition](faces.md) or body re-identification do.
+- It never stores a link between tracks, never makes or raises a suggestion and never changes what [face recognition](faces.md) or
+  body re-identification do.
 - It queues no work, writes nothing and deletes nothing. It runs only when an admin starts it.
