@@ -226,6 +226,30 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEn
     }
 
     /// <summary>
+    /// As <see cref="ByKey"/>, only the rows seen (made, when not said) from <paramref name="from"/> to <paramref name="to"/>, both included,
+    /// newest first, at most <paramref name="limit"/>.
+    /// </summary>
+    public IReadOnlyList<Enrichment> ByKeyBetween(string kind, string searchKey, DateTimeOffset from, DateTimeOffset to, int limit)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(searchKey);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT {Columns} FROM enrichments INDEXED BY enrichments_by_key
+            WHERE kind = $kind AND search_key = $key AND coalesce(at_ms, created_ms) BETWEEN $from AND $to
+            ORDER BY id DESC LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$kind", kind);
+        command.Parameters.AddWithValue("$key", searchKey);
+        command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$limit", limit);
+        return Read(command);
+    }
+
+    /// <summary>
     /// Stores one job's answer about one object, its rows of <paramref name="kind"/> and its vectors of <paramref name="vectorKind"/>, in
     /// one transaction: added, a row or vector already there left as it is (a job tried again), or with
     /// <paramref name="replace"/> (a re-index) the object's rows and vectors of the module and those kinds replaced, none kept when the
