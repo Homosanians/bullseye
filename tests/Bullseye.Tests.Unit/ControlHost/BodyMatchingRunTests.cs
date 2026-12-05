@@ -63,9 +63,10 @@ public sealed class BodyMatchingRunTests : IDisposable
         return Task.CompletedTask;
     }
 
-    private BodyMatchingRuns Runs(Func<Action, Task>? background = null, Func<string, (int Height, double? Fps)?>? main = null) =>
+    private BodyMatchingRuns Runs(Func<Action, Task>? background = null, Func<string, (int Height, double? Fps)?>? main = null,
+        Microsoft.Extensions.Logging.ILoggerFactory? loggers = null) =>
         new(ModuleRegistry.Builtin().Find("faces")!, _objects, _enrichments, _identities, _calibration, _sightings, _embeddings, _harness.Time,
-            main ?? (_ => (1080, 25.0)), background ?? Inline);
+            main ?? (_ => (1080, 25.0)), background ?? Inline, loggers);
 
     private BodyMatchingRuns Limited(int named = BodyMatchingRuns.MostNamedRows, int pairs = BodyMatching.MostFalsePairs) =>
         new(ModuleRegistry.Builtin().Find("faces")!, _objects, _enrichments, _identities, _calibration, _sightings, _embeddings, _harness.Time,
@@ -508,6 +509,36 @@ public sealed class BodyMatchingRunTests : IDisposable
 
         Assert.Equal(BodyMatchingRuns.Failed, Measure(runs).State);
         Assert.Equal(BodyMatchingRuns.Failed, Measure(runs).State);
+    }
+
+    [Fact]
+    public void ABackgroundThatThrowsAtOnceLeavesTheRunFailed()
+    {
+        Track(1, Gate, B, Person("Ann"), [1f, 0f]);
+        BodyMatchingRuns runs = Runs(_ => throw new InvalidOperationException("no thread"));
+
+        BodyMatchingReport started = runs.Start(BodyMatchingRuns.DefaultDays);
+
+        Assert.Equal(BodyMatchingRuns.Failed, started.State);
+        Assert.Equal(BodyMatchingRuns.Failed, runs.Latest()!.State);
+        Assert.Equal(BodyMatchingRuns.Failed, runs.Start(BodyMatchingRuns.DefaultDays).State);
+    }
+
+    [Fact]
+    public void AFailedRunLogsTheErrorsTypeAndMessageAndNoPerson()
+    {
+        Identity ann = Person("Zelda Quixote");
+        string track = Track(1, Gate, B, ann, [1f, 0f]);
+        using var logs = new CapturedLogs();
+        using var loggers = new Microsoft.Extensions.Logging.LoggerFactory([logs]);
+
+        Assert.Equal(BodyMatchingRuns.Failed, Measure(Runs(main: _ => throw new NotSupportedException("a bug"), loggers: loggers)).State);
+
+        CapturedLogs.Line line = Assert.Single(logs.Lines);
+        Assert.Equal(Microsoft.Extensions.Logging.LogLevel.Warning, line.Level);
+        Assert.Contains("NotSupportedException", line.Message, StringComparison.Ordinal);
+        Assert.Contains("a bug", line.Message, StringComparison.Ordinal);
+        Assert.All(new[] { ann.Id, ann.Name!, track }, secret => Assert.DoesNotContain(secret, logs.Text, StringComparison.Ordinal));
     }
 
     [Fact]
