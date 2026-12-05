@@ -1858,6 +1858,7 @@ public static class ControlApp
         Tier2.StaticPlacesApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         Tier2.ReindexApi.Map(api);
         Faces.FaceCoverageApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
+        Faces.BodyMatchingApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         SmartSearchApi.Map(api, app.Services);
         ReplayApi.Map(api);
         I18nApi.Map(api);

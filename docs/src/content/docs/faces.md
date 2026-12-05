@@ -43,6 +43,9 @@ it on too.
   one track show the same person. It never compares a body with an enrolled person, never links
   two different tracks, never makes or raises a suggestion, and its vectors are thrown away when
   the track's job ends.
+- **One exception, only when an admin measures.** The [body matching measurement](./body-matching.md) groups body vectors by the
+  person a face named, in memory, to count how often the same person's body matches across cameras and days. It shows numbers
+  only, never names anyone, keeps nothing and runs only when an admin starts it.
 - **A face is never enhanced.** Faces are cut from the main stream's own pixels and only ever
   scaled down. A picture that was enlarged or enhanced is refused before a face is looked for.
 - **Faces are never averaged.** Each sample of a person and each face of a track keeps its own

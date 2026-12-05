@@ -65,6 +65,7 @@ export default defineConfig({
             'plates',
             'faces',
             'face-coverage',
+            'body-matching',
             'smart-search',
           ],
         },
