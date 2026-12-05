@@ -380,10 +380,8 @@ public sealed class CameraCertificateTests : IDisposable
         (HttpStatusCode saved, _, _) = await SendAsync(host.Client, HttpMethod.Patch, $"devices/{id}/settings", new { values = new Dictionary<string, object> { ["cameras.tls_trust"] = "require_trusted" } });
         Assert.Equal(HttpStatusCode.OK, saved);
 
-        int before = camera.Reached;
-        await host.Services.GetRequiredService<CameraCertificateWatch>().CheckAsync(CancellationToken.None);
-
-        Assert.Equal(before, camera.Reached);
+        // The check does not reach the camera; the box's own work after the adoption may, at any time, so only the check's requests are counted.
+        Assert.Equal(0, await CheckAsync(host, camera));
 
         // The refusal comes from the setting, not from a change: another alert, with its own words,
         // and the camera "offers" the very certificate it has pinned, which nothing can trust again.
