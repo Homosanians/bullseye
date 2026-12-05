@@ -92,7 +92,8 @@ public sealed class BodyMatchingTests
     [Fact]
     public void CappedKeepsThreePerPersonCameraDayEarliestFirst()
     {
-        MatchTrack[] five = [.. new[] { 4, 1, 3, 0, 2 }.Select(i => Track($"t{i}", "x", Gate, T0.AddMinutes(i * 10)))];
+        int[] shuffled = [4, 1, 3, 0, 2];
+        MatchTrack[] five = [.. shuffled.Select(i => Track($"t{i}", "x", Gate, T0.AddMinutes(i * 10)))];
         MatchTrack[] other = [Track("y", "x", Yard, T0), Track("z", "z", Gate, T0), Track("n", "x", Gate, T0.AddDays(1))];
 
         IReadOnlyList<MatchTrack> capped = BodyMatching.Capped([.. five, .. other]);
