@@ -2,7 +2,8 @@
 title: Body matching
 ---
 
-Body matching measures how well body vectors tell one person from another across cameras and days. It answers one question before any
+Body matching measures how well the image vectors [smart search](smart-search.md) stores for person tracks tell one person from
+another across cameras and days. It answers one question before any
 cross-camera matching is built: when the same person comes back, on another camera or another day, does their body still look like them,
 and how often does someone else look closer?
 
@@ -11,7 +12,7 @@ tracks, their faces or their events. Nothing is deleted.
 
 ## Starting a measurement
 
-Only admins can start one. Face recognition must be on. There is no card in the app yet; start it through the API:
+Only admins can start or read one. Face recognition must be on to start one. There is no card in the app yet; start it through the API:
 
 ```
 POST /api/v1/faces/body-matching
@@ -21,7 +22,7 @@ POST /api/v1/faces/body-matching
 - `days`: how far back to look, 1 to 30. The default is 30.
 
 The answer (202) comes at once, with the run's `id` and its `state`: `planning` while it reads the window's tracks, faces and vectors,
-then `done`, or `failed` if the reading failed. `GET /api/v1/faces/body-matching` returns the latest measurement, whether face recognition
+then `done`, or `failed` if the reading failed; Bullseye's log then says why, by the error's type and message only. `GET /api/v1/faces/body-matching` returns the latest measurement, whether face recognition
 is on or off. It returns 404 before the first measurement. Only one measurement runs at a time: while one is planning, starting another
 answers 409.
 
@@ -40,9 +41,11 @@ A named track is left out when:
 - an admin reviewed it as wrong for its person, or
 - it was marked **Not &lt;name&gt;** for its person.
 
-Tracks a face named wrongly can still slip in. Such a mistake makes the figures worse, never better. A wrong name puts two people in a
-pair counted as one person, whose score is low, so fewer of those pairs pass. It also puts one person in a pair counted as two people,
-whose score is high, which raises the thresholds. So the real figures are, if anything, better than the measured ones.
+Tracks a face named wrongly can still slip in. Such a mistake almost always makes the figures worse. A wrong name puts two people in a
+pair counted as one person, whose score is usually low, so fewer of those pairs pass. It also puts one person in a pair counted as two
+people, whose score is high, which raises the thresholds. So the real figures are, if anything, better than the measured ones. The one
+case where a mistake flatters them: a face mixed up two people who also look alike, such as siblings or two people in one uniform. Their
+pairs score high and are counted as one person.
 
 To keep one long visit from weighing for many, at most 3 tracks of one person on one camera in one UTC day are scored, the earliest.
 
@@ -55,14 +58,15 @@ The answer's `truth` counts what was read:
 | `unreviewed` | Of them, tracks with no review for their person. |
 | `excluded` | Named tracks left out, for the reasons above. |
 | `people` | People the truth holds. |
-| `withoutVector` | Truth tracks with no stored vector: none of their pairs can be scored. |
+| `withoutVector` | Tracks that were read for scoring (the truth after the 3 a day limit, and the tracks of the sampled one-picture pairs) with no stored vector of the measured model: none of their pairs can be scored. |
 | `capped` | One person's named faces in the window reached 50,000, and only their newest were read. |
 
 ## How pairs are scored
 
-The measurement scores the image vectors already stored for [smart search](smart-search.md) (the arm `smart_search_image`). A track keeps
-one vector per stored crop; they are never averaged into one, so a brief good moment is not lost. When two models wrote a track's
-vectors, only the newest model's are used, so two models are never compared.
+The measurement scores the image vectors [smart search](smart-search.md) stores for person tracks (the arm `smart_search_image`). A
+track keeps one vector per stored crop; they are never averaged into one, so a brief good moment is not lost. One model and version is
+measured: the one that made the newest vector of the truth tracks (after the 3 a day limit). After smart search's model was changed,
+a track with vectors of the older model only is not scored, and counts in `withoutVector`, so two models are never compared.
 
 Two tracks are compared crop by crop. Each pair gets two scores:
 
@@ -71,7 +75,8 @@ Two tracks are compared crop by crop. Each pair gets two scores:
   crops are scored by.
 
 Pairs known to be two people set the thresholds. They are pairs of tracks named as two different people (a fixed sample of up to 20,000),
-and pairs of tracks seen in one picture together on one camera (also up to 20,000), which can only be two people. The thresholds are the
+and pairs of tracks seen in one picture together on one camera (also up to 20,000), which can only be two people. A pair seen in one
+picture whose two tracks are both truth tracks is already a pair of two named people, so it is counted there only. The thresholds are the
 lowest **Best** scores that only 1 % and 5 % of those pairs reach (`thresholdAt1`, `thresholdAt5`). Either is empty when there are too
 few such pairs to show that share.
 
@@ -92,21 +97,32 @@ Each bucket shows:
 | Field | What it means |
 |---|---|
 | `best`, `top3` | The spread of the pairs' scores by each rule: `pairs`, how many could be `scored` (both tracks have vectors), and the 10th, 50th, 90th and 99th percentile. |
-| `acceptedAt1` | The share of scored pairs whose **Best** score is at or above the 1 % threshold: how often the same person would be matched. |
+| `acceptedAt1` | The share of scored pairs whose **Best** score is at or above the 1 % threshold: how often the same person would be matched. Shares use the **Best** rule only, as the thresholds do. |
 | `acceptedAt5` | The same at the 5 % threshold. |
-| `rightFirst` | For each track with the same person in the bucket, whether the track closest to it there is that person. A tie counts as wrong. |
+| `rightFirst` | The share of the tracks with the same person in the bucket whose closest track there (by **Best**) is that person. A tie counts as wrong. |
 
 A share is empty when it rests on fewer than 20 pairs (or tracks, for `rightFirst`), since a share of a handful says little, and
-`acceptedAt1` or `acceptedAt5` is empty when its threshold is.
+`acceptedAt1` or `acceptedAt5` is empty when its threshold is. The percentiles of a spread are empty when fewer than 5 of its pairs were
+scored: below that they would be single pairs' scores, the figures of one or two people.
 
 `namedApart` and `onePicture` show the spread of the two kinds of pairs known to be two people. In `namedApart`, `pairs` counts every
-pair of two named people, while the percentiles come from the sample of up to 20,000 only. In `onePicture`, `pairs` is the sample.
+pair of two named people, while the percentiles come from the sample of up to 20,000 only. In `onePicture`, `pairs` is the sample, and
+`onePictureFound` counts every such pair found before it.
+
+## Too few people
+
+With fewer than 3 people in the truth, the answer holds the `truth` counts and `readiness` only: `arms` and `hops` are empty,
+`hiddenHops` is 0 and `tooFewPeople` is true. With one or two people, every figure would be theirs.
 
 ## Hops
 
 `hops` counts how people walk from one camera to another. For each person, two of their tracks in a row on two cameras make a hop when the
-second starts within ten minutes of the first ending. Each pair of cameras, in the order walked, shows how many hops were `seen` and the
-median gap in seconds. Every truth track counts here, without the 3 a day limit.
+second starts within ten minutes of the first ending. Two that overlap, the second starting before the first ends, make no hop. Each pair
+of cameras, in the order walked, shows how many hops were `seen` and the median gap in seconds. Every truth track counts here, without the
+3 a day limit.
+
+A pair of cameras is shown only with at least 5 hops, walked by at least 2 people; fewer would show one person's comings and goings.
+`hiddenHops` counts the hops of the pairs of cameras not shown.
 
 ## Readiness
 
@@ -121,7 +137,7 @@ is:
 
 A stretch ends at a gap of a second or more between two boxes. `stretchMedianSeconds` is the median of each track's longest stretch at
 64 px, over the tracks that have one. The counts are empty for a camera whose main stream size or frame rate is not known yet. A window
-with more than 20,000 detected objects reads the newest 20,000, and the answer says so (`readinessCapped`). The pairs seen in one picture
+with 20,000 or more detected objects reads the newest 20,000, and the answer says so (`readinessCapped`). The pairs seen in one picture
 together come from the same read.
 
 **Known gap.** Readiness does not know how steeply a camera looks down. A gait model reads a body walking seen from the side; a camera
