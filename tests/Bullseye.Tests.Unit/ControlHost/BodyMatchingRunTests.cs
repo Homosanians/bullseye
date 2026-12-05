@@ -209,6 +209,26 @@ public sealed class BodyMatchingRunTests : IDisposable
     }
 
     [Fact]
+    public void TheModelIsTheNewestOfAllTheTruthEvenATrackTheCapLeavesOut()
+    {
+        Identity ann = Person("Ann");
+        DateTimeOffset day = new(Now.UtcDateTime.Date.AddDays(-1).AddHours(1), TimeSpan.Zero);
+        for (int n = 1; n <= 3; n++)
+        {
+            Track(n, Gate, day.AddMinutes(n * 10), ann, [1f, 0f]);
+        }
+
+        Vector(Track(4, Gate, day.AddMinutes(40), ann), "siglip", day.AddMinutes(50), 1f, 0f);   // left out by the cap, the newest vector
+        Others();
+
+        BodyMatchingReport report = Measure();
+
+        BucketResult same = Bucket(report, MatchBucket.SameCameraSameDay);
+        Assert.Equal((3, 0), (same.Best.Pairs, same.Best.Scored));
+        Assert.Equal(5, report.Truth.WithoutVector);   // Ann's three kept, Cy's and Di's: all of the older model
+    }
+
+    [Fact]
     public void AWrongReviewTakesTheTrackOutOfTheTruth()
     {
         Identity ann = Person("Ann");
