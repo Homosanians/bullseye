@@ -76,7 +76,7 @@ public static class GaitReadiness
         }
 
         DateTimeOffset from = records[0].At - Tier2Moments.Spacing, to = records[^1].At + Tier2Moments.Spacing;
-        Record[] near = [.. others.SelectMany(other => other).Where(other => other.At > from && other.At < to)];
+        Record[] near = [.. others.SelectMany(other => other).Where(other => other.At > from && other.At < to).OrderBy(other => other.At)];
 
         TimeSpan longest = TimeSpan.Zero;
         var run = new List<Record>();
@@ -84,7 +84,7 @@ public static class GaitReadiness
         {
             bool whole = !Tier2Moments.Cut((0, record.X1, record.Y1, record.X2, record.Y2))
                 && record.Height * mainHeight >= leastHeightPx
-                && !near.Any(other => (other.At - record.At).Duration() < Tier2Moments.Spacing && IoU(record, other) > MaxOverlap);
+                && !Overlapped(record, near);
             if (!whole || (run.Count > 0 && record.At - run[^1].At >= MaxGap))
             {
                 longest = Max(longest, Walked(run));
@@ -98,6 +98,38 @@ public static class GaitReadiness
         }
 
         return Max(longest, Walked(run));
+    }
+
+    /// <summary>
+    /// Whether a box of <paramref name="near"/> (in time order) recorded within <see cref="Tier2Moments.Spacing"/> of the record overlaps
+    /// it above <see cref="MaxOverlap"/>: only those within the spacing are looked at.
+    /// </summary>
+    private static bool Overlapped(Record record, Record[] near)
+    {
+        // The first record later than the spacing before this one.
+        int low = 0, high = near.Length;
+        while (low < high)
+        {
+            int middle = low + ((high - low) / 2);
+            if (record.At - near[middle].At >= Tier2Moments.Spacing)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle;
+            }
+        }
+
+        for (int i = low; i < near.Length && near[i].At - record.At < Tier2Moments.Spacing; i++)
+        {
+            if (IoU(record, near[i]) > MaxOverlap)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Each camera's readiness, cameras in id order.</summary>

@@ -98,26 +98,13 @@ public static class BodyMatching
     }
 
     /// <summary>The largest cosine over every pair of crops, one of each track; null when either has none.</summary>
-    public static double? Best(IReadOnlyList<float[]> a, IReadOnlyList<float[]> b)
-    {
-        double[] cosines = Cosines(a, b);
-        return cosines.Length == 0 ? null : cosines.Max();
-    }
+    public static double? Best(IReadOnlyList<float[]> a, IReadOnlyList<float[]> b) => Scores(a, b).Best;
 
     /// <summary>
     /// The mean of the 3 largest cosines over every pair of crops, or the largest while there are 3 or fewer pairs (the rule a live
     /// track's gallery is scored by); null when either track has none.
     /// </summary>
-    public static double? Top3(IReadOnlyList<float[]> a, IReadOnlyList<float[]> b)
-    {
-        double[] cosines = Cosines(a, b);
-        if (cosines.Length == 0)
-        {
-            return null;
-        }
-
-        return cosines.Length <= TopK ? cosines.Max() : cosines.OrderDescending().Take(TopK).Average();
-    }
+    public static double? Top3(IReadOnlyList<float[]> a, IReadOnlyList<float[]> b) => Scores(a, b).Top3;
 
     /// <summary>At most <see cref="MostPerPersonCameraDay"/> tracks per person, camera and UTC day of their start, the earliest kept; in start order.</summary>
     public static IReadOnlyList<MatchTrack> Capped(IEnumerable<MatchTrack> truth)
@@ -149,7 +136,7 @@ public static class BodyMatching
         var truePairs = buckets.ToDictionary(bucket => bucket, _ => new List<(double? Best, double? Top3)>());
         var answers = new Answer?[tracks.Count, buckets.Length];
         var hasSame = new bool[tracks.Count, buckets.Length];
-        var namedApart = new List<(int I, int J)>();
+        var namedApart = new List<double?>();
         int namedApartPairs = 0;
         var random = new Random(0);
 
@@ -166,20 +153,46 @@ public static class BodyMatching
 
                 bool same = string.Equals(a.Person, b.Person, StringComparison.Ordinal);
                 MatchBucket? bucket = BucketOf(a, b);
-                double? best = bucket is not null ? Best(a.Vectors, b.Vectors) : null;
+
+                // Scored once, and only when needed: a pair of one person within a bucket for both rules, any other pair within a bucket
+                // or entering the sample for its best.
+                double? best = null;
+                bool scored = false;
+                double? Best()
+                {
+                    if (!scored)
+                    {
+                        (best, _) = Scores(a.Vectors, b.Vectors);
+                        scored = true;
+                    }
+
+                    return best;
+                }
+
+                if (same && bucket is { } kind)
+                {
+                    (best, double? top3) = Scores(a.Vectors, b.Vectors);
+                    scored = true;
+                    truePairs[kind].Add((best, top3));
+                }
+                else if (bucket is not null)
+                {
+                    Best();
+                }
+
                 if (!same)
                 {
                     // Reservoir sample of the pairs of two persons, so the sample is fixed whatever their number.
                     if (namedApart.Count < MostFalsePairs)
                     {
-                        namedApart.Add((i, j));
+                        namedApart.Add(Best());
                     }
                     else
                     {
                         int slot = random.Next(namedApartPairs + 1);
                         if (slot < MostFalsePairs)
                         {
-                            namedApart[slot] = (i, j);
+                            namedApart[slot] = Best();
                         }
                     }
 
@@ -189,11 +202,6 @@ public static class BodyMatching
                 if (bucket is not { } found)
                 {
                     continue;
-                }
-
-                if (same)
-                {
-                    truePairs[found].Add((best, Top3(a.Vectors, b.Vectors)));
                 }
 
                 if (best is { } score)
@@ -208,7 +216,7 @@ public static class BodyMatching
         }
 
         double?[] onePictureScores = [.. onePicture.Select(pair => Best(pair.A.Vectors, pair.B.Vectors))];
-        double?[] namedApartScores = [.. namedApart.Select(pair => Best(tracks[pair.I].Vectors, tracks[pair.J].Vectors))];
+        double?[] namedApartScores = [.. namedApart];
         double[] falseScores = [.. namedApartScores.Concat(onePictureScores).OfType<double>()];
         double? at1 = Threshold(falseScores, 1);
         double? at5 = Threshold(falseScores, 5);
@@ -276,11 +284,39 @@ public static class BodyMatching
     private static double Rank(double[] sorted, int percent) =>
         sorted[Math.Max(1, (int)Math.Ceiling(percent / 100.0 * sorted.Length)) - 1];
 
-    private static double[] Cosines(IReadOnlyList<float[]> a, IReadOnlyList<float[]> b)
+    /// <summary>
+    /// <see cref="Best"/> and <see cref="Top3"/> in one pass over the crop pairs, keeping the three largest cosines only; nulls when either
+    /// track has no crop.
+    /// </summary>
+    private static (double? Best, double? Top3) Scores(IReadOnlyList<float[]> a, IReadOnlyList<float[]> b)
     {
         ArgumentNullException.ThrowIfNull(a);
         ArgumentNullException.ThrowIfNull(b);
-        return [.. a.SelectMany(x => b.Select(y => Dot(x, y)))];
+        int count = 0;
+        double first = double.NegativeInfinity, second = double.NegativeInfinity, third = double.NegativeInfinity;
+        for (int i = 0; i < a.Count; i++)
+        {
+            for (int j = 0; j < b.Count; j++)
+            {
+                double cosine = Dot(a[i], b[j]);
+                count++;
+                if (cosine > first)
+                {
+                    (first, second, third) = (cosine, first, second);
+                }
+                else if (cosine > second)
+                {
+                    (second, third) = (cosine, second);
+                }
+                else if (cosine > third)
+                {
+                    third = cosine;
+                }
+            }
+        }
+
+        // The mean sums the three from the largest down, as a mean over them in that order does.
+        return count == 0 ? (null, null) : (first, count <= TopK ? first : (first + second + third) / TopK);
     }
 
     /// <exception cref="ArgumentException">The two are of unequal length: two models' vectors, which are never compared.</exception>
