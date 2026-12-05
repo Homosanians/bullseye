@@ -3,7 +3,7 @@ namespace Bullseye.Control.Domain.Faces;
 /// <summary>A person track as the body matching measurement sees it.</summary>
 /// <param name="Key">Opaque; it tells tracks apart within one run and never leaves it.</param>
 /// <param name="Person">Opaque; who the track is, null when not known. It never leaves the run.</param>
-/// <param name="Vectors">The track's body vectors, one per stored crop, each of unit length. Never averaged into one.</param>
+/// <param name="Vectors">The track's image vectors of the arm's one model, one per stored crop, each of unit length. Never averaged into one.</param>
 public sealed record MatchTrack(string Key, string CameraId, DateTimeOffset Start, DateTimeOffset End, string? Person, IReadOnlyList<float[]> Vectors);
 
 /// <summary>Two tracks set side by side; <paramref name="Same"/> whether they are one person.</summary>
@@ -280,10 +280,16 @@ public static class BodyMatching
         return [.. a.SelectMany(x => b.Select(y => Dot(x, y)))];
     }
 
+    /// <exception cref="ArgumentException">The two are of unequal length: two models' vectors, which are never compared.</exception>
     private static double Dot(float[] x, float[] y)
     {
+        if (x.Length != y.Length)
+        {
+            throw new ArgumentException("Two vectors of unequal length are never compared.", nameof(y));
+        }
+
         double sum = 0;
-        for (int i = 0; i < Math.Min(x.Length, y.Length); i++)
+        for (int i = 0; i < x.Length; i++)
         {
             sum += (double)x[i] * y[i];
         }

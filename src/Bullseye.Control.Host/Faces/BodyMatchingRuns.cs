@@ -15,7 +15,8 @@ namespace Bullseye.Control.Host.Faces;
 /// <param name="Unreviewed">Of them, those with no review for their person.</param>
 /// <param name="Excluded">The named tracks left out: reviewed wrong, marked Not &lt;name&gt;, or named as two people.</param>
 /// <param name="People">The persons the truth holds.</param>
-/// <param name="WithoutVector">The truth tracks with no stored image vector, so none of their pairs is scored.</param>
+/// <param name="WithoutVector">The tracks scored for (the truth after <see cref="BodyMatching.Capped"/>, and the one-picture pairs'
+/// tracks) with no stored image vector of the arm's model and version, so none of their pairs is scored.</param>
 /// <param name="Capped">A person's named faces in the window reached <see cref="BodyMatchingRuns.MostNamedRows"/>: only their newest were read.</param>
 public sealed record TruthCounts(int Tracks, int Reviewed, int Unreviewed, int Excluded, int People, int WithoutVector, bool Capped);
 
@@ -68,7 +69,9 @@ public sealed class BodyMatchingRuns
     /// <summary>A run's states (<see cref="BodyMatchingReport.State"/>).</summary>
     public const string Planning = "planning", Done = "done", Failed = "failed";
 
-    /// <summary>The arm that scores the image vectors stored for the tracks, of whatever model wrote them.</summary>
+    /// <summary>
+    /// The arm that scores the image vectors stored for the tracks, of one model and version: the newest among the capped truth's.
+    /// </summary>
     public const string StoredArm = "smart_search_image";
 
     /// <summary>The most named face rows read per person, newest first: years of a household's sightings.</summary>
@@ -167,14 +170,17 @@ public sealed class BodyMatchingRuns
     {
         try
         {
-            (IReadOnlyList<MatchTrack> truth, TruthCounts counts) = Truth(run.From, run.Made);
+            (IReadOnlyList<MatchTrack> named, TruthCounts counts) = Truth(run.From, run.Made);
+            var stored = new StoredVectors(_embeddings);
+            IReadOnlyList<MatchTrack> truth = stored.Truth(BodyMatching.Capped(named));
             IReadOnlyList<ObjectRow> found = _objects.DetectorBetween(run.From, run.Made, FaceCoverageRuns.MostTracks);
             ObjectRow[] people = [.. found.Where(row => row.End is not null && Tier2Tracks.Wanted(_tier2, row.Label, row.Weak))];
             PathTrack[] paths = [.. people.Select(row => new PathTrack(row.Id, row.CameraId, row.Start, row.BoxPath))];
             IReadOnlyList<ReadinessCamera> readiness = GaitReadiness.Of(paths, _main);
             bool tooFew = counts.People < LeastPeople;
-            ArmResult[] arms = tooFew ? [] : [BodyMatching.Of(StoredArm, truth, OnePicture(paths, people, truth))];
-            (IReadOnlyList<CameraHop> hops, int hidden) = tooFew ? ([], 0) : Hops(truth);
+            ArmResult[] arms = tooFew ? [] : [BodyMatching.Of(StoredArm, truth, OnePicture(paths, people, named, truth, stored))];
+            (IReadOnlyList<CameraHop> hops, int hidden) = tooFew ? ([], 0) : Hops(named);
+            counts = counts with { WithoutVector = stored.Without };
             lock (_gate)
             {
                 run.Planned(counts, arms, hops, hidden, readiness, found.Count == FaceCoverageRuns.MostTracks, tooFew);
@@ -192,7 +198,7 @@ public sealed class BodyMatchingRuns
     }
 
     /// <summary>
-    /// The window's named tracks, uncapped, each once with its one person and its vectors, and their counts. A track counts when a clear
+    /// The window's named tracks, uncapped, each once with its one person (no vectors yet), and their counts. A track counts when a clear
     /// face of it in the window names someone; it is left out when its clear faces name two people, it was reviewed wrong for its person,
     /// or marked Not &lt;name&gt; for them. A track gone or still open is not counted at all.
     /// </summary>
@@ -210,7 +216,7 @@ public sealed class BodyMatchingRuns
         IReadOnlyDictionary<(string ObjectId, string IdentityId), bool> verdicts = _calibration.Verdicts();
         IReadOnlySet<(string ObjectId, string IdentityId)> marks = _sightings.NotPerson(named);
         var truth = new List<MatchTrack>();
-        int reviewed = 0, excluded = 0, withoutVector = 0;
+        int reviewed = 0, excluded = 0;
         foreach (string objectId in named)
         {
             if (_objects.Find(objectId) is not { End: { } end } track)
@@ -231,20 +237,21 @@ public sealed class BodyMatchingRuns
             }
 
             reviewed += verdicts.ContainsKey((objectId, person)) ? 1 : 0;
-            IReadOnlyList<float[]> vectors = Vectors(objectId);
-            withoutVector += vectors.Count == 0 ? 1 : 0;
-            truth.Add(new MatchTrack(objectId, track.CameraId, track.Start, end, person, vectors));
+            truth.Add(new MatchTrack(objectId, track.CameraId, track.Start, end, person, []));
         }
 
         return (truth, new TruthCounts(truth.Count, reviewed, truth.Count - reviewed, excluded,
-            truth.Select(track => track.Person).Distinct(StringComparer.Ordinal).Count(), withoutVector, capped));
+            truth.Select(track => track.Person).Distinct(StringComparer.Ordinal).Count(), 0, capped));
     }
 
     /// <summary>
     /// The pairs of tracks seen in one picture, surely two persons: at most <see cref="MostOnePicturePairs"/>, a fixed sample
-    /// (seed 0) of more. A truth track keeps its person; any other has none.
+    /// (seed 0) of more. A named track keeps its person; any other has none. Vectors are read for the sampled tracks only.
     /// </summary>
-    private List<MatchPair> OnePicture(IReadOnlyList<PathTrack> paths, IReadOnlyList<ObjectRow> people, IReadOnlyList<MatchTrack> truth)
+    /// <param name="named">The truth before the cap: a track the cap left out still has its person.</param>
+    /// <param name="truth">The capped truth, its vectors read.</param>
+    private List<MatchPair> OnePicture(IReadOnlyList<PathTrack> paths, IReadOnlyList<ObjectRow> people, IReadOnlyList<MatchTrack> named,
+        IReadOnlyList<MatchTrack> truth, StoredVectors stored)
     {
         IReadOnlyList<(string A, string B)> all = GaitReadiness.OnePicture(paths);
         int most = MostOnePicturePairs;
@@ -263,13 +270,14 @@ public sealed class BodyMatchingRuns
         }
 
         var rows = people.ToDictionary(row => row.Id, StringComparer.Ordinal);
+        var persons = named.ToDictionary(track => track.Key, track => track.Person, StringComparer.Ordinal);
         var tracks = truth.ToDictionary(track => track.Key, StringComparer.Ordinal);
         MatchTrack Of(string key)
         {
             if (!tracks.TryGetValue(key, out MatchTrack? track))
             {
                 ObjectRow row = rows[key];
-                tracks[key] = track = new MatchTrack(key, row.CameraId, row.Start, row.End!.Value, null, Vectors(key));
+                tracks[key] = track = new MatchTrack(key, row.CameraId, row.Start, row.End!.Value, persons.GetValueOrDefault(key), stored.Of(key));
             }
 
             return track;
@@ -307,31 +315,6 @@ public sealed class BodyMatchingRuns
     }
 
     /// <summary>
-    /// The track's stored image vectors, each made unit length again (they are stored as half floats); of two models' vectors, the newest
-    /// model's only, so two models are never scored against each other.
-    /// </summary>
-    private IReadOnlyList<float[]> Vectors(string objectId)
-    {
-        IReadOnlyList<Embedding> stored = _embeddings.ForOwner("object", objectId, SceneStore.VectorKind);
-        if (stored.Count == 0)
-        {
-            return [];
-        }
-
-        Embedding newest = stored[^1];
-        return [.. stored
-            .Where(vector => vector.Model == newest.Model && vector.ModelVersion == newest.ModelVersion)
-            .Select(vector => Unit(vector.Vector))
-            .OfType<float[]>()];
-    }
-
-    private static float[]? Unit(IReadOnlyList<float> vector)
-    {
-        double length = Math.Sqrt(vector.Sum(value => (double)value * value));
-        return length > 0 && double.IsFinite(length) ? [.. vector.Select(value => (float)(value / length))] : null;
-    }
-
-    /// <summary>
     /// Whether a face row may name (<see cref="FaceClarity"/>): a name on a face whose stored quality is under the floor is no name. A row
     /// with no quality is taken as it is: its absence says nothing of the face.
     /// </summary>
@@ -361,6 +344,58 @@ public sealed class BodyMatchingRuns
         double[] sorted = [.. values.Order()];
         int middle = sorted.Length / 2;
         return sorted.Length % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+    }
+
+    /// <summary>
+    /// One run's stored image vectors, each track's read once and made unit length again (they are stored as half floats). The arm's
+    /// model and version are those of the newest vector (by its made time) of the capped truth; a track keeps only vectors of them, so
+    /// two models are never scored against each other. A track left with none is counted (<see cref="Without"/>).
+    /// </summary>
+    private sealed class StoredVectors(EmbeddingStore embeddings)
+    {
+        private readonly Dictionary<string, IReadOnlyList<float[]>> _read = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _without = new(StringComparer.Ordinal);
+        private (string Model, string Version)? _model;
+
+        /// <summary>The tracks read with no vector of the arm's model and version.</summary>
+        public int Without => _without.Count;
+
+        /// <summary>The capped truth with its vectors; it sets the arm's model and version. Called once, first.</summary>
+        public IReadOnlyList<MatchTrack> Truth(IReadOnlyList<MatchTrack> capped)
+        {
+            IReadOnlyList<Embedding>[] stored = [.. capped.Select(track => Stored(track.Key))];
+            Embedding? newest = stored.SelectMany(vectors => vectors)
+                .OrderByDescending(vector => vector.Created)
+                .ThenByDescending(vector => vector.Id, StringComparer.Ordinal)
+                .FirstOrDefault();
+            _model = newest is null ? null : (newest.Model, newest.ModelVersion);
+            return [.. capped.Select((track, i) => track with { Vectors = Keep(track.Key, stored[i]) })];
+        }
+
+        /// <summary>A track's vectors of the arm's model and version, read once.</summary>
+        public IReadOnlyList<float[]> Of(string key) => _read.TryGetValue(key, out IReadOnlyList<float[]>? vectors) ? vectors : Keep(key, Stored(key));
+
+        private IReadOnlyList<Embedding> Stored(string key) => embeddings.ForOwner("object", key, SceneStore.VectorKind);
+
+        private IReadOnlyList<float[]> Keep(string key, IReadOnlyList<Embedding> stored)
+        {
+            IReadOnlyList<float[]> vectors = _model is ({ } model, { } version)
+                ? [.. stored.Where(vector => vector.Model == model && vector.ModelVersion == version).Select(vector => Unit(vector.Vector)).OfType<float[]>()]
+                : [];
+            _read[key] = vectors;
+            if (vectors.Count == 0)
+            {
+                _without.Add(key);
+            }
+
+            return vectors;
+        }
+
+        private static float[]? Unit(IReadOnlyList<float> vector)
+        {
+            double length = Math.Sqrt(vector.Sum(value => (double)value * value));
+            return length > 0 && double.IsFinite(length) ? [.. vector.Select(value => (float)(value / length))] : null;
+        }
     }
 
     /// <summary>A measurement: its window, then its result once read.</summary>
