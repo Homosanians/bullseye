@@ -65,7 +65,7 @@ The answer's `truth` counts what was read:
 
 The measurement scores the image vectors [smart search](smart-search.md) stores for person tracks (the arm `smart_search_image`). A
 track keeps one vector per stored crop; they are never averaged into one, so a brief good moment is not lost. One model and version is
-measured: the one that made the newest vector of the truth tracks (after the 3 a day limit). After smart search's model was changed,
+measured: the one that made the newest vector of all the truth tracks. After smart search's model was changed,
 a track with vectors of the older model only is not scored, and counts in `withoutVector`, so two models are never compared.
 
 Two tracks are compared crop by crop. Each pair gets two scores:

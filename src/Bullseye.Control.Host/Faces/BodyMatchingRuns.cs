@@ -194,7 +194,7 @@ public sealed class BodyMatchingRuns
         {
             (IReadOnlyList<MatchTrack> named, TruthCounts counts) = Truth(run.From, run.Made);
             var stored = new StoredVectors(_embeddings);
-            IReadOnlyList<MatchTrack> truth = stored.Truth(BodyMatching.Capped(named));
+            IReadOnlyList<MatchTrack> truth = stored.Truth(named, BodyMatching.Capped(named));
             IReadOnlyList<ObjectRow> found = _objects.DetectorBetween(run.From, run.Made, FaceCoverageRuns.MostTracks);
             ObjectRow[] people = [.. found.Where(row => row.End is not null && Tier2Tracks.Wanted(_tier2, row.Label, row.Weak))];
             PathTrack[] paths = [.. people.Select(row => new PathTrack(row.Id, row.CameraId, row.Start, row.BoxPath))];
@@ -385,8 +385,8 @@ public sealed class BodyMatchingRuns
 
     /// <summary>
     /// One run's stored image vectors, each track's read once and made unit length again (they are stored as half floats). The arm's
-    /// model and version are those of the newest vector (by its made time) of the capped truth; a track keeps only vectors of them, so
-    /// two models are never scored against each other. A track left with none is counted (<see cref="Without"/>).
+    /// model and version are those of the newest vector (by its made time) of the whole truth, read without the vectors; a track keeps
+    /// only vectors of them, so two models are never scored against each other. A track left with none is counted (<see cref="Without"/>).
     /// </summary>
     private sealed class StoredVectors(EmbeddingStore embeddings)
     {
@@ -397,22 +397,19 @@ public sealed class BodyMatchingRuns
         /// <summary>The tracks read with no vector of the arm's model and version.</summary>
         public int Without => _without.Count;
 
-        /// <summary>The capped truth with its vectors; it sets the arm's model and version. Called once, first.</summary>
-        public IReadOnlyList<MatchTrack> Truth(IReadOnlyList<MatchTrack> capped)
+        /// <summary>
+        /// The capped truth with its vectors, the arm's model and version set first from the newest vector of the whole truth: the cap
+        /// may leave out the tracks a new model wrote. Called once, first.
+        /// </summary>
+        public IReadOnlyList<MatchTrack> Truth(IReadOnlyList<MatchTrack> named, IReadOnlyList<MatchTrack> capped)
         {
-            IReadOnlyList<Embedding>[] stored = [.. capped.Select(track => Stored(track.Key))];
-            Embedding? newest = stored.SelectMany(vectors => vectors)
-                .OrderByDescending(vector => vector.Created)
-                .ThenByDescending(vector => vector.Id, StringComparer.Ordinal)
-                .FirstOrDefault();
-            _model = newest is null ? null : (newest.Model, newest.ModelVersion);
-            return [.. capped.Select((track, i) => track with { Vectors = Keep(track.Key, stored[i]) })];
+            _model = embeddings.NewestModel("object", named.Select(track => track.Key), SceneStore.VectorKind);
+            return [.. capped.Select(track => track with { Vectors = Of(track.Key) })];
         }
 
         /// <summary>A track's vectors of the arm's model and version, read once.</summary>
-        public IReadOnlyList<float[]> Of(string key) => _read.TryGetValue(key, out IReadOnlyList<float[]>? vectors) ? vectors : Keep(key, Stored(key));
-
-        private IReadOnlyList<Embedding> Stored(string key) => embeddings.ForOwner("object", key, SceneStore.VectorKind);
+        public IReadOnlyList<float[]> Of(string key) =>
+            _read.TryGetValue(key, out IReadOnlyList<float[]>? vectors) ? vectors : Keep(key, embeddings.ForOwner("object", key, SceneStore.VectorKind));
 
         private IReadOnlyList<float[]> Keep(string key, IReadOnlyList<Embedding> stored)
         {

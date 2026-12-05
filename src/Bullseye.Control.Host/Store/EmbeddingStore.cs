@@ -87,6 +87,39 @@ public sealed class EmbeddingStore(LogDatabase database, TimeProvider time)
         command.ExecuteNonQuery();
     }
 
+    /// <summary>
+    /// The model and version of the newest vector of <paramref name="kind"/> (by its made time, then id) among the owners'; null when
+    /// none has one. Reads no vector.
+    /// </summary>
+    public (string Model, string ModelVersion)? NewestModel(string ownerKind, IEnumerable<string> ownerIds, string kind)
+    {
+        ArgumentNullException.ThrowIfNull(ownerKind);
+        ArgumentNullException.ThrowIfNull(ownerIds);
+        ArgumentNullException.ThrowIfNull(kind);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT model, model_version, created_ms, id FROM embeddings WHERE owner_kind = $ownerKind AND owner_id = $owner AND kind = $kind
+            ORDER BY created_ms DESC, id DESC LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$ownerKind", ownerKind);
+        command.Parameters.AddWithValue("$kind", kind);
+        SqliteParameter owner = command.Parameters.Add("$owner", SqliteType.Text);
+        (string Model, string ModelVersion, long Created, string Id)? newest = null;
+        foreach (string ownerId in ownerIds)
+        {
+            owner.Value = ownerId;
+            using SqliteDataReader reader = command.ExecuteReader();
+            if (reader.Read() && (newest is not { } best || reader.GetInt64(2) > best.Created
+                || (reader.GetInt64(2) == best.Created && string.CompareOrdinal(reader.GetString(3), best.Id) > 0)))
+            {
+                newest = (reader.GetString(0), reader.GetString(1), reader.GetInt64(2), reader.GetString(3));
+            }
+        }
+
+        return newest is { } found ? (found.Model, found.ModelVersion) : null;
+    }
+
     /// <summary>The vectors of one owner, of one kind when <paramref name="kind"/> is given, oldest first.</summary>
     public IReadOnlyList<Embedding> ForOwner(string ownerKind, string ownerId, string? kind = null)
     {
