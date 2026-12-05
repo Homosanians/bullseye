@@ -118,6 +118,14 @@ public sealed class BodyMatchingRunTests : IDisposable
         return id;
     }
 
+    /// <summary>An image vector of the track by <paramref name="model"/>, made at <paramref name="made"/>.</summary>
+    private void Vector(string objectId, string model, DateTimeOffset made, params float[] vector)
+    {
+        string vectorId = objectId + "m" + model;
+        Assert.True(_embeddings.Add(new Embedding(vectorId, "object", objectId, "smart_search", "image", model, "1", vector, made)));
+        _ids.Add(vectorId);
+    }
+
     /// <summary>A clear face of the track naming <paramref name="person"/>.</summary>
     private void Name(string objectId, DateTimeOffset at, Identity person, int i, string? value = null)
     {
@@ -178,6 +186,25 @@ public sealed class BodyMatchingRunTests : IDisposable
         Assert.Null(within.Best.P50);   // one scored pair is under the spread's floor
         Assert.All(report.Arms[0].Buckets.Where(each => each != within), each => Assert.Equal(0, each.Best.Pairs));
         Assert.Equal(new TruthCounts(4, 0, 4, 0, 3, 0, false), report.Truth);
+    }
+
+    [Fact]
+    public void TwoModelsVectorsAreNeverScoredTogether()
+    {
+        Identity ann = Person("Ann");
+        Track(1, Gate, B, ann, [1f, 0f]);                                   // the older model's only
+        string door = Track(2, Door, B.AddMinutes(5), ann);
+        Vector(door, "siglip", B.AddMinutes(10), 0.8f, 0.6f);               // the newest vector: its model is the arm's
+        Track(3, Door, B.AddMinutes(5), 3, new Box(0.6f, 0.2f, 0.8f, 0.8f), null, [1f, 0f]);   // in one picture with the door's, older model
+        Track(90, Yard, Now.AddDays(-2), Person("Cy"));
+        Vector(Track(91, Yard, Now.AddDays(-2).AddHours(1), Person("Di")), "siglip", Now.AddDays(-2), 0f, 1f);
+
+        BodyMatchingReport report = Measure();
+
+        BucketResult within = Bucket(report, MatchBucket.OtherCameraWithinHour);
+        Assert.Equal((1, 0), (within.Best.Pairs, within.Best.Scored));
+        Assert.Equal((1, 0), (report.Arms[0].OnePicture.Pairs, report.Arms[0].OnePicture.Scored));
+        Assert.Equal(3, report.Truth.WithoutVector);   // the gate's, Cy's and the one-picture track
     }
 
     [Fact]

@@ -62,6 +62,13 @@ public sealed class BodyMatchingTests
     }
 
     [Fact]
+    public void VectorsOfTwoLengthsAreNeverScored()
+    {
+        Assert.Throws<ArgumentException>(() => BodyMatching.Best([E(0)], [new float[32]]));
+        Assert.Throws<ArgumentException>(() => BodyMatching.Top3([new float[32]], [E(0)]));
+    }
+
+    [Fact]
     public void Top3IsTheMeanOfTheThreeLargestOrTheBest()
     {
         float[][] four = [Mix(0, 1.0, 1), Mix(0, 0.8, 1), Mix(0, 0.6, 1), Mix(0, 0.1, 1)];
