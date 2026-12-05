@@ -27,7 +27,12 @@ public sealed record CameraHop(string From, string To, int Seen, double? MedianS
 /// person, name or event.
 /// </summary>
 /// <param name="State"><c>planning</c> while it reads (nothing else is filled yet), <c>done</c>, or <c>failed</c> when its reading failed.</param>
+/// <param name="Hops">The hop rows of at least <see cref="BodyMatchingRuns.LeastHopsSeen"/> walks from at least
+/// <see cref="BodyMatchingRuns.LeastHopPeople"/> people.</param>
+/// <param name="HiddenHops">The walks of the hop rows under that floor, not shown one by one.</param>
 /// <param name="ReadinessCapped">The readiness read hit <see cref="FaceCoverageRuns.MostTracks"/> and holds the newest tracks only.</param>
+/// <param name="TooFewPeople">The truth holds fewer than <see cref="BodyMatchingRuns.LeastPeople"/> people: the arms and hops are
+/// empty, since they would be one person's figures.</param>
 public sealed record BodyMatchingReport(
     string Id,
     string State,
@@ -37,8 +42,10 @@ public sealed record BodyMatchingReport(
     TruthCounts Truth,
     IReadOnlyList<ArmResult> Arms,
     IReadOnlyList<CameraHop> Hops,
+    int HiddenHops,
     IReadOnlyList<ReadinessCamera> Readiness,
-    bool ReadinessCapped);
+    bool ReadinessCapped,
+    bool TooFewPeople);
 
 /// <summary>
 /// Measures how well body vectors tell one person from another across cameras and days, for an admin to decide on cross-camera
@@ -69,6 +76,12 @@ public sealed class BodyMatchingRuns
 
     /// <summary>The longest gap from leaving one camera to appearing on another that counts as a hop.</summary>
     public static readonly TimeSpan MostHopGap = TimeSpan.FromMinutes(10);
+
+    /// <summary>The fewest people in the truth the arms and hops are reported for: with fewer, they are one or two people's figures.</summary>
+    public const int LeastPeople = 3;
+
+    /// <summary>The fewest walks, and the fewest people walking them, a hop row is shown for; the rest are counted together.</summary>
+    public const int LeastHopsSeen = 5, LeastHopPeople = 2;
 
     private readonly ModuleManifest _module;
     private readonly ModuleTier2 _tier2;
@@ -159,10 +172,12 @@ public sealed class BodyMatchingRuns
             ObjectRow[] people = [.. found.Where(row => row.End is not null && Tier2Tracks.Wanted(_tier2, row.Label, row.Weak))];
             PathTrack[] paths = [.. people.Select(row => new PathTrack(row.Id, row.CameraId, row.Start, row.BoxPath))];
             IReadOnlyList<ReadinessCamera> readiness = GaitReadiness.Of(paths, _main);
-            ArmResult stored = BodyMatching.Of(StoredArm, truth, OnePicture(paths, people, truth));
+            bool tooFew = counts.People < LeastPeople;
+            ArmResult[] arms = tooFew ? [] : [BodyMatching.Of(StoredArm, truth, OnePicture(paths, people, truth))];
+            (IReadOnlyList<CameraHop> hops, int hidden) = tooFew ? ([], 0) : Hops(truth);
             lock (_gate)
             {
-                run.Planned(counts, [stored], Hops(truth), readiness, found.Count == FaceCoverageRuns.MostTracks);
+                run.Planned(counts, arms, hops, hidden, readiness, found.Count == FaceCoverageRuns.MostTracks, tooFew);
             }
         }
 #pragma warning disable CA1031 // Any failure, a bug's included: the run runs unobserved, and must never stay planning, refusing every later one.
@@ -265,25 +280,31 @@ public sealed class BodyMatchingRuns
 
     /// <summary>
     /// For each person, their truth tracks in start order, uncapped: each two in a row on two cameras, the second starting 0 to
-    /// <see cref="MostHopGap"/> after the first ended, is a hop. Counted by the two cameras, in their order.
+    /// <see cref="MostHopGap"/> after the first ended, is a hop (two that overlap are none). Counted by the two cameras, in their order;
+    /// a row of fewer than <see cref="LeastHopsSeen"/> walks or <see cref="LeastHopPeople"/> people is not shown, its walks counted in
+    /// the hidden ones.
     /// </summary>
-    private static IReadOnlyList<CameraHop> Hops(IReadOnlyList<MatchTrack> truth) =>
-    [
-        .. truth
+    private static (IReadOnlyList<CameraHop> Hops, int Hidden) Hops(IReadOnlyList<MatchTrack> truth)
+    {
+        var rows = truth
             .GroupBy(track => track.Person, StringComparer.Ordinal)
             .SelectMany(person =>
             {
                 MatchTrack[] walk = [.. person.OrderBy(track => track.Start).ThenBy(track => track.Key, StringComparer.Ordinal)];
                 return walk.Zip(walk.Skip(1))
                     .Where(step => !string.Equals(step.First.CameraId, step.Second.CameraId, StringComparison.Ordinal))
-                    .Select(step => (step.First.CameraId, To: step.Second.CameraId, Gap: step.Second.Start - step.First.End))
+                    .Select(step => (Person: person.Key, step.First.CameraId, To: step.Second.CameraId, Gap: step.Second.Start - step.First.End))
                     .Where(step => step.Gap >= TimeSpan.Zero && step.Gap <= MostHopGap);
             })
             .GroupBy(step => (From: step.CameraId, step.To))
             .OrderBy(hop => hop.Key.From, StringComparer.Ordinal)
             .ThenBy(hop => hop.Key.To, StringComparer.Ordinal)
-            .Select(hop => new CameraHop(hop.Key.From, hop.Key.To, hop.Count(), Median([.. hop.Select(step => step.Gap.TotalSeconds)]))),
-    ];
+            .Select(hop => (Row: new CameraHop(hop.Key.From, hop.Key.To, hop.Count(), Median([.. hop.Select(step => step.Gap.TotalSeconds)])),
+                People: hop.Select(step => step.Person).Distinct(StringComparer.Ordinal).Count()))
+            .ToArray();
+        bool Shown((CameraHop Row, int People) hop) => hop.Row.Seen >= LeastHopsSeen && hop.People >= LeastHopPeople;
+        return ([.. rows.Where(Shown).Select(hop => hop.Row)], rows.Where(hop => !Shown(hop)).Sum(hop => hop.Row.Seen));
+    }
 
     /// <summary>
     /// The track's stored image vectors, each made unit length again (they are stored as half floats); of two models' vectors, the newest
@@ -356,15 +377,17 @@ public sealed class BodyMatchingRuns
         private TruthCounts _truth = new(0, 0, 0, 0, 0, 0, false);
         private IReadOnlyList<ArmResult> _arms = [];
         private IReadOnlyList<CameraHop> _hops = [];
+        private int _hiddenHops;
         private IReadOnlyList<ReadinessCamera> _readiness = [];
-        private bool _capped;
+        private bool _capped, _tooFew;
 
-        public void Planned(TruthCounts truth, IReadOnlyList<ArmResult> arms, IReadOnlyList<CameraHop> hops, IReadOnlyList<ReadinessCamera> readiness, bool capped)
+        public void Planned(TruthCounts truth, IReadOnlyList<ArmResult> arms, IReadOnlyList<CameraHop> hops, int hiddenHops,
+            IReadOnlyList<ReadinessCamera> readiness, bool capped, bool tooFew)
         {
-            (_truth, _arms, _hops, _readiness, _capped) = (truth, arms, hops, readiness, capped);
+            (_truth, _arms, _hops, _hiddenHops, _readiness, _capped, _tooFew) = (truth, arms, hops, hiddenHops, readiness, capped, tooFew);
             State = Done;
         }
 
-        public BodyMatchingReport Report() => new(Id, State, Made, From, Made, _truth, _arms, _hops, _readiness, _capped);
+        public BodyMatchingReport Report() => new(Id, State, Made, From, Made, _truth, _arms, _hops, _hiddenHops, _readiness, _capped, _tooFew);
     }
 }

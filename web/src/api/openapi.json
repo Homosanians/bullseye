@@ -29119,8 +29119,10 @@
           "truth",
           "arms",
           "hops",
+          "hiddenHops",
           "readiness",
-          "readinessCapped"
+          "readinessCapped",
+          "tooFewPeople"
         ],
         "type": "object",
         "properties": {
@@ -29157,6 +29159,14 @@
               "$ref": "#/components/schemas/CameraHop"
             }
           },
+          "hiddenHops": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
           "readiness": {
             "type": "array",
             "items": {
@@ -29164,6 +29174,9 @@
             }
           },
           "readinessCapped": {
+            "type": "boolean"
+          },
+          "tooFewPeople": {
             "type": "boolean"
           }
         }

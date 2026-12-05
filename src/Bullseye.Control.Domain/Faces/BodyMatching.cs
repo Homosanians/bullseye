@@ -30,7 +30,8 @@ public enum MatchBucket
 
 /// <summary>
 /// The spread of a set of pair scores: how many pairs there were, how many could be scored (both tracks with vectors), and the
-/// scored ones' percentiles by the nearest rank (null with none scored).
+/// scored ones' percentiles by the nearest rank (null under <see cref="BodyMatching.LeastScoredForSpread"/> scored, so a handful of
+/// pairs, a person's few tracks, are never read off one by one).
 /// </summary>
 public sealed record ScoreSpread(int Pairs, int Scored, double? P10, double? P50, double? P90, double? P99);
 
@@ -55,6 +56,9 @@ public static class BodyMatching
 {
     /// <summary>The fewest scored pairs (or queries) a share is given for.</summary>
     public const int LeastPairs = 20;
+
+    /// <summary>The fewest scored pairs a spread's percentiles are given for: under it, the percentiles would be single pairs' scores.</summary>
+    public const int LeastScoredForSpread = 5;
 
     /// <summary>The most tracks of one person on one camera in one UTC day that count, so one long visit does not weigh for many.</summary>
     public const int MostPerPersonCameraDay = 3;
@@ -260,12 +264,14 @@ public static class BodyMatching
     private static ScoreSpread Spread(int pairs, IReadOnlyList<double?> scores)
     {
         double[] sorted = [.. scores.OfType<double>().Order()];
-        return new ScoreSpread(pairs, sorted.Length, Rank(sorted, 10), Rank(sorted, 50), Rank(sorted, 90), Rank(sorted, 99));
+        return sorted.Length < LeastScoredForSpread
+            ? new ScoreSpread(pairs, sorted.Length, null, null, null, null)
+            : new ScoreSpread(pairs, sorted.Length, Rank(sorted, 10), Rank(sorted, 50), Rank(sorted, 90), Rank(sorted, 99));
     }
 
-    /// <summary>The nearest-rank percentile of sorted values; null for none.</summary>
-    private static double? Rank(double[] sorted, int percent) =>
-        sorted.Length == 0 ? null : sorted[Math.Max(1, (int)Math.Ceiling(percent / 100.0 * sorted.Length)) - 1];
+    /// <summary>The nearest-rank percentile of sorted values, at least one.</summary>
+    private static double Rank(double[] sorted, int percent) =>
+        sorted[Math.Max(1, (int)Math.Ceiling(percent / 100.0 * sorted.Length)) - 1];
 
     private static double[] Cosines(IReadOnlyList<float[]> a, IReadOnlyList<float[]> b)
     {
