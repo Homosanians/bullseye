@@ -65,6 +65,22 @@ public sealed class FaceCalibrationStore(ControlDatabase database, TimeProvider 
         return reviewed;
     }
 
+    /// <summary>Every review's word, by its track (a verdict's sighting is the track's object id) and person: true for right.</summary>
+    public IReadOnlyDictionary<(string ObjectId, string IdentityId), bool> Verdicts()
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT sighting_id, identity_id, verdict FROM faces_verdicts;";
+        using SqliteDataReader reader = command.ExecuteReader();
+        var verdicts = new Dictionary<(string ObjectId, string IdentityId), bool>();
+        while (reader.Read())
+        {
+            verdicts[(reader.GetString(0), reader.GetString(1))] = reader.GetString(2) == Right;
+        }
+
+        return verdicts;
+    }
+
     /// <summary>Whether an admin has accepted a calibrated threshold.</summary>
     public bool IsCalibrated()
     {

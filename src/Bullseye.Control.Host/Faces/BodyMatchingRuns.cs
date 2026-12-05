@@ -1,0 +1,358 @@
+using System.Text.Json;
+using Bullseye.Control.Domain.Faces;
+using Bullseye.Control.Domain.Modules;
+using Bullseye.Control.Domain.Tier2;
+using Bullseye.Control.Host.SmartSearch;
+using Bullseye.Control.Host.Store;
+
+namespace Bullseye.Control.Host.Faces;
+
+/// <summary>
+/// The truth a body matching run scored: the person tracks of the window a clear face named, each once.
+/// </summary>
+/// <param name="Tracks">The tracks kept as truth, before <see cref="BodyMatching.Capped"/>.</param>
+/// <param name="Reviewed">Of them, those an admin reviewed as right for their person.</param>
+/// <param name="Unreviewed">Of them, those with no review for their person.</param>
+/// <param name="Excluded">The named tracks left out: reviewed wrong, marked Not &lt;name&gt;, or named as two people.</param>
+/// <param name="People">The persons the truth holds.</param>
+/// <param name="WithoutVector">The truth tracks with no stored image vector, so none of their pairs is scored.</param>
+public sealed record TruthCounts(int Tracks, int Reviewed, int Unreviewed, int Excluded, int People, int WithoutVector);
+
+/// <summary>A person's walks from one camera to another: how many, and the median gap from leaving one to appearing on the other.</summary>
+public sealed record CameraHop(string From, string To, int Seen, double? MedianSeconds);
+
+/// <summary>
+/// The latest body matching measurement over [<paramref name="From"/>, <paramref name="To"/>]. Numbers and camera ids only: no track,
+/// person, name or event.
+/// </summary>
+/// <param name="State"><c>planning</c> while it reads (nothing else is filled yet), <c>done</c>, or <c>failed</c> when the stores could not be read.</param>
+/// <param name="ReadinessCapped">The readiness read hit <see cref="FaceCoverageRuns.MostTracks"/> and holds the newest tracks only.</param>
+public sealed record BodyMatchingReport(
+    string Id,
+    string State,
+    DateTimeOffset Made,
+    DateTimeOffset From,
+    DateTimeOffset To,
+    TruthCounts Truth,
+    IReadOnlyList<ArmResult> Arms,
+    IReadOnlyList<CameraHop> Hops,
+    IReadOnlyList<ReadinessCamera> Readiness,
+    bool ReadinessCapped);
+
+/// <summary>
+/// Measures how well body vectors tell one person from another across cameras and days, for an admin to decide on cross-camera
+/// matching before any is built:
+/// <list type="bullet">
+/// <item>The truth is the window's person tracks a clear face named (<see cref="FaceSightingStore"/>'s search key), each once, whatever
+/// their age within the window: a track reviewed wrong for its person, marked Not &lt;name&gt;, or whose faces name two people is left out.</item>
+/// <item>The stored arm (<see cref="StoredArm"/>) scores the image vectors already stored for those tracks (<see cref="BodyMatching"/>),
+/// with the pairs of one picture (<see cref="GaitReadiness.OnePicture"/>) as more pairs surely of two persons.</item>
+/// <item>Hops count each person's walks between two cameras; readiness counts the tracks a gait model could read.</item>
+/// </list>
+/// It reads only: no job is queued, nothing is written and nothing is deleted. It runs in the background (<see cref="Start"/> answers at
+/// once), one run at a time; only the latest is kept, in memory, so a restart forgets it.
+/// </summary>
+public sealed class BodyMatchingRuns
+{
+    /// <summary>The window an admin gets unless they say otherwise, and the most they may ask for.</summary>
+    public const int DefaultDays = 30, MostDays = 30;
+
+    /// <summary>A run's states (<see cref="BodyMatchingReport.State"/>).</summary>
+    public const string Planning = "planning", Done = "done", Failed = "failed";
+
+    /// <summary>The arm that scores the image vectors stored for the tracks, of whatever model wrote them.</summary>
+    public const string StoredArm = "smart_search_image";
+
+    /// <summary>The most named face rows read per person, newest first: years of a household's sightings.</summary>
+    public const int MostNamedRows = 50_000;
+
+    /// <summary>The longest gap from leaving one camera to appearing on another that counts as a hop.</summary>
+    public static readonly TimeSpan MostHopGap = TimeSpan.FromMinutes(10);
+
+    private readonly ModuleManifest _module;
+    private readonly ModuleTier2 _tier2;
+    private readonly ObjectStore _objects;
+    private readonly EnrichmentStore _enrichments;
+    private readonly IdentityStore _identities;
+    private readonly FaceCalibrationStore _calibration;
+    private readonly FaceSightingStore _sightings;
+    private readonly EmbeddingStore _embeddings;
+    private readonly TimeProvider _time;
+    private readonly Func<string, (int Height, double? Fps)?> _main;
+    private readonly Func<Action, Task> _background;
+    private readonly Lock _gate = new();
+    private Run? _run;
+
+    /// <param name="module">The faces module: its manifest declares tier-2 work on person tracks.</param>
+    /// <param name="main">A camera's main stream height and frame rate by id, null when unknown: readiness is counted in them.</param>
+    /// <param name="background">Runs a run's planning off the caller's thread; the thread pool unless said.</param>
+    public BodyMatchingRuns(ModuleManifest module, ObjectStore objects, EnrichmentStore enrichments, IdentityStore identities, FaceCalibrationStore calibration,
+        FaceSightingStore sightings, EmbeddingStore embeddings, TimeProvider time, Func<string, (int Height, double? Fps)?>? main = null,
+        Func<Action, Task>? background = null)
+    {
+        _module = module ?? throw new ArgumentNullException(nameof(module));
+        _tier2 = module.Tier2 ?? throw new ArgumentException("The module declares no tier-2 work.", nameof(module));
+        _objects = objects ?? throw new ArgumentNullException(nameof(objects));
+        _enrichments = enrichments ?? throw new ArgumentNullException(nameof(enrichments));
+        _identities = identities ?? throw new ArgumentNullException(nameof(identities));
+        _calibration = calibration ?? throw new ArgumentNullException(nameof(calibration));
+        _sightings = sightings ?? throw new ArgumentNullException(nameof(sightings));
+        _embeddings = embeddings ?? throw new ArgumentNullException(nameof(embeddings));
+        _time = time ?? throw new ArgumentNullException(nameof(time));
+        _main = main ?? (_ => null);
+        _background = background ?? (plan => Task.Run(plan));
+    }
+
+    public string ModuleId => _module.Id;
+
+    /// <summary>
+    /// Starts measuring the last <paramref name="days"/> and answers at once with the run, <c>planning</c>: the reading runs in the
+    /// background. Replaces the latest measurement.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The days are out of bounds.</exception>
+    /// <exception cref="InvalidOperationException">A run is planning.</exception>
+    public BodyMatchingReport Start(int days)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(days, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(days, MostDays);
+        Run run;
+        lock (_gate)
+        {
+            if (_run is { State: Planning })
+            {
+                throw new InvalidOperationException("A body matching run is still going.");
+            }
+
+            DateTimeOffset now = _time.GetUtcNow();
+            run = new Run(Guid.NewGuid().ToString("N"), now, now - TimeSpan.FromDays(days));
+            _run = run;
+        }
+
+        BodyMatchingReport started = run.Report();
+        _ = _background(() => Plan(run));
+        return started;
+    }
+
+    /// <summary>The latest measurement; null before the first.</summary>
+    public BodyMatchingReport? Latest()
+    {
+        lock (_gate)
+        {
+            return _run?.Report();
+        }
+    }
+
+    /// <summary>A run's reading, in the background, without the gate; its result taken on under it.</summary>
+    private void Plan(Run run)
+    {
+        try
+        {
+            (IReadOnlyList<MatchTrack> truth, TruthCounts counts) = Truth(run.From, run.Made);
+            IReadOnlyList<ObjectRow> found = _objects.DetectorBetween(run.From, run.Made, FaceCoverageRuns.MostTracks);
+            ObjectRow[] people = [.. found.Where(row => row.End is not null && Tier2Tracks.Wanted(_tier2, row.Label, row.Weak))];
+            PathTrack[] paths = [.. people.Select(row => new PathTrack(row.Id, row.CameraId, row.Start, row.BoxPath))];
+            IReadOnlyList<ReadinessCamera> readiness = GaitReadiness.Of(paths, _main);
+            ArmResult stored = BodyMatching.Of(StoredArm, truth, OnePicture(paths, people, truth));
+            lock (_gate)
+            {
+                run.Planned(counts, [stored], Hops(truth), readiness, found.Count == FaceCoverageRuns.MostTracks);
+            }
+        }
+        catch (Exception error) when (error is Microsoft.Data.Sqlite.SqliteException or IOException or InvalidOperationException)
+        {
+            lock (_gate)
+            {
+                run.State = Failed;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The window's named tracks, uncapped, each once with its one person and its vectors, and their counts. A track counts when a clear
+    /// face of it in the window names someone; it is left out when its clear faces name two people, it was reviewed wrong for its person,
+    /// or marked Not &lt;name&gt; for them. A track gone or still open is not counted at all.
+    /// </summary>
+    private (IReadOnlyList<MatchTrack> Truth, TruthCounts Counts) Truth(DateTimeOffset from, DateTimeOffset to)
+    {
+        var named = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (Identity identity in _identities.List(_module.Id))
+        {
+            foreach (Store.Enrichment row in _enrichments.ByKey(FaceSightingStore.Kind, identity.Id, MostNamedRows))
+            {
+                if (row.Module == _module.Id && (row.At ?? row.Created) is var at && at >= from && at <= to && Clear(row))
+                {
+                    named.Add(row.ObjectId);
+                }
+            }
+        }
+
+        IReadOnlyDictionary<(string ObjectId, string IdentityId), bool> verdicts = _calibration.Verdicts();
+        IReadOnlySet<(string ObjectId, string IdentityId)> marks = _sightings.NotPerson(named);
+        var truth = new List<MatchTrack>();
+        int reviewed = 0, excluded = 0, withoutVector = 0;
+        foreach (string objectId in named)
+        {
+            if (_objects.Find(objectId) is not { End: { } end } track)
+            {
+                continue;
+            }
+
+            string[] persons = [.. _enrichments.ForObject(objectId, _module.Id)
+                .Where(row => row.Kind == FaceSightingStore.Kind && row.SearchKey is not null && Clear(row))
+                .Select(row => row.SearchKey!)
+                .Distinct(StringComparer.Ordinal)];
+            if (persons is not [{ } person]
+                || (verdicts.TryGetValue((objectId, person), out bool right) && !right)
+                || marks.Contains((objectId, person)))
+            {
+                excluded++;
+                continue;
+            }
+
+            reviewed += verdicts.ContainsKey((objectId, person)) ? 1 : 0;
+            IReadOnlyList<float[]> vectors = Vectors(objectId);
+            withoutVector += vectors.Count == 0 ? 1 : 0;
+            truth.Add(new MatchTrack(objectId, track.CameraId, track.Start, end, person, vectors));
+        }
+
+        return (truth, new TruthCounts(truth.Count, reviewed, truth.Count - reviewed, excluded,
+            truth.Select(track => track.Person).Distinct(StringComparer.Ordinal).Count(), withoutVector));
+    }
+
+    /// <summary>
+    /// The pairs of tracks seen in one picture, surely two persons: at most <see cref="BodyMatching.MostFalsePairs"/>, a fixed sample
+    /// (seed 0) of more. A truth track keeps its person; any other has none.
+    /// </summary>
+    private List<MatchPair> OnePicture(IReadOnlyList<PathTrack> paths, IReadOnlyList<ObjectRow> people, IReadOnlyList<MatchTrack> truth)
+    {
+        IReadOnlyList<(string A, string B)> all = GaitReadiness.OnePicture(paths);
+        var sample = new List<(string A, string B)>(Math.Min(all.Count, BodyMatching.MostFalsePairs));
+        var random = new Random(0);
+        for (int seen = 0; seen < all.Count; seen++)
+        {
+            if (sample.Count < BodyMatching.MostFalsePairs)
+            {
+                sample.Add(all[seen]);
+            }
+            else if (random.Next(seen + 1) is var slot && slot < BodyMatching.MostFalsePairs)
+            {
+                sample[slot] = all[seen];
+            }
+        }
+
+        var rows = people.ToDictionary(row => row.Id, StringComparer.Ordinal);
+        var tracks = truth.ToDictionary(track => track.Key, StringComparer.Ordinal);
+        MatchTrack Of(string key)
+        {
+            if (!tracks.TryGetValue(key, out MatchTrack? track))
+            {
+                ObjectRow row = rows[key];
+                tracks[key] = track = new MatchTrack(key, row.CameraId, row.Start, row.End!.Value, null, Vectors(key));
+            }
+
+            return track;
+        }
+
+        return [.. sample.Select(pair => new MatchPair(Of(pair.A), Of(pair.B), Same: false))];
+    }
+
+    /// <summary>
+    /// For each person, their truth tracks in start order, uncapped: each two in a row on two cameras, the second starting 0 to
+    /// <see cref="MostHopGap"/> after the first ended, is a hop. Counted by the two cameras, in their order.
+    /// </summary>
+    private static IReadOnlyList<CameraHop> Hops(IReadOnlyList<MatchTrack> truth) =>
+    [
+        .. truth
+            .GroupBy(track => track.Person, StringComparer.Ordinal)
+            .SelectMany(person =>
+            {
+                MatchTrack[] walk = [.. person.OrderBy(track => track.Start).ThenBy(track => track.Key, StringComparer.Ordinal)];
+                return walk.Zip(walk.Skip(1))
+                    .Where(step => !string.Equals(step.First.CameraId, step.Second.CameraId, StringComparison.Ordinal))
+                    .Select(step => (step.First.CameraId, To: step.Second.CameraId, Gap: step.Second.Start - step.First.End))
+                    .Where(step => step.Gap >= TimeSpan.Zero && step.Gap <= MostHopGap);
+            })
+            .GroupBy(step => (From: step.CameraId, step.To))
+            .OrderBy(hop => hop.Key.From, StringComparer.Ordinal)
+            .ThenBy(hop => hop.Key.To, StringComparer.Ordinal)
+            .Select(hop => new CameraHop(hop.Key.From, hop.Key.To, hop.Count(), Median([.. hop.Select(step => step.Gap.TotalSeconds)]))),
+    ];
+
+    /// <summary>
+    /// The track's stored image vectors, each made unit length again (they are stored as half floats); of two models' vectors, the newest
+    /// model's only, so two models are never scored against each other.
+    /// </summary>
+    private IReadOnlyList<float[]> Vectors(string objectId)
+    {
+        IReadOnlyList<Embedding> stored = _embeddings.ForOwner("object", objectId, SceneStore.VectorKind);
+        if (stored.Count == 0)
+        {
+            return [];
+        }
+
+        Embedding newest = stored[^1];
+        return [.. stored
+            .Where(vector => vector.Model == newest.Model && vector.ModelVersion == newest.ModelVersion)
+            .Select(vector => Unit(vector.Vector))
+            .OfType<float[]>()];
+    }
+
+    private static float[]? Unit(IReadOnlyList<float> vector)
+    {
+        double length = Math.Sqrt(vector.Sum(value => (double)value * value));
+        return length > 0 && double.IsFinite(length) ? [.. vector.Select(value => (float)(value / length))] : null;
+    }
+
+    /// <summary>Whether a face row is clear enough to name (<see cref="FaceClarity"/>): a name on an unclear face is no name.</summary>
+    private static bool Clear(Store.Enrichment row)
+    {
+        try
+        {
+            using JsonDocument value = JsonDocument.Parse(row.Value);
+            return value.RootElement.ValueKind == JsonValueKind.Object
+                && value.RootElement.TryGetProperty("quality", out JsonElement quality) && quality.TryGetDouble(out double q) && FaceClarity.IsClear(q);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static double? Median(IReadOnlyList<double> values)
+    {
+        if (values.Count == 0)
+        {
+            return null;
+        }
+
+        double[] sorted = [.. values.Order()];
+        int middle = sorted.Length / 2;
+        return sorted.Length % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+    }
+
+    /// <summary>A measurement: its window, then its result once read.</summary>
+    private sealed class Run(string id, DateTimeOffset made, DateTimeOffset from)
+    {
+        public string Id { get; } = id;
+
+        public DateTimeOffset Made { get; } = made;
+
+        public DateTimeOffset From { get; } = from;
+
+        public string State { get; set; } = Planning;
+
+        private TruthCounts _truth = new(0, 0, 0, 0, 0, 0);
+        private IReadOnlyList<ArmResult> _arms = [];
+        private IReadOnlyList<CameraHop> _hops = [];
+        private IReadOnlyList<ReadinessCamera> _readiness = [];
+        private bool _capped;
+
+        public void Planned(TruthCounts truth, IReadOnlyList<ArmResult> arms, IReadOnlyList<CameraHop> hops, IReadOnlyList<ReadinessCamera> readiness, bool capped)
+        {
+            (_truth, _arms, _hops, _readiness, _capped) = (truth, arms, hops, readiness, capped);
+            State = Done;
+        }
+
+        public BodyMatchingReport Report() => new(Id, State, Made, From, Made, _truth, _arms, _hops, _readiness, _capped);
+    }
+}
