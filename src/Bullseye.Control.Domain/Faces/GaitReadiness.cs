@@ -28,7 +28,17 @@ public static class GaitReadiness
     /// <summary>The most IoU with another person's box before the stretch holds part of someone else: the body crop's own gate.</summary>
     public const double MaxOverlap = 0.3;
 
-    /// <summary>The gap between two records that ends a stretch: the detector records about five a second.</summary>
+    /// <summary>
+    /// How far, in its own box widths, a box centre travels over the next second for the person to count as moving. The distance mixes
+    /// the picture's x and y fractions as they are: the main stream's aspect is not known here, so a vertical step weighs a little
+    /// differently from a sideways one on a wide picture.
+    /// </summary>
+    public const double MovingWidthsPerSecond = 0.25;
+
+    /// <summary>How much the box height changes over the next second, as a share of it, for the person to count as moving (walking at or away from the camera).</summary>
+    public const double MovingHeightChange = 0.10;
+
+    /// <summary>The gap between two records that ends a stretch, and the time over which a record's movement is read: the detector records about five a second.</summary>
     private static readonly TimeSpan MaxGap = TimeSpan.FromSeconds(1);
 
     private readonly record struct Record(DateTimeOffset At, float X1, float Y1, float X2, float Y2)
@@ -38,36 +48,43 @@ public static class GaitReadiness
         public float CentreX => (X1 + X2) / 2;
 
         public float CentreY => (Y1 + Y2) / 2;
+
+        public float Height => Y2 - Y1;
     }
 
     /// <summary>
     /// The longest run of the track's consecutive records, each under a second from the one before, whose box is not cut at an edge
-    /// (<see cref="Tier2Moments.Cut"/>), is at least <paramref name="leastHeightPx"/> high in the main frame's pixels, and overlaps no
-    /// other track's box recorded within <see cref="Tier2Moments.Spacing"/> above <see cref="MaxOverlap"/>; a run counts only when its
-    /// box centre moves at least its median box width from its first record to its last. Zero when there is none.
+    /// (<see cref="Tier2Moments.Cut"/>), is at least <paramref name="leastHeightPx"/> high in the main frame's pixels, overlaps no
+    /// other track's box recorded within <see cref="Tier2Moments.Spacing"/> above <see cref="MaxOverlap"/>, and is moving
+    /// (<see cref="Moving"/>). Zero when there is none.
     /// </summary>
     /// <param name="sameCamera">The camera's tracks; the track itself among them (by key) is left out.</param>
     public static TimeSpan LongestStretch(PathTrack track, IReadOnlyList<PathTrack> sameCamera, int mainHeight, int leastHeightPx)
     {
         ArgumentNullException.ThrowIfNull(track);
         ArgumentNullException.ThrowIfNull(sameCamera);
-        Record[] records = Records(track);
+        return LongestStretch(Records(track),
+            [.. sameCamera.Where(other => !string.Equals(other.Key, track.Key, StringComparison.Ordinal)).Select(Records)], mainHeight, leastHeightPx);
+    }
+
+    /// <summary><see cref="LongestStretch(PathTrack, IReadOnlyList{PathTrack}, int, int)"/> over paths decoded already.</summary>
+    private static TimeSpan LongestStretch(Record[] records, IReadOnlyList<Record[]> others, int mainHeight, int leastHeightPx)
+    {
         if (records.Length == 0 || mainHeight <= 0)
         {
             return TimeSpan.Zero;
         }
 
         DateTimeOffset from = records[0].At - Tier2Moments.Spacing, to = records[^1].At + Tier2Moments.Spacing;
-        Record[] others = [.. sameCamera.Where(other => !string.Equals(other.Key, track.Key, StringComparison.Ordinal))
-            .SelectMany(Records).Where(other => other.At > from && other.At < to)];
+        Record[] near = [.. others.SelectMany(other => other).Where(other => other.At > from && other.At < to)];
 
         TimeSpan longest = TimeSpan.Zero;
         var run = new List<Record>();
         foreach (Record record in records)
         {
             bool whole = !Tier2Moments.Cut((0, record.X1, record.Y1, record.X2, record.Y2))
-                && (record.Y2 - record.Y1) * mainHeight >= leastHeightPx
-                && !others.Any(other => (other.At - record.At).Duration() < Tier2Moments.Spacing && IoU(record, other) > MaxOverlap);
+                && record.Height * mainHeight >= leastHeightPx
+                && !near.Any(other => (other.At - record.At).Duration() < Tier2Moments.Spacing && IoU(record, other) > MaxOverlap);
             if (!whole || (run.Count > 0 && record.At - run[^1].At >= MaxGap))
             {
                 longest = Max(longest, Walked(run));
@@ -97,15 +114,16 @@ public static class GaitReadiness
                 return new ReadinessCamera(group.Key, all.Length, null, null, null, null);
             }
 
-            PathTrack[][] near = Neighbours(all);
-            TimeSpan[] least = [.. all.Select((track, i) => LongestStretch(track, near[i], height, LeastHeightPx))];
+            Record[][] paths = [.. all.Select(Records)];
+            Record[][][] near = Neighbours(paths);
+            TimeSpan[] least = [.. paths.Select((path, i) => LongestStretch(path, near[i], height, LeastHeightPx))];
             double? median = FaceCoverage.Median([.. least.Where(stretch => stretch > TimeSpan.Zero).Select(stretch => stretch.TotalSeconds)]);
             if (fps is not { } rate || rate <= 0)
             {
                 return new ReadinessCamera(group.Key, all.Length, null, null, null, median);
             }
 
-            int comfortable = all.Select((track, i) => LongestStretch(track, near[i], height, ComfortableHeightPx)).Count(stretch => Ready(stretch, rate));
+            int comfortable = paths.Select((path, i) => LongestStretch(path, near[i], height, ComfortableHeightPx)).Count(stretch => Ready(stretch, rate));
             return new ReadinessCamera(group.Key, all.Length, rate, least.Count(stretch => Ready(stretch, rate)), comfortable, median);
         })];
     }
@@ -140,18 +158,14 @@ public static class GaitReadiness
     }
 
     /// <summary>
-    /// For each track, the tracks whose records span comes within <see cref="Tier2Moments.Spacing"/> of its own: the only ones that can
-    /// overlap it, so a camera's paths are not all read again for each of its tracks.
+    /// For each decoded path, the camera's other paths whose span comes within <see cref="Tier2Moments.Spacing"/> of its own: the only
+    /// ones that can overlap it.
     /// </summary>
-    private static PathTrack[][] Neighbours(PathTrack[] tracks)
-    {
-        (DateTimeOffset From, DateTimeOffset To)?[] spans = [.. tracks.Select(track => Records(track) is { Length: > 0 } records
-            ? (records.Min(record => record.At), records.Max(record => record.At))
-            : ((DateTimeOffset, DateTimeOffset)?)null)];
-        return [.. spans.Select(span => span is not { } own
-            ? Array.Empty<PathTrack>()
-            : [.. tracks.Where((_, j) => spans[j] is { } other && other.From - own.To < Tier2Moments.Spacing && own.From - other.To < Tier2Moments.Spacing)])];
-    }
+    private static Record[][][] Neighbours(Record[][] paths) =>
+        [.. paths.Select((own, i) => own.Length == 0
+            ? []
+            : paths.Where((other, j) => j != i && other.Length > 0
+                && other[0].At - own[^1].At < Tier2Moments.Spacing && own[0].At - other[^1].At < Tier2Moments.Spacing).ToArray())];
 
     private static bool Ready(TimeSpan stretch, double fps) => stretch.TotalSeconds * fps >= LeastFrames;
 
@@ -160,17 +174,55 @@ public static class GaitReadiness
     private static Record[] Records(PathTrack track) =>
         [.. Tier2Moments.Boxes(track.BoxPath).Select(box => new Record(track.Start.AddMilliseconds(box.Ms), box.X1, box.Y1, box.X2, box.Y2))];
 
-    /// <summary>The run's duration when its box centre moves at least its median width from its first record to its last; else zero.</summary>
+    /// <summary>The duration of the run's longest sequence of consecutive moving records (<see cref="Moving"/>); zero without two.</summary>
     private static TimeSpan Walked(List<Record> run)
     {
-        if (run.Count < 2)
+        TimeSpan longest = TimeSpan.Zero;
+        int first = -1;
+        for (int i = 0; i < run.Count; i++)
         {
-            return TimeSpan.Zero;
+            if (!Moving(run, i))
+            {
+                first = -1;
+                continue;
+            }
+
+            first = first < 0 ? i : first;
+            longest = Max(longest, run[i].At - run[first].At);
         }
 
-        double moved = Math.Sqrt(Math.Pow(run[^1].CentreX - run[0].CentreX, 2) + Math.Pow(run[^1].CentreY - run[0].CentreY, 2));
-        double width = FaceCoverage.Median([.. run.Select(record => (double)record.Width)])!.Value;
-        return moved >= width ? run[^1].At - run[0].At : TimeSpan.Zero;
+        return longest;
+    }
+
+    /// <summary>
+    /// Whether the run's record is moving: over the next second of the run (to its first record at least a second later; when less than
+    /// a second of the run is left, over the run's last second instead) its box centre travels at least <see cref="MovingWidthsPerSecond"/>
+    /// of its width, or its height changes by at least <see cref="MovingHeightChange"/>. The travel mixes x and y fractions of the
+    /// picture, whose aspect is not known here. A movement read between two records only, never across the whole run, so walking out
+    /// and back counts and standing after a walk does not.
+    /// </summary>
+    private static bool Moving(List<Record> run, int index)
+    {
+        int from = index, to = index + 1;
+        while (to < run.Count && run[to].At - run[index].At < MaxGap)
+        {
+            to++;
+        }
+
+        if (to == run.Count)
+        {
+            to = run.Count - 1;
+            from = run.FindLastIndex(record => run[^1].At - record.At >= MaxGap) is var last and >= 0 ? last : 0;
+        }
+
+        if (from == to)
+        {
+            return false;
+        }
+
+        (Record a, Record b) = (run[from], run[to]);
+        double travel = Math.Sqrt(Math.Pow(b.CentreX - a.CentreX, 2) + Math.Pow(b.CentreY - a.CentreY, 2));
+        return travel >= MovingWidthsPerSecond * a.Width || Math.Abs(b.Height - a.Height) >= MovingHeightChange * a.Height;
     }
 
     /// <summary>Whether two sorted lists of times hold a time of each within <see cref="Tier2Moments.Spacing"/> of the other.</summary>
