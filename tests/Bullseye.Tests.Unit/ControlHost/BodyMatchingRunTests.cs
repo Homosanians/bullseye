@@ -576,5 +576,21 @@ public sealed class BodyMatchingRunTests : IDisposable
 
         Assert.Equal(3, Assert.Single(whole.Arms).OnePicture.Pairs);
         Assert.Equal(2, Assert.Single(sampled.Arms).OnePicture.Pairs);
+        Assert.Equal(3, sampled.Arms[0].OnePictureFound);
+    }
+
+    [Fact]
+    public void AOnePicturePairOfTwoTruthTracksIsCountedOnceAsNamedApart()
+    {
+        Track(1, Gate, B, 3, new Box(0.0f, 0.2f, 0.2f, 0.8f), Person("Ann"), [1f, 0f]);
+        Track(2, Gate, B, 3, new Box(0.4f, 0.2f, 0.6f, 0.8f), Person("Bob"), [0f, 1f]);
+        Track(3, Gate, B, 3, new Box(0.8f, 0.2f, 1.0f, 0.8f), null, [0.6f, 0.8f]);
+        Others();
+
+        ArmResult arm = Assert.Single(Measure().Arms);
+
+        Assert.Equal(2, arm.OnePicture.Pairs);   // each named one with the third; the two named are a pair of named apart
+        Assert.Equal(2, arm.OnePictureFound);
+        Assert.Equal(6, arm.NamedApart.Pairs);
     }
 }
