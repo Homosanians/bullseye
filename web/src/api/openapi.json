@@ -28735,7 +28735,8 @@
           "thresholdAt5",
           "buckets",
           "namedApart",
-          "onePicture"
+          "onePicture",
+          "onePictureFound"
         ],
         "type": "object",
         "properties": {
@@ -28771,6 +28772,14 @@
           },
           "onePicture": {
             "$ref": "#/components/schemas/ScoreSpread"
+          },
+          "onePictureFound": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

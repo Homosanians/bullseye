@@ -44,9 +44,10 @@ public sealed record BucketResult(string Bucket, ScoreSpread Best, ScoreSpread T
 
 /// <summary>
 /// One arm's numbers: the thresholds at which 1 % and 5 % of the false pairs pass, each bucket's true pairs, and the false pairs'
-/// spreads (two named persons; one picture's pairs). Numbers only: no track key, no person.
+/// spreads (two named persons; one picture's pairs, a sample of <paramref name="OnePictureFound"/>). Numbers only: no track key, no person.
 /// </summary>
-public sealed record ArmResult(string Arm, double? ThresholdAt1, double? ThresholdAt5, IReadOnlyList<BucketResult> Buckets, ScoreSpread NamedApart, ScoreSpread OnePicture);
+public sealed record ArmResult(string Arm, double? ThresholdAt1, double? ThresholdAt5, IReadOnlyList<BucketResult> Buckets, ScoreSpread NamedApart, ScoreSpread OnePicture,
+    int OnePictureFound);
 
 /// <summary>
 /// How well body vectors tell one person from another across cameras and days: scores every pair of truth tracks, sets thresholds
@@ -136,7 +137,8 @@ public static class BodyMatching
     /// One arm's numbers over the truth (capped first) and the one-picture pairs given. True pairs are the truth's unordered pairs of one
     /// person, by bucket; false pairs are its pairs of two persons (sampled to <see cref="MostFalsePairs"/>) and the given pairs.
     /// </summary>
-    public static ArmResult Of(string arm, IReadOnlyList<MatchTrack> truth, IReadOnlyList<MatchPair> onePicture)
+    /// <param name="onePictureFound">How many one-picture pairs there were, the given ones a sample of them; their number unless said.</param>
+    public static ArmResult Of(string arm, IReadOnlyList<MatchTrack> truth, IReadOnlyList<MatchPair> onePicture, int? onePictureFound = null)
     {
         ArgumentNullException.ThrowIfNull(arm);
         ArgumentNullException.ThrowIfNull(truth);
@@ -233,7 +235,8 @@ public static class BodyMatching
                 }),
             ],
             Spread(namedApartPairs, namedApartScores),
-            Spread(onePicture.Count, onePictureScores));
+            Spread(onePicture.Count, onePictureScores),
+            onePictureFound ?? onePicture.Count);
     }
 
     /// <summary>

@@ -178,7 +178,13 @@ public sealed class BodyMatchingRuns
             PathTrack[] paths = [.. people.Select(row => new PathTrack(row.Id, row.CameraId, row.Start, row.BoxPath))];
             IReadOnlyList<ReadinessCamera> readiness = GaitReadiness.Of(paths, _main);
             bool tooFew = counts.People < LeastPeople;
-            ArmResult[] arms = tooFew ? [] : [BodyMatching.Of(StoredArm, truth, OnePicture(paths, people, named, truth, stored))];
+            ArmResult[] arms = [];
+            if (!tooFew)
+            {
+                (List<MatchPair> sample, int onePictureFound) = OnePicture(paths, people, named, truth, stored);
+                arms = [BodyMatching.Of(StoredArm, truth, sample, onePictureFound)];
+            }
+
             (IReadOnlyList<CameraHop> hops, int hidden) = tooFew ? ([], 0) : Hops(named);
             counts = counts with { WithoutVector = stored.Without };
             lock (_gate)
@@ -245,19 +251,21 @@ public sealed class BodyMatchingRuns
     }
 
     /// <summary>
-    /// The pairs of tracks seen in one picture, surely two persons: at most <see cref="MostOnePicturePairs"/>, a fixed sample
-    /// (seed 0) of more. A named track keeps its person; any other has none. Vectors are read for the sampled tracks only.
+    /// The pairs of tracks seen in one picture, surely two persons, but for those of two capped truth tracks (already a pair of named
+    /// apart): at most <see cref="MostOnePicturePairs"/>, a fixed sample (seed 0) of more, and how many there were. A named track keeps
+    /// its person; any other has none. Vectors are read for the sampled tracks only.
     /// </summary>
     /// <param name="named">The truth before the cap: a track the cap left out still has its person.</param>
     /// <param name="truth">The capped truth, its vectors read.</param>
-    private List<MatchPair> OnePicture(IReadOnlyList<PathTrack> paths, IReadOnlyList<ObjectRow> people, IReadOnlyList<MatchTrack> named,
-        IReadOnlyList<MatchTrack> truth, StoredVectors stored)
+    private (List<MatchPair> Sample, int Found) OnePicture(IReadOnlyList<PathTrack> paths, IReadOnlyList<ObjectRow> people,
+        IReadOnlyList<MatchTrack> named, IReadOnlyList<MatchTrack> truth, StoredVectors stored)
     {
-        IReadOnlyList<(string A, string B)> all = GaitReadiness.OnePicture(paths);
+        var tracks = truth.ToDictionary(track => track.Key, StringComparer.Ordinal);
+        (string A, string B)[] all = [.. GaitReadiness.OnePicture(paths).Where(pair => !(tracks.ContainsKey(pair.A) && tracks.ContainsKey(pair.B)))];
         int most = MostOnePicturePairs;
-        var sample = new List<(string A, string B)>(Math.Min(all.Count, most));
+        var sample = new List<(string A, string B)>(Math.Min(all.Length, most));
         var random = new Random(0);
-        for (int seen = 0; seen < all.Count; seen++)
+        for (int seen = 0; seen < all.Length; seen++)
         {
             if (sample.Count < most)
             {
@@ -271,7 +279,6 @@ public sealed class BodyMatchingRuns
 
         var rows = people.ToDictionary(row => row.Id, StringComparer.Ordinal);
         var persons = named.ToDictionary(track => track.Key, track => track.Person, StringComparer.Ordinal);
-        var tracks = truth.ToDictionary(track => track.Key, StringComparer.Ordinal);
         MatchTrack Of(string key)
         {
             if (!tracks.TryGetValue(key, out MatchTrack? track))
@@ -283,7 +290,7 @@ public sealed class BodyMatchingRuns
             return track;
         }
 
-        return [.. sample.Select(pair => new MatchPair(Of(pair.A), Of(pair.B), Same: false))];
+        return ([.. sample.Select(pair => new MatchPair(Of(pair.A), Of(pair.B), Same: false))], all.Length);
     }
 
     /// <summary>
