@@ -1138,6 +1138,25 @@ public static class ControlApp
                         ? (main.Width, main.Height)
                         : null)),
         ]);
+        // The body matching measurement: it reads named tracks and their stored vectors, queues nothing and writes nothing. One per
+        // module whose tier-2 kind is a face, as the coverage measurement.
+        builder.Services.AddSingleton<IReadOnlyList<Faces.BodyMatchingRuns>>(services =>
+        [
+            .. services.GetRequiredService<ModuleRegistry>().All.Where(module => module.Tier2?.Kind == FaceSightingStore.Kind).Select(module => new Faces.BodyMatchingRuns(
+                module,
+                services.GetRequiredService<ObjectStore>(),
+                services.GetRequiredService<EnrichmentStore>(),
+                services.GetRequiredService<IdentityStore>(),
+                services.GetRequiredService<FaceCalibrationStore>(),
+                services.GetRequiredService<FaceSightingStore>(),
+                services.GetRequiredService<EmbeddingStore>(),
+                services.GetRequiredService<TimeProvider>(),
+                camera => services.GetRequiredService<MediaLink>().LastStatus?.Streams
+                    .FirstOrDefault(stream => stream.CameraId == camera && stream.Role == Bullseye.Contracts.Media.StreamRole.Main) is { Height: > 0 } main
+                        ? (main.Height, main.HasFramesPerSecond ? main.FramesPerSecond : null)
+                        : null,
+                loggers: services.GetRequiredService<ILoggerFactory>())),
+        ]);
         builder.Services.AddSingleton<IReadOnlyList<Tier2.ITier2Results>>(services =>
         [
             .. services.GetRequiredService<IReadOnlyList<AppearanceIngest>>(),
@@ -1840,6 +1859,7 @@ public static class ControlApp
         Tier2.StaticPlacesApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         Tier2.ReindexApi.Map(api);
         Faces.FaceCoverageApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
+        Faces.BodyMatchingApi.Map(api, app.Services.GetRequiredService<ModuleRegistry>());
         SmartSearchApi.Map(api, app.Services);
         ReplayApi.Map(api);
         I18nApi.Map(api);

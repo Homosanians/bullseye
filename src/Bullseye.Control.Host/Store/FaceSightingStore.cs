@@ -243,6 +243,29 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
         return ReadIds(command).ToHashSet(StringComparer.Ordinal);
     }
 
+    /// <summary>The marks of <paramref name="objectIds"/>: each track with a person it was said not to be (<see cref="AddNotPerson"/>).</summary>
+    public IReadOnlySet<(string ObjectId, string IdentityId)> NotPerson(IReadOnlyCollection<string> objectIds)
+    {
+        ArgumentNullException.ThrowIfNull(objectIds);
+        var marks = new HashSet<(string ObjectId, string IdentityId)>();
+        if (objectIds.Count == 0)
+        {
+            return marks;
+        }
+
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT object_id, identity_id FROM faces_not_person WHERE object_id IN (SELECT value FROM json_each($objects));";
+        command.Parameters.AddWithValue("$objects", System.Text.Json.JsonSerializer.Serialize(objectIds));
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            marks.Add((reader.GetString(0), reader.GetString(1)));
+        }
+
+        return marks;
+    }
+
     /// <summary>The tracks said not to be the person (<see cref="AddNotPerson"/>).</summary>
     public IReadOnlySet<string> NotTracks(string identityId)
     {

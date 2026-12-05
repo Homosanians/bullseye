@@ -1229,6 +1229,10 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Face retention did not finish on {Failed} cameras ({ErrorType}); the next sweep tries again")]
     public static partial void FaceRetentionFailed(ILogger logger, int failed, string errorType);
 
+    // A body matching measurement that failed logs its error's type and message only: never a camera, a track or a person.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A body matching measurement failed ({ErrorType}: {ErrorMessage}); another may be started")]
+    public static partial void BodyMatchingFailed(ILogger logger, string errorType, string errorMessage);
+
     // A pending delete of a person finished later logs counts only: never the person, their id or a crop.
     [LoggerMessage(Level = LogLevel.Information, Message = "Finished {Count} pending deletes of people")]
     public static partial void IdentityDeletesResumed(ILogger logger, int count);
