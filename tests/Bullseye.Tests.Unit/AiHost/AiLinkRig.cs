@@ -54,7 +54,8 @@ internal sealed class AiLinkRig : IAsyncDisposable
     /// <param name="readPeer">How the kernel is asked who the peer is; the real <c>SO_PEERCRED</c> when null.</param>
     /// <param name="uid">The user the peer must be; this process's own when null.</param>
     /// <param name="controlPid">The control plane's process id; this process's when null.</param>
-    public static async Task<AiLinkRig> StartAsync(Func<Socket, PeerCredentials>? readPeer = null, uint? uid = null, Func<int?>? controlPid = null)
+    /// <param name="prepareSocket">Runs on the socket's path before the host starts: a test leaves something of its own there.</param>
+    public static async Task<AiLinkRig> StartAsync(Func<Socket, PeerCredentials>? readPeer = null, uint? uid = null, Func<int?>? controlPid = null, Action<string>? prepareSocket = null)
     {
         string root = NewRoot();
         var options = Options(root) with
@@ -64,6 +65,7 @@ internal sealed class AiLinkRig : IAsyncDisposable
             ExpectedUid = uid,
             ControlPid = controlPid ?? (() => Environment.ProcessId),
         };
+        prepareSocket?.Invoke(options.Socket);
         WebApplication app = AiComposition.Build(options, console: TextWriter.Null);
         await app.StartAsync().ConfigureAwait(false);
 
@@ -123,6 +125,40 @@ internal sealed class AiLinkRig : IAsyncDisposable
         GrpcChannel channel = GrpcChannel.ForAddress(address, new GrpcChannelOptions { HttpHandler = handler, DisposeHttpClient = true });
         made = new AiLinkRig(root, app, channel, SharedIdentity.ControlToken(identityFile, TimeProvider.System), identity) { Pin = pin };
         return made;
+    }
+
+    /// <summary>
+    /// Leaves at <paramref name="path"/> the socket node of a process that ended without removing it: a socket file nobody
+    /// listens on. A socket of this process unlinks its own path when disposed, so it is bound beside the path and renamed onto
+    /// it; the rename keeps the node, which then outlives the socket. The directory is made for its owner only when not there.
+    /// </summary>
+    public static void LeaveStaleSocket(string path)
+    {
+        string directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        if (!Directory.Exists(directory))
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(directory);
+            }
+            else
+            {
+                Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+
+        string beside = Path.Combine(directory, "b-" + Guid.NewGuid().ToString("N")[..6] + ".sock");
+        using (var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified))
+        {
+            socket.Bind(new UnixDomainSocketEndPoint(beside));
+            socket.Listen(1);
+            File.Move(beside, path);
+        }
+
+        if (!File.Exists(path))
+        {
+            throw new InvalidOperationException($"The stale socket at {path} did not outlive its socket; the test cannot make one here.");
+        }
     }
 
     /// <summary>The AI host's certificate as the client pins it (TCP only).</summary>
