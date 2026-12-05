@@ -143,7 +143,7 @@ public static class BodyMatching
         var truePairs = buckets.ToDictionary(bucket => bucket, _ => new List<(double? Best, double? Top3)>());
         var answers = new Answer?[tracks.Count, buckets.Length];
         var hasSame = new bool[tracks.Count, buckets.Length];
-        var namedApart = new List<double?>();
+        var namedApart = new List<(int I, int J)>();
         int namedApartPairs = 0;
         var random = new Random(0);
 
@@ -160,20 +160,20 @@ public static class BodyMatching
 
                 bool same = string.Equals(a.Person, b.Person, StringComparison.Ordinal);
                 MatchBucket? bucket = BucketOf(a, b);
-                double? best = bucket is not null || !same ? Best(a.Vectors, b.Vectors) : null;
+                double? best = bucket is not null ? Best(a.Vectors, b.Vectors) : null;
                 if (!same)
                 {
                     // Reservoir sample of the pairs of two persons, so the sample is fixed whatever their number.
                     if (namedApart.Count < MostFalsePairs)
                     {
-                        namedApart.Add(best);
+                        namedApart.Add((i, j));
                     }
                     else
                     {
                         int slot = random.Next(namedApartPairs + 1);
                         if (slot < MostFalsePairs)
                         {
-                            namedApart[slot] = best;
+                            namedApart[slot] = (i, j);
                         }
                     }
 
@@ -202,7 +202,8 @@ public static class BodyMatching
         }
 
         double?[] onePictureScores = [.. onePicture.Select(pair => Best(pair.A.Vectors, pair.B.Vectors))];
-        double[] falseScores = [.. namedApart.Concat(onePictureScores).OfType<double>()];
+        double?[] namedApartScores = [.. namedApart.Select(pair => Best(tracks[pair.I].Vectors, tracks[pair.J].Vectors))];
+        double[] falseScores = [.. namedApartScores.Concat(onePictureScores).OfType<double>()];
         double? at1 = Threshold(falseScores, 1);
         double? at5 = Threshold(falseScores, 5);
 
@@ -227,7 +228,7 @@ public static class BodyMatching
                         queries.Length < LeastPairs ? null : (double)queries.Count(right => right) / queries.Length);
                 }),
             ],
-            Spread(namedApartPairs, namedApart),
+            Spread(namedApartPairs, namedApartScores),
             Spread(onePicture.Count, onePictureScores));
     }
 
