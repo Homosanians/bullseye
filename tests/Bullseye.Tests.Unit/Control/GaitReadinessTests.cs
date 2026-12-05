@@ -46,7 +46,7 @@ public sealed class GaitReadinessTests
     [Fact]
     public void StandingStillIsNeverReady()
     {
-        // Sways 0.05 of the picture over four seconds: less than its own width.
+        // Sways 0.0125 of the picture a second: an eighth of its width, under the quarter that counts as moving; its height stays.
         PathTrack still = Track("s", Path(Enumerable.Range(0, 21).Select(i =>
         {
             float x = 0.3f + (i * 0.0025f);
@@ -57,6 +57,59 @@ public sealed class GaitReadinessTests
         ReadinessCamera camera = Assert.Single(GaitReadiness.Of([still], Stream()));
         Assert.Equal(0, camera.Ready64);
         Assert.Null(camera.StretchMedianSeconds);
+    }
+
+    [Fact]
+    public void WalkingOutAndBackIsReady()
+    {
+        // Two seconds out and two back: it ends where it started, yet walked all four seconds.
+        PathTrack porch = Track("o", Path(Enumerable.Range(0, 21).Select(i =>
+        {
+            int ms = i * Step;
+            return (ms, Walker(ms <= 2000 ? ms : 4000 - ms));
+        })));
+
+        Assert.Equal(TimeSpan.FromSeconds(4), GaitReadiness.LongestStretch(porch, [porch], MainHeight, GaitReadiness.LeastHeightPx));
+        Assert.Equal(1, Assert.Single(GaitReadiness.Of([porch], Stream())).Ready64);
+    }
+
+    [Fact]
+    public void WalkingThenStandingCountsOnlyTheWalk()
+    {
+        // Three seconds of walking, then twenty standing where it stopped.
+        PathTrack stops = Track("t", Path(Enumerable.Range(0, 116).Select(i =>
+        {
+            int ms = i * Step;
+            return (ms, Walker(Math.Min(ms, 3000)));
+        })));
+
+        TimeSpan stretch = GaitReadiness.LongestStretch(stops, [stops], MainHeight, GaitReadiness.LeastHeightPx);
+        Assert.InRange(stretch, TimeSpan.FromSeconds(2.5), TimeSpan.FromSeconds(3));
+    }
+
+    [Fact]
+    public void WalkingStraightAtTheCameraIsMoving()
+    {
+        // The centre stays put while the box grows from 0.2 to 0.6 of the picture high over four seconds.
+        PathTrack nearing = Track("a", Path(Enumerable.Range(0, 21).Select(i =>
+        {
+            float height = 0.2f + (i * 0.02f);
+            return (i * Step, new Box(0.45f, 0.5f - (height / 2), 0.55f, 0.5f + (height / 2)));
+        })));
+
+        Assert.Equal(TimeSpan.FromSeconds(4), GaitReadiness.LongestStretch(nearing, [nearing], MainHeight, GaitReadiness.LeastHeightPx));
+    }
+
+    [Fact]
+    public void AGapOfASecondEndsTheStretch()
+    {
+        // Walks three seconds; the records from 1.0 s to 1.6 s are missing: a 1 s gap, leaving 0.8 s and 1.2 s.
+        PathTrack gapped = Track("g", Path(Walk(3000).Where(record => record.Ms is < 1000 or > 1600)));
+        // The same walk missing 1.0 s to 1.4 s: a gap of 0.8 s, which does not end it.
+        PathTrack brief = Track("b", Path(Walk(3000).Where(record => record.Ms is < 1000 or > 1400)));
+
+        Assert.Equal(TimeSpan.FromMilliseconds(1200), GaitReadiness.LongestStretch(gapped, [gapped], MainHeight, GaitReadiness.LeastHeightPx));
+        Assert.Equal(TimeSpan.FromSeconds(3), GaitReadiness.LongestStretch(brief, [brief], MainHeight, GaitReadiness.LeastHeightPx));
     }
 
     [Fact]
