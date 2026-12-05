@@ -1154,7 +1154,8 @@ public static class ControlApp
                 camera => services.GetRequiredService<MediaLink>().LastStatus?.Streams
                     .FirstOrDefault(stream => stream.CameraId == camera && stream.Role == Bullseye.Contracts.Media.StreamRole.Main) is { Height: > 0 } main
                         ? (main.Height, main.HasFramesPerSecond ? main.FramesPerSecond : null)
-                        : null)),
+                        : null,
+                loggers: services.GetRequiredService<ILoggerFactory>())),
         ]);
         builder.Services.AddSingleton<IReadOnlyList<Tier2.ITier2Results>>(services =>
         [

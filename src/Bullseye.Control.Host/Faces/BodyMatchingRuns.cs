@@ -2,8 +2,10 @@ using System.Text.Json;
 using Bullseye.Control.Domain.Faces;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Tier2;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.SmartSearch;
 using Bullseye.Control.Host.Store;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Bullseye.Control.Host.Faces;
 
@@ -97,6 +99,7 @@ public sealed class BodyMatchingRuns
     private readonly TimeProvider _time;
     private readonly Func<string, (int Height, double? Fps)?> _main;
     private readonly Func<Action, Task> _background;
+    private readonly ILogger _logger;
     private readonly Lock _gate = new();
     private Run? _run;
 
@@ -108,10 +111,11 @@ public sealed class BodyMatchingRuns
 
     /// <param name="module">The faces module: its manifest declares tier-2 work on person tracks.</param>
     /// <param name="main">A camera's main stream height and frame rate by id, null when unknown: readiness is counted in them.</param>
-    /// <param name="background">Runs a run's planning off the caller's thread; the thread pool unless said.</param>
+    /// <param name="background">Runs a run's planning off the caller's thread; a long-running task of its own unless said.</param>
+    /// <param name="loggers">Where a failed run says why; nowhere unless said.</param>
     public BodyMatchingRuns(ModuleManifest module, ObjectStore objects, EnrichmentStore enrichments, IdentityStore identities, FaceCalibrationStore calibration,
         FaceSightingStore sightings, EmbeddingStore embeddings, TimeProvider time, Func<string, (int Height, double? Fps)?>? main = null,
-        Func<Action, Task>? background = null)
+        Func<Action, Task>? background = null, ILoggerFactory? loggers = null)
     {
         _module = module ?? throw new ArgumentNullException(nameof(module));
         _tier2 = module.Tier2 ?? throw new ArgumentException("The module declares no tier-2 work.", nameof(module));
@@ -123,7 +127,8 @@ public sealed class BodyMatchingRuns
         _embeddings = embeddings ?? throw new ArgumentNullException(nameof(embeddings));
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _main = main ?? (_ => null);
-        _background = background ?? (plan => Task.Run(plan));
+        _background = background ?? (plan => Task.Factory.StartNew(plan, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default));
+        _logger = (loggers ?? NullLoggerFactory.Instance).CreateLogger(ControlLog.AiCategory);
     }
 
     public string ModuleId => _module.Id;
@@ -152,7 +157,21 @@ public sealed class BodyMatchingRuns
         }
 
         BodyMatchingReport started = run.Report();
-        _ = _background(() => Plan(run));
+        try
+        {
+            _ = _background(() => Plan(run));
+        }
+#pragma warning disable CA1031 // Any failure to start it: the run must never stay planning, refusing every later one.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            Fail(run, error);
+            lock (_gate)
+            {
+                return run.Report();
+            }
+        }
+
         return started;
     }
 
@@ -193,14 +212,22 @@ public sealed class BodyMatchingRuns
             }
         }
 #pragma warning disable CA1031 // Any failure, a bug's included: the run runs unobserved, and must never stay planning, refusing every later one.
-        catch (Exception)
+        catch (Exception error)
 #pragma warning restore CA1031
         {
-            lock (_gate)
-            {
-                run.State = Failed;
-            }
+            Fail(run, error);
         }
+    }
+
+    /// <summary>Marks the run failed and says why: the error's type and message only.</summary>
+    private void Fail(Run run, Exception error)
+    {
+        lock (_gate)
+        {
+            run.State = Failed;
+        }
+
+        ControlLog.BodyMatchingFailed(_logger, error.GetType().Name, error.Message);
     }
 
     /// <summary>
