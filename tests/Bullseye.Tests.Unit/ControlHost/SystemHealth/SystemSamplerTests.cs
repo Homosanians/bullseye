@@ -3,6 +3,7 @@ using Bullseye.Control.Domain.SystemHealth;
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.SystemHealth;
+using Bullseye.Tests.Unit.Media;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -169,16 +170,19 @@ public sealed class SystemSamplerTests
     public async Task Run_as_a_service_it_adds_a_point_every_five_seconds_and_stops_quietly()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
-        SystemSampler sampler = host.Services.GetRequiredService<SystemSampler>();
         MetricHistory history = host.Services.GetRequiredService<MetricHistory>();
-        int timers = host.Time.ActiveTimers;
+
+        // The sampler runs on a clock of its own: the host's other services arm timers on the host's clock on their own tasks, so a
+        // new timer there need not be the sampler's, and a tick given before the sampler armed its timer is lost.
+        var clock = new ManualTimeProvider(host.Time.GetUtcNow());
+        SystemSampler sampler = ActivatorUtilities.CreateInstance<SystemSampler>(host.Services, (TimeProvider)clock);
 
         await sampler.StartAsync(CancellationToken.None);
-        await host.Time.UntilAsync(time => time.ActiveTimers > timers);
-        host.Time.Advance(SystemSampler.Interval);
+        await clock.UntilAsync(time => time.ActiveTimers > 0);
+        clock.Advance(SystemSampler.Interval);
 
         // The tick's sample runs on its own task; a bound for a failing test only.
-        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var bound = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         while (history.Read(SeriesKey.Load, Tier.Fine, 0).Count == 0)
         {
             await Task.Delay(10, bound.Token);

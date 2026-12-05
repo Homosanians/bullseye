@@ -37,7 +37,7 @@ public sealed class MailServerStoreTests
 
         Assert.DoesNotContain(Marker, saved.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(Marker, new PasswordChange.Set(Marker).ToString(), StringComparison.Ordinal);
-        Assert.DoesNotContain(Marker, ControlHostFiles.AllText(host.DataDirectory), StringComparison.Ordinal);
+        Assert.DoesNotContain(Marker, await ControlHostFiles.AllTextAfterStopAsync(host), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -95,13 +95,19 @@ public sealed class MailServerStoreTests
     }
 }
 
-/// <summary>Reads every file under a directory, even one a writer holds open, as one text: what a thief of the disk would see.</summary>
+/// <summary>Reads every file under the host's data directory as one text: what a thief of the disk would see.</summary>
 internal static class ControlHostFiles
 {
-    public static string AllText(string directory)
+    /// <summary>
+    /// Stops the host first, then reads. The stop writes what still waits (the audit writer's queue, which only the host's clock moves
+    /// on), and while the host runs, any write to a database locks part of its <c>-shm</c> file against readers. The databases stay open
+    /// until the fixture is disposed, so their write-ahead logs are read too.
+    /// </summary>
+    public static async Task<string> AllTextAfterStopAsync(ControlHostFixture host)
     {
+        await host.StopAsync().WaitAsync(TimeSpan.FromMinutes(2));
         var all = new StringBuilder();
-        foreach (string path in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Where(path => !path.EndsWith(".lock", StringComparison.Ordinal)))
+        foreach (string path in Directory.EnumerateFiles(host.DataDirectory, "*", SearchOption.AllDirectories).Where(path => !path.EndsWith(".lock", StringComparison.Ordinal)))
         {
             using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var copy = new MemoryStream();

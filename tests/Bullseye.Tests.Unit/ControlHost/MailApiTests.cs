@@ -88,7 +88,7 @@ public sealed class MailApiTests
             // (MailKit's included), nor a byte of any file under the data location (the write-ahead log among them).
             Assert.DoesNotContain(PasswordMarker, answers, StringComparison.Ordinal);
             Assert.DoesNotContain(PasswordMarker, host.Logs.Text, StringComparison.Ordinal);
-            Assert.DoesNotContain(PasswordMarker, ControlHostFiles.AllText(host.DataDirectory), StringComparison.Ordinal);
+            Assert.DoesNotContain(PasswordMarker, await ControlHostFiles.AllTextAfterStopAsync(host), StringComparison.Ordinal);
         }
     }
 
