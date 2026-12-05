@@ -409,6 +409,10 @@ network, for example `192.0.2.1` or the subnet of the proxy's Docker network.
 - The two speak mutual TLS with one identity, which both find in `BULLSEYE_KEY_DIR` (`/data/keys`):
   the two must always be given the same key directory.
 - The control plane can stop and start again without the recorder noticing; the recording goes on.
+- The AI host listens for the control plane on a socket file, `/data/run/ai.sock` by default
+  (`BULLSEYE_AI_SOCKET`). When an AI host was killed and left the file behind, the next start
+  removes it; a socket another process still listens on, or anything there that is not a socket,
+  is left alone, and the AI host does not start (exit code 2, with the reason).
 - **On stop** (`docker compose stop`, or a `SIGTERM`), the supervisor asks both to stop and waits.
   The recorder completes its open segments first (within 9 seconds), the control plane gives the
   requests in flight 5 seconds, and the compose file gives the whole 30 seconds. Run without the
