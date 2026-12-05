@@ -50,10 +50,13 @@ public partial class PtzApiTests
         public ValueTask DisposeAsync() => Host.DisposeAsync();
     }
 
-    /// <summary>A rig whose camera's live picture is drawn from where its head really points, as the AI host's would be (<paramref name="picture"/> false: none).</summary>
-    private static async Task<StepRig> StepRigAsync(SimulatedPtz ptz, bool picture = false, PtzCapabilities? tested = null, PtzOptions? options = null)
+    /// <summary>
+    /// A rig whose camera's live picture is drawn from where its head really points, as the AI host's would be (<paramref name="picture"/> false: none). The
+    /// camera runs on <paramref name="cameraClock"/>, real time by default.
+    /// </summary>
+    private static async Task<StepRig> StepRigAsync(SimulatedPtz ptz, bool picture = false, PtzCapabilities? tested = null, PtzOptions? options = null, TimeProvider? cameraClock = null)
     {
-        var responder = new OnvifResponder(SimulatedCamera.PtzFull with { Ptz = ptz }, TimeProvider.System);
+        var responder = new OnvifResponder(SimulatedCamera.PtzFull with { Ptz = ptz }, cameraClock ?? TimeProvider.System);
         var calls = new ConcurrentQueue<string>();
         ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
         {

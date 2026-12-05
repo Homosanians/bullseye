@@ -744,8 +744,9 @@ public sealed class AutotrackService : BackgroundService
     }
 
     /// <summary>
-    /// Waits, up to a second of real time, until every follow's loop has taken what it was given so far; for tests, which move a clock of their own (a loop that
-    /// waits on that clock, as for an AI host's answer, needs the test to move it on).
+    /// For tests, which move a clock of their own: waits until every follow's loop has handled what it was given so far, or has ended, or waits on an AI host's
+    /// answer, which only that clock ends (<see cref="AiCallLimit"/>), so the test must move it on. Never on real time, which a loaded machine stretches: a
+    /// loop that has not taken its box yet is waited for, however slow. Throws after <see cref="SettleGuard"/>, so a loop stuck for good fails its test.
     /// </summary>
     internal async Task SettledAsync()
     {
@@ -754,10 +755,13 @@ public sealed class AutotrackService : BackgroundService
             var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             if (runner.Inbox.Writer.TryWrite(new Input.Mark(done)))
             {
-                await Task.WhenAny(done.Task, runner.Ended.Task, Task.Delay(TimeSpan.FromSeconds(1), TimeProvider.System)).ConfigureAwait(false);
+                await Task.WhenAny(done.Task, runner.Ended.Task, runner.WhenWaitingOnAi()).WaitAsync(SettleGuard, TimeProvider.System).ConfigureAwait(false);
             }
         }
     }
+
+    /// <summary>How long <see cref="SettledAsync"/> waits for a loop before it gives up and throws (real time, for tests only).</summary>
+    private static readonly TimeSpan SettleGuard = TimeSpan.FromMinutes(2);
 
     /// <summary>One box of the AI host's target stream: to its camera's follow, if any.</summary>
     internal void Accept(TargetBox box)
@@ -1268,8 +1272,15 @@ public sealed class AutotrackService : BackgroundService
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(timer.Token, cancellationToken);
         try
         {
-            // Waited for no longer than the limit, even by a link that does not heed its cancellation.
-            await call(linked.Token).WaitAsync(linked.Token).ConfigureAwait(false);
+            Task answer = call(linked.Token);
+
+            // An answer not in yet holds the follow's loop until the limit, on the box's clock: a test's SettledAsync must not wait for it.
+            using (answer.IsCompleted || !_runners.TryGetValue(cameraId, out Runner? runner) ? null : runner.WaitOnAi())
+            {
+                // Waited for no longer than the limit, even by a link that does not heed its cancellation.
+                await answer.WaitAsync(linked.Token).ConfigureAwait(false);
+            }
+
             return AiOutcome.Answered;
         }
         catch (Exception error) when (error is AiHostUnavailableException || error is OperationCanceledException && !cancellationToken.IsCancellationRequested)
@@ -1588,7 +1599,10 @@ public sealed class AutotrackService : BackgroundService
     /// <summary>One follow's loop and what it keeps between inputs.</summary>
     private sealed class Runner : IDisposable
     {
+        private readonly Lock _aiGate = new();
         private readonly CancellationTokenSource _return = new();
+        private int _aiWaits;
+        private TaskCompletionSource _waitingOnAi = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly CancellationTokenSource _renewal;
         private Input.End? _pendingEnd;
         private int _check;
@@ -1677,6 +1691,38 @@ public sealed class AutotrackService : BackgroundService
         }
 
         public bool TakeCheck() => Interlocked.Exchange(ref _check, 0) != 0;
+
+        /// <summary>A call to the AI host of this camera waits for its answer until the result is disposed (<see cref="WhenWaitingOnAi"/>).</summary>
+        public Unsubscriber WaitOnAi()
+        {
+            lock (_aiGate)
+            {
+                if (++_aiWaits == 1)
+                {
+                    _waitingOnAi.TrySetResult();
+                }
+            }
+
+            return new Unsubscriber(() =>
+            {
+                lock (_aiGate)
+                {
+                    if (--_aiWaits == 0)
+                    {
+                        _waitingOnAi = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    }
+                }
+            });
+        }
+
+        /// <summary>Done while a call to the AI host of this camera waits for its answer, and as soon as one does: for a test's SettledAsync.</summary>
+        public Task WhenWaitingOnAi()
+        {
+            lock (_aiGate)
+            {
+                return _waitingOnAi.Task;
+            }
+        }
 
         /// <summary>
         /// A new start takes this follow's place: a return under way is cancelled (a person's click wins). False when the end has already let the camera go and
