@@ -51,14 +51,17 @@ public sealed record BodyMatchingReport(
     bool TooFewPeople);
 
 /// <summary>
-/// Measures how well body vectors tell one person from another across cameras and days, for an admin to decide on cross-camera
-/// matching before any is built:
+/// Measures how well the image vectors stored for person tracks tell one person from another across cameras and days, for an admin
+/// to decide on cross-camera matching before any is built:
 /// <list type="bullet">
 /// <item>The truth is the window's person tracks a clear face named (<see cref="FaceSightingStore"/>'s search key), each once, whatever
 /// their age within the window: a track reviewed wrong for its person, marked Not &lt;name&gt;, or whose faces name two people is left out.</item>
 /// <item>The stored arm (<see cref="StoredArm"/>) scores the image vectors already stored for those tracks (<see cref="BodyMatching"/>),
 /// with the pairs of one picture (<see cref="GaitReadiness.OnePicture"/>) as more pairs surely of two persons.</item>
 /// <item>Hops count each person's walks between two cameras; readiness counts the tracks a gait model could read.</item>
+/// <item>No figure is one person's: under <see cref="LeastPeople"/> people the arms and hops are empty, a hop row needs
+/// <see cref="LeastHopsSeen"/> walks by <see cref="LeastHopPeople"/> people, and a spread's percentiles
+/// <see cref="BodyMatching.LeastScoredForSpread"/> scored pairs.</item>
 /// </list>
 /// It reads only: no job is queued, nothing is written and nothing is deleted. It runs in the background (<see cref="Start"/> answers at
 /// once), one run at a time; only the latest is kept, in memory, so a restart forgets it.

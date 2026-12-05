@@ -50,8 +50,8 @@ public sealed record ArmResult(string Arm, double? ThresholdAt1, double? Thresho
     int OnePictureFound);
 
 /// <summary>
-/// How well body vectors tell one person from another across cameras and days: scores every pair of truth tracks, sets thresholds
-/// from the pairs known to be two persons and counts how many pairs of one person pass them, bucket by bucket. Pure.
+/// How well image vectors of person tracks tell one person from another across cameras and days: scores every pair of truth tracks,
+/// sets thresholds from the pairs known to be two persons and counts how many pairs of one person pass them, bucket by bucket. Pure.
 /// </summary>
 public static class BodyMatching
 {
