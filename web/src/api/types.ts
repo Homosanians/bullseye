@@ -1681,6 +1681,7 @@ export interface HealthAlert {
   severity: 'info' | 'warning' | 'error';
   message: string;
   cameraId: string | null;
+  moduleId?: string | null;
   since: string;
 }
 

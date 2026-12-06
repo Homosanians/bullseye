@@ -5,6 +5,8 @@ using System.Text.Json.Nodes;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Host.AiLoad;
 using Bullseye.Control.Host.Api;
+using Bullseye.Control.Host.Events;
+using Bullseye.Control.Host.Health;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.SystemHealth;
 using Bullseye.Control.Host.Tier2;
@@ -320,6 +322,34 @@ public sealed class AiLoadTests
         HealthAlertModel alert = Assert.Single(health.Alerts, alert => alert.Kind == AlertKinds.AiModuleStuck);
         Assert.Equal("error", alert.Severity);
         Assert.Contains("Licence plates", alert.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Two_modules_in_trouble_are_two_problems_and_two_events_each_naming_its_module()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        HealthAlertEvents events = host.Services.GetRequiredService<HealthAlertEvents>();
+        await host.SyncAsync();
+        events.Pass();
+        host.Time.Advance(HealthAlertEvents.SettleTime);
+        await host.SyncAsync();
+
+        AiLoadSampler sampler = host.Services.GetRequiredService<AiLoadSampler>();
+        long now = host.Time.GetUtcNow().ToUnixTimeMilliseconds();
+        var ai = new AiWire.AiStatusReply { StartId = "s1" };
+        ai.Modules.Add(new AiWire.ModuleStatus { Module = "plates", State = "failed", StuckSinceUnixMs = now });
+        ai.Modules.Add(new AiWire.ModuleStatus { Module = "faces", State = "failed", StuckSinceUnixMs = now });
+        host.Services.GetRequiredService<SystemFacts>().Set(new SystemFactsReading(null, null, ai, null, null, now));
+        sampler.SampleOnce();
+
+        HealthModel health = host.Services.GetRequiredService<HealthReport>().Now();
+        HealthAlertModel[] stuck = [.. health.Alerts.Where(alert => alert.Kind == AlertKinds.AiModuleStuck).OrderBy(alert => alert.ModuleId, StringComparer.Ordinal)];
+        Assert.Equal(["faces", "plates"], stuck.Select(alert => alert.ModuleId));
+        Assert.All(stuck, alert => Assert.Null(alert.CameraId));
+
+        // Kept as a system event each: the second module's problem is never taken for the first's.
+        events.Pass();
+        Assert.Equal(2, host.Services.GetRequiredService<OpenEvents>().Open().Count(e => e.Kind == "ai_module_stuck"));
     }
 
     private static AiLoadSampler Sampler(AiLoadRing ring, SystemFacts facts, ManualTimeProvider time) =>
