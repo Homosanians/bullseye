@@ -36,7 +36,9 @@ public sealed record AiLoadFigureModel(string Id, string Label, string Unit, str
 /// <paramref name="RateUnit"/> (<c>frames</c> or <c>jobs</c>) a second; skipped (the detector's frames, busy and rate cap) and errors a
 /// minute; job times in ms (the detector's are the median and the 95th percentile of its frames since the last sample, all cameras). <paramref name="OverUsual"/>: its load of the last 10 minutes is
 /// far over its usual. <paramref name="Spark"/> is its CPU and accelerator load over the last 24 h, a point every
-/// <paramref name="SparkStepMs"/> from <paramref name="SparkStartUnixMs"/>. Null: not measured yet.
+/// <paramref name="SparkStepMs"/> from <paramref name="SparkStartUnixMs"/>. <paramref name="BackgroundSecondsPerMinute"/>, a module's only: of
+/// its CPU and accelerator, the seconds a minute of work asked for on old footage (catch-up, re-index, measure), which
+/// <paramref name="OverUsual"/> leaves out. Null: not measured yet.
 /// </summary>
 public sealed record AiLoadSourceModel(
     string Id,
@@ -62,7 +64,8 @@ public sealed record AiLoadSourceModel(
     int SparkStepMs,
     IReadOnlyList<double?> Spark,
     IReadOnlyList<AiLoadFigureModel> Figures,
-    IReadOnlyList<AiLoadCameraModel> Cameras);
+    IReadOnlyList<AiLoadCameraModel> Cameras,
+    double? BackgroundSecondsPerMinute = null);
 
 /// <summary>
 /// The second look at skipped moments (<c>detection.recheck_skipped</c>) now: the moments waiting, the footage they hold in seconds and when the
@@ -101,7 +104,7 @@ public static class AiLoadApi
     /// <summary>The series a row may have, besides its own figures.</summary>
     public static readonly IReadOnlyList<string> Metrics =
     [
-        "load", "cpu", "accelerator", "memory", "rate", "skipped", "skipped_busy", "skipped_rate", "errors", "queue", "p50", "p95", "restarts",
+        "load", "cpu", "accelerator", "background", "memory", "rate", "skipped", "skipped_busy", "skipped_rate", "errors", "queue", "p50", "p95", "restarts",
         .. AiLoadFrameWindow.DetectorMetrics.Except(["p50", "p95"]), .. AiLoadFrameWindow.ModuleMetrics,
     ];
 
@@ -180,7 +183,8 @@ public static class AiLoadApi
                         camera.Id, cameraNames[camera.Id], camera.AnalysedPerSecond, camera.SkippedBusyPerMinute, camera.SkippedRatePerMinute,
                         camera.FrameGapMsP50, camera.FrameGapMsP95, camera.FrameGapMsMax, camera.LookbackFramesPerWake,
                         camera.ShadowEarlyPerMinute, camera.ShadowEarlyMs, camera.ShadowRescuedPerMinute, camera.ShadowEarlyTotal, camera.ShadowRescuedTotal)),
-                ]));
+                ],
+                source.BackgroundSecondsPerMinute));
         }
 
         AiLoadRecheckModel? recheck = now.Recheck is { Status: var status, Trend: var trend }
