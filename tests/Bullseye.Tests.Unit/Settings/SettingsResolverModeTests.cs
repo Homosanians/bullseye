@@ -12,8 +12,8 @@ public sealed class SettingsResolverModeTests
 {
     private static readonly PtzCapabilities Tested = new() { CanMove = true, CanReportPosition = true, HomeWorks = true, TestedAt = DateTimeOffset.UnixEpoch };
 
-    /// <summary>Steps, nothing read back, no working home: autotrack is experimental and follows only when the camera itself is switched on.</summary>
-    private static readonly PtzCapabilities Experimental = new() { CanMove = true, TestedAt = DateTimeOffset.UnixEpoch };
+    /// <summary>Tested: nothing read back, no working home. Bullseye has no way to bring it home, so it never follows.</summary>
+    private static readonly PtzCapabilities NoWayHome = new() { CanMove = true, TestedAt = DateTimeOffset.UnixEpoch };
 
     private static StoredSettings Stored(SettingsLayer global, SettingsLayer? camera = null) => new(
         global,
@@ -21,7 +21,7 @@ public sealed class SettingsResolverModeTests
         [],
         new Dictionary<string, long>());
 
-    private static bool Automatic(StoredSettings stored, SettingsLayer? mode, PtzCapabilities capabilities) =>
+    private static bool Automatic(StoredSettings stored, SettingsLayer? mode, PtzCapabilities? capabilities) =>
         AutotrackDefault.Automatic(stored.Resolve("gate"), stored.Resolve("gate", mode), capabilities);
 
     [Fact]
@@ -62,20 +62,32 @@ public sealed class SettingsResolverModeTests
     }
 
     [Fact]
-    public void A_mode_never_switches_on_an_experimental_camera_its_own_layer_leaves_off()
+    public void A_camera_with_no_way_home_never_follows_whatever_switches_it_on()
     {
         var on = new SettingsLayer { AutotrackEnabled = true };
-        var off = new SettingsLayer { AutotrackEnabled = false };
 
-        // On globally only: an experimental camera does not follow, and Away's on does not change that.
-        Assert.False(Automatic(Stored(on), on, Experimental));
-        Assert.False(Automatic(Stored(on), null, Experimental));
+        // On globally, on the camera's own layer (a value the old experimental autotrack left), and in Away: none of them makes it follow.
+        foreach (StoredSettings stored in new[] { Stored(on), Stored(SettingsLayer.Empty, on), Stored(on, on) })
+        {
+            Assert.False(Automatic(stored, null, NoWayHome));
+            Assert.False(Automatic(stored, on, NoWayHome));
+            Assert.False(AutotrackDefault.Enabled(stored.Resolve("gate"), NoWayHome));
+        }
+    }
 
-        // Switched on on the camera itself: it follows, in Away as without a mode; Home's off still bites.
-        StoredSettings own = Stored(SettingsLayer.Empty, on);
-        Assert.True(Automatic(own, null, Experimental));
-        Assert.True(Automatic(own, on, Experimental));
-        Assert.False(Automatic(own, off, Experimental));
+    [Fact]
+    public void A_camera_that_reports_where_it_points_or_whose_home_works_follows_by_the_switches_as_before()
+    {
+        var on = new SettingsLayer { AutotrackEnabled = true };
+        PtzCapabilities homeOnly = new() { CanMove = true, HomeWorks = true, TestedAt = DateTimeOffset.UnixEpoch };
+        PtzCapabilities positionOnly = new() { CanMove = true, CanReportPosition = true, TestedAt = DateTimeOffset.UnixEpoch };
+
+        foreach (PtzCapabilities? capabilities in new[] { Tested, homeOnly, positionOnly, PtzCapabilities.Untested, null })
+        {
+            Assert.True(AutotrackDefault.Enabled(Stored(on).Resolve("gate"), capabilities));
+            Assert.True(Automatic(Stored(on), null, capabilities));
+            Assert.False(Automatic(Stored(on), new SettingsLayer { AutotrackEnabled = false }, capabilities));
+        }
     }
 
     [Fact]

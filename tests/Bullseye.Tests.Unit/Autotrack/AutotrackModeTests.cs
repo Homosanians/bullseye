@@ -139,35 +139,21 @@ public sealed class AutotrackModeTests
     }
 
     [Fact]
-    public async Task SwitchOffEndsFollowWithoutMoveWhenPositionUnknown()
+    public async Task AwayStartsNothingOnACameraWithNoWayHome()
     {
-        // A camera like Fence: steps only, nothing read back, no home of its own. Autotrack is experimental there, and the rig switches it on on the camera.
+        // Steps only, nothing read back, no home of its own: Bullseye could not bring it back, so it never follows, even switched on on the camera itself.
         await using Rig rig = await ModesAsync(
             new SimulatedPtz { ReportsPosition = false, HomeClaimed = false },
             new PtzCapabilities { CanMove = true, CanSavePreset = true, CanMoveDiagonally = true, TestedAt = DateTimeOffset.UnixEpoch });
-        PtzService ptz = rig.Host.Services.GetRequiredService<PtzService>();
-        PtzHolder person = PtzHolder.Session("alice");
-
-        // A preset the box can't undo: the camera's position is unknown.
-        PtzActionResult saved = await ptz.SavePresetAsync("gate", person, "Gate", null, CancellationToken.None);
-        await ptz.GoToPresetAsync("gate", person, saved.Preset!.Key, CancellationToken.None);
-        rig.Leases.Release("gate", person);
-        Assert.True(ptz.PositionUnknown("gate"));
-
-        // A return preset: a return would go there, and nothing would count the camera home after it.
-        rig.Set(new() { ["autotrack.return_preset"] = saved.Preset.Key });
-
-        Switch(rig, BuiltInModes.Away);
-        Assert.Equal(AutotrackRuleOutcome.Started, (await AutomaticAsync(rig)).Outcome);
-        await rig.Autotrack.SettledAsync();
+        rig.Set(new() { ["autotrack.enabled"] = true });
         int moves = MovesSent(rig);
 
-        Switch(rig, BuiltInModes.Home);
-        await rig.UntilAsync(() => Ended(rig) is not null && rig.Leases.Current("gate") is null, "the end, and the camera let go", TimeSpan.Zero);
+        Switch(rig, BuiltInModes.Away);
 
-        Assert.Equal(AutotrackService.Reason(FollowEnd.Stopped), Ended(rig)!.Reason);
+        Assert.Equal(AutotrackRuleOutcome.Off, (await AutomaticAsync(rig)).Outcome);
+        await rig.Autotrack.SettledAsync();
+        Assert.Empty(rig.Autotrack.Following);
         Assert.Equal(moves, MovesSent(rig));
-        Assert.True(ptz.PositionUnknown("gate"));
     }
 
     [Fact]
