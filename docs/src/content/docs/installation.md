@@ -412,7 +412,10 @@ network, for example `192.0.2.1` or the subnet of the proxy's Docker network.
 - The AI host listens for the control plane on a socket file, `/data/run/ai.sock` by default
   (`BULLSEYE_AI_SOCKET`). When an AI host was killed and left the file behind, the next start
   removes it; a socket another process still listens on, or anything there that is not a socket,
-  is left alone, and the AI host does not start (exit code 2, with the reason).
+  is left alone, and the AI host does not start (exit code 2, with the reason). The recorder treats
+  its analysis feed socket, `/data/run/media-feed.sock` (`BULLSEYE_MEDIA_FEED_SOCKET`), the same way,
+  except that a path it cannot use costs only the analysis feed: the recorder starts, records, and
+  gives the reason in its status.
 - **On stop** (`docker compose stop`, or a `SIGTERM`), the supervisor asks both to stop and waits.
   The recorder completes its open segments first (within 9 seconds), the control plane gives the
   requests in flight 5 seconds, and the compose file gives the whole 30 seconds. Run without the

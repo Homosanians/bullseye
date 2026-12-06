@@ -573,9 +573,10 @@ public static class ServeHost
     }
 
     /// <summary>
-    /// Makes the feed socket's directory for its owner only when it is not there, and removes a socket a process before this
-    /// one left. A directory that is there and open to others is refused, not narrowed: it may be a shared one such as
-    /// <c>/tmp</c>, whose mode is not ours to change.
+    /// Makes the feed socket's directory for its owner only when it is not there, and removes a socket node an earlier process
+    /// left there that nobody listens on (<see cref="StaleSocket"/>); a socket another process listens on, or anything there that
+    /// is not a socket, is left as it is and costs the feed. A directory that is there and open to others is refused, not
+    /// narrowed: it may be a shared one such as <c>/tmp</c>, whose mode is not ours to change.
     /// </summary>
     /// <returns>Null when the socket can be listened on; otherwise why not, for the log.</returns>
     private static string? PrepareFeedSocket(string socketPath)
@@ -611,13 +612,23 @@ public static class ServeHost
             {
                 return "its directory can be reached by others than its owner: make it for its owner only (chmod 700) or name another with BULLSEYE_MEDIA_FEED_SOCKET";
             }
-
-            // A socket file outlives its process; listening on its path again needs it gone.
-            File.Delete(socketPath);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return $"its directory cannot be made or the old socket removed ({error.GetType().Name})";
+            return $"its directory cannot be made ({error.GetType().Name})";
+        }
+
+        try
+        {
+            StaleSocket.Clear(socketPath, "BULLSEYE_MEDIA_FEED_SOCKET");
+        }
+        catch (IOException error)
+        {
+            return error.Message;
+        }
+        catch (UnauthorizedAccessException error)
+        {
+            return $"the old socket there cannot be removed ({error.GetType().Name})";
         }
 
         // Bound once here and let go, so that a place that takes no socket (a network share, a file system that refuses
