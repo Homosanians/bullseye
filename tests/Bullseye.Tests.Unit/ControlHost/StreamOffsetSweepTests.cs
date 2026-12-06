@@ -186,6 +186,31 @@ public sealed class StreamOffsetSweepTests : IDisposable
     }
 
     [Fact]
+    public async Task A_refusal_the_job_is_asked_again_after_is_no_attempt_and_adds_no_back_off()
+    {
+        Track(Now.AddMinutes(-10), seconds: 6);
+        Assert.Equal(1, _sweep.Pass());
+
+        // The AI host measures one camera at a time, and its configuration may lag: busy and not-allowed refusals put the job back, unread.
+        foreach (string reason in new[] { "busy", "read_not_allowed", "busy" })
+        {
+            _runner.Answer = job => new Tier2Reply { JobId = job.JobId, State = "refused", Reason = reason };
+            Assert.NotEmpty(await DispatchAsync());
+            Assert.True(_jobs.Any());
+            _logs.Time.Advance(TimeSpan.FromMinutes(2));
+        }
+
+        // The one real attempt measures nothing: the next waits the first back-off, not a longer one.
+        _runner.Answer = job => new Tier2Reply { JobId = job.JobId, State = "done", Reason = "no_change" };
+        await DispatchAsync();
+        Assert.False(_jobs.Any());
+        _logs.Time.Advance(StreamOffsets.FirstRetry - TimeSpan.FromMinutes(1));
+        Assert.Equal(0, _sweep.Pass());
+        _logs.Time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(1, _sweep.Pass());
+    }
+
+    [Fact]
     public async Task An_offset_job_dropped_before_it_ran_backs_off_like_one_that_measured_nothing()
     {
         Track(Now.AddMinutes(-10), seconds: 6);
