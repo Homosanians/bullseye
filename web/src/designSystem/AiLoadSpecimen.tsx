@@ -27,6 +27,16 @@ interface Row {
 
 const ROWS: Row[] = [{ id: 'detection', name: 'Detection', cpu: '4.2 s/min' }];
 
+/** A module's day: its CPU and accelerator, and the part of them on old footage (a re-index in the afternoon). */
+const part = (share: number) => DAY.map((value) => (value === null ? null : value * share));
+const CPU = part(0.4);
+const ACCELERATOR = part(0.6);
+const OLD_FOOTAGE = DAY.map((value, i) =>
+  value === null ? null : i > 80 && i < 110 ? value * 0.7 : 0,
+);
+const START = LOAD.sources[0]?.sparkStartUnixMs ?? NOW;
+const STEP = LOAD.sources[0]?.sparkStepMs ?? 600_000;
+
 export function AiLoadSpecimen() {
   const api = useMemo(() => createApiClient({ fetch: createMockControlPlane(NOW).fetch }), []);
   const good: TableColumn<Row>[] = [
@@ -76,6 +86,40 @@ export function AiLoadSpecimen() {
             <Table label="Chart in a row" columns={bad} rows={ROWS} rowKey={(row) => row.id} />
           ),
           why: 'a TimeChart squeezed into a cell: its scales and legend do not fit, and the figure is gone.',
+        }}
+      />
+      <DoDont
+        stacked
+        good={{
+          example: (
+            <TimeChart
+              label="On old footage, Licence plates"
+              startMs={START}
+              stepMs={STEP}
+              areas={[
+                { key: 'background', label: 'On old footage', color: 2, values: OLD_FOOTAGE },
+              ]}
+              leftUnit="s/min"
+            />
+          ),
+          why: "a module's work on old footage as a chart of its own, beside the CPU and accelerator chart it is a part of.",
+        }}
+        bad={{
+          example: (
+            <TimeChart
+              label="CPU, accelerator and old footage stacked"
+              startMs={START}
+              stepMs={STEP}
+              stacked
+              areas={[
+                { key: 'cpu', label: 'CPU', color: 1, values: CPU },
+                { key: 'accelerator', label: 'Accelerator', color: 2, values: ACCELERATOR },
+                { key: 'background', label: 'On old footage', color: 3, values: OLD_FOOTAGE },
+              ]}
+              leftUnit="s/min"
+            />
+          ),
+          why: 'stacked on the load it is a part of: the re-index is counted twice and the load looks higher than it is.',
         }}
       />
     </div>

@@ -140,6 +140,11 @@ its module was switched off for that camera.
   [Re-analyse footage](modules.md#re-analyse-footage).
 - **System**, **Look again at skipped moments**: what waits, what was looked at and found later,
   and what was dropped.
+- **System**, **AI load**: open a module's row. **On old footage** is how many of its seconds of
+  work a minute went to work on old footage (re-analysis, catch-up, a measurement), with a chart of
+  its own over the day. It is part of the module's CPU and accelerator load, so the load and the
+  day's sparkline still show it. It never counts towards the problem "An AI module works far over
+  its usual load": see [AI modules](health.md#ai-modules).
 
 ## Its settings
 
