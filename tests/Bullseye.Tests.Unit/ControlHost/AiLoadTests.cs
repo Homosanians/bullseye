@@ -407,6 +407,77 @@ public sealed class AiLoadTests
         Assert.True(Over([.. Enumerable.Repeat(100.0, 2), .. Enumerable.Repeat(30.0, 3), .. Enumerable.Repeat(70.0, 5)]));
     }
 
+    /// <summary>A whole day of plates' load and the part of it on old footage, a minute each, ending at minute 1439; <paramref name="minute"/> gets the minutes left to the end (1: the last).</summary>
+    private static void DayOf(AiLoadRing ring, long start, Func<int, (double Load, double Background)> minute)
+    {
+        for (int at = 0; at < AiLoadRing.Slots; at++)
+        {
+            (double load, double background) = minute(AiLoadRing.Slots - at);
+            ring.Record(start + (at * 60_000L), new Dictionary<string, double?> { ["plates.load"] = load, ["plates.background"] = background });
+        }
+    }
+
+    [Fact]
+    public void Work_on_old_footage_never_raises_the_alarm_nor_lifts_the_usual_but_live_overload_still_does()
+    {
+        using var directory = new TempDirectory();
+        var time = new ManualTimeProvider(T0);
+        var ring = new AiLoadRing(Path.Combine(directory.Path, "ai-load.bin"), NullLogger<AiLoadRing>.Instance);
+        ring.Load(T0.ToUnixTimeMilliseconds());
+        var facts = new SystemFacts();
+        AiLoadSampler sampler = Sampler(ring, facts, time);
+        long start = T0.ToUnixTimeMilliseconds();
+        long now = start + ((AiLoadRing.Slots - 1) * 60_000L);
+        bool Raised()
+        {
+            var ai = new AiWire.AiStatusReply { StartId = "s1" };
+            ai.Modules.Add(new AiWire.ModuleStatus { Module = "plates", State = "loaded" });
+            facts.Set(new SystemFactsReading(null, null, ai, null, null, now, Stamp: 0));
+            sampler.SampleOnce();
+            return sampler.Troubles.Any(trouble => trouble.Source == "plates" && !trouble.Stuck);
+        }
+
+        // A quiet day at 2 s/min, then a re-index an admin started: 60 s/min for ten minutes, all of it on old footage. No alarm.
+        DayOf(ring, start, left => left <= 10 ? (60, 58) : (2, 0));
+        Assert.False(sampler.OverUsual("plates", now));
+        Assert.False(Raised());
+
+        // The same 60 s/min of live work is far over its usual: the alarm.
+        DayOf(ring, start, left => left <= 10 ? (60, 0) : (2, 0));
+        Assert.True(sampler.OverUsual("plates", now));
+        Assert.True(Raised());
+
+        // A day of catch-up bursts (one minute in ten at 18, 16 of it old footage) is no usual live load: 20 s/min of live work is still far over.
+        DayOf(ring, start, left => left <= 10 ? (20, 0) : left % 10 == 0 ? (18, 16) : (2, 0));
+        Assert.True(sampler.OverUsual("plates", now));
+
+        // Minutes kept before the background was counted apart have no background series: read as all live, as they were.
+        Day(ring, start, [.. Enumerable.Repeat(60.0, 10)]);
+        Assert.True(sampler.OverUsual("plates", now));
+    }
+
+    [Fact]
+    public void A_modules_time_on_old_footage_is_its_own_figure_and_series_within_its_load()
+    {
+        var builder = new AiLoadBuilder();
+        ModuleManifest plates = Registry(ModuleManifestTests.Plates()).Find("plates")!;
+        AiWire.AiStatusReply Status(double cpu, double accelerator, double background)
+        {
+            var ai = new AiWire.AiStatusReply { StartId = "s1" };
+            ai.Modules.Add(new AiWire.ModuleStatus { Module = "plates", State = "loaded", CpuSecondsTotal = cpu, AcceleratorSecondsTotal = accelerator, BackgroundSecondsTotal = background });
+            return ai;
+        }
+
+        builder.Sample(Status(0, 0, 0), 0, "Detection", [plates], new Dictionary<string, int>(), (_, _) => null);
+        (AiLoadNow now, Dictionary<string, double?> values) = builder.Sample(Status(1, 2, 2.5), 10_000, "Detection", [plates], new Dictionary<string, int>(), (_, _) => null);
+
+        // 3 s of work in 10 s is 18 s/min, 15 of them on old footage: the load stays the whole, the background is said beside it.
+        AiLoadSourceNow row = now.Sources[1];
+        Assert.Equal((18.0, 15.0), (row.Load!.Value, row.BackgroundSecondsPerMinute!.Value));
+        Assert.Equal((18.0, 15.0), (values["plates.load"]!.Value, values["plates.background"]!.Value));
+        Assert.Contains("background", AiLoadApi.Metrics);
+    }
+
     [Fact]
     public void Less_than_half_a_day_measured_is_no_usual_load_to_be_over()
     {

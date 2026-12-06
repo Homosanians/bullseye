@@ -55,7 +55,8 @@ public sealed record AiLoadSourceNow(
     double? JobMsP95,
     int? Restarts,
     IReadOnlyList<AiLoadFigureNow> Figures,
-    IReadOnlyList<AiLoadCameraNow> Cameras)
+    IReadOnlyList<AiLoadCameraNow> Cameras,
+    double? BackgroundSecondsPerMinute = null)
 {
     /// <summary>CPU and accelerator seconds a minute together: what the sparkline and the "over its usual load" check read.</summary>
     public double? Load => CpuSecondsPerMinute is null && AcceleratorSecondsPerMinute is null ? null : (CpuSecondsPerMinute ?? 0) + (AcceleratorSecondsPerMinute ?? 0);
