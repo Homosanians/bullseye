@@ -160,11 +160,11 @@ public sealed class AiHostStaleSocketTests : IDisposable
     }
 }
 
-/// <summary>A test of the Linux host's socket path, run where the machine can also connect a Unix socket; skipped with the reason elsewhere.</summary>
+/// <summary>A test of a Linux host's socket path, run where the machine can also connect a Unix socket; skipped with the reason elsewhere.</summary>
 internal sealed class LinuxSocketFactAttribute : FactAttribute
 {
     public LinuxSocketFactAttribute()
     {
-        Skip = OperatingSystem.IsLinux() ? AiLinkRig.UnixSocketSkipReason : "The AI host clears a stale socket on Linux only, where it listens on one; the CI's Linux runs this test.";
+        Skip = OperatingSystem.IsLinux() ? AiLinkRig.UnixSocketSkipReason : "A stale socket is cleared on Linux only, where the hosts listen on one; the CI's Linux runs this test.";
     }
 }
