@@ -14,8 +14,6 @@ import { activeReindex, reindexPercent, useReindexState } from '../reindexProgre
 import { Chip } from '../../components/Chip';
 import { Collapsible } from '../../components/Collapsible';
 import { Icon } from '../../components/Icon';
-import { ErrorAlert } from '../../screens/ErrorAlert';
-import { describeError } from '../../screens/errors';
 import { LoadFailure } from '../../components/LoadFailure';
 import { TitleCount } from '../../components/TitleCount';
 import { ResultsSkeleton } from '../../screens/search/EventResults';
@@ -192,13 +190,18 @@ export function RankedResults({
     };
     return (
       <LoadFailure error={read.error} onRetry={retry}>
-        <div className={searchStyles.state}>
-          <ErrorAlert className={searchStyles.stateError}>
-            {t('search.failed', { reason: describeError(read.error).title })}
-          </ErrorAlert>
-          <Button className={searchStyles.touch} onClick={retry}>
-            {t('search.tryAgain')}
-          </Button>
+        {/* One plain sentence and Try again (patterns/events.md, The results): never the box's own words. */}
+        <div className={searchStyles.state} role="alert">
+          <Callout
+            tone="danger"
+            action={
+              <Button variant="link" className={searchStyles.touch} onClick={retry}>
+                {t('search.tryAgain')}
+              </Button>
+            }
+          >
+            {t('search.failed')}
+          </Callout>
         </div>
       </LoadFailure>
     );

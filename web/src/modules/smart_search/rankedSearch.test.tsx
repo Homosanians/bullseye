@@ -96,6 +96,39 @@ async function rankedResults(): Promise<HTMLElement[]> {
 
 const address = () => new URLSearchParams(window.location.hash.split('?')[1]);
 
+test('a sentence search that failed says so in Bullseye’s words with Try again, never the box’s own', async () => {
+  const mock = createMockControlPlane(NOW, { modelsFor: ['smart_search'] });
+  const state = { failing: true };
+  const api = createApiClient({
+    fetch: (input, init) =>
+      state.failing && input.includes('/smart-search/search')
+        ? Promise.resolve(
+            new Response(
+              JSON.stringify({
+                type: 'urn:bullseye:problem:internal',
+                title: 'Something failed on the server',
+                status: 500,
+                detail: 'Trace 0af7651916cd43dd8448eb211c80319c.',
+              }),
+              { status: 500, headers: { 'Content-Type': 'application/problem+json' } },
+            ),
+          )
+        : mock.fetch(input, init),
+  });
+  await api.updateSettings({ values: { 'analysis.smart_search': true } });
+  const user = renderEvents(api, `?show=all&describe=${encodeURIComponent('red jacket')}`);
+
+  const alert = await screen.findByRole('alert');
+  await waitFor(() => {
+    expect(alert).toHaveTextContent('Bullseye could not run this search.');
+  });
+  expect(alert).not.toHaveTextContent(/Something failed on the server|Trace/);
+
+  state.failing = false;
+  await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+  expect((await rankedResults()).length).toBeGreaterThan(0);
+}, 120_000);
+
 test('while older footage is reindexed, the results say so with its progress and still show', async () => {
   const { api } = await box();
   renderEvents(api, `?show=all&describe=${encodeURIComponent('red jacket')}`);

@@ -2371,7 +2371,7 @@ export const english = {
       results: 'Results',
       none: 'Nothing matches',
       noneHint: 'Try other words, a longer time range or fewer filters.',
-      failed: 'Search failed. {reason}.',
+      failed: 'Bullseye could not run this search.',
       tryAgain: 'Try again',
       reasonAttribute: '{attribute}: {value}, {strength} {score}',
       reasonDescribes: 'Matches your words, {strength} {score}',
