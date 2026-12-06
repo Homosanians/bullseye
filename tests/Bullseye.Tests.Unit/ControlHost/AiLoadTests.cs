@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Host.AiLoad;
 using Bullseye.Control.Host.Api;
@@ -349,7 +350,8 @@ public sealed class AiLoadTests
 
         // Kept as a system event each: the second module's problem is never taken for the first's.
         events.Pass();
-        Assert.Equal(2, host.Services.GetRequiredService<OpenEvents>().Open().Count(e => e.Kind == "ai_module_stuck"));
+        BoxEvent[] open = [.. host.Services.GetRequiredService<OpenEvents>().Open().Where(e => e.Kind == "ai_module_stuck")];
+        Assert.Equal(["faces", "plates"], open.Select(e => EventsApi.Model(e).ModuleId).Order(StringComparer.Ordinal));
     }
 
     private static AiLoadSampler Sampler(AiLoadRing ring, SystemFacts facts, ManualTimeProvider time) =>

@@ -2025,6 +2025,8 @@ export interface BoxEventModel {
   count?: number;
   /** Seconds of recorded video a camera health problem lost while it was open; absent for any other event. */
   lostSeconds?: number;
+  /** The AI module a server event is of (a module stuck, or far over its usual load); absent for any other event. */
+  moduleId?: string;
 }
 /** The ranges a camera's health strip offers (`GET devices/{id}/health?range=`). */
 export const CAMERA_HEALTH_RANGES = ['24h', '7d', '30d'] as const;

@@ -1443,7 +1443,8 @@ export function isBoxEvent(value: unknown): value is BoxEventModel {
     (value.ended === undefined || isString(value.ended)) &&
     (value.reason === undefined || isString(value.reason)) &&
     (value.count === undefined || isNumber(value.count)) &&
-    (value.lostSeconds === undefined || isNumber(value.lostSeconds))
+    (value.lostSeconds === undefined || isNumber(value.lostSeconds)) &&
+    (value.moduleId === undefined || isString(value.moduleId))
   );
 }
 

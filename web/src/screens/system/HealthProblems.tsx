@@ -16,6 +16,7 @@ import { Skeleton, SkeletonGroup } from '../../components/Skeleton';
 import { StatusDot } from '../../components/StatusDot';
 import { Table, type TableColumn } from '../../components/Table';
 import { compareKinds, kindLabel } from '../../events/eventWords';
+import { useModules } from '../../modules/useModules';
 import { useLiveEventQuery } from '../../events/liveEvents';
 import { formatClock, formatDate, formatDateTime, useBoxFormat } from '../../time/boxTime';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
@@ -125,15 +126,27 @@ function useNamesAndKinds(): { names: ReadonlyMap<string, string>; kinds: readon
  */
 export function HealthProblems(): JSX.Element {
   const { names, kinds } = useNamesAndKinds();
+  // An AI module's problem is of a module, named by its id as a camera's is by the camera's.
+  const all = useModules();
+  const modules = useMemo<ReadonlyMap<string, string>>(
+    () => new Map(all.map((each) => [each.id, each.name])),
+    [all],
+  );
   return (
     <>
-      <ActiveProblems names={names} />
-      <ProblemHistory names={names} kinds={kinds} />
+      <ActiveProblems names={names} modules={modules} />
+      <ProblemHistory names={names} kinds={kinds} modules={modules} />
     </>
   );
 }
 
-function ActiveProblems({ names }: { names: ReadonlyMap<string, string> }): JSX.Element {
+function ActiveProblems({
+  names,
+  modules,
+}: {
+  names: ReadonlyMap<string, string>;
+  modules: ReadonlyMap<string, string>;
+}): JSX.Element {
   const api = useApi();
   const { t } = useTranslation('core');
   const now = useMinuteClock();
@@ -240,7 +253,7 @@ function ActiveProblems({ names }: { names: ReadonlyMap<string, string> }): JSX.
             <ActiveRow
               key={row.event.id}
               row={row}
-              name={cameraName(t, row.event, names)}
+              name={cameraName(t, row.event, names, modules)}
               now={now}
               busy={dismissing.has(row.event.id)}
               onDismiss={dismiss}
@@ -256,7 +269,9 @@ function cameraName(
   t: TFunction,
   event: BoxEventModel,
   names: ReadonlyMap<string, string>,
+  modules: ReadonlyMap<string, string>,
 ): string {
+  if (event.moduleId !== undefined) return modules.get(event.moduleId) ?? event.moduleId;
   if (event.cameraId === null) return t('healthProblems.server');
   return names.get(event.cameraId) ?? event.cameraId;
 }
@@ -335,9 +350,11 @@ function ProblemWords({
 function HistoryList({
   rows,
   names,
+  modules,
 }: {
   rows: readonly BoxEventModel[];
   names: ReadonlyMap<string, string>;
+  modules: ReadonlyMap<string, string>;
 }): JSX.Element {
   const { t } = useTranslation('core');
   return (
@@ -350,7 +367,7 @@ function HistoryList({
             className={styles.problemDot}
           />
           <ProblemWords
-            name={cameraName(t, row, names)}
+            name={cameraName(t, row, names, modules)}
             kind={row.kind}
             message={row.message}
             line={historyLine(t, row)}
@@ -388,9 +405,11 @@ function sameDay(a: string, b: string): boolean {
 function ProblemHistory({
   names,
   kinds,
+  modules,
 }: {
   names: ReadonlyMap<string, string>;
   kinds: readonly string[];
+  modules: ReadonlyMap<string, string>;
 }): JSX.Element {
   const { t } = useTranslation('core');
   useBoxFormat();
@@ -514,7 +533,7 @@ function ProblemHistory({
         minWidth: 200,
         render: (row) => (
           <span title={row.message}>
-            {cameraName(t, row, names)}, {kindLabel(row.kind)}
+            {cameraName(t, row, names, modules)}, {kindLabel(row.kind)}
           </span>
         ),
       },
@@ -552,7 +571,7 @@ function ProblemHistory({
         render: (row) => costWords(t, row.count, row.lostSeconds) ?? '',
       },
     ],
-    [names, t],
+    [names, modules, t],
   );
 
   const cameraOptions = useMemo(
@@ -650,7 +669,7 @@ function ProblemHistory({
           {rows.length === 0 ? (
             <EmptyState icon={HistoryIcon}>{t('healthProblems.historyEmpty')}</EmptyState>
           ) : phone ? (
-            <HistoryList rows={rows} names={names} />
+            <HistoryList rows={rows} names={names} modules={modules} />
           ) : (
             <Table
               label={t('healthProblems.history')}

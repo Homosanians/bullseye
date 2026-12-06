@@ -29287,6 +29287,12 @@
               "string"
             ],
             "format": "int64"
+          },
+          "moduleId": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
