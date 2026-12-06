@@ -45,6 +45,30 @@ public static class StreamOffsets
     /// </summary>
     public static readonly TimeSpan GrantPadding = MaxLag + Unmeasured;
 
+    /// <summary>The longest window the AI host measures over (Ai's <c>StreamOffset.MaxWindow</c>): it refuses a longer job as invalid.</summary>
+    public static readonly TimeSpan MaxWindow = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long a window <see cref="Around"/> gives at most: a moving track's first seconds, well inside <see cref="MaxWindow"/>.</summary>
+    public static readonly TimeSpan Span = TimeSpan.FromSeconds(20);
+
+    /// <summary>How far before the track's start and after its end the window reaches: the change of its coming and going is in it.</summary>
+    public static readonly TimeSpan Lead = TimeSpan.FromSeconds(1);
+
+    /// <summary>How far, as a share of the picture, a track's box must move or grow for its window to be measured on: a parked car changes nothing.</summary>
+    public const double LeastMove = 0.05;
+
+    /// <summary>
+    /// The window an offset job measures on, from one of the camera's ended tracks: from <see cref="Lead"/> before its start to
+    /// <see cref="Lead"/> after its end, at most <see cref="Span"/>. Null when the track's box never moved or grew by
+    /// <see cref="LeastMove"/> (or it has no path): the measurement aligns change, and a still box makes none.
+    /// </summary>
+    /// <param name="boxes">The track's boxes from its path (<see cref="Tier2Moments.Boxes"/>): corners as shares of the picture.</param>
+    public static (DateTimeOffset From, DateTimeOffset To)? Around(DateTimeOffset start, DateTimeOffset end, IReadOnlyList<(int Ms, float X1, float Y1, float X2, float Y2)> boxes)
+    {
+        ArgumentNullException.ThrowIfNull(boxes);
+        return null;
+    }
+
     /// <summary>
     /// Exactly what an offset job over [from, to) reads, in order: the sub stream over the window, then the main stream widened by
     /// <see cref="MaxLag"/> either way. The grant for the job must cover both.

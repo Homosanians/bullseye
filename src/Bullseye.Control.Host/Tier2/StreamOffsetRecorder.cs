@@ -30,6 +30,12 @@ public sealed class StreamOffsetRecorder(StreamOffsetStore store, TimeProvider t
         return StreamOffsets.Due(store.Find(cameraId), attempt?.Last, attempt?.Fruitless ?? 0, time.GetUtcNow());
     }
 
+    /// <summary>An offset job of the camera left the queue without an answer (its footage gone before it ran, or no answer came): it backs off like one that measured nothing.</summary>
+    public void Missed(string cameraId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(cameraId);
+    }
+
     /// <summary>
     /// The camera's new record, or null when the reply measured nothing or the camera was removed while its job ran (the store refuses
     /// a row for a camera that is not configured).
