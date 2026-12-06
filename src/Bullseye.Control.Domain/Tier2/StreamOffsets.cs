@@ -18,7 +18,8 @@ public readonly record struct RecordedExtent(string Stream, DateTimeOffset From,
 /// <summary>
 /// When the sub-to-main offset is measured, how a new measurement is kept, and how jobs use it. The
 /// measurement is a core job (class <c>offset</c>, module <see cref="Modules.ModuleTableRules.Core"/>) after every class but re-index: once per
-/// camera after adoption, then every <see cref="Refresh"/>; an attempt that measured nothing backs off (<see cref="RetryAfter"/>). A
+/// camera after adoption, then every <see cref="Refresh"/>; an attempt that measured nothing backs off (<see cref="RetryAfter"/>). Each is
+/// measured over the newest of the camera's tracks that moved (<see cref="Around"/>): the control host's <c>StreamOffsetSweep</c> queues it. A
 /// camera not yet measured has its jobs' windows and best moments widened by <see cref="Unmeasured"/> either way. A measurement that
 /// moved more than <see cref="DriftThreshold"/> since the one before warns on the Intelligence page.
 /// </summary>
@@ -66,7 +67,27 @@ public static class StreamOffsets
     public static (DateTimeOffset From, DateTimeOffset To)? Around(DateTimeOffset start, DateTimeOffset end, IReadOnlyList<(int Ms, float X1, float Y1, float X2, float Y2)> boxes)
     {
         ArgumentNullException.ThrowIfNull(boxes);
-        return null;
+        if (end < start || !Moves(boxes))
+        {
+            return null;
+        }
+
+        DateTimeOffset from = start - Lead, to = end + Lead;
+        return (from, to - from > Span ? from + Span : to);
+    }
+
+    /// <summary>Whether any box's centre or size is <see cref="LeastMove"/> or more from the first's, either way.</summary>
+    private static bool Moves(IReadOnlyList<(int Ms, float X1, float Y1, float X2, float Y2)> boxes)
+    {
+        if (boxes.Count < 2)
+        {
+            return false;
+        }
+
+        (int _, float x1, float y1, float x2, float y2) = boxes[0];
+        return boxes.Any(box =>
+            Math.Abs((box.X1 + box.X2 - x1 - x2) / 2) >= LeastMove || Math.Abs((box.Y1 + box.Y2 - y1 - y2) / 2) >= LeastMove
+            || Math.Abs(box.X2 - box.X1 - (x2 - x1)) >= LeastMove || Math.Abs(box.Y2 - box.Y1 - (y2 - y1)) >= LeastMove);
     }
 
     /// <summary>

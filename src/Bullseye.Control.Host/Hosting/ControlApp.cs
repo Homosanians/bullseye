@@ -1245,6 +1245,19 @@ public static class ControlApp
         });
         AddOnLogs(builder.Services, services => services.GetRequiredService<Tier2.SceneScheduler>());
         builder.Services.AddSingleton(services => new Tier2.StreamOffsetRecorder(new StreamOffsetStore(services.GetRequiredService<ControlDatabase>()), services.GetRequiredService<TimeProvider>()));
+        // The sub-to-main offset is measured on every camera a tier-2 module is on for (the reads its jobs make on the main stream are what it aligns).
+        builder.Services.AddSingleton(services => new Tier2.StreamOffsetSweep(
+            services.GetRequiredService<Tier2.StreamOffsetRecorder>(),
+            services.GetRequiredService<Tier2.Tier2JobStore>(),
+            services.GetRequiredService<ObjectStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>())
+        {
+            Cameras = () => [.. services.GetRequiredService<CameraStore>().List().Select(camera => camera.Id)
+                .Where(camera => services.GetRequiredService<ModuleRegistry>().All
+                    .Any(module => module.Tier2 is not null && !module.ComingLater && ModuleOnFor(services, camera, module.Id)))],
+        });
+        AddOnLogs(builder.Services, services => services.GetRequiredService<Tier2.StreamOffsetSweep>());
         // The re-index runs; their jobs go through the dispatcher with the run's audited wide grant.
         builder.Services.AddSingleton(services => new Tier2.ReindexJobs(
             services.GetRequiredService<ControlDatabase>(),

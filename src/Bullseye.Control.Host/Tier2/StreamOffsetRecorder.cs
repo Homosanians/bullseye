@@ -30,10 +30,16 @@ public sealed class StreamOffsetRecorder(StreamOffsetStore store, TimeProvider t
         return StreamOffsets.Due(store.Find(cameraId), attempt?.Last, attempt?.Fruitless ?? 0, time.GetUtcNow());
     }
 
-    /// <summary>An offset job of the camera left the queue without an answer (its footage gone before it ran, or no answer came): it backs off like one that measured nothing.</summary>
+    /// <summary>An attempt that measured nothing: an answer without a reading, or an offset job that got no answer (its footage gone before it ran, or the answer lost). The next waits <see cref="StreamOffsets.RetryAfter"/>.</summary>
     public void Missed(string cameraId)
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
+        DateTimeOffset now = time.GetUtcNow();
+        lock (_gate)
+        {
+            int fruitless = _attempts.TryGetValue(cameraId, out var held) ? held.Fruitless : 0;
+            _attempts[cameraId] = (now, fruitless + 1);
+        }
     }
 
     /// <summary>
@@ -44,17 +50,13 @@ public sealed class StreamOffsetRecorder(StreamOffsetStore store, TimeProvider t
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
         ArgumentNullException.ThrowIfNull(reply);
-        DateTimeOffset now = time.GetUtcNow();
         if (reply.StreamOffset is not { } reading)
         {
-            lock (_gate)
-            {
-                int fruitless = _attempts.TryGetValue(cameraId, out var held) ? held.Fruitless : 0;
-                _attempts[cameraId] = (now, fruitless + 1);
-            }
-
+            Missed(cameraId);
             return null;
         }
+
+        DateTimeOffset now = time.GetUtcNow();
 
         lock (_gate)
         {

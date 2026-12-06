@@ -357,6 +357,25 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
         return [.. found.Values];
     }
 
+    /// <summary>
+    /// Our detector's ended objects of a camera, weak ones left out, that started from <paramref name="from"/> and ended by <paramref name="endedBy"/>,
+    /// newest start first, at most <paramref name="limit"/>, with every column. Read by id through <c>objects_by_camera</c>, which sorts by start.
+    /// </summary>
+    public IReadOnlyList<ObjectRow> DetectorEnded(string cameraId, DateTimeOffset from, DateTimeOffset endedBy, int limit)
+    {
+        ArgumentNullException.ThrowIfNull(cameraId);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {FullColumns} FROM objects INDEXED BY objects_by_camera WHERE camera_id = $camera AND id >= $from AND id < $to"
+            + $" AND source = '{AnalysisSources.ServerAnalytics}' AND weak = 0 AND end_ms IS NOT NULL AND end_ms <= $endedBy ORDER BY id DESC LIMIT $limit;";
+        command.Parameters.AddWithValue("$camera", cameraId);
+        command.Parameters.AddWithValue("$from", GlobalIds.Prefix(from));
+        command.Parameters.AddWithValue("$to", GlobalIds.Prefix(endedBy.AddMilliseconds(1)));
+        command.Parameters.AddWithValue("$endedBy", endedBy.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$limit", limit);
+        return ReadObjects(command, full: true);
+    }
+
     /// <summary>How many of our detector's objects started from <paramref name="from"/> to before <paramref name="to"/>.</summary>
     public int CountDetectorBetween(DateTimeOffset from, DateTimeOffset to)
     {

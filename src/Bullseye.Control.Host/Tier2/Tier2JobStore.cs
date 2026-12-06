@@ -216,6 +216,24 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
     public int CountOf(string module, string klass) =>
         (int)Scalar("SELECT count(*) FROM tier2_jobs WHERE module = $module AND klass = $klass;", ("$module", module), ("$klass", klass));
 
+    /// <summary>The cameras that have a job of the module and class waiting or running.</summary>
+    public IReadOnlySet<string> CamerasWith(string module, string klass)
+    {
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT DISTINCT camera_id FROM tier2_jobs WHERE module = $module AND klass = $klass;";
+        command.Parameters.AddWithValue("$module", module);
+        command.Parameters.AddWithValue("$klass", klass);
+        using SqliteDataReader reader = command.ExecuteReader();
+        var cameras = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.Read())
+        {
+            cameras.Add(reader.GetString(0));
+        }
+
+        return cameras;
+    }
+
     /// <summary>How many of the module's scene jobs of the class on the camera, with moments in [from, to), wait or run.</summary>
     public int ScenesLeft(string module, string klass, string cameraId, DateTimeOffset from, DateTimeOffset to) => (int)Scalar(
         "SELECT count(*) FROM tier2_jobs WHERE module = $module AND klass = $klass AND camera_id = $camera AND object_id IS NULL AND from_ms >= $from AND from_ms < $to;",
