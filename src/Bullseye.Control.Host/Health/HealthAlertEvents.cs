@@ -34,6 +34,12 @@ public sealed class HealthAlertEvents : BackgroundService
     /// <summary>The name in <see cref="BoxEvent.Data"/> that marks an event as kept from an alert: what this service ends.</summary>
     internal const string FromAlert = "from_alert";
 
+    /// <summary>The name in <see cref="BoxEvent.Data"/> of the module an AI module's alert is of: two modules are two events.</summary>
+    internal const string FromModule = "module";
+
+    /// <summary>The event's key: the alert's kind, then its module's id after a slash when it is of a module, so each module's is its own.</summary>
+    internal static string KeyOf(string kind, string? module) => module is null ? kind : $"{kind}/{module}";
+
     /// <summary>
     /// Alerts that are events already: the recorder not answering, the storage alerts (<c>storage_problem</c>), the camera health kinds,
     /// and a camera reconnecting, which the stream-down and flapping problems keep without one event per drop. A corrected camera clock
@@ -62,7 +68,7 @@ public sealed class HealthAlertEvents : BackgroundService
     private readonly ILogger _logger;
     private readonly ClockRateEntries? _clockRates;
     private readonly Lock _gate = new();
-    private readonly Dictionary<(string Kind, string? Camera), long> _messageAt = [];
+    private readonly Dictionary<(string Kind, string? Camera, string? Module), long> _messageAt = [];
     private long? _answeringSince;
 
     public HealthAlertEvents(HealthReport report, MediaLink link, OpenEvents events, Func<ApplyOutcome?> analysis, AlertSourcesKnown known, TimeProvider time, ILoggerFactory loggers, ClockRateEntries? clockRates = null)
@@ -128,10 +134,10 @@ public sealed class HealthAlertEvents : BackgroundService
 
             _clockRates?.Pass();
 
-            HashSet<(string Kind, string? Camera)> present = [];
+            HashSet<(string Kind, string? Camera, string? Module)> present = [];
             foreach (HealthAlertModel alert in _alerts().Where(alert => !Skipped.Contains(alert.Kind)))
             {
-                if (present.Add((alert.Kind, alert.CameraId)))
+                if (present.Add((alert.Kind, alert.CameraId, alert.ModuleId)))
                 {
                     Keep(alert, now);
                 }
@@ -140,10 +146,11 @@ public sealed class HealthAlertEvents : BackgroundService
             foreach (BoxEvent open in _events.Open().Where(e => e.Source == EventSources.System && e.Data.ContainsKey(FromAlert)))
             {
                 string kind = open.Data[FromAlert];
-                if (!present.Contains((kind, open.CameraId)) && _known(kind, open.CameraId))
+                string? module = open.Data.GetValueOrDefault(FromModule);
+                if (!present.Contains((kind, open.CameraId, module)) && _known(kind, open.CameraId))
                 {
-                    _events.Close(EventSources.System, open.Kind, open.CameraId, kind);
-                    _messageAt.Remove((kind, open.CameraId));
+                    _events.Close(EventSources.System, open.Kind, open.CameraId, KeyOf(kind, module));
+                    _messageAt.Remove((kind, open.CameraId, module));
                 }
             }
         }
@@ -198,8 +205,9 @@ public sealed class HealthAlertEvents : BackgroundService
     {
         string kind = SystemEventKinds.OfHealthAlert(alert.Kind);
         EventSeverity severity = SeverityOf(alert);
-        var key = (alert.Kind, alert.CameraId);
-        if (_events.Find(EventSources.System, kind, alert.CameraId, alert.Kind) is { } open)
+        var key = (alert.Kind, alert.CameraId, alert.ModuleId);
+        string eventKey = KeyOf(alert.Kind, alert.ModuleId);
+        if (_events.Find(EventSources.System, kind, alert.CameraId, eventKey) is { } open)
         {
             long since = _messageAt.TryGetValue(key, out long at) ? at : _messageAt[key] = now;
             bool stale = open.Message != alert.Message && _time.GetElapsedTime(since, now) >= MessageRefresh;
@@ -213,11 +221,13 @@ public sealed class HealthAlertEvents : BackgroundService
             EventSources.System,
             kind,
             alert.CameraId,
-            alert.Kind,
+            eventKey,
             severity,
             alert.Message,
             startUtc: alert.Since,
-            data: new Dictionary<string, string>(StringComparer.Ordinal) { [FromAlert] = alert.Kind });
+            data: alert.ModuleId is null
+                ? new Dictionary<string, string>(StringComparer.Ordinal) { [FromAlert] = alert.Kind }
+                : new Dictionary<string, string>(StringComparer.Ordinal) { [FromAlert] = alert.Kind, [FromModule] = alert.ModuleId });
         _messageAt[key] = now;
     }
 }

@@ -33249,6 +33249,12 @@
           "since": {
             "type": "string",
             "format": "date-time"
+          },
+          "moduleId": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

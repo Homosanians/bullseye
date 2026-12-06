@@ -1681,6 +1681,7 @@ export interface HealthAlert {
   severity: 'info' | 'warning' | 'error';
   message: string;
   cameraId: string | null;
+  /** The AI module the problem is of (a stuck one, or one far over its usual load); titled with its name. Absent from an older server. */
   moduleId?: string | null;
   since: string;
 }

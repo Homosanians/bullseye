@@ -679,6 +679,7 @@ export function isHealth(value: unknown): value is Health {
         (alert.severity === 'info' || alert.severity === 'warning' || alert.severity === 'error') &&
         isString(alert.message) &&
         isNullable(isString)(alert.cameraId) &&
+        (alert.moduleId === undefined || isNullable(isString)(alert.moduleId)) &&
         isIso(alert.since),
     ) &&
     (storage === null ||
