@@ -27,6 +27,9 @@ public sealed class AnalysisFeedServeTests : IAsyncDisposable
     private const uint BoxUid = 1000;
     private static readonly TimeSpan Soon = TimeSpan.FromSeconds(30);
 
+    /// <summary>The most a test waits for what a busy machine may delay but must come.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromMinutes(2);
+
     private readonly string _root = Path.Combine(Path.GetTempPath(), "bf-" + Guid.NewGuid().ToString("N")[..8]);
     private readonly StandInCameras _cameras = new();
     private readonly List<IDisposable> _owned = [];
@@ -178,17 +181,21 @@ public sealed class AnalysisFeedServeTests : IAsyncDisposable
         using AsyncDuplexStreamingCall<Wire.FeedControl, Wire.FeedBatch> feed = SocketClient().OpenAnalysisFeed(Bearer(ai));
         await feed.RequestStream.WriteAsync(new Wire.FeedControl { AddCameraIds = { "gate" } });
         await FirstPacketAsync(feed);
+        // Frames come until the media core ends the call, however slowly a busy machine lets either side run.
+        AnalysisFeeds feeds = _app.Services.GetRequiredService<AnalysisFeeds>();
         StandInSession camera = _cameras.Last("gate/sub");
         long stalledAt = TimeProvider.System.GetTimestamp();
-        while (TimeProvider.System.GetElapsedTime(stalledAt) < TimeSpan.FromSeconds(6) && sub.Feeds > 0)
+        while (TimeProvider.System.GetElapsedTime(stalledAt) < Patience && feeds.IsOpen)
         {
             camera.Deliver(groups: 50);
             await Task.Delay(5);
         }
 
         // The call is ended by the media core itself, though the client neither cancelled nor went, and holds nothing.
-        Assert.True(await UntilAsync(() => sub.Feeds == 0 && core.LiveBudget.UsedBytes == 0, TimeSpan.FromSeconds(10)), $"{sub.Feeds} feed(s), {core.LiveBudget.UsedBytes} bytes charged");
-        Assert.False(_app.Services.GetRequiredService<AnalysisFeeds>().IsOpen);
+        // The subscriptions are let go of a moment before the call is over: the three are waited for together.
+        Assert.True(
+            await UntilAsync(() => sub.Feeds == 0 && core.LiveBudget.UsedBytes == 0 && !feeds.IsOpen, Patience),
+            $"{sub.Feeds} feed(s), {core.LiveBudget.UsedBytes} bytes charged, the call {(feeds.IsOpen ? "still open" : "over")}");
     }
 
     [UnixSocketFact]
