@@ -140,7 +140,7 @@ public partial class PtzApiTests
     [Fact]
     public async Task A_camera_with_a_working_home_still_goes_to_it_and_follows()
     {
-        await using StepRig rig = await StepRigAsync(new SimulatedPtz { RelativeOnly = true, MoveTime = TimeSpan.FromMilliseconds(1) }, tested: Reports with { HomeWorks = true, CanAbsolute = true });
+        await using StepRig rig = await StepRigAsync(new SimulatedPtz { RelativeOnly = true, MoveTime = TimeSpan.FromMilliseconds(1) }, tested: Reports with { HomeWorks = true, CanAbsolute = true, Node = NoWayHomeTested.Node });
         PtzService service = rig.Host.Services.GetRequiredService<PtzService>();
         PtzHolder person = PtzHolder.Session("alice");
         await service.NudgeAsync("gate", person, 1, 0, 0, CancellationToken.None);
@@ -160,7 +160,7 @@ public partial class PtzApiTests
     [Fact]
     public async Task A_camera_that_reports_where_it_points_with_no_home_of_its_own_is_as_before()
     {
-        await using StepRig rig = await StepRigAsync(new SimulatedPtz { RelativeOnly = true, HomeClaimed = false, MoveTime = TimeSpan.FromMilliseconds(1) }, tested: Reports);
+        await using StepRig rig = await StepRigAsync(new SimulatedPtz { RelativeOnly = true, HomeClaimed = false, MoveTime = TimeSpan.FromMilliseconds(1) }, tested: Reports with { Node = NoWayHomeTested.Node });
         await TappedAsync(rig);
 
         JsonElement caps = await CapsAsync(rig);

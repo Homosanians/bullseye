@@ -432,6 +432,9 @@ public partial class PtzApiTests
         string why = caps.GetProperty("reasons").GetProperty("canMove").GetString()!;
         Assert.Contains("could not be checked", why, StringComparison.Ordinal);
         Assert.DoesNotContain("did not move", why, StringComparison.Ordinal);
-        Assert.True(caps.GetProperty("offer").GetProperty("follow").GetBoolean());
+
+        // A position that never changes is no position, and its home can't be checked: no way home, so no follow (2026-12-06).
+        Assert.True(caps.GetProperty("noWayHome").GetBoolean());
+        Assert.False(caps.GetProperty("offer").GetProperty("follow").GetBoolean());
     }
 }

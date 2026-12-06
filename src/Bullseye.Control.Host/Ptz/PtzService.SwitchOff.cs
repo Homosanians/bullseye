@@ -9,7 +9,7 @@ namespace Bullseye.Control.Host.Ptz;
 /// <summary>
 /// The cameras whose PTZ controls were switched off (<c>ptz.enabled</c>) while away from home, and are not fixed yet: going home, or not known to be home
 /// (the way home failed or there is none) until a person says it is ("Camera is home"). Until then the camera still counts as away, its zones paused, as a
-/// PTZ camera's are. Kept in memory, as the undo ledger is.
+/// PTZ camera's are. Kept in memory, as the home tracker's state is.
 /// </summary>
 public sealed class PtzParking
 {
@@ -55,9 +55,9 @@ public sealed partial class PtzService
     internal static readonly TimeSpan SwitchOffHoldWait = TimeSpan.FromSeconds(45);
 
     /// <summary>
-    /// Takes a camera whose PTZ controls were just switched off home, through the move home every camera has (its own home, the home Bullseye keeps, or the
-    /// undo of the box's moves), as the box: its zones apply only once it is there. One that can't be taken home stays "position unknown" until a person says
-    /// it is home. True when it is home. Never throws for the camera's sake.
+    /// Takes a camera whose PTZ controls were just switched off home, through the move home (its own home, or the home Bullseye keeps), as the box: its
+    /// zones apply only once it is there. One that can't be taken home, or has no way home at all (<see cref="PtzCapabilities.NoWayHome"/>: it is sent
+    /// nothing), stays "position unknown" until a person says it is home. True when it is home. Never throws for the camera's sake.
     /// </summary>
     public async Task<bool> ReturnSwitchedOffAsync(string cameraId, CancellationToken cancellationToken)
     {
@@ -71,7 +71,7 @@ public sealed partial class PtzService
         bool home = false;
         try
         {
-            if (!PositionUnknown(cameraId))
+            if (!PositionUnknown(cameraId) && !NoWayHome(cameraId))
             {
                 long begun = TimeProvider.System.GetTimestamp();
                 while (true)
@@ -80,8 +80,8 @@ public sealed partial class PtzService
                     {
                         PtzActionResult went = await GoHomeAsync(cameraId, holder, PtzLeases.SystemPriority, cancellationToken).ConfigureAwait(false);
 
-                        // At home, or home taken by a camera that can't say where it points; not one seen elsewhere, nor one whose undo broke.
-                        home = went.Ok && (went.Verified || went.Position is null) && !PositionUnknown(cameraId);
+                        // At home, or home taken by a camera that can't say where it points; not one seen elsewhere.
+                        home = went.Ok && (went.Verified || went.Position is null);
                         ControlLog.PtzReturnedHome(_logger, cameraId, went.Ok, went.Verified);
                         break;
                     }
@@ -121,7 +121,7 @@ public sealed partial class PtzService
 }
 
 /// <summary>
-/// Watches the PTZ controls switch: a camera switched off while away from home (the home tracker's view, or a position the undo lost) is taken home first,
+/// Watches the PTZ controls switch: a camera switched off while away from home (the home tracker's view, or a position unknown) is taken home first,
 /// and counts as fixed only then (<see cref="PtzService.ReturnSwitchedOffAsync"/>). One switched off at home is fixed at once. One switched on again is let go.
 /// </summary>
 public sealed class PtzSwitchWatch(SettingsStore settings, CameraStore cameras, PtzStore store, PtzService ptz, PtzParking parking, Analysis.PtzHomeTracker tracker) : IHostedService, IDisposable

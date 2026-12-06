@@ -452,6 +452,8 @@ export function createMockPtz(
     const canRemovePreset = tested && full;
     const homeWorks = tested && full;
     const savesPositions = canReportPosition;
+    // No position and no working home, as the box decides it: no home in Bullseye and no follow.
+    const noWayHome = tested && !canReportPosition && !homeWorks;
     const reasons: Record<string, string> = {};
     if (tested && !full) {
       reasons.canReportPosition = 'The camera does not tell where it points.';
@@ -477,8 +479,8 @@ export function createMockPtz(
       selfTest: true,
       nudge: true,
       centerApproximate: state.stepsIgnored,
-      follow: turns,
-      followZoom: turns,
+      follow: turns && !noWayHome,
+      followZoom: turns && !noWayHome,
     };
     return {
       hasPtz: true,
@@ -491,6 +493,7 @@ export function createMockPtz(
       canRemovePreset,
       canMoveDiagonally: true,
       homeWorks,
+      noWayHome,
       reasons,
       leftoverTestPreset: tested && !full ? '9' : null,
       offer,

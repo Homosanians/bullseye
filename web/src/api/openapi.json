@@ -7510,7 +7510,7 @@
         "tags": [
           "PTZ"
         ],
-        "description": "Starts following the target at a point of the picture: the live tracker track whose box holds it, else the nearest within a tenth of the picture. The person\u0027s own hold of the camera (the tab named in X-Bullseye-Ptz-Client) is let go first; autotrack then holds it below a person and a rule, so any control a person presses takes the camera and ends the follow. 200 with the track followed. 409 autotrack-off when the camera may not follow, with reason autotrack_off (autotrack.enabled is off), detection_off (detection.enabled is off) no_ptz (the camera has no PTZ that moves) or cannot_turn (nothing turns it: no pan or tilt move, or neither its steps nor short timed turns were seen to). 409 ptz-busy when a person or a rule holds the camera. 422 autotrack-nothing-there when no person or vehicle is at the point. 503 autotrack-unavailable when the camera\u0027s analysis is not running.",
+        "description": "Starts following the target at a point of the picture: the live tracker track whose box holds it, else the nearest within a tenth of the picture. The person\u0027s own hold of the camera (the tab named in X-Bullseye-Ptz-Client) is let go first; autotrack then holds it below a person and a rule, so any control a person presses takes the camera and ends the follow. 200 with the track followed. 409 autotrack-off when the camera may not follow, with reason autotrack_off (autotrack.enabled is off), detection_off (detection.enabled is off) no_ptz (the camera has no PTZ that moves) cannot_turn (nothing turns it: no pan or tilt move, or neither its steps nor short timed turns were seen to) or no_way_home (it can\u0027t say where it points and its own home did not pass the test, so Bullseye could not bring it back). 409 ptz-busy when a person or a rule holds the camera. 422 autotrack-nothing-there when no person or vehicle is at the point. 503 autotrack-unavailable when the camera\u0027s analysis is not running.",
         "operationId": "FollowDevicePtzTarget",
         "parameters": [
           {
@@ -35868,7 +35868,7 @@
             "type": "boolean",
             "default": false
           },
-          "autotrackExperimental": {
+          "noWayHome": {
             "type": "boolean",
             "default": false
           },

@@ -193,6 +193,7 @@ import { ZonesSpecimen } from './ZonesSpecimen';
 import { PrivacyMaskSpecimen } from './PrivacyMaskSpecimen';
 import { PhoneRowSpecimen } from './PhoneRowSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
+import { NoWayHomeSpecimen } from './NoWayHomeSpecimen';
 import { PtzSwitchSpecimen } from './PtzSwitchSpecimen';
 import { SectionTabsSpecimen } from './SectionTabsSpecimen';
 import {
@@ -916,6 +917,7 @@ export function DesignSystemPage() {
         <ZonesPattern />
         <PrivacyMaskPattern />
         <PtzStepsPattern />
+        <NoWayHomePattern />
         <PtzSwitchPattern />
         <OptionsPattern />
         <FeedPattern />
@@ -3790,6 +3792,18 @@ function PtzStepsPattern() {
   );
 }
 
+function NoWayHomePattern() {
+  return (
+    <Block
+      id="ptz-no-way-home"
+      title="A camera Bullseye can't bring home"
+      rule="A PTZ camera with no way home (noWayHome: it can't say where it points and its own home did not pass the test; patterns/settings.md, A camera with no way home): Bullseye has no home for it and never follows with it. Its PTZ card has one SettingNote in the return home row's place, saying its home is set in the camera's own app; its Autotrack card is one SettingNote, no switch, no badge, no other row. Live has no Home button and no Pick a target for it; presets, the pad and Click to move stay. After a move Bullseye sent, Live says Position unknown, zones paused with Camera is home. Don't: an Experimental switch, a Home button or Pick a target on such a camera."
+    >
+      <NoWayHomeSpecimen />
+    </Block>
+  );
+}
+
 function PtzSwitchPattern() {
   return (
     <Block
@@ -4166,7 +4180,7 @@ function FollowPattern() {
     <Block
       id="follow"
       title="Follow on Live"
-      rule="A PTZ camera that follows (patterns/live-timeline.md, Follow on Live): Pick a target (Lucide Target) is a picture mode beside Click to move, off whenever the page opens, and the two exclude each other; it never switches autotrack. In the badge's place, without opening PTZ, a chip says the camera's Follow automatically (Auto-follow: off, everything or the filter, an admin's read); while a follow runs the badge says Following once with Stop, and a chip beside it only the target and who started it (Person, started by Usera). The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ), Following (rule: Dune people) when a filter started it; Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes. A camera that can't find its way home (no position, no working home, moved in a way Bullseye can't undo) says Position unknown, zones paused in the chip's place to a user with PTZ, with Camera is home beside it: never silently stuck away."
+      rule="A PTZ camera that follows (patterns/live-timeline.md, Follow on Live): Pick a target (Lucide Target) is a picture mode beside Click to move, off whenever the page opens, and the two exclude each other; it never switches autotrack. In the badge's place, without opening PTZ, a chip says the camera's Follow automatically (Auto-follow: off, everything or the filter, an admin's read); while a follow runs the badge says Following once with Stop, and a chip beside it only the target and who started it (Person, started by Usera). The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ), Following (rule: Dune people) when a filter started it; Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes. A camera Bullseye can't bring home (no position, no working home) that Bullseye moved says Position unknown, zones paused in the chip's place to a user with PTZ, with Camera is home beside it: never silently stuck away."
     >
       <FollowSpecimen />
       <FollowPickSpecimen />

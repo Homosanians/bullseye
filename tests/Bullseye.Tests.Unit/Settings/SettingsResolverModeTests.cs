@@ -22,7 +22,7 @@ public sealed class SettingsResolverModeTests
         new Dictionary<string, long>());
 
     private static bool Automatic(StoredSettings stored, SettingsLayer? mode, PtzCapabilities? capabilities) =>
-        AutotrackDefault.Automatic(stored.Resolve("gate"), stored.Resolve("gate", mode), capabilities);
+        AutotrackDefault.Enabled(stored.Resolve("gate", mode), capabilities);
 
     [Fact]
     public void ModeBeatsCamera()

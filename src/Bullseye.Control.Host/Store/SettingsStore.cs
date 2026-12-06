@@ -201,7 +201,7 @@ public sealed class SettingsStore
 
     /// <summary>
     /// One camera's settings with the active mode's layer last (2026-11-23). Only what Bullseye does by itself reads it: an automatic follow
-    /// (<see cref="Domain.Ptz.AutotrackDefault.Automatic"/>). <see cref="Resolve"/> and <see cref="ResolveGlobal"/> stay mode-free, so the settings API,
+    /// (<see cref="Domain.Ptz.AutotrackDefault.Enabled"/>). <see cref="Resolve"/> and <see cref="ResolveGlobal"/> stay mode-free, so the settings API,
     /// its inherited values and resets, the validator and the replay never show a mode's value as the camera's own.
     /// </summary>
     public ResolvedSettings ResolveActive(string cameraId) => Snapshot().Resolve(cameraId, ActiveModeLayer?.Invoke());

@@ -179,7 +179,12 @@ export function PtzSettings({ deviceId, scope }: { deviceId: string; scope: Sett
           )}
         </div>
         <ClickToMoveRow deviceId={deviceId} caps={caps} onCaps={setCaps} />
-        <ReturnHomeSetting scope={scope} layer="camera" />
+        {caps.noWayHome === true ? (
+          // No home in Bullseye (2026-12-06): the camera goes home by itself, as set up in its own app.
+          <SettingNote>{t('ptzHome.noWayHome')}</SettingNote>
+        ) : (
+          <ReturnHomeSetting scope={scope} layer="camera" />
+        )}
         <PtzControlRows
           scope={scope}
           layer="camera"

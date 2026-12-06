@@ -170,6 +170,9 @@ public sealed record PtzNodeModel(bool ContinuousPanTilt, bool ContinuousZoom, b
 /// <paramref name="MoveModes"/> are the move modes the camera supports: <c>fov</c>, <c>absolute</c>; <c>auto</c> is always there.
 /// <paramref name="Masked"/>: the camera has a privacy mask, so it does not turn and no move, zoom or click to move is offered.
 /// <paramref name="SwitchedOff"/>: the camera reports PTZ, but its <c>ptz.enabled</c> is off, so it counts as fixed and <paramref name="HasPtz"/> is false.
+/// <paramref name="NoWayHome"/>: the camera was tested, can't say where it points and its own home did not pass, so Bullseye has no home for it and it never
+/// follows; it goes home by itself, as set up in its own app. <paramref name="PositionUnknown"/>: Bullseye moved such a camera since it was last home, or it
+/// was switched off away from home and not taken home; its zones are paused until a person says it is home (POST <c>ptz/home/confirm</c>).
 /// </summary>
 public sealed record PtzCapabilitiesModel(
     bool HasPtz,
@@ -192,7 +195,7 @@ public sealed record PtzCapabilitiesModel(
     PtzStepsModel? Steps = null,
     bool MoveUnchecked = false,
     bool PositionUnknown = false,
-    bool AutotrackExperimental = false,
+    bool NoWayHome = false,
     bool SwitchedOff = false,
     bool Masked = false);
 
@@ -1019,7 +1022,7 @@ public static class PtzApi
             view.Steps is { } steps ? new PtzStepsModel(steps.Route, steps.Steps, steps.Pulses, steps.SeenBy, steps.At, steps.LearnedFrom) : null,
             caps.MoveUnchecked,
             view.PositionUnknown,
-            caps.AutotrackExperimental,
+            caps.NoWayHome,
             view.SwitchedOff,
             view.Masked);
     }

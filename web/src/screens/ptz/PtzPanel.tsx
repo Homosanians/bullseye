@@ -392,6 +392,8 @@ export function PtzPresets({
       (result) => {
         setPending(false);
         say(actionText(result, where));
+        // A camera with no way home is position unknown once moved: Live says so with the capabilities read again.
+        if (control.caps?.noWayHome === true) control.reload();
       },
       (error: unknown) => {
         setPending(false);

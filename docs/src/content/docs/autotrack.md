@@ -63,8 +63,8 @@ filter's name) and a **Following** badge while the camera follows.
 **Settings › Modes**, in **Automatic autotrack**: for example off in Home and on in Away. The
 mode's value wins over the global and the camera's **Autotrack** while that mode is active. It
 never stops a click: **Pick a target** follows in every mode, as long as the camera's own
-**Autotrack** is on. A camera whose autotrack is experimental follows by itself only when it is
-switched on on the camera itself, whatever a mode says. A new server sets no mode value, so
+**Autotrack** is on. A camera that can't follow (see [Cameras that can't follow](#cameras-that-cant-follow))
+never follows, whatever a mode says. A new server sets no mode value, so
 nothing changes until an admin sets one. The **Autotrack** row keeps showing its stored value; a
 line under it, "Home: off, Away: on. Set in Modes", says what each mode does. See
 [Automatic autotrack per mode](modes.md#automatic-autotrack-per-mode).
@@ -180,18 +180,15 @@ the follow ends.
 | Detection stopped answering | Stops, then goes back to its return point |
 | **Stop** pressed in Live | Stops and stays where it is |
 | A person takes the camera (any PTZ control) | Stays where the person moves it |
-| Autotrack switched off, or a switch to a mode where it is off, under a follow that started by itself (Everything or a filter) | Stops, then goes back to its return point, unless its position is unknown |
+| Autotrack switched off, or a switch to a mode where it is off, under a follow that started by itself (Everything or a filter) | Stops, then goes back to its return point |
 | Autotrack switched off under a follow started by a click | Stops and stays where it is |
 | PTZ controls switched off | Stops, then goes home (see [Switching PTZ off](ptz.md#ptz-controls-switching-ptz-off)) |
 | The camera can't turn, or stops answering | Stays where it is |
 
 **A follow that started by itself goes back when autotrack goes off.** No one is steering it, so
 leaving the camera turned away would keep its zones paused, the zones of Home's own filters
-among them. It goes back the same way as after a lost target: to the return preset, or home, and
-on a camera that can't say where it points, by undoing Bullseye's own moves. A camera whose
-position is already unknown ("Position unknown, zones paused" in Live) is sent no move at all:
-the way back could not be checked, so it waits for a person to turn it home and choose **Camera
-is home**. A follow started by a click stays where it is, as after **Stop**: the person is
+among them. It goes back the same way as after a lost target: to the return preset, or home. A follow
+started by a click stays where it is, as after **Stop**: the person is
 watching.
 
 **The return point** is **Return to** (`autotrack.return_preset`, per camera only). Unset, it is the
@@ -227,6 +224,18 @@ and stops by a person are written to the audit log.
 | Zoom to keep the size | `autotrack.zoom` | Off | on or off | **Settings › Cameras**, a camera's **Autotrack** card |
 | People first | `autotrack.prefer_people` | On | on or off | **Settings › Cameras**, a camera's **Autotrack** card |
 
-On a camera that can't say where it points, autotrack is **Experimental** and follows only when it
-is switched on for that camera itself. See
-[Cameras that can't say where they point](ptz.md#cameras-that-cant-say-where-they-point).
+## Cameras that can't follow
+
+A camera that can't say where it points and whose own home did not pass its self-test never
+follows. Its **Autotrack** card has no switch, only a line that says why; Live shows no **Pick a
+target** for it; and neither **Follow automatically** nor a mode starts a follow on it. A value of
+**Autotrack** stored for it earlier, globally or on the camera, is kept but has no effect.
+
+**Why.** A follow turns the camera wherever the target goes. On such a camera Bullseye can't read
+where that is, and has no home to bring it back to, so after a follow the camera would stay turned
+away, its zones paused, until someone noticed. Earlier versions offered autotrack on it as
+**Experimental**, returning by undoing their own moves; that was approximate, and has been removed.
+
+Its presets and manual moves work as on any camera, and it goes home by itself, as set up in its
+own app. See [Cameras that can't say where they point](ptz.md#cameras-that-cant-say-where-they-point).
+A camera whose home works, or that reports where it points, can follow.

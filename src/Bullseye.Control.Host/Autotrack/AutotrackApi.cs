@@ -67,12 +67,18 @@ public static class AutotrackApi
         /// capabilities say so with <c>offer.follow</c> false.
         /// </summary>
         public const string CannotTurn = "cannot_turn";
+
+        /// <summary>
+        /// Bullseye has no way to bring the camera home (<see cref="PtzCapabilities.NoWayHome"/>; 2026-12-06): it can't say where it points and its own home
+        /// did not pass the test, so it never follows. The camera's capabilities say so with <c>noWayHome</c> true and <c>offer.follow</c> false.
+        /// </summary>
+        public const string NoWayHome = "no_way_home";
     }
 
     private const string FollowContract =
         "Starts following the target at a point of the picture: the live tracker track whose box holds it, else the nearest within a tenth of the picture. "
         + "The person's own hold of the camera (the tab named in X-Bullseye-Ptz-Client) is let go first; autotrack then holds it below a person and a rule, so any control a person presses takes the camera and ends the follow. "
-        + "200 with the track followed. 409 autotrack-off when the camera may not follow, with reason autotrack_off (autotrack.enabled is off), detection_off (detection.enabled is off) no_ptz (the camera has no PTZ that moves) or cannot_turn (nothing turns it: no pan or tilt move, or neither its steps nor short timed turns were seen to). "
+        + "200 with the track followed. 409 autotrack-off when the camera may not follow, with reason autotrack_off (autotrack.enabled is off), detection_off (detection.enabled is off) no_ptz (the camera has no PTZ that moves) cannot_turn (nothing turns it: no pan or tilt move, or neither its steps nor short timed turns were seen to) or no_way_home (it can't say where it points and its own home did not pass the test, so Bullseye could not bring it back). "
         + "409 ptz-busy when a person or a rule holds the camera. 422 autotrack-nothing-there when no person or vehicle is at the point. 503 autotrack-unavailable when the camera's analysis is not running.";
 
     private const string StreamContract =
@@ -304,8 +310,8 @@ public static class AutotrackApi
     }
 
     /// <summary>
-    /// The camera's settings with <c>autotrack.enabled</c> as it applies to this camera (<see cref="AutotrackDefault"/>): a camera whose autotrack is
-    /// experimental follows only when its own settings switch it on, never from the global switch.
+    /// The camera's settings with <c>autotrack.enabled</c> as it applies to this camera (<see cref="AutotrackDefault"/>): off on a camera with no way home,
+    /// whatever is stored.
     /// </summary>
     internal static EffectiveSettings Effective(ResolvedSettings resolved, PtzCapabilities? capabilities)
     {
@@ -325,6 +331,8 @@ public static class AutotrackApi
         (string reason, string title, string detail)? off =
             !settings.PtzEnabled
                 ? (OffReasons.NoPtz, "PTZ is off for this camera", "Switch PTZ controls on in the camera's settings to follow with it.")
+            : capabilities is { NoWayHome: true }
+                ? (OffReasons.NoWayHome, "This camera can't follow", "It can't say where it points and its own home did not pass the test, so Bullseye could not bring it back.")
             : !settings.AutotrackEnabled
                 ? (OffReasons.Disabled, "Autotrack is off for this camera", "Switch on Autotrack in the camera's PTZ settings to follow with it.")
             : !settings.DetectionEnabled

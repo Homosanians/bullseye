@@ -140,18 +140,12 @@ export interface PtzPrefs {
   buttonSpeed: number;
   /** The camera may follow: `autotrack.enabled` and `detection.enabled` both on. */
   autotrack: boolean;
-  /**
-   * `autotrack.enabled` is the camera's own value, not the global one: what an experimental camera's autotrack needs. The box counts
-   * the camera's layer only, as here (`AutotrackDefault`).
-   */
-  autotrackOwn: boolean;
 }
 
 export const DEFAULT_PREFS: PtzPrefs = {
   pad: 'joystick',
   buttonSpeed: 0.5,
   autotrack: false,
-  autotrackOwn: false,
 };
 
 /** The camera's two settings as the box merged them (its own, else the global, else the default); a reading that fails is the default. */
@@ -161,8 +155,6 @@ export function prefsOf(settings: Settings): PtzPrefs {
   const on = (path: string) => settings.values.find((entry) => entry.path === path)?.value === true;
   return {
     autotrack: on('autotrack.enabled') && on('detection.enabled'),
-    autotrackOwn:
-      settings.values.find((entry) => entry.path === 'autotrack.enabled')?.source === 'camera',
     pad: pad === 'buttons' ? 'buttons' : 'joystick',
     buttonSpeed:
       typeof speed === 'number' && Number.isFinite(speed)
@@ -214,8 +206,8 @@ export interface PtzControl {
   /** Sends the camera to its home position; says what came of it, or why not, as a click to center does. */
   goHome: () => void;
   /**
-   * The camera goes home only by undoing the box's moves and was moved in a way it can't undo: it stays away, its zones paused,
-   * until a person says it is home. Read with the capabilities, again after a go-home and after a follow ends (`reload`).
+   * The camera has no way home and Bullseye moved it (or it was switched off away from home): it stays away, its zones paused, until a person says
+   * it is home. Read with the capabilities, again when this tab's steering ends, after a preset and after a follow ends (`reload`).
    */
   positionUnknown: boolean;
   /** The camera has a privacy mask, so it offers no pad, zoom or click to move: Live says why instead. */
@@ -528,7 +520,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
         goingHome.current = false;
         setUnreachable(false);
         setNotice(result.ok && result.verified ? null : result.note || null);
-        // A camera that goes home by undoing its moves: whether its position is known again comes with the capabilities.
+        // Whether the camera's position is known again comes with the capabilities.
         setAttempt((count) => count + 1);
       },
       (error: unknown) => {
@@ -558,8 +550,16 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     );
   }, [api, deviceId]);
 
-  // An experimental camera's autotrack (steps, no position, no working home) is on only where the camera itself switches it on.
-  const autotrack = prefs.autotrack && (caps?.autotrackExperimental !== true || prefs.autotrackOwn);
+  // A camera with no way home never follows, whatever its settings say (`AutotrackDefault`).
+  const noWayHome = caps?.noWayHome === true;
+  const autotrack = prefs.autotrack && !noWayHome;
+
+  // Once moved, a camera with no way home is position unknown: read again when this tab's steering ends, so that Live says so at once.
+  const steeredBefore = useRef(false);
+  useEffect(() => {
+    if (steeredBefore.current && !steered && noWayHome) setAttempt((count) => count + 1);
+    steeredBefore.current = steered;
+  }, [steered, noWayHome]);
 
   return {
     caps: enabled && usable ? caps : null,

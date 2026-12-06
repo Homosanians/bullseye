@@ -17,7 +17,7 @@ namespace Bullseye.Tests.Unit.Autotrack;
 /// <summary>
 /// Automatic autotrack per mode: Home off and Away on, through the mode layer of <c>autotrack.enabled</c>. Only automatic follows (a
 /// filter's, Everything's) read it; a person's "Pick a target" follows in every mode. A switch that turns it off ends an automatic follow at once and
-/// brings the camera back to its return point, as a follow that ends by itself does; a camera whose position is unknown is sent no move.
+/// brings the camera back to its return point, as a follow that ends by itself does. A camera with no way home never follows by itself.
 /// </summary>
 public sealed class AutotrackModeTests
 {
