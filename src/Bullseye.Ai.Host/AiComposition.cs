@@ -85,7 +85,7 @@ public static class AiComposition
             uint uid = options.ExpectedUid ?? PeerCredentials.CurrentUid();
             Func<int?> pid = options.ControlPid ?? (() => PeerCredentials.ReadPidFile(options.ControlPidFile));
             PrepareSocketDirectory(options.Socket);
-            StaleSocket.Clear(options.Socket);
+            StaleSocket.Clear(options.Socket, "BULLSEYE_AI_SOCKET");
             builder.Services.AddSingleton(services => new LocalPeerGate(read, uid, pid, services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host")));
             builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenUnixSocket(options.Socket, local =>
             {

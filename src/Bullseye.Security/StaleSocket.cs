@@ -2,25 +2,27 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Bullseye.Ai.Host;
+namespace Bullseye.Security;
 
 /// <summary>
-/// The socket file an earlier AI host left at the control link's path. A socket file outlives its process: a host that ended
+/// The socket file an earlier process left at the path a host listens on. A socket file outlives its process: a host that ended
 /// uncleanly (killed, out of memory, stopped past its timeout) leaves it on the data volume, and listening on the path again
 /// fails with "address already in use" at every start after. Only a socket node that nobody listens on is removed, and only at
-/// the one path; a live socket, a regular file, a directory or a link there is left as it is and the host refuses to start.
+/// the one path; a live socket, a regular file, a directory or a link there is left as it is and the caller is told why.
 /// </summary>
-internal static class StaleSocket
+public static class StaleSocket
 {
     /// <summary>How long a connection to the old socket is waited for; a listener that does not take one by then is not called stale.</summary>
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(2);
 
     /// <summary>
     /// Makes <paramref name="socketPath"/> free to listen on: removes a socket file nobody listens on, and does nothing when
-    /// the path is free. Linux only, where the host listens on a Unix socket; elsewhere nothing is done.
+    /// the path is free. Linux only, where the hosts listen on Unix sockets; elsewhere nothing is done.
     /// </summary>
+    /// <param name="socketPath">The path the socket is to be listened on.</param>
+    /// <param name="pathVariable">The variable that names another path, for the reason given when the path cannot be used.</param>
     /// <exception cref="IOException">The path holds a socket another process listens on, or something that is not a socket.</exception>
-    public static void Clear(string socketPath)
+    public static void Clear(string socketPath, string pathVariable)
     {
         if (!OperatingSystem.IsLinux())
         {
@@ -33,14 +35,14 @@ internal static class StaleSocket
             case NodeKind.None:
                 return;
             case NodeKind.Other:
-                throw new IOException($"{path} is there and is not a socket, so the control link cannot listen on it. It is not removed: move it away or name another path with BULLSEYE_AI_SOCKET.");
+                throw new IOException($"{path} is there and is not a socket, so nothing can listen on it. It is not removed: move it away or name another path with {pathVariable}.");
         }
 
         SocketError answer = Probe(path);
         switch (answer)
         {
             case SocketError.Success:
-                throw new IOException($"Another process already listens on {path}, most likely an AI host that still runs. It is left as it is: stop that process or name another path with BULLSEYE_AI_SOCKET.");
+                throw new IOException($"Another process already listens on {path}, most likely an earlier start of the same host that still runs. It is left as it is: stop that process or name another path with {pathVariable}.");
             case SocketError.ConnectionRefused:
                 // A socket file outlives its process; listening on its path again needs it gone.
                 File.Delete(path);
@@ -49,7 +51,7 @@ internal static class StaleSocket
                 // Gone since it was looked at.
                 return;
             default:
-                throw new IOException($"The socket at {path} could not be checked for a listener ({answer}), so it is not removed. Remove it once no AI host runs, or name another path with BULLSEYE_AI_SOCKET.");
+                throw new IOException($"The socket at {path} could not be checked for a listener ({answer}), so it is not removed. Remove it once nothing listens on it, or name another path with {pathVariable}.");
         }
     }
 
