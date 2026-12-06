@@ -224,7 +224,8 @@ If the main stream was not recorded for the span, this choice is refused.
 The sub and main streams of a camera do not start at quite the same moment. Bullseye measures the
 difference for each camera, and the replay uses it to put its boxes on the stream the player shows.
 Until the difference has been measured, the note **Streams not yet aligned** says the boxes may lead
-or trail the picture by up to a second.
+or trail the picture by up to a second. It is measured on a recent track that moved, once a module
+that reads recordings is on for the camera (see [The stream offset](../background-analysis.md#the-stream-offset)).
 
 ## Known differences from live analysis
 

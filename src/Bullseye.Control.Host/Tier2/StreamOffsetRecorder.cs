@@ -30,6 +30,18 @@ public sealed class StreamOffsetRecorder(StreamOffsetStore store, TimeProvider t
         return StreamOffsets.Due(store.Find(cameraId), attempt?.Last, attempt?.Fruitless ?? 0, time.GetUtcNow());
     }
 
+    /// <summary>An attempt that measured nothing: an answer without a reading, or an offset job that got no answer (its footage gone before it ran, or the answer lost). The next waits <see cref="StreamOffsets.RetryAfter"/>.</summary>
+    public void Missed(string cameraId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(cameraId);
+        DateTimeOffset now = time.GetUtcNow();
+        lock (_gate)
+        {
+            int fruitless = _attempts.TryGetValue(cameraId, out var held) ? held.Fruitless : 0;
+            _attempts[cameraId] = (now, fruitless + 1);
+        }
+    }
+
     /// <summary>
     /// The camera's new record, or null when the reply measured nothing or the camera was removed while its job ran (the store refuses
     /// a row for a camera that is not configured).
@@ -38,17 +50,13 @@ public sealed class StreamOffsetRecorder(StreamOffsetStore store, TimeProvider t
     {
         ArgumentException.ThrowIfNullOrEmpty(cameraId);
         ArgumentNullException.ThrowIfNull(reply);
-        DateTimeOffset now = time.GetUtcNow();
         if (reply.StreamOffset is not { } reading)
         {
-            lock (_gate)
-            {
-                int fruitless = _attempts.TryGetValue(cameraId, out var held) ? held.Fruitless : 0;
-                _attempts[cameraId] = (now, fruitless + 1);
-            }
-
+            Missed(cameraId);
             return null;
         }
+
+        DateTimeOffset now = time.GetUtcNow();
 
         lock (_gate)
         {
