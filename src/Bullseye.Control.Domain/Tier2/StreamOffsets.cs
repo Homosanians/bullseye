@@ -21,7 +21,7 @@ public readonly record struct RecordedExtent(string Stream, DateTimeOffset From,
 /// camera after adoption, then every <see cref="Refresh"/>; an attempt that measured nothing backs off (<see cref="RetryAfter"/>). Each is
 /// measured over the newest of the camera's tracks that moved (<see cref="Around"/>): the control host's <c>StreamOffsetSweep</c> queues it. A
 /// camera not yet measured has its jobs' windows and best moments widened by <see cref="Unmeasured"/> either way. A measurement that
-/// moved more than <see cref="DriftThreshold"/> since the one before warns on the Intelligence page.
+/// moved more than <see cref="DriftThreshold"/> since the one before warns in the log (no page shows it yet).
 /// </summary>
 public static class StreamOffsets
 {

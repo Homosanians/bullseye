@@ -734,7 +734,7 @@ public sealed class Tier2Dispatcher : BackgroundService
                 Figures?.Invoke(job.Module, reply.Figures);
             }
 
-            if (job.Klass == Tier2Classes.Offset && _offsets?.Record(job.CameraId, reply) is { } measured)
+            if (job.Klass == Tier2Classes.Offset && reply.StreamOffset is not null && _offsets?.Record(job.CameraId, reply) is { } measured)
             {
                 ControlLog.StreamOffsetMeasured(_logger, job.CameraId, (long)measured.Record.Offset.TotalMilliseconds, (long)measured.Resolution.TotalMilliseconds);
                 if (measured is { Warns: true, Record.Drift: { } drift })
@@ -744,6 +744,11 @@ public sealed class Tier2Dispatcher : BackgroundService
             }
 
             Settle(job, reply);
+            if (reply.StreamOffset is null)
+            {
+                // Only an attempt that ended counts as measuring nothing: a refusal it is asked again after (busy, not allowed yet) is none.
+                OffsetMissed(job);
+            }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -1162,10 +1167,13 @@ public sealed class Tier2Dispatcher : BackgroundService
         }
     }
 
-    /// <summary>An offset job's attempt that got no answer: it counts as one that measured nothing, so the next is not queued again at once.</summary>
+    /// <summary>
+    /// An offset job that left the queue without a reading (nothing moved, its footage gone, refused for good, failed): it counts as an attempt that measured
+    /// nothing, so the next waits its back-off. One put back to be asked again counts nothing yet.
+    /// </summary>
     private void OffsetMissed(Tier2QueuedJob job)
     {
-        if (job.Klass == Tier2Classes.Offset)
+        if (job.Klass == Tier2Classes.Offset && !_queue.Exists(job.Id))
         {
             _offsets?.Missed(job.CameraId);
         }
