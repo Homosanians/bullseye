@@ -1441,7 +1441,7 @@ export const english = {
     },
     aiLoad: {
       title: 'AI load',
-      info: 'How hard the detector and each module work. The AI service measures every job it runs itself, so a module cannot leave one out. CPU and accelerator are seconds of work a minute; 60 is one core, or the accelerator all the time.',
+      info: "How hard the detector and each module work. The AI service measures every job it runs itself, so a module cannot leave one out. CPU and accelerator are seconds of work a minute; 60 is one core, or the accelerator all the time. A module's work on old footage, such as a re-index, is part of its load and shown apart; only its live work can be far over its usual.",
       module: 'Module',
       state: 'State',
       cpu: 'CPU',
@@ -1486,6 +1486,7 @@ export const english = {
         'Tracks that would have been confirmed at their second picture but that the tracker dropped before confirming: objects, real or false, that would have been reported in addition. Counted only.',
       sinceStart: '{count} since start',
       chartLoad: 'CPU and accelerator',
+      oldFootage: 'On old footage',
       chartWork: 'Work done',
       chartSkipped: 'Skipped',
       chartJobTime: 'Job time',

@@ -679,6 +679,7 @@ export function isHealth(value: unknown): value is Health {
         (alert.severity === 'info' || alert.severity === 'warning' || alert.severity === 'error') &&
         isString(alert.message) &&
         isNullable(isString)(alert.cameraId) &&
+        (alert.moduleId === undefined || isNullable(isString)(alert.moduleId)) &&
         isIso(alert.since),
     ) &&
     (storage === null ||
@@ -1442,7 +1443,8 @@ export function isBoxEvent(value: unknown): value is BoxEventModel {
     (value.ended === undefined || isString(value.ended)) &&
     (value.reason === undefined || isString(value.reason)) &&
     (value.count === undefined || isNumber(value.count)) &&
-    (value.lostSeconds === undefined || isNumber(value.lostSeconds))
+    (value.lostSeconds === undefined || isNumber(value.lostSeconds)) &&
+    (value.moduleId === undefined || isString(value.moduleId))
   );
 }
 
@@ -2400,7 +2402,9 @@ const isAiLoadSource = (value: unknown) =>
   Array.isArray(value.figures) &&
   value.figures.every(isAiLoadFigure) &&
   Array.isArray(value.cameras) &&
-  value.cameras.every(isAiLoadCamera);
+  value.cameras.every(isAiLoadCamera) &&
+  (value.backgroundSecondsPerMinute === undefined ||
+    isNullable(isNumber)(value.backgroundSecondsPerMinute));
 
 /** `GET system/ai-load`. */
 export const isAiLoad = (value: unknown): value is AiLoad =>

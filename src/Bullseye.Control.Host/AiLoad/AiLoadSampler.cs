@@ -173,7 +173,7 @@ public sealed class AiLoadSampler(
     public AiLoadRecheckTrend RecheckTrend(long nowUnixMs) => AiLoadRecheck.Trend(ring, nowUnixMs);
 
     /// <summary>
-    /// Whether the source's load of the last <see cref="RecentMinutes"/> minutes is far over its usual: more than <see cref="OverFactor"/>
+    /// Whether the source's live load of the last <see cref="RecentMinutes"/> minutes is far over its usual: more than <see cref="OverFactor"/>
     /// times the 95th percentile of the day before them (at least <see cref="UsualMinutes"/> measured minutes), and over the floor. Its last
     /// <see cref="ClearMinutes"/> minutes have to be over both as well: they are the stretch <see cref="Settled"/> judges, so a row that has
     /// just settled (those minutes under <see cref="ClearFactor"/> times) is never over again on the busy minutes still in the 10, only on
@@ -188,12 +188,19 @@ public sealed class AiLoadSampler(
     public bool Settled(string source, long nowUnixMs) =>
         Usual(source, nowUnixMs) is not { } load || load.Last < load.Usual * ClearFactor || load.Last <= OverFloorSecondsPerMinute;
 
+    /// <summary>
+    /// The usual, recent and last loads of the source's live work: each minute's load less its time on old footage (catch-up, re-index,
+    /// measure: work someone asked for, which the page shows but which is no sign of trouble). A minute with no background series (kept
+    /// before it was counted, or the detector's) is all live.
+    /// </summary>
     private (double Usual, double Recent, double Last)? Usual(string source, long nowUnixMs)
     {
-        (_, IReadOnlyList<double?> minutes) = ring.Series($"{source}.load", nowUnixMs);
-        double[] recent = [.. minutes.Skip(minutes.Count - RecentMinutes).Where(v => v is not null).Select(v => v!.Value)];
-        double[] last = [.. minutes.Skip(minutes.Count - ClearMinutes).Where(v => v is not null).Select(v => v!.Value)];
-        double[] before = [.. minutes.Take(minutes.Count - RecentMinutes).Where(v => v is not null).Select(v => v!.Value).Order()];
+        (_, IReadOnlyList<double?> load) = ring.Series($"{source}.load", nowUnixMs);
+        (_, IReadOnlyList<double?> background) = ring.Series($"{source}.background", nowUnixMs);
+        double?[] minutes = [.. load.Select((value, i) => value is double v ? Math.Max(0, v - (background[i] ?? 0)) : (double?)null)];
+        double[] recent = [.. minutes.Skip(minutes.Length - RecentMinutes).Where(v => v is not null).Select(v => v!.Value)];
+        double[] last = [.. minutes.Skip(minutes.Length - ClearMinutes).Where(v => v is not null).Select(v => v!.Value)];
+        double[] before = [.. minutes.Take(minutes.Length - RecentMinutes).Where(v => v is not null).Select(v => v!.Value).Order()];
         if (recent.Length < RecentMinutes / 2 || before.Length < UsualMinutes)
         {
             return null;

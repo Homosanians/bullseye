@@ -10,6 +10,7 @@ import type {
   EventListResponse,
   EventQuery,
   HealthProblem,
+  ModuleInfo,
 } from '../../api/types';
 import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
@@ -72,6 +73,11 @@ function fake(problems: HealthProblem[], history: BoxEventModel[] = []): Fake {
         { id: 'yard', name: 'Yard' },
         { id: 'gate', name: 'Gate' },
       ] as Device[]),
+    listModules: () =>
+      Promise.resolve([
+        { id: 'plates', name: 'Licence plates' },
+        { id: 'faces', name: 'Face recognition' },
+      ] as ModuleInfo[]),
     listEventKinds: () =>
       Promise.resolve([
         { source: 'system', kind: 'camera_offline', class: 'status' },
@@ -120,6 +126,31 @@ test('showsActiveWithDuration', async () => {
   ).closest('li') as HTMLElement;
   expect(within(row).getByText('Yard')).toBeInTheDocument();
   expect(within(row).getByText('For 40 min, 3 drops, 12 min lost')).toBeInTheDocument();
+});
+
+test('anAiModulesProblemIsNamedByItsModuleNotServer', async () => {
+  const stuck = (id: string, moduleId: string, name: string) =>
+    problem(
+      event(id, {
+        kind: 'ai_module_stuck',
+        cameraId: null,
+        severity: 'error',
+        moduleId,
+        message: `${name} has a job that does not return, so it takes no more work.`,
+      }),
+    );
+  renderWith(
+    fake([stuck('a1', 'plates', 'Licence plates'), stuck('a2', 'faces', 'Face recognition')]),
+  );
+
+  const list = await screen.findByRole('list', { name: 'Active problems' });
+  for (const name of ['Licence plates', 'Face recognition']) {
+    const row = (await within(list).findByText(new RegExp(`^${name} has a job`))).closest(
+      'li',
+    ) as HTMLElement;
+    expect(await within(row).findByText(name)).toBeInTheDocument();
+  }
+  expect(within(list).queryByText('Server')).toBeNull();
 });
 
 test('errorHasNoDismiss', async () => {

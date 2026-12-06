@@ -33,7 +33,8 @@ public sealed record AiLoadFigureNow(string Id, string Label, string Unit, strin
 /// <c>active</c> (working now), <c>loaded</c> (models in memory, no work now), <c>idle</c> (nothing loaded: the detector's model unloads
 /// after its idle minutes and loads again at the next motion), <c>failed</c> (a module cut off, or the detector's model refused) or <c>stuck</c> (a job that does not return), null while the AI host is away. CPU and accelerator are seconds of work a
 /// minute; <paramref name="RateUnit"/> says what <paramref name="RatePerSecond"/> counts (<c>frames</c> or <c>jobs</c>). Null: not measured
-/// (the first sample after a start has no rates yet).
+/// (the first sample after a start has no rates yet). <paramref name="BackgroundSecondsPerMinute"/>, a module's only: of its CPU and accelerator
+/// seconds, those of work asked for on old footage (catch-up, re-index, measure), never live; the "over its usual load" check leaves it out.
 /// </summary>
 public sealed record AiLoadSourceNow(
     string Id,
@@ -55,7 +56,8 @@ public sealed record AiLoadSourceNow(
     double? JobMsP95,
     int? Restarts,
     IReadOnlyList<AiLoadFigureNow> Figures,
-    IReadOnlyList<AiLoadCameraNow> Cameras)
+    IReadOnlyList<AiLoadCameraNow> Cameras,
+    double? BackgroundSecondsPerMinute = null)
 {
     /// <summary>CPU and accelerator seconds a minute together: what the sparkline and the "over its usual load" check read.</summary>
     public double? Load => CpuSecondsPerMinute is null && AcceleratorSecondsPerMinute is null ? null : (CpuSecondsPerMinute ?? 0) + (AcceleratorSecondsPerMinute ?? 0);
@@ -229,6 +231,7 @@ public sealed class AiLoadBuilder
         if (ai is null)
         {
             Keep(values, module.Id, null, null, null, null, null, null, waiting, null, null, null, null);
+            values[$"{module.Id}.background"] = null;
             KeepOwn(values, module.Id, own.Select(f => f with { Value = null }));
             return new AiLoadSourceNow(module.Id, "module", module.Name, null, null, null, null, null, null, "jobs", null, null, null, null, waiting, null, null, null,
                 [.. own.Select(f => f with { Value = null })], []);
@@ -236,7 +239,7 @@ public sealed class AiLoadBuilder
 
         ModuleStatus status = ai.Modules.FirstOrDefault(m => m.Module == module.Id) ?? new ModuleStatus { Module = module.Id, State = "idle" };
         _modules.TryGetValue(module.Id, out ModuleStatus? before);
-        double? cpu = null, accelerator = null, rate = null, refused = null, failed = null;
+        double? cpu = null, accelerator = null, background = null, rate = null, refused = null, failed = null;
         long droppedTotal = _droppedNow(module.Id);
         bool hadDropped = _dropped.TryGetValue(module.Id, out long droppedBefore);
         _dropped[module.Id] = droppedTotal;
@@ -245,6 +248,7 @@ public sealed class AiLoadBuilder
             double perMinute = 60 / s;
             cpu = Round(Grew(status.CpuSecondsTotal, before?.CpuSecondsTotal) * perMinute);
             accelerator = Round(Grew(status.AcceleratorSecondsTotal, before?.AcceleratorSecondsTotal) * perMinute);
+            background = Round(Grew(status.BackgroundSecondsTotal, before?.BackgroundSecondsTotal) * perMinute);
             rate = Round(Grew(status.JobsDoneTotal + status.JobsFailedTotal, before is null ? null : before.JobsDoneTotal + before.JobsFailedTotal) / s);
 
             // Skipped: jobs the module's slot refused, and jobs the queue dropped for it.
@@ -264,9 +268,10 @@ public sealed class AiLoadBuilder
         double? p50 = status.JobMsP50 > 0 ? Round(status.JobMsP50) : null;
         double? p95 = status.JobMsP95 > 0 ? Round(status.JobMsP95) : null;
         Keep(values, module.Id, cpu, accelerator, status.ResidentBytes, rate, refused, failed, waiting, p50, p95, status.Restarts, null);
+        values[$"{module.Id}.background"] = background;
         KeepOwn(values, module.Id, own);
         return new AiLoadSourceNow(module.Id, "module", module.Name, state, status.StuckSinceUnixMs > 0 ? status.StuckSinceUnixMs : null,
-            cpu, accelerator, status.ResidentBytes, rate, "jobs", refused, null, null, failed, waiting, p50, p95, status.Restarts, own, []);
+            cpu, accelerator, status.ResidentBytes, rate, "jobs", refused, null, null, failed, waiting, p50, p95, status.Restarts, own, [], background);
     }
 
     /// <summary>A module's figure now: a gauge's latest value; a counter's rate a second since the previous sample (0 when it did not move).</summary>

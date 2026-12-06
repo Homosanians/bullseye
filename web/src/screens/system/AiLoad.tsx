@@ -246,6 +246,12 @@ function facts(t: Translate, source: AiLoadSource, label: (own: AiLoadFigure) =>
     );
   } else {
     items.push(
+      // Of its CPU and accelerator, the work asked for on old footage (catch-up, re-index): shown, never judged against its usual.
+      {
+        key: 'background',
+        label: t('aiLoad.oldFootage'),
+        value: seconds(t, source.backgroundSecondsPerMinute ?? null),
+      },
       {
         key: 'waiting',
         label: t('aiLoad.waiting'),
@@ -286,7 +292,10 @@ interface Chart {
   stacked?: boolean;
 }
 
-/** The open row's charts: load (CPU and accelerator stacked), work, skipped, job time, then each own figure. */
+/**
+ * The open row's charts: load (CPU and accelerator stacked), a module's work on old footage (a part of that load, so a chart of its
+ * own and never stacked on it), work, skipped, job time, then each own figure.
+ */
 function chartsOf(
   t: Translate,
   source: AiLoadSource,
@@ -294,6 +303,24 @@ function chartsOf(
   label: (own: AiLoadFigure) => string,
 ): Chart[] {
   const values = (metric: string) => series.get(`${source.id}.${metric}`)?.values ?? [];
+  const oldFootage: Chart[] =
+    source.kind === 'module'
+      ? [
+          {
+            key: 'background',
+            title: t('aiLoad.oldFootage'),
+            unit: 's/min',
+            areas: [
+              {
+                key: 'background',
+                label: t('aiLoad.oldFootage'),
+                color: 2,
+                values: values('background'),
+              },
+            ],
+          },
+        ]
+      : [];
   const charts: Chart[] = [
     {
       key: 'load',
@@ -310,6 +337,7 @@ function chartsOf(
         },
       ],
     },
+    ...oldFootage,
     {
       key: 'work',
       title: t('aiLoad.chartWork'),

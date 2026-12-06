@@ -1681,6 +1681,8 @@ export interface HealthAlert {
   severity: 'info' | 'warning' | 'error';
   message: string;
   cameraId: string | null;
+  /** The AI module the problem is of (a stuck one, or one far over its usual load); titled with its name. Absent from an older server. */
+  moduleId?: string | null;
   since: string;
 }
 
@@ -2023,6 +2025,8 @@ export interface BoxEventModel {
   count?: number;
   /** Seconds of recorded video a camera health problem lost while it was open; absent for any other event. */
   lostSeconds?: number;
+  /** The AI module a server event is of (a module stuck, or far over its usual load); absent for any other event. */
+  moduleId?: string;
 }
 /** The ranges a camera's health strip offers (`GET devices/{id}/health?range=`). */
 export const CAMERA_HEALTH_RANGES = ['24h', '7d', '30d'] as const;
@@ -4019,7 +4023,7 @@ export interface AiLoadSource {
   jobMsP50: number | null;
   jobMsP95: number | null;
   restarts: number | null;
-  /** Its load of the last 10 minutes is far over its usual (the health alarm says so too). */
+  /** Its live load of the last 10 minutes is far over its usual (the health alarm says so too). */
   overUsual: boolean;
   /** CPU and accelerator seconds a minute over the last 24 h: the point at i is at sparkStartUnixMs + i * sparkStepMs. */
   sparkStartUnixMs: number;
@@ -4027,6 +4031,11 @@ export interface AiLoadSource {
   spark: (number | null)[];
   figures: AiLoadFigure[];
   cameras: AiLoadCamera[];
+  /**
+   * A module's only: of its CPU and accelerator, the seconds a minute of work asked for on old footage (catch-up, re-index,
+   * measure). `overUsual` leaves it out. Absent from an older server.
+   */
+  backgroundSecondsPerMinute?: number | null;
 }
 
 /**

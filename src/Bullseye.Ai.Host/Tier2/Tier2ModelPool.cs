@@ -499,6 +499,7 @@ public sealed class Tier2ModelPool : IDisposable
                     JobsRefusedTotal = slot.JobsRefused,
                     CpuSecondsTotal = slot.CpuSeconds,
                     AcceleratorSecondsTotal = slot.AcceleratorSeconds,
+                    BackgroundSecondsTotal = slot.BackgroundSeconds,
                     JobMsP50 = slot.JobTimes.Percentile(0.5),
                     // A 95th percentile of fewer than 5 jobs is only their slowest: not said until there are 5.
                     JobMsP95 = slot.JobTimes.Count >= 5 ? slot.JobTimes.Percentile(0.95) : 0,
@@ -711,7 +712,8 @@ public sealed class Tier2ModelPool : IDisposable
 
         /// <summary>
         /// Accounts one answered job for the AI load (2026-11-15): its state, and its time. The wait for footage is nobody's work; the
-        /// rest outside the models is CPU; the time inside them is the accelerator's when the models run on one, else CPU too.
+        /// rest outside the models is CPU; the time inside them is the accelerator's when the models run on one, else CPU too. A background
+        /// job's time is counted apart as well, so the control host can tell work on old footage from live load.
         /// </summary>
         public void Finished(string state, TimeSpan wall, TimeSpan inModels, TimeSpan waited)
         {
@@ -740,6 +742,11 @@ public sealed class Tier2ModelPool : IDisposable
                 else
                 {
                     _slot.CpuSeconds += outside + models;
+                }
+
+                if (_background)
+                {
+                    _slot.BackgroundSeconds += outside + models;
                 }
 
                 if (state != Tier2States.Refused)
@@ -926,6 +933,9 @@ public sealed class Tier2ModelPool : IDisposable
         public double CpuSeconds { get; set; }
 
         public double AcceleratorSeconds { get; set; }
+
+        /// <summary>Of <see cref="CpuSeconds"/> and <see cref="AcceleratorSeconds"/>, the background jobs' time: work asked for on old footage, never live.</summary>
+        public double BackgroundSeconds { get; set; }
 
         public RecentTimes JobTimes { get; } = new(128);
 
