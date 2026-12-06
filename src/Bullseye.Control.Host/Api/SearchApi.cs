@@ -155,11 +155,12 @@ public static class SearchApi
                 off.Message));
         }
 
-        (asked, FieldError? unshown) = WithFaceScope(asked, context.RequestServices, viewer, cameraStore);
-        if (unshown is not null)
-        {
-            return Problems.Invalid(unshown);
-        }
+        // Person and Unknown faces pass only on the cameras whose faces the asker may read (each module's own rule, the faces module's
+        // FaceReaders). A person asked whom the asker is not shown (deleted or merged since the address was made, only on cameras they may
+        // not watch, or a made-up id) finds nothing and is never refused: a search keeps its people in its address, and one person gone must
+        // not turn the whole search into an error. A saved filter's deleted person finds nothing the same way; a hidden person and a made-up
+        // id answer alike, so the search never tells who exists. Writing a filter still refuses one (FaceConditionReaders.Unshown).
+        asked = Modules.FaceConditionReaders.Of(context.RequestServices).Scoped(asked, viewer, cameraStore);
 
         (Domain.Filters.FilterClause? saved, IResult? unknown) = FiltersApi.Saved(filter, context, viewer, filters, cameraStore, zones, settings);
         if (unknown is not null)
@@ -246,23 +247,6 @@ public static class SearchApi
         return errors.Count == before ? asked : null;
     }
 
-    /// <summary>
-    /// Search's Person and Unknown faces in the scope of the modules that offer them, each by its own rule of who reads its faces
-    /// (<see cref="Modules.IListReaders"/>, the faces module's <c>FaceReaders</c>): every person asked must be one the asker is shown, else
-    /// the ask is refused at <c>person</c> exactly as for an id that is no one's, so it never tells who exists; and a face passes only on the
-    /// cameras whose faces the asker may read (the recordings of the camera, not only its events). Unchanged without such a condition.
-    /// </summary>
-    private static (Domain.Filters.FilterConditions? Asked, FieldError? Unshown) WithFaceScope(Domain.Filters.FilterConditions? asked,
-        IServiceProvider services, Principal viewer, CameraStore cameraStore)
-    {
-        if (asked is null || !Domain.Filters.FaceScope.Holds(asked.All))
-        {
-            return (asked, null);
-        }
-
-        var readers = Modules.FaceConditionReaders.Of(services);
-        return readers.Unshown(asked, viewer, "person") is { } unshown ? (null, unshown) : (readers.Scoped(asked, viewer, cameraStore), null);
-    }
     /// <summary>
     /// The asked text's reads as the trigram index of read keys finds them (a part of a plate, and with <paramref name="near"/>
     /// one edit off a part), so the query passes the events that show one (<see cref="Domain.Filters.TextMatchCondition.Found"/>). The look-up

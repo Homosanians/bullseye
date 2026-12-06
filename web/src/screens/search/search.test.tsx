@@ -695,8 +695,10 @@ test('the empty and the error states say what to do', async () => {
   const user = userEvent.setup();
   const alert = await screen.findByRole('alert');
   await waitFor(() => {
-    expect(alert).toHaveTextContent('Search failed. The search is down.');
+    expect(alert).toHaveTextContent('Bullseye could not run this search.');
   });
+  // The server's own words never reach the screen.
+  expect(alert).not.toHaveTextContent('The search is down');
   state.failing = false;
   await user.click(screen.getByRole('button', { name: 'Try again' }));
   await loaded();
@@ -715,8 +717,9 @@ test('a 404 for something else is still an error with a way to try again', async
 
   const alert = await screen.findByRole('alert');
   await waitFor(() => {
-    expect(alert).toHaveTextContent('Search failed. The camera was not found.');
+    expect(alert).toHaveTextContent('Bullseye could not run this search.');
   });
+  expect(alert).not.toHaveTextContent('The camera was not found');
   expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   expect(screen.queryByText('Search is not available')).toBeNull();
 });

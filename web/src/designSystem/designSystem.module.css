@@ -944,3 +944,9 @@
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
 }
+
+/* A Don't: raw red text, as a failed search once showed the server's title (patterns/events.md). */
+.dontRedLine {
+  margin: 0;
+  color: var(--color-text-danger);
+}

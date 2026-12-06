@@ -87,6 +87,9 @@ export interface MockModuleSearch {
   passes(details: EventDetails, asked: MockModuleAsk): boolean;
 }
 
+/** The longest text a search asks, as the box's `text_match` takes it. */
+const TEXT_MAX_LENGTH = 32;
+
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 /** The demo's events, unless the box is asked for more (`Phase1cEnv.eventCount`). */
@@ -389,6 +392,15 @@ export function createMockPhase1c(env: Phase1cEnv): {
                     ? 'person'
                     : 'unknownFaces',
             message: 'The condition needs a module that offers it switched on for a camera first.',
+          },
+        ]);
+      }
+      // The box's own refusal of a text with nothing to look for, or too long.
+      if (text !== '' && (text.length > TEXT_MAX_LENGTH || !/[\p{L}\p{N}?]/u.test(text))) {
+        return invalid('The request cannot be used as it is', [
+          {
+            path: 'text',
+            message: `Give some letters or digits, at most ${String(TEXT_MAX_LENGTH)} characters; ? is one character and * any run.`,
           },
         ]);
       }

@@ -2230,6 +2230,11 @@ export const english = {
     },
     search: {
       results: 'Results',
+      failed: 'Bullseye could not run this search.',
+      tryAgain: 'Try again',
+      plateRefused:
+        'This plate cannot be searched. Use up to 32 letters or digits; ? is one character and * any run.',
+      clearPlate: 'Clear the plate',
     },
   },
   smart_search: {

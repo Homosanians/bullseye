@@ -102,6 +102,11 @@ The search box on **Recent reads** finds a plate by its text:
 **List** (a read on any of the lists ticked; shown once there is a list you may read). **Save as
 copy** of a search keeps them as the new filter's conditions.
 
+A plate is at most 32 characters, with at least one letter, digit or `?`; the **Plate** field takes
+no more. An address made elsewhere (a bookmark, a link) can still hold a longer one, or only `*`.
+The Events page then says the plate cannot be searched and offers **Clear the plate**, which runs
+the search without it.
+
 ### Add to list
 
 A user with Manage on Licence plates can put a read's plate on a list from the read itself: in

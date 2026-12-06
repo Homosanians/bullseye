@@ -9,8 +9,8 @@ import { TitleCount, countOf } from '../../components/TitleCount';
 import { cx } from '../../components/cx';
 import { isRouteMissing } from '../coverageServed';
 import { ZoneClock } from '../zoneClock';
-import { ErrorAlert } from '../ErrorAlert';
-import { describeError } from '../errors';
+import { Callout } from '../../components/Callout';
+import { searchRefusalOf, type SearchRefusal } from './searchRefusal';
 import { LoadFailure, Unreachable } from '../../components/LoadFailure';
 import { useConnectionState } from '../../api/connection';
 import { ResultCard } from './ResultCard';
@@ -136,6 +136,8 @@ export interface EventResultsProps {
   show?: FeedShow;
   /** The result playing in the Events page's player pane; marked `aria-current`. */
   selectedId?: string | null;
+  /** Takes out of the search what Bullseye refused to search by (`searchRefusalOf`), which then runs again. */
+  onClearRefused?: (refused: SearchRefusal) => void;
 }
 
 /** How many rows (or cards) the skeleton of a search draws: about a screen's worth. */
@@ -189,6 +191,7 @@ export function EventResults({
   noCameras = false,
   show = 'all',
   selectedId = null,
+  onClearRefused,
 }: EventResultsProps) {
   const { t } = useTranslation('core');
   const sentinel = useRef<HTMLDivElement>(null);
@@ -278,15 +281,34 @@ export function EventResults({
     );
   }
   if (search.status === 'failed') {
+    // One plain sentence and one way on (patterns/feedback.md, Error): what Bullseye refused to search
+    // by is taken out of the search; anything else is tried again. The box's own words are never shown.
+    const refused = onClearRefused === undefined ? null : searchRefusalOf(search.error);
     return (
       <LoadFailure error={search.error} onRetry={search.reload}>
-        <div className={styles.state}>
-          <ErrorAlert className={styles.stateError}>
-            {`Search failed. ${describeError(search.error).title}.`}
-          </ErrorAlert>
-          <Button className={styles.touch} onClick={search.reload}>
-            Try again
-          </Button>
+        <div className={styles.state} role="alert">
+          <Callout
+            tone="danger"
+            action={
+              refused === null ? (
+                <Button variant="link" className={styles.touch} onClick={search.reload}>
+                  {t('search.tryAgain')}
+                </Button>
+              ) : (
+                <Button
+                  variant="link"
+                  className={styles.touch}
+                  onClick={() => {
+                    onClearRefused?.(refused);
+                  }}
+                >
+                  {t('search.clearPlate')}
+                </Button>
+              )
+            }
+          >
+            {refused === null ? t('search.failed') : t('search.plateRefused')}
+          </Callout>
         </div>
       </LoadFailure>
     );
@@ -355,7 +377,7 @@ export function EventResults({
         {moreError !== null && (
           <LoadFailure quiet error={moreError} onRetry={more}>
             <p role="alert" className={`${styles.message} ${styles.messageError}`}>
-              Could not load more results. {describeError(moreError).title}.
+              Could not load more results.
             </p>
           </LoadFailure>
         )}
