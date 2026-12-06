@@ -2401,7 +2401,9 @@ const isAiLoadSource = (value: unknown) =>
   Array.isArray(value.figures) &&
   value.figures.every(isAiLoadFigure) &&
   Array.isArray(value.cameras) &&
-  value.cameras.every(isAiLoadCamera);
+  value.cameras.every(isAiLoadCamera) &&
+  (value.backgroundSecondsPerMinute === undefined ||
+    isNullable(isNumber)(value.backgroundSecondsPerMinute));
 
 /** `GET system/ai-load`. */
 export const isAiLoad = (value: unknown): value is AiLoad =>

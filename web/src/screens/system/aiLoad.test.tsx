@@ -87,6 +87,10 @@ test("a module's row opens onto its facts, its own figures and its charts over t
   expect(screen.getByText('46 ms')).toBeInTheDocument();
   expect(await screen.findByRole('heading', { name: 'CPU and accelerator' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'ocr_ms' })).toBeInTheDocument();
+  // Its work on old footage (a re-index), a part of its load: a figure and a chart of its own, never stacked on the load.
+  expect(screen.getByText('On old footage', { selector: 'dt' })).toBeInTheDocument();
+  expect(screen.getByText('4.6 s/min')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'On old footage' })).toBeInTheDocument();
 });
 
 test("the detector's row opens onto its cameras and why it skipped frames", async () => {
