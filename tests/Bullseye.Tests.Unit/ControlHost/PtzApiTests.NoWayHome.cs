@@ -5,6 +5,7 @@ using Bullseye.Control.Domain.Ptz;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Store;
 using Bullseye.Tools.CameraSim.Onvif;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -135,6 +136,29 @@ public partial class PtzApiTests
         Assert.Equal(HttpStatusCode.Conflict, follow.StatusCode);
         Assert.Equal("no_way_home", refused.GetProperty("reason").GetString());
         Assert.Equal(0, HeadMovesSent(rig));
+    }
+
+    [Fact]
+    public async Task A_filter_can_not_follow_with_it_and_says_why()
+    {
+        await using StepRig rig = await NoWayHomeRigAsync();
+        rig.Host.Services.GetRequiredService<SettingsStore>().UpdateCamera("gate", new Dictionary<string, JsonElement>
+        {
+            ["autotrack.enabled"] = JsonSerializer.SerializeToElement(true),
+            ["detection.enabled"] = JsonSerializer.SerializeToElement(true),
+        });
+        IServiceProvider services = rig.Host.Services;
+
+        IResult? refused = Bullseye.Control.Host.Api.FiltersApi.CameraMayNotFollow(
+            "gate", services.GetRequiredService<CameraStore>(), services.GetRequiredService<SettingsStore>(), services.GetRequiredService<PtzStore>(), services.GetRequiredService<PtzService>());
+
+        Assert.NotNull(refused);
+        HttpContext context = new DefaultHttpContext { RequestServices = services };
+        context.Response.Body = new MemoryStream();
+        await refused.ExecuteAsync(context);
+        context.Response.Body.Position = 0;
+        string body = await new StreamReader(context.Response.Body).ReadToEndAsync();
+        Assert.Contains("its own home did not pass the PTZ test, so it can't follow", body, StringComparison.Ordinal);
     }
 
     [Fact]

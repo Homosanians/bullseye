@@ -554,7 +554,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   const noWayHome = caps?.noWayHome === true;
   const autotrack = prefs.autotrack && !noWayHome;
 
-  // Once moved, a camera with no way home is position unknown: read again when this tab's steering ends, so that Live says so at once.
+  // Once moved, a camera with no way home is position unknown: read again when this tab's steering ends, so that Live says so once the steering linger is over.
   const steeredBefore = useRef(false);
   useEffect(() => {
     if (steeredBefore.current && !steered && noWayHome) setAttempt((count) => count + 1);

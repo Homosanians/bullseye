@@ -25,7 +25,7 @@ public sealed record PtzCapabilities
     public bool HomeWorks { get; init; }
 
     /// <summary>
-    /// The camera turns on both axes at once when told to: false for one that moves on one axis at a time (some cameras take a continuous move
+    /// The camera turns on both axes at once when told to: false for one that moves on one axis at a time (one of the owner's cameras takes a continuous move
     /// with both pan and tilt and does not turn). True by default, for a camera nobody has tested and a record kept before this was: unknown is "try diagonal".
     /// </summary>
     public bool CanMoveDiagonally { get; init; } = true;
