@@ -686,12 +686,12 @@
   line-height: var(--line-height-sm);
 }
 
-/* A few feed cards side by side, for the Camera was turned specimen (patterns/events.md). */
 /* One day of the results grid, two cards to a line at a Do/Don't half's width. */
 .resultRingDay > ul {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+/* A few feed cards side by side, for the Camera was turned specimen (patterns/events.md). */
 .turnedCards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(calc(3 * var(--size-control)), 1fr));
