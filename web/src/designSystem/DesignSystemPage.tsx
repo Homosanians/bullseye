@@ -186,6 +186,7 @@ import { HealthStripSpecimen } from './HealthStripSpecimen';
 import { UpdatesSpecimen } from './UpdatesSpecimen';
 import { BeyondPresetSpecimen, JurisdictionSpecimen } from './JurisdictionSpecimen';
 import { LowQualitySpecimen } from './LowQualitySpecimen';
+import { ResultRingSpecimen } from './ResultRingSpecimen';
 import { StillFallbackSpecimen } from './StillFallbackSpecimen';
 import { TurnedEventSpecimen } from './TurnedEventSpecimen';
 import { AutotrackSpecimen } from './AutotrackSpecimen';
@@ -919,6 +920,7 @@ export function DesignSystemPage() {
         <PtzSwitchPattern />
         <OptionsPattern />
         <FeedPattern />
+        <ResultRingPattern />
         <TurnedEventPattern />
         <FiltersPattern />
         <FiltersDoDontPattern />
@@ -3810,6 +3812,18 @@ function AnalysisBudgetPattern() {
       rule="Settings › Intelligence › Background analysis, while a module of recorded footage is on: the backlog per camera and module, and re-analysing footage in a card with its runs and a two-step dialog. Background work has no quota: no meter of a budget, no held count, no per-camera budget. A module's switch, state and resources are on its tab of Settings › Intelligence, whose rows are compact (patterns/settings.md, Background analysis; a module's own hint is in its specimens)."
     >
       <Tier2Specimen />
+    </Block>
+  );
+}
+
+function ResultRingPattern() {
+  return (
+    <Block
+      id="result-ring"
+      title="A result's ring under the day heading"
+      rule="A result's ring is drawn outside its box: the selected card's accent edge 2 px out (it plays in the pane), a focused card's ring 4 px. The day heading is sticky, opaque and on top, so the list under it starts a ring's reach (--space-1) below it, in the list's own room (it scrolls away), never in the heading's: every first-row card shows its whole ring, by pointer or keyboard, and what scrolls up still goes under the heading. Don't: the list flush under the heading, where the selected card's top edge is missing; nor the selected card raised over the heading, or a heading with no background."
+    >
+      <ResultRingSpecimen />
     </Block>
   );
 }
