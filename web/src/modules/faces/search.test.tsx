@@ -148,6 +148,15 @@ test('searching by person finds the faces that named them, never a suggestion', 
   ]);
 });
 
+test('a search still asking a deleted person finds the others, as the box answers it', async () => {
+  // The Events address keeps its people (a bookmark, Back): one deleted since finds nothing, never an error.
+  const api = await box();
+  await api.deleteFaceIdentity('person-b');
+  const found = await api.searchEvents({ people: ['person-a', 'person-b'] });
+  expect(found.items.map((hit) => hit.details.objectId)).toEqual(['object-face-1', 'object-face-4']);
+  expect((await api.searchEvents({ people: ['person-b'] })).items).toEqual([]);
+});
+
 test('an identity claim shows method and word', async () => {
   const api = await box();
   renderRead(api, 'object-face-1', 'card');

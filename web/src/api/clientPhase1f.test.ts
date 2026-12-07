@@ -130,10 +130,16 @@ test('a vehicle is saved with its name and plate texts', async () => {
 });
 
 test('a write while the module is off reaches the caller as module-off', async () => {
-  const { api } = recording(409, { type: PROBLEM_MODULE_OFF, title: 'Licence plates is off' });
+  const { api } = recording(409, {
+    type: PROBLEM_MODULE_OFF,
+    title: 'Licence plates is off',
+    module: 'plates',
+  });
   const error = await api.createPlateList({ name: 'VIP' }).catch((caught: unknown) => caught);
   expect(error).toBeInstanceOf(ApiError);
   expect((error as ApiError).problem.type).toBe(PROBLEM_MODULE_OFF);
+  // The module it names, so the page can say which is off and link to its tab.
+  expect((error as ApiError).problem.module).toBe('plates');
 });
 
 test('the backlog needs every class counted', () => {

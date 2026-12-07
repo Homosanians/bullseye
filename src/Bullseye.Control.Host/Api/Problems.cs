@@ -280,7 +280,9 @@ public static class Problems
 
     /// <summary>
     /// 409: a write to a module's API while the module is off on every camera, or its licence is not granted. Its reads
-    /// and its delete-all route still answer: the data is kept until deleted. The <c>module</c> extension names the module.
+    /// and its delete-all route still answer: the data is kept until deleted. Also a search that asks a module's condition
+    /// (plate text, a list, a person, unknown faces) while no module that offers it is on, with <c>errors</c> at that field.
+    /// The <c>module</c> extension names the module.
     /// </summary>
     public const string ModuleOff = "urn:bullseye:problem:module-off";
 

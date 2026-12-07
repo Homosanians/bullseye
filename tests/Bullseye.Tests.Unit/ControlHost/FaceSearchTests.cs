@@ -116,15 +116,47 @@ public sealed class FaceSearchTests
         Assert.Equal(HttpStatusCode.Forbidden, (await eve.GetAsync($"{Search}?person={gatePerson}")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await eve.GetAsync($"{Search}?unknownFaces=true")).StatusCode);
 
-        // A person whose only picture is from a camera the asker may not watch is answered as no such person, as a made-up id is.
+        // A person whose only picture is from a camera the asker may not watch finds nothing, as a made-up id does: the same answer.
         HttpClient gina = await UserAsync(host, ScopedUser.ViewOnly("gina", "gate") with { Features = FaceAccessTests.Views }, 102);
         using HttpResponseMessage hidden = await gina.GetAsync($"{Search}?person={yardPerson}");
         using HttpResponseMessage madeUp = await gina.GetAsync($"{Search}?person=no-such-person");
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, hidden.StatusCode);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, madeUp.StatusCode);
-        Assert.Equal((await madeUp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").ToString(),
-            (await hidden.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").ToString());
+        Assert.Equal(HttpStatusCode.OK, hidden.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, madeUp.StatusCode);
+        Assert.Equal(0, (await hidden.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").GetArrayLength());
+        Assert.Equal(0, (await madeUp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").GetArrayLength());
         Assert.Equal(HttpStatusCode.OK, (await gina.GetAsync($"{Search}?person={gatePerson}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Person_and_unknown_faces_while_face_recognition_is_off_are_refused_as_the_module_off()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string a = await PersonAsync(host, "Person A", FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1)));
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { FaceRecognition = false });
+
+        foreach (string query in new[] { $"person={a}", "unknownFaces=true" })
+        {
+            JsonElement problem = await Json(await host.Client.GetAsync($"{Search}?{query}"), HttpStatusCode.Conflict);
+            Assert.Equal("urn:bullseye:problem:module-off", problem.GetProperty("type").GetString());
+            Assert.Equal("faces", problem.GetProperty("module").GetString());
+        }
+    }
+
+    [Fact]
+    public async Task A_search_that_still_asks_a_deleted_person_finds_the_others_and_never_fails()
+    {
+        // The Events address keeps its people (a bookmark, Back): one deleted since must not turn the whole search into an error.
+        await using ControlHostFixture host = await StartAsync();
+        string a = await PersonAsync(host, "Person A", FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1), ago: TimeSpan.FromHours(2)));
+        string b = await PersonAsync(host, "Person B", FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(2), ago: TimeSpan.FromHours(2)));
+        string namedA = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1, 0.1), ago: TimeSpan.FromMinutes(30));
+        FaceSightingsApiTests.FaceEvent(host, namedA, FaceSightingsApiTests.Named(a));
+
+        using HttpResponseMessage deleted = await host.Client.DeleteAsync($"{People}/{b}?confirm={b}");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+
+        Assert.Equal([EventOf(namedA)], await Found(host.Client, $"person={a}&person={b}"));
+        Assert.Empty(await Found(host.Client, $"person={b}"));
     }
 
     [Fact]
@@ -136,12 +168,12 @@ public sealed class FaceSearchTests
         host.Services.GetRequiredService<SettingsStore>().SaveCamera("yard", new SettingsLayer { FaceRecognition = true });
         string yardPerson = await PersonAsync(host, "Person B", FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(2), ago: TimeSpan.FromHours(2)));
         HttpClient gina = await UserAsync(host, ScopedUser.ViewOnly("gina", "gate") with { Features = FaceAccessTests.Views }, 109);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await gina.GetAsync($"{Search}?person={yardPerson}")).StatusCode);
+        Assert.Empty(await Found(gina, $"person={yardPerson}"));
 
         string onYard = FaceSightingsApiTests.Track(host, "yard", FaceSightingsApiTests.FaceOf(2, 0.1), ago: TimeSpan.FromMinutes(30));
         FaceSightingsApiTests.FaceEvent(host, onYard, FaceSightingsApiTests.Named(yardPerson));
-        // Named on a camera Gina may not watch: still no one to her.
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await gina.GetAsync($"{Search}?person={yardPerson}")).StatusCode);
+        // Named on a camera Gina may not watch: still no one to her, so nothing is found.
+        Assert.Empty(await Found(gina, $"person={yardPerson}"));
 
         string onGate = FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(2, 0.1), ago: TimeSpan.FromMinutes(20));
         FaceSightingsApiTests.FaceEvent(host, onGate, FaceSightingsApiTests.Named(yardPerson));
