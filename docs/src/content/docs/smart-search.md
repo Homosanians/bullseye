@@ -84,6 +84,8 @@ away.
 
 On **Search**, the **Description** group has the field **Describe what you are looking for**. Type a
 sentence of up to 200 characters and press Enter (or leave the field).
+An address made elsewhere (a bookmark, a link) can still hold a longer one: the results then say
+these words cannot be searched and offer **Clear the words**, which runs the search without them.
 
 - **Camera, zone and day words become filters.** A camera or zone named in the sentence, and the words
   today, yesterday and the days of the week (in English or Russian), are lifted out of it and shown
