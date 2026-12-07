@@ -226,6 +226,10 @@ In Playback, the Feed tab beside the timeline follows the day played. Paused or 
 
 The days after the one played are above it: scrolling up reads them, a span of time at a time, and the rows on screen stay where they are while rows come in above. A new event that arrives meanwhile does not move the list either: it waits above and comes in when you scroll up. Back to live, the list starts at now again, and new events come in at the top as they happen.
 
+## The timeline on a phone
+
+On a phone held upright, the playhead stands still a fifth of the way down the timeline, and dragging the timeline or its event pictures moves the time under it: up goes back in time, and letting go plays from there (from live, that enters Playback). The drag stops at now, which is live again, and the playhead never scrolls out of view.
+
 ## The event player
 
 The player of an event (in Events, in a search and in a case) plays its clip: from the camera's pre-roll before the event to its post-roll after it (`events.pre_roll`, `events.post_roll`), so a 2 s event with the defaults is a 17 s clip. It starts at the lead-in before the event (`playback.event_lead_in`), never before the clip.
