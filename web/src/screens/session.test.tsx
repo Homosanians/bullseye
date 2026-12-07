@@ -720,6 +720,51 @@ test('a camera that dropped is named beside the dot, and several are counted', a
   ).toBeInTheDocument();
 });
 
+test('a camera renamed while it is offline is called by its new name in the top bar and the details', async () => {
+  const user = userEvent.setup();
+  const mock = createMockControlPlane();
+  const [first] = await createApiClient({ fetch: mock.fetch }).listDevices();
+  if (first === undefined) throw new Error('The mock lists no cameras.');
+  // The alert stays up the whole time; only the camera's name changes on the server.
+  let name = 'Old name';
+  const client = {
+    ...createApiClient({ fetch: mock.fetch }),
+    getHealth: () =>
+      Promise.resolve<Health>({
+        status: 'error',
+        alerts: [
+          {
+            kind: 'camera-offline',
+            severity: 'error',
+            message: 'Stopped sending video.',
+            cameraId: first.id,
+            since: '2026-10-13T08:00:00.000Z',
+          },
+        ],
+        storage: null,
+      }),
+    listDevices: () => Promise.resolve([{ ...first, name }]),
+  };
+  render(
+    <ApiContext value={client}>
+      <HealthIndicator pollMs={50} />
+    </ApiContext>,
+  );
+  expect(
+    await screen.findByRole('button', { name: 'System health: Old name: offline' }),
+  ).toBeInTheDocument();
+
+  name = 'New name';
+
+  const button = await screen.findByRole('button', { name: 'System health: New name: offline' });
+  await user.click(button);
+  expect(
+    within(screen.getByRole('region', { name: 'System health' })).getByText(
+      `New name: ${healthLabel('camera-offline')}`,
+    ),
+  ).toBeInTheDocument();
+});
+
 test('one problem shows an amber dot and its reason in words', async () => {
   renderHealth({
     status: 'warning',
