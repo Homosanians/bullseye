@@ -47,6 +47,14 @@ public sealed class PlateCutTests
     }
 
     [Fact]
+    public void A_wide_read_one_character_longer_in_another_format_keeps_the_kept_one_unsure()
+    {
+        PlateFormat other = PlateFormats.Builtin.First(format => format.Id != Russian.Id);
+
+        Assert.Equal((false, true), PlateTier2Family.Widened(Decode(CutShort), Decode(Whole) with { Format = other }));
+    }
+
+    [Fact]
     public void A_wide_read_that_reads_the_same_or_is_cut_shorter_keeps_the_kept_one()
     {
         Assert.Equal((false, false), PlateTier2Family.Widened(Decode(CutShort), Decode(CutShort)));
@@ -94,6 +102,22 @@ public sealed class PlateCutTests
 
         Assert.Equal(0, reader.Wide);
         Assert.Contains("\"text\":\"X000XX17\"", value, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_plain_fit_the_wide_read_doubts_is_stored_unsure_and_still_a_real_plate_on_a_learned_place()
+    {
+        var reader = new WideReader(CutShort, PlateDecoderTests.Output(10, "X", "0", "0", "0", "X", "X", "1", "8"));
+        using ITier2Models models = Family(reader).Load(default);
+        List<string> hits = [];
+
+        IReadOnlyList<Tier2Finding> found = models.Run(
+            Frame() with { Ignored = [new Tier2Ignored("p1", new PixelRect(800, 600, 160, 40))], IgnoredHit = hits.Add }, default);
+
+        string value = Assert.Single(found).ValueJson;
+        Assert.Contains("\"text\":\"X000XX17\"", value, StringComparison.Ordinal);
+        Assert.Contains($"\"{PlateModule.UnsureKey}\":true", value, StringComparison.Ordinal);
+        Assert.Empty(hits);
     }
 
     [Fact]

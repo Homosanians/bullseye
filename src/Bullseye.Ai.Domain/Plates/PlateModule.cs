@@ -25,7 +25,8 @@ public static class PlateModule
     public const string UnfittedKey = "unfitted";
 
     /// <summary>
-    /// The key of a read's value that is true when only its levelled read, its wide re-read or its look-alikes counted alike (0 and O) fitted a format, or its wide re-read read another plate (the manifest's <c>tier2.unsureKey</c>): the
+    /// The key of a read's value that is true when only its levelled read, its wide re-read or its look-alikes counted alike (0 and O)
+    /// fitted a format, or its wide re-read read another plate (the manifest's <c>tier2.unsureKey</c>): the
     /// ingest keeps it low at its own confidence, so it is stored, searchable and shown, but never alerts.
     /// </summary>
     public const string UnsureKey = "unsure";

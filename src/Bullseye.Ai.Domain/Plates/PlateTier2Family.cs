@@ -219,7 +219,8 @@ public sealed class PlateTier2Family : ITier2Family
     /// Which read to keep after a wide re-read, and whether it is unsure:
     /// <list type="bullet">
     /// <item>the wide read fits and the kept one fits nothing: the wide read, unsure, since only a crop wider than the box fitted it;</item>
-    /// <item>the wide read is the kept one with one more character after it (the region's cut digit): the wide read, sure;</item>
+    /// <item>the wide read is the kept one with one more character after it (the region's cut digit), in the same format: the wide read,
+    /// sure, so it can alert;</item>
     /// <item>the two fit but read otherwise: the kept one, unsure;</item>
     /// <item>otherwise (the same read, a wide read cut shorter, or one that fits nothing): the kept one, as it was.</item>
     /// </list>
@@ -247,7 +248,10 @@ public sealed class PlateTier2Family : ITier2Family
             return (false, false);
         }
 
-        return wider.Length == plain.Length + 1 && wider.StartsWith(plain, StringComparison.Ordinal) ? (true, false) : (false, true);
+        // Only the kept read's own format may take the longer read sure: another country's longer plate is a different read.
+        return wide.Format == kept.Format && wider.Length == plain.Length + 1 && wider.StartsWith(plain, StringComparison.Ordinal)
+            ? (true, false)
+            : (false, true);
     }
 
     /// <summary>The fewest single-character insertions, deletions and substitutions that turn one text into the other.</summary>
@@ -322,7 +326,8 @@ public sealed class PlateTier2Family : ITier2Family
     /// A read's value as the module stores it: <c>{"text": ..., "format": ..., "country": ...}</c>, the format's id and its country; a read
     /// that fits no format has the format <c>unknown</c> and no country. A read another reader than the job's fixed-slot one decided
     /// (<paramref name="decider"/>) names it (<c>reader</c>, <c>readerVersion</c>), and says <c>"calibrated": false</c> while that reader's
-    /// gate is uncalibrated, so the UI can say so. A read some frame of which only its levelled read or its look-alikes fitted says <c>"unsure": true</c>
+    /// gate is uncalibrated, so the UI can say so. A read some frame of which only its levelled read, its wide re-read or its look-alikes fitted, or whose wide re-read read
+    /// another plate, says <c>"unsure": true</c>
     /// (<paramref name="unsure"/>, <see cref="PlateModule.UnsureKey"/>). A consensus read says how many frames were pooled into it
     /// (<paramref name="consensus"/>, <see cref="PlateModule.ConsensusKey"/>).
     /// </summary>
@@ -356,7 +361,8 @@ public sealed class PlateTier2Family : ITier2Family
             }
         }
 
-        // Only a levelled read or the look-alikes fitted a format: kept, but the ingest holds it low, so it never alerts (Levelled).
+        // Only a levelled or wide re-read or the look-alikes fitted a format, or the wide re-read read another plate: kept, but the ingest
+        // holds it low, so it never alerts (Levelled, Widened).
         if (unsure)
         {
             value[PlateModule.UnsureKey] = true;
@@ -397,7 +403,7 @@ public sealed class PlateTier2Family : ITier2Family
             PlateDecoded decoded;
             SlotRead slot;
             PlateDecider? decider;
-            bool unsure;
+            bool unsure, doubted;
             while (true)
             {
                 if (Pick(left, frame.Target, frame.Reach) is not { } picked)
@@ -409,7 +415,11 @@ public sealed class PlateTier2Family : ITier2Family
                 plate = picked;
                 PlateOutput output = stages.Reader.Read(frame.Frame, plate.Rect, cancellation);
                 decoded = PlateDecoder.Decode(output, enabled);
+
+                // Unsure: only a re-read or the look-alikes fitted it, no proof of a plate. Doubted: it fitted plainly, but the wide re-read read
+                // another plate. Both are stored unsure; only the first counts as no plate on a learned place.
                 unsure = false;
+                doubted = false;
 
                 // A plain read that fits no format is read again levelled when the plate is tilted (Levelled); the kept read's slots
                 // are the ones the consensus pools. A plain read that fits is never read again, so a well-read plate costs nothing more.
@@ -434,9 +444,12 @@ public sealed class PlateTier2Family : ITier2Family
                     {
                         output = wide;
                         decoded = wider;
+                        unsure = doubt;
                     }
-
-                    unsure |= doubt;
+                    else
+                    {
+                        doubted = doubt;
+                    }
                 }
 
                 slot = new SlotRead(output, decoded.Gap, enabled);
@@ -457,7 +470,7 @@ public sealed class PlateTier2Family : ITier2Family
 
                 // A box on a learned place is read first: one that fits an enabled format plainly is a real plate there (a car parked on the place),
                 // kept so the control host un-learns the place. One that fits none is the on-screen text: set aside, the place reported, and
-                // the rest chosen among again, so a real plate in the same frame still wins. A fit only the levelled read made (unsure) is
+                // the rest chosen among again, so a real plate in the same frame still wins. A fit only the levelled or wide re-read made (unsure) is
                 // no proof of a plate, so it counts as fitting none here.
                 if ((decoded.Format is null || unsure) && IgnoredAt(plate, frame) is { } place)
                 {
@@ -475,8 +488,8 @@ public sealed class PlateTier2Family : ITier2Family
                 return [];
             }
 
-            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format, decider, unsure: unsure), decoded.Read.Confidence, plate.Rect);
-            _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format), decider, slot, plate.Score, unsure));
+            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format, decider, unsure: unsure || doubted), decoded.Read.Confidence, plate.Rect);
+            _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format), decider, slot, plate.Score, unsure || doubted));
             return [finding];
         }
 
