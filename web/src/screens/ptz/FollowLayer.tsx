@@ -216,6 +216,7 @@ export function FollowBadge({
       className={styles.followGroup}
       data-follow-group=""
       data-following={following ? '' : undefined}
+      data-stuck={stuck ? '' : undefined}
       data-rule={
         (following && (rule !== null || everything)) || detail !== null || idle !== null || stuck
           ? ''
