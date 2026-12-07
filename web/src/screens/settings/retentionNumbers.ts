@@ -45,6 +45,18 @@ export interface KeptNumbers {
   spaceShort?: boolean;
   /** Fixed days with the space short: the row's days, the target the space does not meet. */
   target?: number;
+  /**
+   * The global page: the shortest camera's limit, where cameras differ (`fits` is then the longest's). The row reads
+   * "4 to 14 d", so it agrees with every camera's own row.
+   */
+  shortest?: number;
+  /** The global page: the numbers are every camera's, not one camera's. */
+  across?: boolean;
+  /**
+   * A Max allocated event row whose share gains no days over continuous footage: the share is full at the event rate
+   * (`full`), or no event rate is measured yet (`noEvents`). Its row and its lane's tip say so (`noGainNote`).
+   */
+  noGain?: 'full' | 'noEvents';
 }
 export type CellNumbers = Record<CellKey, KeptNumbers>;
 
@@ -115,15 +127,20 @@ export function formatKept(numbers: KeptNumbers): string {
       ? t('retentionTimeline.notEstimated')
       : t('retentionTimeline.of', { now: short(now), limit: t('retentionTimeline.unknown') });
   }
+  const range = rangeOf(numbers);
   const limitText =
-    cap !== null ? t('retentionTimeline.upTo', { value: short(cap) }) : short(limit);
+    cap !== null
+      ? t('retentionTimeline.upTo', { value: short(cap) })
+      : range !== null
+        ? range
+        : short(limit);
   if (now === null) {
     return why(
       t('retentionTimeline.of', { now: t('retentionTimeline.unknown'), limit: limitText }),
     );
   }
   if (reached(numbers)) return why(limitText);
-  if (cap === null) {
+  if (cap === null && range === null) {
     const a = shown(now);
     const b = shown(limit);
     // One unit, said once: "27 of 144 d".
@@ -131,7 +148,43 @@ export function formatKept(numbers: KeptNumbers): string {
       return why(t('retentionTimeline.of', { now: String(a.value), limit: limitText }));
     }
   }
+  if (range !== null && numbers.shortest !== undefined) {
+    // "3 of 4 to 14 d": the unit once when all three share it.
+    const a = shown(now);
+    if (a.unit === shown(numbers.shortest).unit && a.unit === shown(limit).unit) {
+      return why(t('retentionTimeline.of', { now: String(a.value), limit: limitText }));
+    }
+  }
   return why(t('retentionTimeline.of', { now: short(now), limit: limitText }));
+}
+
+/**
+ * The global page's limit where cameras differ: "4 to 14 d" (the unit once when both share it), "12 h to 4 d"; null
+ * where the shortest and the longest camera are shown alike, or for one camera's numbers.
+ */
+function rangeOf(numbers: KeptNumbers): string | null {
+  const limit = limitOf(numbers);
+  if (numbers.shortest === undefined || numbers.cap !== null || limit === null) return null;
+  if (sameShown(numbers.shortest, limit)) return null;
+  const a = shown(numbers.shortest);
+  const b = shown(limit);
+  return getI18n().t('retentionTimeline.range.part', {
+    min: a.unit === b.unit ? String(a.value) : short(numbers.shortest),
+    max: short(limit),
+  });
+}
+
+/**
+ * Why a Max allocated event row says the same days as continuous footage, one short muted line: "Share full at this
+ * camera's event rate", "No event rate measured yet"; on the global page every camera's. Null when events gain days.
+ */
+export function noGainNote(numbers: KeptNumbers): string | null {
+  if (numbers.noGain === undefined) return null;
+  const t = getI18n().t;
+  if (numbers.noGain === 'noEvents') return t('retentionGrid.noGain.noEvents');
+  return numbers.across === true
+    ? t('retentionGrid.noGain.fullCameras')
+    : t('retentionGrid.noGain.full');
 }
 
 /**
@@ -257,6 +310,7 @@ export function cellNumbers(
     reach: number | null,
     now: number | null,
     stream: 'high' | 'low',
+    noGain: 'full' | 'noEvents' | undefined,
   ): KeptNumbers => {
     // How long the stream's regular footage lives: an event never goes before it.
     const regularLife = own.state === 'notKept' ? null : limitOf(own);
@@ -279,7 +333,19 @@ export function cellNumbers(
     // Not binding: the longer of the event cell (its reach, no longer than its cap) and the regular cell.
     const kept = own_ === null ? cap : cap === null ? own_ : Math.min(own_, cap);
     const lives = known([kept, regularLife]);
-    return { now, fits: lives.length === 0 ? null : Math.max(...lives), cap: null };
+    // Max allocated under Automatic, its share no longer than continuous footage: the row says why the days match.
+    const gainless =
+      noGain !== undefined &&
+      rule.kind === 'space' &&
+      grid.strategy === 'space' &&
+      regularLife !== null &&
+      (kept === null || kept <= regularLife + 1e-9);
+    return {
+      now,
+      fits: lives.length === 0 ? null : Math.max(...lives),
+      cap: null,
+      ...(gainless ? { noGain } : {}),
+    };
   };
 
   const { regularHigh, regularLow, eventHigh, eventLow } = grid.cells;
@@ -304,10 +370,17 @@ export function cellNumbers(
     regularLow: lowMissing ? none : low,
     eventHigh: highMissing
       ? none
-      : event(eventHigh, high, cost?.main?.events ?? null, ages.events.high, 'high'),
+      : event(
+          eventHigh,
+          high,
+          cost?.main?.events ?? null,
+          ages.events.high,
+          'high',
+          cost?.main?.noGain,
+        ),
     eventLow: lowMissing
       ? none
-      : event(eventLow, low, cost?.sub?.events ?? null, ages.events.low, 'low'),
+      : event(eventLow, low, cost?.sub?.events ?? null, ages.events.low, 'low', cost?.sub?.noGain),
   };
 }
 
@@ -341,7 +414,9 @@ export function keptEstimates(
     // Same as regular: its numbers are its regular row's, and its rule says so, so it shows no figure.
     const detail =
       each.state === 'notKept' || atOwnCap || cellRule.kind === 'apart' ? null : formatKept(each);
-    return [key, { rule, detail }];
+    // A Max allocated event row at continuous footage's days says why, in a muted line under it.
+    const note = cellRule.kind === 'space' ? noGainNote(each) : null;
+    return [key, note === null ? { rule, detail } : { rule, detail, note }];
   });
   return Object.fromEntries(entries) as Record<CellKey, CellEstimate>;
 }
@@ -470,4 +545,73 @@ export function cameraNumbers({
     footageAges(own, today),
     strategy === 'space' && typeof maxDays === 'number' ? maxDays : null,
   );
+}
+
+/**
+ * The global page's numbers, from each camera's own (`cameraNumbers`), never the cameras pooled into one: each row's
+ * limit is the shortest to the longest camera's ("4 to 14 d"), so it agrees with every camera's own row; now is the
+ * oldest footage any camera keeps. The rules are the global grid's (`grid`); a camera that keeps a kind its own way
+ * (events only, Same as continuous) counts where its footage is. With no camera worked out yet, nothing is estimated.
+ */
+export function acrossCameras(grid: GridState, cameras: readonly CellNumbers[]): CellNumbers {
+  const merge = (key: CellKey): KeptNumbers => {
+    const all = cameras.map((numbers) => numbers[key]);
+    if (all.length > 0 && all.every((each) => each.state === 'noStream')) {
+      return { now: null, fits: null, cap: null, state: 'noStream', across: true };
+    }
+    const counted = all.filter(
+      (each) => each.state === undefined || each.state === 'sameAsRegular',
+    );
+    const nows = known(counted.map((each) => each.now));
+    const now = nows.length === 0 ? null : Math.max(...nows);
+    const limits = known(counted.map(limitOf));
+    const caps = counted.map((each) => each.cap);
+    const first = caps[0] ?? null;
+    // One cap on every camera: "up to 12 h"; otherwise the shortest to the longest camera's limit.
+    const oneCap = first !== null && caps.every((cap) => cap === first) ? first : null;
+    const fits = known(counted.map((each) => each.fits));
+    const reach: KeptNumbers =
+      oneCap !== null
+        ? { now, fits: fits.length === 0 ? null : Math.max(...fits), cap: oneCap }
+        : {
+            now,
+            fits: limits.length === 0 ? null : Math.max(...limits),
+            cap: null,
+            ...(limits.length === 0 ? {} : { shortest: Math.min(...limits) }),
+          };
+    const short = counted.filter((each) => each.spaceShort === true);
+    const targets = known(short.map((each) => each.target ?? null));
+    const gainless = counted.length > 0 && counted.every((each) => each.noGain !== undefined);
+    return {
+      ...reach,
+      across: true,
+      ...(short.length > 0 ? { spaceShort: true } : {}),
+      ...(targets.length > 0 ? { target: Math.max(...targets) } : {}),
+      ...(gainless
+        ? {
+            noGain: counted.every((each) => each.noGain === 'noEvents')
+              ? ('noEvents' as const)
+              : ('full' as const),
+          }
+        : {}),
+    };
+  };
+  const notKept: KeptNumbers = { now: null, fits: null, cap: null, state: 'notKept', across: true };
+  const regularHigh = grid.regularKept ? merge('regularHigh') : notKept;
+  const regularLow = grid.regularKept ? merge('regularLow') : notKept;
+  /** The global rule Same as continuous: the event row is its continuous row's, as on a camera. */
+  const event = (key: 'eventHigh' | 'eventLow', regular: KeptNumbers): KeptNumbers => {
+    const merged = merge(key);
+    if (merged.state === 'noStream' || grid.cells[key].kind !== 'apart') return merged;
+    if (regular.state === 'notKept') {
+      return { now: merged.now, fits: null, cap: null, state: 'sameAsRegular', across: true };
+    }
+    return { ...regular, now: merged.now, state: 'sameAsRegular' };
+  };
+  return {
+    regularHigh,
+    regularLow,
+    eventHigh: event('eventHigh', regularHigh),
+    eventLow: event('eventLow', regularLow),
+  };
 }

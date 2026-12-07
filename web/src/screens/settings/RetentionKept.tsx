@@ -20,7 +20,13 @@ import {
 } from './retentionGrid';
 import { useRetentionGridEdit, type RetentionGridEditReport } from './retentionGridEdit';
 import { RetentionGrid } from './RetentionGridView';
-import { cameraNumbers, cellNumbers, footageAges, keptEstimates } from './retentionNumbers';
+import {
+  acrossCameras,
+  cameraNumbers,
+  cellNumbers,
+  footageAges,
+  keptEstimates,
+} from './retentionNumbers';
 import { laneRange } from './retentionCalendar';
 import { SETTING_DEFAULTS } from '../../api/settingDefaults';
 import { RetentionTimeline } from './RetentionTimeline';
@@ -133,8 +139,9 @@ export function KeptFootage({
   /** Under Automatic, the streams' budgets as the drafted split divides them: the timeline previews it. */
   adjust?: (streams: readonly StreamEstimate[]) => readonly StreamEstimate[];
   /**
-   * The global page: each camera's own values (set on it), for the lanes' range across cameras; where a camera
-   * inherits, the global layer on screen says, its draft included.
+   * The global page: each camera's own values (set on it), for the rows and the lanes, each camera worked out on its
+   * own and shown as the range across cameras; where a camera inherits, the global layer on screen says, its draft
+   * included.
    */
   cameraOwn?: ReadonlyMap<string, ReadonlyMap<string, SettingData | null>>;
 }) {
@@ -364,24 +371,18 @@ export function KeptFootage({
     ...(adjust ? { adjust } : {}),
   });
   const maxDays = current(scope, 'retention.max_days');
-  // Look C: one source for the timeline and the rows, "now of fits".
-  const numbers = cellNumbers(
-    shown,
-    cost,
-    footageAges(streams, drawn, deleted),
-    strategy === 'space' && typeof maxDays === 'number' ? maxDays : null,
-  );
-  const estimates = keptEstimates(shown, numbers);
-  // The global page: each lane's reach across cameras, from each camera's own
-  // settings and streams, as its panel and the per-camera table work them out.
-  // The draft as a key: the range follows every edit of the global layer (Saver, Events only, the split).
+  // The global page: each camera worked out on its own, from its own settings and streams, as its panel and the
+  // per-camera table do; never the cameras pooled into one (a pooled share gives numbers no camera has).
+  // The draft as a key: the numbers follow every edit of the global layer (Saver, Events only, the split).
   const draftKey = JSON.stringify(scope.draft);
-  const ranges = useMemo(() => {
+  const cameras = useMemo(() => {
+    if (cameraOwn === undefined) return undefined;
     const storage = health?.storage;
-    if (cameraOwn === undefined || !storage || storage.strategy !== strategy) return undefined;
+    // Not read yet, or read under the other strategy: nothing is estimated, never a pooled number.
+    if (!storage || storage.strategy !== strategy) return [];
     const all = adjust ? adjust(storage.streams) : storage.streams;
     const gone = new Set(storage.deletedCameras.map((camera) => camera.cameraId));
-    const cameras = [...cameraOwn].flatMap(([id, own]) => {
+    return [...cameraOwn].flatMap(([id, own]) => {
       if (gone.has(id)) return [];
       // A camera's own value, else what the global layer on screen says (its draft included), else the default.
       const read = (path: string): SettingData | null =>
@@ -391,9 +392,23 @@ export function KeptFootage({
       const numbers = cameraNumbers({ id, read, storage, streams: all, today: drawn });
       return numbers === null ? [] : [numbers];
     });
-    return { high: laneRange(cameras, 'high'), low: laneRange(cameras, 'low') };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the scope is read through the draft's key
   }, [cameraOwn, health, strategy, drawn, adjust, draftKey, scope.settings]);
+  // Look C: one source for the timeline and the rows, "now of fits"; on the global page the cameras' range.
+  const numbers =
+    cameras === undefined
+      ? cellNumbers(
+          shown,
+          cost,
+          footageAges(streams, drawn, deleted),
+          strategy === 'space' && typeof maxDays === 'number' ? maxDays : null,
+        )
+      : acrossCameras(shown, cameras);
+  const estimates = keptEstimates(shown, numbers);
+  const ranges =
+    cameras === undefined
+      ? undefined
+      : { high: laneRange(cameras, 'high'), low: laneRange(cameras, 'low') };
 
   // The heading's mark: any cell set on this camera; the resets are the cells'.
   const marked = layer === 'camera' && CELL_KEYS.some((key) => marks[key].overridden);

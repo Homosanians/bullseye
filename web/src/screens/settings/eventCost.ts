@@ -42,6 +42,12 @@ export interface StreamCost {
   regular: number;
   regularOff: number;
   events: number;
+  /**
+   * Automatic, event footage covered: why it reaches no further than continuous footage. `full`: the share holds no more
+   * days than continuous footage at the stream's event rate; `noEvents`: no event rate is measured yet. Absent when
+   * events gain days, or the mode does not cover the stream.
+   */
+  noGain?: 'full' | 'noEvents';
 }
 
 export interface EventCost {
@@ -114,15 +120,26 @@ function spaceCost(
 ): StreamCost {
   const limit = (days: number) => (maxDays === null ? days : Math.min(days, maxDays));
   const off = figures.budget / figures.rate;
-  if (!covers(choice, role) || figures.events <= 0) {
+  if (!covers(choice, role)) {
     return { regular: limit(off), regularOff: limit(off), events: limit(off) };
+  }
+  if (figures.events <= 0) {
+    return { regular: limit(off), regularOff: limit(off), events: limit(off), noGain: 'noEvents' };
   }
   // Event footage within its protection, but no further than the budget holds of it alone.
   const reach = Math.min(
     protectedDays(choice, role, figures, cap),
     figures.budget / figures.events,
   );
-  if (reach <= off) return { regular: limit(off), regularOff: limit(off), events: limit(off) };
+  if (reach <= off) {
+    // A share that holds no more days than continuous footage: events gain nothing (days mode says its own days).
+    return {
+      regular: limit(off),
+      regularOff: limit(off),
+      events: limit(off),
+      ...(choice.mode === 'share' ? { noGain: 'full' as const } : {}),
+    };
+  }
   const regular =
     figures.rate > figures.events
       ? Math.max(0, (figures.budget - figures.events * reach) / (figures.rate - figures.events))
