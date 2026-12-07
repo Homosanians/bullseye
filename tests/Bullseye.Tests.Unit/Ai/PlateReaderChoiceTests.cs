@@ -103,7 +103,7 @@ public sealed class PlateReaderChoiceTests
         }
 
         reads.Add(("Q000QQ00", 0.97));
-        reads.Add(("X0O0XX00", 0.55));
+        reads.Add(("X0Q0XX00", 0.55));
         var mongolian = new MongolianReader();
         using ITier2Models today = Family(reads, null).Load(default);
         using ITier2Models installed = Family(reads, mongolian).Load(default);

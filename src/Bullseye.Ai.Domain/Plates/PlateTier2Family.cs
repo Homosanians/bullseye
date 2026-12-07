@@ -281,7 +281,7 @@ public sealed class PlateTier2Family : ITier2Family
     /// A read's value as the module stores it: <c>{"text": ..., "format": ..., "country": ...}</c>, the format's id and its country; a read
     /// that fits no format has the format <c>unknown</c> and no country. A read another reader than the job's fixed-slot one decided
     /// (<paramref name="decider"/>) names it (<c>reader</c>, <c>readerVersion</c>), and says <c>"calibrated": false</c> while that reader's
-    /// gate is uncalibrated, so the UI can say so. A read some frame of which only its levelled read fitted says <c>"unsure": true</c>
+    /// gate is uncalibrated, so the UI can say so. A read some frame of which only its levelled read or its look-alikes fitted says <c>"unsure": true</c>
     /// (<paramref name="unsure"/>, <see cref="PlateModule.UnsureKey"/>). A consensus read says how many frames were pooled into it
     /// (<paramref name="consensus"/>, <see cref="PlateModule.ConsensusKey"/>).
     /// </summary>
@@ -315,7 +315,7 @@ public sealed class PlateTier2Family : ITier2Family
             }
         }
 
-        // Only a levelled read fitted a format: kept, but the ingest holds it low, so it never alerts (Levelled).
+        // Only a levelled read or the look-alikes fitted a format: kept, but the ingest holds it low, so it never alerts (Levelled).
         if (unsure)
         {
             value[PlateModule.UnsureKey] = true;
@@ -386,6 +386,15 @@ public sealed class PlateTier2Family : ITier2Family
                 if (decoded.Format is null && stages.SequenceReaders.Count > 0 && Sequenced(frame, plate.Rect, enabled, output.Alphabet, cancellation) is { } other)
                 {
                     (decoded, decider) = other;
+                }
+
+                // Still no fit, the reader perhaps sure of 0 where the format puts O (or the other way): decoded again with the two counted
+                // alike, and kept unsure (PlateDecoder.DecodeLookAlike). Its gap weighs the frame in the consensus, which tries the same.
+                if (decoded.Format is null && decider is null && PlateDecoder.DecodeLookAlike(output, enabled) is { Format: not null } alike)
+                {
+                    decoded = alike;
+                    slot = slot with { Gap = alike.Gap };
+                    unsure = true;
                 }
 
                 // A box on a learned place is read first: one that fits an enabled format plainly is a real plate there (a car parked on the place),
@@ -492,13 +501,20 @@ public sealed class PlateTier2Family : ITier2Family
             // The formats of the job's settings, which every frame carries alike.
             IReadOnlyList<PlateFormat> enabled = reads[^1].Read.Slot.Formats;
             PlateDecoded decoded = PlateDecoder.Decode(pooled.Output, enabled);
+            bool alike = false;
+            if (decoded.Format is null && PlateDecoder.DecodeLookAlike(pooled.Output, enabled) is { Format: not null } fitted)
+            {
+                decoded = fitted;
+                alike = true;
+            }
+
             string text = decoded.Read.Text;
             if (text.Length == 0 || (decoded.Format is null && (!Plausible(text, enabled) || !Supported(text, Evidence(reads)))))
             {
                 return null;
             }
 
-            return new Tier2Conclusion(picture, ValueJson(text, decoded.Format, consensus: pooled.Frames, unsure: reads.Any(each => each.Read.Unsure)), decoded.Read.Confidence);
+            return new Tier2Conclusion(picture, ValueJson(text, decoded.Format, consensus: pooled.Frames, unsure: alike || reads.Any(each => each.Read.Unsure)), decoded.Read.Confidence);
         }
 
         /// <summary>

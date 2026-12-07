@@ -80,8 +80,46 @@ public static partial class PlateDecoder
         return new PlateDecoded(read, won, gap);
     }
 
-    /// <summary>Not yet: decodes as <see cref="Decode"/>.</summary>
-    public static PlateDecoded DecodeLookAlike(PlateOutput output, IReadOnlyList<PlateFormat> formats) => Decode(output, formats);
+    /// <summary>
+    /// The characters counted alike by <see cref="DecodeLookAlike"/>, in pairs: 0 and O. Measured on dune crops, a Russian plate's
+    /// first letter O was read as 0 at 0.88 (O at 0.035), too sure a digit for the <see cref="Gate"/>, so the read fitted nothing. Counting
+    /// 8 and B alike as well recovered no more plates there.
+    /// </summary>
+    public const string LookAlikes = "0O";
+
+    /// <summary>
+    /// Decodes a read that fits no format again with each pair of <see cref="LookAlikes"/> counted as one in every slot: each takes the
+    /// pair's summed probability, so a format's letter slot takes O where the reader was sure of 0, and its digit slot 0 where it was sure
+    /// of O. Nothing else is bent: a letter the format never allows stays unknown format. A read fitted only so is no proof of the plate,
+    /// so the family stores it unsure. Measured on a month of dune crops it added no wrong read that could alert. Pure.
+    /// </summary>
+    public static PlateDecoded DecodeLookAlike(PlateOutput output, IReadOnlyList<PlateFormat> formats)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        int classes = output.Alphabet.Length;
+        float[] probabilities = new float[output.Slots * classes];
+        for (int s = 0; s < output.Slots; s++)
+        {
+            for (int c = 0; c < classes; c++)
+            {
+                probabilities[(s * classes) + c] = (float)output.Probability(s, c);
+            }
+
+            for (int p = 0; p + 1 < LookAlikes.Length; p += 2)
+            {
+                int a = output.Alphabet.IndexOf(LookAlikes[p], StringComparison.Ordinal);
+                int b = output.Alphabet.IndexOf(LookAlikes[p + 1], StringComparison.Ordinal);
+                if (a >= 0 && b >= 0)
+                {
+                    float both = probabilities[(s * classes) + a] + probabilities[(s * classes) + b];
+                    probabilities[(s * classes) + a] = both;
+                    probabilities[(s * classes) + b] = both;
+                }
+            }
+        }
+
+        return Decode(new PlateOutput(output.Alphabet, output.Pad, output.Slots, probabilities), formats);
+    }
 
     /// <summary>The format's best template on this output: its read and score; null when every template is longer than the slots.</summary>
     private static (PlateRead Read, double Score)? Fit(PlateOutput output, PlateFormat format, int pad)
