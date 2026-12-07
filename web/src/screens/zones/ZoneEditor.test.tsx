@@ -536,20 +536,25 @@ test('a ptz camera without a home says so where the go home button is', async ()
   );
 });
 
+/** The camera's capabilities say it has no way home: it can't say where it points and its own home did not pass. */
+function noWayHome(client: ApiClient) {
+  const real = client.getPtzCapabilities.bind(client);
+  vi.spyOn(client, 'getPtzCapabilities').mockImplementation(async (id) => {
+    const caps = await real(id);
+    return {
+      ...caps,
+      noWayHome: true,
+      offer: { ...caps.offer, goHome: false },
+      home: { ...caps.home, supported: false },
+    };
+  });
+}
+
 test('a camera with no way home says it goes home by itself and when its zones resume', async () => {
   const { zones } = await openZones('yard', {
-    before: (client) => {
-      const real = client.getPtzCapabilities.bind(client);
-      vi.spyOn(client, 'getPtzCapabilities').mockImplementation(async (id) => {
-        const caps = await real(id);
-        return {
-          ...caps,
-          noWayHome: true,
-          offer: { ...caps.offer, goHome: false },
-          home: { ...caps.home, supported: false },
-        };
-      });
-      return Promise.resolve();
+    before: async (client) => {
+      await client.updateCameraSettings('yard', { values: { 'ptz.return_home_after': 120 } });
+      noWayHome(client);
     },
   });
   const button = await within(zones).findByRole('button', { name: GO_HOME_NAME });
@@ -561,6 +566,22 @@ test('a camera with no way home says it goes home by itself and when its zones r
     /resume once it has been left alone for its Return home after idle time/,
   );
   expect(zones).not.toHaveTextContent('has no home position');
+  expect(zones).not.toHaveTextContent(/stay paused after every move/);
+});
+
+test('a camera with no way home and no idle time warns that its zones stay paused after every move', async () => {
+  const { zones } = await openZones('yard', {
+    before: (client) => {
+      noWayHome(client);
+      return Promise.resolve();
+    },
+  });
+  const button = await within(zones).findByRole('button', { name: GO_HOME_NAME });
+  await waitFor(() => {
+    expect(button).toHaveAccessibleDescription(
+      /set it to the camera’s own return time, or its zones stay paused after every move until Camera is home/,
+    );
+  });
 });
 
 test('a ptz camera shows the home view note and the away alerts switch off by default', async () => {
