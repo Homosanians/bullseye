@@ -278,11 +278,11 @@ function StuckRight() {
   const [resumeAt] = useState(() => Date.now() + 83_000);
   return (
     <div className={styles.stack}>
-      <figure className={tile.tile} aria-label="Fence, its zones paused">
+      <figure className={tile.tile} aria-label="Front door, its zones paused">
         <Caption />
         <FollowBadge deviceId="ds-follow-stuck" away={{ resumeAt, busy: false, onHome: noop }} />
       </figure>
-      <figure className={tile.tile} aria-label="Fence, its zones paused with no idle time">
+      <figure className={tile.tile} aria-label="Front door, its zones paused with no idle time">
         <Caption />
         <FollowBadge
           deviceId="ds-follow-stuck-never"
@@ -300,7 +300,7 @@ function StuckRight() {
 function StuckWrong() {
   return (
     <div className={styles.stack}>
-      <figure className={tile.tile} aria-label="Fence, the state said twice">
+      <figure className={tile.tile} aria-label="Front door, the state said twice">
         <Caption />
         <div className={ptz.followGroup} data-rule="">
           <span className={`${tile.pictureBadge} ${ptz.followChip}`}>

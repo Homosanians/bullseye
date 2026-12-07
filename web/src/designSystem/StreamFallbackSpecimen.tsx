@@ -103,8 +103,8 @@ const SLOW_QUALITY: StageQuality = {
 /** One camera's phone row with the main stream slow to start: the dot on HQ alone, nothing over the picture. */
 function RightSlow() {
   return (
-    <figure className={tile.tile} aria-label="Bakery, the main stream slow to start">
-      <StageRow name="Bakery">
+    <figure className={tile.tile} aria-label="Garden, the main stream slow to start">
+      <StageRow name="Garden">
         <QualitySwitch inTray={false} mark quality={SLOW_QUALITY} />
       </StageRow>
     </figure>
@@ -114,9 +114,9 @@ function RightSlow() {
 /** The phone row before 2026-12-07: the slow start written over the row, widening the bar. */
 function WrongSlow() {
   return (
-    <figure className={tile.tile} aria-label="Bakery, the slow start written out">
+    <figure className={tile.tile} aria-label="Garden, the slow start written out">
       <StageRow
-        name="Bakery"
+        name="Garden"
         over={
           <span className={tile.stageTray} data-over="">
             <span className={tile.qualityWhy} aria-hidden="true">
