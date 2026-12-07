@@ -293,8 +293,15 @@ public sealed class DetectorFrameMetricsTests
             TimeProvider.System, NullLogger.Instance, computing);
         var job = new Tier2Job
         {
-            JobId = "job", Module = StreamOffsetJob.Module, Klass = RecheckRunner.Klass, CameraId = "gate", FromUnixMs = ReplayRig.Ms(0), ToUnixMs = ReplayRig.Ms(1),
-            ReadStream = RecheckRunner.SubStream, ReadGrant = "grant", RecheckCamera = RuntimeRig.Camera("gate"),
+            JobId = "job",
+            Module = StreamOffsetJob.Module,
+            Klass = RecheckRunner.Klass,
+            CameraId = "gate",
+            FromUnixMs = ReplayRig.Ms(0),
+            ToUnixMs = ReplayRig.Ms(1),
+            ReadStream = RecheckRunner.SubStream,
+            ReadGrant = "grant",
+            RecheckCamera = RuntimeRig.Camera("gate"),
         };
 
         Task<RecheckOutcome> run = runner.RunAsync(job, "auto", () => false, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30), default);

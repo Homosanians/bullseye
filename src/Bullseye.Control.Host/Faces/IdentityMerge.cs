@@ -118,7 +118,8 @@ public sealed class IdentityMerge(string module, string moduleName, (string Sour
             identities.Forget(intoId);
 
             audit.Write(entry(AuditActions.IdentityMerged, string.Create(CultureInfo.InvariantCulture,
-                $"merged {Merged} into {AuditTargets.Placeholder} of {AuditTargets.Plain(moduleName)}: that person's samples (the best {FaceSampleStore.MostPerIdentity} kept), lists, reviews and sightings are theirs now, and filters of that person find them.")) with { Target = AuditTargets.Identity(intoId) });
+                $"merged {Merged} into {AuditTargets.Placeholder} of {AuditTargets.Plain(moduleName)}: that person's samples (the best {FaceSampleStore.MostPerIdentity} kept), lists, reviews and sightings are theirs now, and filters of that person find them.")) with
+            { Target = AuditTargets.Identity(intoId) });
             samples.FinishMerge(fromId, files);
             return IdentityMergeOutcome.Merged;
         }

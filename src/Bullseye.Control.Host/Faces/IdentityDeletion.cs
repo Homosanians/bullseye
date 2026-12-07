@@ -124,7 +124,8 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
             if (Begin(identityId))
             {
                 audit.Write(entry(AuditActions.IdentityDeleteStarted, string.Create(CultureInfo.InvariantCulture,
-                    $"started deleting {AuditTargets.Placeholder} of {AuditTargets.Plain(moduleName)}: their samples, their lists' entries, their reviews and the faces of every sighting that named or suggested them.")) with { Target = AuditTargets.Identity(identityId) });
+                    $"started deleting {AuditTargets.Placeholder} of {AuditTargets.Plain(moduleName)}: their samples, their lists' entries, their reviews and the faces of every sighting that named or suggested them.")) with
+                { Target = AuditTargets.Identity(identityId) });
             }
 
             // On the request's thread the logs are tried once, never waited on: a busy log leaves the end to the background finish.
@@ -218,7 +219,8 @@ public sealed class IdentityDeletion(string module, string moduleName, (string S
         if (Done(identityId))
         {
             audit.Write(entry(AuditActions.IdentityDeleted, string.Create(CultureInfo.InvariantCulture,
-                $"deleted {AuditTargets.Placeholder} of {AuditTargets.Plain(moduleName)}, with their samples, their lists' entries, their reviews and the faces of every sighting that named or suggested them; the events stay, as a deleted person's.")) with { Target = AuditTargets.Identity(identityId) });
+                $"deleted {AuditTargets.Placeholder} of {AuditTargets.Plain(moduleName)}, with their samples, their lists' entries, their reviews and the faces of every sighting that named or suggested them; the events stay, as a deleted person's.")) with
+            { Target = AuditTargets.Identity(identityId) });
         }
 
         Finish(identityId);

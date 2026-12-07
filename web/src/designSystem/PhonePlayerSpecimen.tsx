@@ -69,8 +69,8 @@ function Button({
 function Picture({ children }: { children?: ReactNode }) {
   return (
     <div className={s.picture} aria-label="Sample picture">
-      <span className={s.osd + ' ' + s.osdTime}>2026-12-07 14:32:05</span>
-      <span className={s.osd + ' ' + s.osdName}>CAM 01</span>
+      <span className={`${s.osd} ${s.osdTime}`}>2026-12-07 14:32:05</span>
+      <span className={`${s.osd} ${s.osdName}`}>CAM 01</span>
       {children}
     </div>
   );

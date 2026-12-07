@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using SettingsLayer = Bullseye.Control.Domain.Settings.SettingsLayer;
 using Bullseye.Control.Host.Media;
 using Bullseye.Control.Host.Store;
 using Bullseye.Media.Domain;
@@ -9,6 +8,7 @@ using Bullseye.Media.Storage;
 using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Recording;
 using Bullseye.Tests.Unit.Storage;
+using SettingsLayer = Bullseye.Control.Domain.Settings.SettingsLayer;
 using Wire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Tests.Unit.Host;

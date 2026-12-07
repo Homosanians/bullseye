@@ -709,7 +709,7 @@ export const english = {
       },
       notKept: 'Not kept (events only)',
       eventLogCap:
-        'At most as long as {link} ({days, plural, one {# day} other {# days}}), under System.',
+        'At most as long as {setting} ({days, plural, one {# day} other {# days}}), under System.',
       eventLogCapLink: 'Keep events for',
       ruleTips: {
         regular: {

@@ -28,7 +28,8 @@ jobs:
     name: .NET - Format, Build, Test
     if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
-    timeout-minutes: 30
+    # On the runner the format check takes about 6 minutes, the build 8 and the unit tests more than 16.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -272,7 +273,7 @@ jobs:
     name: Web - Lint
     if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
-    timeout-minutes: 10
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: web
@@ -287,8 +288,11 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Install
         run: npm ci --ignore-scripts
-      # ESLint, then the Prettier check.
+      # ESLint, then the Prettier check. The type-aware rules hold the whole TypeScript program: tsc alone takes about
+      # 1.95 GB, and ESLint needs about 3 GB of heap in all, over Node's default of about 2 GB on this 4 GB runner.
       - name: Lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=3072
         run: npm run lint
 
   web-test:

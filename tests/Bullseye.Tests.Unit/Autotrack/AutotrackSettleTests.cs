@@ -27,7 +27,12 @@ public class AutotrackSettleTests
     /// <summary>The Dune as the server ran it: continuous, centre aim, dead zone 0.15, a command delay of 0.877 s.</summary>
     private static AutotrackTuning Dune => new()
     {
-        Mode = AutotrackMoveKind.Continuous, Aim = AutotrackAim.Centre, DeadZone = 0.15, CommandDelay = Delay, PanSpeeds = PanSpeeds, TiltSpeeds = TiltSpeeds,
+        Mode = AutotrackMoveKind.Continuous,
+        Aim = AutotrackAim.Centre,
+        DeadZone = 0.15,
+        CommandDelay = Delay,
+        PanSpeeds = PanSpeeds,
+        TiltSpeeds = TiltSpeeds,
     };
 
     /// <summary>The end of <paramref name="move"/> sent at <paramref name="sent"/>: its command delay and its length.</summary>
