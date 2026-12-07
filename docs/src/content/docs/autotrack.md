@@ -49,7 +49,7 @@ Some rules hold for the automatic starts (Everything or a filter), not for a cli
 - **The pause after a follow** (`autotrack.cooldown`, **Pause after**, 30 seconds by default). After
   a follow ends, a filter or Everything may start the next one only this long after the camera is
   back at its return point. "Back" means home, or at the return preset, reached by anyone (also by
-  pressing **Camera is home**). So after **Stop**, or after a person took the camera, nothing starts
+  pressing **Resume zones** in Live). So after **Stop**, or after a person took the camera, nothing starts
   by itself until the camera is sent home. The card then says "The camera is not back yet".
 - **People first** (`autotrack.prefer_people`, on by default). When people and vehicles match at
   once, the follow starts on a person. A follow of a vehicle moves to a person once the vehicle has

@@ -876,7 +876,10 @@ test('a camera whose position is unknown has one chip: when its zones resume, an
   // It stands where the idle auto-follow status would, which it replaces: one chip, its one action inside it.
   expect(screen.queryByTestId('follow-status')).toBeNull();
   const group = screen.getByTestId('follow-badge-group');
-  expect(group.children).toHaveLength(1);
+  // The group's other child is its hidden polite region, kept for the end of a follow.
+  expect([...group.children].filter((child) => !child.classList.contains('sr-only'))).toEqual([
+    chip,
+  ]);
   const resume = within(chip).getByRole('button', { name: 'Resume zones' });
 
   fireEvent.click(resume);

@@ -28,6 +28,17 @@ export function autoFollowText(rule: CameraFollowRule | null, t: Translate): str
 }
 
 /**
+ * The chip of a camera stuck away (its position unknown, its zones paused): how long until Bullseye resumes its zones by itself,
+ * in m:ss rounded up (never 0:00 while there is still a wait), or "Zones paused" when nothing counts down (`left` null).
+ */
+export function zonesPausedText(left: number | null, t: Translate): string {
+  if (left === null) return t('liveFollow.zonesPaused');
+  const seconds = Math.max(0, Math.ceil(left / 1000));
+  const time = `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;
+  return t('liveFollow.zonesResumeIn', { time });
+}
+
+/**
  * Beside the Following badge while a follow runs: the target and, where a person started it and the box named them, who.
  * Never "Following" again, never Everything or the rule (the badge says those); null when nothing new is known.
  */

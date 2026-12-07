@@ -1150,9 +1150,9 @@ test('deleting the preset the camera was just sent to leaves a message and a lis
   await waitFor(() => {
     expect(go).toHaveBeenCalled();
   });
-  await waitFor(() => {
-    expect(within(panel).getByRole('status')).toHaveTextContent(/Door/);
-  });
+  await go.mock.results[0]?.value;
+  // The move arrived: nothing is said of it.
+  expect(within(panel).getByRole('status')).toBeEmptyDOMElement();
   await user.click(within(panel).getByRole('button', { name: 'Delete preset Door' }));
   await user.click(
     within(await screen.findByRole('dialog', { name: 'Delete preset' })).getByRole('button', {

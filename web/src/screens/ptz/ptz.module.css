@@ -904,6 +904,24 @@
   overflow-wrap: anywhere;
 }
 
+/*
+ * A camera stuck away (patterns/live-timeline.md, A camera that can't find its way home says so): one chip, its words and
+ * "Resume zones" inside it. The button goes under the words where the half tile has no room for both; the countdown's
+ * figures are tabular, so the chip keeps its width as they change.
+ */
+.zonesChip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-2);
+  padding-block: var(--space-1);
+}
+
+.zonesChipText {
+  font-variant-numeric: tabular-nums;
+}
+
 /* The end of a follow, said once in the badge's place: the PTZ notice (.ptzNotice), one short line that wraps. */
 .followEnd {
   max-width: 40ch;

@@ -39,6 +39,11 @@ export interface StageFallback {
   reason: string;
   /** Asks for the chosen stream again; the chosen option picked again calls it. None where a retry cannot help. */
   retry?: () => void;
+  /**
+   * Said by the dot alone (a main stream slow to start: the hand-over goes on by itself): its reason
+   * stays on the option's tooltip, description and the switch's name, never a line over the picture.
+   */
+  quiet?: boolean;
 }
 
 /** A fallback's reason as the switch says it: the reason, and how to retry where a retry can help. */
@@ -93,7 +98,7 @@ export function QualitySwitch({
       onReselect={() => fallback?.retry?.()}
     />
   );
-  if (!compact || why === undefined) return control;
+  if (!compact || why === undefined || fallback?.quiet === true) return control;
   return (
     <span className={styles.qualityWithWhy}>
       {control}
@@ -356,8 +361,9 @@ export function StageControls({
     // fell back), talk settings, stats, help, camera settings, and the event filter last. Full
     // screen is an icon at the picture's bottom right corner.
     // The zoom button is not shown (a pinch zooms) but stays mounted, so that the level is still
-    // said. The PTZ bar and a fallback's reason stand over the picture, outside the scrolling row.
-    const why = quality ? fallbackWhy(quality) : undefined;
+    // said. The PTZ bar and a fallback's reason stand over the picture, outside the scrolling row;
+    // a quiet fallback (slow to start) has no line there, and with no PTZ bar there is no tray at all.
+    const why = quality && quality.fallback?.quiet !== true ? fallbackWhy(quality) : undefined;
     return (
       <>
         <StageRow

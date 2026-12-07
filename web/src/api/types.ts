@@ -959,6 +959,11 @@ export interface PtzCapabilities {
    */
   positionUnknown?: boolean;
   /**
+   * With `positionUnknown`, for a camera with no way home: how long from this answer until Bullseye counts it home by itself and its zones resume (its
+   * idle time after it was left alone), in ms; a duration, so that this browser's clock does not matter. Null or left out when nothing counts it home.
+   */
+  zonesResumeInMs?: number | null;
+  /**
    * The camera was tested, can't say where it points and its own home did not pass: Bullseye has no home for it (no go home, set home or return home) and
    * it never follows. It goes home by itself, as set up in its own app. Older boxes leave it out.
    */
@@ -2959,7 +2964,7 @@ export interface ApiRoutes {
    */
   'POST devices/{id}/ptz/presets/{key}/rewrite': Route<undefined, PtzRewritten>;
   'POST devices/{id}/ptz/home/go': Route<undefined, PtzAction>;
-  /** Live's "Camera is home": a camera whose position is unknown is counted home again on a person's word (`positionUnknown` clears). Nothing moves. */
+  /** Live's "Resume zones": a camera whose position is unknown is counted home again on a person's word (`positionUnknown` clears). Nothing moves. */
   'POST devices/{id}/ptz/home/confirm': Route<undefined, PtzAction>;
   /** Sets home where the camera points. Query `force=true` to replace a home that something uses; without it 409 `PROBLEM_PTZ_PRESET_IN_USE` lists the uses. */
   'POST devices/{id}/ptz/home/set': Route<undefined, PtzAction>;

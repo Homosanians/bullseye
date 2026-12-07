@@ -5,7 +5,8 @@ import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
 import type { CameraFollowRule } from '../../api/types';
-import { autoFollowText, followDetailText } from './FollowStatus';
+import { useNow } from '../useNow';
+import { autoFollowText, followDetailText, zonesPausedText } from './FollowStatus';
 import { followWordOf, useFollowing } from './followWords';
 import tile from '../screens.module.css';
 import styles from './ptz.module.css';
@@ -107,6 +108,46 @@ export function FollowBracket({
   );
 }
 
+/** A camera stuck away, as Live's chip says it: when its zones resume by themselves, and the person's word that it is home. */
+export interface StuckAway {
+  /** When Bullseye resumes the zones by itself, on this browser's clock; null when nothing will (the chip says "Zones paused"). */
+  resumeAt: number | null;
+  /** "Resume zones" is on its way: the button is busy. */
+  busy: boolean;
+  onHome: () => void;
+}
+
+/**
+ * The one chip of a camera stuck away: "Zones resume in 1:23" counting down each second (or "Zones paused"), and "Resume zones"
+ * inside it, busy on the button while it runs. No second sentence, nothing beside it that could push the PTZ controls.
+ */
+function ZonesPausedChip({ away }: { away: StuckAway }) {
+  const { t } = useTranslation('core');
+  const now = useNow();
+  const left = away.resumeAt === null ? null : away.resumeAt - now;
+  return (
+    <span
+      className={`${tile.pictureBadge} ${styles.followChip} ${styles.zonesChip}`}
+      data-testid="ptz-position-unknown"
+    >
+      <span
+        className={styles.zonesChipText}
+        title={t(left === null ? 'liveFollow.zonesPausedHint' : 'liveFollow.zonesResumeHint')}
+      >
+        {zonesPausedText(left, t)}
+      </span>
+      <Button
+        variant="secondary"
+        busy={away.busy}
+        title={t('liveFollow.resumeZonesHint')}
+        onClick={away.onHome}
+      >
+        {t('liveFollow.resumeZones')}
+      </Button>
+    </span>
+  );
+}
+
 /**
  * The Following badge at the top right of a camera's tile, for every viewer of the camera: the grid's tiles and
  * the one-camera view alike, from the events socket's word. In the one-camera view a user who may move the camera
@@ -126,9 +167,10 @@ export function FollowBadge({
   autoFollow?: CameraFollowRule | null;
   /**
    * The camera's position is unknown: it can't find its way home, so it stays away and its zones are paused. Said in the chip's
-   * place while nothing is followed, with "Camera is home" for a user with the Ptz permission (one-camera view only); undefined while it is known.
+   * place while nothing is followed, one chip with the time until its zones resume and "Resume zones" inside it (one-camera view
+   * only, for a user with the Ptz permission); undefined while it is known.
    */
-  away?: { busy: boolean; onHome: () => void };
+  away?: StuckAway;
 }) {
   const { t } = useTranslation('core');
   const said = useFollowing(deviceId);
@@ -209,25 +251,7 @@ export function FollowBadge({
           {idle}
         </span>
       )}
-      {stuck && (
-        <span
-          className={`${tile.pictureBadge} ${styles.followChip}`}
-          title={t('liveFollow.positionUnknownHint')}
-          data-testid="ptz-position-unknown"
-        >
-          {t('liveFollow.positionUnknown')}
-        </span>
-      )}
-      {stuck && (
-        <Button
-          variant="secondary"
-          busy={away.busy}
-          title={t('liveFollow.cameraIsHomeHint')}
-          onClick={away.onHome}
-        >
-          {t('liveFollow.cameraIsHome')}
-        </Button>
-      )}
+      {stuck && <ZonesPausedChip away={away} />}
       {following && follow?.following === true && (
         <Button
           variant="primary"

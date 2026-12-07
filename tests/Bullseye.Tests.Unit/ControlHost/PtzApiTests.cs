@@ -305,7 +305,7 @@ public partial class PtzApiTests
 
         // Fifteen (with the preset rewrite), the four of the view calibration (start, step, point, end), the response measurement, and the follow's
         // five (start, stop, its state, and its socket over HTTP/1.1 and HTTP/2). And "Try steps again" (2026-11-15), a change to the camera's setup, and
-        // the camera's follow rule, read and set, an admin's. And "Camera is home" (2026-11-22), a person's word with the Ptz permission.
+        // the camera's follow rule, read and set, an admin's. And "Resume zones" (was "Camera is home", 2026-11-22), a person's word with the Ptz permission.
         Assert.Equal(29, routes.Length);
         var viewer = new User("v", Role.Viewer, CameraScope.All, CameraScope.All) { Permissions = PermissionRules.Preset(AccessLevel.ViewOnly) };
         foreach (RouteEndpoint route in routes)

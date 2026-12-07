@@ -56,6 +56,10 @@ export const TARGET_MS = 900;
 export const STEERING_LINGER_MS = 5000;
 /** How long the pad stays off when the server does not say. */
 const BLOCKED_DEFAULT_S = 5;
+/** How long after the zones should have resumed the box is asked again: its idle check runs once a second. */
+const RESUME_CHECK_MS = 1500;
+/** How many times the box is asked again while the countdown is over and the camera still away: then it is left to the next read. */
+const RESUME_CHECKS = 3;
 
 /** What this page last chose, for a browser whose storage refuses: the choice then lasts until the page is closed. */
 let remembered = false;
@@ -210,11 +214,16 @@ export interface PtzControl {
    * it is home or its idle time has passed with no move. Read with the capabilities, again when this tab's steering ends, after a preset and after a follow ends (`reload`).
    */
   positionUnknown: boolean;
+  /**
+   * With `positionUnknown`: when (this browser's `Date.now()`) Bullseye resumes the camera's zones by itself, from the box's `zonesResumeInMs` as it
+   * answered; null when nothing will (no idle time, or a camera only a person can say is home). The capabilities are read again once it has passed.
+   */
+  zonesResumeAt: number | null;
   /** The camera has a privacy mask, so it offers no pad, zoom or click to move: Live says why instead. */
   masked: boolean;
-  /** "Camera is home": counts the camera home again on this person's word; nothing moves. */
+  /** "Resume zones": counts the camera home again on this person's word; nothing moves. */
   confirmHome: () => void;
-  /** True while "Camera is home" is on its way: the button is busy. */
+  /** True while "Resume zones" is on its way: the button is busy. */
   confirmingHome: boolean;
   /** The capabilities again (after a self-test). */
   reload: () => void;
@@ -250,6 +259,8 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   const [attempt, setAttempt] = useState(0);
   const [prefs, setPrefs] = useState<PtzPrefs>(DEFAULT_PREFS);
   const [confirmingHome, setConfirmingHome] = useState(false);
+  /** When the zones resume, on this browser's clock: anchored as the box's answer came (a kept answer has none). */
+  const [zonesResumeAt, setZonesResumeAt] = useState<number | null>(null);
 
   // The pad is there for a camera that moves continuously (the joystick and the held buttons) or one that takes steps (the buttons).
   const usable = caps !== null && caps.hasPtz && (caps.offer.move || caps.offer.nudge);
@@ -262,6 +273,9 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
       (read) => {
         if (!current) return;
         writeCachedCaps(deviceId, read);
+        setZonesResumeAt(
+          typeof read.zonesResumeInMs === 'number' ? Date.now() + read.zonesResumeInMs : null,
+        );
         setAnswer((was) =>
           was?.id === deviceId &&
           was.caps !== null &&
@@ -561,6 +575,37 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     steeredBefore.current = steered;
   }, [steered, noWayHome]);
 
+  // Said from the box's own answer only, never a kept one: a kept "away" may long be over, and has no countdown.
+  const answered = answer !== null && answer.id === deviceId;
+  const stuck =
+    enabled &&
+    answered &&
+    caps !== null &&
+    (usable || caps.switchedOff === true) &&
+    caps.positionUnknown === true;
+  // Once the zones should have resumed, the box is asked again (its idle check runs once a second), a few times at most:
+  // a state always ends, and a countdown never stays at 0:00.
+  const pastDue = useRef(0);
+  useEffect(() => {
+    if (!stuck || zonesResumeAt === null) {
+      pastDue.current = 0;
+      return;
+    }
+    const left = zonesResumeAt - Date.now();
+    if (left <= 0) pastDue.current += 1;
+    else pastDue.current = 0;
+    if (pastDue.current > RESUME_CHECKS) return;
+    const timer = setTimeout(
+      () => {
+        setAttempt((count) => count + 1);
+      },
+      Math.max(left, 0) + RESUME_CHECK_MS,
+    );
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [stuck, zonesResumeAt]);
+
   return {
     caps: enabled && usable ? caps : null,
     offer: enabled && usable ? caps.offer : null,
@@ -589,11 +634,8 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     setFollowMode,
     goHome,
     // Also a camera whose PTZ controls were switched off away from home and could not be taken there: nothing to move, but its zones wait for this word.
-    positionUnknown:
-      enabled &&
-      caps !== null &&
-      (usable || caps.switchedOff === true) &&
-      caps.positionUnknown === true,
+    positionUnknown: stuck,
+    zonesResumeAt: stuck ? zonesResumeAt : null,
     masked: enabled && caps !== null && caps.hasPtz && caps.masked === true,
     confirmHome,
     confirmingHome,
