@@ -1765,6 +1765,9 @@ export function LiveTile({
           onQuality={playback.onQuality}
           announce={grid?.announce}
           speaker={speaking ? speaker('bar') : undefined}
+          talkSlot={speaking && canTalk}
+          ptzSlot={ptz.offer !== null && !calibrating}
+          settings={stage?.settings}
         />
       )}
       {stage && !recording && (

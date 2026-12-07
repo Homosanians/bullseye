@@ -3800,137 +3800,112 @@ a.cardStorage:hover {
 }
 
 /*
- * The one row (one row that scrolls sideways, nothing behind
- * "⋯"). The bar stays put and holds the row (StageRow): a menu that opens from a control of the
- * row is placed against the bar, over the picture, and never cut off by the scrolling box. The
- * row snaps to its controls, shows no scrollbar, and does not hand a sideways fling on to the
- * page.
+ * One camera's phone row: one fixed row of five, never scrolling (StageRow): the speaker, Hold to
+ * talk, PTZ, LQ/HQ and "⋯", spread evenly over the width, each a finger's target. A control the
+ * camera or the user lacks has no slot and the rest spread; a slot kept empty (talk and PTZ in
+ * Playback) keeps its place unseen, so that the others never move between live and Playback.
  */
-.stageBar[data-scroll] {
-  /* The fade at the right edge: short, so it never dims a control shown whole (StageRow). */
-  --row-fade: var(--space-4);
-
+.stageBar[data-five] {
   gap: 0;
   height: var(--size-touch);
   padding: 0;
 }
 
-.stageBar[data-scroll] .stageRow {
+.stageBar[data-five] .stageRow {
   display: flex;
   flex: 1;
   flex-wrap: nowrap;
   align-items: center;
-  justify-content: flex-start;
-  /* One fixed gap (StageRow sets it) so that the first control not shown peeks out. */
-  gap: var(--row-gap, var(--space-1));
+  justify-content: space-around;
   min-width: 0;
   height: 100%;
-  padding: 0 var(--space-1);
-  overflow-x: auto;
-  overflow-y: hidden;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x proximity;
-  /* A control reached by the keyboard stops clear of the fade at the right edge. */
-  scroll-padding-inline: var(--space-1) var(--size-touch);
-  scrollbar-width: none;
 }
 
-.stageBar[data-scroll] .stageRow::-webkit-scrollbar {
-  display: none;
-}
-
-.stageBar[data-scroll] .stageRow > *,
-.stageBar[data-scroll] .stageMenuSlot > * {
+.stageBar[data-five] .stageRow > * {
   flex: none;
-  scroll-snap-align: start;
 }
 
-/*
- * The menus of the row's controls (the steps and the speed, at the row's start) hang from the bar,
- * from its left end: as wide as their items, never the whole bar's width. The event filter's popup
- * is in a portal of its own.
- */
-.stageBar[data-scroll] .stageRow .menuGroup {
-  position: static;
+.stageBar[data-five] .stageRow > .stageButton,
+.stageBar[data-five] .stageRow > .stageSlotEmpty {
+  min-width: var(--size-touch);
+  height: var(--size-touch);
 }
 
-.stageBar[data-scroll] .stageRow .menuGroup [role='menu'] {
-  left: var(--space-1);
-  min-width: 0;
-}
-
-/*
- * More of the row is hidden past its right edge: that edge fades into the bar. A layer over the
- * row, not a mask: a mask would hide the menus that open from the row too.
- */
-.stageBar[data-scroll]::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: var(--row-fade);
-  /* Into the bar's own fill: the opaque bar, or full screen's see-through one. */
-  background: linear-gradient(to right, transparent, var(--bar-fill, var(--bar-bg)));
-  opacity: 0;
-  pointer-events: none;
-}
-
-.stageBar[data-scroll][data-more]::after {
-  opacity: 1;
-}
-
-/*
- * Full screen on one camera's phone bar:
- * an icon over the picture's bottom right corner, right above the row, on the
- * picture's dark chip with its blur, a 44 px target. Part of the bar: it fades with it in full
- * screen and is there again with a touch, to leave.
- */
-.stageCorner {
-  position: absolute;
-  z-index: 4;
-  right: var(--space-2);
-  bottom: calc(100% + var(--space-2));
-  display: flex;
-}
-
-.stageCorner > .stageButton {
+/* Talk's and PTZ's place in Playback: there, a target's size, but unseen and never reached. */
+.stageSlotEmpty {
+  display: inline-block;
   width: var(--size-touch);
   height: var(--size-touch);
-  background: var(--color-thumb-overlay);
-  color: var(--color-text-on-inverse);
+  visibility: hidden;
 }
 
-@supports (backdrop-filter: blur(1px)) {
-  .stageCorner > .stageButton {
-    backdrop-filter: blur(var(--blur-chrome));
-  }
+/* "⋯" and, held over it out of sight, the buttons its sheet's rows press (StageRow). */
+.stageMoreSlot {
+  position: relative;
+  display: inline-flex;
+}
+
+/* `MenuButton`'s icon button as a control of the bar: two classes, to beat the button's own look. */
+.stageMore.stageMore > button {
+  width: var(--size-touch);
+  height: var(--size-touch);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  box-shadow: none;
+  color: var(--bar-fg);
+}
+
+.stageMore.stageMore > button:hover {
+  background: var(--bar-soft);
 }
 
 /*
- * The room the corner's button takes at the picture's right edge, for what else lies at the
- * picture's foot: the zoom minimap stands above it, the PTZ pad stops short of it.
+ * Mounted and placed over "⋯", so that a popover one of them opens stands there; unseen, out of the
+ * focus order and read as nothing.
  */
-.tile:has(.stageCorner) {
-  --stage-corner: calc(var(--size-touch) + var(--space-2));
+.stageHeld {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  visibility: hidden;
 }
 
-.tile:has(.stageCorner) .zoomMinimap {
-  bottom: calc(
-    var(--stage-bar) + max(var(--stage-over, 0px), var(--stage-corner)) + var(--space-2)
-  );
+.stageHeld > * {
+  position: absolute;
+  inset: 0;
 }
 
-/* The PTZ bar and a fallback's reason stand left of the corner's button, on its line. */
-.stageBar[data-scroll]:has(> .stageCorner) > .stageTray[data-over] {
-  right: calc(var(--space-2) + var(--stage-corner));
-  max-width: calc(100% - 2 * var(--space-2) - var(--stage-corner));
+/* A `ListMenu` in a `BottomSheet` (the Quality sheet): the sheet's rows, not a popover's box. */
+.sheetMenu.sheetMenu {
+  position: static;
+  min-width: 0;
+  max-width: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.sheetMenu.sheetMenu > [role='menuitemradio'] {
+  min-height: var(--size-touch);
+}
+
+/* A warning under a sheet's rows (a fallback's reason): one line, its dot before it. */
+.sheetWarning {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  padding: 0 var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
 }
 
 /*
  * One camera on a phone held upright, v3: the picture at the top at the full width, then one row of
- * controls (back a step,
- * play/pause, forward a step, the speed, full screen and the rest, scrolling sideways), then the
+ * controls (the row of five: the speaker, Hold to talk, PTZ, LQ/HQ and "⋯"), then the
  * time scroller standing in the rest of the height. No name row. The other cameras are left out unless View options show them.
  */
 @media (max-width: 599px) and (orientation: portrait) {
@@ -3970,8 +3945,7 @@ a.cardStorage:hover {
 
   /*
    * Over the picture right above the row, at its right end, as wide as the screen allows: the PTZ
-   * bar (Click to move, Pick a target, Presets) and a fallback's reason, which a touch screen
-   * cannot give as a tooltip. Outside the scrolling row, so it never scrolls away with it.
+   * bar (Click to move, Pick a target, Presets), outside the row.
    */
   .liveStagedPage .tileStaged .stageBar .stageTray {
     right: var(--space-2);
@@ -4168,11 +4142,7 @@ a.cardStorage:hover {
   cursor: default;
 }
 
-/* The event filter, given the last place of one camera's phone row: a control of the dark bar. */
-.stageMenuSlot > button {
-  color: var(--bar-fg);
-}
-
+/* The event filter's place in one camera's phone row: held out of sight, pressed by a row of "⋯". */
 .stageMenuSlot {
   display: contents;
 }

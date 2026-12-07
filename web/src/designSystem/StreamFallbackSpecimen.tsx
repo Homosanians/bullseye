@@ -1,7 +1,12 @@
 import type { ReactNode } from 'react';
 import { Button } from '../components/Button';
 import { StatusDot } from '../components/StatusDot';
-import { fallbackWhy, QualitySwitch, type StageQuality } from '../screens/StageControls';
+import {
+  fallbackWhy,
+  QualitySwitch,
+  StageQualityButton,
+  type StageQuality,
+} from '../screens/StageControls';
 import { StageRow } from '../screens/StageRow';
 import tile from '../screens/screens.module.css';
 import { DoDont } from './DoDont';
@@ -32,6 +37,18 @@ function Caption({ children }: { children?: ReactNode }) {
   );
 }
 
+/** LQ/HQ of one camera's phone row (`StageQualityButton`). */
+function PhoneQuality({ quality }: { quality: StageQuality }) {
+  return (
+    <StageQualityButton
+      value={quality.value}
+      onChange={quality.onChange}
+      fallback={quality.fallback}
+      why={fallbackWhy(quality)}
+    />
+  );
+}
+
 /** The one-camera view's bar, its quality switch on HQ with the mark, and a grid tile with its badge. */
 function RightFallback() {
   return (
@@ -48,19 +65,8 @@ function RightFallback() {
         </div>
       </figure>
       <figure className={tile.tile} aria-label="Bakery, one camera on a phone">
-        {/* A phone held upright: LQ/HQ in the row carries the dot, the reason a line over it. */}
-        <StageRow
-          name="Bakery"
-          over={
-            <span className={tile.stageTray} data-over="">
-              <span className={tile.qualityWhy} aria-hidden="true">
-                {fallbackWhy(PHONE_QUALITY)}
-              </span>
-            </span>
-          }
-        >
-          <QualitySwitch inTray={false} mark quality={PHONE_QUALITY} />
-        </StageRow>
+        {/* A phone held upright: LQ/HQ in the row carries the dot, the reason a line in its sheet. */}
+        <StageRow name="Bakery" quality={<PhoneQuality quality={PHONE_QUALITY} />} more={[]} />
       </figure>
       <figure className={tile.tile} aria-label="Bakery, in the grid">
         <span
@@ -104,9 +110,7 @@ const SLOW_QUALITY: StageQuality = {
 function RightSlow() {
   return (
     <figure className={tile.tile} aria-label="Garden, the main stream slow to start">
-      <StageRow name="Garden">
-        <QualitySwitch inTray={false} mark quality={SLOW_QUALITY} />
-      </StageRow>
+      <StageRow name="Garden" quality={<PhoneQuality quality={SLOW_QUALITY} />} more={[]} />
     </figure>
   );
 }
@@ -124,9 +128,9 @@ function WrongSlow() {
             </span>
           </span>
         }
-      >
-        <QualitySwitch inTray={false} mark quality={SLOW_QUALITY} />
-      </StageRow>
+        quality={<PhoneQuality quality={SLOW_QUALITY} />}
+        more={[]}
+      />
     </figure>
   );
 }
@@ -137,7 +141,7 @@ export function StreamFallbackSpecimen() {
       <DoDont
         good={{
           example: <RightFallback />,
-          why: 'the choice stays with a warning dot, the reason on its tooltip and to a screen reader; picked again it retries. On one camera’s phone row LQ/HQ carries the dot and says why in its name, and the reason is a muted line over the picture. A grid tile shows a small LQ badge with the same reason.',
+          why: 'the choice stays with a warning dot, the reason on its tooltip and to a screen reader; picked again it retries. On one camera’s phone row LQ/HQ carries the dot and says why in its name, and its Quality sheet says the reason in a warning line under the two choices. A grid tile shows a small LQ badge with the same reason.',
         }}
         bad={{
           example: <WrongFallback />,

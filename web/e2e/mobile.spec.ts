@@ -479,8 +479,7 @@ test.describe('on the smallest phone, 360 x 740', () => {
     await fontsReady(page);
     const picture = await settledBox(page.locator('figure[data-device="gate"]'));
     await settledBox(bar);
-    // The phone bar is one row that scrolls sideways (2026-11-20): a control past its right edge is
-    // brought into view by the row, then it must lie inside the picture.
+    // The phone bar is one fixed row of five (2026-12-07): each control lies inside the picture.
     for (const button of await bar.getByRole('button').all()) {
       await button.evaluate((element) => {
         element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -818,7 +817,7 @@ test('PTZ on a phone: a 96 px pad (the stage is short), the presets in a sheet, 
 
   // The presets are a sheet behind their button, not docked over the picture.
   await expect(page.getByTestId('ptz-panel')).toHaveCount(0);
-  // On a phone held upright Presets is in the tray of "⋯", beside the PTZ button's row.
+  // On a phone held upright Presets stands over the picture, above the row ("⋯" opens a sheet of commands).
   await openMoreControls(page.getByRole('toolbar', { name: 'Controls of Yard' }));
   await page.getByRole('button', { name: 'Presets', exact: true }).tap();
   // A tap is a tap: the sheet opens and no hover menu does.

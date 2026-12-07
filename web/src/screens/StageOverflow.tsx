@@ -12,8 +12,8 @@ import { useDismiss } from './useDismiss';
  * bar is one row: the time, play/pause, the steps and the speed stay in it, and the rest (add to
  * case, debug, help, zoom, LQ/HQ) moves behind a "⋯" into a tray that opens over the picture. The
  * controls are the same elements in both places and stay mounted while the tray is shut, so
- * their keys, their state and what they opened go on as they were. One camera's phone bar has no
- * "⋯": its row scrolls sideways instead (`StageRow`).
+ * their keys, their state and what they opened go on as they were. One camera's phone bar has its
+ * own "⋯", a sheet of commands (`StageRow`).
  */
 export function StageOverflow({
   children,

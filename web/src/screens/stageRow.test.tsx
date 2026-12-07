@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createRef, useContext, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
@@ -175,13 +175,19 @@ function slotsOf(row: HTMLElement) {
   }));
 }
 
-/** Opens "⋯" and gives the names of its sheet's rows, in order. */
-function openMore(): string[] {
+/**
+ * Opens "⋯" and gives the names of its sheet's rows, in order. The rows are read from the buttons
+ * held out of sight, once they have come (an observer's callback, after the render).
+ */
+async function openMore(): Promise<string[]> {
+  await act(async () => {
+    await Promise.resolve();
+  });
   fireEvent.click(within(rowOf()).getByRole('button', { name: 'More controls' }));
   const sheet = screen.getByRole('dialog', { name: 'Gate' });
   return within(sheet)
     .getAllByRole('menuitem')
-    .map((row) => row.textContent ?? '');
+    .map((row) => row.textContent);
 }
 
 test('the live row is exactly the speaker, Hold to talk, PTZ, LQ/HQ and More, in that order', () => {
@@ -197,7 +203,13 @@ test('the live row is exactly the speaker, Hold to talk, PTZ, LQ/HQ and More, in
   const names = within(row)
     .getAllByRole('button')
     .map((button) => button.getAttribute('aria-label'));
-  expect(names).toEqual(['Turn sound on', 'Hold to talk', 'PTZ', 'Picture quality, HQ', 'More controls']);
+  expect(names).toEqual([
+    'Turn sound on',
+    'Hold to talk',
+    'PTZ',
+    'Picture quality, HQ',
+    'More controls',
+  ]);
 });
 
 test('the row never scrolls and has no corner over the picture', () => {
@@ -254,10 +266,10 @@ test('picking the chosen quality again in the sheet retries a fallback that can 
   expect(retry).toHaveBeenCalledTimes(1);
 });
 
-test('live, "⋯" opens a sheet named after the camera: Talk settings, Full screen, Events on the timeline, Camera settings, Debug, Help', () => {
+test('live, "⋯" opens a sheet named after the camera: Talk settings, Full screen, Events on the timeline, Camera settings, Debug, Help', async () => {
   fullscreenEnabled();
   render(<Bar playhead talk filter quality={QUALITY} />);
-  expect(openMore()).toEqual([
+  expect(await openMore()).toEqual([
     'Talk settings',
     'Full screen',
     'Events on the timeline',
@@ -267,34 +279,39 @@ test('live, "⋯" opens a sheet named after the camera: Talk settings, Full scre
   ]);
 });
 
-test('a row of "⋯" a camera or a user lacks is not there', () => {
+test('a row of "⋯" a camera or a user lacks is not there', async () => {
   render(<Bar playhead quality={QUALITY} />);
   // No talk, no full screen in this browser, no event filter in the slot.
-  expect(openMore()).toEqual(['Camera settings', 'Debug', 'Help']);
+  expect(await openMore()).toEqual(['Camera settings', 'Debug', 'Help']);
 });
 
-test('Debug in "⋯" turns the same switch as the Debug button and the key', () => {
+test('Debug in "⋯" turns the same switch as the Debug button and the key', async () => {
   render(<Bar playhead quality={QUALITY} />);
-  openMore();
+  await openMore();
   fireEvent.click(screen.getByRole('menuitem', { name: 'Debug' }));
   expect(screen.queryByRole('dialog', { name: 'Gate' })).toBeNull();
-  const held = screen.getByRole('button', { name: 'Debug', hidden: true });
+  // The bar's own Debug button, held out of sight: unseen, its name is not read out.
+  const held = document.querySelector('button[aria-label="Debug"]');
   expect(held).toHaveAttribute('aria-pressed', 'true');
   // The key turns it off again: one switch.
   fireEvent.keyDown(document.body, { key: 'D', shiftKey: true });
   expect(held).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('Help in "⋯" opens the keyboard shortcuts, and they stay open', () => {
+test('Help in "⋯" opens the keyboard shortcuts, and they stay open', async () => {
   render(<Bar playhead quality={QUALITY} />);
-  openMore();
+  await openMore();
   fireEvent.click(screen.getByRole('menuitem', { name: 'Help' }));
+  expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
   expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
 });
 
-test('Events on the timeline opens the event filter the scroller keeps, not a copy of it', () => {
+test('Events on the timeline opens the event filter the scroller keeps, not a copy of it', async () => {
   render(<Bar playhead filter quality={QUALITY} />);
-  openMore();
+  await openMore();
   fireEvent.click(screen.getByRole('menuitem', { name: 'Events on the timeline' }));
   expect(screen.getByText('The event filter is open')).toBeInTheDocument();
 });

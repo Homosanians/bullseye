@@ -13,8 +13,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-2);
-  /* Short of Full screen at the picture's bottom right corner on a phone (--stage-corner). */
-  max-width: calc(100% - var(--space-6) - var(--stage-corner, 0px));
+  max-width: calc(100% - var(--space-6));
   /* Never up over the heading, whatever the text size: what does not fit is cut. */
   max-height: calc(
     100% - var(--stage-bar, 48px) - var(--stage-over-left, 0px) - var(--space-3) -

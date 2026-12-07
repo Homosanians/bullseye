@@ -967,13 +967,9 @@ test('on a phone in Playback "⋯" lists Clip, Add to case, Full screen, Debug a
     .getAllByRole('menuitem')
     .map((row) => row.textContent);
   // The event filter's row comes with the scroller's filter; camera settings with an admin.
-  expect(rows.filter((row) => row !== 'Events on the timeline' && row !== 'Camera settings')).toEqual([
-    'Clip',
-    'Add to case',
-    'Full screen',
-    'Debug',
-    'Help',
-  ]);
+  expect(
+    rows.filter((row) => row !== 'Events on the timeline' && row !== 'Camera settings'),
+  ).toEqual(['Clip', 'Add to case', 'Full screen', 'Debug', 'Help']);
 });
 
 test('on a phone in Playback there is no Full screen over the picture and no LQ/HQ switch in the row, but its sheet', async () => {
