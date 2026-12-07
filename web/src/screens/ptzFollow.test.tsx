@@ -844,7 +844,21 @@ test('the rule is read again when the tab comes back into view, or when a filter
   expect(read).toHaveBeenCalledTimes(3);
 });
 
-test("a camera whose position is unknown has one chip: when its zones resume, and It's home, resume zones inside it", async () => {
+/** The zones status of the stage bar, beside the time: never over the picture. */
+async function zonesStatus() {
+  const status = await screen.findByTestId('ptz-position-unknown', undefined, LATE);
+  expect(status.closest('[role="toolbar"]')).toHaveAccessibleName('Controls of Yard');
+  return status;
+}
+
+/** Nothing about zones over the picture: not under the camera's name, where it covered the camera's own clock. */
+function expectNoZonesOnPicture() {
+  const group = screen.queryByTestId('follow-badge-group');
+  expect(group?.textContent ?? '').not.toMatch(/zones/i);
+  expect(group?.querySelector('[data-stuck]') ?? null).toBeNull();
+}
+
+test("a camera whose position is unknown says when its zones resume in the bar beside the time, It's home, resume zones from there, nothing over the picture", async () => {
   let unknown = true;
   const { client } = await renderYard(ADMIN_ME, (shaped) => {
     // The capabilities renderYard set, read once before they are shaped.
@@ -868,28 +882,28 @@ test("a camera whose position is unknown has one chip: when its zones resume, an
     });
   });
 
-  const chip = await screen.findByTestId('ptz-position-unknown', undefined, LATE);
-  expect(chip).toHaveTextContent(/^Zones resume in 1:2\dIt's home, resume zones$/);
-  expect(chip).not.toHaveTextContent('·');
+  const status = await zonesStatus();
+  expect(status).toHaveTextContent(/^Zones resume in 1:2\d$/);
+  expect(status).not.toHaveTextContent('·');
   expect(screen.queryByText(/Position unknown/)).toBeNull();
   expect(screen.queryByRole('button', { name: 'Camera is home' })).toBeNull();
-  // It stands where the idle auto-follow status would, which it replaces: one chip, its one action inside it.
-  expect(screen.queryByTestId('follow-status')).toBeNull();
-  const group = screen.getByTestId('follow-badge-group');
-  // The group's other child is its hidden polite region, kept for the end of a follow.
-  expect([...group.children].filter((child) => !child.classList.contains('sr-only'))).toEqual([
-    chip,
-  ]);
-  const resume = within(chip).getByRole('button', { name: "It's home, resume zones" });
+  // The picture keeps the camera's name and the idle auto-follow chip: nothing about zones over it.
+  expectNoZonesOnPicture();
+  // The action is not on the bar itself: the status opens it.
+  expect(screen.queryByRole('button', { name: "It's home, resume zones" })).toBeNull();
 
-  fireEvent.click(resume);
+  fireEvent.click(status);
+  const panel = await screen.findByRole('dialog', { name: /^Zones resume in/ });
+  expect(panel).not.toHaveTextContent('…');
+  fireEvent.click(within(panel).getByRole('button', { name: "It's home, resume zones" }));
   await waitFor(() => {
     expect(screen.queryByTestId('ptz-position-unknown')).toBeNull();
   }, LATE);
+  expect(screen.queryByRole('dialog', { name: /Zones/ })).toBeNull();
   expect(confirm).toHaveBeenCalledWith('yard');
 });
 
-test('with nothing to count down the chip says Zones paused, with the same action', async () => {
+test('with nothing to count down the bar says Zones paused, with the same action', async () => {
   await renderYard(ADMIN_ME, (shaped) => {
     const shown = shaped.getPtzCapabilities('yard');
     vi.spyOn(shaped, 'getPtzCapabilities').mockImplementation(async () => ({
@@ -897,9 +911,12 @@ test('with nothing to count down the chip says Zones paused, with the same actio
       positionUnknown: true,
     }));
   });
-  const chip = await screen.findByTestId('ptz-position-unknown', undefined, LATE);
-  expect(chip).toHaveTextContent(/^Zones pausedIt's home, resume zones$/);
-  expect(within(chip).getByRole('button', { name: "It's home, resume zones" })).toBeInTheDocument();
+  const status = await zonesStatus();
+  expect(status).toHaveTextContent(/^Zones paused$/);
+  expectNoZonesOnPicture();
+  fireEvent.click(status);
+  const panel = await screen.findByRole('dialog', { name: 'Zones paused' });
+  expect(within(panel).getByRole('button', { name: "It's home, resume zones" })).toBeInTheDocument();
 });
 
 test("a user without the Ptz permission is not offered It's home, resume zones", async () => {
