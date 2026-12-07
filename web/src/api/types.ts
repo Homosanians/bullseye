@@ -58,6 +58,8 @@ export interface ProblemDetails {
   splitFrom?: { id: string; name: string };
   /** Extension member of `PROBLEM_FACE_NOT_PERSON`: the person the face was said not to be. */
   notPerson?: { id: string; name: string };
+  /** Extension member of `PROBLEM_MODULE_OFF`: the id of the module that is off (a write to its API, or a search by its condition). */
+  module?: string;
   /** Extension member of `PROBLEM_MODULE_DATA_DEPENDENTS`: the other modules' rows that go with the data. */
   dependents?: ModuleDataDependent[];
   /** Extension member of `PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED` and `PROBLEM_CERTIFICATE_NOT_SHOWN`: the certificate the box saw. */

@@ -500,7 +500,9 @@ for faces from cameras whose recordings they may watch.
   search never tells who exists. The people ticked stay in the page's address, so a bookmark or
   Back can still ask for a person who was deleted or merged since. That person finds nothing and
   the others are searched as usual; the search never fails because of them. A user who sees a
-  camera's events but not its recordings finds no face from it.
+  camera's events but not its recordings finds no face from it. If Face recognition is switched off
+  while a page still asks for a person or unknown faces, the search says Face recognition is off,
+  with **Switch Face recognition on**, a link to its tab in Settings, Intelligence.
 - **Saved filters, the feed and notifications** hold the same two conditions (`identity_match`
   and `unknown_face`): in the filter editor they are **Person** and **Unknown face** under
   **Add condition**, offered while face recognition is on and you have it at View, and a filter
