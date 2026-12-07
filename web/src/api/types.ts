@@ -6349,6 +6349,8 @@ export const TRACE_HOLD_CODES = [
   'ptz_away',
   'ended_by_ptz',
   'merged_into_live',
+  'label_not_looked_for',
+  'relabelled',
 ] as const;
 /** `zone`: a track entered or left a zone. */
 export const TRACE_ZONE_CODES = ['entered', 'left'] as const;

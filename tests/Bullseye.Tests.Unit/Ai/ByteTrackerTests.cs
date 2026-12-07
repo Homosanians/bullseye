@@ -388,13 +388,14 @@ public sealed class ByteTrackerTests
     }
 
     [Fact]
-    public void An_unconfirmed_track_is_not_fed_by_a_low_score_detection()
+    public void An_unconfirmed_vehicle_track_is_not_fed_by_a_low_score_detection()
     {
+        // A vehicle's label is in no group: its tentative track takes sure boxes only (a person's or an animal's takes unsure ones too).
         ByteTracker tracker = NewTracker();
-        tracker.Step(T(0), [Person(0.5f)]);
-        tracker.Step(T(0.2), [Person(0.5f)]);
+        tracker.Step(T(0), [Car(0.5f)]);
+        tracker.Step(T(0.2), [Car(0.5f)]);
 
-        Assert.Empty(tracker.Step(T(0.4), [Person(0.5f, score: 0.2f)]));
+        Assert.Empty(tracker.Step(T(0.4), [Car(0.5f, score: 0.2f)]));
     }
 
     [Fact]

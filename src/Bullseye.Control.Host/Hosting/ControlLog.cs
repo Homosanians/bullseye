@@ -1195,6 +1195,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The tier-2 queue could not be read or written ({ErrorType}); the next pass tries again")]
     public static partial void Tier2PassFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Camera {Camera}: the main stream is {OffsetMs} ms behind the sub stream (good to {ResolutionMs} ms)")]
+    public static partial void StreamOffsetMeasured(ILogger logger, string camera, long offsetMs, long resolutionMs);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Camera {Camera}: the offset between its streams moved {DriftMs} ms since the last measurement, more than {ThresholdMs} ms")]
+    public static partial void StreamOffsetDrifted(ILogger logger, string camera, long driftMs, long thresholdMs);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "The second look at skipped moments waits, {Waiting} jobs queued and none running: {Reason}")]
     public static partial void RecheckWaits(ILogger logger, int waiting, string reason);
 

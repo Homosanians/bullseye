@@ -686,6 +686,7 @@ public sealed class Tier2Dispatcher : BackgroundService
             if (stream is null || (stream == Tier2ReadWindows.Main && await FootageGoneAsync(job, cancellation).ConfigureAwait(false)))
             {
                 Drop(job, Tier2JobStore.FootageGone);
+                OffsetMissed(job);
                 return;
             }
 
@@ -700,6 +701,7 @@ public sealed class Tier2Dispatcher : BackgroundService
                 // every time is dropped after its retries, never looped on.
                 Charge(job, 0, error.Waited.TotalSeconds);
                 Retry(job, countAttempt: true, _time.GetUtcNow() + RetryAfter);
+                OffsetMissed(job);
                 return;
             }
             catch (Exception error) when (error is AiHostUnavailableException or RpcException)
@@ -732,12 +734,21 @@ public sealed class Tier2Dispatcher : BackgroundService
                 Figures?.Invoke(job.Module, reply.Figures);
             }
 
-            if (job.Klass == Tier2Classes.Offset)
+            if (job.Klass == Tier2Classes.Offset && reply.StreamOffset is not null && _offsets?.Record(job.CameraId, reply) is { } measured)
             {
-                _offsets?.Record(job.CameraId, reply);
+                ControlLog.StreamOffsetMeasured(_logger, job.CameraId, (long)measured.Record.Offset.TotalMilliseconds, (long)measured.Resolution.TotalMilliseconds);
+                if (measured is { Warns: true, Record.Drift: { } drift })
+                {
+                    ControlLog.StreamOffsetDrifted(_logger, job.CameraId, (long)drift.TotalMilliseconds, (long)StreamOffsets.DriftThreshold(measured.Resolution).TotalMilliseconds);
+                }
             }
 
             Settle(job, reply);
+            if (reply.StreamOffset is null)
+            {
+                // Only an attempt that ended counts as measuring nothing: a refusal it is asked again after (busy, not allowed yet) is none.
+                OffsetMissed(job);
+            }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -1153,6 +1164,18 @@ public sealed class Tier2Dispatcher : BackgroundService
         if (reason != Tier2JobStore.ModuleOff)
         {
             CatchUp?.Settled(job, reason == Tier2JobStore.FootageGone ? CatchUpStore.NoFootage : CatchUpStore.Failed);
+        }
+    }
+
+    /// <summary>
+    /// An offset job that left the queue without a reading (nothing moved, its footage gone, refused for good, failed): it counts as an attempt that measured
+    /// nothing, so the next waits its back-off. One put back to be asked again counts nothing yet.
+    /// </summary>
+    private void OffsetMissed(Tier2QueuedJob job)
+    {
+        if (job.Klass == Tier2Classes.Offset && !_queue.Exists(job.Id))
+        {
+            _offsets?.Missed(job.CameraId);
         }
     }
 
