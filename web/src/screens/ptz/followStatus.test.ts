@@ -35,7 +35,9 @@ test('a camera stuck away: the time until its zones resume, in m:ss, or Zones pa
   // Rounded up: it never reads 0:00 while there is still a wait.
   expect(zonesPausedText(4_200, t())).toBe('Zones resume in 0:05');
   expect(zonesPausedText(3_600_000, t())).toBe('Zones resume in 60:00');
-  expect(zonesPausedText(-500, t())).toBe('Zones resume in 0:00');
+  // Run out: Bullseye is about to resume them, never a countdown stuck at 0:00.
+  expect(zonesPausedText(0, t())).toBe('Resuming zones');
+  expect(zonesPausedText(-500, t())).toBe('Resuming zones');
   expect(zonesPausedText(null, t())).toBe('Zones paused');
 });
 

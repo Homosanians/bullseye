@@ -280,6 +280,19 @@ public partial class PtzApiTests
         Assert.True(ZonesPaused(rig));
     }
 
+    [Theory]
+    [InlineData(30, true, false, 30)]
+    [InlineData(30, false, true, 30)]
+    [InlineData(30, false, false, null)]
+    [InlineData(0, true, true, null)]
+    public void The_time_after_idle_follows_the_cameras_settings_alone(int seconds, bool ptzEnabled, bool noWayHome, int? expected)
+    {
+        // Read from the resolved settings PtzIdleHome is given itself, never from a service that might have been built without them.
+        TimeSpan? after = PtzIdleHome.ReturnHomeAfter(TimeSpan.FromSeconds(seconds), ptzEnabled, noWayHome);
+
+        Assert.Equal(expected is { } value ? TimeSpan.FromSeconds(value) : null, after);
+    }
+
     /// <summary>How long until Bullseye resumes the camera's zones by itself, as its capabilities say; null when nothing will.</summary>
     private static async Task<long?> ZonesResumeInMsAsync(Rig rig)
     {
