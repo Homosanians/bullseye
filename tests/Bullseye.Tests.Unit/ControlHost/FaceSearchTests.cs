@@ -128,6 +128,21 @@ public sealed class FaceSearchTests
     }
 
     [Fact]
+    public async Task Person_and_unknown_faces_while_face_recognition_is_off_are_refused_as_the_module_off()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string a = await PersonAsync(host, "Person A", FaceSightingsApiTests.Track(host, "gate", FaceSightingsApiTests.FaceOf(1)));
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { FaceRecognition = false });
+
+        foreach (string query in new[] { $"person={a}", "unknownFaces=true" })
+        {
+            JsonElement problem = await Json(await host.Client.GetAsync($"{Search}?{query}"), HttpStatusCode.Conflict);
+            Assert.Equal("urn:bullseye:problem:module-off", problem.GetProperty("type").GetString());
+            Assert.Equal("faces", problem.GetProperty("module").GetString());
+        }
+    }
+
+    [Fact]
     public async Task A_search_that_still_asks_a_deleted_person_finds_the_others_and_never_fails()
     {
         // The Events address keeps its people (a bookmark, Back): one deleted since must not turn the whole search into an error.

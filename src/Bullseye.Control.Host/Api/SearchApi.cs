@@ -149,10 +149,15 @@ public static class SearchApi
             return refused;
         }
 
-        if (asked is not null && Modules.ModuleGate.ConditionsRefusal(context.RequestServices, asked) is { } off)
+        // A module that is off is its own problem, naming the module, so the page says the module is off (with a way to its tab) and never
+        // that what was typed is wrong.
+        if (asked is not null && Modules.ModuleGate.ConditionsOff(context.RequestServices, asked) is { } off)
         {
-            return Problems.Invalid(new FieldError(text is not null ? "text" : list is { Length: > 0 } ? "list" : person is { Length: > 0 } ? "person" : "unknownFaces",
-                off.Message));
+            string field = text is not null ? "text" : list is { Length: > 0 } ? "list" : person is { Length: > 0 } ? "person" : "unknownFaces";
+            string name = off.Module?.Name ?? "The module that offers it";
+            return Problems.Of(StatusCodes.Status409Conflict, Problems.ModuleOff, $"{name} is off", $"Switch {name} on for a camera to search by it.",
+                errors: [new FieldError(field, off.Error.Message)],
+                extensions: off.Module is null ? null : new Dictionary<string, object?> { ["module"] = off.Module.Id });
         }
 
         // Person and Unknown faces pass only on the cameras whose faces the asker may read (each module's own rule, the faces module's
