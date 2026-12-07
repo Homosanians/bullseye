@@ -177,3 +177,25 @@ test('off a phone the scale still follows now at its top and a drag pans the win
   fireEvent.pointerUp(slider(), mouse(340));
   expect(onPlayAt).not.toHaveBeenCalled();
 });
+
+test('let go on a phone, the tape stays at the picked moment while the picture seeks there', () => {
+  measure();
+  const { at, time, onPlayAt } = inPlayback({ phone: true });
+
+  fireEvent.pointerDown(slider(), touch(300));
+  fireEvent.pointerMove(slider(), touch(240));
+  fireEvent.pointerUp(slider(), touch(240));
+  expect(onPlayAt).toHaveBeenLastCalledWith(at - 6 * MINUTE);
+  // The picture still says the old moment: the tape does not jump back to it.
+  expect(valueNow()).toBe(at - 6 * MINUTE);
+  expect(shareDown(at - 6 * MINUTE)).toBeCloseTo(PHONE_PLAYHEAD, 3);
+
+  // The picture arrives and plays on: the tape follows it again.
+  act(() => {
+    time.set(at - 6 * MINUTE);
+  });
+  act(() => {
+    time.set(at - 5 * MINUTE);
+  });
+  expect(valueNow()).toBe(at - 5 * MINUTE);
+});
