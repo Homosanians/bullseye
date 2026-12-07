@@ -1391,6 +1391,8 @@ export const english = {
     ptzHome: {
       noWayHome:
         "Bullseye has no home for this camera: it can't say where it points, and its own home did not pass the PTZ test. Set where it goes home, and when, in the camera's own app.",
+      noIdleTime:
+        'Set Return home after idle to the camera’s own return time, or its zones stay paused after every move until Camera is home.',
     },
     ptzSwitch: {
       label: 'PTZ controls',

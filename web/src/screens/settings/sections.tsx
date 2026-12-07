@@ -1344,6 +1344,15 @@ export const RETURN_HOME_INFO =
 export const RETURN_HOME_OWN_INFO =
   'This camera goes home by itself, as set up in its own app; Bullseye sends it nothing. After this many seconds with no move, Bullseye counts it home and its zones apply again, so set the same time as the camera’s own return. 0 means never: its zones stay paused until Camera is home on Live.';
 
+/**
+ * Whether the camera's Return home after idle is set (above 0), as shown, edits included. For a camera with no way home it is what counts the camera
+ * home after a move: at 0 its zones stay paused until Camera is home.
+ */
+export function idleTimeSet(scope: SettingsScope): boolean {
+  const seconds = current(scope, 'ptz.return_home_after');
+  return typeof seconds === 'number' && seconds > 0;
+}
+
 /** The return-home row: one global value, which a camera can override. */
 export function ReturnHomeSetting({
   scope,

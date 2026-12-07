@@ -74,8 +74,9 @@ camera's own app instead: the camera then goes home by itself.
 it can't see when the camera is home again. Live shows "Position unknown, zones paused" and its zones
 pause (see [Home and away](#home-and-away)). Once the camera has been left alone for its **Return
 home after idle** time, Bullseye counts it home, as its own return should have brought it there, and
-its zones apply again. Each new move starts that time again. With the time at 0, its zones stay
-paused until **Camera is home**. Moves made outside Bullseye, such as in the camera's own app or by
+its zones apply again. Each new move starts that time again. With the time at 0, the default, its
+zones stay paused after every move until **Camera is home**; its PTZ card and **Zones** tab warn
+about this until the time is set. Moves made outside Bullseye, such as in the camera's own app or by
 its patrol, are not seen at all.
 
 **Camera is home.** To resume its zones sooner, turn the camera to its home view and press **Camera

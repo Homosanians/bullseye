@@ -2,6 +2,7 @@ import { Home, Target } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '../components/Badge';
+import { Callout } from '../components/Callout';
 import { DurationField } from '../components/DurationField';
 import { Icon } from '../components/Icon';
 import { CompactRows, SettingGroup, SettingNote, SettingRow } from '../components/SettingRow';
@@ -34,6 +35,7 @@ export function NoWayHomeSpecimen() {
                   onChange={setSeconds}
                 />
               </SettingRow>
+              {(seconds ?? 0) <= 0 && <Callout tone="warning">{t('ptzHome.noIdleTime')}</Callout>}
             </SettingGroup>
             <SettingGroup title={t('autotrackSettings.title')}>
               <SettingNote>{t('autotrackSettings.noWayHome')}</SettingNote>
