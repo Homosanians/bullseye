@@ -7,43 +7,69 @@ import {
   type RefObject,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { MenuButton } from '../components/MenuButton';
 import styles from './screens.module.css';
 import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 
+/** A slot of the row kept empty: the control is there live but not in Playback (talk, PTZ). */
+export const EMPTY_SLOT = Symbol('empty slot');
+
+type Slot = ReactNode | typeof EMPTY_SLOT;
+
 /**
- * One camera's bar on a phone held upright: every control in one
- * row that scrolls sideways, nothing behind "⋯". The row snaps to its controls, shows no
- * scrollbar, and its right edge fades while more is hidden there. The scroller's event filter
- * (`StageMenuSlotContext`) is the row's last item.
+ * A row of the "⋯" sheet. It runs `run`, or presses the first button of `held`: the bar's own
+ * button, kept mounted out of sight, so that the row does what that button does (its popover, its
+ * key, its state) and nothing is kept twice. A row whose button is not there (no permission, nothing
+ * in this browser) is not shown. The row `events` presses the scroller's event filter, which
+ * `TimeScroller` puts in the bar's slot (`StageMenuSlotContext`).
+ */
+export interface StageMoreRow {
+  id: string;
+  label: string;
+  run?: () => void;
+  held?: ReactNode;
+}
+
+/** The id of the row that opens the scroller's event filter. */
+export const EVENTS_ROW = 'events';
+
+/**
+ * One camera's bar on a phone held upright: one fixed row of five, never scrolling, spread evenly:
+ * the speaker, Hold to talk, PTZ, LQ/HQ and "⋯". A control the camera or the user lacks has no slot;
+ * one kept empty (`EMPTY_SLOT`: talk and PTZ in Playback) keeps its place, unseen, out of the focus
+ * order and read as nothing, so that the others never move between live and Playback. "⋯" opens a
+ * `BottomSheet` titled with the camera's name, one row each (`more`).
  *
- * `over` is what stands over the picture right above the row (the PTZ bar, a fallback's reason):
- * outside the scrolling box, so that it neither scrolls away nor is cut off by it. It comes first
- * in the bar, so that Click to move and Presets follow the PTZ toggle in the focus order. While it
- * is there, its height (`--stage-over`, on the tile) lifts the zoom minimap above it, and the PTZ
- * pad too where the box reaches into the picture's left half (`--stage-over-left`), so that
- * nothing overlaps. The bar itself does not scroll: a
- * menu that opens from a control of the row is placed against it, not cut off.
+ * `children` are what the row holds besides the five: the steps and play/pause where no scroller
+ * gives them the playhead's line (`PlayheadControls`), and controls kept mounted but not shown.
  *
- * `corner` is Full screen: an
- * icon over the picture's bottom right corner, never in the row, where the row's edge cut
- * it in half. It is part of the bar, so it fades with it in full screen and stays there to leave.
+ * `over` is what stands over the picture right above the row (the PTZ bar). It comes first in the
+ * bar, so that Click to move and Presets follow the PTZ toggle in the focus order. While it is there,
+ * its height (`--stage-over`, on the tile) lifts the zoom minimap above it, and the PTZ pad too
+ * where it reaches into the picture's left half (`--stage-over-left`).
  */
 export function StageRow({
   name,
   children,
   over,
-  corner,
+  speaker,
+  talk,
+  ptz,
+  quality,
+  more,
 }: {
   name: string;
-  children: ReactNode;
+  children?: ReactNode;
   over?: ReactNode;
-  corner?: ReactNode;
+  speaker?: ReactNode;
+  talk?: Slot;
+  ptz?: Slot;
+  quality?: ReactNode;
+  more: readonly StageMoreRow[];
 }) {
   const { t } = useTranslation();
-  const setSlot = useContext(StageMenuSlotContext)?.set;
   const bar = useRef<HTMLDivElement>(null);
-  const row = useRef<HTMLDivElement>(null);
-  const more = useRowLayout(bar, row);
+  useOverHeight(bar);
   return (
     <div
       ref={bar}
@@ -51,51 +77,136 @@ export function StageRow({
       role="toolbar"
       aria-label={t('liveBar.controlsOf', { name })}
       data-overlay=""
-      data-scroll=""
-      data-more={more ? '' : undefined}
+      data-five=""
     >
       {over}
-      <div ref={row} className={styles.stageRow} data-row="">
+      <div className={styles.stageRow} data-row="">
         {children}
-        {setSlot && <span ref={setSlot} className={styles.stageMenuSlot} />}
+        {slot('speaker', speaker)}
+        {slot('talk', talk)}
+        {slot('ptz', ptz)}
+        {slot('quality', quality)}
+        <StageMore name={name} rows={more} />
       </div>
-      {/* Over the picture's corner, right above the bar, on purpose (data-overlay: the sweep knows it). */}
-      {corner && (
-        <span className={styles.stageCorner} data-overlay="">
-          {corner}
-        </span>
-      )}
     </div>
   );
 }
 
 /**
- * Keeps the row's layout said: whether it has more past its right edge (returned, for the fade),
- * and how tall what stands over the picture is (`--stage-over` on the tile). Measured on scroll,
- * on a resize of the row, of a control or of the box over the picture, and when a control or the
- * box comes or goes. The observers are made once, not on every render.
+ * A slot of the row: its control, kept empty, or none at all. A control carries its own
+ * `data-slot` (the speaker and Hold to talk do already), so that one that draws nothing (a speaker
+ * with no sound) takes no room.
  */
-function useRowLayout(
-  barRef: RefObject<HTMLElement | null>,
-  rowRef: RefObject<HTMLElement | null>,
-): boolean {
-  const [more, setMore] = useState(false);
+function slot(id: string, content: Slot) {
+  if (content !== EMPTY_SLOT) return content;
+  return <span key={id} className={styles.stageSlotEmpty} data-slot={id} aria-hidden="true" />;
+}
+
+/**
+ * "⋯" and its sheet (`MenuButton` `sheet`). The rows' own buttons are held over "⋯", mounted and
+ * out of sight (`visibility: hidden`: no focus, nothing read out, but a place on the screen, so that
+ * a popover a button opens stands at "⋯"). Which rows there are is read from what is held, as it
+ * comes and goes.
+ */
+function StageMore({ name, rows }: { name: string; rows: readonly StageMoreRow[] }) {
+  const setSlot = useContext(StageMenuSlotContext)?.set;
+  const holder = useRef<HTMLSpanElement>(null);
+  const present = useHeldButtons(holder);
+  const button = (id: string) =>
+    holder.current?.querySelector<HTMLButtonElement>(`[data-held="${id}"] button`) ?? null;
+  const shown = rows.filter((row) => row.run !== undefined || present.has(row.id));
+  return (
+    <span className={styles.stageMoreSlot} data-slot="more">
+      <MenuButton
+        label="More controls"
+        menuLabel={name}
+        sheet
+        className={styles.stageMore}
+        options={shown.map((row) => ({
+          value: row.id,
+          label: row.label,
+          disabled: row.run === undefined && present.get(row.id) === true,
+        }))}
+        onChoose={(id) => {
+          const row = rows.find((each) => each.id === id);
+          if (row?.run) row.run();
+          else button(id)?.click();
+        }}
+      />
+      <span ref={holder} className={styles.stageHeld}>
+        {rows.map((row) =>
+          row.id === EVENTS_ROW ? (
+            <span key={row.id} data-held={row.id}>
+              {setSlot && <span ref={setSlot} className={styles.stageMenuSlot} />}
+            </span>
+          ) : (
+            row.held !== undefined && (
+              <span key={row.id} data-held={row.id}>
+                {row.held}
+              </span>
+            )
+          ),
+        )}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * The rows whose held button is there, each with whether it is disabled: read again whenever a
+ * button comes, goes or is disabled (the event filter comes later, through its portal).
+ */
+function useHeldButtons(holderRef: RefObject<HTMLElement | null>): ReadonlyMap<string, boolean> {
+  const [present, setPresent] = useState<ReadonlyMap<string, boolean>>(new Map());
+  useLayoutEffect(() => {
+    const holder = holderRef.current;
+    if (!holder) return undefined;
+    const read = () => {
+      const next = new Map<string, boolean>();
+      for (const held of Array.from(holder.querySelectorAll<HTMLElement>('[data-held]'))) {
+        const found = held.querySelector('button');
+        if (found && held.dataset.held) next.set(held.dataset.held, found.disabled);
+      }
+      setPresent((last) => (sameMap(last, next) ? last : next));
+    };
+    read();
+    if (typeof MutationObserver === 'undefined') return undefined;
+    const mutations = new MutationObserver(read);
+    mutations.observe(holder, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['disabled'],
+    });
+    return () => {
+      mutations.disconnect();
+    };
+  }, [holderRef]);
+  return present;
+}
+
+function sameMap(a: ReadonlyMap<string, boolean>, b: ReadonlyMap<string, boolean>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [key, value] of a) if (b.get(key) !== value) return false;
+  return true;
+}
+
+/**
+ * Keeps how tall what stands over the picture is said on the tile (`--stage-over`), and whether it
+ * reaches into the picture's left half (`--stage-over-left`, for the PTZ pad there): measured as the
+ * box over the picture comes, goes or changes size.
+ */
+function useOverHeight(barRef: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
     const bar = barRef.current;
-    const row = rowRef.current;
-    if (!bar || !row) return undefined;
+    if (!bar) return undefined;
     const tile = bar.parentElement;
     const measure = () => {
-      // A pixel of slack: a fractional width never leaves a fade on a row scrolled to its end.
-      setMore(row.scrollLeft + row.clientWidth < row.scrollWidth - 1);
       const over = bar.querySelector<HTMLElement>(':scope > [data-over]');
       const height = over?.offsetHeight ?? 0;
       const lift = `calc(${String(height)}px + var(--space-2))`;
       if (height > 0) tile?.style.setProperty('--stage-over', lift);
       else tile?.style.removeProperty('--stage-over');
-      // The PTZ pad, at the picture's bottom left, is lifted only by a box that reaches into the
-      // picture's left half (a long reason line): the PTZ bar alone stands right of it, and a pad
-      // lifted for nothing is cut at a short picture's top.
       const box = over?.getBoundingClientRect();
       const frame = tile?.getBoundingClientRect();
       const wide =
@@ -103,98 +214,22 @@ function useRowLayout(
       if (height > 0 && wide) tile?.style.setProperty('--stage-over-left', lift);
       else tile?.style.removeProperty('--stage-over-left');
     };
-    const relayout = () => {
-      const gap = peekGap(bar, row);
-      if (gap === null) row.style.removeProperty('--row-gap');
-      else row.style.setProperty('--row-gap', `${gap.toFixed(2)}px`);
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    const observe = () => {
+      resize?.disconnect();
+      const over = bar.querySelector(':scope > [data-over]');
+      if (over) resize?.observe(over);
       measure();
     };
-    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(relayout);
-    // Each control, and the controls in a `display: contents` box (the event filter's slot), which
-    // has no box of its own to report.
-    const observeAll = () => {
-      if (!resize) return;
-      resize.disconnect();
-      resize.observe(row);
-      for (const child of Array.from(row.children)) {
-        if (getComputedStyle(child).display === 'contents') {
-          for (const inner of Array.from(child.children)) resize.observe(inner);
-        } else {
-          resize.observe(child);
-        }
-      }
-      const over = bar.querySelector(':scope > [data-over]');
-      if (over) resize.observe(over);
-    };
-    const changed = () => {
-      observeAll();
-      relayout();
-    };
     const mutations =
-      typeof MutationObserver === 'undefined' ? null : new MutationObserver(changed);
-    mutations?.observe(bar, { childList: true, subtree: true });
-    row.addEventListener('scroll', measure, { passive: true });
-    changed();
+      typeof MutationObserver === 'undefined' ? null : new MutationObserver(observe);
+    mutations?.observe(bar, { childList: true });
+    observe();
     return () => {
-      row.removeEventListener('scroll', measure);
       mutations?.disconnect();
       resize?.disconnect();
       tile?.style.removeProperty('--stage-over');
       tile?.style.removeProperty('--stage-over-left');
     };
-  }, [barRef, rowRef]);
-  return more;
-}
-
-/** How much of the first control the row cannot show is on the screen: its glyph's middle and more. */
-const PEEK = 0.6;
-
-/** The controls laid out in the row, in order: a `display: contents` box gives its own. */
-function controlsOf(row: HTMLElement): HTMLElement[] {
-  const found: HTMLElement[] = [];
-  for (const child of Array.from(row.children) as HTMLElement[]) {
-    const style = getComputedStyle(child);
-    if (style.display === 'contents') found.push(...controlsOf(child));
-    else if (style.display !== 'none' && style.position !== 'absolute' && !child.hidden) {
-      found.push(child);
-    }
-  }
-  return found;
-}
-
-/** A length a custom property of `element` gives in pixels, or `fallback`. */
-function pixels(element: HTMLElement, property: string, fallback: number): number {
-  const value = Number.parseFloat(getComputedStyle(element).getPropertyValue(property));
-  return Number.isFinite(value) ? value : fallback;
-}
-
-/**
- * The gap that makes the first control the row cannot show peek out by 60 %, cut by the screen's
- * edge (a row that ends on a whole control does not look as if
- * it scrolls; showing part of the next item says it does). The short fade lies on that part only,
- * never on a control shown whole. The controls before it are packed with one fixed gap, at least
- * `--space-1`, as many as fit. Null where everything fits, or nothing is measured (no layout): the
- * row keeps its plain gap.
- */
-function peekGap(bar: HTMLElement, row: HTMLElement): number | null {
-  const widths = controlsOf(row)
-    .map((control) => control.getBoundingClientRect().width)
-    .filter((width) => width > 0);
-  if (widths.length < 2) return null;
-  const minGap = pixels(row, '--space-1', 4);
-  const fade = pixels(bar, '--row-fade', 16);
-  const start = Number.parseFloat(getComputedStyle(row).paddingLeft) || 0;
-  const room = row.clientWidth;
-  const total = widths.reduce((sum, width) => sum + width, 0);
-  if (start + total + minGap * (widths.length - 1) <= room) return null;
-  let before = total;
-  for (let shown = widths.length - 1; shown >= 1; shown -= 1) {
-    const next = widths[shown] ?? 0;
-    before -= next;
-    // On the screen: 60 % of the next control, and never less than the fade over it.
-    const peek = Math.max(next * PEEK, fade + minGap);
-    const gap = (room - peek - start - before) / shown;
-    if (gap >= minGap) return gap;
-  }
-  return null;
+  }, [barRef]);
 }

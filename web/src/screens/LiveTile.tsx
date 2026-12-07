@@ -66,7 +66,7 @@ import { PtzLayer } from './ptz/PtzLayer';
 import { ZoneStageHost, type ZoneStage } from './zones/zoneStage';
 import { ReplayStageHost } from './replay/ReplayStage';
 import { useFollow } from './ptz/useFollow';
-import { usePtz } from './ptz/usePtz';
+import { usePtz, usePtzOffered } from './ptz/usePtz';
 import { usePtzCalibration } from './ptz/usePtzCalibration';
 import { DEFAULT_LABELS, isEngaged, labelView, useEngagement, type LabelMode } from './tileLabels';
 import type { RangeSession } from './timeline/useRangeSelect';
@@ -688,6 +688,8 @@ export function LiveTile({
   const { has: mayDo, isAdmin } = usePermissions();
   const mayMovePtz = mayDo('ptz');
   const ptz = usePtz(deviceId, staged && !recording && mayMovePtz);
+  // In Playback PTZ is not offered, but its slot in one camera's phone row stays (empty).
+  const ptzInPlayback = usePtzOffered(deviceId, staged && recording && mayMovePtz);
   const { t } = useTranslation('core');
   // Follow: the follow of the camera shown large, for a user who may move it, on a camera that may follow.
   const follow = useFollow(ptz, ptz.followable);
@@ -1765,6 +1767,9 @@ export function LiveTile({
           onQuality={playback.onQuality}
           announce={grid?.announce}
           speaker={speaking ? speaker('bar') : undefined}
+          talkSlot={speaking && canTalk}
+          ptzSlot={ptzInPlayback}
+          settings={stage?.settings}
         />
       )}
       {stage && !recording && (

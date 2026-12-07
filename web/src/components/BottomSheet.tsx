@@ -17,7 +17,8 @@ export interface BottomSheetProps {
 /**
  * A sheet that rises from the bottom edge over a scrim, for the phone: the navigation's "More"
  * is one. Like the modal, it makes the page behind inert, holds the focus and closes on Escape.
- * It keeps clear of the home indicator with the safe-area inset.
+ * It keeps clear of the home indicator with the safe-area inset. In full screen it is drawn inside
+ * the element in full screen, the only one the browser draws then.
  */
 export function BottomSheet({ title, onClose, headerActions, children }: BottomSheetProps) {
   const titleId = useId();
@@ -66,6 +67,7 @@ export function BottomSheet({ title, onClose, headerActions, children }: BottomS
         {children}
       </div>
     </div>,
-    document.body,
+    // In full screen only the full-screen element is drawn: the sheet goes in it.
+    document.fullscreenElement instanceof HTMLElement ? document.fullscreenElement : document.body,
   );
 }
