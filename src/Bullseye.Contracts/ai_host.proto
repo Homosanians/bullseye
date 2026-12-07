@@ -273,6 +273,10 @@ message ModuleStatus {
   double job_ms_p50 = 13;            // whole-job wall time over the module's last 128 jobs that ran; 0 before the first
   double job_ms_p95 = 14;            // 0 below 5 jobs
   TimeCounts model_run = 15;         // the wall time of each run of the module's models on a frame
+  // Of cpu_seconds_total and accelerator_seconds_total together, the time of background jobs: every class but the live ones (alert,
+  // detection), so catch-up, re-index and measure, work asked for on old footage. The control host shows it apart and leaves it out of
+  // the "far over its usual load" alarm. 0 from an AI host that does not count it.
+  double background_seconds_total = 16;
 }
 // One tier-2 job: an object of ours, one module, a window of the recording.
 message Tier2Job {

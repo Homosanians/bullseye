@@ -28619,6 +28619,15 @@
             "items": {
               "$ref": "#/components/schemas/AiLoadCameraModel"
             }
+          },
+          "backgroundSecondsPerMinute": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
           }
         }
       },
@@ -29278,6 +29287,12 @@
               "string"
             ],
             "format": "int64"
+          },
+          "moduleId": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -33240,6 +33255,12 @@
           "since": {
             "type": "string",
             "format": "date-time"
+          },
+          "moduleId": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

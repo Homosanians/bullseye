@@ -225,6 +225,14 @@ export function RetentionGrid({
     const error = errorOf(key);
     const errorId = `${base}-${key}-error`;
     const detailId = `${base}-${key}-detail`;
+    const noteId = `${base}-${key}-note`;
+    const note = estimate.note ?? null;
+    // Why the row's numbers are what they are: its own muted line under it, outside the held number column.
+    const noteLine = note !== null && (
+      <p id={noteId} className={styles.note} data-note="">
+        {note}
+      </p>
+    );
     const overridden = marks?.[key]?.overridden === true;
     const name = cellName(key);
     const says =
@@ -267,7 +275,11 @@ export function RetentionGrid({
                     name={name}
                     describedBy={error !== null ? errorId : undefined}
                     rulesDescribedBy={
-                      [estimate.detail === null ? null : detailId, error === null ? null : errorId]
+                      [
+                        estimate.detail === null ? null : detailId,
+                        note === null ? null : noteId,
+                        error === null ? null : errorId,
+                      ]
                         .filter(Boolean)
                         .join(' ') || undefined
                     }
@@ -295,6 +307,7 @@ export function RetentionGrid({
               />
             )}
           </div>
+          {noteLine}
           {error !== null && (
             <p id={errorId} className={styles.error}>
               {t('retentionGrid.problemOf', { cell: name, problem: error })}
@@ -318,7 +331,11 @@ export function RetentionGrid({
             aria-haspopup="dialog"
             aria-expanded={expanded}
             aria-controls={expanded && inPopover ? editorId : undefined}
-            aria-describedby={error !== null ? errorId : undefined}
+            aria-describedby={
+              [note === null ? null : noteId, error === null ? null : errorId]
+                .filter(Boolean)
+                .join(' ') || undefined
+            }
             data-invalid={error !== null ? '' : undefined}
             disabled={off}
             onClick={(event) => {
@@ -351,6 +368,7 @@ export function RetentionGrid({
             />
           )}
         </div>
+        {noteLine}
         {error !== null && (
           <p id={errorId} className={styles.error}>
             {t('retentionGrid.problemOf', { cell: name, problem: error })}

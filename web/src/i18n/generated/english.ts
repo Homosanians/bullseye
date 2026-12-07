@@ -458,6 +458,8 @@ export const english = {
         ptzAway: 'Seen with the camera away from home: zones do not apply',
         endedByPtz: 'Ended by a camera move',
         mergedIntoLive: 'The same object as a track, seen less surely',
+        labelNotLookedFor: 'Its label is one this camera does not look for',
+        relabelled: 'A surer picture changed its label: it goes on as a new track',
       },
       zone: {
         entered: 'Entered the zone',
@@ -758,7 +760,12 @@ export const english = {
       problemOf: '{cell}: {problem}',
       reset: 'Use the global value',
       resetName: 'Use the global value for {cell}',
-      info: 'How long each kind of footage is kept, continuous and event footage in high and low quality. A row reads now of fits, such as 5 of 23 d: the age of the oldest footage, then how long the space holds it; one number means full, a dash means the age is not known yet. The timeline shows it back from today: solid is kept now, faint is the room left, and on the Retention page a lane gives the range across cameras.',
+      info: 'How long each kind of footage is kept, continuous and event footage in high and low quality. A row reads now of fits, such as 5 of 23 d: the age of the oldest footage, then how long the space holds it; one number means full, a dash means the age is not known yet. On the Retention page each camera is worked out on its own and a row gives the shortest to the longest camera, such as 4 to 14 d. The timeline shows it back from today: solid is kept now, faint is the room left, and on the Retention page a lane gives the range across cameras.',
+      noGain: {
+        full: "Share full at this camera's event rate",
+        fullCameras: "Share full at every camera's event rate",
+        noEvents: 'No event rate measured yet',
+      },
       spaceSplit: {
         title: 'Space split',
         infoSpace:
@@ -769,6 +776,7 @@ export const english = {
         summaryWithEvents:
           'HQ {split, select, space {by space} other {by time}} {share}%, events {percent}%',
         summaryEvents: 'Events {percent}%',
+        ofCamera: "This camera's space: {summary}",
       },
     },
     retentionTimeline: {
@@ -827,6 +835,7 @@ export const english = {
         room: 'Room for {length}',
         roomMore: 'Room for {length} more',
         upTo: 'Up to {value}',
+        withNote: '{line}. {note}',
       },
       none: 'None',
     },
@@ -1444,7 +1453,7 @@ export const english = {
     },
     aiLoad: {
       title: 'AI load',
-      info: 'How hard the detector and each module work. The AI service measures every job it runs itself, so a module cannot leave one out. CPU and accelerator are seconds of work a minute; 60 is one core, or the accelerator all the time.',
+      info: "How hard the detector and each module work. The AI service measures every job it runs itself, so a module cannot leave one out. CPU and accelerator are seconds of work a minute; 60 is one core, or the accelerator all the time. A module's work on old footage, such as a re-index, is part of its load and shown apart; only its live work can be far over its usual.",
       module: 'Module',
       state: 'State',
       cpu: 'CPU',
@@ -1489,6 +1498,7 @@ export const english = {
         'Tracks that would have been confirmed at their second picture but that the tracker dropped before confirming: objects, real or false, that would have been reported in addition. Counted only.',
       sinceStart: '{count} since start',
       chartLoad: 'CPU and accelerator',
+      oldFootage: 'On old footage',
       chartWork: 'Work done',
       chartSkipped: 'Skipped',
       chartJobTime: 'Job time',

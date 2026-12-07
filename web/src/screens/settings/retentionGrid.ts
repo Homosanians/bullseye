@@ -390,4 +390,6 @@ export function strategyText(strategy: GridStrategy): string {
 export interface CellEstimate {
   rule: string;
   detail: string | null;
+  /** One short muted line under the row: why its numbers are what they are (`noGainNote`). */
+  note?: string;
 }

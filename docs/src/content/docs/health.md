@@ -233,6 +233,25 @@ problem is not judged until its video comes back, or until it has been dark for 
 the group window together (90 seconds): its problems stay as they were, so a dark spell that ends
 with the restart tells nothing, and a camera that never comes back is never told as back.
 
+## AI modules
+
+The health indicator also watches the detector and each AI module (**System**, **AI load** shows
+their figures). Each problem names its module, as a camera's problem names its camera: two modules
+in trouble are two problems, such as **Licence plates: An AI module is stuck** and **Face
+recognition: An AI module works far over its usual load**, each kept as its own server event.
+
+| Problem | When | Severity |
+|---|---|---|
+| **An AI module is stuck** | A job of the module outlived its time limit and has not come back. The module takes no more work until the AI service restarts; detection and recording go on. | Error |
+| **An AI module works far over its usual load** | Its live load of the last 10 minutes, and of the last 5, is more than 3 times its usual: the 95th percentile of the day before, with at least half that day measured, and above a tenth of one core. It ends once its last 5 minutes are under 2 times the usual. | Warning |
+
+Only live work is judged against the usual. Work on old footage that someone or Bullseye asked
+for, a re-analysis an administrator started, the catch-up, or a measurement of what a module could
+read, is left out of both the last minutes and the usual. A long re-index therefore raises no
+problem, and a day of catch-up does not make a later burst of live work look usual. That work is
+still shown, as **On old footage** in the module's row of **AI load**. Load measured before this
+was counted apart is read as live.
+
 ## When the server itself stalls
 
 Bullseye learns that a stream has video by asking the recorder every 5 seconds how many frames each

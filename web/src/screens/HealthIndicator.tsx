@@ -6,6 +6,7 @@ import { useApi } from '../api/context';
 import type { Health } from '../api/types';
 import { Icon } from '../components/Icon';
 import { StatusDot, type StatusTone } from '../components/StatusDot';
+import { useModules } from '../modules/useModules';
 import styles from './screens.module.css';
 import { healthLabel } from './healthLabels';
 import { useDismiss } from './useDismiss';
@@ -56,6 +57,8 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const { t } = useTranslation('core');
   const { reachable } = useConnectionState();
+  // An AI module's problem names its module by id, as a camera's names its camera: titled with its name.
+  const modules = useModules();
   // The box answers again: read at once rather than at the next quarter minute.
   const [reconnects, setReconnects] = useState(0);
   useReconnected(() => {
@@ -154,12 +157,16 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
             <ul className={styles.healthList}>
               {health.alerts.map((alert) => {
                 const camera = alert.cameraId === null ? undefined : names.get(alert.cameraId);
+                const module = modules.find((each) => each.id === alert.moduleId)?.name;
+                const of = camera ?? module;
                 return (
-                  <li key={`${alert.kind}/${alert.cameraId ?? ''}/${alert.message}`}>
+                  <li
+                    key={`${alert.kind}/${alert.cameraId ?? ''}/${alert.moduleId ?? ''}/${alert.message}`}
+                  >
                     <span>
-                      {camera === undefined
+                      {of === undefined
                         ? healthLabel(alert.kind)
-                        : `${camera}: ${healthLabel(alert.kind)}`}
+                        : `${of}: ${healthLabel(alert.kind)}`}
                     </span>
                     <span className={styles.healthDetail}>{alert.message}</span>
                   </li>

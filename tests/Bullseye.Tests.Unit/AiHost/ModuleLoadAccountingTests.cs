@@ -94,6 +94,28 @@ public sealed class ModuleLoadAccountingTests : IDisposable
     }
 
     [Fact]
+    public async Task Background_jobs_time_is_counted_apart_within_the_modules_totals_and_live_jobs_never_are()
+    {
+        _faces.OnRun = _ => _time.Advance(TimeSpan.FromMilliseconds(50));
+        _plates.OnRun = _ => _time.Advance(TimeSpan.FromMilliseconds(200));
+
+        // A re-index and a catch-up job read old footage: background. A live job is not.
+        Assert.Equal(Tier2States.Done, (await _executor.RunAsync(Job("faces", "reindex"), default)).State);
+        Assert.Equal(Tier2States.Done, (await _executor.RunAsync(Job("faces", "catchup"), default)).State);
+        Assert.Equal(Tier2States.Done, (await _executor.RunAsync(Job("faces"), default)).State);
+        Assert.Equal(Tier2States.Done, (await _executor.RunAsync(Job("plates"), default)).State);
+
+        ModuleStatus faces = Status("faces");
+        Assert.Equal(0.15, faces.CpuSecondsTotal, 3);
+        Assert.Equal(0.10, faces.BackgroundSecondsTotal, 3);
+
+        // Its time on the accelerator counts the same way; only live work here.
+        ModuleStatus plates = Status("plates");
+        Assert.Equal(0.2, plates.AcceleratorSecondsTotal, 3);
+        Assert.Equal(0, plates.BackgroundSecondsTotal);
+    }
+
+    [Fact]
     public async Task Failed_jobs_count_as_errors_and_a_name_the_worker_does_not_run_makes_no_figure()
     {
         _faces.Throws = new InvalidOperationException("broken");
@@ -136,7 +158,7 @@ public sealed class ModuleLoadAccountingTests : IDisposable
 
     private ModuleStatus Status(string module) => _pool.Status().Single(m => m.Module == module);
 
-    private static Tier2Job Job(string module)
+    private static Tier2Job Job(string module, string klass = "detection")
     {
         var job = new Tier2Job
         {
@@ -144,7 +166,7 @@ public sealed class ModuleLoadAccountingTests : IDisposable
             Module = module,
             CameraId = "gate",
             ObjectId = "obj-1",
-            Klass = "detection",
+            Klass = klass,
             FromUnixMs = T0.AddSeconds(1).ToUnixTimeMilliseconds(),
             ToUnixMs = T0.AddSeconds(3).ToUnixTimeMilliseconds(),
             SubWidth = 640,

@@ -161,17 +161,17 @@ public static class HealthApi
     internal static HealthModel WithoutDismissed(HealthModel health, IEnumerable<BoxEvent> open)
     {
         ArgumentNullException.ThrowIfNull(health);
-        HashSet<(string Kind, string? Camera)> dismissed = [.. open
+        HashSet<(string Kind, string? Camera, string? Module)> dismissed = [.. open
             .Where(e => e.Source == EventSources.System && HealthData.IsDismissed(e))
-            .Select(e => (AlertKindOf(e), e.CameraId))
-            .Where(pair => pair.Item1 is not null)
-            .Select(pair => (pair.Item1!, pair.CameraId))];
+            .Select(e => (Kind: AlertKindOf(e), e.CameraId, Module: e.Data.GetValueOrDefault(Health.HealthAlertEvents.FromModule)))
+            .Where(each => each.Kind is not null)
+            .Select(each => (each.Kind!, each.CameraId, each.Module))];
         if (dismissed.Count == 0)
         {
             return health;
         }
 
-        List<HealthAlertModel> kept = [.. health.Alerts.Where(alert => alert.Severity == "error" || !dismissed.Contains((alert.Kind, alert.CameraId)))];
+        List<HealthAlertModel> kept = [.. health.Alerts.Where(alert => alert.Severity == "error" || !dismissed.Contains((alert.Kind, alert.CameraId, alert.ModuleId)))];
         string status = kept.Exists(alert => alert.Severity == "error") ? "error" : kept.Exists(alert => alert.Severity != "info") ? "warning" : "ok";
         return health with { Status = status, Alerts = kept };
     }
@@ -246,14 +246,14 @@ public static class HealthApi
 public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsStore settings, ControlDatabase database, TimeProvider time, Ptz.PtzStopAlerts? ptzStops = null, Time.CameraClockWatch? clocks = null, CaseStore? cases = null, Events.CameraEventPaths? eventPaths = null, CameraStates? states = null, Notifications.MailFailureAlerts? mailFailures = null, AiLoad.AiLoadSampler? aiLoad = null, Events.OpenEvents? openEvents = null, LogDatabase? logs = null)
 {
     private readonly Lock _gate = new();
-    private Dictionary<(string Kind, string? Camera), DateTimeOffset> _seen = [];
+    private Dictionary<(string Kind, string? Camera, string? Module), DateTimeOffset> _seen = [];
 
     /// <summary>Health now. <paramref name="analysis"/> is the AI host's answer to the last configuration push, which may refuse the model or cameras.</summary>
     public HealthModel Now(ApplyOutcome? analysis = null)
     {
         MediaLinkSnapshot known = link.Snapshot;
         DateTimeOffset now = time.GetUtcNow();
-        var alerts = new List<(string Kind, bool Error, string Message, string? Camera, DateTimeOffset? Since)>();
+        var alerts = new List<GatheredAlert>();
         Wire.StatusReply? status = known.Reachable ? known.Status : null;
         StoredSettings stored = settings.Snapshot();
         IReadOnlyList<CameraRecord> all = cameras.List();
@@ -420,9 +420,10 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
         // AI load (2026-11-15): a module whose job does not return, or that runs far over its usual load, through this one alarm path.
         foreach (AiLoad.AiLoadTrouble trouble in aiLoad?.Troubles ?? [])
         {
+            // Each names its module (Module), as a camera's problem names its camera: two modules are two problems, never one.
             alerts.Add(trouble.Stuck
-                ? (AlertKinds.AiModuleStuck, true, $"{trouble.Name} has a job that does not return, so it takes no more work. Detection and recording go on. Restarting the AI service frees it; System, AI load shows its figures.", null, trouble.Since)
-                : (AlertKinds.AiModuleOverUsual, false, $"{trouble.Name} has worked far more than its usual load for the last 10 minutes. System, AI load shows its figures.", null, null));
+                ? new GatheredAlert(AlertKinds.AiModuleStuck, true, $"{trouble.Name} has a job that does not return, so it takes no more work. Detection and recording go on. Restarting the AI service frees it; System, AI load shows its figures.", null, trouble.Since, trouble.Source)
+                : new GatheredAlert(AlertKinds.AiModuleOverUsual, false, $"{trouble.Name} has worked far more than its usual live load for the last 10 minutes. System, AI load shows its figures.", null, null, trouble.Source));
         }
 
         AddHealthProblems(alerts, ids);
@@ -465,7 +466,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
     /// The open health problems (system events of <see cref="SystemEventKinds.Health"/>) that hold now: not cleared and waiting out
     /// <c>health.merge_within</c>, and not dismissed. One the computed alerts already name for the camera is not listed twice.
     /// </summary>
-    private void AddHealthProblems(List<(string Kind, bool Error, string Message, string? Camera, DateTimeOffset? Since)> alerts, HashSet<string> ids)
+    private void AddHealthProblems(List<GatheredAlert> alerts, HashSet<string> ids)
     {
         if (openEvents is null)
         {
@@ -502,7 +503,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
     /// What the AI host refused at the last push: the model (one alert, naming the model and the cameras with detection on, which go on with
     /// the model it had) and each camera whose analysis settings it refused.
     /// </summary>
-    private static void AddAnalysisAlerts(List<(string, bool, string, string?, DateTimeOffset?)> alerts, ApplyOutcome? analysis, StoredSettings stored, IReadOnlyList<CameraRecord> all)
+    private static void AddAnalysisAlerts(List<GatheredAlert> alerts, ApplyOutcome? analysis, StoredSettings stored, IReadOnlyList<CameraRecord> all)
     {
         if (analysis is null)
         {
@@ -525,7 +526,7 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
     }
 
     /// <summary>Cameras that do not run what they were asked to: refused by the media core, or not there at all.</summary>
-    private void AddCameraAlerts(List<(string, bool, string, string?, DateTimeOffset?)> alerts, Wire.StatusReply status, PushResult? push, MediaLinkSnapshot known, HashSet<string> ids)
+    private void AddCameraAlerts(List<GatheredAlert> alerts, Wire.StatusReply status, PushResult? push, MediaLinkSnapshot known, HashSet<string> ids)
     {
         var refused = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (Wire.CameraState camera in status.Cameras.Where(camera => camera.RefusedReason.Length > 0))
@@ -563,22 +564,32 @@ public sealed class HealthReport(MediaLink link, CameraStore cameras, SettingsSt
         }
     }
 
-    private List<HealthAlertModel> Stamp(List<(string Kind, bool Error, string Message, string? Camera, DateTimeOffset? Since)> alerts, DateTimeOffset now)
+    private List<HealthAlertModel> Stamp(List<GatheredAlert> alerts, DateTimeOffset now)
     {
         lock (_gate)
         {
-            var seen = new Dictionary<(string, string?), DateTimeOffset>();
+            var seen = new Dictionary<(string, string?, string?), DateTimeOffset>();
             var models = new List<HealthAlertModel>(alerts.Count);
-            foreach ((string kind, bool error, string message, string? camera, DateTimeOffset? since) in alerts)
+            foreach ((string kind, bool error, string message, string? camera, DateTimeOffset? since, string? module) in alerts)
             {
-                DateTimeOffset first = since ?? (_seen.TryGetValue((kind, camera), out DateTimeOffset earlier) ? earlier : now);
-                seen.TryAdd((kind, camera), first);
+                DateTimeOffset first = since ?? (_seen.TryGetValue((kind, camera, module), out DateTimeOffset earlier) ? earlier : now);
+                seen.TryAdd((kind, camera, module), first);
                 string severity = error ? "error" : string.Equals(kind, AlertKinds.RetentionShortHistory, StringComparison.Ordinal) ? "info" : "warning";
-                models.Add(new HealthAlertModel(kind, severity, message, camera, first));
+                models.Add(new HealthAlertModel(kind, severity, message, camera, first, module));
             }
 
             _seen = seen;
             return models;
         }
     }
+}
+
+/// <summary>
+/// One alert as the health report gathers it: its kind, whether it is an error, its message, the camera it is of, since when (null: since it was
+/// first seen), and the module it is of (an AI module's problem). A camera's or a module's id is part of what tells two alerts of a kind apart.
+/// </summary>
+internal readonly record struct GatheredAlert(string Kind, bool Error, string Message, string? Camera, DateTimeOffset? Since, string? Module = null)
+{
+    public static implicit operator GatheredAlert((string Kind, bool Error, string Message, string? Camera, DateTimeOffset? Since) alert) =>
+        new(alert.Kind, alert.Error, alert.Message, alert.Camera, alert.Since);
 }

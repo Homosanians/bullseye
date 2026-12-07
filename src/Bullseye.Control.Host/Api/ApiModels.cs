@@ -283,8 +283,12 @@ public sealed record CertificateModel(string Sha256, string Subject, DateTimeOff
 /// </summary>
 public sealed record TrustCertificateRequest(string? Sha256);
 
-/// <summary>One thing that is wrong. <paramref name="Kind"/> is one of <see cref="AlertKinds"/>, or a newer one; <paramref name="Severity"/> is <c>warning</c> or <c>error</c>.</summary>
-public sealed record HealthAlertModel(string Kind, string Severity, string Message, string? CameraId, DateTimeOffset Since);
+/// <summary>
+/// One thing that is wrong. <paramref name="Kind"/> is one of <see cref="AlertKinds"/>, or a newer one; <paramref name="Severity"/> is <c>warning</c> or <c>error</c>.
+/// What it is of, when it is of one thing: <paramref name="CameraId"/> a camera, <paramref name="ModuleId"/> an AI module (its stuck and
+/// over-usual problems); two of a kind are told apart by them, and the app titles each with the name.
+/// </summary>
+public sealed record HealthAlertModel(string Kind, string Severity, string Message, string? CameraId, DateTimeOffset Since, string? ModuleId = null);
 
 /// <summary>
 /// <paramref name="LimitBytes"/> is the effective limit. <paramref name="LimitedByFreeSpace"/> is true when that is what the

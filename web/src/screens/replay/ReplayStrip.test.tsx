@@ -278,10 +278,11 @@ test('the strip draws motion against the wake line, detector ticks, the best sco
     expect.arrayContaining(['Motion', 'Camera event', 'Camera moved', 'Always']),
   );
 
-  // Tracks 1, 2 and 3; the weak track only with the weak layer.
+  // Tracks 1, 4 (track 1 relabelled), 2 and 3; the weak track only with the weak layer.
   const bars = [...document.querySelectorAll('[data-lane="tracks"] [data-track]')];
   expect(bars.map((bar) => bar.getAttribute('aria-label'))).toEqual([
     'Track 1, Confirmed, Reported',
+    'Track 4, Confirmed, Reported',
     'Track 2, Confirmed, Reported',
     'Track 3, Confirmed',
   ]);

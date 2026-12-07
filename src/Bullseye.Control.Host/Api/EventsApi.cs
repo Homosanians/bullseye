@@ -43,6 +43,10 @@ public sealed record BoxEventModel(
     /// <summary>Seconds of recorded video a health problem lost while it was open (<see cref="HealthData.LostSeconds"/>); left out for any other event.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public long? LostSeconds { get; init; }
+
+    /// <summary>The AI module a server event is of (a module stuck, or far over its usual load); left out for any other event.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? ModuleId { get; init; }
 }
 
 /// <summary>
@@ -165,6 +169,7 @@ public static class EventsApi
     {
         Count = IsHealth(e) ? HealthCount(e) : null,
         LostSeconds = IsHealth(e) ? HealthLost(e) : null,
+        ModuleId = e.Source == EventSources.System ? e.Data.GetValueOrDefault(Health.HealthAlertEvents.FromModule) : null,
     };
 
     private static bool IsHealth(BoxEvent e) => e.Source == EventSources.System && SystemEventKinds.Health.Contains(e.Kind);

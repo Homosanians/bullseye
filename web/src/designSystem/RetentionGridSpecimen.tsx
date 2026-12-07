@@ -17,6 +17,7 @@ import { RetentionCellEditor, RetentionGrid } from '../screens/settings/Retentio
 import { presetGrid, type GridState } from '../screens/settings/retentionGrid';
 import { useRetentionGridEdit } from '../screens/settings/retentionGridEdit';
 import {
+  acrossCameras,
   cellNumbers,
   keptEstimates,
   type CellNumbers,
@@ -141,6 +142,93 @@ export function RetentionGridSpecimen() {
         why: 'outlined 2×2 boxes, each cell a bordered card: it reads as a generic template, and the estimate in each box ("≈ 27 days" for both qualities of events) disagrees with the split cards beside it. One picture, the timeline, and plain rows say it once.',
       }}
     />
+  );
+}
+
+const STANDARD = presetGrid('standard');
+const SOME_AGES: FootageAges = { regular: { high: 3, low: 5 }, events: { high: 4, low: 4 } };
+
+/** A busy camera: its event share holds no more days than its 4 d of continuous high quality. */
+const FULL = cellNumbers(
+  STANDARD,
+  {
+    mode: 'share',
+    main: { regular: 4, regularOff: 4, events: 4, noGain: 'full' },
+    sub: { regular: 14, regularOff: 16, events: 30 },
+  },
+  SOME_AGES,
+  null,
+);
+/** Two cameras of the Retention page, each worked out on its own: a quiet one and a busy one. */
+const QUIET = cellNumbers(
+  STANDARD,
+  {
+    mode: 'share',
+    main: { regular: 8, regularOff: 10, events: 25 },
+    sub: { regular: 30, regularOff: 34, events: 60 },
+  },
+  SOME_AGES,
+  null,
+);
+/** The same two cameras pooled into one projection: a share of both together, numbers neither camera has. */
+const POOLED = cellNumbers(
+  STANDARD,
+  {
+    mode: 'share',
+    main: { regular: 10, regularOff: 10, events: 10 },
+    sub: { regular: 22, regularOff: 22, events: 22 },
+  },
+  SOME_AGES,
+  null,
+);
+
+/** A grid that only shows its rows: the specimens below compare their numbers. */
+function Rows({ estimates }: { estimates: ReturnType<typeof keptEstimates> }) {
+  return (
+    <div className={styles.rowKindsPanel}>
+      <RetentionGrid grid={STANDARD} estimates={estimates} presets={false} onChange={noop} />
+    </div>
+  );
+}
+
+/**
+ * The numbers say what the recorder keeps: an event row that gains nothing says why, and the Retention page reads each
+ * camera's range. The Don'ts: the same days on both rows with no word why, and the cameras pooled into one.
+ */
+export function RetentionNumbersSpecimen() {
+  const silent = Object.fromEntries(
+    Object.entries(keptEstimates(STANDARD, FULL)).map(([key, { rule, detail }]) => [
+      key,
+      { rule, detail },
+    ]),
+  ) as ReturnType<typeof keptEstimates>;
+  return (
+    <>
+      <DoDont
+        stacked
+        good={{
+          example: <Rows estimates={keptEstimates(STANDARD, FULL)} />,
+          why: "the event row at continuous footage's days says why in one muted line under it: its share is full at this camera's event rate, so events gain no days and the timeline draws no event colour.",
+        }}
+        bad={{
+          example: <Rows estimates={silent} />,
+          why: 'the same days on the continuous and the event row, no event colour on the timeline, and no word why: it reads as a broken share.',
+        }}
+      />
+      <DoDont
+        stacked
+        good={{
+          example: (
+            <Rows estimates={keptEstimates(STANDARD, acrossCameras(STANDARD, [QUIET, FULL]))} />
+          ),
+          why: "the Retention page works each camera out on its own and reads the shortest to the longest camera (3 of 4 to 8 d): every camera's own panel falls inside it.",
+        }}
+        bad={{
+          example: <Rows estimates={keptEstimates(STANDARD, POOLED)} />,
+          why: "the cameras pooled into one projection: a share of both together gives numbers no camera has, and the page disagrees with every camera's panel.",
+        }}
+      />
+    </>
   );
 }
 

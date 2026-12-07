@@ -119,6 +119,17 @@
   color: var(--color-text-primary);
 }
 
+/*
+ * A result's ring is drawn outside its box: the selected card's accent edge 2 px out, a focused
+ * card's ring 4 px. The day heading above is opaque and stays on top while the list scrolls under
+ * it, so the list starts that far below it and the first row's ring is whole. The room is the
+ * list's own (it scrolls away with it), never taken from the heading, whose box still covers what
+ * scrolls under it.
+ */
+.dayHeading + :is(.grid, .rows) {
+  padding-top: var(--space-1);
+}
+
 /* ---------- Rows (phone, and the list on wider screens) ---------- */
 .rows {
   display: flex;

@@ -546,12 +546,15 @@ export function SpaceSplit({
     share: typeof share === 'number' ? share : DEFAULT_SHARE,
     percent: typeof percent === 'number' ? percent : 20,
   };
-  const summary =
+  const split =
     strategy === 'days'
       ? t('retentionGrid.spaceSplit.summaryEvents', values)
       : eventShare
         ? t('retentionGrid.spaceSplit.summaryWithEvents', values)
         : t('retentionGrid.spaceSplit.summary', values);
+  // On a camera the split is of its own space, never of the whole disk.
+  const summary =
+    layer === 'camera' ? t('retentionGrid.spaceSplit.ofCamera', { summary: split }) : split;
   const asked =
     SPACE_SPLIT_PATHS.some((path) => highlight?.rows.has(path)) ||
     SPACE_SPLIT_PATHS.some((path) => scope.errors[path] !== undefined) ||

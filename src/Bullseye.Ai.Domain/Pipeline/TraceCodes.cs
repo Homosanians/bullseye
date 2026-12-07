@@ -94,6 +94,8 @@ public static class TraceCodes
         TrackHold.PtzAway => "ptz_away",
         TrackHold.EndedByPtz => "ended_by_ptz",
         TrackHold.MergedIntoLive => "merged_into_live",
+        TrackHold.LabelNotLookedFor => "label_not_looked_for",
+        TrackHold.Relabelled => "relabelled",
         _ => throw new ArgumentOutOfRangeException(nameof(hold), hold, null),
     };
 }
