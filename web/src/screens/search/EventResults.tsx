@@ -10,7 +10,11 @@ import { cx } from '../../components/cx';
 import { isRouteMissing } from '../coverageServed';
 import { ZoneClock } from '../zoneClock';
 import { Callout } from '../../components/Callout';
-import { searchRefusalOf, type SearchRefusal } from './searchRefusal';
+import { searchModuleOff, searchRefusalOf, type SearchRefusal } from './searchRefusal';
+import { ActionLinks } from '../../components/ActionLinks';
+import { useModules } from '../../modules/useModules';
+import { intelligenceTabHref } from '../settings/intelligenceTabs';
+import settingsStyles from '../settings/settings.module.css';
 import { LoadFailure, Unreachable } from '../../components/LoadFailure';
 import { useConnectionState } from '../../api/connection';
 import { ResultCard } from './ResultCard';
@@ -194,6 +198,7 @@ export function EventResults({
   onClearRefused,
 }: EventResultsProps) {
   const { t } = useTranslation('core');
+  const modules = useModules();
   const sentinel = useRef<HTMLDivElement>(null);
   const { more, hasMore, loadingMore, moreError, items } = search;
   const loaded = items.length;
@@ -281,8 +286,29 @@ export function EventResults({
     );
   }
   if (search.status === 'failed') {
-    // One plain sentence and one way on (patterns/feedback.md, Error): what Bullseye refused to search
-    // by is taken out of the search; anything else is tried again. The box's own words are never shown.
+    // One plain sentence and one way on (patterns/feedback.md, Error): a module the search needs that is
+    // off is named, with the way to its tab; what Bullseye refused to search by is taken out of the search;
+    // anything else is tried again. The box's own words are never shown.
+    const off = searchModuleOff(search.error);
+    const offName = off === null ? null : (modules.find((one) => one.id === off)?.name ?? null);
+    if (off !== null && offName !== null) {
+      return (
+        <div className={styles.state} role="alert">
+          <Callout
+            tone="danger"
+            action={
+              <ActionLinks divided={false}>
+                <a href={intelligenceTabHref(off)} className={settingsStyles.link}>
+                  {t('search.switchModuleOn', { module: offName })}
+                </a>
+              </ActionLinks>
+            }
+          >
+            {t('search.moduleOff', { module: offName })}
+          </Callout>
+        </div>
+      );
+    }
     const refused = onClearRefused === undefined ? null : searchRefusalOf(search.error);
     return (
       <LoadFailure error={search.error} onRetry={search.reload}>

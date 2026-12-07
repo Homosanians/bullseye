@@ -16,7 +16,7 @@ what order it runs, and how it gives way to live detection. The settings and scr
 | **Plate reads** | Reads the licence plate of a vehicle track from the main stream, up to 3 moments per track | [Licence plates](plates.md) |
 | **Descriptions of objects** | Describes a person or vehicle track so smart search can find it | [Smart search](smart-search.md) |
 | **Scene descriptions** | Describes the camera's whole picture (see [How scenes are made](smart-search.md#how-scenes-are-made)) | Smart search |
-| **Stream offset** | Measures how far a camera's sub and main streams are apart, about once a day per camera | Bullseye |
+| **Stream offset** | Measures how far a camera's sub and main streams are apart, about once a day per camera (see [The stream offset](#the-stream-offset)) | Bullseye |
 | **Re-analyse footage** | Runs a module's current model over a chosen span again (a re-index) | an administrator, or a model switch |
 | **Catch-up** | Describes older footage that has no description of the model in use, newest hour first | Smart search |
 | **Look again at skipped moments** | Looks at moments the live detector had no time for | [Detection](detection.md#skipped-frames-and-looking-again) |
@@ -27,6 +27,30 @@ background work yet.
 
 Results of a re-analysis or of the catch-up replace older results and tell no one: no notification,
 no rule, no autotrack.
+
+### The stream offset
+
+Detection runs on the sub stream, while plates and descriptions are read from the main stream. The
+two come from separate encoders, so the same moment can sit a few hundred milliseconds apart in
+them. Bullseye measures this offset for each camera that has a module on that reads recordings,
+such as licence plates or smart search:
+
+- **When.** Soon after a module is switched on for the camera, then once a day. It needs a recent
+  track of the camera that moved (a parked car changes nothing to measure on), whose recording is
+  written: a camera with none waits until one comes, and is looked at again every minute.
+- **On what.** That track's recording, from a second before it starts to a second after it ends,
+  at most 20 seconds: the sub stream, and the main stream 3 seconds wider either way. Bullseye
+  finds the shift at which the change in the two pictures agrees best.
+- **When it finds nothing.** A measurement that finds no clear shift, or that could not read the
+  recording, leaves the offset as it was. The next try waits 1 hour, then 2, 4 and so on up to a
+  day. After a restart a camera is tried again at once.
+- **Until it is measured.** Plate and description reads on that camera look half a second further
+  either side of each moment, to be sure to catch it, and an
+  [analysis replay](troubleshooting/analysis-replay.md#when-boxes-lead-or-trail-the-picture) on it
+  says **Streams not yet aligned**.
+- **When it moves.** A measurement that differs from the one before by more than 200 ms (or twice
+  the precision of a camera with a slow sub stream) is written to the log as a warning: the camera's
+  encoder may wander, or it was reconfigured.
 
 ## The order of work
 

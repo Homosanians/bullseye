@@ -162,9 +162,15 @@ public sealed class ModuleSearchTests
         using HttpResponseMessage text = await host.Client.GetAsync($"{Search}?text=QX7KZ93");
         using HttpResponseMessage list = await host.Client.GetAsync($"{Search}?list=l-banned");
 
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, text.StatusCode);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, list.StatusCode);
-        Assert.Equal("list", (await list.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors")[0].GetProperty("path").GetString());
-        Assert.Contains("Licence plates", (await text.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors")[0].GetProperty("message").GetString(), StringComparison.Ordinal);
+        // Module off is its own problem, naming a module that offers the condition, so the page says that and not that the plate is
+        // wrong: plates for text; plates or faces for a list no module owns yet (both offer lists).
+        foreach ((HttpResponseMessage response, string field, string[] modules) in new[] { (text, "text", new[] { "plates" }), (list, "list", new[] { "plates", "faces" }) })
+        {
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            JsonElement problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("urn:bullseye:problem:module-off", problem.GetProperty("type").GetString());
+            Assert.Contains(problem.GetProperty("module").GetString(), modules);
+            Assert.Equal(field, problem.GetProperty("errors")[0].GetProperty("path").GetString());
+        }
     }
 }

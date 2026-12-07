@@ -107,6 +107,11 @@ no more. An address made elsewhere (a bookmark, a link) can still hold a longer 
 The Events page then says the plate cannot be searched and offers **Clear the plate**, which runs
 the search without it.
 
+While Licence plates is off on every camera, the page offers no **Plate** field and no lists. If it
+is switched off while a page still asks for a plate (another tab, another user), the search says
+Licence plates is off, with **Switch Licence plates on**, a link to its tab in Settings,
+Intelligence; nothing typed is wrong.
+
 ### Add to list
 
 A user with Manage on Licence plates can put a read's plate on a list from the read itself: in

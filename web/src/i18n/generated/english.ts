@@ -458,6 +458,8 @@ export const english = {
         ptzAway: 'Seen with the camera away from home: zones do not apply',
         endedByPtz: 'Ended by a camera move',
         mergedIntoLive: 'The same object as a track, seen less surely',
+        labelNotLookedFor: 'Its label is one this camera does not look for',
+        relabelled: 'A surer picture changed its label: it goes on as a new track',
       },
       zone: {
         entered: 'Entered the zone',
@@ -758,7 +760,12 @@ export const english = {
       problemOf: '{cell}: {problem}',
       reset: 'Use the global value',
       resetName: 'Use the global value for {cell}',
-      info: 'How long each kind of footage is kept, continuous and event footage in high and low quality. A row reads now of fits, such as 5 of 23 d: the age of the oldest footage, then how long the space holds it; one number means full, a dash means the age is not known yet. The timeline shows it back from today: solid is kept now, faint is the room left, and on the Retention page a lane gives the range across cameras.',
+      info: 'How long each kind of footage is kept, continuous and event footage in high and low quality. A row reads now of fits, such as 5 of 23 d: the age of the oldest footage, then how long the space holds it; one number means full, a dash means the age is not known yet. On the Retention page each camera is worked out on its own and a row gives the shortest to the longest camera, such as 4 to 14 d. The timeline shows it back from today: solid is kept now, faint is the room left, and on the Retention page a lane gives the range across cameras.',
+      noGain: {
+        full: "Share full at this camera's event rate",
+        fullCameras: "Share full at every camera's event rate",
+        noEvents: 'No event rate measured yet',
+      },
       spaceSplit: {
         title: 'Space split',
         infoSpace:
@@ -769,6 +776,7 @@ export const english = {
         summaryWithEvents:
           'HQ {split, select, space {by space} other {by time}} {share}%, events {percent}%',
         summaryEvents: 'Events {percent}%',
+        ofCamera: "This camera's space: {summary}",
       },
     },
     retentionTimeline: {
@@ -827,6 +835,7 @@ export const english = {
         room: 'Room for {length}',
         roomMore: 'Room for {length} more',
         upTo: 'Up to {value}',
+        withNote: '{line}. {note}',
       },
       none: 'None',
     },
@@ -2235,6 +2244,8 @@ export const english = {
       plateRefused:
         'This plate cannot be searched. Use up to 32 letters or digits; ? is one character and * any run.',
       clearPlate: 'Clear the plate',
+      moduleOff: '{module} is off, so Bullseye cannot search by it.',
+      switchModuleOn: 'Switch {module} on',
     },
   },
   smart_search: {

@@ -133,6 +133,10 @@ function holdCodeWords(t: TFunction, code: string): string | null {
       return t('analysisReplay.hold.endedByPtz');
     case 'merged_into_live':
       return t('analysisReplay.hold.mergedIntoLive');
+    case 'label_not_looked_for':
+      return t('analysisReplay.hold.labelNotLookedFor');
+    case 'relabelled':
+      return t('analysisReplay.hold.relabelled');
     default:
       return null;
   }

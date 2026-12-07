@@ -83,7 +83,15 @@ public static class ModuleGate
     /// <c>list_match</c>) while no module contributing it is on: such a condition is offered, and accepted in a filter that is written, only
     /// while one is. Null when every kind is free to use.
     /// </summary>
-    public static FieldError? ConditionsRefusal(IServiceProvider services, Domain.Filters.FilterConditions? conditions)
+    public static FieldError? ConditionsRefusal(IServiceProvider services, Domain.Filters.FilterConditions? conditions) =>
+        ConditionsOff(services, conditions)?.Error;
+
+    /// <summary>
+    /// <see cref="ConditionsRefusal"/> with the module that is off: the list's own module, or the first that offers the condition (null
+    /// when none does). Search answers it as <see cref="Problems.ModuleOff"/>, naming the module, so the page can say the module is off
+    /// and link to it instead of blaming what was typed.
+    /// </summary>
+    public static (FieldError Error, ModuleManifest? Module)? ConditionsOff(IServiceProvider services, Domain.Filters.FilterConditions? conditions)
     {
         ArgumentNullException.ThrowIfNull(services);
         if (conditions is null || services.GetService<ModuleRegistry>() is not { } registry)
@@ -100,7 +108,7 @@ public static class ModuleGate
             {
                 if (registry.Find(owner) is { } module && !IsOn(services, registry, module))
                 {
-                    return new FieldError("conditions", $"The condition {Domain.Filters.ListMatchCondition.Name} names a list of {module.Name}, which needs switching on for a camera first.");
+                    return (new FieldError("conditions", $"The condition {Domain.Filters.ListMatchCondition.Name} names a list of {module.Name}, which needs switching on for a camera first."), module);
                 }
             }
         }
@@ -111,7 +119,7 @@ public static class ModuleGate
             if (!givers.Any(module => IsOn(services, registry, module)))
             {
                 string names = givers.Length == 0 ? "a module that offers it" : string.Join(" or ", givers.Select(module => module.Name));
-                return new FieldError("conditions", $"The condition {kind} needs {names} switched on for a camera first.");
+                return (new FieldError("conditions", $"The condition {kind} needs {names} switched on for a camera first."), givers.FirstOrDefault());
             }
         }
 

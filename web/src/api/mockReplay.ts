@@ -135,6 +135,8 @@ function frameRecords(index: number, atMs: number, least: number): TraceRecord[]
     });
     if (index === 26) add({ stage: 'track', code: 'confirmed', track: 1, hold: 'none' });
     if (index === 28) add({ stage: 'track', code: 'held', track: 1, hold: 'not_moved' });
+    // Read as an animal for a moment, on a camera that does not look for animals.
+    if (index === 32) add({ stage: 'track', code: 'held', track: 1, hold: 'label_not_looked_for' });
     if (index === 40) add({ stage: 'track', code: 'reported', track: 1, hold: 'none' });
     if (index > 40 && index % 10 === 0)
       add({ stage: 'track', code: 'updated', track: 1, hold: 'none' });
@@ -191,7 +193,12 @@ function frameRecords(index: number, atMs: number, least: number): TraceRecord[]
         add({ stage: 'track', code: 'ended', track: 1, weak: true, hold: 'merged_into_live' });
     }
   }
-  if (floor && index === 90) add({ stage: 'track', code: 'ended', track: 1, hold: 'none' });
+  if (floor && index === 90) {
+    // A surer box changes track 1's label: it ends, and the same object goes on as track 4.
+    add({ stage: 'track', code: 'ended', track: 1, hold: 'relabelled' });
+    add({ stage: 'track', code: 'confirmed', track: 4, hold: 'none' });
+    add({ stage: 'track', code: 'reported', track: 4, hold: 'none' });
+  }
 
   if (second >= 12 && second < 20) {
     // Track 2, a vehicle in the exclude zone, then away from home, then ended by the PTZ move.
