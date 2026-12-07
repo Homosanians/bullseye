@@ -18,6 +18,7 @@ import type { LoadedCoverage } from './nextFootage';
 import { useTime, type PlaybackView } from './playback';
 import styles from './screens.module.css';
 import { highQualityAt, lowQualityAt, qualitiesOf } from './scrollerTrack';
+import { PlayheadControls } from './PlayheadControls';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { StageMenuButton } from './StageMenuButton';
 import { useStageKeys, type StageKeyAction } from './stageKeys';
@@ -40,7 +41,8 @@ import {
   type StepId,
 } from './stepping';
 import { StageOverflow } from './StageOverflow';
-import { StageRow } from './StageRow';
+import { EMPTY_SLOT, EVENTS_ROW, StageRow } from './StageRow';
+import { StageQualityButton } from './StageControls';
 import { StatsButton } from './StatsOverlay';
 import { NO_FIGURE, useFullscreen, type FullscreenControl } from './useFullscreen';
 import { useZoneClock } from './useZoneClock';
@@ -112,6 +114,14 @@ export interface PlaybackControlsProps {
    * play/pause on a wide bar, before full screen in the phone's one row. The grid's bar has none.
    */
   speaker?: ReactNode;
+  /**
+   * One camera's phone row: the camera takes a voice (live's Hold to talk), or moves (live's PTZ).
+   * Playback has neither, but keeps their slots, empty, so that the row's others never move.
+   */
+  talkSlot?: boolean;
+  ptzSlot?: boolean;
+  /** "Camera settings" (admins, `CameraSettingsButton`): a row of "⋯" on one camera's phone row. */
+  settings?: ReactNode;
   /** The speeds of the menu on a computer: all of `SPEEDS` (to 128×), or the grid's, to 16×. */
   speeds?: readonly PlaybackSpeed[];
 }
@@ -141,6 +151,9 @@ export function PlaybackControls({
   caseCamera,
   range,
   speaker,
+  talkSlot = false,
+  ptzSlot = false,
+  settings,
   speeds = SPEEDS,
 }: PlaybackControlsProps) {
   const clock = useZoneClock();
@@ -369,46 +382,49 @@ export function PlaybackControls({
     </button>
   );
   /** Clip, then "Add to case": the first of the end group (the first of the tray of "⋯" on a phone). */
+  const clipButton = clips !== null && (
+    <button
+      type="button"
+      className={`${styles.stageButton} ${clipStyles.entry}`}
+      aria-label="Clip"
+      title="Select a clip on the timeline (I, O)"
+      aria-pressed={clips.range !== null}
+      disabled={at === null && clips.range === null}
+      onClick={() => {
+        if (clips.range !== null) clips.cancel();
+        else if (at !== null) clips.enter(at);
+      }}
+    >
+      <Icon icon={Scissors} />
+    </button>
+  );
+  const caseButton = caseCamera !== undefined && (
+    <AddToCaseButton
+      cameraId={caseCamera}
+      cameraName={name}
+      playheadMs={at}
+      stream={playback.role}
+      className={styles.stageButton}
+      onSelect={
+        clips !== null
+          ? () => {
+              // With a range on the scale, the range goes to a case; else a range begins.
+              if (clips.range !== null) clips.ask();
+              else if (at !== null) clips.enter(at);
+            }
+          : undefined
+      }
+    />
+  );
   const caseButtons = (
     <>
-      {clips !== null && (
-        <button
-          type="button"
-          className={`${styles.stageButton} ${clipStyles.entry}`}
-          aria-label="Clip"
-          title="Select a clip on the timeline (I, O)"
-          aria-pressed={clips.range !== null}
-          disabled={at === null && clips.range === null}
-          onClick={() => {
-            if (clips.range !== null) clips.cancel();
-            else if (at !== null) clips.enter(at);
-          }}
-        >
-          <Icon icon={Scissors} />
-        </button>
-      )}
-      {caseCamera !== undefined && (
-        <AddToCaseButton
-          cameraId={caseCamera}
-          cameraName={name}
-          playheadMs={at}
-          stream={playback.role}
-          className={styles.stageButton}
-          onSelect={
-            clips !== null
-              ? () => {
-                  // With a range on the scale, the range goes to a case; else a range begins.
-                  if (clips.range !== null) clips.ask();
-                  else if (at !== null) clips.enter(at);
-                }
-              : undefined
-          }
-        />
-      )}
+      {clipButton}
+      {caseButton}
     </>
   );
   const zoomControl = zoom && <ZoomControl name={name} store={zoom} announce={announce} />;
-  const qualityControl = streams.includes('main') && streams.includes('sub') && (
+  const hasBoth = streams.includes('main') && streams.includes('sub');
+  const qualityControl = hasBoth && (
     <SegmentedControl
       label="Picture quality"
       options={[
@@ -457,11 +473,12 @@ export function PlaybackControls({
   );
   /**
    * One camera on a phone held upright: one row of controls under the picture,
-   * with no name row: back a step, play/pause, forward a step, the speed, the speaker, then, with
-   * no "⋯", LQ/HQ, clip, case, stats, help and the event filter
-   * in the same row, which scrolls sideways (StageRow). Full screen is an icon at the picture's
-   * bottom right corner. The zoom button is not shown (a pinch
-   * zooms) but stays mounted, so that the level is still said.
+   * with no name row. Back a step, play/pause, forward a step and the speed stand in a capsule on
+   * the scroller's playhead line (PlayheadControls; first in the row where there is no scroller),
+   * then the row of five, as live (StageRow): the speaker, Hold to talk's and PTZ's slots kept
+   * empty, LQ/HQ (its sheet) and "⋯" (its sheet: clip, case, full screen, the event filter, camera
+   * settings, Debug and Help). The zoom button is not shown (a pinch zooms) but stays mounted, so
+   * that the level is still said.
    */
   const phoneStage = compact && caseCamera !== undefined;
 
@@ -487,18 +504,46 @@ export function PlaybackControls({
         />
       )}
       {phoneStage ? (
-        <StageRow name={name} corner={fullButton}>
+        <StageRow
+          name={name}
+          speaker={speaker}
+          talk={talkSlot ? EMPTY_SLOT : undefined}
+          ptz={ptzSlot ? EMPTY_SLOT : undefined}
+          quality={
+            hasBoth && (
+              <StageQualityButton
+                value={playback.role}
+                onChange={onQuality}
+                unavailable={{
+                  ...(highHere ? {} : { main: ONLY_LOW_HERE }),
+                  ...(lowHere ? {} : { sub: ONLY_HIGH_HERE }),
+                }}
+              />
+            )
+          }
+          more={[
+            { id: 'clip', label: 'Clip', held: clipButton },
+            { id: 'case', label: 'Add to case', held: caseButton },
+            ...(fullscreen
+              ? [{ id: 'full', label: full ? 'Leave full screen' : 'Full screen', run: toggleFull }]
+              : []),
+            { id: EVENTS_ROW, label: 'Events on the timeline' },
+            { id: 'settings', label: 'Camera settings', held: settings },
+            ...(zoom === undefined
+              ? []
+              : [{ id: 'debug', label: 'Debug', held: <StatsButton mode="playback" /> }]),
+            { id: 'help', label: 'Help', held: <ShortcutsHelp mode="playback" /> },
+          ]}
+        >
           {zoomControl && <span hidden>{zoomControl}</span>}
           <span className="sr-only">{time}</span>
-          {stepButton('back')}
-          {phonePlayButton}
-          {stepButton('forward')}
-          {phoneSpeedButton}
-          {speaker}
-          {qualityControl}
-          {caseButtons}
-          {zoom !== undefined && <StatsButton mode="playback" />}
-          <ShortcutsHelp mode="playback" />
+          {/* On the scroller's playhead line when it stands there, else first in the row. */}
+          <PlayheadControls full={full}>
+            {stepButton('back')}
+            {phonePlayButton}
+            {stepButton('forward')}
+            {phoneSpeedButton}
+          </PlayheadControls>
         </StageRow>
       ) : (
         <div

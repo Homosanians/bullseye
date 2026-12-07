@@ -86,7 +86,10 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
   }, [api, pollMs, reconnects]);
 
   // An alert names its camera by id; the details show the name the user gave it.
-  // The top bar names a camera that dropped too, without the panel open.
+  // The top bar names a camera that dropped too, without the panel open. The names are read again
+  // with every answer that needs them: a camera renamed while its alert stays up (here, in another
+  // tab or on a phone) is called by its new name at the next quarter minute. The names read before
+  // stay on screen until the new ones come.
   const needsNames =
     health?.alerts.some(
       (alert) =>
@@ -105,7 +108,7 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
     return () => {
       current = false;
     };
-  }, [api, needsNames]);
+  }, [api, needsNames, health]);
 
   const close = useCallback((byKeyboard: boolean) => {
     setOpen(false);

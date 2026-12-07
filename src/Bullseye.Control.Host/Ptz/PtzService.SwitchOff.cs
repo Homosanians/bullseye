@@ -8,7 +8,7 @@ namespace Bullseye.Control.Host.Ptz;
 
 /// <summary>
 /// The cameras whose PTZ controls were switched off (<c>ptz.enabled</c>) while away from home, and are not fixed yet: going home, or not known to be home
-/// (the way home failed or there is none) until a person says it is ("Camera is home"), or, with no way home, until its idle time ran out. Until then the camera still counts as away, its zones paused, as a
+/// (the way home failed or there is none) until a person says it is ("It's home, resume zones" on Live), or, with no way home, until its idle time ran out. Until then the camera still counts as away, its zones paused, as a
 /// PTZ camera's are. Kept in memory, as the home tracker's state is.
 /// </summary>
 public sealed class PtzParking

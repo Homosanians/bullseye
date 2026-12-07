@@ -1,25 +1,29 @@
 import { Joystick, Maximize, Minimize, Pause, Play } from 'lucide-react';
-import { useState, type ReactNode, type RefObject } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { StreamRole } from '../api/types';
 import { PHONE_UPRIGHT_QUERY } from '../breakpoints';
+import { BottomSheet } from '../components/BottomSheet';
 import { Icon } from '../components/Icon';
+import { ListMenu } from '../components/ListMenu';
 import { SegmentedControl } from '../components/SegmentedControl';
+import { StatusDot } from '../components/StatusDot';
 import { useMediaQuery } from '../components/useMediaQuery';
 import type { ZoomStore } from '../video/zoomStore';
 import styles from './screens.module.css';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { StageOverflow } from './StageOverflow';
-import { StageRow } from './StageRow';
+import { EVENTS_ROW, StageRow } from './StageRow';
 import { StatsButton } from './StatsOverlay';
 import { useStageKeys } from './stageKeys';
-import { PtzBarControls } from './ptz/PtzBarControls';
+import { PtzBarControls, ptzBarHasControls } from './ptz/PtzBarControls';
 import { CENTRE_HINT } from './ptz/ptzText';
 import type { PtzControl } from './ptz/usePtz';
 import { NO_FIGURE, useFullscreen, type FullscreenControl } from './useFullscreen';
 import { useNow } from './useNow';
 import { useZoneClock } from './useZoneClock';
 import { LiveStepButton, liveStep } from './LiveStepButton';
+import { PlayheadControls } from './PlayheadControls';
 import { MINUTE, readStep, stepOf, type StepId } from './stepping';
 import { ZoomControl } from './ZoomControl';
 
@@ -39,6 +43,11 @@ export interface StageFallback {
   reason: string;
   /** Asks for the chosen stream again; the chosen option picked again calls it. None where a retry cannot help. */
   retry?: () => void;
+  /**
+   * Said by the dot alone (a main stream slow to start: the hand-over goes on by itself): its reason
+   * stays on the option's tooltip, description and the switch's name, never a line over the picture.
+   */
+  quiet?: boolean;
 }
 
 /** A fallback's reason as the switch says it: the reason, and how to retry where a retry can help. */
@@ -54,18 +63,11 @@ export function fallbackWhy(quality: StageQuality): string | undefined {
 export function QualitySwitch({
   quality,
   inTray,
-  mark = false,
 }: {
   quality: StageQuality;
   /** Drawn as in the tray (true) or in the bar (false) whatever the screen: the design system's specimens. */
   inTray?: boolean;
-  /**
-   * In one camera's phone row: the switch itself says why it is marked, in its
-   * name ("Picture quality, main stream couldn't start"), as "⋯" used to.
-   */
-  mark?: boolean;
 }) {
-  const { t } = useTranslation();
   const { fallback } = quality;
   // A touch screen has no tooltip: in the tray of a phone held upright the reason is a line under
   // the switch, never in the tile's caption.
@@ -75,11 +77,7 @@ export function QualitySwitch({
   const marked = (role: StreamRole) => why !== undefined && quality.value === role;
   const control = (
     <SegmentedControl
-      label={
-        mark && fallback !== undefined
-          ? t('liveBar.qualityMarked', { why: fallbackShort(fallback.reason) })
-          : 'Picture quality'
-      }
+      label="Picture quality"
       options={(['sub', 'main'] as const).map((role) => ({
         value: role,
         label: STREAM_SHORT[role],
@@ -93,7 +91,7 @@ export function QualitySwitch({
       onReselect={() => fallback?.retry?.()}
     />
   );
-  if (!compact || why === undefined) return control;
+  if (!compact || why === undefined || fallback?.quiet === true) return control;
   return (
     <span className={styles.qualityWithWhy}>
       {control}
@@ -104,6 +102,102 @@ export function QualitySwitch({
     </span>
   );
 }
+
+/**
+ * LQ/HQ in one camera's phone row: a button showing the quality chosen ("HQ"), a fallback's warning
+ * dot in its corner. A press opens a `BottomSheet` "Quality" of High quality and Low quality, the
+ * chosen one checked, and a fallback's reason in one warning line under them: a touch screen has no
+ * tooltip. The chosen one picked again retries a fallback that can be retried. The same live and in
+ * Playback, where a quality the recording does not keep here is shown but cannot be picked
+ * (`unavailable`, its reason).
+ */
+export function StageQualityButton({
+  value,
+  onChange,
+  fallback,
+  why,
+  unavailable,
+}: {
+  value: StreamRole;
+  onChange: (role: StreamRole) => void;
+  fallback?: StageFallback;
+  /** The fallback's reason as the sheet says it (`fallbackWhy`). */
+  why?: string;
+  unavailable?: Partial<Record<StreamRole, string>>;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const name = `Picture quality, ${STREAM_SHORT[value]}`;
+  const label =
+    fallback === undefined
+      ? name
+      : t('liveBar.qualityMarked', {
+          why: `${STREAM_SHORT[value]}, ${fallbackShort(fallback.reason)}`,
+        });
+  const close = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        className={styles.stageButton}
+        aria-label={label}
+        title={why ?? name}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        data-slot="quality"
+        data-text=""
+        data-marked={fallback === undefined ? undefined : ''}
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        <span>{STREAM_SHORT[value]}</span>
+        {fallback !== undefined && <StatusDot tone="warning" className={styles.stageButtonMark} />}
+      </button>
+      {open && (
+        <BottomSheet title="Quality" onClose={close}>
+          <ListMenu
+            label="Picture quality"
+            className={styles.sheetMenu}
+            options={(['main', 'sub'] as const).map((role) => {
+              const reason = unavailable?.[role];
+              return {
+                value: role,
+                label:
+                  reason === undefined
+                    ? STREAM_LABEL[role]
+                    : `${STREAM_LABEL[role]}, ${reason.toLowerCase()}`,
+                disabled: reason !== undefined,
+              };
+            })}
+            value={value}
+            takeFocus
+            onChoose={(picked) => {
+              const role = picked as StreamRole;
+              if (role === value) fallback?.retry?.();
+              else onChange(role);
+              close();
+            }}
+            onClose={close}
+          />
+          {why !== undefined && (
+            <p className={styles.sheetWarning}>
+              <StatusDot tone="warning" />
+              <span>{why}</span>
+            </p>
+          )}
+        </BottomSheet>
+      )}
+    </>
+  );
+}
+
+const STREAM_LABEL: Record<StreamRole, string> = { main: 'High quality', sub: 'Low quality' };
 
 /**
  * The reason of a fallback as "⋯" says it after its name: the first sentence, in lower case,
@@ -321,11 +415,14 @@ export function StageControls({
   // ahead of the picture by the live latency (a fraction of a second on a LAN).
   const time = pausedAt ?? now;
 
-  // A phone held upright: one row that scrolls sideways (StageRow).
+  // A phone held upright: one fixed row of five (StageRow).
   const compact = useMediaQuery(PHONE_UPRIGHT_QUERY);
   // Click to move and Presets: in the row on a wide bar, over the picture above the row on a phone
   // held upright.
-  const ptzBar = ptz?.shown === true && ptz.control && <PtzBarControls control={ptz.control} />;
+  // Only where the bar holds a control: a pad-only camera leaves no empty tray over the picture.
+  const ptzBar = ptz?.shown === true && ptz.control && ptzBarHasControls(ptz.control) && (
+    <PtzBarControls control={ptz.control} />
+  );
   const ptzToggle = ptz && (
     <button
       type="button"
@@ -338,6 +435,7 @@ export function StageControls({
       }
       aria-pressed={ptz.shown}
       data-zoomed={ptz.shown ? '' : undefined}
+      data-slot="ptz"
       onClick={() => {
         ptz.onChange(!ptz.shown);
         announce?.(`${name}: PTZ controls ${ptz.shown ? 'hidden' : 'shown'}.`);
@@ -348,59 +446,56 @@ export function StageControls({
   );
 
   if (compact) {
-    // A phone held upright: one
-    // row under the picture, with no name row: back a step into Playback, play/pause, forward
-    // (nothing is later than live), the speed (live plays at 1×; there, dimmed, so that the row is
-    // the same in Playback), talk, the speaker. Then, with no "⋯", the rest in the same row, which scrolls
-    // sideways: PTZ, LQ/HQ (marked where the stream
-    // fell back), talk settings, stats, help, camera settings, and the event filter last. Full
-    // screen is an icon at the picture's bottom right corner.
-    // The zoom button is not shown (a pinch zooms) but stays mounted, so that the level is still
-    // said. The PTZ bar and a fallback's reason stand over the picture, outside the scrolling row.
-    const why = quality ? fallbackWhy(quality) : undefined;
+    // A phone held upright: one fixed row of five under the picture, with no name row (StageRow):
+    // the speaker, Hold to talk, PTZ, LQ/HQ (its sheet) and "⋯" (its sheet: talk settings, full
+    // screen, the event filter, camera settings, Debug and Help, their own buttons kept mounted).
+    // Back a step into Playback and play/pause stand in a capsule on the scroller's playhead line
+    // (PlayheadControls; first in the row where there is no scroller); live has no step forward
+    // (nothing is later) and no speed (it plays at 1×). The zoom button is not shown (a pinch zooms)
+    // but stays mounted, so that the level is still said. The PTZ bar stands over the picture.
     return (
-      <>
-        <StageRow
-          name={name}
-          corner={
-            fullscreen && (
-              <button
-                type="button"
-                className={styles.stageButton}
-                aria-label={full ? 'Leave full screen' : 'Full screen'}
-                title={full ? 'Leave full screen' : 'Full screen'}
-                onClick={toggleFull}
-              >
-                <Icon icon={full ? Minimize : Maximize} />
-              </button>
-            )
-          }
-          over={
-            (ptzBar || why !== undefined) && (
-              <span className={styles.stageTray} data-over="">
-                {ptzBar}
-                {why !== undefined && (
-                  // The switch's description says it to a screen reader: once, not twice.
-                  <span className={styles.qualityWhy} aria-hidden="true" data-testid="quality-why">
-                    {why}
-                  </span>
-                )}
-              </span>
-            )
-          }
-        >
-          <span hidden>
-            <ZoomControl
-              name={name}
-              store={zoom}
-              announce={announce}
-              digital={ptz?.lens === true}
+      <StageRow
+        name={name}
+        over={
+          ptzBar && (
+            <span className={styles.stageTray} data-over="">
+              {ptzBar}
+            </span>
+          )
+        }
+        speaker={speaker}
+        talk={talk}
+        ptz={ptzToggle}
+        quality={
+          quality && (
+            <StageQualityButton
+              value={quality.value}
+              onChange={quality.onChange}
+              fallback={quality.fallback}
+              why={fallbackWhy(quality)}
             />
-          </span>
-          <span className={`${styles.stageTime} sr-only`}>
-            <time dateTime={new Date(time).toISOString()}>{clock.clock(time)}</time>
-            {paused && <span>Paused</span>}
-          </span>
+          )
+        }
+        more={[
+          { id: 'talkSettings', label: 'Talk settings', held: talkSettings },
+          ...(fullscreen
+            ? [{ id: 'full', label: full ? 'Leave full screen' : 'Full screen', run: toggleFull }]
+            : []),
+          { id: EVENTS_ROW, label: 'Events on the timeline' },
+          { id: 'settings', label: 'Camera settings', held: settings },
+          { id: 'debug', label: 'Debug', held: <StatsButton mode="live" /> },
+          { id: 'help', label: 'Help', held: <ShortcutsHelp mode="live" /> },
+        ]}
+      >
+        <span hidden>
+          <ZoomControl name={name} store={zoom} announce={announce} digital={ptz?.lens === true} />
+        </span>
+        <span className={`${styles.stageTime} sr-only`}>
+          <time dateTime={new Date(time).toISOString()}>{clock.clock(time)}</time>
+          {paused && <span>Paused</span>}
+        </span>
+        {/* On the scroller's playhead line when it stands there, else first in the row. */}
+        <PlayheadControls full={full}>
           <button
             type="button"
             className={styles.stageStep}
@@ -435,37 +530,8 @@ export function StageControls({
               <Icon icon={Play} />
             </button>
           )}
-          <button
-            type="button"
-            className={styles.stageStep}
-            aria-label={`Forward ${stepWords.spoken}`}
-            title="Live: nothing is later"
-            disabled
-          >
-            +{stepWords.short}
-          </button>
-          <button
-            type="button"
-            className={styles.stageButton}
-            data-text=""
-            aria-label="Playback speed, 1×"
-            title="Live plays at 1×"
-            disabled
-          >
-            <span aria-hidden="true">1×</span>
-          </button>
-          {talk}
-          {speaker}
-          {ptzToggle}
-          {quality && (
-            <QualitySwitch quality={quality} inTray={false} mark={overflowMark !== undefined} />
-          )}
-          {talkSettings}
-          <StatsButton mode="live" />
-          <ShortcutsHelp mode="live" />
-          {settings}
-        </StageRow>
-      </>
+        </PlayheadControls>
+      </StageRow>
     );
   }
 

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { parseRoute } from '../App';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
@@ -929,15 +929,76 @@ function phoneUpright() {
   }));
 }
 
-test('phone playback bar has no More controls button', async () => {
+/** The slots of one camera's phone row, in order, each with whether it is seen. */
+function slotsOf(bar: HTMLElement) {
+  const row = bar.querySelector(':scope > [data-row]');
+  return Array.from(row?.querySelectorAll<HTMLElement>(':scope > [data-slot]') ?? []).map(
+    (slot) => ({ slot: slot.dataset.slot, seen: getComputedStyle(slot).visibility !== 'hidden' }),
+  );
+}
+
+test('on a phone in Playback, Hold to talk keeps its slot, empty, and the speaker, LQ/HQ and More stay where they are live', async () => {
   phoneUpright();
   const bar = await openBar();
-  expect(within(bar).queryByRole('button', { name: /More controls/ })).toBeNull();
-  // One row that scrolls sideways: every control seen without a press.
-  expect(bar).toHaveAttribute('data-scroll');
-  for (const name of ['Add to case', 'Debug', 'Keyboard shortcuts']) {
-    expect(within(bar).getByRole('button', { name })).toBeVisible();
-  }
+  expect(bar).not.toHaveAttribute('data-scroll');
+  // Gate takes a voice: its talk slot stays, empty, out of the focus order and read as nothing.
+  const slots = slotsOf(bar);
+  expect(slots.filter((each) => each.slot !== 'speaker')).toEqual([
+    { slot: 'talk', seen: false },
+    { slot: 'quality', seen: true },
+    { slot: 'more', seen: true },
+  ]);
+  const talk = bar.querySelector<HTMLElement>('[data-slot="talk"]');
+  expect(talk).toHaveAttribute('aria-hidden', 'true');
+  expect(talk?.querySelector('button, [tabindex]')).toBeNull();
+  expect(within(bar).queryByRole('button', { name: 'Hold to talk' })).toBeNull();
+});
+
+test('on a phone in Playback a camera that moves and takes a voice keeps both slots, empty, between the speaker and LQ/HQ', async () => {
+  phoneUpright();
+  renderAt(AT, 'yard');
+  const bar = await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+  await waitFor(() => {
+    expect(slotsOf(bar).filter((each) => each.slot !== 'speaker')).toEqual([
+      { slot: 'talk', seen: false },
+      { slot: 'ptz', seen: false },
+      { slot: 'quality', seen: true },
+      { slot: 'more', seen: true },
+    ]);
+  });
+  expect(within(bar).queryByRole('button', { name: 'PTZ' })).toBeNull();
+});
+
+test('on a phone in Playback "⋯" lists Clip, Add to case, Full screen, Debug and Help, in that order', async () => {
+  phoneUpright();
+  Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+  onTestFinished(() => {
+    Reflect.deleteProperty(document, 'fullscreenEnabled');
+  });
+  const bar = await openBar();
+  fireEvent.click(within(bar).getByRole('button', { name: 'More controls' }));
+  const sheet = screen.getByRole('dialog', { name: 'Gate' });
+  const rows = within(sheet)
+    .getAllByRole('menuitem')
+    .map((row) => row.textContent);
+  // The event filter's row comes with the scroller's filter; camera settings with an admin.
+  expect(
+    rows.filter((row) => row !== 'Events on the timeline' && row !== 'Camera settings'),
+  ).toEqual(['Clip', 'Add to case', 'Full screen', 'Debug', 'Help']);
+});
+
+test('on a phone in Playback there is no Full screen over the picture and no LQ/HQ switch in the row, but its sheet', async () => {
+  phoneUpright();
+  Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
+  onTestFinished(() => {
+    Reflect.deleteProperty(document, 'fullscreenEnabled');
+  });
+  const bar = await openBar();
+  expect(screen.queryByRole('button', { name: 'Full screen' })).toBeNull();
+  expect(within(bar).queryByRole('radiogroup', { name: 'Picture quality' })).toBeNull();
+  fireEvent.click(within(bar).getByRole('button', { name: /^Picture quality, [HL]Q/ }));
+  const sheet = screen.getByRole('dialog', { name: 'Quality' });
+  expect(within(sheet).getAllByRole('menuitemradio')).toHaveLength(2);
 });
 
 test('grid bar on a phone keeps More controls', async () => {
@@ -946,4 +1007,61 @@ test('grid bar on a phone keeps More controls', async () => {
   const grid = await screen.findByRole('toolbar', { name: 'Controls of all cameras' });
   expect(within(grid).getByRole('button', { name: 'More controls' })).toBeInTheDocument();
   expect(grid).not.toHaveAttribute('data-scroll');
+});
+
+/** The capsule on the standing scroller's playhead line, and the names of its buttons in order. */
+async function capsuleNames() {
+  const time = await screen.findByRole('region', { name: 'Time' });
+  const capsule = await within(time).findByRole('group', { name: 'Playback controls' });
+  return within(capsule)
+    .getAllByRole('button')
+    .map((button) => button.getAttribute('aria-label') ?? '');
+}
+
+test('on a phone in Playback the capsule on the playhead holds Back, Play or Pause, Forward and the speed, and the row has none of them', async () => {
+  phoneUpright();
+  const bar = await openBar();
+  const names = await capsuleNames();
+  expect(names).toHaveLength(4);
+  expect(names[0]).toMatch(/^Back /);
+  expect(names[1]).toMatch(/^(Play|Pause)$/);
+  expect(names[2]).toMatch(/^Forward /);
+  expect(names[3]).toMatch(/^Playback speed, /);
+  for (const name of [/^Back /, /^Forward /, /^Playback speed/, /^Play$/, /^Pause$/]) {
+    expect(within(bar).queryByRole('button', { name })).toBeNull();
+  }
+});
+
+test('on a phone, live, the capsule on the playhead holds Back and play/pause, and the row has neither', async () => {
+  phoneUpright();
+  window.location.hash = '#/live/gate';
+  const sockets = fakeSockets();
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  render(
+    <ApiContext
+      value={createApiClient({ fetch: withoutFollow(createMockControlPlane(NOW).fetch) })}
+    >
+      <LiveSocketContext value={sockets.create}>
+        <FetchBytesContext value={pending}>
+          <LiveRoute />
+        </FetchBytesContext>
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  const names = await capsuleNames();
+  expect(names).toHaveLength(2);
+  expect(names[0]).toMatch(/^Back /);
+  expect(names[1]).toMatch(/^(Play|Pause)$/);
+  for (const name of [/^Back /, /^Forward /, /^Playback speed/, /^Play$/, /^Pause$/]) {
+    expect(within(bar).queryByRole('button', { name })).toBeNull();
+  }
+});
+
+test('off a phone the steps, play/pause and the speed stay in the bar and no capsule stands on the playhead', async () => {
+  const bar = await openBar();
+  expect(screen.queryByRole('group', { name: 'Playback controls' })).toBeNull();
+  expect(within(bar).getByRole('button', { name: /^Back / })).toBeInTheDocument();
+  expect(within(bar).getByRole('button', { name: /^Forward / })).toBeInTheDocument();
+  expect(within(bar).getByRole('button', { name: /^Playback speed/ })).toBeInTheDocument();
 });

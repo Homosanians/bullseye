@@ -173,7 +173,8 @@ public sealed record PtzNodeModel(bool ContinuousPanTilt, bool ContinuousZoom, b
 /// <paramref name="NoWayHome"/>: the camera was tested, can't say where it points and its own home did not pass, so Bullseye has no home for it and it never
 /// follows; it goes home by itself, as set up in its own app. <paramref name="PositionUnknown"/>: Bullseye moved such a camera since it was last home, or it
 /// was switched off away from home and not taken home; its zones are paused until a person says it is home (POST <c>ptz/home/confirm</c>) or, for a camera
-/// with no way home, until it has been left alone for <c>ptz.return_home_after</c>, when Bullseye counts it home.
+/// with no way home, until it has been left alone for <c>ptz.return_home_after</c>, when Bullseye counts it home. <paramref name="ZonesResumeInMs"/>: then, how
+/// long from this answer until that happens (a duration, so that the browser's clock does not matter); null when nothing counts it home by itself.
 /// </summary>
 public sealed record PtzCapabilitiesModel(
     bool HasPtz,
@@ -198,7 +199,8 @@ public sealed record PtzCapabilitiesModel(
     bool PositionUnknown = false,
     bool NoWayHome = false,
     bool SwitchedOff = false,
-    bool Masked = false);
+    bool Masked = false,
+    long? ZonesResumeInMs = null);
 
 /// <summary>One speed of a camera's axis: the velocity sent (0..1 of its range) and the picture's speed it makes, in shares of the widest picture a second.</summary>
 public sealed record PtzSpeedStepModel(double Velocity, double ImageSpeed);
@@ -305,7 +307,7 @@ public static class PtzApi
         Move(api.MapPost("devices/{id}/ptz/home/go", GoHomeAsync), "GoDevicePtzHome");
         Write(api.MapPost("devices/{id}/ptz/home/set", SetHomeAsync), "SetDevicePtzHome");
 
-        // Live's "Camera is home": a camera whose position is unknown is counted home again on a person's word. Nothing goes to the camera.
+        // Live's "It's home, resume zones": a camera whose position is unknown is counted home again on a person's word. Nothing goes to the camera.
         Move(api.MapPost("devices/{id}/ptz/home/confirm", ConfirmHomeAsync), "ConfirmDevicePtzHome");
 
         // The view calibration: the shares of the absolute ranges the widest picture spans, for the absolute move mode.
@@ -1025,7 +1027,8 @@ public static class PtzApi
             view.PositionUnknown,
             caps.NoWayHome,
             view.SwitchedOff,
-            view.Masked);
+            view.Masked,
+            view.ZonesResumeIn is { } left ? (long)left.TotalMilliseconds : null);
     }
 
     private static PtzResponseModel Model(PtzResponse response, PtzResponseSpeeds speeds) => new(

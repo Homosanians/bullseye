@@ -148,14 +148,16 @@ export async function boxOf(locator: Locator) {
 }
 
 /**
- * On a phone held upright the grid's bar keeps its rarer controls behind "⋯" (StageOverflow); one
- * camera's bar has them in its row, which scrolls sideways. Opens "⋯" if it is
- * there and shut, so that they can be pressed.
+ * A bar's rarer controls behind "⋯" in a tray (StageOverflow: the grid's bar on a phone held
+ * upright, a narrow bar): opens it if it is there and shut, so that they can be pressed. One
+ * camera's phone row keeps PTZ in the row and the PTZ bar over the picture; its "⋯" opens a sheet
+ * of commands, not a tray, and is left shut.
  */
 export async function openMoreControls(toolbar: Locator): Promise<void> {
   await expect(toolbar).toBeVisible();
   const more = toolbar.getByRole('button', { name: 'More controls' });
   if (!(await more.isVisible())) return;
+  if ((await more.getAttribute('aria-haspopup')) === 'menu') return;
   if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
 }
 
@@ -167,7 +169,11 @@ export async function pressPtz(toolbar: Locator): Promise<void> {
   await openMoreControls(toolbar);
   await toolbar.getByRole('button', { name: 'PTZ', exact: true }).click();
   const more = toolbar.getByRole('button', { name: 'More controls' });
-  if ((await more.isVisible()) && (await more.getAttribute('aria-expanded')) === 'true') {
+  if (
+    (await more.isVisible()) &&
+    (await more.getAttribute('aria-haspopup')) !== 'menu' &&
+    (await more.getAttribute('aria-expanded')) === 'true'
+  ) {
     await more.click();
   }
 }

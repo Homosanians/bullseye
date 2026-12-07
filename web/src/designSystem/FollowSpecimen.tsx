@@ -2,12 +2,14 @@ import { Focus, Target } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CameraFollowRule } from '../api/types';
+import { Button } from '../components/Button';
 import { Icon } from '../components/Icon';
 import { StatusDot } from '../components/StatusDot';
 import { Switch } from '../components/Switch';
 import { FollowBadge, FollowBracket } from '../screens/ptz/FollowLayer';
 import { noteAutotrack } from '../screens/ptz/followWords';
 import type { FollowControl } from '../screens/ptz/useFollow';
+import ptz from '../screens/ptz/ptz.module.css';
 import tile from '../screens/screens.module.css';
 import { DoDont } from './DoDont';
 import styles from './designSystem.module.css';
@@ -268,26 +270,48 @@ export function FollowPickSpecimen() {
  * A camera that can't find its way home (it stayed away for hours, its zones paused, with no word on Live).
  */
 
-/** The one-camera view of a camera whose position is unknown: the state in the chip's place, Camera is home beside it. */
+/**
+ * The one-camera view of a camera whose position is unknown: one chip in the auto-follow status's place, the time until its
+ * zones resume and It's home, resume zones inside it; with no idle time set, "Zones paused" and the same action.
+ */
 function StuckRight() {
+  const [resumeAt] = useState(() => Date.now() + 83_000);
   return (
     <div className={styles.stack}>
-      <figure className={tile.tile} aria-label="Fence, position unknown">
+      <figure className={tile.tile} aria-label="Front door, its zones paused">
         <Caption />
-        <FollowBadge deviceId="ds-follow-stuck" away={{ busy: false, onHome: noop }} />
+        <FollowBadge deviceId="ds-follow-stuck" away={{ resumeAt, busy: false, onHome: noop }} />
+      </figure>
+      <figure className={tile.tile} aria-label="Front door, its zones paused with no idle time">
+        <Caption />
+        <FollowBadge
+          deviceId="ds-follow-stuck-never"
+          away={{ resumeAt: null, busy: false, onHome: noop }}
+        />
       </figure>
     </div>
   );
 }
 
-/** The counter-example: the camera stuck away with nothing said, and the state hidden in the PTZ controls. */
+/**
+ * The counter-example: the state said twice, in the chip and again as a sentence over the
+ * picture, with a separate "Camera is home" button beside the chip that pushed the PTZ controls aside.
+ */
 function StuckWrong() {
   return (
     <div className={styles.stack}>
-      <figure className={tile.tile} aria-label="Fence, away with nothing said">
+      <figure className={tile.tile} aria-label="Front door, the state said twice">
         <Caption />
+        <div className={ptz.followGroup} data-rule="">
+          <span className={`${tile.pictureBadge} ${ptz.followChip}`}>
+            Position unknown, zones paused
+          </span>
+          <Button variant="secondary" onClick={noop}>
+            Camera is home
+          </Button>
+        </div>
       </figure>
-      <p>Away (open PTZ to see more)</p>
+      <p>Position unknown, zones paused. Bullseye can’t tell when it is home again.</p>
     </div>
   );
 }
@@ -297,11 +321,11 @@ export function FollowStuckSpecimen() {
     <DoDont
       good={{
         example: <StuckRight />,
-        why: 'Position unknown, zones paused, in the auto-follow status’s chip without opening PTZ, and Camera is home beside it for a user with the Ptz permission, busy on the button.',
+        why: 'one chip in the auto-follow status’s place, without opening PTZ: “Zones resume in 1:23” counting down to when Bullseye resumes the zones by itself (“Zones paused” with no idle time), and It’s home, resume zones inside it, busy on the button while it runs.',
       }}
       bad={{
         example: <StuckWrong />,
-        why: 'a camera silently stuck away, its zones paused for hours with no word on Live, or a bare Away that says neither why nor what to do, only inside the PTZ controls.',
+        why: 'the state said twice, in a chip and again as a sentence over the picture, with a separate Camera is home button beside the chip that pushes the PTZ controls aside; or a camera silently stuck away, its zones paused for hours with no word on Live.',
       }}
     />
   );

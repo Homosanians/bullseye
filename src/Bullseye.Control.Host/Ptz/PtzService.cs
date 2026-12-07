@@ -67,6 +67,12 @@ public sealed record PtzCapabilitiesView(bool HasPtz, bool Tested, PtzCapabiliti
     /// </summary>
     public bool PositionUnknown { get; init; }
 
+    /// <summary>
+    /// With <see cref="PositionUnknown"/> on a camera with no way home: how long until Bullseye counts it home by itself and its zones resume (its idle time
+    /// after it was left alone). Null when nothing will: no idle time, or a camera only a person can say is home.
+    /// </summary>
+    public TimeSpan? ZonesResumeIn { get; init; }
+
     /// <summary>The camera reports PTZ but <c>ptz.enabled</c> is off: it counts as fixed, so <see cref="HasPtz"/> is false and nothing is offered.</summary>
     public bool SwitchedOff { get; init; }
 
@@ -365,10 +371,12 @@ public sealed partial class PtzService(
             Follow: hasPtz && route != PtzStepRoute.None && !Masked(camera.Id) && !caps.NoWayHome,
             // Autotrack zooms by timed continuous zooms whatever turns the camera: offered where it zooms and says how far.
             FollowZoom: hasPtz && AutotrackFollow.CanZoom(caps, route) && !Masked(camera.Id) && !caps.NoWayHome);
+        // Switched off away from home and not taken home: unknown until a person says it is home, as for a camera with no way home that the box moved.
+        bool positionUnknown = (hasPtz && PositionUnknown(camera.Id, caps)) || parking?.Unknown(camera.Id) == true;
         return new PtzCapabilitiesView(hasPtz, caps.Tested, caps, offer)
         {
-            // Switched off away from home and not taken home: unknown until a person says it is home, as for a camera with no way home that the box moved.
-            PositionUnknown = (hasPtz && PositionUnknown(camera.Id, caps)) || parking?.Unknown(camera.Id) == true,
+            PositionUnknown = positionUnknown,
+            ZonesResumeIn = positionUnknown ? ZonesResumeIn(camera.Id, caps) : null,
             ResponseSpeeds = caps.Response is { } response ? ResponseSpeeds(camera.Id, response) : null,
             Steps = hasPtz ? StepsView(camera, caps) : null,
             SwitchedOff = switchedOff,

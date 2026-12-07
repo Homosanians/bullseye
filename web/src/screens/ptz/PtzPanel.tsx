@@ -44,6 +44,17 @@ export function actionText(result: PtzAction, where: string): string {
     : `The camera did not go to ${where}.`;
 }
 
+/**
+ * What a move to a preset came to, said only when it failed: the camera refused it, or it was seen to stop elsewhere. An
+ * arrival says nothing (the picture shows it), nor does a move with nothing to check it against (the preset lists no
+ * position, or the camera reports none): never "arrival can't be confirmed".
+ */
+export function presetMoveText(result: PtzAction, preset: PtzPreset): string | null {
+  if (!result.ok) return actionText(result, preset.name);
+  const checked = result.position !== null && preset.position !== null;
+  return !result.verified && checked ? actionText(result, preset.name) : null;
+}
+
 type Dialog =
   | { kind: 'rename'; preset: PtzPreset }
   | { kind: 'delete'; preset: PtzPreset; uses: PtzUse[] | null }
@@ -384,14 +395,14 @@ export function PtzPresets({
     read();
   }, [read]);
 
-  /** Runs a move and says what came of it. */
-  const move = (run: () => Promise<PtzAction>, where: string) => {
+  /** Goes to a preset, and says something only when the move failed. */
+  const move = (preset: PtzPreset) => {
     if (pending || blocked) return;
     setPending(true);
-    run().then(
+    api.goToPtzPreset(deviceId, preset.key).then(
       (result) => {
         setPending(false);
-        say(actionText(result, where));
+        say(presetMoveText(result, preset));
         // A camera with no way home is position unknown once moved: Live says so with the capabilities read again.
         if (control.caps?.noWayHome === true) control.reload();
       },
@@ -706,7 +717,7 @@ export function PtzPresets({
                       : `Go to ${preset.name}. ${kindText(preset)}`
                   }
                   onClick={() => {
-                    move(() => api.goToPtzPreset(deviceId, preset.key), preset.name);
+                    move(preset);
                   }}
                 >
                   {/* The slot leads the row; a position has none. Read out with the kind, after the name. */}

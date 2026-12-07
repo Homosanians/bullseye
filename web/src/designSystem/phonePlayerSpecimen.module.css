@@ -1,0 +1,298 @@
+/* One camera on a phone held upright, v4 (live-timeline.md): a drawing at a phone's width. */
+
+.phone {
+  display: flex;
+  flex-direction: column;
+  width: 300px;
+  max-width: 100%;
+  overflow: hidden;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-page);
+}
+
+.picture {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background:
+    linear-gradient(var(--color-surface-inverse-soft), var(--color-surface-inverse-soft)) 12% 40% /
+      34% 34% no-repeat,
+    linear-gradient(to bottom, var(--color-surface-inverse-soft) 0 45%, var(--color-surface-inverse) 45% 100%);
+}
+
+/* The camera's own words, burned into its picture. */
+.osd {
+  position: absolute;
+  color: var(--color-text-on-overlay);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  line-height: 1;
+}
+
+.osdTime {
+  top: var(--space-2);
+  left: var(--space-2);
+}
+
+.osdName {
+  right: var(--space-2);
+  bottom: var(--space-2);
+}
+
+.stateMark {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+}
+
+/* The wrong ones over the picture. */
+.overBox {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-thumb-overlay);
+  color: var(--color-text-on-overlay);
+  font-size: var(--font-size-sm);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  height: var(--size-touch);
+  border-bottom: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-bar);
+}
+
+.rowScroll {
+  justify-content: flex-start;
+  gap: var(--space-1);
+  overflow: hidden;
+}
+
+.button {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--size-touch-target);
+  height: var(--size-touch-target);
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.button[aria-pressed='true'] {
+  background: var(--color-accent-subtle);
+  color: var(--color-text-accent);
+}
+
+.button[data-empty] {
+  visibility: hidden;
+}
+
+.buttonMark {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-1);
+}
+
+.lower {
+  position: relative;
+  height: 280px;
+  overflow: hidden;
+}
+
+/* The standing scroller, drawn. */
+.label {
+  position: absolute;
+  left: 0;
+  width: 40px;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+  text-align: right;
+  translate: 0 -50%;
+}
+
+.track {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 48px;
+  width: var(--space-1-5);
+  border-radius: var(--radius-round);
+  background: var(--color-accent-line);
+}
+
+.mark {
+  position: absolute;
+  left: 36px;
+  display: grid;
+  place-items: center;
+  width: var(--size-mark-pill-width);
+  height: var(--size-mark-pill);
+  border: var(--border-width) solid var(--color-border-control);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  translate: 0 -50%;
+}
+
+.picture.thumb {
+  position: absolute;
+  left: 84px;
+  width: 112px;
+  border-radius: var(--radius-control);
+  translate: 0 -50%;
+}
+
+.playhead {
+  position: absolute;
+  top: 20%;
+  right: 0;
+  left: 0;
+  height: calc(var(--border-width) * 2);
+  background: var(--color-accent);
+}
+
+.playheadPill {
+  position: absolute;
+  top: 20%;
+  left: var(--space-1);
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--radius-round);
+  background: var(--color-accent-fill);
+  color: var(--color-text-on-accent);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  translate: 0 -50%;
+}
+
+.capsule {
+  position: absolute;
+  top: 20%;
+  right: var(--space-2);
+  display: flex;
+  align-items: center;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+  translate: 0 -50%;
+}
+
+.corner {
+  position: absolute;
+  right: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+}
+
+.cornerTop {
+  top: var(--space-2);
+}
+
+.cornerBottom {
+  bottom: var(--space-2);
+}
+
+.live {
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-round);
+  background: var(--color-status-danger);
+  color: var(--color-text-on-accent);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.tool {
+  border: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-raised);
+}
+
+/* The PTZ panel in the scroller's place. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+  padding: var(--space-3);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.padRow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+}
+
+.pad {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 1fr);
+  place-items: center;
+  width: calc(var(--size-phone-pad) * 0.7);
+  aspect-ratio: 1;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-control);
+  color: var(--color-text-primary);
+}
+
+.zoom {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.zoom .button {
+  height: var(--size-touch);
+  border: var(--border-width) solid var(--color-border);
+  background: var(--color-surface-control);
+}
+
+.section {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.preset {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  height: var(--size-touch-target);
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-control);
+  color: var(--color-text-primary);
+}
+
+.preset[aria-current='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-subtle);
+}
+
+.slot {
+  color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
