@@ -285,17 +285,24 @@ function StuckBar({ resumeAt }: { resumeAt: number | null }) {
 
 /**
  * The one-camera view of a camera whose position is unknown, said off the picture: on a wide bar a status beside the time,
- * "Zones resume in 1:23" counting down (or "Zones paused"), that opens the reason and It's home, resume zones; on a phone held
+ * "Zones resume in 1:23" counting down (or "Zones paused", the dot alone on a narrow bar), that opens the reason and It's home,
+ * resume zones; on a phone held
  * upright a warning dot on PTZ, and the opened PTZ controls' line with the same words and action.
  */
 function StuckRight() {
   const [resumeAt] = useState(() => Date.now() + 83_000);
   return (
     <div className={styles.stack}>
-      <figure className={tile.tile} aria-label="Front door, its zones paused">
+      {/* Drawn as a wide bar's (no tile container): the page's column is narrower than a laptop's stage. */}
+      <figure
+        className={tile.tile}
+        style={{ containerType: 'normal' }}
+        aria-label="Front door, its zones paused"
+      >
         <Caption />
         <StuckBar resumeAt={resumeAt} />
       </figure>
+      {/* A bar under 880 px: the dot alone, the words its name, its tooltip and its popover's first line. */}
       <figure className={tile.tile} aria-label="Front door, its zones paused with no idle time">
         <Caption />
         <StuckBar resumeAt={null} />

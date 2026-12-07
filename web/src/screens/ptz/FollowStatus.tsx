@@ -28,8 +28,8 @@ export function autoFollowText(rule: CameraFollowRule | null, t: Translate): str
 }
 
 /**
- * The chip of a camera stuck away (its position unknown, its zones paused): how long until Bullseye resumes its zones by itself,
- * in m:ss rounded up (never 0:00 while there is still a wait), "Resuming zones" once it has run out, or "Zones paused" when
+ * The words of a camera stuck away (its position unknown, its zones paused), said off the picture (`ZonesStatus`): how long
+ * until Bullseye resumes its zones by itself, in m:ss rounded up (never 0:00 while there is still a wait), "Resuming zones" once it has run out, or "Zones paused" when
  * nothing counts down (`left` null).
  */
 export function zonesPausedText(left: number | null, t: Translate): string {

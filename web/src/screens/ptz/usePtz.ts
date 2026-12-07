@@ -624,7 +624,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     (usable || caps.switchedOff === true) &&
     caps.positionUnknown === true;
   // Once the zones should have resumed, Bullseye is asked again, also after a failed read, a few times at most: then the
-  // chip says "Zones paused" (a state always ends; never a countdown stuck at its end).
+  // status says "Zones paused" (a state always ends; never a countdown stuck at its end).
   const gaveUp = useResumeChecks(stuck, zonesResumeAt, reload);
 
   return {
