@@ -103,6 +103,24 @@ test('fallback marks LQ/HQ', () => {
   expect(bar.querySelector(':scope > [data-row]')?.contains(line)).toBe(false);
 });
 
+test('a main stream slow to start is said by the dot alone: no line over the picture, no empty tray', () => {
+  const slow = 'Main stream is slow to start. Showing the sub stream.';
+  const { container } = render(
+    <Bar quality={{ ...QUALITY, fallback: { reason: slow, quiet: true } }} />,
+  );
+  const bar = screen.getByRole('toolbar', { name: 'Controls of Gate' });
+  const quality = within(bar).getByRole('radiogroup', {
+    name: 'Picture quality, main stream is slow to start',
+  });
+  // The dot stays, with the sentence on its tooltip and in its description.
+  expect(quality.querySelector('[data-tone="warning"]')).not.toBeNull();
+  const high = within(quality).getByRole('radio', { name: /High quality/ });
+  expect(high).toHaveAccessibleDescription(slow);
+  expect(high.closest('label')).toHaveAttribute('title', slow);
+  expect(screen.queryByTestId('quality-why')).toBeNull();
+  expect(container.querySelector('[data-over]')).toBeNull();
+});
+
 test('PTZ toggle in the row opens PTZ', () => {
   render(<Bar ptz />);
   const bar = screen.getByRole('toolbar', { name: 'Controls of Gate' });

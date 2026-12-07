@@ -219,7 +219,7 @@ test('a camera with a privacy mask has no pad and says why instead', async () =>
   expect(screen.queryByRole('application', { name: 'PTZ pad' })).toBeNull();
 });
 
-test('a camera switched off away from home that could not go there offers Camera is home, and nothing to move', async () => {
+test('a camera switched off away from home that could not go there offers Resume zones, and nothing to move', async () => {
   await renderPtz('yard', async (client) => {
     const real = await client.getPtzCapabilities('yard');
     vi.spyOn(client, 'getPtzCapabilities').mockResolvedValue({
@@ -230,7 +230,8 @@ test('a camera switched off away from home that could not go there offers Camera
       offer: offer({ move: false }),
     });
   });
-  expect(await screen.findByRole('button', { name: 'Camera is home' }, LATE)).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Resume zones' }, LATE)).toBeInTheDocument();
+  expect(screen.getByTestId('ptz-position-unknown')).toHaveTextContent(/^Zones paused/);
   expect(ptzButton()).toBeNull();
 });
 
@@ -694,7 +695,7 @@ test('the presets are read from the camera each time the panel opens', async () 
   expect(list.mock.calls.length).toBe(first + 1);
 });
 
-test('going to a preset says where the camera is, in the box’s words when it was not seen', async () => {
+test('going to a preset that arrived says nothing in the presets window', async () => {
   const { client } = await renderPtz('yard');
   const user = await showPtz();
   const go = vi.spyOn(client, 'goToPtzPreset');
@@ -703,31 +704,73 @@ test('going to a preset says where the camera is, in the box’s words when it w
   await waitFor(() => {
     expect(go).toHaveBeenCalledWith('yard', 'slot:1');
   });
-  const result = (await go.mock.results[0]?.value) as {
-    ok: boolean;
-    verified: boolean;
-    note: string;
+  await go.mock.results[0]?.value;
+  // Arrived: the picture says it, and nothing else does.
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(within(panel).getByRole('status')).toBeEmptyDOMElement();
+});
+
+test('going to a preset says something only when the move failed', async () => {
+  const { client } = await renderPtz('yard');
+  const user = await showPtz();
+  const go = vi.spyOn(client, 'goToPtzPreset');
+  const panel = await screen.findByTestId('ptz-panel');
+  const status = () => within(panel).getByRole('status');
+  const sent = { preset: null, superseded: false, method: null };
+  const gate = async () => {
+    await user.click(await within(panel).findByRole('button', { name: /^Gate/ }));
+    await act(async () => {
+      await Promise.resolve();
+    });
   };
+
+  // Taken, with nothing to check arrival against (no position listed, none read back): no word.
+  go.mockResolvedValueOnce({
+    ...sent,
+    ok: true,
+    verified: false,
+    note: 'The camera took the command, but it listed no position for this preset, so arrival can’t be confirmed.',
+    position: { pan: 0.1, tilt: 0.2, zoom: 0 },
+  });
+  go.mockResolvedValueOnce({
+    ...sent,
+    ok: true,
+    verified: false,
+    note: 'The camera took the command. It does not report where it points, so arrival can’t be confirmed.',
+    position: null,
+  });
+  await gate();
+  await gate();
+  expect(go).toHaveBeenCalledTimes(2);
+  // The panel's own row of Gate lists where it is: a move that ended elsewhere failed, and says so.
+  expect(status()).toBeEmptyDOMElement();
+
+  go.mockResolvedValueOnce({
+    ...sent,
+    ok: true,
+    verified: false,
+    note: 'The camera took the command but is not at the place it was sent to.',
+    position: { pan: 0.9, tilt: -0.9, zoom: 0 },
+  });
+  await gate();
   await waitFor(() => {
-    expect(within(panel).getByRole('status')).toHaveTextContent(
-      result.ok && result.verified ? 'At Door' : result.note,
+    expect(status()).toHaveTextContent(
+      'The camera took the command but is not at the place it was sent to.',
     );
   });
 
   go.mockResolvedValueOnce({
-    ok: true,
+    ...sent,
+    ok: false,
     verified: false,
-    note: 'The camera took the command, but it does not say where it points.',
-    preset: null,
+    note: 'The camera refused the preset.',
     position: null,
-    superseded: false,
-    method: null,
   });
-  await user.click(within(panel).getByRole('button', { name: /^Gate/ }));
+  await gate();
   await waitFor(() => {
-    expect(within(panel).getByRole('status')).toHaveTextContent(
-      'The camera took the command, but it does not say where it points.',
-    );
+    expect(status()).toHaveTextContent('The camera refused the preset.');
   });
 });
 
