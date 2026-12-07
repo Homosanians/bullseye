@@ -84,7 +84,7 @@ public partial class PtzApiTests
     }
 
     [Fact]
-    public async Task A_camera_switched_off_away_that_cannot_go_home_stays_position_unknown_until_a_person_says_it_is_home()
+    public async Task A_camera_switched_off_away_that_cannot_go_home_stays_position_unknown_until_five_minutes_with_no_idle_time_set()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzBlind);
         await SelfTestAsync(rig);
@@ -102,8 +102,11 @@ public partial class PtzApiTests
         Assert.True(lost.GetProperty("positionUnknown").GetBoolean());
         Assert.True(pusher.CameraOf("gate")!.Ptz);
 
+        // No person can say it is home any more: with Return home after idle at 0 it is counted home after five minutes.
         using HttpResponseMessage confirmed = await rig.Client.PostAsync(Base + "home/confirm", null);
-        Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, confirmed.StatusCode);
+        rig.Host.Time.Advance(TimeSpan.FromMinutes(5));
+        await rig.Host.Services.GetRequiredService<PtzIdleHome>().RunOnceAsync(CancellationToken.None);
         Assert.False((await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"))).GetProperty("positionUnknown").GetBoolean());
         Assert.False(pusher.CameraOf("gate")!.Ptz);
     }
