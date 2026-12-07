@@ -904,35 +904,84 @@
 }
 
 /*
- * A camera stuck away (patterns/live-timeline.md, A camera that can't find its way home says so): one chip, its words and
- * "It's home, resume zones" under them, both at its right edge, so the chip is no wider than its button. It stands in a row
- * under the tile's name (screens.module.css, [data-stuck]) and may take the tile's width less its inset, so its button never
- * sticks out of it; the countdown's figures are tabular, so the chip keeps its width as they change.
+ * A camera stuck away, off the picture: the wide bar's status beside the time (a dot and its words, tabular so the countdown
+ * keeps its width), its popover (the reason, then It's home, resume zones), and on a phone held upright the line of the opened
+ * PTZ controls.
  */
-.zonesChip {
-  display: inline-flex;
+/* A bar button that holds words: as wide as they are (doubled to beat `.stageButton`'s square). */
+.zonesStatus.zonesStatus {
+  gap: var(--space-2);
+  width: auto;
+  padding: 0 var(--space-2);
+  white-space: nowrap;
+}
+
+.zonesStatus > .zonesStatusText {
+  font-weight: var(--font-weight-regular);
+}
+
+/*
+ * A narrower bar (a tablet, a laptop with the side panel) has no room for the words beside every control: the dot alone, in
+ * the bar's square, the words still its name and tooltip and the first line of its popover.
+ */
+@container (width < 880px) {
+  .zonesStatus.zonesStatus {
+    width: var(--size-control);
+    padding: 0;
+  }
+
+  .zonesStatus > .zonesStatusText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.zonesPanelTitle {
+  margin: 0;
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+}
+
+.zonesStatusText {
+  font-variant-numeric: tabular-nums;
+}
+
+.zonesPanel {
+  display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: var(--space-1);
-  padding-block: var(--space-1);
+  align-items: flex-start;
+  gap: var(--space-2);
+  max-width: 36ch;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-surface-inverse-soft);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-inverse);
+  color: var(--color-text-on-inverse);
 }
 
-.followGroup[data-rule]:has(.zonesChip) {
-  max-width: calc(100% - 2 * var(--space-1));
+.zonesPanelHint {
+  margin: 0;
+  font-size: var(--font-size-sm);
 }
 
-/* The button keeps the control's height (44 px on a phone) and, as the last resort, wraps its label to two lines inside it. */
-.zonesChip > button {
+.zonesNotice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+
+/* The button keeps the control's height (44 px on a phone) and, as the last resort, wraps its label inside it. */
+.zonesNotice > button {
   min-width: 0;
   max-width: 100%;
   height: auto;
   min-height: var(--size-control);
   white-space: normal;
-  text-align: center;
-}
-
-.zonesChipText {
-  font-variant-numeric: tabular-nums;
 }
 
 /* The end of a follow, said once in the badge's place: the PTZ notice (.ptzNotice), one short line that wraps. */

@@ -61,6 +61,7 @@ import { ZoomBadge, ZoomMinimap } from './ZoomControl';
 import { liveHref } from './liveAddress';
 import { PtzCalibrationMark, PtzCalibrationPanel } from './ptz/PtzCalibrationPanel';
 import { FollowBadge, FollowBracket } from './ptz/FollowLayer';
+import { stuckAwayOf } from './ptz/ZonesStatus';
 import { useCameraFollowRule } from './ptz/FollowStatus';
 import { PtzLayer } from './ptz/PtzLayer';
 import { ZoneStageHost, type ZoneStage } from './zones/zoneStage';
@@ -1644,15 +1645,6 @@ export function LiveTile({
           deviceId={deviceId}
           follow={ptz.followable ? follow : undefined}
           autoFollow={autoFollow}
-          away={
-            ptz.positionUnknown
-              ? {
-                  resumeAt: ptz.zonesResumeAt,
-                  busy: ptz.confirmingHome,
-                  onHome: ptz.confirmHome,
-                }
-              : undefined
-          }
         />
       )}
       {stagedRecording && playback.view.filling && (
@@ -1799,8 +1791,18 @@ export function LiveTile({
           ptz={
             ptz.offer === null || calibrating
               ? undefined
-              : { shown: ptz.shown, onChange: ptz.setShown, lens: ptz.offer.zoom, control: ptz }
+              : {
+                  shown: ptz.shown,
+                  onChange: ptz.setShown,
+                  lens: ptz.offer.zoom,
+                  control: ptz,
+                  // On a phone held upright the row has no room for the zones' words: PTZ carries their dot.
+                  status: ptz.positionUnknown
+                    ? { tone: 'warning', label: t('liveFollow.zonesPaused') }
+                    : undefined,
+                }
           }
+          zones={stuckAwayOf(ptz)}
           announce={grid?.announce}
           speaker={speaking ? speaker('bar') : undefined}
           talk={

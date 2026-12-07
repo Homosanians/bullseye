@@ -74,14 +74,18 @@ camera's own app instead: the camera then goes home by itself.
 it can't see when the camera is home again, and its zones pause (see [Home and away](#home-and-away)).
 Once the camera has been left alone for its **Return home after idle** time, Bullseye counts it home,
 as its own return should have brought it there, and its zones apply again. Each new move starts that
-time again. Live shows one chip at the top right of the picture that counts down to that moment,
-"Zones resume in 1:23". With the time at 0, the default, nothing counts down: the chip says "Zones
+time again. Live says so in the control bar under the picture, right after the time, with a warning
+dot: "Zones resume in 1:23", counting down to that moment. On a phone held upright the bar has no room
+for words: the PTZ button carries the warning dot instead, and the PTZ controls say the same line when
+you open them (a camera with PTZ switched off has no PTZ button: the dot is on More, and its sheet says
+it). Nothing about the zones is drawn over the picture, so the camera's own clock stays readable. With
+the time at 0, the default, nothing counts down: Live says "Zones
 paused", and the zones stay paused after every move until you press **It's home, resume zones**; its PTZ card
 and **Zones** tab warn about this until the time is set. Moves made outside Bullseye, such as in the
 camera's own app or by its patrol, are not seen at all.
 
 **It's home, resume zones.** To resume its zones sooner, turn the camera to its home view and press **It's home,
-resume zones** in that chip. Bullseye sends the camera nothing; it counts the camera as home and its zones
+resume zones**: on a computer, press the zones status beside the time; on a phone, open PTZ (or More). Bullseye sends the camera nothing; it counts the camera as home and its zones
 apply again.
 
 A camera that reports where it points, or whose own home works, is not affected: it goes home as

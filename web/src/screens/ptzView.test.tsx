@@ -235,7 +235,9 @@ test("a camera switched off away from home that could not go there offers It's h
   expect(status.closest('[role="toolbar"]')).toHaveAccessibleName('Controls of Yard');
   fireEvent.click(status);
   const panel = await screen.findByRole('dialog', { name: 'Zones paused' });
-  expect(within(panel).getByRole('button', { name: "It's home, resume zones" })).toBeInTheDocument();
+  expect(
+    within(panel).getByRole('button', { name: "It's home, resume zones" }),
+  ).toBeInTheDocument();
   expect(ptzButton()).toBeNull();
 });
 
@@ -1718,7 +1720,9 @@ test("on a phone a camera with nothing to move whose zones are paused marks More
     'aria-disabled',
     'true',
   );
-  expect(within(sheet).getByRole('menuitem', { name: "It's home, resume zones" })).toBeInTheDocument();
+  expect(
+    within(sheet).getByRole('menuitem', { name: "It's home, resume zones" }),
+  ).toBeInTheDocument();
 });
 
 test('the choice to show PTZ is one choice for every camera, also for a tile that was mounted before it was made', () => {

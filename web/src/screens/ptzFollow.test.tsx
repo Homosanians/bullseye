@@ -916,7 +916,9 @@ test('with nothing to count down the bar says Zones paused, with the same action
   expectNoZonesOnPicture();
   fireEvent.click(status);
   const panel = await screen.findByRole('dialog', { name: 'Zones paused' });
-  expect(within(panel).getByRole('button', { name: "It's home, resume zones" })).toBeInTheDocument();
+  expect(
+    within(panel).getByRole('button', { name: "It's home, resume zones" }),
+  ).toBeInTheDocument();
 });
 
 test("a user without the Ptz permission is not offered It's home, resume zones", async () => {

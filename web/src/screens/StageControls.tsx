@@ -1,5 +1,5 @@
 import { Joystick, Maximize, Minimize, Pause, Play } from 'lucide-react';
-import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { StreamRole } from '../api/types';
 import { PHONE_UPRIGHT_QUERY } from '../breakpoints';
@@ -7,7 +7,7 @@ import { BottomSheet } from '../components/BottomSheet';
 import { Icon } from '../components/Icon';
 import { ListMenu } from '../components/ListMenu';
 import { SegmentedControl } from '../components/SegmentedControl';
-import { StatusDot } from '../components/StatusDot';
+import { StatusDot, type StatusTone } from '../components/StatusDot';
 import { useMediaQuery } from '../components/useMediaQuery';
 import type { ZoomStore } from '../video/zoomStore';
 import styles from './screens.module.css';
@@ -19,6 +19,8 @@ import { useStageKeys } from './stageKeys';
 import { PtzBarControls, ptzBarHasControls } from './ptz/PtzBarControls';
 import { CENTRE_HINT } from './ptz/ptzText';
 import type { PtzControl } from './ptz/usePtz';
+import { zonesPausedText } from './ptz/FollowStatus';
+import { ZonesStatus, type StuckAway } from './ptz/ZonesStatus';
 import { NO_FIGURE, useFullscreen, type FullscreenControl } from './useFullscreen';
 import { useNow } from './useNow';
 import { useZoneClock } from './useZoneClock';
@@ -230,6 +232,17 @@ export interface StagePtz {
   lens: boolean;
   /** The PTZ control, for Click to move and Presets, which stand in the bar before the pause button while the controls are shown. */
   control?: PtzControl;
+  /**
+   * A state of the camera the PTZ button carries as a dot in its corner in the phone's row (zones paused while its position
+   * is unknown), its words in the button's tooltip and description; its name stays "PTZ". One status at a time.
+   */
+  status?: StageButtonStatus;
+}
+
+/** A dot a bar button carries in its corner: its tone, and what it says in words. */
+export interface StageButtonStatus {
+  tone: StatusTone;
+  label: string;
 }
 
 export interface StageControlsProps {
@@ -250,6 +263,11 @@ export interface StageControlsProps {
   quality?: StageQuality;
   /** The PTZ toggle; without it the bar has no PTZ button. */
   ptz?: StagePtz;
+  /**
+   * The camera is stuck away, its zones paused: said beside the time on a wide bar (`ZonesStatus`), by PTZ's dot on a phone
+   * held upright (or More's, with no PTZ button, its sheet saying it). Never over the picture.
+   */
+  zones?: StuckAway;
   /** Says a change in the grid's polite region. */
   announce?: (text: string) => void;
   /**
@@ -354,6 +372,7 @@ export function StageControls({
   pause,
   quality,
   ptz,
+  zones,
   announce,
   seekBack,
   speaker,
@@ -361,6 +380,7 @@ export function StageControls({
   talkSettings,
   settings,
 }: StageControlsProps) {
+  const { t } = useTranslation('core');
   // A fallback said on LQ/HQ is said on "⋯" too where a tray hides the switch, and in the switch's
   // own name in one camera's phone row.
   const overflowMark = quality?.fallback ? fallbackShort(quality.fallback.reason) : undefined;
@@ -423,18 +443,23 @@ export function StageControls({
   const ptzBar = ptz?.shown === true && ptz.control && ptzBarHasControls(ptz.control) && (
     <PtzBarControls control={ptz.control} />
   );
+  // The dot is the phone row's: a wide bar says the state in words beside the time, never twice.
+  const ptzStatus = compact ? ptz?.status : undefined;
+  const ptzStatusId = useId();
   const ptzToggle = ptz && (
     <button
       type="button"
       className={styles.stageButton}
       aria-label="PTZ"
-      title={
+      aria-describedby={ptzStatus === undefined ? undefined : ptzStatusId}
+      title={`${ptzStatus === undefined ? '' : `${ptzStatus.label}. `}${
         ptz.shown
           ? `Hide the PTZ controls. ${CENTRE_HINT}`
           : `Show the PTZ controls: a pad, optical zoom and presets. ${CENTRE_HINT}`
-      }
+      }`}
       aria-pressed={ptz.shown}
       data-zoomed={ptz.shown ? '' : undefined}
+      data-marked={ptzStatus === undefined ? undefined : ''}
       data-slot="ptz"
       onClick={() => {
         ptz.onChange(!ptz.shown);
@@ -442,8 +467,18 @@ export function StageControls({
       }}
     >
       <Icon icon={Joystick} />
+      {ptzStatus !== undefined && (
+        <>
+          <StatusDot tone={ptzStatus.tone} className={styles.stageButtonMark} />
+          <span id={ptzStatusId} hidden>
+            {ptzStatus.label}
+          </span>
+        </>
+      )}
     </button>
   );
+  // With no PTZ button (PTZ switched off away from home), More carries the zones' dot and its sheet says them.
+  const zonesInMore = zones !== undefined && ptzToggle === undefined ? zones : undefined;
 
   if (compact) {
     // A phone held upright: one fixed row of five under the picture, with no name row (StageRow):
@@ -466,6 +501,7 @@ export function StageControls({
         speaker={speaker}
         talk={talk}
         ptz={ptzToggle}
+        moreMark={zonesInMore === undefined ? undefined : t('liveFollow.zonesPaused').toLowerCase()}
         quality={
           quality && (
             <StageQualityButton
@@ -477,6 +513,24 @@ export function StageControls({
           )
         }
         more={[
+          ...(zonesInMore === undefined
+            ? []
+            : [
+                {
+                  id: 'zones',
+                  label: zonesPausedText(
+                    zonesInMore.resumeAt === null ? null : zonesInMore.resumeAt - now,
+                    t,
+                  ),
+                  disabled: true,
+                },
+                {
+                  id: 'resumeZones',
+                  label: t('liveFollow.resumeZones'),
+                  run: zonesInMore.busy ? undefined : zonesInMore.onHome,
+                  disabled: zonesInMore.busy,
+                },
+              ]),
           { id: 'talkSettings', label: 'Talk settings', held: talkSettings },
           ...(fullscreen
             ? [{ id: 'full', label: full ? 'Leave full screen' : 'Full screen', run: toggleFull }]
@@ -548,6 +602,7 @@ export function StageControls({
           {/* The Play icon shows the state and the capsule keeps its width (the bar has one row on a phone): the word is for a screen reader. */}
           {paused && <span className="sr-only">Paused</span>}
         </span>
+        {zones !== undefined && <ZonesStatus away={zones} />}
         {ptzBar}
         {pause && (picture || paused) && (
           <button
