@@ -80,6 +80,9 @@ public static partial class PlateDecoder
         return new PlateDecoded(read, won, gap);
     }
 
+    /// <summary>Not yet: decodes as <see cref="Decode"/>.</summary>
+    public static PlateDecoded DecodeLookAlike(PlateOutput output, IReadOnlyList<PlateFormat> formats) => Decode(output, formats);
+
     /// <summary>The format's best template on this output: its read and score; null when every template is longer than the slots.</summary>
     private static (PlateRead Read, double Score)? Fit(PlateOutput output, PlateFormat format, int pad)
     {
