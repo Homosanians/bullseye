@@ -67,17 +67,19 @@ test('the facts of the canned trace: tracks confirmed, reported, held, and the g
     if (message.records) trace.add(message.records, message.reachedMs);
   }
   const facts = summaryFacts(trace, { minScore: 0.6 });
-  expect(facts.confirmed).toBe(3);
-  expect(facts.reported).toBe(2);
+  expect(facts.confirmed).toBe(4);
+  expect(facts.reported).toBe(3);
   // Track 3 parked before it was reported.
   expect(facts.neverReported).toEqual([3]);
   expect(facts.weakConfirmed).toBe(1);
   expect(Object.keys(facts.holds).sort()).toEqual([
     'ended_by_ptz',
     'excluded',
+    'label_not_looked_for',
     'merged_into_live',
     'not_moved',
     'ptz_away',
+    'relabelled',
   ]);
   expect(Object.keys(facts.drops).sort()).toEqual([
     'label_not_looked_for',
