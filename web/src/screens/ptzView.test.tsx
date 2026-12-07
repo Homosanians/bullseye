@@ -219,7 +219,7 @@ test('a camera with a privacy mask has no pad and says why instead', async () =>
   expect(screen.queryByRole('application', { name: 'PTZ pad' })).toBeNull();
 });
 
-test("a camera switched off away from home that could not go there offers It's home, resume zones, and nothing to move", async () => {
+test('a camera switched off away from home that could not go there shows nothing about zones: no PTZ button to carry the dot', async () => {
   await renderPtz('yard', async (client) => {
     const real = await client.getPtzCapabilities('yard');
     vi.spyOn(client, 'getPtzCapabilities').mockResolvedValue({
@@ -230,15 +230,14 @@ test("a camera switched off away from home that could not go there offers It's h
       offer: offer({ move: false }),
     });
   });
-  const status = await screen.findByTestId('ptz-position-unknown', undefined, LATE);
-  expect(status).toHaveTextContent(/^Zones paused$/);
-  expect(status.closest('[role="toolbar"]')).toHaveAccessibleName('Controls of Yard');
-  fireEvent.click(status);
-  const panel = await screen.findByRole('dialog', { name: 'Zones paused' });
-  expect(
-    within(panel).getByRole('button', { name: "It's home, resume zones" }),
-  ).toBeInTheDocument();
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' }, LATE);
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
   expect(ptzButton()).toBeNull();
+  expect(screen.queryByRole('button', { name: /zones paused/, hidden: true })).toBeNull();
+  expect(screen.queryByRole('button', { name: /resume zones/i, hidden: true })).toBeNull();
+  expect(screen.queryByTestId('ptz-position-unknown')).toBeNull();
 });
 
 test('a user who may not control the camera sees nothing of PTZ', async () => {
@@ -1675,7 +1674,7 @@ test('on a phone the presets are a sheet behind the Presets button, not docked',
   expect(await within(sheet).findByRole('list', { name: 'Presets' })).toBeInTheDocument();
 });
 
-test("on a phone a camera whose zones are paused marks PTZ with a warning dot; opened, its controls say when the zones resume and offer It's home, resume zones", async () => {
+test('on a phone a camera whose zones are paused marks PTZ with a warning dot, and the opened controls say nothing more', async () => {
   phone();
   await renderPtz('yard', async (client) => {
     const real = await client.getPtzCapabilities('yard');
@@ -1685,44 +1684,21 @@ test("on a phone a camera whose zones are paused marks PTZ with a warning dot; o
       zonesResumeInMs: 83_000,
     });
   });
-  const button = await screen.findByRole('button', { name: 'PTZ', hidden: true }, LATE);
-  await waitFor(() => {
-    expect(button).toHaveAttribute('data-marked');
-  }, LATE);
-  expect(button.querySelector('[data-tone="warning"]')).not.toBeNull();
-  // The row has no room for words: the bar says it by the dot alone, nothing over the picture.
-  expect(screen.queryByTestId('ptz-position-unknown')).toBeNull();
-  expect(screen.queryByTestId('follow-badge-group')?.textContent ?? '').not.toMatch(/zones/i);
-
-  await showPtz();
-  const line = await screen.findByTestId('ptz-zones-notice', undefined, LATE);
-  expect(line).toHaveTextContent(/^Zones resume in 1:2\dIt's home, resume zones$/);
-  expect(within(line).getByRole('button', { name: "It's home, resume zones" })).toBeInTheDocument();
-});
-
-test("on a phone a camera with nothing to move whose zones are paused marks More, its sheet says so and offers It's home, resume zones", async () => {
-  phone();
-  await renderPtz('yard', async (client) => {
-    const real = await client.getPtzCapabilities('yard');
-    vi.spyOn(client, 'getPtzCapabilities').mockResolvedValue({
-      ...real,
-      hasPtz: false,
-      switchedOff: true,
-      positionUnknown: true,
-      offer: offer({ move: false }),
-    });
-  });
-  const more = await screen.findByRole('button', { name: 'More controls, zones paused' }, LATE);
-  expect(ptzButton()).toBeNull();
-  fireEvent.click(more);
-  const sheet = await screen.findByRole('dialog', { name: 'Yard' });
-  expect(within(sheet).getByRole('menuitem', { name: 'Zones paused' })).toHaveAttribute(
-    'aria-disabled',
-    'true',
+  const button = await screen.findByRole(
+    'button',
+    { name: 'PTZ, zones paused', hidden: true },
+    LATE,
   );
-  expect(
-    within(sheet).getByRole('menuitem', { name: "It's home, resume zones" }),
-  ).toBeInTheDocument();
+  expect(button).toHaveAttribute('data-marked');
+  expect(button.querySelector('[data-tone="warning"]')).not.toBeNull();
+  // "⋯" carries nothing of it.
+  expect(screen.getByRole('button', { name: 'More controls' })).toBeInTheDocument();
+
+  fireEvent.click(button);
+  await screen.findByRole('application', { name: 'PTZ pad' }, LATE);
+  expect(screen.queryByTestId('ptz-zones-notice')).toBeNull();
+  expect(screen.getByTestId('ptz-overlay').textContent ?? '').not.toMatch(/zones/i);
+  expect(screen.queryByRole('button', { name: /resume zones/i, hidden: true })).toBeNull();
 });
 
 test('the choice to show PTZ is one choice for every camera, also for a tile that was mounted before it was made', () => {
