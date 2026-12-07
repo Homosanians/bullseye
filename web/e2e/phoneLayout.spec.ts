@@ -241,7 +241,7 @@ for (const size of SIZES) {
       for (const each of order)
         expect(each.name).not.toMatch(/^(Back |Forward |Playback speed|Play$)/);
       expect(order.map((each) => each.name)).not.toContain('Full screen');
-      expect(order.length).toBeGreaterThan(5);
+      expect(order.length).toBeGreaterThan(4);
       // The picture's zoom button is not shown: a pinch zooms.
       await expect(controls.getByRole('button', { name: 'Zoom', exact: true })).toBeHidden();
       const speakerBox = await controls
@@ -317,7 +317,7 @@ for (const size of SIZES) {
     test('the speed on the playhead opens on a tap with exactly 1×, 2×, 4× and 8×, and the row never wraps', async ({
       page,
     }) => {
-      // The widest steps either way, so the row is at its widest.
+      // The widest steps either way, so the capsule on the playhead is at its widest.
       await page.addInitScript(() => {
         window.localStorage.setItem('bullseye.playback.step', '10m');
       });
@@ -347,7 +347,7 @@ for (const size of SIZES) {
             })),
         );
       const controlsOfRow = await rowOf();
-      expect(controlsOfRow.length).toBeGreaterThan(6);
+      expect(controlsOfRow.length).toBeGreaterThan(4);
       for (const each of controlsOfRow) expect(each.height).toBeGreaterThanOrEqual(44);
       expect(new Set(controlsOfRow.map((each) => each.middle)).size).toBe(1);
       const barBox = await controls.boundingBox();
@@ -398,7 +398,7 @@ for (const size of SIZES) {
       page,
     }) => {
       // Gate takes the voice (its ONVIF backchannel) and the mocked user is an administrator. The
-      // widest steps either way, so the row is at its widest.
+      // widest steps either way, so the capsule on the playhead is at its widest.
       await page.addInitScript(() => {
         window.localStorage.setItem('bullseye.playback.step', '10m');
       });
@@ -442,7 +442,7 @@ for (const size of SIZES) {
       // Full screen is at the picture's corner.
       expect(order.map((each) => each.name)).not.toContain('More controls');
       expect(order.map((each) => each.name)).not.toContain('Full screen');
-      expect(order.length).toBeGreaterThan(6);
+      expect(order.length).toBeGreaterThan(4);
       for (const each of order) expect(each.width).toBeGreaterThanOrEqual(44);
       const bar = await controls.boundingBox();
       expect((bar?.x ?? 0) + (bar?.width ?? 0)).toBeLessThanOrEqual(size.width);

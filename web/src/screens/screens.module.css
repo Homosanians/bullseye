@@ -4277,9 +4277,16 @@ a.cardStorage:hover {
   translate: 0 -50%;
 }
 
-/* While a menu of its own is open (a step's, the speed's), it lies over the scroller's tools. */
+/*
+ * While a menu of its own is open (a step's, the speed's), it lies over the scroller's tools, and
+ * the scroller does not cut it at its top: it opens up over the row and the picture.
+ */
 .playheadSlot:has([aria-expanded='true']) {
   z-index: var(--z-menu);
+}
+
+.scroller:has(.playheadSlot [aria-expanded='true']) {
+  overflow-y: visible;
 }
 
 /* The capsule: a raised surface, round, with the bar's own buttons at a finger's size. */
