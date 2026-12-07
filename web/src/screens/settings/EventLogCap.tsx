@@ -28,7 +28,7 @@ export function eventLogDays(scope: SettingsScope): number | null {
 export function EventLogCap({ days }: { days: number }) {
   const { t } = useTranslation('core');
   const mark = '\u0000';
-  const parts = t('retentionGrid.eventLogCap', { link: mark, days }).split(mark);
+  const parts = t('retentionGrid.eventLogCap', { setting: mark, days }).split(mark);
   return (
     // A live line (data-live): it says the days as set now, so the settings search indexes the (i) without it.
     <p data-live="">
