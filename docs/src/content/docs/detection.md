@@ -51,7 +51,9 @@ Each box the detector finds has a type (person, vehicle, animal) and a score: ho
 three checks drop boxes that should not count:
 
 - **Look for** (`detection.labels`, all three by default): a type that is not ticked is dropped. With
-  none ticked, nothing is reported and only motion is recorded.
+  none ticked, nothing is reported and only motion is recorded. Person and animal are the exception:
+  while either is ticked, both go on to the tracker, and the track's own label decides what is
+  reported (see [Person or animal](#person-or-animal-one-track-whatever-the-label)).
 - **Smallest object** (`detection.min_box_height`, 3 % by default, 0 to 30 %): a box shorter than this
   share of the picture's height is dropped. Insects at the infrared lights at night are the usual
   reason to raise it.
@@ -66,10 +68,14 @@ to 0.85) is the camera's line between sure and unsure:
 - **A new track starts** only from a box a little surer than the least score: the least score plus
   0.1.
 - **A box at or above the least score** continues a track.
-- **A box under the least score** (down to 0.1) can only continue a track that is already confirmed;
-  it never starts one. Below 0.1 a box is not used at all.
-- **A track is confirmed** after three pictures in a row each have a box for it. A new track that
-  misses a picture before that is dropped.
+- **A box under the least score** (down to 0.1) can only continue a track; it never starts one.
+  Below 0.1 a box is not used at all. It continues a confirmed track of any label, and a new person
+  or animal track too.
+- **A track is confirmed** after three pictures in a row each have a box for it. For a vehicle each
+  of the three must be at or above the least score. For a person or an animal, once a track has
+  started from a sure box, an unsure box counts too: at night a walking person often scores under
+  the least score on most pictures, and three sure pictures in a row never come. A new track that
+  misses a picture before it is confirmed is dropped.
 - **A confirmed track ends** when nothing has matched it for 3 seconds.
 
 **Confirmed is not yet reported.** A confirmed track is reported (it becomes an object and an event)
@@ -79,6 +85,31 @@ type. This keeps parked cars and a coat on a chair out of your events.
 
 A reported track sends its changes at once when it enters or leaves a zone, otherwise at most every
 2 seconds, and its whole path when it ends.
+
+### Person or animal: one track whatever the label
+
+The detector mixes up people and animals, most of all at night: one person walking past can be
+"animal" on one picture and "person" on the next. So a person or animal track takes the boxes of
+both labels; a vehicle track takes only vehicle boxes. Of two boxes equally close, a track takes the
+one of its own label, so a person walking a dog stays two tracks.
+
+**A track's label is the label of its surest box so far**, with one exception: a single person box
+sure enough to start a track (the least score plus 0.1) makes it a person for good. The detector can
+be as sure of "animal" as of the person it really is, and missing a person costs more than one
+wrong person event. The label changes only when a surer box comes, so it never flips back and forth,
+and one sure picture outweighs many unsure ones: a night walk seen as "animal" at 0.2 to 0.5 for
+seconds and as "person" at 0.78 once is a person. A dog read once as a person under that score stays
+an animal.
+
+**Look for applies to the track's label**, not to each box. On a camera that looks for people but not
+animals, a track labelled "animal" so far is held back, not reported. If a surer box later makes it
+a person, it is reported then.
+
+**An event keeps the label it was opened with.** When a reported track's label changes, and the new
+label is looked for and its box is at or above the least score, the track ends there and the same
+object goes on as a new track of the new label. Its event starts at that moment, not where the
+object was first seen. A person first read as an animal, on a camera that looks for both, so makes
+an animal event and then a person event.
 
 ### The two-hit shadow rule
 
@@ -149,8 +180,8 @@ default, 0.1 to 0.3), marked weak.
 
 - They are followed by a second tracker of their own, fed only the boxes the camera's tracker did
   not take. The camera's own tracks are exactly the same with this on or off.
-- A weak track over a normal track of the same type is the same object seen less surely: it is
-  folded into that track, not kept apart.
+- A weak track over a normal track of the same type (person and animal count as one) is the same
+  object seen less surely: it is folded into that track, not kept apart.
 - A weak track keeps one small picture, never a full best picture. It is never remembered as a
   stationary object and never keeps the detector awake.
 - Every screen still shows only detections at or above the least score. Only a filter whose label

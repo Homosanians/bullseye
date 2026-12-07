@@ -79,7 +79,9 @@ public enum TrackEvent
 /// <summary>
 /// What holds a track back or marks it: it has not moved enough, it is in an exclude zone, it was seen with the PTZ camera away from
 /// home (reported, but zones do not apply), a PTZ move ended it, or a weak track ended because it lay over a live track of its
-/// label, the same object seen less surely.
+/// label, the same object seen less surely. A person or animal track whose label so far is one the camera does not look for is held
+/// back (<see cref="LabelNotLookedFor"/>); a reported track whose label a surer box changed ends (<see cref="Relabelled"/>) and the same
+/// object goes on as a new track.
 /// </summary>
 public enum TrackHold
 {
@@ -89,4 +91,6 @@ public enum TrackHold
     PtzAway,
     EndedByPtz,
     MergedIntoLive,
+    LabelNotLookedFor,
+    Relabelled,
 }
