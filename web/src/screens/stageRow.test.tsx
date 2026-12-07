@@ -39,7 +39,15 @@ const PTZ_CONTROL = {
   followable: false,
 } as unknown as PtzControl;
 
-function Bar({ quality, ptz = false }: { quality?: StageQuality; ptz?: boolean }) {
+function Bar({
+  quality,
+  ptz = false,
+  control = PTZ_CONTROL,
+}: {
+  quality?: StageQuality;
+  ptz?: boolean;
+  control?: PtzControl;
+}) {
   const [shown, setShown] = useState(false);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   return (
@@ -53,7 +61,7 @@ function Bar({ quality, ptz = false }: { quality?: StageQuality; ptz?: boolean }
         picture
         pause={{ at: null, onChange: () => undefined }}
         quality={quality}
-        ptz={ptz ? { shown, onChange: setShown, lens: false, control: PTZ_CONTROL } : undefined}
+        ptz={ptz ? { shown, onChange: setShown, lens: false, control } : undefined}
         seekBack={() => undefined}
         settings={
           <button type="button" aria-label="Camera settings">
@@ -101,6 +109,38 @@ test('fallback marks LQ/HQ', () => {
   expect(line).toHaveTextContent(REASON);
   expect(line).toHaveAttribute('aria-hidden', 'true');
   expect(bar.querySelector(':scope > [data-row]')?.contains(line)).toBe(false);
+});
+
+test('a main stream slow to start is said by the dot alone: no line over the picture, no empty tray', () => {
+  const slow = 'Main stream is slow to start. Showing the sub stream.';
+  const { container } = render(
+    <Bar quality={{ ...QUALITY, fallback: { reason: slow, quiet: true } }} />,
+  );
+  const bar = screen.getByRole('toolbar', { name: 'Controls of Gate' });
+  const quality = within(bar).getByRole('radiogroup', {
+    name: 'Picture quality, main stream is slow to start',
+  });
+  // The dot stays, with the sentence on its tooltip and in its description.
+  expect(quality.querySelector('[data-tone="warning"]')).not.toBeNull();
+  const high = within(quality).getByRole('radio', { name: /High quality/ });
+  expect(high).toHaveAccessibleDescription(slow);
+  expect(high.closest('label')).toHaveAttribute('title', slow);
+  expect(screen.queryByTestId('quality-why')).toBeNull();
+  expect(container.querySelector('[data-over]')).toBeNull();
+});
+
+test('a pad-only camera with PTZ shown leaves no empty tray over the picture', () => {
+  // No Click to move, no Pick a target, no presets: the bar over the picture has nothing to hold.
+  const padOnly = {
+    ...PTZ_CONTROL,
+    offer: { center: false, presets: false, centerApproximate: false },
+  } as unknown as PtzControl;
+  const { container } = render(<Bar ptz control={padOnly} />);
+  const bar = screen.getByRole('toolbar', { name: 'Controls of Gate' });
+  const row = bar.querySelector<HTMLElement>(':scope > [data-row]') as HTMLElement;
+  fireEvent.click(within(row).getByRole('button', { name: 'PTZ' }));
+  expect(within(row).getByRole('button', { name: 'PTZ' })).toHaveAttribute('aria-pressed', 'true');
+  expect(container.querySelector('[data-over]')).toBeNull();
 });
 
 test('PTZ toggle in the row opens PTZ', () => {

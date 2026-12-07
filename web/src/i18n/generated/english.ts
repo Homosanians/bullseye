@@ -1392,7 +1392,7 @@ export const english = {
       noWayHome:
         "Bullseye has no home for this camera: it can't say where it points, and its own home did not pass the PTZ test. Set where it goes home, and when, in the camera's own app.",
       noIdleTime:
-        'Set Return home after idle to the camera’s own return time, or its zones stay paused after every move until Camera is home.',
+        'Set Return home after idle to the camera’s own return time, or its zones stay paused after every move until someone resumes them on Live.',
     },
     ptzSwitch: {
       label: 'PTZ controls',
@@ -1405,11 +1405,15 @@ export const english = {
         'This camera has a privacy mask, so it does not turn. Remove the mask on its Zones tab to use PTZ.',
     },
     liveFollow: {
-      positionUnknown: 'Position unknown, zones paused',
-      positionUnknownHint:
-        "This camera can't say where it points and Bullseye moved it, so Bullseye can't tell when it is home again. Its zones resume once it has been left alone for its Return home after idle time, or when you say it is home.",
-      cameraIsHome: 'Camera is home',
-      cameraIsHomeHint:
+      zonesResumeIn: 'Zones resume in {time}',
+      zonesResumeHint:
+        "Bullseye moved this camera and it can't say where it points, so its zones are paused. They resume by themselves once it has been left alone for its Return home after idle time.",
+      zonesResuming: 'Resuming zones',
+      zonesPaused: 'Zones paused',
+      zonesPausedHint:
+        "Bullseye can't tell where this camera points, so its zones are paused until you resume them.",
+      resumeZones: "It's home, resume zones",
+      resumeZonesHint:
         'Turn the camera to its home view first, in its own app if need be. Then this tells Bullseye it is home, and its zones apply again.',
       toggle: 'Pick a target',
       toggleHint:

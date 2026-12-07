@@ -15,6 +15,14 @@ namespace Bullseye.Control.Host.Ptz;
 /// </summary>
 public sealed class PtzIdleHome(PtzLeases leases, PtzService service, PtzSessions sessions, SettingsStore settings, CameraStore cameras, PtzOptions options, TimeProvider time, ILoggerFactory loggers) : BackgroundService
 {
+    /// <summary>
+    /// The idle time after which a camera is sent home, or counted home with no way home, from its resolved settings (<c>ptz.return_home_after</c>,
+    /// <c>ptz.enabled</c>); null when nothing happens after idle: the time is 0, or its PTZ controls are off and it has a way home. Live's countdown
+    /// (<see cref="PtzService"/>'s capabilities) reads the same rule.
+    /// </summary>
+    public static TimeSpan? ReturnHomeAfter(TimeSpan after, bool ptzEnabled, bool noWayHome) =>
+        after <= TimeSpan.Zero || (!ptzEnabled && !noWayHome) ? null : after;
+
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.ApiCategory);
 
     /// <summary>
@@ -69,10 +77,9 @@ public sealed class PtzIdleHome(PtzLeases leases, PtzService service, PtzSession
                 }
 
                 // PTZ controls switched off (ptz.enabled): a fixed camera has no home to go to. One with no way home is the exception: it goes home
-                // by itself whatever Bullseye's switch says, and is counted home after the idle time all the same.
+                // by itself whatever Bullseye's switch says, and is counted home after the idle time all the same. Live's countdown reads the same time.
                 EffectiveSettings resolved = settings.Resolve(camera).Settings;
-                TimeSpan after = resolved.PtzReturnHomeAfter;
-                if (after <= TimeSpan.Zero || (!resolved.PtzEnabled && !service.NoWayHome(camera)))
+                if (ReturnHomeAfter(resolved.PtzReturnHomeAfter, resolved.PtzEnabled, service.NoWayHome(camera)) is not { } after)
                 {
                     leases.ClearIdle(camera);
                     continue;

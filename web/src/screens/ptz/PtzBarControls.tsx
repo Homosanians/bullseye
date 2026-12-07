@@ -16,6 +16,12 @@ import type { PtzControl } from './usePtz';
  * On a camera the box turns by short timed turns (`offer.centerApproximate`, 2026-11-15), Click to move says it is approximate in its
  * name and its hint: the same button, never a second one or a mark on the picture.
  */
+/** Whether the bar has anything to show for the camera: a pad-only camera has none, so nothing (no empty tray) is drawn for it. */
+export function ptzBarHasControls(control: PtzControl): boolean {
+  const { offer } = control;
+  return offer !== null && (offer.center || control.followable || offer.presets);
+}
+
 export function PtzBarControls({ control }: { control: PtzControl }) {
   const { t } = useTranslation('core');
   const { offer, blocked } = control;
