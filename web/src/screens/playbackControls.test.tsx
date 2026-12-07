@@ -977,7 +977,9 @@ test('on a phone, live, the capsule on the playhead holds Back and play/pause, a
   const sockets = fakeSockets();
   vi.stubGlobal('MediaSource', fakeSourceClass().Source);
   render(
-    <ApiContext value={createApiClient({ fetch: withoutFollow(createMockControlPlane(NOW).fetch) })}>
+    <ApiContext
+      value={createApiClient({ fetch: withoutFollow(createMockControlPlane(NOW).fetch) })}
+    >
       <LiveSocketContext value={sockets.create}>
         <FetchBytesContext value={pending}>
           <LiveRoute />
