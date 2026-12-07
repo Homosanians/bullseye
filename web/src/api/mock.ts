@@ -1022,6 +1022,13 @@ export function createMockControlPlane(
   const autotrackOff = (cameraId: string): Answer<never> | null => {
     const off = (reason: AutotrackOffReason, title: string, detail: string) =>
       problem(409, title, { type: PROBLEM_AUTOTRACK_OFF, detail, reason });
+    if (ptzCaps(cameraId).hasPtz && ptzCaps(cameraId).noWayHome === true) {
+      return off(
+        'no_way_home',
+        "This camera can't follow",
+        "It can't say where it points and its own home did not pass the test, so Bullseye could not bring it back.",
+      );
+    }
     if (settingsStore.cameraValue(cameraId, 'autotrack.enabled') !== true) {
       return off(
         'autotrack_off',

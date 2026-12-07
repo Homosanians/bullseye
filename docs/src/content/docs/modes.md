@@ -82,8 +82,8 @@ What the mode's value changes, and what it does not:
   filter). **Pick a target** in Live follows in every mode, as long as the camera's own
   **Autotrack** is on.
 - **The mode's value wins** over the global and the camera's **Autotrack** while the mode is
-  active. A camera whose autotrack is experimental is the exception: a mode can switch it off, but
-  it follows by itself only when it is switched on on the camera itself.
+  active. A camera that can't follow (see [Autotrack](autotrack.md#cameras-that-cant-follow)) is
+  the exception: no mode makes it follow.
 - **The other settings screens show the stored value.** The **Autotrack** row on **Settings ›
   Cameras** and on each camera keeps its own value, and a line under it says what each mode does,
   "Home: off, Away: on. Set in Modes", with a link here. The line is shown only when a mode sets

@@ -1247,9 +1247,7 @@ export const english = {
       enabled: 'Autotrack',
       enabledInfo:
         'Lets a PTZ camera follow a person or a vehicle by itself. It also needs detection on for the camera. Off unless switched on.',
-      experimental: 'Experimental',
-      experimentalHint:
-        "This camera can't report where it points, so returning is approximate. It follows only when switched on for this camera itself, never from the setting for all cameras.",
+      noWayHome: "Can't follow: Bullseye has no home for this camera.",
       needs:
         '{count, plural, one {One thing is left to do before this camera follows well.} other {# things are left to do before this camera follows well.}}',
       needsLinks: 'What is left to do',
@@ -1390,6 +1388,12 @@ export const english = {
       tryAgain: 'Try steps again',
       notChecked: 'not checked',
     },
+    ptzHome: {
+      noWayHome:
+        "Bullseye has no home for this camera: it can't say where it points, and its own home did not pass the PTZ test. Set where it goes home, and when, in the camera's own app.",
+      noIdleTime:
+        'Set Return home after idle to the camera’s own return time, or its zones stay paused after every move until Camera is home.',
+    },
     ptzSwitch: {
       label: 'PTZ controls',
       info: "Off makes this camera count as fixed: Live shows no PTZ controls, presets or Pick a target, autotrack, follow rules and the move home don't run, and its zones never pause as away. For a fixed camera that says it has PTZ. The camera is still asked what it can do.",
@@ -1403,7 +1407,7 @@ export const english = {
     liveFollow: {
       positionUnknown: 'Position unknown, zones paused',
       positionUnknownHint:
-        "This camera can't say where it points, and it was moved in a way Bullseye can't undo, so it can't find its way home. Its zones stay paused until it is home again.",
+        "This camera can't say where it points and Bullseye moved it, so Bullseye can't tell when it is home again. Its zones resume once it has been left alone for its Return home after idle time, or when you say it is home.",
       cameraIsHome: 'Camera is home',
       cameraIsHomeHint:
         'Turn the camera to its home view first, in its own app if need be. Then this tells Bullseye it is home, and its zones apply again.',

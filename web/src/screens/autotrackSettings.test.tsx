@@ -1117,26 +1117,69 @@ test('the global Autotrack card has aim at, head and body by default', async () 
   ).toBeInTheDocument();
 });
 
-test('a camera whose autotrack is experimental says so, and an on it would take from all cameras shows off', async () => {
+test('a camera with no way home has one line for autotrack and for its home, no switch, and keeps its idle time', async () => {
   viewport(1440);
-  const { user, form } = await openCamera('yard', 'Yard', async (client) => {
-    await client.updateSettings({ values: { 'autotrack.enabled': true } });
+  const { form } = await openCamera('yard', 'Yard', async (client) => {
+    // An on left by the old experimental autotrack, for the camera itself: it counts for nothing now.
+    await client.updateCameraSettings('yard', { values: { 'autotrack.enabled': true } });
     const real = client.getPtzCapabilities.bind(client);
     vi.spyOn(client, 'getPtzCapabilities').mockImplementation(async (id) => ({
       ...(await real(id)),
-      autotrackExperimental: true,
+      noWayHome: true,
     }));
   });
   const group = await within(form).findByRole('region', { name: 'Autotrack' });
-  const toggle = await within(group).findByRole('switch', { name: 'Autotrack' });
 
-  expect(within(group).getByText('Experimental')).toBeVisible();
-  expect(toggle).not.toBeChecked();
-  expect(group).not.toHaveTextContent('·');
+  expect(
+    within(group).getByText("Can't follow: Bullseye has no home for this camera."),
+  ).toBeVisible();
+  expect(within(group).queryByRole('switch')).toBeNull();
+  expect(within(group).queryByText('Experimental')).toBeNull();
+  expect(
+    within(form).getByText(/Set where it goes home, and when, in the camera's own app\./),
+  ).toBeVisible();
+  // The idle time stays: after it Bullseye counts the camera home, and its own return should match.
+  const idle = within(form).getByRole('spinbutton', { name: 'Return home after idle' });
+  expect(idle).toBeVisible();
+  expect(form).toHaveTextContent(/set the same time as the camera’s own return/);
+  expect(form).not.toHaveTextContent('·');
+});
 
-  // An admin can still switch it on, for this camera itself.
-  await user.click(toggle);
-  expect(toggle).toBeChecked();
+/** Yard with no way home, its idle time as given (the mock's default is 0, never). */
+async function openNoWayHome(returnHomeAfter: number | null) {
+  return openCamera('yard', 'Yard', async (client) => {
+    if (returnHomeAfter !== null) {
+      await client.updateCameraSettings('yard', {
+        values: { 'ptz.return_home_after': returnHomeAfter },
+      });
+    }
+    const real = client.getPtzCapabilities.bind(client);
+    vi.spyOn(client, 'getPtzCapabilities').mockImplementation(async (id) => ({
+      ...(await real(id)),
+      noWayHome: true,
+    }));
+  });
+}
+
+const NO_IDLE_TIME =
+  /Set Return home after idle to the camera’s own return time, or its zones stay paused after every move until Camera is home\./;
+
+test('a camera with no way home and no idle time warns on its PTZ card', async () => {
+  viewport(1440);
+  const { form } = await openNoWayHome(null);
+  const ptz = await within(form).findByRole('region', { name: 'PTZ' });
+
+  expect(await within(ptz).findByText(NO_IDLE_TIME)).toBeVisible();
+  expect(form).not.toHaveTextContent('·');
+});
+
+test('a camera with no way home and its idle time set has no warning', async () => {
+  viewport(1440);
+  const { form } = await openNoWayHome(120);
+  const ptz = await within(form).findByRole('region', { name: 'PTZ' });
+  await within(ptz).findByRole('spinbutton', { name: 'Return home after idle' });
+
+  expect(within(ptz).queryByText(NO_IDLE_TIME)).toBeNull();
 });
 
 test('a camera that can find its way home keeps the on it takes from all cameras', async () => {

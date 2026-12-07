@@ -25,7 +25,7 @@ public sealed record PtzCapabilities
     public bool HomeWorks { get; init; }
 
     /// <summary>
-    /// The camera turns on both axes at once when told to: false for one that moves on one axis at a time (some cameras take a continuous move
+    /// The camera turns on both axes at once when told to: false for one that moves on one axis at a time (one of the owner's cameras takes a continuous move
     /// with both pan and tilt and does not turn). True by default, for a camera nobody has tested and a record kept before this was: unknown is "try diagonal".
     /// </summary>
     public bool CanMoveDiagonally { get; init; } = true;
@@ -82,16 +82,11 @@ public sealed record PtzCapabilities
     public bool HomeAvailable => HomeWorks || CanKeepPositions;
 
     /// <summary>
-    /// The way home is the box's own moves backwards (<see cref="PtzMoveLedger"/>): a tested camera that can't say where it points and
-    /// whose own home did not pass the test. It can never be confirmed there: a move the box did not send leaves its position unknown.
+    /// Bullseye has no way to bring the camera home: a tested camera that can't say where it points and whose own home did not pass the test. It gets no
+    /// go home, set home, return home after idle time or home on switch-off, and no autotrack, which would leave it somewhere Bullseye can't see. It goes home
+    /// by itself, as set up in its own app; its presets and manual moves stay.
     /// </summary>
-    public bool UndoesMoves => Tested && !CanReportPosition && !HomeWorks;
-
-    /// <summary>
-    /// Autotrack on this camera is experimental and off unless the camera itself is switched on: it follows by steps with no position to
-    /// read back, and returns only by undoing its moves, which is approximate.
-    /// </summary>
-    public bool AutotrackExperimental => UndoesMoves;
+    public bool NoWayHome => Tested && !CanReportPosition && !HomeWorks;
 
     /// <summary>A camera nobody has tested: it can be moved and its presets gone to, and nothing is written to it.</summary>
     public static PtzCapabilities Untested { get; } = new() { CanMove = true };

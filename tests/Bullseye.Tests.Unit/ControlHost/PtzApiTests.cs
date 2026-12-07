@@ -1185,19 +1185,20 @@ public partial class PtzApiTests
     }
 
     [Fact]
-    public async Task A_camera_with_no_home_and_no_position_goes_home_only_by_undoing_moves_and_sets_none()
+    public async Task A_camera_with_no_home_and_no_position_has_no_home_in_Bullseye_and_its_test_leaves_its_position_unknown()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzNoHome);
         await SelfTestAsync(rig);
 
-        // Since 2026-11-22 its Home undoes the box's moves; the test's own moves (its home among them) can't be undone, so its position is unknown.
+        // Since 2026-12-06 Bullseye has no home for it. The test's own moves left it somewhere Bullseye can't see, so its position is unknown.
         JsonElement caps = await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"));
         JsonElement go = await PostAsync(rig, "home/go", null, HttpStatusCode.UnprocessableEntity);
         await PostAsync(rig, "home/set", null, HttpStatusCode.UnprocessableEntity);
 
-        Assert.True(caps.GetProperty("home").GetProperty("supported").GetBoolean());
+        Assert.True(caps.GetProperty("noWayHome").GetBoolean());
+        Assert.False(caps.GetProperty("home").GetProperty("supported").GetBoolean());
         Assert.True(caps.GetProperty("positionUnknown").GetBoolean());
-        Assert.Equal("Position unknown, zones paused", go.GetProperty("title").GetString());
+        Assert.Equal("Bullseye has no home for this camera", go.GetProperty("title").GetString());
         Assert.False(caps.GetProperty("home").GetProperty("settable").GetBoolean());
         Assert.False(caps.GetProperty("node").GetProperty("homeClaimed").GetBoolean());
     }
@@ -1791,7 +1792,7 @@ public partial class PtzApiTests
     }
 
     [Fact]
-    public async Task The_return_home_gives_way_to_a_busy_camera_and_a_camera_with_no_home_is_left_alone_once()
+    public async Task The_return_home_leaves_a_camera_with_no_way_home_alone_and_counts_no_failure()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzBlind);
         await SelfTestAsync(rig);
@@ -1803,6 +1804,6 @@ public partial class PtzApiTests
         await rig.Host.Services.GetRequiredService<PtzIdleHome>().RunOnceAsync(CancellationToken.None);
 
         Assert.Empty(rig.Host.Services.GetRequiredService<PtzLeases>().Idle());
-        Assert.Contains("was not sent home after idle time", rig.Host.Logs.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("was not sent home after idle time", rig.Host.Logs.Text, StringComparison.Ordinal);
     }
 }
