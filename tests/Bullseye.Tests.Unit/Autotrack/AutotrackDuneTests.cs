@@ -20,7 +20,11 @@ public class AutotrackDuneTests
 
     private static AutotrackTuning Tuning => new()
     {
-        Mode = AutotrackMoveKind.Continuous, Aim = AutotrackAim.Centre, PanSpeeds = Measured, TiltSpeeds = Measured, CommandDelay = TimeSpan.FromMilliseconds(600),
+        Mode = AutotrackMoveKind.Continuous,
+        Aim = AutotrackAim.Centre,
+        PanSpeeds = Measured,
+        TiltSpeeds = Measured,
+        CommandDelay = TimeSpan.FromMilliseconds(600),
     };
 
     /// <summary>A person whose box's middle is at <paramref name="x"/>, <paramref name="y"/>, moving <paramref name="vy"/> down a second.</summary>

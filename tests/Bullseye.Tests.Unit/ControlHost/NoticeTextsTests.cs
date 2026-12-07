@@ -103,7 +103,8 @@ public sealed class NoticeTextsTests
     public void A_groups_end_counts_and_names_only_the_cameras_back()
     {
         BoxEvent ended = Problem(SystemEventKinds.CamerasDownTogether, EventSeverity.Error, Start.AddMinutes(30),
-            (HealthData.Members, "a,b,c"), (HealthData.MemberLost, "a:600,b:60")) with { CameraId = null };
+            (HealthData.Members, "a,b,c"), (HealthData.MemberLost, "a:600,b:60")) with
+        { CameraId = null };
         string Name(string id) => id == "a" ? "Gate" : id == "b" ? "Yard" : "Door";
 
         Notice back = Text(NotificationTriggers.CamerasDownTogetherEnded, ended, Name);

@@ -58,7 +58,8 @@ public sealed class IdentityDeletionEndToEndTests
         Assert.True(lists.AddMember("faces", staff.Id, person, "admin"));
         (Filter? filter, _) = services.GetRequiredService<FilterStore>().AddPublic(usera.Id, "Staff", new FilterConditions([new ListMatchCondition([staff.Id])]));
         Assert.True(services.GetRequiredService<SubscriptionStore>().Add(new Subscription(GlobalIds.New(host.Time.GetUtcNow(), Random), usera.Id, filter!.Id, [],
-            NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null) { FollowsLevel = true, Nudge = 0 }));
+            NoticeLevel.Normal, null, null, SubscriptionSetBy.Self, null, SubscriptionPolicy.MayLeave, null)
+        { FollowsLevel = true, Nudge = 0 }));
 
         // A later sighting names them, and the list pushes.
         string later = FacesApiTests.Sighting(host, "door", new FacesApiTests.Face(150, 0.9, Seed: 3));

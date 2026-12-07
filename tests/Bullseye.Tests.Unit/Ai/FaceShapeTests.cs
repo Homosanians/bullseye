@@ -1,6 +1,6 @@
 using Bullseye.Ai.Domain.Decode;
-using Bullseye.Ai.Domain.Faces;
 using Bullseye.Ai.Domain.Detection;
+using Bullseye.Ai.Domain.Faces;
 using Bullseye.Ai.Domain.Frames;
 using Bullseye.Ai.Domain.Tier2;
 using Bullseye.Ai.Testing;

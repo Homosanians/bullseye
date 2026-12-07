@@ -65,7 +65,8 @@ public sealed class FaceAlignTests
         var frame = new Tier2Frame(
             new DecodedFrame(T0, width, height, bgr, new GreyPlane(8, 8, new byte[64])),
             CutOut.Around(new Bullseye.Ai.Domain.Detection.Box(0.3f, 0.3f, 0.7f, 0.9f), width, height, FaceModule.DetectorInput),
-            T0) { Target = new PixelRect(250, 150, 330, 420) };
+            T0)
+        { Target = new PixelRect(250, 150, 330, 420) };
         Assert.True(frame.Area.Scale < 1f);
 
         IReadOnlyList<Tier2Finding> found = models.Run(frame, default);

@@ -3,11 +3,10 @@ using System.Diagnostics.Metrics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Bullseye.Contracts.Ai;
-using Zone = Bullseye.Control.Domain.Analysis.Zone;
 using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
-using Bullseye.Control.Domain.SmartSearch;
 using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Domain.SmartSearch;
 using Bullseye.Control.Domain.Tier2;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Modules;
@@ -18,6 +17,7 @@ using Bullseye.Control.Host.Tier2;
 using Bullseye.Security;
 using Bullseye.Tests.Unit.Control;
 using WireEnrichment = Bullseye.Contracts.Ai.Enrichment;
+using Zone = Bullseye.Control.Domain.Analysis.Zone;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
