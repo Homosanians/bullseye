@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import type { EventHit } from '../../api/types';
 import { EventDetails } from './EventDetails';
-import type { ZoneClock } from '../zoneClock';
+import { ZoneClock } from '../zoneClock';
 
 vi.mock('../../modules/ModuleSearchFilters', () => ({
   HitActions: () => null,
@@ -33,7 +33,7 @@ const hit = (foundLater?: boolean): EventHit =>
   }) as unknown as EventHit;
 
 const details = (value: EventHit) =>
-  render(<EventDetails hit={value} clock={{} as ZoneClock} full />);
+  render(<EventDetails hit={value} clock={new ZoneClock('UTC')} full />);
 
 test('a detection found on a second look says so in plain words', () => {
   details(hit(true));
@@ -72,7 +72,7 @@ test("on a phone's sheet an event seen while the PTZ camera was turned says so o
   const { container } = render(
     <EventDetails
       hit={{ ...turned, details: { ...turned.details, ptzAway: true } }}
-      clock={{} as ZoneClock}
+      clock={new ZoneClock('UTC')}
       full={false}
     />,
   );
@@ -84,7 +84,7 @@ test("on a phone's sheet an event seen while the PTZ camera was turned says so o
 });
 
 test("on a phone's sheet an event seen at home says nothing of the camera", () => {
-  render(<EventDetails hit={hit()} clock={{} as ZoneClock} full={false} />);
+  render(<EventDetails hit={hit()} clock={new ZoneClock('UTC')} full={false} />);
 
   expect(screen.queryByText('Camera was turned; the zone was not checked')).toBeNull();
 });

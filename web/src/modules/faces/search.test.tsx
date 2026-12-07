@@ -153,7 +153,10 @@ test('a search still asking a deleted person finds the others, as the box answer
   const api = await box();
   await api.deleteFaceIdentity('person-b');
   const found = await api.searchEvents({ people: ['person-a', 'person-b'] });
-  expect(found.items.map((hit) => hit.details.objectId)).toEqual(['object-face-1', 'object-face-4']);
+  expect(found.items.map((hit) => hit.details.objectId)).toEqual([
+    'object-face-1',
+    'object-face-4',
+  ]);
   expect((await api.searchEvents({ people: ['person-b'] })).items).toEqual([]);
 });
 

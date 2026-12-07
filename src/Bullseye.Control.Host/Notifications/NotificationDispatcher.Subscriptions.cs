@@ -477,7 +477,8 @@ public sealed partial class NotificationDispatcher
 
             // A retry is worded for its recipient as the first try was: a face's person only to one who may see it now.
             Notice notice = FaceWords(await BuildNoticeAsync(row.Trigger, e, phase, cancellation).ConfigureAwait(false), row.Trigger, e, filter, user)
-                with { Silent = decided == NoticeDelivery.Silent };
+                with
+            { Silent = decided == NoticeDelivery.Silent };
             _store.FinishDelivery(due.EventId, due.Phase, due.UserId, due.Channel, DeliveryStates.Sending, null);
             string state = await DeliverAsync(user, channel, notice, due.Attempts, cancellation).ConfigureAwait(false);
             _notices.Finish(due.EventId, due.Phase, due.UserId, due.Channel, state, _time.GetUtcNow(), decided);

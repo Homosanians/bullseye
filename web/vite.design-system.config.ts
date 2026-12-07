@@ -37,10 +37,10 @@ export default defineConfig({
     assetsDir: 'page',
     modulePreload: false,
     cssCodeSplit: false,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
         format: 'iife',
-        inlineDynamicImports: true,
+        codeSplitting: false,
         // Stable names: a rebuild replaces the files instead of leaving old ones beside them.
         entryFileNames: 'page/design-system.js',
         assetFileNames: 'page/[name][extname]',

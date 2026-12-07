@@ -935,7 +935,9 @@ test('one day of reach is said in the singular', async () => {
   window.location.hash = '#/settings/storage';
   renderSettings(withHealth(1.2, 1));
 
-  expect(await screen.findByText('The space limit holds about 1 day of footage.')).toBeInTheDocument();
+  expect(
+    await screen.findByText('The space limit holds about 1 day of footage.'),
+  ).toBeInTheDocument();
   expect(screen.queryByText(/about 1 days/)).not.toBeInTheDocument();
 });
 

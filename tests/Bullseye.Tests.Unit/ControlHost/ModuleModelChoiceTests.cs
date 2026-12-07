@@ -62,8 +62,13 @@ public sealed class ModuleModelChoiceTests : IDisposable
     {
         var bytes = new Dictionary<string, byte[]>
         {
-            ["finder"] = FinderBytes, ["slots"] = SlotsBytes, ["cyrillic"] = CyrillicBytes,
-            ["big-image"] = BigImageBytes, ["big-text"] = BigTextBytes, ["small-image"] = SmallImageBytes, ["small-text"] = SmallTextBytes,
+            ["finder"] = FinderBytes,
+            ["slots"] = SlotsBytes,
+            ["cyrillic"] = CyrillicBytes,
+            ["big-image"] = BigImageBytes,
+            ["big-text"] = BigTextBytes,
+            ["small-image"] = SmallImageBytes,
+            ["small-text"] = SmallTextBytes,
         };
         foreach (string name in names)
         {

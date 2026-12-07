@@ -656,7 +656,7 @@
       "apart": "Same as continuous"
     },
     "notKept": "Not kept (events only)",
-    "eventLogCap": "At most as long as {link} ({days, plural, one {# day} other {# days}}), under System.",
+    "eventLogCap": "At most as long as {setting} ({days, plural, one {# day} other {# days}}), under System.",
     "eventLogCapLink": "Keep events for",
     "ruleTips": {
       "regular": {

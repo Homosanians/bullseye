@@ -351,7 +351,7 @@ public static class AiComposition
                     runtime.BackgroundPacing),
                 Pacing = services.GetService<AnalysisRuntime>()?.BackgroundPacing,
                 ModuleWork = services.GetService<AnalysisRuntime>()?.Worker.ModuleWork,
-                ReplayRunning =() => services.GetService<Replay.ReplayService>()?.Running == true,
+                ReplayRunning = () => services.GetService<Replay.ReplayService>()?.Running == true,
                 Computing = services.GetRequiredService<ComputingJobs>(),
                 Capacity = new Tier2.Tier2Capacity(
                     () => services.GetService<AnalysisRuntime>()?.ShedFramesTotal ?? 0,

@@ -145,11 +145,19 @@ public class AutotrackFollowTests
 
         bool parked = follow.Offer(new FollowReply
         {
-            TrackId = "gate:8", Label = DetectorLabels.Person, Box = PersonAt(0.52, 0.5), Unmoved = true, StartUnixMs = (T0 - TimeSpan.FromMinutes(5)).ToUnixTimeMilliseconds(),
+            TrackId = "gate:8",
+            Label = DetectorLabels.Person,
+            Box = PersonAt(0.52, 0.5),
+            Unmoved = true,
+            StartUnixMs = (T0 - TimeSpan.FromMinutes(5)).ToUnixTimeMilliseconds(),
         }, lost);
         bool fresh = follow.Offer(new FollowReply
         {
-            TrackId = "gate:9", Label = DetectorLabels.Person, Box = PersonAt(0.52, 0.5), Unmoved = true, StartUnixMs = (T0 + TimeSpan.FromSeconds(1)).ToUnixTimeMilliseconds(),
+            TrackId = "gate:9",
+            Label = DetectorLabels.Person,
+            Box = PersonAt(0.52, 0.5),
+            Unmoved = true,
+            StartUnixMs = (T0 + TimeSpan.FromSeconds(1)).ToUnixTimeMilliseconds(),
         }, lost);
 
         Assert.False(parked);

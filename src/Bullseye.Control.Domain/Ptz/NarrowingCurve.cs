@@ -156,7 +156,7 @@ public sealed class NarrowingCurve
             NarrowingPoint high = _line[i];
             if (times <= high.Times && high.Times > low.Times)
             {
-                return low.Level + ((times - low.Times) / (high.Times - low.Times) *(high.Level - low.Level));
+                return low.Level + ((times - low.Times) / (high.Times - low.Times) * (high.Level - low.Level));
             }
         }
 

@@ -131,7 +131,10 @@ test('the plate field takes no more than the box searches', async () => {
   const { api } = await box();
   renderEvents(api, '?show=all');
 
-  expect(await screen.findByRole('searchbox', { name: 'Plate' })).toHaveAttribute('maxLength', '32');
+  expect(await screen.findByRole('searchbox', { name: 'Plate' })).toHaveAttribute(
+    'maxLength',
+    '32',
+  );
 });
 
 test('typing A12?BC45 sends text=A12?BC45', async () => {

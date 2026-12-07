@@ -77,7 +77,7 @@ public sealed record TextMatchCondition(string Text) : EventCondition
         }
 
         string read = sql.NextObjectAlias();
-        string id =$"json_extract({e}.data, {sql.Value(EventFacts.PathOf(ReadKey))})";
+        string id = $"json_extract({e}.data, {sql.Value(EventFacts.PathOf(ReadKey))})";
         if (PartsIn(context) && EnrichmentText.PartQuery(Text) is { } part)
         {
             // Search's ranked text: the reads the index found, or without them a part of the key (instr; neither a GLOB nor it uses an index).
