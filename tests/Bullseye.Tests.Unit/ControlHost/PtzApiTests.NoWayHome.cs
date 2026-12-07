@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Domain.Ptz;
+using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Ptz;
 using Bullseye.Control.Host.Store;
 using Bullseye.Tools.CameraSim.Onvif;
@@ -192,5 +193,89 @@ public partial class PtzApiTests
         Assert.False(caps.GetProperty("noWayHome").GetBoolean());
         Assert.False(caps.GetProperty("positionUnknown").GetBoolean());
         Assert.True(caps.GetProperty("offer").GetProperty("follow").GetBoolean());
+    }
+
+    private static async Task<bool> PositionUnknownAsync(Rig rig) =>
+        (await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"))).GetProperty("positionUnknown").GetBoolean();
+
+    private static bool ZonesPaused(Rig rig) => rig.Host.Services.GetRequiredService<AnalysisConfigurationPusher>().CameraOf("gate")!.Ptz;
+
+    /// <summary>A camera with no way home, tested, its detection on and the given time after which it goes home by itself.</summary>
+    private static async Task<Rig> NoWayHomeIdleRigAsync(int returnHomeAfter)
+    {
+        Rig rig = await RigAsync(SimulatedCamera.PtzBlind);
+        await PatchSettingsAsync(rig, new Dictionary<string, object> { ["detection.enabled"] = true, ["ptz.return_home_after"] = returnHomeAfter });
+        await SelfTestAsync(rig);
+        return rig;
+    }
+
+    [Fact]
+    public async Task After_the_idle_time_with_no_further_move_Bullseye_counts_it_home_and_its_zones_resume()
+    {
+        await using Rig rig = await NoWayHomeIdleRigAsync(30);
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 200 });
+        await PostAsync(rig, "stop");
+        PtzIdleHome idle = rig.Host.Services.GetRequiredService<PtzIdleHome>();
+
+        rig.Host.Time.Advance(PtzLeases.Grace + TimeSpan.FromSeconds(29));
+        await idle.RunOnceAsync(CancellationToken.None);
+        bool unknownBefore = await PositionUnknownAsync(rig);
+        bool pausedBefore = ZonesPaused(rig);
+        rig.Host.Time.Advance(TimeSpan.FromSeconds(2));
+        await idle.RunOnceAsync(CancellationToken.None);
+
+        Assert.True(unknownBefore);
+        Assert.True(pausedBefore);
+        Assert.False(await PositionUnknownAsync(rig));
+        Assert.False(ZonesPaused(rig));
+        Assert.DoesNotContain("was sent home after idle time", rig.Host.Logs.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_self_test_leaves_it_paused_only_until_the_idle_time()
+    {
+        await using Rig rig = await NoWayHomeIdleRigAsync(30);
+        bool unknownAfterTest = await PositionUnknownAsync(rig);
+
+        rig.Host.Time.Advance(PtzLeases.Grace + TimeSpan.FromSeconds(31));
+        await rig.Host.Services.GetRequiredService<PtzIdleHome>().RunOnceAsync(CancellationToken.None);
+
+        Assert.True(unknownAfterTest);
+        Assert.False(await PositionUnknownAsync(rig));
+        Assert.False(ZonesPaused(rig));
+    }
+
+    [Fact]
+    public async Task Switched_off_away_it_is_counted_home_after_the_idle_time_as_well()
+    {
+        await using Rig rig = await NoWayHomeIdleRigAsync(30);
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 200 });
+        await PostAsync(rig, "stop");
+        rig.Host.Time.Advance(PtzLeases.Grace + TimeSpan.FromSeconds(1));
+        SwitchPtz(rig, on: false);
+        await rig.Host.Services.GetRequiredService<PtzSwitchWatch>().Returning("gate").WaitAsync(TimeSpan.FromSeconds(20));
+        bool unknownWhenOff = await PositionUnknownAsync(rig);
+
+        rig.Host.Time.Advance(TimeSpan.FromSeconds(30));
+        await rig.Host.Services.GetRequiredService<PtzIdleHome>().RunOnceAsync(CancellationToken.None);
+
+        Assert.True(unknownWhenOff);
+        Assert.False(await PositionUnknownAsync(rig));
+        Assert.False(rig.Host.Services.GetRequiredService<PtzParking>().Holds("gate"));
+        Assert.False(ZonesPaused(rig));
+    }
+
+    [Fact]
+    public async Task With_no_idle_time_set_it_stays_paused_until_Camera_is_home()
+    {
+        await using Rig rig = await NoWayHomeIdleRigAsync(0);
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 200 });
+        await PostAsync(rig, "stop");
+
+        rig.Host.Time.Advance(TimeSpan.FromHours(2));
+        await rig.Host.Services.GetRequiredService<PtzIdleHome>().RunOnceAsync(CancellationToken.None);
+
+        Assert.True(await PositionUnknownAsync(rig));
+        Assert.True(ZonesPaused(rig));
     }
 }
