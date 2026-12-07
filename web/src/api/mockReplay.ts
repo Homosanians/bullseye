@@ -136,8 +136,7 @@ function frameRecords(index: number, atMs: number, least: number): TraceRecord[]
     if (index === 26) add({ stage: 'track', code: 'confirmed', track: 1, hold: 'none' });
     if (index === 28) add({ stage: 'track', code: 'held', track: 1, hold: 'not_moved' });
     // Read as an animal for a moment, on a camera that does not look for animals.
-    if (index === 32)
-      add({ stage: 'track', code: 'held', track: 1, hold: 'label_not_looked_for' });
+    if (index === 32) add({ stage: 'track', code: 'held', track: 1, hold: 'label_not_looked_for' });
     if (index === 40) add({ stage: 'track', code: 'reported', track: 1, hold: 'none' });
     if (index > 40 && index % 10 === 0)
       add({ stage: 'track', code: 'updated', track: 1, hold: 'none' });

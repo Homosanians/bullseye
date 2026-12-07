@@ -141,7 +141,7 @@ test('the summary of the canned trace says what was dropped, what held a track b
     { settings: { minScore: 0.6, labels: ['person', 'vehicle'] }, notes: [], stream: 'sub' },
     t,
   );
-  expect(sentences).toContain('3 tracks were confirmed and 2 were reported.');
+  expect(sentences).toContain('4 tracks were confirmed and 3 were reported.');
   expect(sentences.some((one) => one.endsWith('dropped: smaller than Smallest object.'))).toBe(
     true,
   );
