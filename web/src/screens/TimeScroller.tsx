@@ -123,6 +123,15 @@ const TICK_REACH_PX = 4;
 export const HOVER_HOLD_MS = 700;
 /** After the wheel moved the scale, a playing picture does not pull it back for this long. */
 const WHEEL_HOLD_MS = 5000;
+/**
+ * On a phone held upright the playhead stands still this share of the scale's height from its top,
+ * and a drag moves the tape under it (live, now is there and the future above it is empty).
+ */
+export const PHONE_PLAYHEAD = 0.2;
+/** A phone's tape stays at a picked moment until the picture is this close to it... */
+const PICKED_REACH_MS = 2000;
+/** ...or this long has passed, so that a picture that never gets there does not hold it. */
+const PICKED_HOLD_MS = 5000;
 
 /** The length of an element along the (standing) scale, kept up to date where the browser can say it. */
 function useHeight(element: RefObject<HTMLElement | null>): number {
@@ -309,6 +318,15 @@ type Gesture =
       top: number | null;
       /** The scale was following now (live) when the handle was taken. */
       followsNow: boolean;
+    }
+  /** On a phone held upright, the tape dragged under the playhead that stands still. */
+  | {
+      kind: 'tape';
+      id: number;
+      type: string;
+      startAlong: number;
+      /** The moment at the playhead when the drag began. */
+      startAt: number;
     }
   /** Two fingers on the track: the zoom, around the middle between them. */
   | {
@@ -772,6 +790,20 @@ export function TimeScroller({
   /** While a pointer drags: the moment under it, or live. The marker follows it. */
   const [drag, setDrag] = useState<number | 'live' | null>(null);
   const dragging = useRef<number | 'live' | null>(null);
+  /**
+   * On a phone, the moment just picked, until the picture gets there: the window is drawn around
+   * the playhead, and the tape must not jump back to the old picture while it seeks.
+   */
+  const [picked, setPicked] = useState<number | null>(null);
+  useEffect(() => {
+    if (picked === null) return;
+    const timer = setTimeout(() => {
+      setPicked(null);
+    }, PICKED_HOLD_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [picked]);
   /** The gesture on the track now, and where each pointer on it is. */
   const gesture = useRef<Gesture | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -870,17 +902,23 @@ export function TimeScroller({
     );
   }
 
-  // A handle held at the top end is live, at now: the scale shows now at its top with it, though
-  // the window held still when the drag put the view in Playback.
-  const view: ScaleView = {
-    topMs: top === null || drag === 'live' ? now : clampTop(top, now),
-    zoom: level,
-  };
-  const span = spanOf(view);
   const dragAt = drag === null ? null : drag === 'live' ? now : drag;
-  const at = dragAt ?? playbackAt ?? heldAt ?? now;
+  const shownAt = playbackAt ?? heldAt;
+  if (picked !== null && shownAt !== null && Math.abs(shownAt - picked) <= PICKED_REACH_MS) {
+    setPicked(null);
+  }
+  const at = dragAt ?? picked ?? shownAt ?? now;
+  // On a phone held upright the window is drawn around the playhead, which stands still: the tape
+  // moves under it. A clip range keeps the window that holds still. Elsewhere a handle held at the
+  // top end is live, at now: the scale shows now at its top with it, though the window held still
+  // when the drag put the view in Playback.
+  const still = phone && !rangeOn;
+  const view: ScaleView = still
+    ? { topMs: at + PHONE_PLAYHEAD * spanAt(level), zoom: level }
+    : { topMs: top === null || drag === 'live' ? now : clampTop(top, now), zoom: level };
+  const span = spanOf(view);
   const playing = playbackAt !== null;
-  const live = !playing && heldAt === null && drag === null;
+  const live = !playing && heldAt === null && drag === null && picked === null;
   const labels = scaleLabels(clock, view, height, labelMin);
   const minors = minorTicks(clock, view, height, labelMin);
   // The cameras of the grid are one key (not their list, which is new at every reading of the
@@ -1231,6 +1269,7 @@ export function TimeScroller({
     stopMotion();
     dragging.current = null;
     setDrag(null);
+    setPicked(null);
     setTop(null);
     onLive?.();
   };
@@ -1242,6 +1281,7 @@ export function TimeScroller({
     }
     stopMotion();
     setTop(clampTop(showMoment(view, timeMs, now).topMs, now));
+    if (still) setPicked(Math.round(timeMs));
     onPlayAt?.(Math.round(timeMs));
   };
   /** What the pointer is at: live near the top of a scale that follows now, else a moment. */
@@ -1434,6 +1474,23 @@ export function TimeScroller({
     if (!toLive) callbacks.current.onPreview?.(Math.round(timeMs));
   };
 
+  /**
+   * On a phone the tape moves under the playhead with the finger: the moment the playhead is over
+   * follows it, up into the past, never past the oldest footage, and at now it is live.
+   */
+  const followTape = (g: Extract<Gesture, { kind: 'tape' }>, along: number) => {
+    const here = latest.current;
+    const { bounds: edge } = here;
+    const oldestMs = edge.oldestMs ?? edge.nowMs - edge.horizonMs;
+    const moved =
+      g.startAt + ((along - g.startAlong) / Math.max(1, here.height)) * spanOf(here.view);
+    const timeMs = Math.max(oldestMs, moved);
+    const target = timeMs >= here.now ? 'live' : timeMs;
+    dragging.current = target;
+    setDrag(target);
+    if (target !== 'live') callbacks.current.onPreview?.(Math.round(target));
+  };
+
   /** Scrolls the window by itself while the handle is held near an end of the track. */
   const scrollAtEdge = () => {
     if (motion.current.stopEdge !== null) return;
@@ -1496,7 +1553,9 @@ export function TimeScroller({
     stopEdge();
     // A pinch lost on its way still settles on a level: the scale is never left between two.
     if (g?.kind === 'pinch') settlePinch(g);
-    if (g?.kind === 'handle' && g.moved) callbacks.current.onPreviewCancel?.();
+    if (g?.kind === 'tape' || (g?.kind === 'handle' && g.moved)) {
+      callbacks.current.onPreviewCancel?.();
+    }
     dragging.current = null;
     setDrag(null);
     setPanning(false);
@@ -1637,8 +1696,8 @@ export function TimeScroller({
   // a label it covers is hidden (its tick stays) and comes back once it moves on.
   const pillCovers = (labelY: number) =>
     phone && onScale && !rangeOn && Math.abs(labelY - playheadY) < PILL_LABEL_CLEAR_PX;
-  /** The edge the playhead lies beyond when it is scrolled out of view. */
-  const away = playheadSide(playheadY, height);
+  /** The edge the playhead lies beyond when it is scrolled out of view; a phone's never is. */
+  const away = phone ? null : playheadSide(playheadY, height);
   /** The off-screen playhead's pill: the view glides back to it, as the wheel glides. */
   const goToPlayhead = () => {
     stopMotion();
@@ -1741,7 +1800,13 @@ export function TimeScroller({
       }
       const type = event.pointerType;
       // In live the handle is at now, where the newest marks are: a mark there opens, it is not the handle.
-      if (onScale && !fromStrip && !(fromMark && live) && takesHandle(along, playheadY, type)) {
+      if (
+        !still &&
+        onScale &&
+        !fromStrip &&
+        !(fromMark && live) &&
+        takesHandle(along, playheadY, type)
+      ) {
         // The handle wins over a mark under it: it follows the finger, from where it is.
         if (fromMark) {
           capture(event.currentTarget, event.pointerId);
@@ -1812,6 +1877,10 @@ export function TimeScroller({
         if (edgeScroll(g.rawAlong, height + 2 * inset) !== 0) scrollAtEdge();
         return;
       }
+      if (g?.kind === 'tape' && g.id === event.pointerId) {
+        followTape(g, along);
+        return;
+      }
       if (g?.kind === 'pan' && g.id === event.pointerId) {
         const next = panTop(g.startTop, g.startAlong, along, view, height, bounds);
         g.lastTop = next;
@@ -1833,6 +1902,18 @@ export function TimeScroller({
         if (onMark.current === g.id) {
           capture(event.currentTarget, g.id);
           suppressClick.current = true;
+        }
+        if (still) {
+          const tape = {
+            kind: 'tape' as const,
+            id: g.id,
+            type: g.type,
+            startAlong: g.startAlong,
+            startAt: at,
+          };
+          gesture.current = tape;
+          followTape(tape, along);
+          return;
         }
         const velocity = new VelocityTracker();
         velocity.add(g.startedAt, g.startAlong);
@@ -1887,6 +1968,15 @@ export function TimeScroller({
         if (target === null) return;
         if (target === 'live') goLive();
         else pick(target);
+        return;
+      }
+      if (g.kind === 'tape') {
+        // Let go, the tape seeks where it stopped, as letting go of the handle does.
+        const target = dragging.current;
+        dragging.current = null;
+        setDrag(null);
+        if (target === 'live') goLive();
+        else if (target !== null) pick(target);
         return;
       }
       if (g.kind === 'pan') {

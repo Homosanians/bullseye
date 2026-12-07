@@ -193,7 +193,7 @@ import { TurnedEventSpecimen } from './TurnedEventSpecimen';
 import { AutotrackSpecimen } from './AutotrackSpecimen';
 import { ZonesSpecimen } from './ZonesSpecimen';
 import { PrivacyMaskSpecimen } from './PrivacyMaskSpecimen';
-import { PhoneRowSpecimen } from './PhoneRowSpecimen';
+import { PhonePlayerSpecimen } from './PhonePlayerSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
 import { NoWayHomeSpecimen } from './NoWayHomeSpecimen';
 import { PtzSwitchSpecimen } from './PtzSwitchSpecimen';
@@ -4262,10 +4262,10 @@ function PhoneRowPattern() {
   return (
     <Block
       id="phone-row"
-      title="One camera's phone row"
-      rule="One camera's bar on a phone held upright is one row that scrolls sideways; nothing is hidden behind “⋯”. After back a step, play/pause, forward a step, the speed, talk and the speaker come PTZ, LQ/HQ, Talk settings, clip and add to case, debug, help, camera settings and the event filter, each a 44 px target. The row snaps to its controls, shows no scrollbar, and the next control peeks out under a short fade while more is hidden. Full screen is an icon at the picture's bottom-right corner, never cut in half at the row's edge. The PTZ bar and a fallback's reason stand over the picture above the row, never inside it. patterns/live-timeline.md, The row of controls."
+      title="One camera on a phone"
+      rule="On a phone held upright one camera is the picture at the full width with nothing over it, one fixed row of five (the speaker, Hold to talk, PTZ, LQ/HQ and “⋯”, the same live and in Playback, talk's slot kept empty in Playback), then the time scroller standing up in the rest of the height. The scroller's playhead stands still a fifth from its top and the tape moves under the finger; its pill shows the time and a capsule at its right holds −10s, play/pause and, in Playback, +10s and the speed. PTZ puts a panel in the scroller's place: Click to move and Pick a target as chips, the notice line, the round pad with zoom beside it and the presets as chips. Full screen, Talk settings, clip, case, the event filter, camera settings, debug and help are rows of the “⋯” sheet. ; patterns/live-timeline.md, One camera is, top to bottom."
     >
-      <PhoneRowSpecimen />
+      <PhonePlayerSpecimen />
     </Block>
   );
 }
