@@ -8,7 +8,6 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MenuButton } from '../components/MenuButton';
-import { StatusDot } from '../components/StatusDot';
 import styles from './screens.module.css';
 import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 
@@ -29,8 +28,6 @@ export interface StageMoreRow {
   label: string;
   run?: () => void;
   held?: ReactNode;
-  /** Shown but not choosable: a state said in words (zones paused), or a command that is busy. */
-  disabled?: boolean;
 }
 
 /** The id of the row that opens the scroller's event filter. */
@@ -60,7 +57,6 @@ export function StageRow({
   ptz,
   quality,
   more,
-  moreMark,
 }: {
   name: string;
   children?: ReactNode;
@@ -70,11 +66,6 @@ export function StageRow({
   ptz?: Slot;
   quality?: ReactNode;
   more: readonly StageMoreRow[];
-  /**
-   * Something in the sheet of "⋯" needs a look (zones paused on a camera with no PTZ button): "⋯" carries the warning dot,
-   * and its name says why ("More controls, zones paused").
-   */
-  moreMark?: string;
 }) {
   const { t } = useTranslation();
   const bar = useRef<HTMLDivElement>(null);
@@ -95,7 +86,7 @@ export function StageRow({
         {slot('talk', talk)}
         {slot('ptz', ptz)}
         {slot('quality', quality)}
-        <StageMore name={name} rows={more} mark={moreMark} />
+        <StageMore name={name} rows={more} />
       </div>
     </div>
   );
@@ -117,35 +108,24 @@ function slot(id: string, content: Slot) {
  * a popover a button opens stands at "⋯"). Which rows there are is read from what is held, as it
  * comes and goes.
  */
-function StageMore({
-  name,
-  rows,
-  mark,
-}: {
-  name: string;
-  rows: readonly StageMoreRow[];
-  mark?: string;
-}) {
+function StageMore({ name, rows }: { name: string; rows: readonly StageMoreRow[] }) {
   const setSlot = useContext(StageMenuSlotContext)?.set;
   const holder = useRef<HTMLSpanElement>(null);
   const present = useHeldButtons(holder);
   const button = (id: string) =>
     holder.current?.querySelector<HTMLButtonElement>(`[data-held="${id}"] button`) ?? null;
-  const shown = rows.filter(
-    (row) => row.run !== undefined || row.disabled === true || present.has(row.id),
-  );
+  const shown = rows.filter((row) => row.run !== undefined || present.has(row.id));
   return (
     <span className={styles.stageMoreSlot} data-slot="more">
       <MenuButton
-        label={mark === undefined ? 'More controls' : `More controls, ${mark}`}
+        label="More controls"
         menuLabel={name}
         sheet
         className={styles.stageMore}
         options={shown.map((row) => ({
           value: row.id,
           label: row.label,
-          disabled:
-            row.disabled === true || (row.run === undefined && present.get(row.id) === true),
+          disabled: row.run === undefined && present.get(row.id) === true,
         }))}
         onChoose={(id) => {
           const row = rows.find((each) => each.id === id);
@@ -153,7 +133,6 @@ function StageMore({
           else button(id)?.click();
         }}
       />
-      {mark !== undefined && <StatusDot tone="warning" className={styles.stageButtonMark} />}
       <span ref={holder} className={styles.stageHeld}>
         {rows.map((row) =>
           row.id === EVENTS_ROW ? (

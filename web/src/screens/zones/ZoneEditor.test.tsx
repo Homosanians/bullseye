@@ -579,7 +579,7 @@ test('a camera with no way home and no idle time warns that its zones stay pause
   const button = await within(zones).findByRole('button', { name: GO_HOME_NAME });
   await waitFor(() => {
     expect(button).toHaveAccessibleDescription(
-      /set it to the camera’s own return time, or its zones stay paused after every move until someone resumes them on Live/,
+      /set it to the camera’s own return time, or its zones stay paused after every move/,
     );
   });
 });

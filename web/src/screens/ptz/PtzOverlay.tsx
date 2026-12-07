@@ -3,7 +3,6 @@ import { House, Minus, Plus, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
-import { PHONE_UPRIGHT_QUERY } from '../../breakpoints';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { shortcutKey } from '../shortcutKey';
 import { ButtonPad } from './PtzButtonPad';
@@ -11,7 +10,6 @@ import { keyVelocity, knobOffset, padVelocity, zoomKeyVelocity, ZOOM_SPEED } fro
 import styles from './ptz.module.css';
 import { CENTRE_HINT, PHONE_CENTRE_HINT, UNREACHABLE_LABEL } from './ptzText';
 import type { PtzControl } from './usePtz';
-import { ZonesNotice, stuckAwayOf } from './ZonesStatus';
 
 /** On a phone the controls fade after this long without use, and come back with a tap. */
 export const PHONE_HIDE_MS = 5000;
@@ -327,9 +325,6 @@ function HomeButton({ control, disabled }: { control: PtzControl; disabled: bool
 export function PtzOverlay({ control }: { control: PtzControl }) {
   const { offer, blocked, notice, unreachable } = control;
   const phone = useMediaQuery(PHONE_QUERY);
-  // A phone held upright has no room for the zones' words in its row (PTZ carries their dot): the opened controls say them.
-  const upright = useMediaQuery(PHONE_UPRIGHT_QUERY);
-  const away = upright ? stuckAwayOf(control) : undefined;
   const [awake, setAwake] = useState(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -448,7 +443,6 @@ export function PtzOverlay({ control }: { control: PtzControl }) {
       >
         {notice}
       </Status>
-      {away !== undefined && <ZonesNotice away={away} />}
       {/* H goes home from anywhere in the controls (the pad, the lens buttons, Home itself). */}
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- a key handler on the group of controls that each take keys themselves */}
       <div className={styles.ptzControls} onKeyDown={onHomeKey}>

@@ -34,7 +34,7 @@ export function autoFollowText(rule: CameraFollowRule | null, t: Translate): str
  */
 export function zonesPausedText(left: number | null, t: Translate): string {
   if (left === null) return t('liveFollow.zonesPaused');
-  // Run out: Bullseye resumes them at its next idle check (a second at most), so never "0:00".
+  // Run out: Bullseye resumes the zones at its next idle check (a second at most), so never "0:00".
   if (left <= 0) return t('liveFollow.zonesResuming');
   const seconds = Math.ceil(left / 1000);
   const time = `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, '0')}`;

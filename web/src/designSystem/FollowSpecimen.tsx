@@ -8,7 +8,6 @@ import { StatusDot } from '../components/StatusDot';
 import { Switch } from '../components/Switch';
 import { FollowBadge, FollowBracket } from '../screens/ptz/FollowLayer';
 import { noteAutotrack } from '../screens/ptz/followWords';
-import { ZonesNotice, ZonesStatus } from '../screens/ptz/ZonesStatus';
 import type { FollowControl } from '../screens/ptz/useFollow';
 import ptz from '../screens/ptz/ptz.module.css';
 import tile from '../screens/screens.module.css';
@@ -271,58 +270,39 @@ export function FollowPickSpecimen() {
  * A camera that can't find its way home (it stayed away for hours, its zones paused, with no word on Live).
  */
 
-/** The wide live bar's start, as `StageControls` draws it: the time, then the zones' status beside it. */
-function StuckBar({ resumeAt }: { resumeAt: number | null }) {
+/** The PTZ button of the bar carrying the paused zones' dot, as `StageControls` draws it: its name and tooltip say the rest. */
+function MarkedPtz() {
   return (
-    <div className={tile.stageBar}>
-      <span className={tile.stageTime}>
-        <time>14:03:10</time>
-      </span>
-      <ZonesStatus away={{ resumeAt, busy: false, onHome: noop }} />
-    </div>
+    <button
+      type="button"
+      className={tile.stageButton}
+      aria-label="PTZ, zones paused"
+      title="Zones resume in 1:23. Show the PTZ controls: a pad, optical zoom and presets."
+      aria-pressed={false}
+      data-marked=""
+    >
+      <Icon icon={Joystick} />
+      <StatusDot tone="warning" className={tile.stageButtonMark} />
+    </button>
   );
 }
 
 /**
- * The one-camera view of a camera whose position is unknown, said off the picture: on a wide bar a status beside the time,
- * "Zones resume in 1:23" counting down (or "Zones paused", the dot alone on a narrow bar), that opens the reason and It's home,
- * resume zones; on a phone held
- * upright a warning dot on PTZ, and the opened PTZ controls' line with the same words and action.
+ * The one-camera view of a camera whose position is unknown (far too much UI): one small warning dot on the
+ * PTZ button, on the wide bar and in the phone's row alike, named "PTZ, zones paused", the time to resume in its tooltip only.
  */
 function StuckRight() {
-  const [resumeAt] = useState(() => Date.now() + 83_000);
   return (
     <div className={styles.stack}>
-      {/* Drawn as a wide bar's (no tile container): the page's column is narrower than a laptop's stage. */}
-      <figure
-        className={tile.tile}
-        style={{ containerType: 'normal' }}
-        aria-label="Front door, its zones paused"
-      >
+      <figure className={tile.tile} aria-label="Front door, its zones paused">
         <Caption />
-        <StuckBar resumeAt={resumeAt} />
-      </figure>
-      {/* A bar under 880 px: the dot alone, the words its name, its tooltip and its popover's first line. */}
-      <figure className={tile.tile} aria-label="Front door, its zones paused with no idle time">
-        <Caption />
-        <StuckBar resumeAt={null} />
-      </figure>
-      <figure className={tile.tile} aria-label="Front door on a phone, PTZ opened">
-        <Caption />
-        <div className={ptz.ptzOverlay}>
-          <ZonesNotice away={{ resumeAt, busy: false, onHome: noop }} />
-        </div>
         <div className={tile.stageBar}>
-          <button
-            type="button"
-            className={tile.stageButton}
-            aria-label="PTZ, zones paused"
-            aria-pressed
-            data-marked=""
-          >
-            <Icon icon={Joystick} />
-            <StatusDot tone="warning" className={tile.stageButtonMark} />
-          </button>
+          <span className={tile.stageTime}>
+            <time>14:03:10</time>
+          </span>
+          <span className={tile.stageBarEnd}>
+            <MarkedPtz />
+          </span>
         </div>
       </figure>
     </div>
@@ -330,8 +310,8 @@ function StuckRight() {
 }
 
 /**
- * The counter-example: the zones' status drawn over the picture, a chip under the camera's name with
- * its button inside, covering the camera's own clock.
+ * The counter-examples: the zones' status drawn over the picture, a chip under the
+ * camera's name over its own clock; and words and an action for it on the bar.
  */
 function StuckWrong() {
   return (
@@ -347,6 +327,24 @@ function StuckWrong() {
           </span>
         </div>
       </figure>
+      <figure
+        className={tile.tile}
+        aria-label="Front door, words and an action for the zones on the bar"
+      >
+        <Caption />
+        <div className={tile.stageBar}>
+          <span className={tile.stageTime}>
+            <time>14:03:10</time>
+          </span>
+          <span className={tile.stageTime}>
+            <StatusDot tone="warning" />
+            Zones resume in 1:23
+          </span>
+          <Button variant="secondary" onClick={noop}>
+            It’s home, resume zones
+          </Button>
+        </div>
+      </figure>
     </div>
   );
 }
@@ -356,11 +354,11 @@ export function FollowStuckSpecimen() {
     <DoDont
       good={{
         example: <StuckRight />,
-        why: 'off the picture: beside the time on the bar, “Zones resume in 1:23” counting down to when Bullseye resumes the zones by itself (“Zones paused” with no idle time), its press opening the reason and It’s home, resume zones; on a phone a warning dot on PTZ, the line and the action in the opened PTZ controls.',
+        why: 'one small warning dot on the PTZ button, on the wide bar and in the phone row alike: its name says “PTZ, zones paused”, its tooltip when they resume. Nothing else.',
       }}
       bad={{
         example: <StuckWrong />,
-        why: 'zones status drawn over the picture: a chip under the camera’s name, over the camera’s own clock, with its button inside; or the state said twice, or a camera silently stuck away, its zones paused for hours with no word on Live.',
+        why: 'zones status drawn over the picture, a chip under the camera’s name over its own clock; or words or an action for it on the bar, a popover, a line in the PTZ controls.',
       }}
     />
   );

@@ -61,7 +61,7 @@ import { ZoomBadge, ZoomMinimap } from './ZoomControl';
 import { liveHref } from './liveAddress';
 import { PtzCalibrationMark, PtzCalibrationPanel } from './ptz/PtzCalibrationPanel';
 import { FollowBadge, FollowBracket } from './ptz/FollowLayer';
-import { stuckAwayOf } from './ptz/ZonesStatus';
+import { zonesPausedText } from './ptz/FollowStatus';
 import { useCameraFollowRule } from './ptz/FollowStatus';
 import { PtzLayer } from './ptz/PtzLayer';
 import { ZoneStageHost, type ZoneStage } from './zones/zoneStage';
@@ -1796,13 +1796,20 @@ export function LiveTile({
                   onChange: ptz.setShown,
                   lens: ptz.offer.zoom,
                   control: ptz,
-                  // On a phone held upright the row has no room for the zones' words: PTZ carries their dot.
+                  // Its zones paused (position unknown): one small dot on PTZ, the time to resume in its tooltip only.
                   status: ptz.positionUnknown
-                    ? { tone: 'warning', label: t('liveFollow.zonesPaused') }
+                    ? {
+                        tone: 'warning',
+                        name: t('liveFollow.ptzZonesPaused'),
+                        tip: (now: number) =>
+                          zonesPausedText(
+                            ptz.zonesResumeAt === null ? null : ptz.zonesResumeAt - now,
+                            t,
+                          ),
+                      }
                     : undefined,
                 }
           }
-          zones={stuckAwayOf(ptz)}
           announce={grid?.announce}
           speaker={speaking ? speaker('bar') : undefined}
           talk={

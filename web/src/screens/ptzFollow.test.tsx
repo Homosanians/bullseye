@@ -862,7 +862,7 @@ function expectOnlyTheDot() {
   const group = screen.queryByTestId('follow-badge-group');
   expect(group?.textContent ?? '').not.toMatch(/zones/i);
   const bar = screen.getByRole('toolbar', { name: 'Controls of Yard' });
-  expect(bar.textContent ?? '').not.toMatch(/zones/i);
+  expect(bar.textContent).not.toMatch(/zones/i);
   expect(screen.queryByTestId('ptz-position-unknown')).toBeNull();
   expect(screen.queryByRole('button', { name: /resume zones/i, hidden: true })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Camera is home', hidden: true })).toBeNull();

@@ -1697,7 +1697,7 @@ test('on a phone a camera whose zones are paused marks PTZ with a warning dot, a
   fireEvent.click(button);
   await screen.findByRole('application', { name: 'PTZ pad' }, LATE);
   expect(screen.queryByTestId('ptz-zones-notice')).toBeNull();
-  expect(screen.getByTestId('ptz-overlay').textContent ?? '').not.toMatch(/zones/i);
+  expect(screen.getByTestId('ptz-overlay').textContent).not.toMatch(/zones/i);
   expect(screen.queryByRole('button', { name: /resume zones/i, hidden: true })).toBeNull();
 });
 

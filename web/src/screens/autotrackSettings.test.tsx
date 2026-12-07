@@ -1162,7 +1162,7 @@ async function openNoWayHome(returnHomeAfter: number | null) {
 }
 
 const NO_IDLE_TIME =
-  /Set Return home after idle to the camera’s own return time, or its zones stay paused after every move until someone resumes them on Live./;
+  /Set Return home after idle to the camera’s own return time, or its zones stay paused after every move\./;
 
 test('a camera with no way home and no idle time warns on its PTZ card', async () => {
   viewport(1440);

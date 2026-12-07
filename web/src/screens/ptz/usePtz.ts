@@ -218,10 +218,6 @@ export interface PtzControl {
   zonesResumeAt: number | null;
   /** The camera has a privacy mask, so it offers no pad, zoom or click to move: Live says why instead. */
   masked: boolean;
-  /** "It's home, resume zones": counts the camera home again on this person's word; nothing moves. */
-  confirmHome: () => void;
-  /** True while "It's home, resume zones" is on its way: the button is busy. */
-  confirmingHome: boolean;
   /** The capabilities again (after a self-test). */
   reload: () => void;
   /** Reports a failed command: a 409 `ptz-busy` blocks the pad, anything else is the notice. */
@@ -290,7 +286,6 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   const [unreachable, setUnreachable] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [prefs, setPrefs] = useState<PtzPrefs>(DEFAULT_PREFS);
-  const [confirmingHome, setConfirmingHome] = useState(false);
   /** When the zones resume, on this browser's clock: anchored as the box's answer came (a kept answer has none). */
   const [zonesResumeAt, setZonesResumeAt] = useState<number | null>(null);
 
@@ -590,20 +585,6 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     setAttempt((count) => count + 1);
   }, []);
 
-  const confirmHome = useCallback(() => {
-    setConfirmingHome(true);
-    api.confirmPtzHome(deviceId).then(
-      () => {
-        setConfirmingHome(false);
-        setAttempt((count) => count + 1);
-      },
-      (error: unknown) => {
-        setConfirmingHome(false);
-        failRef.current(error);
-      },
-    );
-  }, [api, deviceId]);
-
   // A camera with no way home never follows, whatever its settings say (`AutotrackDefault`).
   const noWayHome = caps?.noWayHome === true;
   const autotrack = prefs.autotrack && !noWayHome;
@@ -658,8 +639,6 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     positionUnknown: stuck,
     zonesResumeAt: stuck && !gaveUp ? zonesResumeAt : null,
     masked: enabled && caps !== null && caps.hasPtz && caps.masked === true,
-    confirmHome,
-    confirmingHome,
     reload,
     fail,
     deviceId,

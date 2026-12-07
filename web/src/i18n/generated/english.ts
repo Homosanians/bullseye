@@ -1392,7 +1392,7 @@ export const english = {
       noWayHome:
         "Bullseye has no home for this camera: it can't say where it points, and its own home did not pass the PTZ test. Set where it goes home, and when, in the camera's own app.",
       noIdleTime:
-        'Set Return home after idle to the camera’s own return time, or its zones stay paused after every move until someone resumes them on Live.',
+        'Set Return home after idle to the camera’s own return time, or its zones stay paused after every move.',
     },
     ptzSwitch: {
       label: 'PTZ controls',
@@ -1406,15 +1406,9 @@ export const english = {
     },
     liveFollow: {
       zonesResumeIn: 'Zones resume in {time}',
-      zonesResumeHint:
-        "Bullseye moved this camera and it can't say where it points, so its zones are paused. They resume by themselves once it has been left alone for its Return home after idle time.",
       zonesResuming: 'Resuming zones',
       zonesPaused: 'Zones paused',
-      zonesPausedHint:
-        "Bullseye can't tell where this camera points, so its zones are paused until you resume them.",
-      resumeZones: "It's home, resume zones",
-      resumeZonesHint:
-        'Turn the camera to its home view first, in its own app if need be. Then this tells Bullseye it is home, and its zones apply again.',
+      ptzZonesPaused: 'PTZ, zones paused',
       toggle: 'Pick a target',
       toggleHint:
         "Pick a target: while on, a click or a tap on a person or a vehicle in the picture makes the camera follow them. It is off whenever the page opens. Follow automatically, on the camera's Autotrack card, starts follows by itself without it. A press of any PTZ control takes the camera back and ends the follow.",
