@@ -13,7 +13,7 @@ import { StageOverflow } from './StageOverflow';
 import { StageRow } from './StageRow';
 import { StatsButton } from './StatsOverlay';
 import { useStageKeys } from './stageKeys';
-import { PtzBarControls } from './ptz/PtzBarControls';
+import { PtzBarControls, ptzBarHasControls } from './ptz/PtzBarControls';
 import { CENTRE_HINT } from './ptz/ptzText';
 import type { PtzControl } from './ptz/usePtz';
 import { NO_FIGURE, useFullscreen, type FullscreenControl } from './useFullscreen';
@@ -330,7 +330,10 @@ export function StageControls({
   const compact = useMediaQuery(PHONE_UPRIGHT_QUERY);
   // Click to move and Presets: in the row on a wide bar, over the picture above the row on a phone
   // held upright.
-  const ptzBar = ptz?.shown === true && ptz.control && <PtzBarControls control={ptz.control} />;
+  // Only where the bar holds a control: a pad-only camera leaves no empty tray over the picture.
+  const ptzBar = ptz?.shown === true && ptz.control && ptzBarHasControls(ptz.control) && (
+    <PtzBarControls control={ptz.control} />
+  );
   const ptzToggle = ptz && (
     <button
       type="button"

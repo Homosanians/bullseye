@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using Bullseye.Control.Domain.Ptz;
-using Bullseye.Control.Domain.Settings;
 
 namespace Bullseye.Control.Host.Ptz;
 
@@ -30,28 +29,18 @@ public sealed partial class PtzService
         cameras.Find(cameraId) is { } camera && store.Capabilities(cameraId) is { } stored && Effective(camera, stored).NoWayHome;
 
     /// <summary>
-    /// The idle time after which the camera is sent home, or counted home with no way home (<c>ptz.return_home_after</c>); null when nothing happens after
-    /// idle: the setting is 0, or its PTZ controls are off and it has a way home. <see cref="PtzIdleHome"/> and the capabilities' countdown both read it.
+    /// How long until Bullseye counts a camera with no way home home again by itself, and its zones resume: its idle time after it was left alone (the end of a
+    /// lease still held counts as that moment), by <see cref="PtzIdleHome.ReturnHomeAfter"/>'s rule. Null while its position is known, with no idle time,
+    /// when nothing counts it home, or for a service built without settings (which then says nothing rather than guess).
     /// </summary>
-    public TimeSpan? ReturnHomeAfter(string cameraId)
+    private TimeSpan? ZonesResumeIn(string cameraId, PtzCapabilities caps)
     {
-        if (settings is null)
+        if (!PositionUnknown(cameraId, caps) || settings?.Resolve(cameraId).Settings is not { } resolved)
         {
             return null;
         }
 
-        EffectiveSettings resolved = settings.Resolve(cameraId).Settings;
-        TimeSpan after = resolved.PtzReturnHomeAfter;
-        return after <= TimeSpan.Zero || (!resolved.PtzEnabled && !NoWayHome(cameraId)) ? null : after;
-    }
-
-    /// <summary>
-    /// How long until Bullseye counts a camera with no way home home again by itself, and its zones resume: its idle time after it was left alone (the end of a
-    /// lease still held counts as that moment). Null while its position is known, with no idle time, or when nothing counts it home.
-    /// </summary>
-    private TimeSpan? ZonesResumeIn(string cameraId, PtzCapabilities caps)
-    {
-        if (!PositionUnknown(cameraId, caps) || ReturnHomeAfter(cameraId) is not { } after || leases.AloneFrom(cameraId) is not { } alone)
+        if (PtzIdleHome.ReturnHomeAfter(resolved.PtzReturnHomeAfter, resolved.PtzEnabled, caps.NoWayHome) is not { } after || leases.AloneFrom(cameraId) is not { } alone)
         {
             return null;
         }

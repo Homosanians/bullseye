@@ -1408,6 +1408,7 @@ export const english = {
       zonesResumeIn: 'Zones resume in {time}',
       zonesResumeHint:
         "Bullseye moved this camera and it can't say where it points, so its zones are paused. They resume by themselves once it has been left alone for its Return home after idle time.",
+      zonesResuming: 'Resuming zones',
       zonesPaused: 'Zones paused',
       zonesPausedHint:
         "Bullseye can't tell where this camera points, so its zones are paused until you resume them.",

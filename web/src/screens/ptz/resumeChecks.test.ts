@@ -56,24 +56,31 @@ test('a read that fails (nothing new comes back) is tried again, each wait longe
   expect(reread).toHaveBeenCalledTimes(2);
 });
 
-test('an answer that still says it is due is asked again too', () => {
+test('an answer that still says it is due (the same moment kept) is asked again, after the longer wait', () => {
   const { reread, hook } = rig(1_000);
   act(() => {
     vi.advanceTimersByTime(1_000 + RESUME_CHECK_MS);
   });
-  // Bullseye answered: 0 ms left, its idle check not run yet.
-  hook.rerender({ at: Date.now(), stuck: true });
+  // Bullseye answered 0 ms left, its idle check not run yet: usePtz keeps the same moment.
+  hook.rerender({ at: 1_000, stuck: true });
   act(() => {
-    vi.advanceTimersByTime(2 * RESUME_CHECK_MS);
+    vi.advanceTimersByTime(2 * RESUME_CHECK_MS - 1);
+  });
+  expect(reread).toHaveBeenCalledTimes(1);
+  act(() => {
+    vi.advanceTimersByTime(1);
   });
   expect(reread).toHaveBeenCalledTimes(2);
 });
 
 test('once the checks run out it gives up, and a new countdown starts them again', () => {
   const { reread, hook } = rig(0);
-  act(() => {
-    vi.advanceTimersByTime(60_000);
-  });
+  // Step by step, so that each check's render arms the next one.
+  for (let step = 0; step < 6; step += 1) {
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+  }
   expect(reread).toHaveBeenCalledTimes(RESUME_CHECKS);
   expect(hook.result.current).toBe(true);
 

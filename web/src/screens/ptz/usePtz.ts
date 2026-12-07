@@ -21,6 +21,7 @@ import {
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { describeError } from '../errors';
 import { forgetCachedCaps, readCachedCaps, writeCachedCaps } from './capsCache';
+import { useResumeChecks } from './resumeChecks';
 import { PtzHold } from './ptzHold';
 
 const SHOWN_KEY = 'bullseye.ptzShown';
@@ -56,10 +57,6 @@ export const TARGET_MS = 900;
 export const STEERING_LINGER_MS = 5000;
 /** How long the pad stays off when the server does not say. */
 const BLOCKED_DEFAULT_S = 5;
-/** How long after the zones should have resumed the box is asked again: its idle check runs once a second. */
-const RESUME_CHECK_MS = 1500;
-/** How many times the box is asked again while the countdown is over and the camera still away: then it is left to the next read. */
-const RESUME_CHECKS = 3;
 
 /** What this page last chose, for a browser whose storage refuses: the choice then lasts until the page is closed. */
 let remembered = false;
@@ -273,8 +270,15 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
       (read) => {
         if (!current) return;
         writeCachedCaps(deviceId, read);
-        setZonesResumeAt(
-          typeof read.zonesResumeInMs === 'number' ? Date.now() + read.zonesResumeInMs : null,
+        const now = Date.now();
+        const inMs = read.zonesResumeInMs;
+        // Still due (Bullseye's idle check has not run yet): the same moment, so its re-reads go on counting.
+        setZonesResumeAt((was) =>
+          typeof inMs !== 'number'
+            ? null
+            : inMs <= 0 && was !== null && was <= now
+              ? was
+              : now + inMs,
         );
         setAnswer((was) =>
           was?.id === deviceId &&
@@ -583,28 +587,9 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     caps !== null &&
     (usable || caps.switchedOff === true) &&
     caps.positionUnknown === true;
-  // Once the zones should have resumed, the box is asked again (its idle check runs once a second), a few times at most:
-  // a state always ends, and a countdown never stays at 0:00.
-  const pastDue = useRef(0);
-  useEffect(() => {
-    if (!stuck || zonesResumeAt === null) {
-      pastDue.current = 0;
-      return;
-    }
-    const left = zonesResumeAt - Date.now();
-    if (left <= 0) pastDue.current += 1;
-    else pastDue.current = 0;
-    if (pastDue.current > RESUME_CHECKS) return;
-    const timer = setTimeout(
-      () => {
-        setAttempt((count) => count + 1);
-      },
-      Math.max(left, 0) + RESUME_CHECK_MS,
-    );
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [stuck, zonesResumeAt]);
+  // Once the zones should have resumed, Bullseye is asked again, also after a failed read, a few times at most: then the
+  // chip says "Zones paused" (a state always ends; never a countdown stuck at its end).
+  const gaveUp = useResumeChecks(stuck, zonesResumeAt, reload);
 
   return {
     caps: enabled && usable ? caps : null,
@@ -635,7 +620,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
     goHome,
     // Also a camera whose PTZ controls were switched off away from home and could not be taken there: nothing to move, but its zones wait for this word.
     positionUnknown: stuck,
-    zonesResumeAt: stuck ? zonesResumeAt : null,
+    zonesResumeAt: stuck && !gaveUp ? zonesResumeAt : null,
     masked: enabled && caps !== null && caps.hasPtz && caps.masked === true,
     confirmHome,
     confirmingHome,
