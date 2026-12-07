@@ -904,6 +904,38 @@
   overflow-wrap: anywhere;
 }
 
+/*
+ * A camera stuck away (patterns/live-timeline.md, A camera that can't find its way home says so): one chip, its words and
+ * "It's home, resume zones" under them, both at its right edge, so the chip is no wider than its button. It stands in a row
+ * under the tile's name (screens.module.css, [data-stuck]) and may take the tile's width less its inset, so its button never
+ * sticks out of it; the countdown's figures are tabular, so the chip keeps its width as they change.
+ */
+.zonesChip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+  padding-block: var(--space-1);
+}
+
+.followGroup[data-rule]:has(.zonesChip) {
+  max-width: calc(100% - 2 * var(--space-1));
+}
+
+/* The button keeps the control's height (44 px on a phone) and, as the last resort, wraps its label to two lines inside it. */
+.zonesChip > button {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: var(--size-control);
+  white-space: normal;
+  text-align: center;
+}
+
+.zonesChipText {
+  font-variant-numeric: tabular-nums;
+}
+
 /* The end of a follow, said once in the badge's place: the PTZ notice (.ptzNotice), one short line that wraps. */
 .followEnd {
   max-width: 40ch;

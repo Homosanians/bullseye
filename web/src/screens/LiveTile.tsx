@@ -1643,7 +1643,13 @@ export function LiveTile({
           follow={ptz.followable ? follow : undefined}
           autoFollow={autoFollow}
           away={
-            ptz.positionUnknown ? { busy: ptz.confirmingHome, onHome: ptz.confirmHome } : undefined
+            ptz.positionUnknown
+              ? {
+                  resumeAt: ptz.zonesResumeAt,
+                  busy: ptz.confirmingHome,
+                  onHome: ptz.confirmHome,
+                }
+              : undefined
           }
         />
       )}
@@ -1777,7 +1783,12 @@ export function LiveTile({
               fallback:
                 fallbackReason === null
                   ? undefined
-                  : { reason: fallbackReason, retry: retryable ? retrySwitch : undefined },
+                  : {
+                      reason: fallbackReason,
+                      retry: retryable ? retrySwitch : undefined,
+                      // Slow is no failure: the main stream takes over by itself, so the dot on HQ says it alone.
+                      quiet: note?.reason === 'slow',
+                    },
             }
           }
           ptz={

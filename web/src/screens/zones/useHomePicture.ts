@@ -20,7 +20,7 @@ export const HOME_NOT_YET = 'No picture recorded at home yet. Refresh in a minut
 export const HOME_NONE = 'This camera has no home position, so the picture cannot be taken there.';
 /** The same, for such a camera whose Return home after idle is 0: nothing counts it home after a move. */
 export const HOME_OWN_NO_IDLE_TIME =
-  'This camera goes home by itself, as set up in its own app, so Bullseye can’t take it there for the picture. Its Return home after idle is 0: set it to the camera’s own return time, or its zones stay paused after every move until Camera is home.';
+  'This camera goes home by itself, as set up in its own app, so Bullseye can’t take it there for the picture. Its Return home after idle is 0: set it to the camera’s own return time, or its zones stay paused after every move until someone resumes them on Live.';
 export const HOME_OWN =
   'This camera goes home by itself, as set up in its own app, so Bullseye can’t take it there for the picture. Its zones pause while it is moved and resume once it has been left alone for its Return home after idle time.';
 const HOME_REFUSED = 'The camera did not go home.';
