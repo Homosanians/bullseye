@@ -272,7 +272,7 @@ jobs:
     name: Web - Lint
     if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
-    timeout-minutes: 10
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: web
@@ -287,8 +287,11 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Install
         run: npm ci --ignore-scripts
-      # ESLint, then the Prettier check.
+      # ESLint, then the Prettier check. The type-aware rules hold the whole TypeScript program: tsc alone takes about
+      # 1.95 GB, and ESLint needs about 3 GB of heap in all, over Node's default of about 2 GB on this 4 GB runner.
       - name: Lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=3072
         run: npm run lint
 
   web-test:
