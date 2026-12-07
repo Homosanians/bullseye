@@ -96,6 +96,64 @@ async function rankedResults(): Promise<HTMLElement[]> {
 
 const address = () => new URLSearchParams(window.location.hash.split('?')[1]);
 
+test('a sentence search that failed says so in Bullseye’s words with Try again, never the box’s own', async () => {
+  const mock = createMockControlPlane(NOW, { modelsFor: ['smart_search'] });
+  const state = { failing: true };
+  const api = createApiClient({
+    fetch: (input, init) =>
+      state.failing && input.includes('/smart-search/search')
+        ? Promise.resolve(
+            new Response(
+              JSON.stringify({
+                type: 'urn:bullseye:problem:internal',
+                title: 'Something failed on the server',
+                status: 500,
+                detail: 'Trace 0af7651916cd43dd8448eb211c80319c.',
+              }),
+              { status: 500, headers: { 'Content-Type': 'application/problem+json' } },
+            ),
+          )
+        : mock.fetch(input, init),
+  });
+  await api.updateSettings({ values: { 'analysis.smart_search': true } });
+  const user = renderEvents(api, `?show=all&describe=${encodeURIComponent('red jacket')}`);
+
+  const alert = await screen.findByRole('alert');
+  await waitFor(() => {
+    expect(alert).toHaveTextContent('Bullseye could not run this search.');
+  });
+  expect(alert).not.toHaveTextContent(/Something failed on the server|Trace/);
+
+  state.failing = false;
+  await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+  expect((await rankedResults()).length).toBeGreaterThan(0);
+}, 120_000);
+
+test('words the box cannot search are said plainly, with Clear the words, never Try again', async () => {
+  // An address made elsewhere (a bookmark, a link) can hold more than the field takes: 201 characters.
+  const { api } = await box();
+  const user = renderEvents(api, `?show=all&describe=${'a'.repeat(201)}`);
+
+  await waitFor(() => {
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'These words cannot be searched. Use at most 200 characters.',
+    );
+  });
+  const alert = screen.getByRole('alert');
+  // Trying again would be refused again; the box's own words never show.
+  expect(within(alert).queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(alert).not.toHaveTextContent(/could not run|At most 200 characters/);
+
+  await user.click(within(alert).getByRole('button', { name: 'Clear the words' }));
+  // The search runs again without them: the address drops them, and the results come instead of the alert.
+  await waitFor(() => {
+    expect(address().has('describe')).toBe(false);
+  });
+  await waitFor(() => {
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+}, 120_000);
+
 test('while older footage is reindexed, the results say so with its progress and still show', async () => {
   const { api } = await box();
   renderEvents(api, `?show=all&describe=${encodeURIComponent('red jacket')}`);

@@ -2243,6 +2243,13 @@ export const english = {
     },
     search: {
       results: 'Results',
+      failed: 'Bullseye could not run this search.',
+      tryAgain: 'Try again',
+      plateRefused:
+        'This plate cannot be searched. Use up to 32 letters or digits; ? is one character and * any run.',
+      clearPlate: 'Clear the plate',
+      moduleOff: '{module} is off, so Bullseye cannot search by it.',
+      switchModuleOn: 'Switch {module} on',
     },
   },
   smart_search: {
@@ -2379,8 +2386,10 @@ export const english = {
       results: 'Results',
       none: 'Nothing matches',
       noneHint: 'Try other words, a longer time range or fewer filters.',
-      failed: 'Search failed. {reason}.',
+      failed: 'Bullseye could not run this search.',
       tryAgain: 'Try again',
+      wordsRefused: 'These words cannot be searched. Use at most {max} characters.',
+      clearWords: 'Clear the words',
       reasonAttribute: '{attribute}: {value}, {strength} {score}',
       reasonDescribes: 'Matches your words, {strength} {score}',
       reasonSimilar: 'Looks similar, {strength} {score}',

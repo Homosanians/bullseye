@@ -1020,6 +1020,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     const faceEvents = facesOn ? faces.searchEvents() : [];
     const faceObjects = new Set(faceEvents.map((one) => one.details.objectId));
     return {
+      on: { plates: platesOn, faces: facesOn },
       events: [
         ...faceEvents,
         ...(platesOn ? reads : []).map((read) => ({

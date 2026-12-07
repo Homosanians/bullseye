@@ -4,7 +4,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
-import type { BoxEventModel, EventHit, EventKind } from '../../api/types';
+import facesManifest from '../../modules/faces/manifest.json';
+import {
+  PROBLEM_MODULE_OFF,
+  type BoxEventModel,
+  type EventHit,
+  type EventKind,
+} from '../../api/types';
 import { chooseTime, timeField } from '../../test/chooseTime';
 import { LiveSocketContext } from '../../video/context';
 import { FakeSocket } from '../../video/fakes';
@@ -695,12 +701,78 @@ test('the empty and the error states say what to do', async () => {
   const user = userEvent.setup();
   const alert = await screen.findByRole('alert');
   await waitFor(() => {
-    expect(alert).toHaveTextContent('Search failed. The search is down.');
+    expect(alert).toHaveTextContent('Bullseye could not run this search.');
   });
+  // The server's own words never reach the screen.
+  expect(alert).not.toHaveTextContent('The search is down');
   state.failing = false;
   await user.click(screen.getByRole('button', { name: 'Try again' }));
   await loaded();
 });
+
+test.each([
+  ['plate text', '?show=all&text=AB12', 'analysis.plates', 'Licence plates', 'plates'],
+  ['a person', '?show=all&person=p-1', 'analysis.face_recognition', 'Face recognition', 'faces'],
+])(
+  'a search by %s whose module the box says is off names the module, with the way to its tab, never that the field is wrong',
+  async (_asked, path, setting, name, module) => {
+    // The page read the module as on; the box has it off since (switched off elsewhere), and answers module-off.
+    const box = createMockControlPlane(
+      NOW,
+      module === 'faces' ? { catalogued: facesManifest.models } : {},
+    );
+    const api = createApiClient({
+      fetch: (input, init) =>
+        input.includes('/search/events')
+          ? Promise.resolve(
+              new Response(
+                JSON.stringify({
+                  type: PROBLEM_MODULE_OFF,
+                  title: `${name} is off`,
+                  status: 409,
+                  detail: `Switch ${name} on for a camera to search by it.`,
+                  module,
+                  errors: [
+                    {
+                      path: path.includes('text') ? 'text' : 'person',
+                      message: 'The condition needs its module switched on for a camera first.',
+                    },
+                  ],
+                }),
+                { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+              ),
+            )
+          : box.fetch(input, init),
+    });
+    // Faces are switched on per camera, plates for the box.
+    const values = { [setting]: true };
+    await (module === 'faces'
+      ? api.updateCameraSettings('gate', { values })
+      : api.updateSettings({ values }));
+    render(
+      <ApiContext value={api}>
+        <LiveSocketContext value={(url) => new FakeSocket(url)}>
+          <Events area={area} path={eventsPathOf(path)} />
+        </LiveSocketContext>
+      </ApiContext>,
+    );
+
+    // Drawn once the modules are read, for the module's name.
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        `${name} is off, so Bullseye cannot search by it.`,
+      );
+    });
+    const alert = screen.getByRole('alert');
+    expect(within(alert).getByRole('link', { name: `Switch ${name} on` })).toHaveAttribute(
+      'href',
+      `#/settings/intelligence/${module}`,
+    );
+    // Not the plate sentence, not the generic failure, and never the box's own words.
+    expect(alert).not.toHaveTextContent(/cannot be searched|could not run|for a camera/);
+    expect(screen.queryByRole('button', { name: /Clear the plate|Try again/ })).toBeNull();
+  },
+);
 
 test('a server without the search route yet shows a calm note, not an error', async () => {
   renderFailing(404, 'The API route was not found');
@@ -715,8 +787,9 @@ test('a 404 for something else is still an error with a way to try again', async
 
   const alert = await screen.findByRole('alert');
   await waitFor(() => {
-    expect(alert).toHaveTextContent('Search failed. The camera was not found.');
+    expect(alert).toHaveTextContent('Bullseye could not run this search.');
   });
+  expect(alert).not.toHaveTextContent('The camera was not found');
   expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   expect(screen.queryByText('Search is not available')).toBeNull();
 });

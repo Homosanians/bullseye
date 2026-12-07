@@ -1381,6 +1381,53 @@ function Molecules() {
         <Callout tone="danger" action={<Button variant="link">Replace login</Button>}>
           The login of this camera cannot be opened.
         </Callout>
+        {/* patterns/events.md, The results: a failed search in Bullseye's words, one way on (2026-12-06). */}
+        <DoDont
+          good={{
+            example: (
+              <Callout tone="danger" action={<Button variant="link">Clear the plate</Button>}>
+                This plate cannot be searched. Use up to 32 letters or digits; ? is one character
+                and * any run.
+              </Callout>
+            ),
+            why: 'what Bullseye refused, in its words, and the one way on; a search that failed for anything else says "Bullseye could not run this search." with Try again.',
+          }}
+          bad={{
+            example: (
+              <p className={styles.dontRedLine}>
+                Search failed. The request cannot be used as it is.
+              </p>
+            ),
+            why: 'the server’s own title as the reason, in red, saying nothing of what to change; or the whole search refused because one person in its address was deleted.',
+          }}
+        />
+        {/* patterns/events.md, The results: a module the box says is off is named, never blamed on the field (2026-12-07). */}
+        <DoDont
+          good={{
+            example: (
+              <Callout
+                tone="danger"
+                action={
+                  <ActionLinks divided={false}>
+                    <a href="#/settings/intelligence/plates">Switch Licence plates on</a>
+                  </ActionLinks>
+                }
+              >
+                Licence plates is off, so Bullseye cannot search by it.
+              </Callout>
+            ),
+            why: 'the module that is off, by its name, and the way to its tab.',
+          }}
+          bad={{
+            example: (
+              <Callout tone="danger" action={<Button variant="link">Clear the plate</Button>}>
+                This plate cannot be searched. Use up to 32 letters or digits; ? is one character
+                and * any run.
+              </Callout>
+            ),
+            why: 'the plate blamed while the module is off: nothing typed was wrong, and clearing it hides the reason.',
+          }}
+        />
         <div className={styles.panel}>
           <UsageBar
             label="Storage"
