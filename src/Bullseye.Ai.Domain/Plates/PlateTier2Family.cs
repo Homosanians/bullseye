@@ -209,8 +209,46 @@ public sealed class PlateTier2Family : ITier2Family
         return levelled.Format is not null && plain.Format is null ? levelled : null;
     }
 
-    /// <summary>Whether to keep the wide read over the kept one, and whether the read kept is unsure.</summary>
-    public static (bool TakeWide, bool Unsure) Widened(PlateDecoded kept, PlateDecoded wide) => (false, false);
+    /// <summary>
+    /// The least <see cref="PlateDecoder.Incomplete"/> of a fitted read that is read again wide (<see cref="IPlateReader.ReadWide"/>). Measured
+    /// on dune crops, 0.02 passed no exact read and caught the cut ones; most plates are read once.
+    /// </summary>
+    public const double CutSuspected = 0.02;
+
+    /// <summary>
+    /// Which read to keep after a wide re-read, and whether it is unsure:
+    /// <list type="bullet">
+    /// <item>the wide read fits and the kept one fits nothing: the wide read, unsure, since only a crop wider than the box fitted it;</item>
+    /// <item>the wide read is the kept one with one more character after it (the region's cut digit): the wide read, sure;</item>
+    /// <item>the two fit but read otherwise: the kept one, unsure;</item>
+    /// <item>otherwise (the same read, a wide read cut shorter, or one that fits nothing): the kept one, as it was.</item>
+    /// </list>
+    /// Measured on a month of dune crops (66 known tracks), it read 3 more plates exactly, all sure, and 3 fewer wrongly sure; with a
+    /// tenth of each box cut off, 3 more exactly and 5 fewer wrongly sure. The longer read stored unsure instead read no fewer wrongly
+    /// sure and 3 fewer sure. Pure.
+    /// </summary>
+    public static (bool TakeWide, bool Unsure) Widened(PlateDecoded kept, PlateDecoded wide)
+    {
+        ArgumentNullException.ThrowIfNull(kept);
+        ArgumentNullException.ThrowIfNull(wide);
+        if (wide.Format is null)
+        {
+            return (false, false);
+        }
+
+        if (kept.Format is null)
+        {
+            return (true, true);
+        }
+
+        string plain = kept.Read.Text, wider = wide.Read.Text;
+        if (wider == plain || (plain.Length > wider.Length && plain.StartsWith(wider, StringComparison.Ordinal)))
+        {
+            return (false, false);
+        }
+
+        return wider.Length == plain.Length + 1 && wider.StartsWith(plain, StringComparison.Ordinal) ? (true, false) : (false, true);
+    }
 
     /// <summary>The fewest single-character insertions, deletions and substitutions that turn one text into the other.</summary>
     private static int Distance(string a, string b)
@@ -382,6 +420,23 @@ public sealed class PlateTier2Family : ITier2Family
                     output = levelled;
                     decoded = better;
                     unsure = true;
+                }
+
+                // A plain read that fits but whose reader saw a character after it, or that fits nothing, is read again from a crop
+                // wider to its sides: the box may have cut the plate's end off (Widened). A read the reader was sure ended is read once.
+                if (!unsure
+                    && (decoded.Format is null || PlateDecoder.Incomplete(output, decoded) > CutSuspected)
+                    && stages.Reader.ReadWide(frame.Frame, plate.Rect, cancellation) is { } wide)
+                {
+                    PlateDecoded wider = PlateDecoder.Decode(wide, enabled);
+                    (bool take, bool doubt) = Widened(decoded, wider);
+                    if (take)
+                    {
+                        output = wide;
+                        decoded = wider;
+                    }
+
+                    unsure |= doubt;
                 }
 
                 slot = new SlotRead(output, decoded.Gap, enabled);
