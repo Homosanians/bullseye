@@ -68,6 +68,9 @@ public static class PlateOcrFamily
         return new PixelRect(x1, y1, Math.Max(0, x2 - x1), Math.Max(0, y2 - y1));
     }
 
+    /// <summary>The plate's box wider to its sides, for a read the box may have cut short, inside the frame.</summary>
+    public static PixelRect WidenToSides(PixelRect plate, int frameWidth, int frameHeight) => Widen(plate, frameWidth, frameHeight);
+
     /// <summary>
     /// Stretches a part of a packed BGR frame to <paramref name="width"/> × <paramref name="height"/> packed RGB bytes, bilinear with the
     /// pixel centres where OpenCV's <c>INTER_LINEAR</c> puts them (the comparison's resize).

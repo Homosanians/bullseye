@@ -121,6 +121,9 @@ public static partial class PlateDecoder
         return Decode(new PlateOutput(output.Alphabet, output.Pad, output.Slots, probabilities), formats);
     }
 
+    /// <summary>How sure the reader was of a character after a fitted read that a longer template of its format would take.</summary>
+    public static double Incomplete(PlateOutput output, PlateDecoded decoded) => 0;
+
     /// <summary>The format's best template on this output: its read and score; null when every template is longer than the slots.</summary>
     private static (PlateRead Read, double Score)? Fit(PlateOutput output, PlateFormat format, int pad)
     {

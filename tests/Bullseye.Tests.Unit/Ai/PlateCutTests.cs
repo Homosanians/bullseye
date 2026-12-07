@@ -1,0 +1,170 @@
+using Bullseye.Ai.Domain.Decode;
+using Bullseye.Ai.Domain.Frames;
+using Bullseye.Ai.Domain.Plates;
+using Bullseye.Ai.Domain.Tier2;
+using Bullseye.Ai.Inference.Plates;
+using Bullseye.Control.Domain.Settings;
+
+namespace Bullseye.Tests.Unit.Ai;
+
+/// <summary>
+/// A plate whose box cut its end off, a Russian region's third digit say, reads as a shorter plate that still fits. The reader still
+/// sees part of the cut character, so the slot after the read is not surely the pad: such a read, and one that fits nothing, is read
+/// again from a crop wider to its sides. Generated from the Russian format's own sets, not real plates.
+/// </summary>
+public sealed class PlateCutTests
+{
+    private static readonly DateTimeOffset T0 = new(2026, 12, 7, 9, 0, 0, TimeSpan.Zero);
+    private static readonly PlateFormat Russian = PlateFormats.Builtin[0];
+
+    /// <summary>A two-digit region, the reader seeing a third digit after it at 0.4.</summary>
+    private static readonly PlateOutput CutShort = PlateDecoderTests.Output(10, "X", "0", "0", "0", "X", "X", "1", "7", ("_", 0.6, "7", 0.4));
+
+    private static readonly PlateOutput Whole = PlateDecoderTests.Output(10, "X", "0", "0", "0", "X", "X", "1", "7", "7");
+
+    [Fact]
+    public void A_fitted_read_is_incomplete_by_how_sure_the_reader_was_of_a_character_after_it()
+    {
+        PlateDecoded decoded = PlateDecoder.Decode(CutShort, [Russian]);
+
+        Assert.Equal("X000XX17", decoded.Read.Text);
+        Assert.Equal(0.4, PlateDecoder.Incomplete(CutShort, decoded), 3);
+    }
+
+    [Fact]
+    public void A_read_of_its_format_s_longest_template_or_of_no_format_is_never_incomplete()
+    {
+        Assert.Equal(0, PlateDecoder.Incomplete(Whole, PlateDecoder.Decode(Whole, [Russian])));
+
+        PlateOutput unfitted = PlateDecoderTests.Output(10, "Q", "Q", "0", "0", "X", "X", "1", "7", ("_", 0.6, "7", 0.4));
+        Assert.Equal(0, PlateDecoder.Incomplete(unfitted, PlateDecoder.Decode(unfitted, [Russian])));
+    }
+
+    [Fact]
+    public void A_wide_read_one_character_longer_than_the_kept_one_is_taken_sure()
+    {
+        Assert.Equal((true, false), PlateTier2Family.Widened(Decode(CutShort), Decode(Whole)));
+    }
+
+    [Fact]
+    public void A_wide_read_that_reads_the_same_or_is_cut_shorter_keeps_the_kept_one()
+    {
+        Assert.Equal((false, false), PlateTier2Family.Widened(Decode(CutShort), Decode(CutShort)));
+        Assert.Equal((false, false), PlateTier2Family.Widened(Decode(Whole), Decode(CutShort)));
+    }
+
+    [Fact]
+    public void A_wide_read_that_fits_otherwise_keeps_the_kept_one_unsure()
+    {
+        PlateOutput other = PlateDecoderTests.Output(10, "X", "0", "0", "0", "X", "X", "1", "8");
+
+        Assert.Equal((false, true), PlateTier2Family.Widened(Decode(CutShort), Decode(other)));
+    }
+
+    [Fact]
+    public void A_read_only_the_wide_crop_fitted_is_taken_unsure_and_one_it_fitted_not_is_left()
+    {
+        PlateOutput unfitted = PlateDecoderTests.Output(10, "Q", "Q", "0", "0", "X", "X", "1", "7");
+
+        Assert.Equal((true, true), PlateTier2Family.Widened(Decode(unfitted), Decode(Whole)));
+        Assert.Equal((false, false), PlateTier2Family.Widened(Decode(CutShort), Decode(unfitted)));
+        Assert.Equal((false, false), PlateTier2Family.Widened(Decode(unfitted), Decode(unfitted)));
+    }
+
+    [Fact]
+    public void A_read_cut_short_is_read_wide_and_the_longer_region_stored_sure()
+    {
+        var reader = new WideReader(CutShort, Whole);
+        using ITier2Models models = Family(reader).Load(default);
+
+        string value = Assert.Single(models.Run(Frame(), default)).ValueJson;
+
+        Assert.Equal(1, reader.Wide);
+        Assert.Contains("\"text\":\"X000XX177\"", value, StringComparison.Ordinal);
+        Assert.DoesNotContain(PlateModule.UnsureKey, value, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_read_whose_reader_was_sure_nothing_followed_is_never_read_wide()
+    {
+        var reader = new WideReader(PlateDecoderTests.Output(10, "X", "0", "0", "0", "X", "X", "1", "7", ("_", 0.995, "7", 0.004)), Whole);
+        using ITier2Models models = Family(reader).Load(default);
+
+        string value = Assert.Single(models.Run(Frame(), default)).ValueJson;
+
+        Assert.Equal(0, reader.Wide);
+        Assert.Contains("\"text\":\"X000XX17\"", value, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_read_that_fits_nothing_is_read_wide_and_a_wide_fit_stored_unsure()
+    {
+        var reader = new WideReader(PlateDecoderTests.Output(10, "Q", "Q", "0", "0", "X", "X", "1", "7"), Whole);
+        using ITier2Models models = Family(reader).Load(default);
+
+        string value = Assert.Single(models.Run(Frame(), default)).ValueJson;
+
+        Assert.Equal(1, reader.Wide);
+        Assert.Contains("\"text\":\"X000XX177\"", value, StringComparison.Ordinal);
+        Assert.Contains($"\"{PlateModule.UnsureKey}\":true", value, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_wide_crop_adds_a_tenth_of_the_box_s_width_on_each_side_and_the_usual_margin_above_and_below_inside_the_frame()
+    {
+        Assert.Equal(new PixelRect(90, 48, 120, 34), PlateOcrFamily.WidenToSides(new PixelRect(100, 50, 100, 30), 1920, 1080));
+        Assert.Equal(new PixelRect(1840, 48, 80, 34), PlateOcrFamily.WidenToSides(new PixelRect(1850, 50, 100, 30), 1920, 1080));
+    }
+
+    private static PlateDecoded Decode(PlateOutput output) => PlateDecoder.Decode(output, [Russian]);
+
+    private static PlateTier2Family Family(IPlateReader reader) => new(_ => new PlateStages(new OnePlate(), reader));
+
+    private static Tier2Frame Frame()
+    {
+        const int Width = 1920, Height = 1080;
+        var frame = new DecodedFrame(T0, Width, Height, new byte[Width * Height * 3], new GreyPlane(160, 90, new byte[160 * 90]));
+        var settings = new Dictionary<string, string> { [SettingPaths.PlateFormats] = """["ru-car"]""" };
+        return new Tier2Frame(frame, new CutOutArea(new PixelRect(500, 200, 800, 800), 0.48f), T0) { Settings = settings };
+    }
+
+    private sealed class OnePlate : IPlateFinder
+    {
+        public string Model => "one";
+
+        public string ModelVersion => "1";
+
+        public string Device => "fake";
+
+        public IReadOnlyList<PlateBox> Find(DecodedFrame frame, CutOutArea area, CancellationToken cancellation) =>
+            [new PlateBox(new PixelRect(800, 600, 160, 40), 0.9)];
+
+        public void Dispose()
+        {
+        }
+    }
+
+    /// <summary>Reads the box as <paramref name="plain"/>, and wide as <paramref name="wide"/>, counting the wide reads.</summary>
+    private sealed class WideReader(PlateOutput plain, PlateOutput wide) : IPlateReader
+    {
+        public int Wide { get; private set; }
+
+        public string Model => "fixed";
+
+        public string ModelVersion => "1";
+
+        public string Device => "fake";
+
+        public PlateOutput Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation) => plain;
+
+        public PlateOutput? ReadWide(DecodedFrame frame, PixelRect plate, CancellationToken cancellation)
+        {
+            Wide++;
+            return wide;
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+}

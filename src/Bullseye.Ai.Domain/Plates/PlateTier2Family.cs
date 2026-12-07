@@ -209,6 +209,9 @@ public sealed class PlateTier2Family : ITier2Family
         return levelled.Format is not null && plain.Format is null ? levelled : null;
     }
 
+    /// <summary>Whether to keep the wide read over the kept one, and whether the read kept is unsure.</summary>
+    public static (bool TakeWide, bool Unsure) Widened(PlateDecoded kept, PlateDecoded wide) => (false, false);
+
     /// <summary>The fewest single-character insertions, deletions and substitutions that turn one text into the other.</summary>
     private static int Distance(string a, string b)
     {
