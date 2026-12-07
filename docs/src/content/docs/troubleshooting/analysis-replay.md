@@ -120,7 +120,9 @@ Every frame and every detection carries a reason. They follow the steps of the a
 ### Checks after the detector
 
 - **A label this camera does not look for**: the detector saw it, but the label is not ticked in
-  **Look for**.
+  **Look for**. Person and animal are the exception: the detector mixes them up, so while either is
+  ticked both go on to the tracker, and the track's own label decides what is reported (see
+  [Detection](/detection/)).
 - **Smaller than Smallest object**: the box was shorter than **Smallest object**.
 - **Over a parked object it remembers**: the box lies over an object that stood still long enough
   to be remembered as parked, so it is not reported again.
@@ -132,7 +134,8 @@ Every frame and every detection carries a reason. They follow the steps of the a
 - **Under the new-track score (Least score + 0.1)**: a new track starts only from a detection a
   little surer than **Least score**.
 - **Under Least score, so it can only extend a track**: a less sure detection may continue a track
-  that already exists, but never starts one. The reason says whether there was a track to extend.
+  that already exists, but never starts one. A new person or animal track also takes it, and it
+  counts toward confirming that track. The reason says whether there was a track to extend.
 - **Under 0.1: the tracker does not use it**: too unsure to use at all.
 - **The same object as a track, seen less surely**: a weak detection of an object a normal track
   already follows, so it was folded into that track.
@@ -145,9 +148,14 @@ event. **Held back** means it was confirmed but not reported yet, for one of the
 - **It did not move far enough**: objects that stand still are not reported.
 - **In an exclude zone**: the object stayed in a zone that excludes it.
 - **Seen with the camera away from home: zones do not apply**: on a PTZ camera that has moved.
+- **Its label is one this camera does not look for**: a person or animal track whose label so far
+  is the one not ticked in **Look for**. It is reported as soon as a surer picture gives it the
+  ticked label.
 
 A track **Ended** when it was no longer seen, **Ended by a camera move** on a PTZ camera, or
-**Ended and remembered as parked** when it stood still.
+**Ended and remembered as parked** when it stood still. **A surer picture changed its label: it goes
+on as a new track** ends a reported track whose label changed; the same object goes on as a new
+track, with a new event of the new label from that moment.
 
 ### Zones and footage
 

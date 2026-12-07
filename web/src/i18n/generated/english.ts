@@ -458,6 +458,8 @@ export const english = {
         ptzAway: 'Seen with the camera away from home: zones do not apply',
         endedByPtz: 'Ended by a camera move',
         mergedIntoLive: 'The same object as a track, seen less surely',
+        labelNotLookedFor: 'Its label is one this camera does not look for',
+        relabelled: 'A surer picture changed its label: it goes on as a new track',
       },
       zone: {
         entered: 'Entered the zone',

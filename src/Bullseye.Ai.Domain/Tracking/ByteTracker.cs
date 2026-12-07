@@ -28,7 +28,10 @@ public enum Association
     BelowFloor,
 }
 
-/// <summary>One change of a track at one step. <see cref="Matched"/> says whether a detection fed it at that step.</summary>
+/// <summary>
+/// One change of a track at one step. <see cref="Matched"/> says whether a detection fed it at that step. <see cref="Label"/> is the
+/// track's label so far: the label of its highest-scoring detection, or a person once a sure person box fed it (see <see cref="ByteTracker"/>).
+/// </summary>
 public sealed record TrackUpdate(
     long Number,
     TrackPhase Phase,
@@ -44,12 +47,28 @@ public sealed record TrackUpdate(
 /// <summary>
 /// ByteTrack (Zhang et al., 2022), written from the paper: high-score detections are matched to the tracks first,
 /// then low-score ones rescue the tracks left over; only a high-score detection above the new-track threshold starts a
-/// track. A constant-velocity Kalman filter predicts each box. Everything is by time, never by a count of frames, and a
-/// track only ever matches a detection of its own label. One tracker serves one camera; it is not thread-safe.
+/// track. A constant-velocity Kalman filter predicts each box. Everything is by time, never by a count of frames. One tracker
+/// serves one camera; it is not thread-safe.
+/// <para>
+/// A track matches detections of its own label group (<see cref="LabelGroups"/>): the detector reads one person at night as a person on
+/// some pictures and an animal on others, and that is one object. A detection of its own label costs a little less, so of two boxes
+/// as close the track takes the one of its label. The track's label is the label of its highest-scoring detection so far, except that
+/// one person box at or over the new-track score makes it a person for good: missing a person costs more than one wrong person
+/// event, and the detector is as sure of an animal as of the person it really is (0.83 against 0.82 on one daylight walk). The label
+/// changes only when a surer box comes, so it never flips back and forth, and one sure picture outweighs many unsure ones.
+/// </para>
+/// <para>
+/// A tentative track of a grouped label also takes a box under the high score in the second pass, and that counts as a hit: a person
+/// at night scores under the camera's least score on most pictures, so three sure pictures in a row never come. It still starts only
+/// from a box over the new-track score, and a tentative track that nothing matches at a step still goes at once.
+/// </para>
 /// </summary>
 public sealed class ByteTracker
 {
     private const float NoMatch = 2f;
+
+    // Added to the cost of a detection of another label of the track's group: two boxes the same distance away go to the one of its own label.
+    private const float OtherLabelCost = 0.05f;
     private const float MinScoreFloor = 0.3f;
     private const float MinScoreCeiling = 0.85f;
 
@@ -170,12 +189,12 @@ public sealed class ByteTracker
         _rowTracks.AddRange(_tracks);
         Associate(_rowTracks, _highDetections, detections, at, ref changes);
 
-        // Second association: the confirmed tracks still unmatched (a lost or unconfirmed one is not tried again,
-        // as in the paper) against the low-score ones.
+        // Second association: the confirmed tracks still unmatched (a lost one is not tried again, as in the paper), and the
+        // tentative ones of a grouped label, against the low-score ones.
         _rowTracks.Clear();
         foreach (Track track in _tracks)
         {
-            if (!track.MatchedNow && track.IsConfirmed && !track.IsLost)
+            if (!track.MatchedNow && !track.IsLost && (track.IsConfirmed || LabelGroups.IsGrouped(track.Group)))
             {
                 _rowTracks.Add(track);
             }
@@ -280,6 +299,24 @@ public sealed class ByteTracker
         return false;
     }
 
+    /// <summary>
+    /// Gives the confirmed track numbered <paramref name="number"/> a new number, from the counter it was given, and returns it; 0 when
+    /// no such track is live. The pipeline reports a track whose label changed after it was reported as a new one.
+    /// </summary>
+    public long Renumber(long number)
+    {
+        foreach (Track track in _tracks)
+        {
+            if (track.IsConfirmed && track.Number == number)
+            {
+                track.Number = _nextTrackNumber();
+                return track.Number;
+            }
+        }
+
+        return 0;
+    }
+
     /// <summary>Ends every live track (camera off, feed ended).</summary>
     public IReadOnlyList<TrackUpdate> EndAll(DateTimeOffset at)
     {
@@ -300,7 +337,7 @@ public sealed class ByteTracker
         return changes ?? (IReadOnlyList<TrackUpdate>)Array.Empty<TrackUpdate>();
     }
 
-    // Matches the rows to the given detections by 1 - IoU, a pair of different labels never; the high pass also
+    // Matches the rows to the given detections by 1 - IoU, a little more for another label of the group, a pair of different groups never; the high pass also
     // leaves the detections nothing took in _leftHigh.
     private void Associate(List<Track> rows, List<int> columns, IReadOnlyList<Detection.Detection> detections, DateTimeOffset at, ref List<TrackUpdate>? changes)
     {
@@ -332,13 +369,11 @@ public sealed class ByteTracker
             for (int c = 0; c < columns.Count; c++)
             {
                 Detection.Detection detection = detections[columns[c]];
-                _cost[r, c] = string.Equals(track.Label, detection.Label, StringComparison.Ordinal)
-                    ? 1f - Box.IoU(predicted, detection.Box)
-                    : NoMatch;
+                _cost[r, c] = Cost(track, predicted, detection);
             }
         }
 
-        Assignment.Solve(_cost, rows.Count, columns.Count, 1f - _options.MatchIoU, _pairs);
+        Assignment.Solve(_cost, rows.Count, columns.Count, 1f - _options.MatchIoU + OtherLabelCost, _pairs);
 
         foreach ((int row, int column) in _pairs)
         {
@@ -373,10 +408,36 @@ public sealed class ByteTracker
         }
     }
 
+    private float Cost(Track track, Box predicted, in Detection.Detection detection)
+    {
+        if (!LabelGroups.Same(track.Group, detection.Label))
+        {
+            return NoMatch;
+        }
+
+        float distance = 1f - Box.IoU(predicted, detection.Box);
+        if (distance > 1f - _options.MatchIoU)
+        {
+            return NoMatch;
+        }
+
+        return string.Equals(track.Label, detection.Label, StringComparison.Ordinal) ? distance : distance + OtherLabelCost;
+    }
+
     private void Feed(Track track, Detection.Detection detection, DateTimeOffset at, ref List<TrackUpdate>? changes)
     {
         track.Kalman.Update(detection.Box);
         track.Hits++;
+        if (string.Equals(detection.Label, LabelGroups.Person, StringComparison.Ordinal) && detection.Score >= _options.NewTrack)
+        {
+            track.Label = LabelGroups.Person;
+            track.SurePerson = true;
+        }
+        else if (!track.SurePerson && detection.Score > track.MaxScore)
+        {
+            track.Label = detection.Label;
+        }
+
         track.Score = detection.Score;
         track.MaxScore = Math.Max(track.MaxScore, detection.Score);
         track.SubLabel = detection.SubLabel;
@@ -424,6 +485,8 @@ public sealed class ByteTracker
         {
             Kalman = new KalmanBox(detection.Box, at);
             Label = detection.Label;
+            Group = LabelGroups.Of(detection.Label);
+            SurePerson = string.Equals(detection.Label, LabelGroups.Person, StringComparison.Ordinal);
             SubLabel = detection.SubLabel;
             Score = detection.Score;
             MaxScore = detection.Score;
@@ -435,7 +498,13 @@ public sealed class ByteTracker
 
         public KalmanBox Kalman { get; }
 
-        public string Label { get; }
+        /// <summary>The label of its highest-scoring detection, the first on a tie; a person once <see cref="SurePerson"/>.</summary>
+        public string Label { get; set; }
+
+        /// <summary>A person box at or over the new-track score fed it (its start is one, when a person's).</summary>
+        public bool SurePerson { get; set; }
+
+        public string Group { get; }
 
         public string? SubLabel { get; set; }
 

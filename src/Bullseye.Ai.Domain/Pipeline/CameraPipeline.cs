@@ -93,6 +93,10 @@ public sealed class CameraPipeline
     private readonly List<Detection.Detection> _kept = [];
     private readonly List<Detection.Detection> _crops = [];
     private readonly HashSet<string> _labels = new(StringComparer.Ordinal);
+
+    // The labels the tracker is given: the looked-for ones and every label grouped with one (LabelGroups), so one object keeps one track
+    // whatever each picture calls it. What is reported is still decided by the track's own label against _labels.
+    private readonly HashSet<string> _tracked = new(StringComparer.Ordinal);
     private readonly HashSet<string> _alertZones = new(StringComparer.Ordinal);
     private readonly IFrameProcessor _motionStage;
     private readonly IFrameProcessor _gateStage;
@@ -336,7 +340,10 @@ public sealed class CameraPipeline
         _candidates.Clear();
         foreach (TrackState track in _tracks.Values)
         {
-            _candidates.Add(new FollowCandidate(track.Number, track.Label, track.SubLabel, track.LastBox));
+            if (LooksFor(track.Label))
+            {
+                _candidates.Add(new FollowCandidate(track.Number, track.Label, track.SubLabel, track.LastBox));
+            }
         }
 
         return FollowPicked(FollowTarget.Pick(_candidates, x, y, labels), token);
@@ -353,7 +360,10 @@ public sealed class CameraPipeline
         _candidates.Clear();
         foreach (TrackState track in _tracks.Values)
         {
-            _candidates.Add(new FollowCandidate(track.Number, track.Label, track.SubLabel, track.LastBox));
+            if (LooksFor(track.Label))
+            {
+                _candidates.Add(new FollowCandidate(track.Number, track.Label, track.SubLabel, track.LastBox));
+            }
         }
 
         return FollowPicked(FollowTarget.Find(_candidates, number, labels), token);
@@ -441,6 +451,9 @@ public sealed class CameraPipeline
     {
         _labels.Clear();
         _labels.UnionWith(settings.Labels);
+        _tracked.Clear();
+        _tracked.UnionWith(settings.Labels);
+        _tracked.UnionWith(LabelGroups.Mates(settings.Labels));
         _alertZones.Clear();
         _alertZones.UnionWith(settings.Zones.Where(z => ZoneKinds.IsZone(z.Kind)).Select(z => z.Id));
         _masks = [.. settings.Zones.Where(z => ZoneKinds.IsMotionMask(z.Kind)).Select(z => z.Shape)];
@@ -704,7 +717,7 @@ public sealed class CameraPipeline
         _kept.Clear();
         foreach (Detection.Detection detection in frame.Detections)
         {
-            if (_labels.Count > 0 && !_labels.Contains(detection.Label))
+            if (_labels.Count > 0 && !_tracked.Contains(detection.Label))
             {
                 _trace?.Dropped(at, detection, DropReason.LabelNotLookedFor);
                 continue;
@@ -743,7 +756,7 @@ public sealed class CameraPipeline
                     Matched(track, update, at);
                     break;
                 case TrackPhase.Updated when update.Matched && _tracks.TryGetValue(update.Number, out TrackState? updated):
-                    Matched(updated, update, at);
+                    Matched(Relabel(_tracker, _tracks, updated, update, at, _settings.MinScore), update, at);
                     break;
                 case TrackPhase.Ended when _tracks.Remove(update.Number, out TrackState? ended):
                     End(ended, remember: true, at);
@@ -758,6 +771,42 @@ public sealed class CameraPipeline
 
         SendTarget(at);
     }
+
+    /// <summary>
+    /// The track's label moved to that of a surer box (<see cref="ByteTracker"/>). Before the track is reported it just takes the new label.
+    /// After, its events keep the label they were opened with: when the new label is looked for and its box is at or over
+    /// <paramref name="least"/>, the reported track ends here and the same object goes on as a new track of the new label, numbered anew,
+    /// starting now; otherwise the report keeps its label.
+    /// </summary>
+    private TrackState Relabel(ByteTracker tracker, Dictionary<long, TrackState> tracks, TrackState track, TrackUpdate update, DateTimeOffset at, float least)
+    {
+        if (string.Equals(update.Label, track.TrackerLabel, StringComparison.Ordinal))
+        {
+            return track;
+        }
+
+        track.TrackerLabel = update.Label;
+        if (!track.Reported)
+        {
+            track.Label = update.Label;
+            return track;
+        }
+
+        if (!LooksFor(update.Label) || update.Score < least)
+        {
+            return track;
+        }
+
+        tracks.Remove(track.Number);
+        End(track, remember: false, at, relabelled: true);
+        var next = new TrackState(tracker.Renumber(update.Number), update.Label, at, _model, update.Box) { Weak = track.Weak, Moved = track.Moved };
+        tracks[next.Number] = next;
+        _trace?.Track(at, next.Number, TrackEvent.Confirmed, TrackHold.None, next.Weak);
+        return next;
+    }
+
+    /// <summary>Whether this camera looks for the label: what it reports. An empty list looks for every label.</summary>
+    private bool LooksFor(string label) => _labels.Count == 0 || _labels.Contains(label);
 
     /// <summary>The followed track's box at this step, while one is followed (its end sends the last one, lost).</summary>
     private void SendTarget(DateTimeOffset at)
@@ -839,7 +888,7 @@ public sealed class CameraPipeline
                     MatchedWeak(track, update, at);
                     break;
                 case TrackPhase.Updated when update.Matched && _weakTracks.TryGetValue(update.Number, out TrackState? updated):
-                    MatchedWeak(updated, update, at);
+                    MatchedWeak(Relabel(_weakTracker!, _weakTracks, updated, update, at, _settings.WeakFloor), update, at);
                     break;
                 case TrackPhase.Ended when _weakTracks.Remove(update.Number, out TrackState? ended):
                     End(ended, remember: false, at);
@@ -877,7 +926,7 @@ public sealed class CameraPipeline
     {
         foreach (TrackState track in _tracks.Values)
         {
-            if (string.Equals(track.Label, weak.Label, StringComparison.Ordinal) && Box.IoU(track.LastBox, weak.LastBox) >= LiveTrackIoU)
+            if (LabelGroups.Same(LabelGroups.Of(track.Label), weak.Label) && Box.IoU(track.LastBox, weak.LastBox) >= LiveTrackIoU)
             {
                 return true;
             }
@@ -890,7 +939,7 @@ public sealed class CameraPipeline
     {
         foreach (TrackState track in _tracks.Values)
         {
-            if (string.Equals(track.Label, detection.Label, StringComparison.Ordinal) && Box.IoU(track.LastBox, detection.Box) >= LiveTrackIoU)
+            if (LabelGroups.Same(LabelGroups.Of(track.Label), detection.Label) && Box.IoU(track.LastBox, detection.Box) >= LiveTrackIoU)
             {
                 return true;
             }
@@ -921,7 +970,7 @@ public sealed class CameraPipeline
         track.Excluded = false;
         if (_ptz.ZonesApply)
         {
-            ZoneStep step = _zones.Step(track.Number, at, update.Box, track.Label);
+            ZoneStep step = _zones.Step(track.Number, at, update.Box, update.Label);
             track.Excluded = step.Excluded;
             track.HomeExcluded = step.Excluded;
             foreach (string zone in step.Entered)
@@ -1001,7 +1050,7 @@ public sealed class CameraPipeline
         {
             if (!track.Reported)
             {
-                if (track.Moved && !track.Excluded)
+                if (track.Moved && !track.Excluded && LooksFor(track.Label))
                 {
                     track.Reported = true;
                     Send(track, TrackReportPhase.Confirmed, at, Visits(track), end: null);
@@ -1009,7 +1058,8 @@ public sealed class CameraPipeline
                 }
                 else
                 {
-                    _trace?.Track(at, track.Number, TrackEvent.Held, track.Moved ? TrackHold.Excluded : TrackHold.NotMoved, track.Weak);
+                    TrackHold hold = !track.Moved ? TrackHold.NotMoved : track.Excluded ? TrackHold.Excluded : TrackHold.LabelNotLookedFor;
+                    _trace?.Track(at, track.Number, TrackEvent.Held, hold, track.Weak);
                 }
             }
             else if (track.ZoneChanged || at - track.LastSentAt >= UpdateEvery)
@@ -1025,7 +1075,8 @@ public sealed class CameraPipeline
     /// <param name="at">When it ended: the step that ended it, or the last frame for an end between frames.</param>
     /// <param name="byPtz">A PTZ move ended it (the trace's reason).</param>
     /// <param name="merged">A weak track ended because it lay over a live track (the trace's reason).</param>
-    private void End(TrackState track, bool remember, DateTimeOffset at, bool byPtz = false, bool merged = false)
+    /// <param name="relabelled">A reported track ended because its label changed: the same object goes on as a new track (the trace's reason).</param>
+    private void End(TrackState track, bool remember, DateTimeOffset at, bool byPtz = false, bool merged = false, bool relabelled = false)
     {
         bool lateKept = !track.Reported && Kept(track, byPtz);
         if (lateKept)
@@ -1057,7 +1108,7 @@ public sealed class CameraPipeline
             remembered = true;
         }
 
-        _trace?.Track(at, track.Number, remembered ? TrackEvent.Remembered : TrackEvent.Ended, merged ? TrackHold.MergedIntoLive : EndHold(track, byPtz), track.Weak);
+        _trace?.Track(at, track.Number, remembered ? TrackEvent.Remembered : TrackEvent.Ended, merged ? TrackHold.MergedIntoLive : relabelled ? TrackHold.Relabelled : EndHold(track, byPtz), track.Weak);
     }
 
     /// <summary>
@@ -1066,7 +1117,7 @@ public sealed class CameraPipeline
     /// reads no zone, so it does not clear that.
     /// </summary>
     private bool Kept(TrackState track, bool byPtz) =>
-        !track.Weak && !track.HomeExcluded
+        !track.Weak && !track.HomeExcluded && LooksFor(track.Label)
         && (track.Followed || byPtz && string.Equals(track.Label, KeptAtPtzEnd, StringComparison.Ordinal) && !Standing(track));
 
     /// <summary>
@@ -1113,12 +1164,18 @@ public sealed class CameraPipeline
         private int _sharpnessNext;
 
         public TrackState(TrackUpdate confirmed, DetectorIdentity model)
+            : this(confirmed.Number, confirmed.Label, confirmed.Start, model, confirmed.Box)
         {
-            Number = confirmed.Number;
-            Label = confirmed.Label;
-            Start = confirmed.Start;
+        }
+
+        public TrackState(long number, string label, DateTimeOffset start, DetectorIdentity model, Box first)
+        {
+            Number = number;
+            Label = label;
+            TrackerLabel = label;
+            Start = start;
             Model = model;
-            FirstBox = confirmed.Box;
+            FirstBox = first;
             SubLabelScore = float.MinValue;
         }
 
@@ -1127,7 +1184,11 @@ public sealed class CameraPipeline
         /// <summary>A track of the weak tracker, below the camera's threshold for its whole life.</summary>
         public bool Weak { get; init; }
 
-        public string Label { get; }
+        /// <summary>The label it is reported with: the tracker's until it is reported, then fixed (<see cref="Relabel"/>).</summary>
+        public string Label { get; set; }
+
+        /// <summary>The tracker's label at its last change.</summary>
+        public string TrackerLabel { get; set; }
 
         public DateTimeOffset Start { get; }
 
