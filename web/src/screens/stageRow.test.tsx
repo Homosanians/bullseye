@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { ZoomStore } from '../video/zoomStore';
 import type { PtzControl } from './ptz/usePtz';
 import { StageControls, type StageQuality } from './StageControls';
+import { PlayheadSlotContext } from './timeline/playheadSlot';
 import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 
 /*
@@ -39,10 +40,20 @@ const PTZ_CONTROL = {
   followable: false,
 } as unknown as PtzControl;
 
-function Bar({ quality, ptz = false }: { quality?: StageQuality; ptz?: boolean }) {
+function Bar({
+  quality,
+  ptz = false,
+  playhead = false,
+}: {
+  quality?: StageQuality;
+  ptz?: boolean;
+  /** A standing scroller gives the playhead's place (a phone held upright, no clip range on). */
+  playhead?: boolean;
+}) {
   const [shown, setShown] = useState(false);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  return (
+  const [line, setLine] = useState<HTMLElement | null>(null);
+  const bar = (
     <StageMenuSlotContext value={{ node: slot, set: setSlot }}>
       <StageControls
         name="Gate"
@@ -62,6 +73,15 @@ function Bar({ quality, ptz = false }: { quality?: StageQuality; ptz?: boolean }
         }
       />
     </StageMenuSlotContext>
+  );
+  if (!playhead) return bar;
+  return (
+    <PlayheadSlotContext value={{ node: line, set: setLine }}>
+      <section aria-label="Time">
+        <span ref={setLine} />
+      </section>
+      {bar}
+    </PlayheadSlotContext>
   );
 }
 
@@ -119,7 +139,7 @@ test('PTZ toggle in the row opens PTZ', () => {
   expect(row.contains(clickToMove)).toBe(false);
 });
 
-test('Full screen is an icon at the picture corner, not in the row, and PTZ follows the speed', () => {
+test('Full screen is an icon at the picture corner, not in the row, and PTZ follows play/pause', () => {
   Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });
   onTestFinished(() => {
     Reflect.deleteProperty(document, 'fullscreenEnabled');
@@ -135,5 +155,37 @@ test('Full screen is an icon at the picture corner, not in the row, and PTZ foll
     button.getAttribute('aria-label'),
   );
   expect(names).not.toContain('Full screen');
-  expect(names[names.indexOf('Playback speed, 1×') + 1]).toBe('PTZ');
+  // Live has no step forward and no speed: PTZ follows play/pause.
+  expect(names).not.toContain('Playback speed, 1×');
+  expect(names[names.indexOf('Pause') + 1]).toBe('PTZ');
+});
+
+test('on a phone, live, the capsule on the playhead holds Back and Pause, and the row has neither', () => {
+  render(<Bar playhead quality={QUALITY} />);
+  const capsule = within(screen.getByRole('region', { name: 'Time' })).getByRole('group', {
+    name: 'Playback controls',
+  });
+  const names = within(capsule)
+    .getAllByRole('button')
+    .map((button) => button.getAttribute('aria-label'));
+  expect(names).toEqual(['Back 10 seconds', 'Pause']);
+  const row = screen.getByRole('toolbar', { name: 'Controls of Gate' });
+  expect(within(row).queryByRole('button', { name: /^Back / })).toBeNull();
+  expect(within(row).queryByRole('button', { name: 'Pause' })).toBeNull();
+});
+
+test('live has no step forward and no speed on a phone, in the capsule or the row', () => {
+  render(<Bar playhead quality={QUALITY} />);
+  expect(screen.queryByRole('button', { name: /^Forward / })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Playback speed/ })).toBeNull();
+});
+
+test('without a scroller to stand on, a phone keeps Back and Pause in the row, first', () => {
+  render(<Bar quality={QUALITY} />);
+  expect(screen.queryByRole('group', { name: 'Playback controls' })).toBeNull();
+  const row = screen.getByRole('toolbar', { name: 'Controls of Gate' });
+  const names = within(row)
+    .getAllByRole('button')
+    .map((button) => button.getAttribute('aria-label'));
+  expect(names.slice(0, 2)).toEqual(['Back 10 seconds', 'Pause']);
 });
