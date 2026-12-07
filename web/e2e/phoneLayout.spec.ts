@@ -2,6 +2,14 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { expectNoSidewaysScroll } from './layout';
 
+/** A box on the page, as Playwright measures it. */
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 /*
  * A phone held upright (project `mobile`): one camera is the camera strip on
  * top, the picture, one row of controls and the time scroller standing up in the rest of the
@@ -158,20 +166,41 @@ for (const size of SIZES) {
       expect((await name.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
       const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
       const full = await controls.getByRole('button', { name: 'Full screen' }).boundingBox();
-      const speedBox = await controls
-        .getByRole('button', { name: 'Playback speed, 1×' })
-        .boundingBox();
-      const row = await controls.getByRole('button', { name: /^Back / }).boundingBox();
+      // The steps, play/pause and the speed stand in a capsule on the scroller's playhead line.
+      const capsule = page
+        .getByRole('region', { name: 'Time' })
+        .getByRole('group', { name: 'Playback controls' });
+      const capsuleBox = await capsule.boundingBox();
+      const playheadBox = await page.getByTestId('playhead').boundingBox();
+      const row = await controls.getByRole('button', { name: 'Turn sound on' }).boundingBox();
       const time = await box(page, 'section[aria-label="Time"]');
       const nav = await page.getByRole('navigation', { name: 'Main' }).boundingBox();
-      if (!full || !speedBox || !row || !nav) throw new Error('no boxes');
+      if (!full || !capsuleBox || !playheadBox || !row || !nav) throw new Error('no boxes');
 
       // Top to bottom: the picture at the full width, the one row of controls, then the scroller
       // down to the bottom bar.
       expect(figure.width).toBe(size.width);
       expect(Math.round(picture.width)).toBe(size.width);
       expect(row.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
-      expect(Math.abs(row.y + row.height / 2 - (speedBox.y + speedBox.height / 2))).toBeLessThan(4);
+      // Centred on the playhead's line, inside the screen, its buttons 44 px targets.
+      expect(Math.abs(capsuleBox.y + capsuleBox.height / 2 - playheadBox.y)).toBeLessThan(2);
+      expect(capsuleBox.x + capsuleBox.width).toBeLessThanOrEqual(size.width);
+      await expect(capsule.getByRole('button')).toHaveCount(4);
+      for (const button of await capsule.getByRole('button').all()) {
+        const each = await button.boundingBox();
+        expect(each?.width ?? 0).toBeGreaterThanOrEqual(44);
+        expect(each?.height ?? 0).toBeGreaterThanOrEqual(44);
+      }
+      expect(
+        await capsule.evaluate((group) =>
+          [...group.querySelectorAll('button')].map((button) => button.getAttribute('aria-label')),
+        ),
+      ).toEqual([
+        expect.stringMatching(/^Back /),
+        'Play',
+        expect.stringMatching(/^Forward /),
+        'Playback speed, 1×',
+      ]);
       // Full screen is an icon over the picture's bottom right corner, a 44 px target,
       // never in the row.
       expect(full.y + full.height).toBeLessThanOrEqual(row.y);
@@ -184,8 +213,8 @@ for (const size of SIZES) {
       expect(time.y + time.height).toBeLessThanOrEqual(nav.y);
       expect(time.height).toBeGreaterThan(200);
 
-      // One row that scrolls sideways: back, play, forward, the
-      // speed, the speaker, full screen, then the rest, none wrapped and nothing behind "⋯".
+      // One row that scrolls sideways: the speaker, then the rest, none wrapped and nothing
+      // behind "⋯"; full screen at the picture's corner.
       await expect(controls).toHaveAttribute('data-scroll', '');
       await expect(controls.getByRole('button', { name: /More controls/ })).toHaveCount(0);
       const order = await controls.evaluate((toolbar) =>
@@ -206,15 +235,13 @@ for (const size of SIZES) {
           }),
       );
       expect(new Set(order.map((each) => each.middle)).size).toBe(1);
-      expect(order[0]?.name).toMatch(/^Back /);
-      // Play stands second even with nothing to play (disabled), so the row never has a hole.
-      expect(order[1]?.name).toBe('Play');
-      // The speed stands on the row.
-      expect(order[3]?.name).toBe('Playback speed, 1×');
-      // Gate keeps sound: the speaker follows the speed, a 44 px target.
-      expect(order[4]?.name).toBe('Turn sound on');
+      // Gate keeps sound: the speaker comes first, a 44 px target; the steps, play/pause and the
+      // speed are on the playhead, not in the row.
+      expect(order[0]?.name).toBe('Turn sound on');
+      for (const each of order)
+        expect(each.name).not.toMatch(/^(Back |Forward |Playback speed|Play$)/);
       expect(order.map((each) => each.name)).not.toContain('Full screen');
-      expect(order.length).toBeGreaterThan(5);
+      expect(order.length).toBeGreaterThan(4);
       // The picture's zoom button is not shown: a pinch zooms.
       await expect(controls.getByRole('button', { name: 'Zoom', exact: true })).toBeHidden();
       const speakerBox = await controls
@@ -224,12 +251,13 @@ for (const size of SIZES) {
       expect(speakerBox?.height).toBeGreaterThanOrEqual(44);
 
       // The rest is in the same row, the event filter last: the row scrolls to it, the page never
-      // scrolls sideways, and the speed is there once.
+      // scrolls sideways, and the speed is not in it.
       const filter = controls.getByRole('button', { name: /^Event marks/ });
       await filter.scrollIntoViewIfNeeded();
       await expect(filter).toBeVisible();
       await expect(controls.getByRole('radio', { name: /High quality/ })).toBeAttached();
-      await expect(controls.getByRole('button', { name: /^Playback speed/ })).toHaveCount(1);
+      await expect(controls.getByRole('button', { name: /^Playback speed/ })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^Playback speed/ })).toHaveCount(1);
       await expectNoSidewaysScroll(page, 'one camera, the row scrolled to its end');
       if (SHOTS) {
         await page.screenshot({ path: `${SHOTS}/one-camera-row-end-${String(size.width)}.png` });
@@ -256,6 +284,16 @@ for (const size of SIZES) {
         1,
       );
       expect(liveBox.x).toBeGreaterThan(size.width / 2);
+      // The capsule on the playhead covers none of the scroller's own buttons, nor LIVE.
+      const liveLabel = await scroller.getByText('LIVE', { exact: true }).boundingBox();
+      const apart = (a: Box, b: Box) =>
+        a.x + a.width <= b.x ||
+        b.x + b.width <= a.x ||
+        a.y + a.height <= b.y ||
+        b.y + b.height <= a.y;
+      for (const tool of [zoomBox, dateBox, liveBox, liveLabel]) {
+        if (tool) expect(apart(capsuleBox, tool)).toBe(true);
+      }
       expect(time.y + time.height - (scaleBox.y + scaleBox.height)).toBeLessThan(24);
       expect(liveBox.y + liveBox.height).toBeLessThanOrEqual(time.y + time.height + 1);
       // The labels and the track keep to the left: the pictures have the rest.
@@ -276,16 +314,19 @@ for (const size of SIZES) {
       await expect(live).toHaveCount(0);
     });
 
-    test('the speed on the row opens on a tap with exactly 1×, 2×, 4× and 8×, and the row never wraps', async ({
+    test('the speed on the playhead opens on a tap with exactly 1×, 2×, 4× and 8×, and the row never wraps', async ({
       page,
     }) => {
-      // The widest steps either way, so the row is at its widest.
+      // The widest steps either way, so the capsule on the playhead is at its widest.
       await page.addInitScript(() => {
         window.localStorage.setItem('bullseye.playback.step', '10m');
       });
       await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
       const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
-      const speed = controls.getByRole('button', { name: 'Playback speed, 1×' });
+      const capsule = page
+        .getByRole('region', { name: 'Time' })
+        .getByRole('group', { name: 'Playback controls' });
+      const speed = capsule.getByRole('button', { name: 'Playback speed, 1×' });
       await expect(speed).toBeVisible();
       await expect(speed).toHaveText('1×');
 
@@ -306,7 +347,7 @@ for (const size of SIZES) {
             })),
         );
       const controlsOfRow = await rowOf();
-      expect(controlsOfRow.length).toBeGreaterThan(6);
+      expect(controlsOfRow.length).toBeGreaterThan(4);
       for (const each of controlsOfRow) expect(each.height).toBeGreaterThanOrEqual(44);
       expect(new Set(controlsOfRow.map((each) => each.middle)).size).toBe(1);
       const barBox = await controls.boundingBox();
@@ -327,26 +368,28 @@ for (const size of SIZES) {
       expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(size.width);
       await menu.getByRole('menuitemradio', { name: '4×', exact: true }).tap();
       await expect(menu).toHaveCount(0);
-      await expect(controls.getByRole('button', { name: 'Playback speed, 4×' })).toHaveText('4×');
+      await expect(capsule.getByRole('button', { name: 'Playback speed, 4×' })).toHaveText('4×');
 
       // A key may choose a speed the phone does not offer: it shows the nearest, says the real one,
       // and its menu checks none.
       for (let press = 0; press < 3; press += 1) await page.keyboard.press('[');
-      const slow = controls.getByRole('button', { name: 'Playback speed, 0.5×' });
+      const slow = capsule.getByRole('button', { name: 'Playback speed, 0.5×' });
       await expect(slow).toHaveText('1×');
       await slow.tap();
       await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveCount(0);
       await menu.getByRole('menuitemradio', { name: '1×', exact: true }).tap();
-      await expect(controls.getByRole('button', { name: 'Playback speed, 1×' })).toBeVisible();
+      await expect(capsule.getByRole('button', { name: 'Playback speed, 1×' })).toBeVisible();
       expect(new Set((await rowOf()).map((each) => each.middle)).size).toBe(1);
 
-      // Live has the same row: the speed there, dimmed, at 1×.
+      // Live has no speed (it plays at 1×) and no step forward: the capsule keeps back and pause.
       await page
         .getByRole('region', { name: 'Time' })
         .getByRole('button', { name: 'Back to live' })
         .tap();
       await expect(page).toHaveURL(/#\/live\/gate$/);
-      await expect(controls.getByRole('button', { name: 'Playback speed, 1×' })).toBeDisabled();
+      await expect(capsule.getByRole('button', { name: /^Back / })).toBeVisible();
+      await expect(page.getByRole('button', { name: /^Playback speed/ })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^Forward / })).toHaveCount(0);
       expect(new Set((await rowOf()).map((each) => each.middle)).size).toBe(1);
       await expectNoSidewaysScroll(page, 'one camera, the speed menu');
     });
@@ -355,7 +398,7 @@ for (const size of SIZES) {
       page,
     }) => {
       // Gate takes the voice (its ONVIF backchannel) and the mocked user is an administrator. The
-      // widest steps either way, so the row is at its widest.
+      // widest steps either way, so the capsule on the playhead is at its widest.
       await page.addInitScript(() => {
         window.localStorage.setItem('bullseye.playback.step', '10m');
       });
@@ -384,19 +427,22 @@ for (const size of SIZES) {
           }),
       );
       expect(new Set(order.map((each) => each.middle)).size).toBe(1);
-      expect(order.slice(0, 6).map((each) => each.name)).toEqual([
-        expect.stringMatching(/^Back /),
-        expect.stringMatching(/^(Play|Pause)$/),
-        expect.stringMatching(/^Forward /),
-        'Playback speed, 1×',
-        'Hold to talk',
-        'Turn sound on',
-      ]);
+      expect(order.slice(0, 2).map((each) => each.name)).toEqual(['Hold to talk', 'Turn sound on']);
+      // Back a step and play/pause stand in the capsule on the playhead line; live has no step
+      // forward and no speed.
+      const capsule = page
+        .getByRole('region', { name: 'Time' })
+        .getByRole('group', { name: 'Playback controls' });
+      expect(
+        await capsule.evaluate((group) =>
+          [...group.querySelectorAll('button')].map((button) => button.getAttribute('aria-label')),
+        ),
+      ).toEqual([expect.stringMatching(/^Back /), expect.stringMatching(/^(Play|Pause)$/)]);
       // Nothing behind "⋯": the rest follows the speaker in the same row, and
       // Full screen is at the picture's corner.
       expect(order.map((each) => each.name)).not.toContain('More controls');
       expect(order.map((each) => each.name)).not.toContain('Full screen');
-      expect(order.length).toBeGreaterThan(6);
+      expect(order.length).toBeGreaterThan(4);
       for (const each of order) expect(each.width).toBeGreaterThanOrEqual(44);
       const bar = await controls.boundingBox();
       expect((bar?.x ?? 0) + (bar?.width ?? 0)).toBeLessThanOrEqual(size.width);

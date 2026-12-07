@@ -4278,6 +4278,55 @@ a.cardStorage:hover {
 }
 
 /*
+ * The place of one camera's steps, play/pause and speed on a phone held upright
+ * (`PlayheadControls`): centred on the playhead's line, at the scale's right end, `--space-2` left
+ * of the column of LIVE, the zoom and the calendar (`--playhead-clear`, that column's width as
+ * measured), which a fifth of a short scroller's height reaches. Over the marks (1), the pictures
+ * and the playhead (2); under the zoom's panel and the calendar (4), and the popovers.
+ */
+.playheadSlot {
+  position: absolute;
+  z-index: 3;
+  right: calc(var(--playhead-clear) + var(--space-2));
+  display: flex;
+  translate: 0 -50%;
+}
+
+/*
+ * While a menu of its own is open (a step's, the speed's), it lies over the scroller's tools, and
+ * the scroller does not cut it at its top: it opens up over the row and the picture.
+ */
+.playheadSlot:has([aria-expanded='true']) {
+  z-index: var(--z-menu);
+}
+
+.scroller:has(.playheadSlot [aria-expanded='true']) {
+  overflow-y: visible;
+}
+
+/* The capsule: a raised surface, round, with the bar's own buttons at a finger's size. */
+.playheadControls {
+  --bar-fg: var(--color-text-primary);
+  --bar-soft: var(--color-surface-control);
+  display: flex;
+  align-items: center;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-popover);
+}
+
+.playheadControls .stageButton,
+.playheadControls .stageStep {
+  min-width: var(--size-touch-target);
+  height: var(--size-touch-target);
+}
+
+.playheadControls .stageButton:not([data-text]) {
+  width: var(--size-touch-target);
+}
+
+/*
  * A phone held sideways: the picture is the screen. It fills the screen area, the control bar
  * and the time scroller lie over it, and both fade after a few seconds without a touch (Live
  * sets data-idle); a touch brings them back. The scroller stands up over the picture's right side,

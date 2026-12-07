@@ -230,6 +230,8 @@ The days after the one played are above it: scrolling up reads them, a span of t
 
 On a phone held upright, the playhead stands still a fifth of the way down the timeline, and dragging the timeline or its event pictures moves the time under it: up goes back in time, and letting go plays from there (from live, that enters Playback). The drag stops at now, which is live again, and the playhead never scrolls out of view.
 
+The step back and play/pause stand in a small capsule at the right end of the playhead line, with the step forward and the speed (1×, 2×, 4× or 8×) after them in Playback. While a clip range is selected, or in full screen, they return to the row of controls under the picture.
+
 ## The event player
 
 The player of an event (in Events, in a search and in a case) plays its clip: from the camera's pre-roll before the event to its post-roll after it (`events.pre_roll`, `events.post_roll`), so a 2 s event with the defaults is a 17 s clip. It starts at the lead-in before the event (`playback.event_lead_in`), never before the clip.

@@ -20,6 +20,7 @@ import { NO_FIGURE, useFullscreen, type FullscreenControl } from './useFullscree
 import { useNow } from './useNow';
 import { useZoneClock } from './useZoneClock';
 import { LiveStepButton, liveStep } from './LiveStepButton';
+import { PlayheadControls } from './PlayheadControls';
 import { MINUTE, readStep, stepOf, type StepId } from './stepping';
 import { ZoomControl } from './ZoomControl';
 
@@ -357,10 +358,10 @@ export function StageControls({
 
   if (compact) {
     // A phone held upright: one
-    // row under the picture, with no name row: back a step into Playback, play/pause, forward
-    // (nothing is later than live), the speed (live plays at 1×; there, dimmed, so that the row is
-    // the same in Playback), talk, the speaker. Then, with no "⋯", the rest in the same row, which scrolls
-    // sideways: PTZ, LQ/HQ (marked where the stream
+    // row under the picture, with no name row. Back a step into Playback and play/pause stand in a
+    // capsule on the scroller's playhead line (PlayheadControls; first in the row where there is no
+    // scroller); live has no step forward (nothing is later) and no speed (it plays at 1×). Then
+    // talk, the speaker, and, with no "⋯", the rest in the same row, which scrolls sideways: PTZ, LQ/HQ (marked where the stream
     // fell back), talk settings, stats, help, camera settings, and the event filter last. Full
     // screen is an icon at the picture's bottom right corner.
     // The zoom button is not shown (a pinch zooms) but stays mounted, so that the level is still
@@ -410,59 +411,43 @@ export function StageControls({
             <time dateTime={new Date(time).toISOString()}>{clock.clock(time)}</time>
             {paused && <span>Paused</span>}
           </span>
-          <button
-            type="button"
-            className={styles.stageStep}
-            aria-label={`Back ${stepWords.spoken}`}
-            title={`Back ${stepWords.label}`}
-            disabled={!seekBack}
-            onClick={() => {
-              seekBack?.(stepMs);
-            }}
-          >
-            −{stepWords.short}
-          </button>
-          {pause && (picture || paused) ? (
+          {/* On the scroller's playhead line when it stands there, else first in the row. */}
+          <PlayheadControls full={full}>
             <button
               type="button"
-              className={styles.stageButton}
-              aria-label={paused ? 'Play' : 'Pause'}
-              title={paused ? 'Play (Space)' : 'Pause (Space)'}
-              onClick={togglePause}
+              className={styles.stageStep}
+              aria-label={`Back ${stepWords.spoken}`}
+              title={`Back ${stepWords.label}`}
+              disabled={!seekBack}
+              onClick={() => {
+                seekBack?.(stepMs);
+              }}
             >
-              <Icon icon={paused ? Play : Pause} />
+              −{stepWords.short}
             </button>
-          ) : (
-            // The row never has a hole: Play stands there, disabled, until there is a picture.
-            <button
-              type="button"
-              className={styles.stageButton}
-              aria-label="Play"
-              title="Nothing to play here"
-              disabled
-            >
-              <Icon icon={Play} />
-            </button>
-          )}
-          <button
-            type="button"
-            className={styles.stageStep}
-            aria-label={`Forward ${stepWords.spoken}`}
-            title="Live: nothing is later"
-            disabled
-          >
-            +{stepWords.short}
-          </button>
-          <button
-            type="button"
-            className={styles.stageButton}
-            data-text=""
-            aria-label="Playback speed, 1×"
-            title="Live plays at 1×"
-            disabled
-          >
-            <span aria-hidden="true">1×</span>
-          </button>
+            {pause && (picture || paused) ? (
+              <button
+                type="button"
+                className={styles.stageButton}
+                aria-label={paused ? 'Play' : 'Pause'}
+                title={paused ? 'Play (Space)' : 'Pause (Space)'}
+                onClick={togglePause}
+              >
+                <Icon icon={paused ? Play : Pause} />
+              </button>
+            ) : (
+              // The row never has a hole: Play stands there, disabled, until there is a picture.
+              <button
+                type="button"
+                className={styles.stageButton}
+                aria-label="Play"
+                title="Nothing to play here"
+                disabled
+              >
+                <Icon icon={Play} />
+              </button>
+            )}
+          </PlayheadControls>
           {talk}
           {speaker}
           {ptzToggle}

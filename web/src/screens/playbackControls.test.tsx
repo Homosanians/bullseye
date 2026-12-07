@@ -947,3 +947,60 @@ test('grid bar on a phone keeps More controls', async () => {
   expect(within(grid).getByRole('button', { name: 'More controls' })).toBeInTheDocument();
   expect(grid).not.toHaveAttribute('data-scroll');
 });
+
+/** The capsule on the standing scroller's playhead line, and the names of its buttons in order. */
+async function capsuleNames() {
+  const time = await screen.findByRole('region', { name: 'Time' });
+  const capsule = await within(time).findByRole('group', { name: 'Playback controls' });
+  return within(capsule)
+    .getAllByRole('button')
+    .map((button) => button.getAttribute('aria-label') ?? '');
+}
+
+test('on a phone in Playback the capsule on the playhead holds Back, Play or Pause, Forward and the speed, and the row has none of them', async () => {
+  phoneUpright();
+  const bar = await openBar();
+  const names = await capsuleNames();
+  expect(names).toHaveLength(4);
+  expect(names[0]).toMatch(/^Back /);
+  expect(names[1]).toMatch(/^(Play|Pause)$/);
+  expect(names[2]).toMatch(/^Forward /);
+  expect(names[3]).toMatch(/^Playback speed, /);
+  for (const name of [/^Back /, /^Forward /, /^Playback speed/, /^Play$/, /^Pause$/]) {
+    expect(within(bar).queryByRole('button', { name })).toBeNull();
+  }
+});
+
+test('on a phone, live, the capsule on the playhead holds Back and play/pause, and the row has neither', async () => {
+  phoneUpright();
+  window.location.hash = '#/live/gate';
+  const sockets = fakeSockets();
+  vi.stubGlobal('MediaSource', fakeSourceClass().Source);
+  render(
+    <ApiContext
+      value={createApiClient({ fetch: withoutFollow(createMockControlPlane(NOW).fetch) })}
+    >
+      <LiveSocketContext value={sockets.create}>
+        <FetchBytesContext value={pending}>
+          <LiveRoute />
+        </FetchBytesContext>
+      </LiveSocketContext>
+    </ApiContext>,
+  );
+  const bar = await screen.findByRole('toolbar', { name: 'Controls of Gate' });
+  const names = await capsuleNames();
+  expect(names).toHaveLength(2);
+  expect(names[0]).toMatch(/^Back /);
+  expect(names[1]).toMatch(/^(Play|Pause)$/);
+  for (const name of [/^Back /, /^Forward /, /^Playback speed/, /^Play$/, /^Pause$/]) {
+    expect(within(bar).queryByRole('button', { name })).toBeNull();
+  }
+});
+
+test('off a phone the steps, play/pause and the speed stay in the bar and no capsule stands on the playhead', async () => {
+  const bar = await openBar();
+  expect(screen.queryByRole('group', { name: 'Playback controls' })).toBeNull();
+  expect(within(bar).getByRole('button', { name: /^Back / })).toBeInTheDocument();
+  expect(within(bar).getByRole('button', { name: /^Forward / })).toBeInTheDocument();
+  expect(within(bar).getByRole('button', { name: /^Playback speed/ })).toBeInTheDocument();
+});

@@ -18,6 +18,7 @@ import type { LoadedCoverage } from './nextFootage';
 import { useTime, type PlaybackView } from './playback';
 import styles from './screens.module.css';
 import { highQualityAt, lowQualityAt, qualitiesOf } from './scrollerTrack';
+import { PlayheadControls } from './PlayheadControls';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { StageMenuButton } from './StageMenuButton';
 import { useStageKeys, type StageKeyAction } from './stageKeys';
@@ -457,7 +458,9 @@ export function PlaybackControls({
   );
   /**
    * One camera on a phone held upright: one row of controls under the picture,
-   * with no name row: back a step, play/pause, forward a step, the speed, the speaker, then, with
+   * with no name row. Back a step, play/pause, forward a step and the speed stand in a capsule on
+   * the scroller's playhead line (PlayheadControls; first in the row where there is no scroller),
+   * then the speaker, then, with
    * no "⋯", LQ/HQ, clip, case, stats, help and the event filter
    * in the same row, which scrolls sideways (StageRow). Full screen is an icon at the picture's
    * bottom right corner. The zoom button is not shown (a pinch
@@ -490,10 +493,13 @@ export function PlaybackControls({
         <StageRow name={name} corner={fullButton}>
           {zoomControl && <span hidden>{zoomControl}</span>}
           <span className="sr-only">{time}</span>
-          {stepButton('back')}
-          {phonePlayButton}
-          {stepButton('forward')}
-          {phoneSpeedButton}
+          {/* On the scroller's playhead line when it stands there, else first in the row. */}
+          <PlayheadControls full={full}>
+            {stepButton('back')}
+            {phonePlayButton}
+            {stepButton('forward')}
+            {phoneSpeedButton}
+          </PlayheadControls>
           {speaker}
           {qualityControl}
           {caseButtons}
