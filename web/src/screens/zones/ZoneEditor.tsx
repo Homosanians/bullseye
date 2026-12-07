@@ -20,7 +20,7 @@ import type { SettingsScope } from '../settings/useSettingsScope';
 import { PolygonCanvas } from './PolygonCanvas';
 import { removeCorner } from './polygon';
 import type { ZoneDraft } from './zoneDraft';
-import { HOME_NONE, useHomePicture } from './useHomePicture';
+import { HOME_NONE, HOME_OWN, useHomePicture } from './useHomePicture';
 import { ZoneForm } from './ZoneForm';
 import { ZoneStageContext } from './zoneStage';
 import { navigate } from '../../navigation';
@@ -306,7 +306,9 @@ export function ZoneEditor({ device, draft, scope, segmentSeconds }: ZoneEditorP
             <div ref={slot} className={styles.zoneEditor}>
               {ptz && (
                 <div className={styles.zoneHome}>
-                  {!hasHome && <p id={noHomeId}>{HOME_NONE}</p>}
+                  {!hasHome && (
+                    <p id={noHomeId}>{caps.noWayHome === true ? HOME_OWN : HOME_NONE}</p>
+                  )}
                   <div role="alert">{home.message && <p>{home.message}</p>}</div>
                 </div>
               )}

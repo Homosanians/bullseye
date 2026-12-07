@@ -952,7 +952,8 @@ export interface PtzCapabilities {
   moveUnchecked?: boolean;
   /**
    * The camera has no way home (`noWayHome`) and Bullseye moved it, or it was switched off away from home and not taken home: it stays away, its zones
-   * paused, until a person says it is home (`POST …/ptz/home/confirm`). Older boxes leave it out.
+   * paused, until a person says it is home (`POST …/ptz/home/confirm`) or, with no way home, until it has been left alone for `ptz.return_home_after`.
+   * Older boxes leave it out.
    */
   positionUnknown?: boolean;
   /**

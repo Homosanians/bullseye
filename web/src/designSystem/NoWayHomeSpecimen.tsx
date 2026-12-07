@@ -1,18 +1,22 @@
 import { Home, Target } from 'lucide-react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '../components/Badge';
+import { DurationField } from '../components/DurationField';
 import { Icon } from '../components/Icon';
 import { CompactRows, SettingGroup, SettingNote, SettingRow } from '../components/SettingRow';
 import { Switch } from '../components/Switch';
+import { RETURN_HOME_OWN_INFO } from '../screens/settings/sections';
 import { DoDont } from './DoDont';
 
 /*
  * A PTZ camera with no way home on the design-system page (`noWayHome`: it can't say where it points and its own home did not pass the test):
- * its PTZ card says where its home is set, in place of the return home row, and its Autotrack card is one line; beside the counter-example,
+ * its PTZ card says where its home is set, above the return home row, which only counts it home there; its Autotrack card is one line; beside the counter-example,
  * the experimental switch it had before 2026-12-06.
  */
 export function NoWayHomeSpecimen() {
   const { t } = useTranslation('core');
+  const [seconds, setSeconds] = useState<number | null>(120);
   return (
     <DoDont
       good={{
@@ -20,13 +24,23 @@ export function NoWayHomeSpecimen() {
           <CompactRows value>
             <SettingGroup title="PTZ">
               <SettingNote>{t('ptzHome.noWayHome')}</SettingNote>
+              <SettingRow label="Return home after idle" info={RETURN_HOME_OWN_INFO}>
+                <DurationField
+                  label="Return home after idle"
+                  hideLabel
+                  min={0}
+                  max={3600}
+                  seconds={seconds}
+                  onChange={setSeconds}
+                />
+              </SettingRow>
             </SettingGroup>
             <SettingGroup title={t('autotrackSettings.title')}>
               <SettingNote>{t('autotrackSettings.noWayHome')}</SettingNote>
             </SettingGroup>
           </CompactRows>
         ),
-        why: 'one line where the return home row was, saying where the camera’s home is set; one line for the whole Autotrack card, no switch and no other row; Live has no Home button and no Pick a target for it, and its presets and moves stay.',
+        why: 'one line above the return home row, saying where the camera’s home is set; the row stays, its (i) saying Bullseye sends nothing and counts the camera home after it, so it should match the camera’s own return; one line for the whole Autotrack card, no switch and no other row; Live has no Home button and no Pick a target for it, and its presets and moves stay.',
       }}
       bad={{
         example: (

@@ -172,7 +172,8 @@ public sealed record PtzNodeModel(bool ContinuousPanTilt, bool ContinuousZoom, b
 /// <paramref name="SwitchedOff"/>: the camera reports PTZ, but its <c>ptz.enabled</c> is off, so it counts as fixed and <paramref name="HasPtz"/> is false.
 /// <paramref name="NoWayHome"/>: the camera was tested, can't say where it points and its own home did not pass, so Bullseye has no home for it and it never
 /// follows; it goes home by itself, as set up in its own app. <paramref name="PositionUnknown"/>: Bullseye moved such a camera since it was last home, or it
-/// was switched off away from home and not taken home; its zones are paused until a person says it is home (POST <c>ptz/home/confirm</c>).
+/// was switched off away from home and not taken home; its zones are paused until a person says it is home (POST <c>ptz/home/confirm</c>) or, for a camera
+/// with no way home, until it has been left alone for <c>ptz.return_home_after</c>, when Bullseye counts it home.
 /// </summary>
 public sealed record PtzCapabilitiesModel(
     bool HasPtz,

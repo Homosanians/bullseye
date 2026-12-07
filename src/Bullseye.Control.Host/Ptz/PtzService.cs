@@ -63,7 +63,7 @@ public sealed record PtzCapabilitiesView(bool HasPtz, bool Tested, PtzCapabiliti
 
     /// <summary>
     /// The camera has no way home (<see cref="PtzCapabilities.NoWayHome"/>) and the box moved it, or it was switched off away from home and not taken home:
-    /// it stays away, its zones paused, until a person says it is home.
+    /// it stays away, its zones paused, until a person says it is home or, with no way home, until its idle time ran out with no further move.
     /// </summary>
     public bool PositionUnknown { get; init; }
 
@@ -1146,12 +1146,15 @@ public sealed partial class PtzService(
         return new PtzActionResult(kept, kept, kept ? "Bullseye keeps this position as the camera's home. Nothing was written to the camera." : "The home position could not be read back from Bullseye's store.", View(home), point);
     }
 
-    /// <summary>The move home after idle time. Gives way to anyone who has the camera; null when there is nowhere to go.</summary>
+    /// <summary>
+    /// The move home after idle time. Gives way to anyone who has the camera; null when there is nowhere to go. A camera with no way home goes home by
+    /// itself after the same idle time, as set up in its own app: it is sent nothing and counted home (<see cref="CountedHomeAfterIdle"/>).
+    /// </summary>
     public async Task<PtzActionResult?> ReturnHomeAsync(string cameraId, CancellationToken cancellationToken)
     {
         if (NoWayHome(cameraId))
         {
-            // No home to go to: the camera goes home by itself, as set up in its own app. Nothing is sent, and nothing is logged as a failure.
+            CountedHomeAfterIdle(cameraId);
             return null;
         }
 

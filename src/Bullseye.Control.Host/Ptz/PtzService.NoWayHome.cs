@@ -6,7 +6,8 @@ namespace Bullseye.Control.Host.Ptz;
 /// <summary>
 /// A camera with no way home (<see cref="PtzCapabilities.NoWayHome"/>): it can't say where it points and its own home did not pass the test. Bullseye has no
 /// home for it: it never goes, sets or returns home, and nothing follows on it. The camera goes home by itself, as set up in its own app, which Bullseye can't
-/// see. So once Bullseye moved it, where it points is unknown and its zones stay paused until a person says it is home ("Camera is home" on Live).
+/// see. So once Bullseye moved it, where it points is unknown and its zones pause: until the idle time (<c>ptz.return_home_after</c>) runs out with no
+/// further move, when the camera's own return has brought it home, or until a person says it is home sooner ("Camera is home" on Live).
 /// </summary>
 public sealed partial class PtzService
 {
@@ -37,6 +38,16 @@ public sealed partial class PtzService
         Report(cameraId, PtzCommandKind.HomeReached, PtzOperation.SetHome, true);
         parking?.Forget(cameraId);
         return new PtzActionResult(true, true, "Bullseye counts the camera as home again. Its zones apply.");
+    }
+
+    /// <summary>
+    /// The idle time (<c>ptz.return_home_after</c>) ran out with no further move: the camera has gone home by itself, if its own return time matches the
+    /// setting. Nothing is sent; the box counts it home and its zones apply again, as after "Camera is home", which stays the way to say so sooner.
+    /// </summary>
+    private void CountedHomeAfterIdle(string cameraId)
+    {
+        Report(cameraId, PtzCommandKind.HomeReached, PtzOperation.GoHome, true);
+        parking?.Forget(cameraId);
     }
 
     /// <summary>The refusal of every way home Bullseye has, for a camera with no way home.</summary>

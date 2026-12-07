@@ -233,8 +233,8 @@ target** for it; and neither **Follow automatically** nor a mode starts a follow
 
 **Why.** A follow turns the camera wherever the target goes. On such a camera Bullseye can't read
 where that is, and has no home to bring it back to, so after a follow the camera would stay turned
-away, its zones paused, until someone noticed. Earlier versions offered autotrack on it as
-**Experimental**, returning by undoing their own moves; that was approximate, and has been removed.
+away, its zones paused, until someone noticed. Sending the follow's moves again backwards would
+only bring it back approximately.
 
 Its presets and manual moves work as on any camera, and it goes home by itself, as set up in its
 own app. See [Cameras that can't say where they point](ptz.md#cameras-that-cant-say-where-they-point).

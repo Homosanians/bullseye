@@ -1247,8 +1247,7 @@ export const english = {
       enabled: 'Autotrack',
       enabledInfo:
         'Lets a PTZ camera follow a person or a vehicle by itself. It also needs detection on for the camera. Off unless switched on.',
-      noWayHome:
-        "This camera can't follow. It can't say where it points and its own home did not pass the PTZ test, so Bullseye could not bring it back.",
+      noWayHome: "Can't follow: Bullseye has no home for this camera.",
       needs:
         '{count, plural, one {One thing is left to do before this camera follows well.} other {# things are left to do before this camera follows well.}}',
       needsLinks: 'What is left to do',
@@ -1406,7 +1405,7 @@ export const english = {
     liveFollow: {
       positionUnknown: 'Position unknown, zones paused',
       positionUnknownHint:
-        "This camera can't say where it points and Bullseye moved it, so Bullseye can't tell when it is home again. Its zones stay paused until then.",
+        "This camera can't say where it points and Bullseye moved it, so Bullseye can't tell when it is home again. Its zones resume once it has been left alone for its Return home after idle time, or when you say it is home.",
       cameraIsHome: 'Camera is home',
       cameraIsHomeHint:
         'Turn the camera to its home view first, in its own app if need be. Then this tells Bullseye it is home, and its zones apply again.',

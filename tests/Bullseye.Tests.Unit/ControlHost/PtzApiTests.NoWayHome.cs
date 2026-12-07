@@ -14,7 +14,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// <summary>
 /// A camera that can't say where it points and whose own home did not pass the test: Bullseye has no home for it and does not follow with it. It
 /// goes home by itself, as set up in the camera's own app. Presets and manual moves stay; a move Bullseye sent leaves its position unknown, its zones
-/// paused, until a person says it is home. A camera that reports where it points, or whose home works, is as before.
+/// paused, until it has been left alone for its idle time (when its own return has brought it home) or a person says it is home. A camera that reports where it points, or whose home works, is as before.
 /// </summary>
 public partial class PtzApiTests
 {
@@ -198,7 +198,8 @@ public partial class PtzApiTests
     private static async Task<bool> PositionUnknownAsync(Rig rig) =>
         (await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"))).GetProperty("positionUnknown").GetBoolean();
 
-    private static bool ZonesPaused(Rig rig) => rig.Host.Services.GetRequiredService<AnalysisConfigurationPusher>().CameraOf("gate")!.Ptz;
+    /// <summary>The home tracker counts the camera away: what pauses its zones.</summary>
+    private static bool ZonesPaused(Rig rig) => rig.Host.Services.GetRequiredService<PtzHomeTracker>().Away("gate");
 
     /// <summary>A camera with no way home, tested, its detection on and the given time after which it goes home by itself.</summary>
     private static async Task<Rig> NoWayHomeIdleRigAsync(int returnHomeAfter)

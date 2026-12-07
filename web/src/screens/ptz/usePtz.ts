@@ -207,7 +207,7 @@ export interface PtzControl {
   goHome: () => void;
   /**
    * The camera has no way home and Bullseye moved it (or it was switched off away from home): it stays away, its zones paused, until a person says
-   * it is home. Read with the capabilities, again when this tab's steering ends, after a preset and after a follow ends (`reload`).
+   * it is home or its idle time has passed with no move. Read with the capabilities, again when this tab's steering ends, after a preset and after a follow ends (`reload`).
    */
   positionUnknown: boolean;
   /** The camera has a privacy mask, so it offers no pad, zoom or click to move: Live says why instead. */

@@ -1117,7 +1117,7 @@ test('the global Autotrack card has aim at, head and body by default', async () 
   ).toBeInTheDocument();
 });
 
-test('a camera with no way home has one line for autotrack and for its home, and no switch', async () => {
+test('a camera with no way home has one line for autotrack and for its home, no switch, and keeps its idle time', async () => {
   viewport(1440);
   const { form } = await openCamera('yard', 'Yard', async (client) => {
     // An on left by the old experimental autotrack, for the camera itself: it counts for nothing now.
@@ -1131,15 +1131,17 @@ test('a camera with no way home has one line for autotrack and for its home, and
   const group = await within(form).findByRole('region', { name: 'Autotrack' });
 
   expect(
-    within(group).getByText(
-      "This camera can't follow. It can't say where it points and its own home did not pass the PTZ test, so Bullseye could not bring it back.",
-    ),
+    within(group).getByText("Can't follow: Bullseye has no home for this camera."),
   ).toBeVisible();
   expect(within(group).queryByRole('switch')).toBeNull();
   expect(within(group).queryByText('Experimental')).toBeNull();
   expect(
     within(form).getByText(/Set where it goes home, and when, in the camera's own app\./),
   ).toBeVisible();
+  // The idle time stays: after it Bullseye counts the camera home, and its own return should match.
+  const idle = within(form).getByRole('spinbutton', { name: 'Return home after idle' });
+  expect(idle).toBeVisible();
+  expect(form).toHaveTextContent(/set the same time as the camera’s own return/);
   expect(form).not.toHaveTextContent('·');
 });
 
