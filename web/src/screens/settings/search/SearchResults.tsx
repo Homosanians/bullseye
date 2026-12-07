@@ -85,10 +85,7 @@ export function useSettingsSearch(text: string, scope: SettingsScope): SettingsS
   const index = useMemo(
     () =>
       loaded
-        ? buildIndex(
-            { stored },
-            { paths, modulesOn: on, modules },
-          ).filter((row) => {
+        ? buildIndex({ stored }, { paths, modulesOn: on, modules }).filter((row) => {
             const card = searchCardOf(row.card, modules);
             return isAdmin || (!isAdminOnlyHref(card.href) && !card.adminOnly);
           })
