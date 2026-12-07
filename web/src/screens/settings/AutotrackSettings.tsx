@@ -1,4 +1,3 @@
-import { Badge } from '../../components/Badge';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
@@ -111,19 +110,8 @@ function AutotrackAdvanced({
   );
 }
 
-/**
- * The switch, globally and on a camera alike. On a camera whose autotrack is experimental (steps, no position read back, no working home)
- * it is marked Experimental and its hint says why: such a camera follows only when it is switched on here, never from the global switch.
- */
-function AutotrackSwitch({
-  scope,
-  layer,
-  experimental = false,
-}: {
-  scope: SettingsScope;
-  layer: Layer;
-  experimental?: boolean;
-}) {
+/** The switch, globally and on a camera alike. */
+function AutotrackSwitch({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
   const { t } = useTranslation('core');
   // A mode's value is shown, never edited, here (2026-11-23): "Home: off, Away: on. Set in Modes".
   const modes = useModeCaption('autotrack.enabled');
@@ -134,17 +122,7 @@ function AutotrackSwitch({
       path="autotrack.enabled"
       label={t('autotrackSettings.enabled')}
       note={modes ?? undefined}
-      info={
-        experimental
-          ? `${t('autotrackSettings.enabledInfo')} ${t('autotrackSettings.experimentalHint')}`
-          : t('autotrackSettings.enabledInfo')
-      }
-      badge={
-        experimental ? (
-          <Badge tone="warning">{t('autotrackSettings.experimental')}</Badge>
-        ) : undefined
-      }
-      ownOnly={experimental}
+      info={t('autotrackSettings.enabledInfo')}
     />
   );
 }
@@ -684,6 +662,14 @@ export function AutotrackGroup({
       },
     });
   }
+  if (caps.noWayHome === true) {
+    // Bullseye has no way to bring this camera home, so it never follows (2026-12-06): one line in the group's place, no switch and no other row.
+    return (
+      <SettingGroup title={t('autotrackSettings.title')} info={t('autotrackSettings.info')}>
+        <SettingNote>{t('autotrackSettings.noWayHome')}</SettingNote>
+      </SettingGroup>
+    );
+  }
   const on = current(scope, 'autotrack.enabled') === true;
   // Nothing turns the camera (2026-11-15): that is the one need, and it has no fix here; the switch's other needs are moot.
   const cannotTurn = caps.offer.follow === false;
@@ -692,11 +678,7 @@ export function AutotrackGroup({
 
   return (
     <SettingGroup title={t('autotrackSettings.title')} info={t('autotrackSettings.info')}>
-      <AutotrackSwitch
-        scope={scope}
-        layer="camera"
-        experimental={caps.autotrackExperimental === true}
-      />
+      <AutotrackSwitch scope={scope} layer="camera" />
       {on && cannotTurn && <Callout tone="warning">{t('autotrackSettings.cannotTurn')}</Callout>}
       {on && pulses && <SettingNote>{t('autotrackSettings.pulsesNote')}</SettingNote>}
       {on && !cannotTurn && needs.length > 0 && (

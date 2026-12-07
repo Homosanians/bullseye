@@ -10,7 +10,8 @@ namespace Bullseye.Control.Host.Ptz;
 /// Sends a camera home after it has been left alone for the time its setting names (<c>ptz.return_home_after</c>, per camera, in seconds;
 /// zero is never). "Left alone" starts when the last lease on the camera ended. The setting and the camera are read when the time comes,
 /// not when the lease ended, so a change in between counts. The move gives way to anyone who takes the camera meanwhile (it is tried again
-/// on the next tick), is verified like any move home, and is attempted once: a camera that cannot go home is not asked every second.
+/// on the next tick), is verified like any move home, and is attempted once: a camera that cannot go home is not asked every second. A camera with no way
+/// home (<see cref="PtzCapabilities.NoWayHome"/>) is sent nothing: it goes home by itself, and at the same time Bullseye counts it home.
 /// </summary>
 public sealed class PtzIdleHome(PtzLeases leases, PtzService service, PtzSessions sessions, SettingsStore settings, CameraStore cameras, PtzOptions options, TimeProvider time, ILoggerFactory loggers) : BackgroundService
 {
@@ -67,10 +68,11 @@ public sealed class PtzIdleHome(PtzLeases leases, PtzService service, PtzSession
                     continue;
                 }
 
-                // PTZ controls switched off (ptz.enabled): a fixed camera has no home to go to.
+                // PTZ controls switched off (ptz.enabled): a fixed camera has no home to go to. One with no way home is the exception: it goes home
+                // by itself whatever Bullseye's switch says, and is counted home after the idle time all the same.
                 EffectiveSettings resolved = settings.Resolve(camera).Settings;
                 TimeSpan after = resolved.PtzReturnHomeAfter;
-                if (after <= TimeSpan.Zero || !resolved.PtzEnabled)
+                if (after <= TimeSpan.Zero || (!resolved.PtzEnabled && !service.NoWayHome(camera)))
                 {
                     leases.ClearIdle(camera);
                     continue;

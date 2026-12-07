@@ -892,28 +892,6 @@ public sealed partial class PtzService
         }
     }
 
-    /// <summary>
-    /// Waits for a move given up on (<paramref name="late"/>; null: it was answered) to land: true once the camera answered it, false when its answer failed
-    /// (whether it landed is then unknown). The click's budget bounds the wait.
-    /// </summary>
-    private static async Task<bool> LandedAsync(Task? late, CancellationToken cancellationToken)
-    {
-        if (late is null)
-        {
-            return true;
-        }
-
-        try
-        {
-            await late.WaitAsync(cancellationToken).ConfigureAwait(false);
-            return true;
-        }
-        catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
-        {
-            return false;
-        }
-    }
-
     /// <summary>The pulse that brings the point (0..1 from the top left) to the middle, by the camera's speeds (<see cref="PtzPulse.Speeds"/>).</summary>
     private PtzPulsePlan? PulsePlan(string cameraId, PtzCapabilities caps, double x, double y)
     {

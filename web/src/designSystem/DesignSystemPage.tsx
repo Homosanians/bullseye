@@ -195,6 +195,7 @@ import { ZonesSpecimen } from './ZonesSpecimen';
 import { PrivacyMaskSpecimen } from './PrivacyMaskSpecimen';
 import { PhoneRowSpecimen } from './PhoneRowSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
+import { NoWayHomeSpecimen } from './NoWayHomeSpecimen';
 import { PtzSwitchSpecimen } from './PtzSwitchSpecimen';
 import { SectionTabsSpecimen } from './SectionTabsSpecimen';
 import {
@@ -918,6 +919,7 @@ export function DesignSystemPage() {
         <ZonesPattern />
         <PrivacyMaskPattern />
         <PtzStepsPattern />
+        <NoWayHomePattern />
         <PtzSwitchPattern />
         <OptionsPattern />
         <FeedPattern />
@@ -1379,6 +1381,53 @@ function Molecules() {
         <Callout tone="danger" action={<Button variant="link">Replace login</Button>}>
           The login of this camera cannot be opened.
         </Callout>
+        {/* patterns/events.md, The results: a failed search in Bullseye's words, one way on (2026-12-06). */}
+        <DoDont
+          good={{
+            example: (
+              <Callout tone="danger" action={<Button variant="link">Clear the plate</Button>}>
+                This plate cannot be searched. Use up to 32 letters or digits; ? is one character
+                and * any run.
+              </Callout>
+            ),
+            why: 'what Bullseye refused, in its words, and the one way on; a search that failed for anything else says "Bullseye could not run this search." with Try again.',
+          }}
+          bad={{
+            example: (
+              <p className={styles.dontRedLine}>
+                Search failed. The request cannot be used as it is.
+              </p>
+            ),
+            why: 'the server’s own title as the reason, in red, saying nothing of what to change; or the whole search refused because one person in its address was deleted.',
+          }}
+        />
+        {/* patterns/events.md, The results: a module the box says is off is named, never blamed on the field (2026-12-07). */}
+        <DoDont
+          good={{
+            example: (
+              <Callout
+                tone="danger"
+                action={
+                  <ActionLinks divided={false}>
+                    <a href="#/settings/intelligence/plates">Switch Licence plates on</a>
+                  </ActionLinks>
+                }
+              >
+                Licence plates is off, so Bullseye cannot search by it.
+              </Callout>
+            ),
+            why: 'the module that is off, by its name, and the way to its tab.',
+          }}
+          bad={{
+            example: (
+              <Callout tone="danger" action={<Button variant="link">Clear the plate</Button>}>
+                This plate cannot be searched. Use up to 32 letters or digits; ? is one character
+                and * any run.
+              </Callout>
+            ),
+            why: 'the plate blamed while the module is off: nothing typed was wrong, and clearing it hides the reason.',
+          }}
+        />
         <div className={styles.panel}>
           <UsageBar
             label="Storage"
@@ -3800,6 +3849,18 @@ function PtzStepsPattern() {
   );
 }
 
+function NoWayHomePattern() {
+  return (
+    <Block
+      id="ptz-no-way-home"
+      title="A camera Bullseye can't bring home"
+      rule="A PTZ camera with no way home (noWayHome: it can't say where it points and its own home did not pass the test; patterns/settings.md, A camera with no way home): Bullseye has no home for it and never follows with it. Its PTZ card has one SettingNote above the return home row, saying its home is set in the camera's own app; the row stays, its (i) saying Bullseye sends nothing and counts the camera home once it has been left alone that long, so it should match the camera's own return; while it is 0, a warning Callout under it says to set it, or the zones stay paused after every move until Camera is home. Its Autotrack card is one SettingNote, Can't follow: Bullseye has no home for this camera, no switch, no badge, no other row. Live has no Home button and no Pick a target for it; presets, the pad and Click to move stay. After a move Bullseye sent, Live says Position unknown, zones paused with Camera is home, until the idle time passes with no move. Don't: an Experimental switch, a Home button or Pick a target on such a camera, or zones paused until someone remembers Camera is home."
+    >
+      <NoWayHomeSpecimen />
+    </Block>
+  );
+}
+
 function PtzSwitchPattern() {
   return (
     <Block
@@ -4188,7 +4249,7 @@ function FollowPattern() {
     <Block
       id="follow"
       title="Follow on Live"
-      rule="A PTZ camera that follows (patterns/live-timeline.md, Follow on Live): Pick a target (Lucide Target) is a picture mode beside Click to move, off whenever the page opens, and the two exclude each other; it never switches autotrack. In the badge's place, without opening PTZ, a chip says the camera's Follow automatically (Auto-follow: off, everything or the filter, an admin's read); while a follow runs the badge says Following once with Stop, and a chip beside it only the target and who started it (Person, started by Usera). The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ), Following (rule: Dune people) when a filter started it; Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes. A camera that can't find its way home (no position, no working home, moved in a way Bullseye can't undo) says Position unknown, zones paused in the chip's place to a user with PTZ, with Camera is home beside it: never silently stuck away."
+      rule="A PTZ camera that follows (patterns/live-timeline.md, Follow on Live): Pick a target (Lucide Target) is a picture mode beside Click to move, off whenever the page opens, and the two exclude each other; it never switches autotrack. In the badge's place, without opening PTZ, a chip says the camera's Follow automatically (Auto-follow: off, everything or the filter, an admin's read); while a follow runs the badge says Following once with Stop, and a chip beside it only the target and who started it (Person, started by Usera). The only mark on the picture is the bracket on the target, four accent corners in the zoom layer, dashed while it is not seen for a moment. Following stands at the top right of the tile for every viewer, in the tile's one picture badge (.pictureBadge, as LQ), Following (rule: Dune people) when a filter started it; Stop beside it in the one-camera view, for a user with PTZ, busy on the button. The end is said once in the badge's place as the PTZ notice itself (.ptzNotice), a Stop or a take-over once the name of who did it is known, then goes. A camera Bullseye can't bring home (no position, no working home) that Bullseye moved says Position unknown, zones paused in the chip's place to a user with PTZ, with Camera is home beside it: never silently stuck away."
     >
       <FollowSpecimen />
       <FollowPickSpecimen />

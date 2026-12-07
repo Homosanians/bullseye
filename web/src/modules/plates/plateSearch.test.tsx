@@ -103,6 +103,37 @@ function renderEvents(api: ReturnType<typeof createApiClient>, path: string, me:
   return userEvent.setup();
 }
 
+test('a plate the box cannot search is said in words, with the way to clear it, never the box’s own words', async () => {
+  // An address made elsewhere (a bookmark, a link) can hold a text the field would not take: 34 characters.
+  const { api } = await box();
+  const user = renderEvents(api, `?show=all&text=${'A1'.repeat(17)}`);
+
+  const alert = await screen.findByRole('alert');
+  await waitFor(() => {
+    expect(alert).toHaveTextContent(
+      'This plate cannot be searched. Use up to 32 letters or digits; ? is one character and * any run.',
+    );
+  });
+  expect(screen.queryByText(/cannot be used as it is|Give some letters/)).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Clear the plate' }));
+  // The search runs again without it: the address drops it, and the results come instead of the alert.
+  await waitFor(() => {
+    expect(new URLSearchParams(window.location.hash.split('?')[1]).has('text')).toBe(false);
+  });
+  await waitFor(() => {
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+  expect(document.querySelector('li[data-event-id]')).not.toBeNull();
+});
+
+test('the plate field takes no more than the box searches', async () => {
+  const { api } = await box();
+  renderEvents(api, '?show=all');
+
+  expect(await screen.findByRole('searchbox', { name: 'Plate' })).toHaveAttribute('maxLength', '32');
+});
+
 test('typing A12?BC45 sends text=A12?BC45', async () => {
   const { api, searched } = await box();
   const user = renderEvents(api, '?show=all');

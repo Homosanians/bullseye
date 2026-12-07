@@ -58,6 +58,8 @@ export interface ProblemDetails {
   splitFrom?: { id: string; name: string };
   /** Extension member of `PROBLEM_FACE_NOT_PERSON`: the person the face was said not to be. */
   notPerson?: { id: string; name: string };
+  /** Extension member of `PROBLEM_MODULE_OFF`: the id of the module that is off (a write to its API, or a search by its condition). */
+  module?: string;
   /** Extension member of `PROBLEM_MODULE_DATA_DEPENDENTS`: the other modules' rows that go with the data. */
   dependents?: ModuleDataDependent[];
   /** Extension member of `PROBLEM_CAMERA_CERTIFICATE_UNTRUSTED` and `PROBLEM_CERTIFICATE_NOT_SHOWN`: the certificate the box saw. */
@@ -951,12 +953,16 @@ export interface PtzCapabilities {
   /** The test could not tell whether the camera moved (its position did not change and its picture was not available): `canMove` is "try". */
   moveUnchecked?: boolean;
   /**
-   * The camera goes home only by undoing the box's moves (no position, no working home) and was moved in a way the box can't undo: it stays away, its
-   * zones paused, until a person says it is home (`POST …/ptz/home/confirm`). Older boxes leave it out.
+   * The camera has no way home (`noWayHome`) and Bullseye moved it, or it was switched off away from home and not taken home: it stays away, its zones
+   * paused, until a person says it is home (`POST …/ptz/home/confirm`) or, with no way home, until it has been left alone for `ptz.return_home_after`.
+   * Older boxes leave it out.
    */
   positionUnknown?: boolean;
-  /** Autotrack on this camera is experimental (steps, no position, no working home): off unless the camera itself switches it on. Older boxes leave it out. */
-  autotrackExperimental?: boolean;
+  /**
+   * The camera was tested, can't say where it points and its own home did not pass: Bullseye has no home for it (no go home, set home or return home) and
+   * it never follows. It goes home by itself, as set up in its own app. Older boxes leave it out.
+   */
+  noWayHome?: boolean;
   /**
    * The camera reports PTZ but its PTZ controls are switched off (`ptz.enabled`): it counts as fixed, so `hasPtz` is false and nothing
    * is offered. Older boxes leave it out.
@@ -995,7 +1001,8 @@ export interface PtzResponse {
 }
 
 /** Why a camera may not follow (`reason` of `PROBLEM_AUTOTRACK_OFF`). */
-export type AutotrackOffReason = 'autotrack_off' | 'detection_off' | 'no_ptz' | 'cannot_turn';
+export type AutotrackOffReason =
+  'autotrack_off' | 'detection_off' | 'no_ptz' | 'cannot_turn' | 'no_way_home';
 
 /**
  * Why a follow ended: the target was lost for `autotrack.lost_after`, `autotrack.max_duration` passed, someone pressed Stop, a person

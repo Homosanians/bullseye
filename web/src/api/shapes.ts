@@ -742,6 +742,8 @@ export function toProblem(value: unknown, status: number): ProblemDetails {
   if (typeof body.moving === 'boolean') problem.moving = body.moving;
   if (isString(body.reason)) problem.reason = body.reason;
   if (isString(body.usedBy)) problem.usedBy = body.usedBy;
+  // PROBLEM_MODULE_OFF's module: a search by a module that is off names it, with the way to its tab.
+  if (isString(body.module)) problem.module = body.module;
   if (isNumber(body.maxSeconds)) problem.maxSeconds = body.maxSeconds;
   if (isString(body.replayingUser)) problem.replayingUser = body.replayingUser;
   // PROBLEM_FACE_GROUP_LINKED's person: without it a linked face or group could never be asked about.
@@ -1073,7 +1075,7 @@ export function isPtzCapabilities(value: unknown): value is PtzCapabilities {
     (value.steps === undefined || isNullable(isPtzSteps)(value.steps)) &&
     (value.moveUnchecked === undefined || isBoolean(value.moveUnchecked)) &&
     (value.positionUnknown === undefined || isBoolean(value.positionUnknown)) &&
-    (value.autotrackExperimental === undefined || isBoolean(value.autotrackExperimental)) &&
+    (value.noWayHome === undefined || isBoolean(value.noWayHome)) &&
     (value.switchedOff === undefined || isBoolean(value.switchedOff)) &&
     (value.masked === undefined || isBoolean(value.masked))
   );

@@ -2071,7 +2071,9 @@ public static class FiltersApi
         Bullseye.Control.Domain.Settings.EffectiveSettings effective = Autotrack.AutotrackApi.Effective(settings.Resolve(camera.Id), ptz.Capabilities(camera.Id));
         if (Autotrack.AutotrackApi.Off(camera, effective, ptz.Capabilities(camera.Id), ptzService.Route(camera.Id)) is not null)
         {
-            string why = !effective.AutotrackEnabled
+            string why = ptz.Capabilities(camera.Id) is { NoWayHome: true }
+                ? $"{camera.Name} can't say where it points and its own home did not pass the PTZ test, so it can't follow."
+                : !effective.AutotrackEnabled
                 ? $"Autotrack is off for {camera.Name}. Switch on Autotrack in the camera's PTZ settings first."
                 : !effective.DetectionEnabled
                     ? $"Detection is off for {camera.Name}, so there is nothing to follow. Switch on detection for the camera first."

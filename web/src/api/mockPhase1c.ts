@@ -13,6 +13,7 @@ import {
   FOOTAGE_DAYS_MAX,
   PHASE_1C_ROUTES,
   PROBLEM_MEDIA_UNAVAILABLE,
+  PROBLEM_MODULE_OFF,
   SEARCH_COUNT_CAP,
   SEARCH_DEFAULT_LIMIT,
   SEARCH_MAX_CAMERAS,
@@ -83,9 +84,14 @@ export interface MockModuleAsk {
 
 /** The modules' read events and their matching of what is asked. */
 export interface MockModuleSearch {
+  /** The modules that add search conditions and are on: plates (text, lists), faces (people, unknown faces, lists). */
+  on: { plates: boolean; faces: boolean };
   events: readonly { event: BoxEventModel; details: EventDetails }[];
   passes(details: EventDetails, asked: MockModuleAsk): boolean;
 }
+
+/** The longest text a search asks, as the box's `text_match` takes it. */
+const TEXT_MAX_LENGTH = 32;
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -377,18 +383,40 @@ export function createMockPhase1c(env: Phase1cEnv): {
       const unknownFaces = query.get('unknownFaces') === 'true';
       const asksModules = text !== '' || lists.length > 0 || people.length > 0 || unknownFaces;
       const modules = env.moduleSearch?.() ?? null;
-      if (asksModules && modules === null) {
-        return invalid('The query cannot be used', [
+      // A module the search needs that is off is the box's module-off, naming it, as the server answers it:
+      // text needs plates; a list plates or faces; a person or unknown faces needs faces.
+      const on = modules?.on ?? { plates: false, faces: false };
+      const off =
+        text !== '' && !on.plates
+          ? { path: 'text', module: 'plates', name: 'Licence plates' }
+          : lists.length > 0 && !on.plates && !on.faces
+            ? { path: 'list', module: 'plates', name: 'Licence plates' }
+            : (people.length > 0 || unknownFaces) && !on.faces
+              ? {
+                  path: people.length > 0 ? 'person' : 'unknownFaces',
+                  module: 'faces',
+                  name: 'Face recognition',
+                }
+              : null;
+      if (asksModules && off !== null) {
+        return problem(409, `${off.name} is off`, {
+          type: PROBLEM_MODULE_OFF,
+          detail: `Switch ${off.name} on for a camera to search by it.`,
+          module: off.module,
+          errors: [
+            {
+              path: off.path,
+              message: 'The condition needs its module switched on for a camera first.',
+            },
+          ],
+        });
+      }
+      // The box's own refusal of a text with nothing to look for, or too long.
+      if (text !== '' && (text.length > TEXT_MAX_LENGTH || !/[\p{L}\p{N}?]/u.test(text))) {
+        return invalid('The request cannot be used as it is', [
           {
-            path:
-              text !== ''
-                ? 'text'
-                : lists.length > 0
-                  ? 'list'
-                  : people.length > 0
-                    ? 'person'
-                    : 'unknownFaces',
-            message: 'The condition needs a module that offers it switched on for a camera first.',
+            path: 'text',
+            message: `Give some letters or digits, at most ${String(TEXT_MAX_LENGTH)} characters; ? is one character and * any run.`,
           },
         ]);
       }

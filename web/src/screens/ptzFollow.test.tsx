@@ -895,12 +895,12 @@ test('a user without the Ptz permission is not offered Camera is home', async ()
   expect(screen.queryByRole('button', { name: 'Camera is home' })).toBeNull();
 });
 
-test('an experimental camera does not follow from the switch for all cameras', async () => {
+test('a camera with no way home offers no Pick a target, whatever its switches say', async () => {
   await renderYard(ADMIN_ME, (shaped) => {
     const shown = shaped.getPtzCapabilities('yard');
     vi.spyOn(shaped, 'getPtzCapabilities').mockImplementation(async () => ({
       ...(await shown),
-      autotrackExperimental: true,
+      noWayHome: true,
     }));
   });
   const button = await screen.findByRole('button', { name: 'PTZ', hidden: true }, LATE);

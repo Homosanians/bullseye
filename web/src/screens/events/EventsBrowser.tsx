@@ -46,6 +46,7 @@ import type { ZoneClock } from '../zoneClock';
 import { neighboursOf } from '../search/clipWindow';
 import { TimeMenu, timeOfDayWords } from '../search/TimeMenu';
 import { EventResults, ResultsSkeleton, daysOf, type ResultsView } from '../search/EventResults';
+import { withoutRefused, type SearchRefusal } from '../search/searchRefusal';
 import { QuickPlayer } from '../search/QuickPlayer';
 import { SearchFilters } from '../search/SearchFilters';
 import {
@@ -560,6 +561,9 @@ export function EventsBrowser({
     <SearchedModules.Provider value={moduleSearch}>
       <ResultsColumns
         selectionKey={sourceKey}
+        onClearRefused={() => {
+          setConditions(withModuleSearch(conditions, withoutRefused(moduleSearch)));
+        }}
         savedFilter={feedState.saved}
         editorPane={
           edited !== null ? (
@@ -820,6 +824,8 @@ interface ResultsColumnsProps {
   ranked: RankedSlot | null;
   /** A notice's event (`?event=<id>`): it plays until another result is chosen. */
   linked: LinkedEvent | null;
+  /** Takes out of the search what Bullseye refused to search by (a plate it cannot search). */
+  onClearRefused: (refused: SearchRefusal) => void;
   /** The link has been followed or put away: the results' own selection again. */
   onLinkedDone: () => void;
   layout: EventsLayout;
@@ -848,6 +854,7 @@ function ResultsColumns({
   search,
   ranked,
   linked,
+  onClearRefused,
   onLinkedDone,
   layout,
   zone,
@@ -1026,6 +1033,7 @@ function ResultsColumns({
                 tagOf={(hit) => kindTag(hit.event.source)}
                 show={show}
                 selectedId={!paned ? null : linked === null ? selectedId : linkedRowId}
+                onClearRefused={onClearRefused}
               />
             )}
           </>

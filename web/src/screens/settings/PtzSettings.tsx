@@ -10,8 +10,15 @@ import { PtzCapabilityList, PtzSelfTestDialog } from '../ptz/PtzSelfTest';
 import ptzStyles from '../ptz/ptz.module.css';
 import { navigate } from '../../navigation';
 import { calibrateHref } from '../liveAddress';
-import { PtzAxisAdvanced, PtzControlRows, ReturnHomeSetting } from './sections';
+import {
+  PtzAxisAdvanced,
+  PtzControlRows,
+  idleTimeSet,
+  RETURN_HOME_OWN_INFO,
+  ReturnHomeSetting,
+} from './sections';
 import { OnOffSetting } from './fields';
+import { Callout } from '../../components/Callout';
 import { AutotrackGroup } from './AutotrackSettings';
 import { formatDateTime } from '../../time/boxTime';
 import type { SettingsScope } from './useSettingsScope';
@@ -179,7 +186,18 @@ export function PtzSettings({ deviceId, scope }: { deviceId: string; scope: Sett
           )}
         </div>
         <ClickToMoveRow deviceId={deviceId} caps={caps} onCaps={setCaps} />
-        <ReturnHomeSetting scope={scope} layer="camera" />
+        {caps.noWayHome === true ? (
+          // No home in Bullseye (2026-12-06): the camera goes home by itself, as set up in its own app.
+          // The idle time stays: after it, Bullseye counts the camera home and its zones resume.
+          <>
+            <SettingNote>{t('ptzHome.noWayHome')}</SettingNote>
+            <ReturnHomeSetting scope={scope} layer="camera" info={RETURN_HOME_OWN_INFO} />
+            {/* At 0 (the default) nothing counts it home: one minor warning, on this card only. */}
+            {!idleTimeSet(scope) && <Callout tone="warning">{t('ptzHome.noIdleTime')}</Callout>}
+          </>
+        ) : (
+          <ReturnHomeSetting scope={scope} layer="camera" />
+        )}
         <PtzControlRows
           scope={scope}
           layer="camera"
