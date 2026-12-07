@@ -4,6 +4,7 @@ import { CELL_KEYS, cellName, type CellKey } from './retentionGrid';
 import {
   formatKeptLength,
   limitOf,
+  noGainNote,
   roundedDays,
   type CellNumbers,
   type KeptNumbers,
@@ -459,7 +460,8 @@ export function laneTipId(quality: 'high' | 'low', part: TipPart): string {
 /**
  * The tips of a lane's drawn things, by `laneTipId`: a solid regular run "4 d, since Nov 25"; a solid events run its
  * own span, "7 d, Nov 9 to Nov 16"; a faint run "Room for 9 d more"; a cap "Up to 12 h"; the shortest camera's line
- * its reach. The hatched older days and the Fixed-days target (its label says it) have none.
+ * its reach. The hatched older days and the Fixed-days target (its label says it) have none. Where Max allocated
+ * events gain no days, the continuous runs add why ("4 d, since Nov 25. Share full at this camera's event rate").
  */
 export function laneTips(
   quality: 'high' | 'low',
@@ -473,6 +475,7 @@ export function laneTips(
   const heading = (kind: Run['kind']) => cellName(kind === 'regular' ? cells[0] : cells[1]);
   const tips: Record<string, LaneTip> = {};
   const runs = laneSegments(regular, events);
+  const note = noGainNote(events);
   runs.forEach((run, index) => {
     let line: string;
     if (run.shade === 'now' && run.near > 0) {
@@ -496,6 +499,10 @@ export function laneTips(
         runs[index - 1]?.shade === 'now' || run.near > 0
           ? t('retentionTimeline.tip.roomMore', { length })
           : t('retentionTimeline.tip.room', { length });
+    }
+    // Events that gain nothing draw no run of their own: the continuous run's tip says why.
+    if (run.kind === 'regular' && note !== null) {
+      line = t('retentionTimeline.tip.withNote', { line, note });
     }
     tips[laneTipId(quality, run)] = { heading: heading(run.kind), line };
   });

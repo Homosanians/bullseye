@@ -25,8 +25,13 @@ import {
   EventTypeSettings,
   MOTION_EVENT_SENSITIVITY_LABEL,
 } from './EventKindSettings';
-import { AutomaticRetentionRows, CameraSharingRow, SpaceSplit } from './RetentionAutomatic';
-import { EVENT_FOOTAGE_PATHS } from './RetentionEvents';
+import {
+  AutomaticRetentionRows,
+  CameraSharingRow,
+  SpaceSplit,
+  useCameraOverrides,
+} from './RetentionAutomatic';
+import { EVENT_FOOTAGE_PATHS, useHealth } from './RetentionEvents';
 import { KeptFootage } from './RetentionKept';
 import { CAP_PATHS, CELL_KEYS, strategyText } from './retentionGrid';
 import { StorageOverview } from './StorageOverview';
@@ -554,14 +559,27 @@ function FixedDaysRows({
   health?: Health | null;
   cameraId?: string;
 }) {
+  const global = layer === 'global';
+  // The global page works each camera out on its own (its own settings), as Automatic does: one read of the health.
+  const read = useHealth(global ? health : null);
+  const ids = useMemo(() => {
+    const storage = read?.storage;
+    if (!storage) return [];
+    const gone = new Set(storage.deletedCameras.map((camera) => camera.cameraId));
+    return [...new Set(storage.streams.map((stream) => stream.cameraId))]
+      .filter((id) => !gone.has(id))
+      .sort();
+  }, [read]);
+  const { own } = useCameraOverrides(global ? ids : [], scope.savedCount);
   return (
     <>
       <KeptFootage
         scope={scope}
         layer={layer}
         strategy="days"
-        health={layer === 'global' ? health : undefined}
+        health={global ? read : undefined}
         cameraId={cameraId}
+        {...(global ? { cameraOwn: own } : {})}
       />
       <SpaceSplit scope={scope} layer={layer} strategy="days" />
     </>
