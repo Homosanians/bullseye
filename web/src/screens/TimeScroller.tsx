@@ -128,6 +128,10 @@ const WHEEL_HOLD_MS = 5000;
  * and a drag moves the tape under it (live, now is there and the future above it is empty).
  */
 export const PHONE_PLAYHEAD = 0.2;
+/** A phone's tape stays at a picked moment until the picture is this close to it... */
+const PICKED_REACH_MS = 2000;
+/** ...or this long has passed, so that a picture that never gets there does not hold it. */
+const PICKED_HOLD_MS = 5000;
 
 /** The length of an element along the (standing) scale, kept up to date where the browser can say it. */
 function useHeight(element: RefObject<HTMLElement | null>): number {
@@ -786,6 +790,20 @@ export function TimeScroller({
   /** While a pointer drags: the moment under it, or live. The marker follows it. */
   const [drag, setDrag] = useState<number | 'live' | null>(null);
   const dragging = useRef<number | 'live' | null>(null);
+  /**
+   * On a phone, the moment just picked, until the picture gets there: the window is drawn around
+   * the playhead, and the tape must not jump back to the old picture while it seeks.
+   */
+  const [picked, setPicked] = useState<number | null>(null);
+  useEffect(() => {
+    if (picked === null) return;
+    const timer = setTimeout(() => {
+      setPicked(null);
+    }, PICKED_HOLD_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [picked]);
   /** The gesture on the track now, and where each pointer on it is. */
   const gesture = useRef<Gesture | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -885,7 +903,11 @@ export function TimeScroller({
   }
 
   const dragAt = drag === null ? null : drag === 'live' ? now : drag;
-  const at = dragAt ?? playbackAt ?? heldAt ?? now;
+  const shownAt = playbackAt ?? heldAt;
+  if (picked !== null && shownAt !== null && Math.abs(shownAt - picked) <= PICKED_REACH_MS) {
+    setPicked(null);
+  }
+  const at = dragAt ?? picked ?? shownAt ?? now;
   // On a phone held upright the window is drawn around the playhead, which stands still: the tape
   // moves under it. A clip range keeps the window that holds still. Elsewhere a handle held at the
   // top end is live, at now: the scale shows now at its top with it, though the window held still
@@ -896,7 +918,7 @@ export function TimeScroller({
     : { topMs: top === null || drag === 'live' ? now : clampTop(top, now), zoom: level };
   const span = spanOf(view);
   const playing = playbackAt !== null;
-  const live = !playing && heldAt === null && drag === null;
+  const live = !playing && heldAt === null && drag === null && picked === null;
   const labels = scaleLabels(clock, view, height, labelMin);
   const minors = minorTicks(clock, view, height, labelMin);
   // The cameras of the grid are one key (not their list, which is new at every reading of the
@@ -1247,6 +1269,7 @@ export function TimeScroller({
     stopMotion();
     dragging.current = null;
     setDrag(null);
+    setPicked(null);
     setTop(null);
     onLive?.();
   };
@@ -1258,6 +1281,7 @@ export function TimeScroller({
     }
     stopMotion();
     setTop(clampTop(showMoment(view, timeMs, now).topMs, now));
+    if (still) setPicked(Math.round(timeMs));
     onPlayAt?.(Math.round(timeMs));
   };
   /** What the pointer is at: live near the top of a scale that follows now, else a moment. */
