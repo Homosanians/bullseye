@@ -2964,7 +2964,7 @@ export interface ApiRoutes {
    */
   'POST devices/{id}/ptz/presets/{key}/rewrite': Route<undefined, PtzRewritten>;
   'POST devices/{id}/ptz/home/go': Route<undefined, PtzAction>;
-  /** Live's "Resume zones": a camera whose position is unknown is counted home again on a person's word (`positionUnknown` clears). Nothing moves. */
+  /** Live's "It's home, resume zones": a camera whose position is unknown is counted home again on a person's word (`positionUnknown` clears). Nothing moves. */
   'POST devices/{id}/ptz/home/confirm': Route<undefined, PtzAction>;
   /** Sets home where the camera points. Query `force=true` to replace a home that something uses; without it 409 `PROBLEM_PTZ_PRESET_IN_USE` lists the uses. */
   'POST devices/{id}/ptz/home/set': Route<undefined, PtzAction>;

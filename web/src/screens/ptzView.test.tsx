@@ -219,7 +219,7 @@ test('a camera with a privacy mask has no pad and says why instead', async () =>
   expect(screen.queryByRole('application', { name: 'PTZ pad' })).toBeNull();
 });
 
-test('a camera switched off away from home that could not go there offers Resume zones, and nothing to move', async () => {
+test("a camera switched off away from home that could not go there offers It's home, resume zones, and nothing to move", async () => {
   await renderPtz('yard', async (client) => {
     const real = await client.getPtzCapabilities('yard');
     vi.spyOn(client, 'getPtzCapabilities').mockResolvedValue({
@@ -230,7 +230,9 @@ test('a camera switched off away from home that could not go there offers Resume
       offer: offer({ move: false }),
     });
   });
-  expect(await screen.findByRole('button', { name: 'Resume zones' }, LATE)).toBeInTheDocument();
+  expect(
+    await screen.findByRole('button', { name: "It's home, resume zones" }, LATE),
+  ).toBeInTheDocument();
   expect(screen.getByTestId('ptz-position-unknown')).toHaveTextContent(/^Zones paused/);
   expect(ptzButton()).toBeNull();
 });

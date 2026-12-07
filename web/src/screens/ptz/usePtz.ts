@@ -218,9 +218,9 @@ export interface PtzControl {
   zonesResumeAt: number | null;
   /** The camera has a privacy mask, so it offers no pad, zoom or click to move: Live says why instead. */
   masked: boolean;
-  /** "Resume zones": counts the camera home again on this person's word; nothing moves. */
+  /** "It's home, resume zones": counts the camera home again on this person's word; nothing moves. */
   confirmHome: () => void;
-  /** True while "Resume zones" is on its way: the button is busy. */
+  /** True while "It's home, resume zones" is on its way: the button is busy. */
   confirmingHome: boolean;
   /** The capabilities again (after a self-test). */
   reload: () => void;

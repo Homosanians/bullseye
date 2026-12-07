@@ -1412,7 +1412,7 @@ export const english = {
       zonesPaused: 'Zones paused',
       zonesPausedHint:
         "Bullseye can't tell where this camera points, so its zones are paused until you resume them.",
-      resumeZones: 'Resume zones',
+      resumeZones: "It's home, resume zones",
       resumeZonesHint:
         'Turn the camera to its home view first, in its own app if need be. Then this tells Bullseye it is home, and its zones apply again.',
       toggle: 'Pick a target',

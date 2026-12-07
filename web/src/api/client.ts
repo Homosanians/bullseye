@@ -603,7 +603,7 @@ export interface ApiClient {
   rewritePtzPreset(deviceId: string, key: string, force?: boolean): Promise<PtzRewritten>;
   goToPtzPreset(deviceId: string, key: string): Promise<PtzAction>;
   goPtzHome(deviceId: string): Promise<PtzAction>;
-  /** Live's "Resume zones": counts a camera whose position is unknown home again. Nothing moves. */
+  /** Live's "It's home, resume zones": counts a camera whose position is unknown home again. Nothing moves. */
   confirmPtzHome(deviceId: string): Promise<PtzAction>;
   /** Sets home where the camera points; replacing a home that something uses (the move home after idle time) is a 409 `PROBLEM_PTZ_PRESET_IN_USE` unless `force`. */
   setPtzHome(deviceId: string, force?: boolean): Promise<PtzAction>;

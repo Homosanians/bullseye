@@ -76,12 +76,12 @@ Once the camera has been left alone for its **Return home after idle** time, Bul
 as its own return should have brought it there, and its zones apply again. Each new move starts that
 time again. Live shows one chip at the top right of the picture that counts down to that moment,
 "Zones resume in 1:23". With the time at 0, the default, nothing counts down: the chip says "Zones
-paused", and the zones stay paused after every move until you press **Resume zones**; its PTZ card
+paused", and the zones stay paused after every move until you press **It's home, resume zones**; its PTZ card
 and **Zones** tab warn about this until the time is set. Moves made outside Bullseye, such as in the
 camera's own app or by its patrol, are not seen at all.
 
-**Resume zones.** To resume its zones sooner, turn the camera to its home view and press **Resume
-zones** in that chip. Bullseye sends the camera nothing; it counts the camera as home and its zones
+**It's home, resume zones.** To resume its zones sooner, turn the camera to its home view and press **It's home,
+resume zones** in that chip. Bullseye sends the camera nothing; it counts the camera as home and its zones
 apply again.
 
 A camera that reports where it points, or whose own home works, is not affected: it goes home as
@@ -101,9 +101,9 @@ controls** off in its **PTZ** card and save. The camera then counts as a fixed c
 A camera switched off while it is away from home goes home first, the way it always goes home (its
 own home, or the home Bullseye keeps), and its zones stay paused until it is there. If it can't go
 home, Live says "Zones paused" and its zones stay paused until you turn it to its home view and
-press **Resume zones**. One with no home in Bullseye (see [Cameras that can't say where they
+press **It's home, resume zones**. One with no home in Bullseye (see [Cameras that can't say where they
 point](#cameras-that-cant-say-where-they-point)) is sent nothing, and is counted home once its
-**Return home after idle** time has passed with no move, or when you press **Resume zones**. Once switched off, nothing moves it: a move
+**Return home after idle** time has passed with no move, or when you press **It's home, resume zones**. Once switched off, nothing moves it: a move
 from another Live tab, a rule or autotrack is refused.
 
 A camera with a privacy mask does not turn, so PTZ controls can't be switched on again while it has

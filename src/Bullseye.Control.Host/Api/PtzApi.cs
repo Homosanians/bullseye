@@ -307,7 +307,7 @@ public static class PtzApi
         Move(api.MapPost("devices/{id}/ptz/home/go", GoHomeAsync), "GoDevicePtzHome");
         Write(api.MapPost("devices/{id}/ptz/home/set", SetHomeAsync), "SetDevicePtzHome");
 
-        // Live's "Resume zones": a camera whose position is unknown is counted home again on a person's word. Nothing goes to the camera.
+        // Live's "It's home, resume zones": a camera whose position is unknown is counted home again on a person's word. Nothing goes to the camera.
         Move(api.MapPost("devices/{id}/ptz/home/confirm", ConfirmHomeAsync), "ConfirmDevicePtzHome");
 
         // The view calibration: the shares of the absolute ranges the widest picture spans, for the absolute move mode.

@@ -272,7 +272,7 @@ export function FollowPickSpecimen() {
 
 /**
  * The one-camera view of a camera whose position is unknown: one chip in the auto-follow status's place, the time until its
- * zones resume and Resume zones inside it; with no idle time set, "Zones paused" and the same action.
+ * zones resume and It's home, resume zones inside it; with no idle time set, "Zones paused" and the same action.
  */
 function StuckRight() {
   const [resumeAt] = useState(() => Date.now() + 83_000);
@@ -321,7 +321,7 @@ export function FollowStuckSpecimen() {
     <DoDont
       good={{
         example: <StuckRight />,
-        why: 'one chip in the auto-follow status’s place, without opening PTZ: “Zones resume in 1:23” counting down to when Bullseye resumes the zones by itself (“Zones paused” with no idle time), and Resume zones inside it, busy on the button while it runs.',
+        why: 'one chip in the auto-follow status’s place, without opening PTZ: “Zones resume in 1:23” counting down to when Bullseye resumes the zones by itself (“Zones paused” with no idle time), and It’s home, resume zones inside it, busy on the button while it runs.',
       }}
       bad={{
         example: <StuckWrong />,

@@ -112,13 +112,13 @@ export function FollowBracket({
 export interface StuckAway {
   /** When Bullseye resumes the zones by itself, on this browser's clock; null when nothing will (the chip says "Zones paused"). */
   resumeAt: number | null;
-  /** "Resume zones" is on its way: the button is busy. */
+  /** "It's home, resume zones" is on its way: the button is busy. */
   busy: boolean;
   onHome: () => void;
 }
 
 /**
- * The one chip of a camera stuck away: "Zones resume in 1:23" counting down each second (or "Zones paused"), and "Resume zones"
+ * The one chip of a camera stuck away: "Zones resume in 1:23" counting down each second (or "Zones paused"), and "It's home, resume zones"
  * inside it, busy on the button while it runs. No second sentence, nothing beside it that could push the PTZ controls.
  */
 function ZonesPausedChip({ away }: { away: StuckAway }) {
@@ -167,7 +167,7 @@ export function FollowBadge({
   autoFollow?: CameraFollowRule | null;
   /**
    * The camera's position is unknown: it can't find its way home, so it stays away and its zones are paused. Said in the chip's
-   * place while nothing is followed, one chip with the time until its zones resume and "Resume zones" inside it (one-camera view
+   * place while nothing is followed, one chip with the time until its zones resume and "It's home, resume zones" inside it (one-camera view
    * only, for a user with the Ptz permission); undefined while it is known.
    */
   away?: StuckAway;

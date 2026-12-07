@@ -1299,7 +1299,7 @@
     "zonesResuming": "Resuming zones",
     "zonesPaused": "Zones paused",
     "zonesPausedHint": "Bullseye can't tell where this camera points, so its zones are paused until you resume them.",
-    "resumeZones": "Resume zones",
+    "resumeZones": "It's home, resume zones",
     "resumeZonesHint": "Turn the camera to its home view first, in its own app if need be. Then this tells Bullseye it is home, and its zones apply again.",
     "toggle": "Pick a target",
     "toggleHint": "Pick a target: while on, a click or a tap on a person or a vehicle in the picture makes the camera follow them. It is off whenever the page opens. Follow automatically, on the camera's Autotrack card, starts follows by itself without it. A press of any PTZ control takes the camera back and ends the follow.",
