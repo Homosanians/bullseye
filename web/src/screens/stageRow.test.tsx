@@ -397,3 +397,28 @@ test('the desktop bar is unchanged: LQ/HQ and Full screen at its end, no row of 
   expect(within(bar).getByRole('button', { name: 'Talk settings' })).toBeInTheDocument();
   expect(within(bar).queryByRole('button', { name: 'More controls' })).toBeNull();
 });
+
+test('in full screen the sheets of "⋯" and LQ/HQ are drawn in the picture shown full screen, and the row stays live behind them only while they are open', async () => {
+  fullscreenEnabled();
+  const { container } = render(
+    <figure aria-label="Gate">
+      <Bar playhead quality={QUALITY} />
+    </figure>,
+  );
+  const figure = container.querySelector('figure');
+  Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => figure });
+  onTestFinished(() => {
+    Reflect.deleteProperty(document, 'fullscreenElement');
+  });
+  await openMore();
+  const sheet = screen.getByRole('dialog', { name: 'Gate' });
+  // Only the element in full screen is drawn: the sheet is in it, and nothing holding it is inert.
+  expect(figure?.contains(sheet)).toBe(true);
+  expect(sheet.closest('[inert]')).toBeNull();
+  // What is behind the sheet in the picture is inert while it is open.
+  expect(rowOf().closest('[inert]')).not.toBeNull();
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+  expect(rowOf().closest('[inert]')).toBeNull();
+  fireEvent.click(within(rowOf()).getByRole('button', { name: 'Picture quality, HQ' }));
+  expect(figure?.contains(screen.getByRole('dialog', { name: 'Quality' }))).toBe(true);
+});

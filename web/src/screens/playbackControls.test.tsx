@@ -954,6 +954,21 @@ test('on a phone in Playback, Hold to talk keeps its slot, empty, and the speake
   expect(within(bar).queryByRole('button', { name: 'Hold to talk' })).toBeNull();
 });
 
+test('on a phone in Playback a camera that moves and takes a voice keeps both slots, empty, between the speaker and LQ/HQ', async () => {
+  phoneUpright();
+  renderAt(AT, 'yard');
+  const bar = await screen.findByRole('toolbar', { name: 'Controls of Yard' });
+  await waitFor(() => {
+    expect(slotsOf(bar).filter((each) => each.slot !== 'speaker')).toEqual([
+      { slot: 'talk', seen: false },
+      { slot: 'ptz', seen: false },
+      { slot: 'quality', seen: true },
+      { slot: 'more', seen: true },
+    ]);
+  });
+  expect(within(bar).queryByRole('button', { name: 'PTZ' })).toBeNull();
+});
+
 test('on a phone in Playback "⋯" lists Clip, Add to case, Full screen, Debug and Help, in that order', async () => {
   phoneUpright();
   Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true });

@@ -3825,17 +3825,18 @@ a.cardStorage:hover {
   flex: none;
 }
 
-.stageBar[data-five] .stageRow > .stageButton,
-.stageBar[data-five] .stageRow > .stageSlotEmpty {
+/* Each of the five as wide as the others, so that a slot kept empty moves nothing. */
+.stageBar[data-five] .stageRow > [data-slot] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-touch);
   min-width: var(--size-touch);
   height: var(--size-touch);
 }
 
 /* Talk's and PTZ's place in Playback: there, a target's size, but unseen and never reached. */
 .stageSlotEmpty {
-  display: inline-block;
-  width: var(--size-touch);
-  height: var(--size-touch);
   visibility: hidden;
 }
 

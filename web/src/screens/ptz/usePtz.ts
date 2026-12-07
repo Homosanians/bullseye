@@ -238,6 +238,41 @@ export interface PtzControl {
   steering: boolean;
 }
 
+/** A camera the pad can move: what makes `usePtz` offer PTZ. */
+function movable(caps: PtzCapabilities | null): boolean {
+  return caps !== null && caps.hasPtz && (caps.offer.move || caps.offer.nudge);
+}
+
+/**
+ * Whether the camera has PTZ for this user, read only (the capabilities, kept or asked once): for
+ * one camera's phone row in Playback, which keeps PTZ's slot, empty, so that nothing moves from
+ * live. Nothing is shown or moved.
+ */
+export function usePtzOffered(deviceId: string, enabled: boolean): boolean {
+  const api = useApi();
+  const [answer, setAnswer] = useState<{ id: string; offered: boolean } | null>(null);
+  const kept = useMemo(() => enabled && movable(readCachedCaps(deviceId)), [deviceId, enabled]);
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let current = true;
+    api.getPtzCapabilities(deviceId).then(
+      (read) => {
+        if (!current) return;
+        writeCachedCaps(deviceId, read);
+        setAnswer({ id: deviceId, offered: movable(read) });
+      },
+      () => {
+        if (current) setAnswer({ id: deviceId, offered: false });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, deviceId, enabled]);
+  if (!enabled) return false;
+  return answer?.id === deviceId ? answer.offered : kept;
+}
+
 /**
  * `enabled` is true only for the large picture in Live; elsewhere nothing is read and nothing is shown.
  */
@@ -260,6 +295,7 @@ export function usePtz(deviceId: string, enabled: boolean): PtzControl {
   const [zonesResumeAt, setZonesResumeAt] = useState<number | null>(null);
 
   // The pad is there for a camera that moves continuously (the joystick and the held buttons) or one that takes steps (the buttons).
+  // Kept as an expression (not `movable`): it narrows `caps` for what follows.
   const usable = caps !== null && caps.hasPtz && (caps.offer.move || caps.offer.nudge);
 
   useEffect(() => {
