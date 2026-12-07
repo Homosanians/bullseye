@@ -2384,6 +2384,8 @@ export const english = {
       noneHint: 'Try other words, a longer time range or fewer filters.',
       failed: 'Bullseye could not run this search.',
       tryAgain: 'Try again',
+      wordsRefused: 'These words cannot be searched. Use at most {max} characters.',
+      clearWords: 'Clear the words',
       reasonAttribute: '{attribute}: {value}, {strength} {score}',
       reasonDescribes: 'Matches your words, {strength} {score}',
       reasonSimilar: 'Looks similar, {strength} {score}',

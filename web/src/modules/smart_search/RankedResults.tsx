@@ -1,10 +1,16 @@
 import { Search as SearchIcon } from 'lucide-react';
+import { searchRefusalOf } from '../../screens/search/searchRefusal';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
 import type { ApiClient } from '../../api/client';
-import type { SmartSearchAnswer, SmartSearchChip, SmartSearchRequest } from '../../api/types';
+import {
+  SMART_SEARCH_TEXT_MAX,
+  type SmartSearchAnswer,
+  type SmartSearchChip,
+  type SmartSearchRequest,
+} from '../../api/types';
 import { ActionLinks } from '../../components/ActionLinks';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
@@ -188,19 +194,34 @@ export function RankedResults({
     const retry = () => {
       setAttempt((last) => last + 1);
     };
+    // Words the box refused (more than it takes, from an address made elsewhere) would be refused again:
+    // their way on is taking them out of the search, as a plate's is.
+    const refused = searchRefusalOf(read.error) === 'text';
+    const clearWords = () => {
+      const rest = { ...search };
+      delete rest.describe;
+      delete rest.keep;
+      onSearchChange(rest);
+    };
     return (
       <LoadFailure error={read.error} onRetry={retry}>
-        {/* One plain sentence and Try again (patterns/events.md, The results): never the box's own words. */}
+        {/* One plain sentence and one way on (patterns/events.md, The results): never the box's own words. */}
         <div className={searchStyles.state} role="alert">
           <Callout
             tone="danger"
             action={
-              <Button variant="link" className={searchStyles.touch} onClick={retry}>
-                {t('search.tryAgain')}
+              <Button
+                variant="link"
+                className={searchStyles.touch}
+                onClick={refused ? clearWords : retry}
+              >
+                {refused ? t('search.clearWords') : t('search.tryAgain')}
               </Button>
             }
           >
-            {t('search.failed')}
+            {refused
+              ? t('search.wordsRefused', { max: SMART_SEARCH_TEXT_MAX })
+              : t('search.failed')}
           </Callout>
         </div>
       </LoadFailure>

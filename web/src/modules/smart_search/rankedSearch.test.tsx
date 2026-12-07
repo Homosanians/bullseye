@@ -129,6 +129,31 @@ test('a sentence search that failed says so in Bullseye’s words with Try again
   expect((await rankedResults()).length).toBeGreaterThan(0);
 }, 120_000);
 
+test('words the box cannot search are said plainly, with Clear the words, never Try again', async () => {
+  // An address made elsewhere (a bookmark, a link) can hold more than the field takes: 201 characters.
+  const { api } = await box();
+  const user = renderEvents(api, `?show=all&describe=${'a'.repeat(201)}`);
+
+  await waitFor(() => {
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'These words cannot be searched. Use at most 200 characters.',
+    );
+  });
+  const alert = screen.getByRole('alert');
+  // Trying again would be refused again; the box's own words never show.
+  expect(within(alert).queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(alert).not.toHaveTextContent(/could not run|At most 200 characters/);
+
+  await user.click(within(alert).getByRole('button', { name: 'Clear the words' }));
+  // The search runs again without them: the address drops them, and the results come instead of the alert.
+  await waitFor(() => {
+    expect(address().has('describe')).toBe(false);
+  });
+  await waitFor(() => {
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+}, 120_000);
+
 test('while older footage is reindexed, the results say so with its progress and still show', async () => {
   const { api } = await box();
   renderEvents(api, `?show=all&describe=${encodeURIComponent('red jacket')}`);
