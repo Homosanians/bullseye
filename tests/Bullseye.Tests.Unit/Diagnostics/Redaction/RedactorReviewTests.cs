@@ -265,4 +265,78 @@ public class RedactorReviewTests
             new[] { new SeedGap("faces", "Bullseye.Faces", "the module did not answer"), new SeedGap("database", null, "locked") },
             seed.Gaps);
     }
+
+    // Re-review: a line's own value inside a login, a URL host or an email must not shield the rest from the patterns.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_login_before_a_host_property_still_goes(bool hide)
+    {
+        JsonObject line = Line(
+            "Connecting to {Host}",
+            "connecting admin:Pw0rd9q@10.0.0.5:554 failed",
+            new JsonObject { ["Host"] = "10.0.0.5" },
+            "System.IO.IOException: cannot open admin:Pw0rd9q@10.0.0.5:554\n   at Session.Open()");
+
+        string all = FakeSite.Redactor(hide).HideLogLine(line).ToJsonString(Unescaped);
+
+        AssertGone(all, "Pw0rd9q");
+    }
+
+    [Fact]
+    public void A_seeded_value_inside_a_url_host_leaves_no_part_of_the_host()
+    {
+        var seed = new RedactionSeed();
+        seed.Add(SensitiveKind.Person, "anna", 1);
+
+        string result = Redactor(seed, FakeSite.CommonWords()).HideText("posting to https://anna.family-name.net/hook now");
+
+        AssertGone(result, "family-name");
+        AssertGone(result, "anna");
+        Assert.Matches("https://host-[0-9a-f]{6}/hook", result);
+    }
+
+    [Fact]
+    public void Two_host_properties_in_urls_get_two_tokens()
+    {
+        DiagnosticsRedactor redactor = FakeSite.Redactor();
+
+        string HostIn(string host) =>
+            redactor.HideLogLine(Line("Opening {Host}", $"opening rtsp://{host}:554/x", new JsonObject { ["Host"] = host }))["m"]!.GetValue<string>();
+
+        string first = HostIn("nas-a.lan.test");
+        string second = HostIn("nas-b.lan.test");
+
+        AssertGone(first, "nas-a");
+        AssertGone(second, "nas-b");
+        Assert.Matches("^opening rtsp://host-[0-9a-f]{6}:554/x$", first);
+        Assert.NotEqual(first, second);
+    }
+
+    [Fact]
+    public void A_user_property_as_an_email_name_leaves_no_domain()
+    {
+        JsonObject line = Line("Mail for {User} failed", "mail for anna@example.test failed", new JsonObject { ["User"] = "anna" });
+
+        string message = FakeSite.Redactor().HideLogLine(line)["m"]!.GetValue<string>();
+
+        AssertGone(message, "anna");
+        AssertGone(message, "example.test");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_number_under_a_secret_key_is_masked_and_leaves_the_message(bool hide)
+    {
+        DiagnosticsRedactor redactor = FakeSite.Redactor(hide);
+        JsonObject line = Line(
+            "Code {Password} sent",
+            "code 938271 sent",
+            new JsonObject { ["Password"] = 938271 },
+            "System.IO.IOException: refused 938271\n   at Session.Open()");
+
+        Assert.Equal("***", redactor.HideField("Password", JsonValue.Create(938271))!.GetValue<string>());
+        AssertGone(redactor.HideLogLine(line).ToJsonString(Unescaped), "938271");
+    }
 }
