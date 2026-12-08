@@ -11,11 +11,6 @@ import { MenuButton } from '../components/MenuButton';
 import styles from './screens.module.css';
 import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 
-/** A slot of the row kept empty: the control is there live but not in Playback (talk, PTZ). */
-export const EMPTY_SLOT = Symbol('empty slot');
-
-type Slot = ReactNode | typeof EMPTY_SLOT;
-
 /**
  * A row of the "⋯" sheet. It runs `run`, or presses the first button of `held`: the bar's own
  * button, kept mounted out of sight, so that the row does what that button does (its popover, its
@@ -34,14 +29,12 @@ export interface StageMoreRow {
 export const EVENTS_ROW = 'events';
 
 /**
- * One camera's bar on a phone held upright: one fixed row of five, never scrolling, spread evenly:
- * the speaker, Hold to talk, PTZ, LQ/HQ and "⋯". A control the camera or the user lacks has no slot;
- * one kept empty (`EMPTY_SLOT`: talk and PTZ in Playback) keeps its place, unseen, out of the focus
- * order and read as nothing, so that the others never move between live and Playback. "⋯" opens a
+ * One camera's bar on a phone held upright: one fixed row, never scrolling, spread evenly, its
+ * controls (`children`, in order) then "⋯". Live they are the speaker, Hold to talk, PTZ and LQ/HQ;
+ * in Playback the speaker, back a step, play/pause, forward a step and the speed. Each control
+ * carries its own `data-slot`; a control the camera or the user lacks has none, and the rest
+ * spread. What the row holds out of sight (the zoom, the time read out) carries none. "⋯" opens a
  * `BottomSheet` titled with the camera's name, one row each (`more`).
- *
- * `children` are what the row holds besides the five: the steps and play/pause where no scroller
- * gives them the playhead's line (`PlayheadControls`), and controls kept mounted but not shown.
  *
  * `over` is what stands over the picture right above the row (the PTZ bar). It comes first in the
  * bar, so that Click to move and Presets follow the PTZ toggle in the focus order. While it is there,
@@ -52,19 +45,11 @@ export function StageRow({
   name,
   children,
   over,
-  speaker,
-  talk,
-  ptz,
-  quality,
   more,
 }: {
   name: string;
   children?: ReactNode;
   over?: ReactNode;
-  speaker?: ReactNode;
-  talk?: Slot;
-  ptz?: Slot;
-  quality?: ReactNode;
   more: readonly StageMoreRow[];
 }) {
   const { t } = useTranslation();
@@ -77,29 +62,15 @@ export function StageRow({
       role="toolbar"
       aria-label={t('liveBar.controlsOf', { name })}
       data-overlay=""
-      data-five=""
+      data-phone-row=""
     >
       {over}
       <div className={styles.stageRow} data-row="">
         {children}
-        {slot('speaker', speaker)}
-        {slot('talk', talk)}
-        {slot('ptz', ptz)}
-        {slot('quality', quality)}
         <StageMore name={name} rows={more} />
       </div>
     </div>
   );
-}
-
-/**
- * A slot of the row: its control, kept empty, or none at all. A control carries its own
- * `data-slot` (the speaker and Hold to talk do already), so that one that draws nothing (a speaker
- * with no sound) takes no room.
- */
-function slot(id: string, content: Slot) {
-  if (content !== EMPTY_SLOT) return content;
-  return <span key={id} className={styles.stageSlotEmpty} data-slot={id} aria-hidden="true" />;
 }
 
 /**

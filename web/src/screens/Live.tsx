@@ -9,7 +9,6 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
-  type ReactNode,
 } from 'react';
 import { Camera, Minimize } from 'lucide-react';
 import { useApi } from '../api/context';
@@ -84,8 +83,7 @@ import { FeedPicker } from '../feed/FeedPicker';
 import { conditionCount } from '../feed/feedRows';
 import { useFeedMarks } from '../feed/useFeedMarks';
 import { useFeedState } from '../feed/useFeedState';
-import { PlayheadSlotContext, type PlayheadSlot } from './timeline/playheadSlot';
-import { StageMenuSlotContext, type StageMenuSlot } from './timeline/stageMenuSlot';
+import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 import { useCameraSettings } from './live/LiveCameraSettings';
 import { CameraSwipe } from './live/CameraDots';
 import { CameraPicker } from './live/CameraPicker';
@@ -1307,12 +1305,6 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   // The tray of the bar's "⋯" gives the one-camera scroller of a phone a place for its event filter.
   const [menuNode, setMenuNode] = useState<HTMLElement | null>(null);
   const menuSlot = useMemo(() => ({ node: menuNode, set: setMenuNode }), [menuNode]);
-  // And the reverse: its playhead line gives the bar's steps, play/pause and speed a place.
-  const [playheadNode, setPlayheadNode] = useState<HTMLElement | null>(null);
-  const playheadSlot = useMemo(
-    () => ({ node: playheadNode, set: setPlayheadNode }),
-    [playheadNode],
-  );
   const viewportWidth = useSyncExternalStore(onWindowResize, windowWidth);
   const gridWidth = useGridWidth(grid, devices.length > 0);
   const tileGap = liveSettings.seamless ? 0 : WALL_GAP_PX;
@@ -1704,7 +1696,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           </>
         )}
         {devices.length > 0 && (
-          <StageSlots menu={menuSlot} playhead={playheadSlot}>
+          <StageMenuSlotContext value={menuSlot}>
             <ReplayEntryContext value={replay.entry}>
               <LiveGridContext value={shared}>
                 {/*
@@ -2024,7 +2016,7 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
                 </ul>
               </LiveGridContext>
             </ReplayEntryContext>
-          </StageSlots>
+          </StageMenuSlotContext>
         )}
         {gridMode && <DeletedCamerasGroup cameras={deletedCameras} at={gridAt ?? 0} />}
         {gridMode && devices.length > 0 && (
@@ -2051,23 +2043,3 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   );
 }
 
-/**
- * The places one camera's bar and its standing scroller give each other on a phone held upright:
- * the bar's row a place for the scroller's event filter, the scroller's playhead line one for the
- * bar's steps, play/pause and speed.
- */
-function StageSlots({
-  menu,
-  playhead,
-  children,
-}: {
-  menu: StageMenuSlot;
-  playhead: PlayheadSlot;
-  children: ReactNode;
-}) {
-  return (
-    <StageMenuSlotContext value={menu}>
-      <PlayheadSlotContext value={playhead}>{children}</PlayheadSlotContext>
-    </StageMenuSlotContext>
-  );
-}

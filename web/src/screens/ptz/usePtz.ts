@@ -70,7 +70,11 @@ function readShown(): boolean {
   }
 }
 
-function writeShown(shown: boolean): void {
+/**
+ * Shows or hides the PTZ controls, the one choice of every camera: also from outside a live view
+ * (Playback's "⋯", which goes back to live with them shown).
+ */
+export function writeShown(shown: boolean): void {
   remembered = shown;
   try {
     window.localStorage.setItem(SHOWN_KEY, shown ? '1' : '0');
@@ -241,8 +245,8 @@ function movable(caps: PtzCapabilities | null): boolean {
 
 /**
  * Whether the camera has PTZ for this user, read only (the capabilities, kept or asked once): for
- * one camera's phone row in Playback, which keeps PTZ's slot, empty, so that nothing moves from
- * live. Nothing is shown or moved.
+ * one camera's phone row in Playback, whose "⋯" then has a PTZ row that goes back to live. Nothing
+ * is shown or moved.
  */
 export function usePtzOffered(deviceId: string, enabled: boolean): boolean {
   const api = useApi();

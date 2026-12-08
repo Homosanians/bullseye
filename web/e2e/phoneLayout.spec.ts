@@ -2,14 +2,6 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { expectNoSidewaysScroll } from './layout';
 
-/** A box on the page, as Playwright measures it. */
-interface Box {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
 /*
  * A phone held upright (project `mobile`): one camera is the camera strip on
  * top, the picture, one row of controls and the time scroller standing up in the rest of the
@@ -43,7 +35,7 @@ async function tapInMore(page: Page, camera: string, row: string) {
     .tap();
 }
 
-/** The controls seen in one camera's phone row, in order: a slot kept empty has no name. */
+/** The controls seen in one camera's phone row, in order: a control unseen has no name. */
 async function rowNames(page: Page, camera: string) {
   return page.getByRole('toolbar', { name: `Controls of ${camera}` }).evaluate((toolbar) =>
     [...(toolbar.querySelector(':scope > [data-row]')?.children ?? [])]
@@ -203,56 +195,39 @@ for (const size of SIZES) {
       await expect(name).toBeFocused();
       expect((await name.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
       const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
-      // The steps, play/pause and the speed stand in a capsule on the scroller's playhead line.
-      const capsule = page
-        .getByRole('region', { name: 'Time' })
-        .getByRole('group', { name: 'Playback controls' });
-      const capsuleBox = await capsule.boundingBox();
-      const playheadBox = await page.getByTestId('playhead').boundingBox();
       const row = await controls.getByRole('button', { name: 'Turn sound on' }).boundingBox();
       const time = await box(page, 'section[aria-label="Time"]');
       const nav = await page.getByRole('navigation', { name: 'Main' }).boundingBox();
-      if (!capsuleBox || !playheadBox || !row || !nav) throw new Error('no boxes');
+      if (!row || !nav) throw new Error('no boxes');
 
       // Top to bottom: the picture at the full width, the one row of controls, then the scroller
       // down to the bottom bar.
       expect(figure.width).toBe(size.width);
       expect(Math.round(picture.width)).toBe(size.width);
       expect(row.y).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
-      // Centred on the playhead's line, inside the screen, its buttons 44 px targets.
-      expect(Math.abs(capsuleBox.y + capsuleBox.height / 2 - playheadBox.y)).toBeLessThan(2);
-      expect(capsuleBox.x + capsuleBox.width).toBeLessThanOrEqual(size.width);
-      await expect(capsule.getByRole('button')).toHaveCount(4);
-      for (const button of await capsule.getByRole('button').all()) {
-        const each = await button.boundingBox();
-        expect(each?.width ?? 0).toBeGreaterThanOrEqual(44);
-        expect(each?.height ?? 0).toBeGreaterThanOrEqual(44);
-      }
-      expect(
-        await capsule.evaluate((group) =>
-          [...group.querySelectorAll('button')].map((button) => button.getAttribute('aria-label')),
-        ),
-      ).toEqual([
-        expect.stringMatching(/^Back /),
-        'Play',
-        expect.stringMatching(/^Forward /),
-        'Playback speed, 1×',
-      ]);
+      // Nothing of the bar is laid on the scroller, over its event pictures.
+      await expect(
+        page
+          .getByRole('region', { name: 'Time' })
+          .getByRole('button', { name: /^(Back |Forward |Play$|Pause$|Playback speed)/ }),
+      ).toHaveCount(0);
       // Full screen is a row of "⋯": nothing over the picture's corner.
       await expect(page.getByRole('button', { name: 'Full screen' })).toHaveCount(0);
       expect(time.y).toBeGreaterThanOrEqual(row.y + row.height - 1);
       expect(time.y + time.height).toBeLessThanOrEqual(nav.y);
       expect(time.height).toBeGreaterThan(200);
 
-      // One fixed row of five, never scrolling: the speaker, Hold to talk's place (empty in
-      // Playback), LQ/HQ and "⋯"; the steps, play/pause and the speed are on the playhead.
+      // One fixed row, never scrolling, no slot empty: the speaker, back a step, play/pause,
+      // forward a step, the speed and "⋯".
       await expect(controls).not.toHaveAttribute('data-scroll');
       const order = await rowNames(page, 'Gate');
       expect(new Set(order.map((each) => each.middle)).size).toBe(1);
       expect(order.map((each) => each.name)).toEqual([
         'Turn sound on',
-        '',
-        expect.stringMatching(/^Picture quality, [HL]Q/),
+        expect.stringMatching(/^Back /),
+        'Play',
+        expect.stringMatching(/^Forward /),
+        'Playback speed, 1×',
         'More controls',
       ]);
       for (const each of order) expect(each.height).toBeGreaterThanOrEqual(44);
@@ -264,10 +239,11 @@ for (const size of SIZES) {
       expect(speakerBox?.width).toBeGreaterThanOrEqual(44);
       expect(speakerBox?.height).toBeGreaterThanOrEqual(44);
 
-      // The rest is in the sheet of "⋯", the timeline's event filter too; the speed is not in the row.
+      // The rest is in the sheet of "⋯", Quality first, the timeline's event filter too.
       await controls.getByRole('button', { name: 'More controls' }).tap();
       const more = page.getByRole('dialog', { name: 'Gate' });
       await expect(more.getByRole('menuitem')).toHaveText([
+        'Quality',
         'Clip',
         'Add to case',
         'Full screen',
@@ -281,7 +257,6 @@ for (const size of SIZES) {
       }
       await page.keyboard.press('Escape');
       await expect(more).toHaveCount(0);
-      await expect(controls.getByRole('button', { name: /^Playback speed/ })).toHaveCount(0);
       await expect(page.getByRole('button', { name: /^Playback speed/ })).toHaveCount(1);
       await expectNoSidewaysScroll(page, 'one camera, the row scrolled to its end');
       if (SHOTS) {
@@ -309,16 +284,6 @@ for (const size of SIZES) {
         1,
       );
       expect(liveBox.x).toBeGreaterThan(size.width / 2);
-      // The capsule on the playhead covers none of the scroller's own buttons, nor LIVE.
-      const liveLabel = await scroller.getByText('LIVE', { exact: true }).boundingBox();
-      const apart = (a: Box, b: Box) =>
-        a.x + a.width <= b.x ||
-        b.x + b.width <= a.x ||
-        a.y + a.height <= b.y ||
-        b.y + b.height <= a.y;
-      for (const tool of [zoomBox, dateBox, liveBox, liveLabel]) {
-        if (tool) expect(apart(capsuleBox, tool)).toBe(true);
-      }
       expect(time.y + time.height - (scaleBox.y + scaleBox.height)).toBeLessThan(24);
       expect(liveBox.y + liveBox.height).toBeLessThanOrEqual(time.y + time.height + 1);
       // The labels and the track keep to the left: the pictures have the rest.
@@ -339,24 +304,21 @@ for (const size of SIZES) {
       await expect(live).toHaveCount(0);
     });
 
-    test('the speed on the playhead opens on a tap with exactly 1×, 2×, 4× and 8×, and the row never wraps', async ({
+    test('the speed in the row opens on a tap with exactly 1×, 2×, 4× and 8×, and the row never wraps', async ({
       page,
     }) => {
-      // The widest steps either way, so the capsule on the playhead is at its widest.
+      // The widest steps either way, so the row is at its widest.
       await page.addInitScript(() => {
         window.localStorage.setItem('bullseye.playback.step', '10m');
       });
       await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
       const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
-      const capsule = page
-        .getByRole('region', { name: 'Time' })
-        .getByRole('group', { name: 'Playback controls' });
-      const speed = capsule.getByRole('button', { name: 'Playback speed, 1×' });
+      const speed = controls.getByRole('button', { name: 'Playback speed, 1×' });
       await expect(speed).toBeVisible();
       await expect(speed).toHaveText('1×');
 
-      // The controls of the row (the speaker, talk's empty place, LQ/HQ and "⋯"): each a 44 px
-      // target, all on one line, and the bar itself inside the screen.
+      // The controls of the row (the speaker, the steps, play/pause, the speed and "⋯"): each a
+      // 44 px target, all on one line, and the bar itself inside the screen.
       const rowOf = () =>
         controls.evaluate((toolbar) =>
           [...(toolbar.querySelector(':scope > [data-row]')?.children ?? [])]
@@ -372,7 +334,7 @@ for (const size of SIZES) {
             })),
         );
       const controlsOfRow = await rowOf();
-      expect(controlsOfRow.length).toBe(4);
+      expect(controlsOfRow.length).toBe(6);
       for (const each of controlsOfRow) expect(each.height).toBeGreaterThanOrEqual(44);
       expect(new Set(controlsOfRow.map((each) => each.middle)).size).toBe(1);
       const barBox = await controls.boundingBox();
@@ -393,40 +355,36 @@ for (const size of SIZES) {
       expect(menuBox.x + menuBox.width).toBeLessThanOrEqual(size.width);
       await menu.getByRole('menuitemradio', { name: '4×', exact: true }).tap();
       await expect(menu).toHaveCount(0);
-      await expect(capsule.getByRole('button', { name: 'Playback speed, 4×' })).toHaveText('4×');
+      await expect(controls.getByRole('button', { name: 'Playback speed, 4×' })).toHaveText('4×');
 
       // A key may choose a speed the phone does not offer: it shows the nearest, says the real one,
       // and its menu checks none.
       for (let press = 0; press < 3; press += 1) await page.keyboard.press('[');
-      const slow = capsule.getByRole('button', { name: 'Playback speed, 0.5×' });
+      const slow = controls.getByRole('button', { name: 'Playback speed, 0.5×' });
       await expect(slow).toHaveText('1×');
       await slow.tap();
       await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveCount(0);
       await menu.getByRole('menuitemradio', { name: '1×', exact: true }).tap();
-      await expect(capsule.getByRole('button', { name: 'Playback speed, 1×' })).toBeVisible();
+      await expect(controls.getByRole('button', { name: 'Playback speed, 1×' })).toBeVisible();
       expect(new Set((await rowOf()).map((each) => each.middle)).size).toBe(1);
 
-      // Live has no speed (it plays at 1×) and no step forward: the capsule keeps back and pause.
+      // Live's row has no speed (it plays at 1×), no steps and no play/pause.
       await page
         .getByRole('region', { name: 'Time' })
         .getByRole('button', { name: 'Back to live' })
         .tap();
       await expect(page).toHaveURL(/#\/live\/gate$/);
-      await expect(capsule.getByRole('button', { name: /^Back / })).toBeVisible();
+      await expect(page.getByRole('button', { name: /^Back / })).toHaveCount(0);
       await expect(page.getByRole('button', { name: /^Playback speed/ })).toHaveCount(0);
       await expect(page.getByRole('button', { name: /^Forward / })).toHaveCount(0);
       expect(new Set((await rowOf()).map((each) => each.middle)).size).toBe(1);
       await expectNoSidewaysScroll(page, 'one camera, the speed menu');
     });
 
-    test('live, the row is the speaker, Hold to talk, LQ/HQ and "⋯", 44 px targets that stay where they are in Playback', async ({
+    test('live, the row is the speaker, Hold to talk, LQ/HQ and "⋯", 44 px targets; Playback has a row of its own', async ({
       page,
     }) => {
-      // Gate takes the voice (its ONVIF backchannel) and the mocked user is an administrator. The
-      // widest steps either way, so the capsule on the playhead is at its widest.
-      await page.addInitScript(() => {
-        window.localStorage.setItem('bullseye.playback.step', '10m');
-      });
+      // Gate takes the voice (its ONVIF backchannel) and the mocked user is an administrator.
       await page.goto('./#/live/gate');
       const controls = page.getByRole('toolbar', { name: 'Controls of Gate' });
       const talk = controls.getByRole('button', { name: 'Hold to talk' });
@@ -441,16 +399,10 @@ for (const size of SIZES) {
         expect.stringMatching(/^Picture quality, [HL]Q/),
         'More controls',
       ]);
-      // Back a step and play/pause stand in the capsule on the playhead line; live has no step
-      // forward and no speed.
-      const capsule = page
-        .getByRole('region', { name: 'Time' })
-        .getByRole('group', { name: 'Playback controls' });
-      expect(
-        await capsule.evaluate((group) =>
-          [...group.querySelectorAll('button')].map((button) => button.getAttribute('aria-label')),
-        ),
-      ).toEqual([expect.stringMatching(/^Back /), expect.stringMatching(/^(Play|Pause)$/)]);
+      // Live has no steps, no play/pause and no speed on a phone: nothing on the playhead either.
+      await expect(
+        page.getByRole('button', { name: /^(Back |Forward |Play$|Pause$|Playback speed)/ }),
+      ).toHaveCount(0);
       for (const each of order) expect(each.width).toBeGreaterThanOrEqual(44);
       // "⋯" holds Talk settings first.
       await controls.getByRole('button', { name: 'More controls' }).tap();
@@ -467,11 +419,8 @@ for (const size of SIZES) {
       if (SHOTS) {
         await page.screenshot({ path: `${SHOTS}/one-camera-talk-${String(size.width)}.png` });
       }
-      // In Playback the speaker, LQ/HQ and "⋯" stand where they were; talk's place stays, empty.
-      await page
-        .getByRole('region', { name: 'Time' })
-        .getByRole('button', { name: /^Back / })
-        .tap();
+      // In Playback the row is its own, with no empty place: talk and LQ/HQ are not in it.
+      await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
       await expect(page.locator('figure[data-device="gate"]')).toHaveAttribute(
         'data-mode',
         'playback',
@@ -479,11 +428,13 @@ for (const size of SIZES) {
       const played = await rowNames(page, 'Gate');
       expect(played.map((each) => each.name)).toEqual([
         'Turn sound on',
-        '',
-        expect.stringMatching(/^Picture quality, [HL]Q/),
+        expect.stringMatching(/^Back /),
+        expect.stringMatching(/^(Play|Pause)$/),
+        expect.stringMatching(/^Forward /),
+        expect.stringMatching(/^Playback speed, /),
         'More controls',
       ]);
-      expect(played.map((each) => each.left)).toEqual(order.map((each) => each.left));
+      for (const each of played) expect(each.width).toBeGreaterThanOrEqual(44);
     });
 
     test('LQ/HQ in the row opens the Quality sheet, and a tap on Low quality chooses it', async ({

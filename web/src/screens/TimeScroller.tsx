@@ -3,7 +3,6 @@ import {
   useContext,
   useId,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -100,7 +99,6 @@ import { useGridEventMarks } from './timeline/useGridEventMarks';
 import { useOfflineBands } from './timeline/useOfflineBands';
 import { layoutBands, OfflineBandFills, OfflineBandLabels } from './timeline/OfflineBands';
 import offlineStyles from './timeline/offlineBands.module.css';
-import { PlayheadSlotContext } from './timeline/playheadSlot';
 import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 import { ZoomSlider } from './timeline/ZoomSlider';
 import { useDismiss } from './useDismiss';
@@ -2103,29 +2101,6 @@ export function TimeScroller({
   // A phone held upright: the event filter ends the bar's row (its slot), the
   // zoom behind one small button at the top right, the calendar a button under it (2026-10-30).
   const menuSlot = useContext(StageMenuSlotContext);
-  // And the bar's steps, play/pause and speed: a capsule on the playhead line (PlayheadControls),
-  // while the phone's playhead stands still there, so not while a clip range is on.
-  const playheadSlot = useContext(PlayheadSlotContext);
-  const playheadPlace = phone && !rangeOn ? (playheadSlot?.set ?? null) : null;
-  // The capsule keeps left of LIVE, the zoom and the calendar, which stand at the right edge
-  // over the scale's top, where a fifth of a short scroller's height reaches.
-  const phoneTop = useRef<HTMLDivElement>(null);
-  const [phoneTopWidth, setPhoneTopWidth] = useState(0);
-  const placing = playheadPlace !== null;
-  useLayoutEffect(() => {
-    const top = phoneTop.current;
-    if (!placing || !top) return undefined;
-    const measure = () => {
-      setPhoneTopWidth(top.offsetWidth);
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const resize = new ResizeObserver(measure);
-    resize.observe(top);
-    return () => {
-      resize.disconnect();
-    };
-  }, [placing]);
   const [zoomOpen, setZoomOpen] = useState(false);
   const zoomRoot = useRef<HTMLDivElement>(null);
   const zoomToggle = useRef<HTMLButtonElement>(null);
@@ -2135,7 +2110,7 @@ export function TimeScroller({
   });
   const phoneHead = phone && (
     <>
-      <div ref={phoneTop} className={styles.scrollerPhoneTop}>
+      <div className={styles.scrollerPhoneTop}>
         {/* Now is at the top of the scale, and the time runs down from it. */}
         <span
           className={styles.scrollerLive}
@@ -2504,23 +2479,6 @@ export function TimeScroller({
               )}
             </div>
           </ScaleHost>
-          {/*
-           * The playhead controls' place: on the playhead's line, outside the slider (which has
-           * the keys and the drag) and the hidden playhead; after the scale on Tab, before the
-           * pictures.
-           */}
-          {playheadPlace !== null && (
-            <span
-              ref={playheadPlace}
-              className={styles.playheadSlot}
-              style={
-                {
-                  top: playheadY + inset,
-                  '--playhead-clear': `${String(phoneTopWidth)}px`,
-                } as CSSProperties
-              }
-            />
-          )}
           {/* After the scale, so the pictures come after it on Tab as they do on screen. */}
           {stripOpen && (
             <EventStrip
