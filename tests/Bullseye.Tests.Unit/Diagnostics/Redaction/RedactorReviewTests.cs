@@ -452,4 +452,21 @@ public class RedactorReviewTests
         Assert.DoesNotContain("Camera 1", tokens);
         Assert.Contains("Camera 1", redactor.EmittedTokens);
     }
+
+    // Re-review: overlapping own and seeded values leave no tail of the one that loses.
+    [Theory]
+    [InlineData(SensitiveKind.Person, "Anna Smith", "Person", "Lee Anna", "Lee Anna Smith arrived", "Smith")]
+    [InlineData(SensitiveKind.Zone, "Smith Gantry", "Person", "Anna Smith", "Anna Smith Gantry motion", "Gantry")]
+    [InlineData(SensitiveKind.Zone, "Back Yard", "Camera", "Yard Shed", "Back Yard Shed opened", "Shed")]
+    public void Overlapping_own_and_seeded_values_leave_no_tail(
+        SensitiveKind kind, string seededValue, string ownKey, string ownValue, string message, string tail)
+    {
+        var seed = new RedactionSeed();
+        seed.Add(kind, seededValue, 1);
+        JsonObject line = Line("{" + ownKey + "}", message, new JsonObject { [ownKey] = ownValue });
+
+        string result = Redactor(seed, FakeSite.CommonWords()).HideLogLine(line)["m"]!.GetValue<string>();
+
+        AssertGone(result, tail);
+    }
 }
