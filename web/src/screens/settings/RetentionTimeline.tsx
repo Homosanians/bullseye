@@ -273,12 +273,15 @@ export function RetentionTimeline({
   numbers,
   today,
   ranges,
+  provisional = false,
 }: {
   numbers: CellNumbers;
   /** The screen's one clock: the moment its numbers were worked out at. */
   today?: number;
   /** The global page: each lane's reach across cameras. */
   ranges?: { high: Range | null; low: Range | null };
+  /** Some of the numbers are an early estimate from a live bitrate, before an hour of recording is measured. */
+  provisional?: boolean;
 }) {
   const { t } = useTranslation('core');
   const [drawn] = useState(() => Date.now());
@@ -472,9 +475,13 @@ export function RetentionTimeline({
         </div>
         {tip !== undefined && <ChartTooltip ref={tipRef} heading={tip.heading} line={tip.line} />}
       </div>
-      {/* Polite: the first estimate, or a preview that leaves nothing estimated, is said once. */}
+      {/* Polite: the first estimate, or a preview that leaves nothing estimated, is said once; an early estimate as well. */}
       <p className={styles.measuring} aria-live="polite">
-        {estimating ? t('retentionTimeline.measuring') : ''}
+        {estimating
+          ? t('retentionTimeline.measuring')
+          : provisional
+            ? t('retentionTimeline.early')
+            : ''}
       </p>
       <div className={styles.legend} data-legend="">
         <span className={styles.group}>

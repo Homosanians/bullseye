@@ -329,9 +329,10 @@ public sealed record DeletedCameraModel(string CameraId, string? Name, DateTimeO
 
 /// <summary>
 /// The space strategy's figures for one stream. <paramref name="EstimatedDays"/> and
-/// <paramref name="BytesPerDay"/> are null while the camera has less than an hour of data ("estimating"), and for a settled
+/// <paramref name="BytesPerDay"/> are an early estimate from the stream's live bitrate while the camera has less than an hour of data
+/// (<see cref="Provisional"/>), null when it has no live bitrate either ("estimating"), and null for a settled
 /// stream, which takes no part in the sharing (its camera is switched off, or wrote nothing in a day). <paramref name="BytesPerDay"/> is
-/// measured over the last week.
+/// otherwise measured over the last week.
 /// <paramref name="Oldest"/> is the start of the oldest footage of the stream on the volume.
 /// </summary>
 public sealed record StreamEstimateModel(string CameraId, string Stream, long BudgetBytes, long UsedBytes, double? BytesPerDay, double? EstimatedDays, DateTimeOffset? Oldest, bool Settled)
@@ -347,6 +348,12 @@ public sealed record StreamEstimateModel(string CameraId, string Stream, long Bu
 
     /// <summary>The start of the oldest of that event footage; null when there is none.</summary>
     public DateTimeOffset? EventOldest { get; init; }
+
+    /// <summary>
+    /// True while <see cref="BytesPerDay"/> and <see cref="EstimatedDays"/> are an early estimate from the live bitrate, before the
+    /// camera has an hour of footage to measure; the measured rate replaces it.
+    /// </summary>
+    public bool Provisional { get; init; }
 }
 
 /// <summary>

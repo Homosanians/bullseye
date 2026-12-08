@@ -1796,6 +1796,11 @@ export interface StreamEstimate {
   eventUsedBytes?: number | null;
   /** The start of the oldest of that event footage; absent or null when there is none. */
   eventOldest?: string | null;
+  /**
+   * True while `bytesPerDay` and `estimatedDays` are an early estimate from the stream's live bitrate, before its camera
+   * has an hour of footage to measure; absent from an older server.
+   */
+  provisional?: boolean;
 }
 
 export interface Health {

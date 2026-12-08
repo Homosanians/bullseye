@@ -125,6 +125,10 @@ async function start() {
       ...(new URLSearchParams(window.location.search).get('retention') === 'demo'
         ? { retentionDemo: true }
         : {}),
+      // ?justAdded=<camera id>: that camera was added twenty minutes ago, its retention the early estimate.
+      ...(new URLSearchParams(window.location.search).get('justAdded')
+        ? { justAdded: new URLSearchParams(window.location.search).get('justAdded') ?? '' }
+        : {}),
       // ?detection=off starts with detection off on every camera: its screens are not drawn.
       ...(new URLSearchParams(window.location.search).get('detection') === 'off'
         ? { detection: false }

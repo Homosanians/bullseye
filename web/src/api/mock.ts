@@ -689,6 +689,11 @@ export interface MockOptions {
    * one capped cell.
    */
   retentionDemo?: boolean;
+  /**
+   * A camera of the seed added twenty minutes ago (`?justAdded=<camera id>`): its retention estimate is the early one, from
+   * its live bitrate, until an hour is measured. A camera adopted in the demo is estimated so for its first hour too.
+   */
+  justAdded?: string;
 }
 
 /** The cameras `varied` adds after the seed's ten. */
@@ -725,6 +730,9 @@ export function createMockControlPlane(
     );
   }
   const adoptions = new Map<string, Adoption>();
+  /** When a camera was added, for its first hour: its retention estimate is the early one until then. */
+  const addedAt = new Map<string, number>();
+  if (options.justAdded !== undefined) addedAt.set(options.justAdded, now - 20 * 60_000);
   /** The measured streams of each adoption whose current roles passed their test. */
   const tested = new Map<string, StreamTestResult[]>();
   /**
@@ -1253,6 +1261,24 @@ export function createMockControlPlane(
           // A regular cap keeps no more than its age of footage (Gate's 12 h of high quality is not 259 GB).
           const used = Math.round(Math.min(own * 0.92, rate * regularCap(camera.id, stream.role)));
           const kept = eventFootageKept(camera.id, stream.role, used, rate / 10);
+          const added = addedAt.get(camera.id);
+          if (added !== undefined && now - added < HOUR_MS) {
+            // Under an hour of footage: the early estimate from its live bitrate, its event part the other cameras'.
+            return {
+              cameraId: camera.id,
+              stream: stream.role,
+              budgetBytes: Math.round(own),
+              usedBytes: Math.round((rate * (now - added)) / 86_400_000),
+              bytesPerDay: Math.round(rate),
+              estimatedDays: Math.round(days * 100) / 100,
+              oldest: new Date(added).toISOString(),
+              settled: false,
+              eventBytesPerDay: Math.round(rate / 10),
+              eventUsedBytes: kept === null ? null : 0,
+              eventOldest: null,
+              provisional: true,
+            };
+          }
           return {
             cameraId: camera.id,
             stream: stream.role,
@@ -2104,6 +2130,7 @@ export function createMockControlPlane(
       if (simulated?.presents) created.certificate = simulated.presents;
       created.status = 'connecting';
       connectingSince.set(deviceId, Date.now());
+      addedAt.set(deviceId, Date.now());
       devices.push(created);
       if (!manual) adopted.set(deviceId, camera.id);
       adoptions.delete(id);

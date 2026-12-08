@@ -50,6 +50,12 @@ const AGES: FootageAges = {
 
 /** The numbers the timeline and the rows say for a grid, from the one source (`cellNumbers`). */
 const numbersOf = (grid: GridState): CellNumbers => cellNumbers(grid, COST, AGES, null);
+
+/** A camera added twenty minutes ago: its numbers are the early estimate from its live bitrate. */
+const JUST_ADDED: FootageAges = {
+  regular: { high: 1 / 72, low: 1 / 72 },
+  events: { high: null, low: null },
+};
 const estimatesOf = (grid: GridState) => keptEstimates(grid, numbersOf(grid));
 
 /** A grid driven as a screen drives it (`useRetentionGridEdit`): a refused edit is held, never drafted. */
@@ -534,18 +540,31 @@ export function RetentionTimelineSpecimen() {
                 )}
               />
             </div>
+            <div className={styles.rowKindsPanel}>
+              <RetentionTimeline
+                numbers={cellNumbers(presetGrid('standard'), COST, JUST_ADDED, null)}
+                provisional
+              />
+            </div>
           </div>
         ),
-        why: "read only, back by dates: today at the right end, the farthest reach at the left, every calendar step kept; a lane per quality, named as the rows, its line the rows' numbers by kind; one run of colours, continuous from today then the events kept apart beyond it; solid is kept now, faint what more fits, a mark a cap; one image whose text says the dates; the legend, of only what is drawn, and the measuring line (polite) under it.",
+        why: "read only, back by dates: today at the right end, the farthest reach at the left, every calendar step kept; a lane per quality, named as the rows, its line the rows' numbers by kind; one run of colours, continuous from today then the events kept apart beyond it; solid is kept now, faint what more fits, a mark a cap; one image whose text says the dates; the legend, of only what is drawn, and the measuring line (polite) under it. A camera just added is drawn the same from its live bitrate, and that line says once that the estimate is early.",
       }}
       bad={{
         example: (
-          <div className={styles.rowKindsPanel}>
-            <p className={styles.caption}>High quality ≈ 4 days, low quality ≈ 38 days</p>
-            <RetentionTimeline numbers={numbersOf(SAVER)} />
-          </div>
+          <>
+            <div className={styles.rowKindsPanel}>
+              <p className={styles.caption}>High quality ≈ 4 days, low quality ≈ 38 days</p>
+              <RetentionTimeline numbers={numbersOf(SAVER)} />
+            </div>
+            <div className={styles.rowKindsPanel}>
+              <RetentionTimeline
+                numbers={cellNumbers(presetGrid('standard'), null, JUST_ADDED, null)}
+              />
+            </div>
+          </>
         ),
-        why: 'a second estimate beside the timeline, worked out without the event share and said with "≈": two numbers for one thing that disagree. The timeline and the rows say "now of fits" once.',
+        why: 'a second estimate beside the timeline, worked out without the event share and said with "≈": two numbers for one thing that disagree. The timeline and the rows say "now of fits" once. And a camera just added left at "Not estimated yet" for its first hour while its streams arrive: the room left is known from what it records now.',
       }}
     />
   );

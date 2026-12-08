@@ -647,7 +647,8 @@ const isStreamEstimate = (value: unknown): boolean =>
   isNullable(isNumber)(value.bytesPerDay) &&
   isNullable(isNumber)(value.estimatedDays) &&
   isNullable(isIso)(value.oldest) &&
-  typeof value.settled === 'boolean';
+  typeof value.settled === 'boolean' &&
+  (value.provisional === undefined || typeof value.provisional === 'boolean');
 
 export const isDeletedCamera = (value: unknown): value is DeletedCamera =>
   isRecord(value) &&
