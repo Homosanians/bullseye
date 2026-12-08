@@ -950,8 +950,13 @@ export interface PtzCapabilities {
   response?: PtzResponse | null;
   /** What click to move's moves were seen to do; null without PTZ. Older boxes leave it out. */
   steps?: PtzSteps | null;
-  /** The test could not tell whether the camera moved (its position did not change and its picture was not available): `canMove` is "try". */
+  /** The test could not tell whether the camera moved (no position that changes and no picture): `canMove` is false, and the list says "not checked". */
   moveUnchecked?: boolean;
+  /**
+   * The test sent the camera a turn and nothing confirmed that it turned (it refused, or neither its position nor its picture changed or could be had):
+   * the offer then holds nothing that turns it (2026-12-08). Older boxes leave it out.
+   */
+  notSeenToMove?: boolean;
   /**
    * The camera has no way home (`noWayHome`) and Bullseye moved it, or it was switched off away from home and not taken home: it stays away, its zones
    * paused, until a person says it is home (`POST …/ptz/home/confirm`) or, with no way home, until it has been left alone for `ptz.return_home_after`.

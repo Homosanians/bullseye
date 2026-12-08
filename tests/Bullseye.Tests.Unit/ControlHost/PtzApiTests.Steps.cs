@@ -420,21 +420,25 @@ public partial class PtzApiTests
     }
 
     [Fact]
-    public async Task The_self_test_on_a_frozen_position_camera_with_no_picture_never_says_it_did_not_move()
+    public async Task The_self_test_on_a_frozen_position_camera_with_no_picture_never_says_it_did_not_move_nor_that_it_moved()
     {
         await using StepRig rig = await StepRigAsync(new SimulatedPtz { FrozenPosition = true });
 
         using HttpResponseMessage tested = await rig.Client.PostAsJsonAsync(Base + "self-test", new { consent = true });
         JsonElement caps = (await JsonAsync(tested)).GetProperty("capabilities");
 
-        Assert.True(caps.GetProperty("canMove").GetBoolean());
+        // Nothing confirmed the move (2026-12-08): not counted as moving, and said as not confirmed, with how to check it.
+        Assert.False(caps.GetProperty("canMove").GetBoolean());
         Assert.True(caps.GetProperty("moveUnchecked").GetBoolean());
+        Assert.True(caps.GetProperty("notSeenToMove").GetBoolean());
         string why = caps.GetProperty("reasons").GetProperty("canMove").GetString()!;
-        Assert.Contains("could not be checked", why, StringComparison.Ordinal);
+        Assert.Contains("could not confirm", why, StringComparison.Ordinal);
+        Assert.Contains("turn on detection", why, StringComparison.Ordinal);
         Assert.DoesNotContain("did not move", why, StringComparison.Ordinal);
 
-        // A position that never changes is no position, and its home can't be checked: no way home, so no follow (2026-12-06).
-        Assert.True(caps.GetProperty("noWayHome").GetBoolean());
+        // Not seen to move: nothing that turns it is offered, and it is not a camera Bullseye lost.
+        Assert.False(caps.GetProperty("offer").GetProperty("move").GetBoolean());
         Assert.False(caps.GetProperty("offer").GetProperty("follow").GetBoolean());
+        Assert.False(caps.GetProperty("noWayHome").GetBoolean());
     }
 }

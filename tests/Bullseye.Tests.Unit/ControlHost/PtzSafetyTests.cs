@@ -485,10 +485,10 @@ public class PtzSafetyTests(Xunit.Abstractions.ITestOutputHelper output)
         Assert.Equal("The camera has no home position.", caps.GetProperty("reasons").GetProperty("homeWorks").GetString());
     }
 
-    // ---- a failed test keeps the controls
+    // ---- a failed test takes away what turns the camera (2026-12-08; until then the controls stayed)
 
     [Fact]
-    public async Task A_camera_whose_test_found_it_could_not_move_keeps_its_controls_and_still_moves()
+    public async Task A_camera_whose_test_found_it_could_not_move_is_offered_nothing_that_turns_it_and_keeps_its_test()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
         rig.Host.Services.GetRequiredService<PtzStore>().SaveCapabilities("gate", PtzSelfTestDecision.Decide(
@@ -499,17 +499,18 @@ public class PtzSafetyTests(Xunit.Abstractions.ITestOutputHelper output)
         });
 
         JsonElement caps = JsonDocument.Parse(await rig.Client.GetStringAsync(Base + "capabilities")).RootElement;
-        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 400 });
-        await PostAsync(rig, "stop");
 
         Assert.False(caps.GetProperty("canMove").GetBoolean());
-        Assert.True(caps.GetProperty("offer").GetProperty("move").GetBoolean());
-        Assert.True(caps.GetProperty("offer").GetProperty("zoom").GetBoolean());
-        Assert.True(caps.GetProperty("offer").GetProperty("center").GetBoolean());
-        Assert.True(caps.GetProperty("offer").GetProperty("nudge").GetBoolean());
-        // Follow is the one control the test takes away (2026-11-15): nothing was seen to turn it.
+        Assert.True(caps.GetProperty("notSeenToMove").GetBoolean());
+        Assert.False(caps.GetProperty("offer").GetProperty("move").GetBoolean());
+        Assert.False(caps.GetProperty("offer").GetProperty("zoom").GetBoolean());
+        Assert.False(caps.GetProperty("offer").GetProperty("center").GetBoolean());
+        Assert.False(caps.GetProperty("offer").GetProperty("nudge").GetBoolean());
         Assert.False(caps.GetProperty("offer").GetProperty("follow").GetBoolean());
-        Assert.Contains("ContinuousMove", rig.Camera.Calls);
+
+        // The test stays, to find it moving another time, and so do its presets and the switch.
+        Assert.True(caps.GetProperty("offer").GetProperty("selfTest").GetBoolean());
+        Assert.True(caps.GetProperty("offer").GetProperty("presets").GetBoolean());
     }
 
     // ---- the move home gives way

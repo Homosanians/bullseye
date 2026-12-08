@@ -86,7 +86,7 @@ public partial class PtzApiTests
     [Fact]
     public async Task A_camera_switched_off_away_that_cannot_go_home_stays_position_unknown_until_a_person_says_it_is_home()
     {
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzBlind);
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzBlind, picture: true);
         await SelfTestAsync(rig);
         await PatchSettingsAsync(rig, new Dictionary<string, object> { ["detection.enabled"] = true });
         await PostAsync(rig, "move", new { pan = 1, timeoutMs = 200 });

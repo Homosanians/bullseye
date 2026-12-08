@@ -85,6 +85,11 @@ public sealed partial class PtzService
         }
 
         PtzCapabilities decided = PtzSelfTestDecision.Decide(facts.ToFacts(node.HomeSupported), time.GetUtcNow()) with { Node = nodeFacts, NodeReadAt = time.GetUtcNow(), HomePosition = facts.HomePosition };
+        if (decided.NotSeenToMove)
+        {
+            notes.Add("The camera was not seen to move, so Bullseye offers nothing that turns it. If it is a fixed camera, switch PTZ controls off.");
+        }
+
         if (facts.Overwrote)
         {
             notes.Add("The camera saved the test preset over one that was already there, and that preset now points at the place the test used. Nothing else of yours was touched. Do not save presets on this camera from Bullseye.");
@@ -487,6 +492,8 @@ public sealed partial class PtzService
     {
         string id = camera.Id;
         PtzCapabilities sofar = PtzSelfTestDecision.Decide(facts.ToFacts(ptz.Node.HomeSupported), time.GetUtcNow()) with { Node = NodeFacts(ptz.Node), Response = store.Capabilities(id)?.Response };
+
+        // Only on a camera seen to move: on one that was not, a click is not offered, and its refusal would read as a fault.
         if (!sofar.CanMove)
         {
             return;

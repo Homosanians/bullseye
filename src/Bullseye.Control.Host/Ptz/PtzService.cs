@@ -336,11 +336,11 @@ public sealed partial class PtzService(
         bool switchedOff = hasPtz && settings?.Resolve(camera.Id).Settings.PtzEnabled == false;
         hasPtz &= !switchedOff;
         PtzNodeFacts node = caps.Node ?? new PtzNodeFacts();
-        // The controls follow what the camera says it can do. The test's verdict on moving is shown in its results and never takes them away:
-        // a test can fail on a camera whose buttons work.
-        // A camera with a privacy mask does not turn: no pad, zoom or click whose every press is refused; Masked says why.
+        // The controls follow what the camera says it can do, unless its test sent it a turn and saw nothing confirm it (2026-12-08, which replaces "the
+        // test's verdict never takes them away" of 2026-10-29: since the picture is checked too, a camera whose buttons work is seen to move, with detection on).
+        // Such a camera, and one with a privacy mask, does not turn: no pad, zoom, tap or click whose every press does nothing; Masked says why for a mask.
         bool masked = hasPtz && Masked(camera.Id);
-        bool move = hasPtz && !masked;
+        bool move = hasPtz && !masked && !caps.NotSeenToMove;
         (PtzStepRoute route, _, _) = RouteOf(camera, caps);
         (PtzStepRoute clickRoute, _, _) = RouteOf(camera, ClickCaps(caps));
         // A camera's slot whenever it can save one; a position Bullseye keeps only as the fallback.
@@ -368,9 +368,9 @@ public sealed partial class PtzService(
             // A camera nothing turns cannot follow; the box refuses it too (AutotrackApi.Off). The test's "does not move" takes Follow and
             // click to move away, unlike the pad, whose buttons stay (2026-10-29).
             // A camera with a privacy mask does not turn, so nothing that only turns it is offered either. A camera with no way home never follows (2026-12-06).
-            Follow: hasPtz && route != PtzStepRoute.None && !Masked(camera.Id) && !caps.NoWayHome,
+            Follow: move && route != PtzStepRoute.None && !caps.NoWayHome,
             // Autotrack zooms by timed continuous zooms whatever turns the camera: offered where it zooms and says how far.
-            FollowZoom: hasPtz && AutotrackFollow.CanZoom(caps, route) && !Masked(camera.Id) && !caps.NoWayHome);
+            FollowZoom: move && AutotrackFollow.CanZoom(caps, route) && !caps.NoWayHome);
         // Switched off away from home and not taken home: unknown until a person says it is home, as for a camera with no way home that the box moved.
         bool positionUnknown = (hasPtz && PositionUnknown(camera.Id, caps)) || parking?.Unknown(camera.Id) == true;
         return new PtzCapabilitiesView(hasPtz, caps.Tested, caps, offer)

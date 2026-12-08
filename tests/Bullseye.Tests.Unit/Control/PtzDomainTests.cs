@@ -345,7 +345,7 @@ public class PtzDomainTests
         Assert.Contains("turn on detection", result.Reasons["canMove"], StringComparison.Ordinal);
 
         // Diagonal was never tried: it is said so, never passed.
-        Assert.Contains("not checked", result.Reasons["canMoveDiagonally"], StringComparison.Ordinal);
+        Assert.Contains("not checked", result.Reasons["canMoveDiagonally"], StringComparison.OrdinalIgnoreCase);
 
         // It was not moved, so it is not a camera Bullseye lost: no "no way home" and no paused zones.
         Assert.False(result.NoWayHome);
@@ -362,7 +362,7 @@ public class PtzDomainTests
         Assert.True(stayed.NotSeenToMove);
         Assert.False(refused.CanMove);
         Assert.True(refused.NotSeenToMove);
-        Assert.Contains("not checked", refused.Reasons["canMoveDiagonally"], StringComparison.Ordinal);
+        Assert.Contains("not checked", refused.Reasons["canMoveDiagonally"], StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

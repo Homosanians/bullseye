@@ -204,7 +204,7 @@ public partial class PtzApiTests
     /// <summary>A camera with no way home, tested, its detection on and the given time after which it goes home by itself.</summary>
     private static async Task<Rig> NoWayHomeIdleRigAsync(int returnHomeAfter)
     {
-        Rig rig = await RigAsync(SimulatedCamera.PtzBlind);
+        Rig rig = await RigAsync(SimulatedCamera.PtzBlind, picture: true);
         await PatchSettingsAsync(rig, new Dictionary<string, object> { ["detection.enabled"] = true, ["ptz.return_home_after"] = returnHomeAfter });
         await SelfTestAsync(rig);
         return rig;

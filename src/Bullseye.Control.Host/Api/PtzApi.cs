@@ -200,7 +200,8 @@ public sealed record PtzCapabilitiesModel(
     bool NoWayHome = false,
     bool SwitchedOff = false,
     bool Masked = false,
-    long? ZonesResumeInMs = null);
+    long? ZonesResumeInMs = null,
+    bool NotSeenToMove = false);
 
 /// <summary>One speed of a camera's axis: the velocity sent (0..1 of its range) and the picture's speed it makes, in shares of the widest picture a second.</summary>
 public sealed record PtzSpeedStepModel(double Velocity, double ImageSpeed);
@@ -1028,7 +1029,8 @@ public static class PtzApi
             caps.NoWayHome,
             view.SwitchedOff,
             view.Masked,
-            view.ZonesResumeIn is { } left ? (long)left.TotalMilliseconds : null);
+            view.ZonesResumeIn is { } left ? (long)left.TotalMilliseconds : null,
+            caps.NotSeenToMove);
     }
 
     private static PtzResponseModel Model(PtzResponse response, PtzResponseSpeeds speeds) => new(

@@ -9,8 +9,8 @@ public sealed record PtzCapabilities
     public bool CanMove { get; init; }
 
     /// <summary>
-    /// The test could not tell whether the camera moved: it took the move, its reported position did not change, and its picture could not be had. Offered as
-    /// "try"; <see cref="Reasons"/>' <c>canMove</c> says why it was not checked (never "did not move" from a position that may be frozen).
+    /// The test could not tell whether the camera moved: it took the move, its reported position did not change or was not told, and its picture could not be
+    /// had. Not counted as moving (2026-12-08); <see cref="Reasons"/>' <c>canMove</c> says it could not be confirmed and how to check it (never "did not move").
     /// </summary>
     public bool MoveUnchecked { get; init; }
 
@@ -90,9 +90,9 @@ public sealed record PtzCapabilities
     /// <summary>
     /// Bullseye has no way to bring the camera home: a tested camera that can't say where it points and whose own home did not pass the test. It gets no
     /// go home, set home, return home after idle time or home on switch-off, and no autotrack, which would leave it somewhere Bullseye can't see. It goes home
-    /// by itself, as set up in its own app; its presets and manual moves stay.
+    /// by itself, as set up in its own app; its presets and manual moves stay. A camera not seen to move is not one: it was never moved.
     /// </summary>
-    public bool NoWayHome => Tested && !CanReportPosition && !HomeWorks;
+    public bool NoWayHome => Tested && !NotSeenToMove && !CanReportPosition && !HomeWorks;
 
     /// <summary>A camera nobody has tested: it can be moved and its presets gone to, and nothing is written to it.</summary>
     public static PtzCapabilities Untested { get; } = new() { CanMove = true };
@@ -197,23 +197,29 @@ public static class PtzSelfTestDecision
         ArgumentNullException.ThrowIfNull(facts);
         var reasons = new Dictionary<string, string>(StringComparer.Ordinal);
 
-        // A position that did not change says the camera did not move only where the picture does not say otherwise; with no picture it says nothing either way
-        // (a camera whose joystick works reported the same position after every move). Unknown is "try", as for a diagonal.
+        // A move counts only where something was seen to change: the reported position, or the picture where the position did not change (a camera whose
+        // joystick works reported the same position after every move). A camera that answers a move and shows neither is not said to move (2026-12-08: a
+        // fixed camera that announces PTZ took every move and was said to pass).
         bool? moved = facts.PositionChangedAfterNudge == true ? true : facts.PictureMovedAfterNudge;
-        bool canMove = facts.ContinuousAccepted == true && moved != false;
-        bool notChecked = canMove && moved is null && facts.PositionChangedAfterNudge == false;
-        if (!canMove)
+        bool canMove = facts.ContinuousAccepted == true && moved == true;
+        bool notChecked = facts.ContinuousAccepted == true && moved is null;
+
+        // Sent a turn (taken or refused) and saw nothing confirm it: offered nothing that turns it. A camera never sent one (no continuous pan) is not judged.
+        bool notSeenToMove = facts.ContinuousAccepted is not null && !canMove;
+        if (notChecked)
+        {
+            // Said as not confirmed, never as "did not move": nothing could be seen either way.
+            reasons["canMove"] = facts.PositionChangedAfterNudge == false
+                ? "Bullseye could not confirm that it moved: its reported position did not change, and its picture was not available (turn on detection for the camera and test again)."
+                : "Bullseye could not confirm that it moved: the camera does not report where it points, and its picture was not available (turn on detection for the camera and test again).";
+        }
+        else if (!canMove)
         {
             reasons["canMove"] = facts.ContinuousAccepted != true
                 ? "The camera did not take a move."
                 : facts.PositionChangedAfterNudge == false
                     ? "The camera took a move, but neither its reported position nor its picture changed."
                     : "The camera took a move, but its picture did not change.";
-        }
-        else if (notChecked)
-        {
-            // Said with the check, never as "did not move": the only evidence is a position that may be frozen.
-            reasons["canMove"] = "It could not be checked from the camera's reported position, which did not change, and its picture was not available (turn on detection for the camera and test again).";
         }
         else if (facts.PositionChangedAfterNudge == false && moved == true)
         {
@@ -239,6 +245,11 @@ public static class PtzSelfTestDecision
         if (!canDiagonal)
         {
             reasons["canMoveDiagonally"] = "The camera moves on one axis at a time, so Bullseye moves it left or right and then up or down.";
+        }
+        else if (!canMove && facts.MovedOnBothAxes is null)
+        {
+            // Tried only on a camera seen to move: never "passed" on one that was not.
+            reasons["canMoveDiagonally"] = "Not checked, because the camera was not seen to move.";
         }
 
         bool canAbsolute = canReport && facts.AbsoluteAccepted == true && facts.AbsoluteReached == true;
@@ -301,6 +312,7 @@ public static class PtzSelfTestDecision
         {
             CanMove = canMove,
             MoveUnchecked = notChecked,
+            NotSeenToMove = notSeenToMove,
             CanReportPosition = canReport,
             CanAbsolute = canAbsolute,
             CanSavePreset = saved,

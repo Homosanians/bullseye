@@ -1074,6 +1074,7 @@ export function isPtzCapabilities(value: unknown): value is PtzCapabilities {
     (value.response === undefined || isNullable(isPtzResponse)(value.response)) &&
     (value.steps === undefined || isNullable(isPtzSteps)(value.steps)) &&
     (value.moveUnchecked === undefined || isBoolean(value.moveUnchecked)) &&
+    (value.notSeenToMove === undefined || isBoolean(value.notSeenToMove)) &&
     (value.positionUnknown === undefined || isBoolean(value.positionUnknown)) &&
     (value.zonesResumeInMs === undefined || isNullable(isNumber)(value.zonesResumeInMs)) &&
     (value.noWayHome === undefined || isBoolean(value.noWayHome)) &&
