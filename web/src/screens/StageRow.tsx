@@ -1,22 +1,14 @@
-import {
-  useContext,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { MenuButton } from '../components/MenuButton';
 import styles from './screens.module.css';
-import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 
 /**
  * A row of the "⋯" sheet. It runs `run`, or presses the first button of `held`: the bar's own
  * button, kept mounted out of sight, so that the row does what that button does (its popover, its
  * key, its state) and nothing is kept twice. A row whose button is not there (no permission, nothing
- * in this browser) is not shown. The row `events` presses the scroller's event filter, which
- * `TimeScroller` puts in the bar's slot (`StageMenuSlotContext`).
+ * in this browser) is not shown. The scroller's event filter is never a row: it is the scroller's
+ * own head row's (`TimeScroller`).
  */
 export interface StageMoreRow {
   id: string;
@@ -24,9 +16,6 @@ export interface StageMoreRow {
   run?: () => void;
   held?: ReactNode;
 }
-
-/** The id of the row that opens the scroller's event filter. */
-export const EVENTS_ROW = 'events';
 
 /**
  * One camera's bar on a phone held upright: one fixed row, never scrolling, spread evenly, its
@@ -80,7 +69,6 @@ export function StageRow({
  * comes and goes.
  */
 function StageMore({ name, rows }: { name: string; rows: readonly StageMoreRow[] }) {
-  const setSlot = useContext(StageMenuSlotContext)?.set;
   const holder = useRef<HTMLSpanElement>(null);
   const present = useHeldButtons(holder);
   const button = (id: string) =>
@@ -105,18 +93,13 @@ function StageMore({ name, rows }: { name: string; rows: readonly StageMoreRow[]
         }}
       />
       <span ref={holder} className={styles.stageHeld}>
-        {rows.map((row) =>
-          row.id === EVENTS_ROW ? (
-            <span key={row.id} data-held={row.id}>
-              {setSlot && <span ref={setSlot} className={styles.stageMenuSlot} />}
-            </span>
-          ) : (
+        {rows.map(
+          (row) =>
             row.held !== undefined && (
               <span key={row.id} data-held={row.id}>
                 {row.held}
               </span>
-            )
-          ),
+            ),
         )}
       </span>
     </span>
@@ -125,7 +108,7 @@ function StageMore({ name, rows }: { name: string; rows: readonly StageMoreRow[]
 
 /**
  * The rows whose held button is there, each with whether it is disabled: read again whenever a
- * button comes, goes or is disabled (the event filter comes later, through its portal).
+ * button comes, goes or is disabled.
  */
 function useHeldButtons(holderRef: RefObject<HTMLElement | null>): ReadonlyMap<string, boolean> {
   const [present, setPresent] = useState<ReadonlyMap<string, boolean>>(new Map());

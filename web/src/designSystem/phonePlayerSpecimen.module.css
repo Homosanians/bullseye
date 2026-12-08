@@ -224,6 +224,37 @@
   background: var(--color-surface-raised);
 }
 
+/* The Don't's round Live over the tape's foot. */
+.roundLive {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-touch);
+  height: var(--size-touch);
+  border-radius: var(--radius-round);
+  background: var(--color-accent-fill);
+  box-shadow: var(--shadow-pill);
+  color: var(--color-text-on-accent);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+/* The standing scroller's head row, above the tape: the kinds at the left, the day, Live and the zoom at the right. */
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--size-touch);
+  padding: 0 var(--space-2);
+}
+
+.headEnd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
 /* The PTZ panel in the scroller's place. */
 .panel {
   display: flex;

@@ -1,0 +1,26 @@
+/*
+ * The kind chips of a phone's head row (KindChips.tsx) never make the row scroll sideways: a kind
+ * steps aside where the row (the `timeline` container, `.scrollerPhoneTop`) has no room for it,
+ * the least frequent first; the filter after them still lists every kind.
+ *
+ * The widths are the row's at a finger's sizes (--size-control 44 px): the calendar, Live, Zoom out
+ * and Zoom in at the right end with their gaps (192 px), the room between the two ends (8 px),
+ * All and the filter (89 px), then 48 px for each kind. A 360 px phone (344 px of row) has room for one.
+ */
+@container timeline (width < 337px) {
+  .first {
+    display: none;
+  }
+}
+
+@container timeline (width < 385px) {
+  .second {
+    display: none;
+  }
+}
+
+@container timeline (width < 433px) {
+  .third {
+    display: none;
+  }
+}

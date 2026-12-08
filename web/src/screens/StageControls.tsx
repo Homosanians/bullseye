@@ -13,7 +13,7 @@ import type { ZoomStore } from '../video/zoomStore';
 import styles from './screens.module.css';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { StageOverflow } from './StageOverflow';
-import { EVENTS_ROW, StageRow } from './StageRow';
+import { StageRow } from './StageRow';
 import { StatsButton } from './StatsOverlay';
 import { useStageKeys } from './stageKeys';
 import { PtzBarControls, ptzBarHasControls } from './ptz/PtzBarControls';
@@ -502,7 +502,6 @@ export function StageControls({
           ...(fullscreen
             ? [{ id: 'full', label: full ? 'Leave full screen' : 'Full screen', run: toggleFull }]
             : []),
-          { id: EVENTS_ROW, label: 'Events on the timeline' },
           { id: 'settings', label: 'Camera settings', held: settings },
           { id: 'debug', label: 'Debug', held: <StatsButton mode="live" /> },
           { id: 'help', label: 'Help', held: <ShortcutsHelp mode="live" /> },

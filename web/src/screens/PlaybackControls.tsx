@@ -40,7 +40,7 @@ import {
   type StepId,
 } from './stepping';
 import { StageOverflow } from './StageOverflow';
-import { EVENTS_ROW, StageRow } from './StageRow';
+import { StageRow } from './StageRow';
 import { StageQualityButton } from './StageControls';
 import { StatsButton } from './StatsOverlay';
 import { NO_FIGURE, useFullscreen, type FullscreenControl } from './useFullscreen';
@@ -522,7 +522,6 @@ export function PlaybackControls({
             ...(fullscreen
               ? [{ id: 'full', label: full ? 'Leave full screen' : 'Full screen', run: toggleFull }]
               : []),
-            { id: EVENTS_ROW, label: 'Events on the timeline' },
             { id: 'settings', label: 'Camera settings', held: settings },
             ...(zoom === undefined
               ? []

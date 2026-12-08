@@ -332,7 +332,17 @@ for (const size of [
     const track = await page.getByTestId('track').first().boundingBox();
     if (!track) throw new Error('no box');
     expect(chipBox.x).toBeGreaterThan(track.x + track.width);
-    // In the free column at the right edge: it covers no picture.    for (const picture of await scroller.getByTestId('event-thumb').all()) {      const shown = await picture.boundingBox();      if (!shown) continue;      const apart =        chipBox.x >= shown.x + shown.width - 1 ||        chipBox.x + chipBox.width <= shown.x + 1 ||        chipBox.y >= shown.y + shown.height - 1 ||        chipBox.y + chipBox.height <= shown.y + 1;      expect(apart, JSON.stringify({ chipBox, shown })).toBe(true);    }    // Under LIVE, never over it.    const liveBox = await scroller.getByText('LIVE', { exact: true }).boundingBox();    if (liveBox) expect(chipBox.y).toBeGreaterThanOrEqual(liveBox.y + liveBox.height - 1);
+    // In the free column at the right edge: it covers no picture.
+    for (const picture of await scroller.getByTestId('event-thumb').all()) {
+      const shown = await picture.boundingBox();
+      if (!shown) continue;
+      const apart =
+        chipBox.x >= shown.x + shown.width - 1 ||
+        chipBox.x + chipBox.width <= shown.x + 1 ||
+        chipBox.y >= shown.y + shown.height - 1 ||
+        chipBox.y + chipBox.height <= shown.y + 1;
+      expect(apart, JSON.stringify({ chipBox, shown })).toBe(true);
+    }
     expect(await chip.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     // On the scale, and inside the screen.
     expect(chipBox.y).toBeGreaterThanOrEqual(before.y - 1);
@@ -343,9 +353,9 @@ for (const size of [
     if (process.env.PHONE_SHOTS && size.width === 390) {
       await page.screenshot({ path: `${process.env.PHONE_SHOTS}/gap-390.png` });
     }
-    // The round button back to now is 44 px as well.
+    // The one Live, back to now, is 44 px high as well.
     const now = await scroller.getByRole('button', { name: 'Back to live' }).boundingBox();
-    expect(now && Math.min(now.width, now.height)).toBeGreaterThanOrEqual(44);
+    expect(now?.height).toBeGreaterThanOrEqual(44);
     // Clamped to the standing scale, and clear of the playhead's pill.
     const pill = await page.getByTestId('playhead').locator('span').boundingBox();
     if (pill) {
@@ -356,14 +366,10 @@ for (const size of [
         chipBox.y >= pill.y + pill.height - 1;
       expect(apart, JSON.stringify({ chipBox, pill })).toBe(true);
     }
-    // The round button lies over the scale's bottom right (the scale runs to
-    // the foot), in the free column, under the chip and clear of it.
-    const slot = await scroller.getByRole('button', { name: 'Back to live' }).boundingBox();
-    if (!slot) throw new Error('no box');
-    expect(slot.y + slot.height).toBeLessThanOrEqual(before.y + before.height + 1);
-    expect(slot.y + slot.height).toBeGreaterThan(before.y + before.height - 2 * 44);
-    expect(slot.x).toBeGreaterThan(track.x + track.width);
-    expect(slot.y).toBeGreaterThanOrEqual(chipBox.y + chipBox.height - 1);
+    // Live is in the head row above the scale, never over it nor over the chip.
+    if (!now) throw new Error('no box');
+    expect(now.y + now.height).toBeLessThanOrEqual(before.y + 1);
+    expect(chipBox.y).toBeGreaterThanOrEqual(now.y + now.height - 1);
 
     await chip.tap();
     await expect(scroller.getByTestId('gap-chip')).toHaveCount(0);
