@@ -208,7 +208,8 @@ public class RedactorReviewTests
         string message = redactor.HideLogLine(line)["m"]!.GetValue<string>();
 
         Assert.Matches("^Camera 1 opened rtsp://lan-ip-[0-9a-f]{6}/x$", message);
-        Assert.Equal("Camera 2 went offline", redactor.HideText("Camera 1 went offline"));
+        // A raw value shaped like a token cannot be told from one, so it stays as written; the name says nothing.
+        Assert.Equal("Camera 1 went offline", redactor.HideText("Camera 1 went offline"));
     }
 
     // Item 9: an email after a login-looking prefix loses its domain too.

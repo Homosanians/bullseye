@@ -91,6 +91,14 @@ internal static partial class TextPatterns
     /// </summary>
     internal static Regex Token() => TokenPattern;
 
+    /// <summary>Where the redactor's tokens (<see cref="Token"/>) stand in <paramref name="text"/>, as start and end.</summary>
+    internal static (int Start, int End)[] TokenSpans(string text) =>
+        [.. TokenPattern.Matches(text).Select(token => (token.Index, token.Index + token.Length))];
+
+    /// <summary>Whether the text from <paramref name="start"/> to <paramref name="end"/> lies wholly inside one of <paramref name="spans"/>.</summary>
+    internal static bool Inside(IReadOnlyList<(int Start, int End)> spans, int start, int end) =>
+        spans.Any(span => span.Start <= start && end <= span.End);
+
     /// <summary>The token prefix of a kind, as the redactor writes it before a hash.</summary>
     internal static string Prefix(SensitiveKind kind) => kind switch
     {
@@ -195,9 +203,13 @@ internal static partial class TextPatterns
     /// <summary>
     /// Replaces every one of <paramref name="valuesLongestFirst"/> in <paramref name="text"/>, in any letter case, with
     /// what <paramref name="replace"/> makes of the text as written. The edges are those of <see cref="Words"/>; it
-    /// compares ordinally, so nothing is compiled per call.
+    /// compares ordinally, so nothing is compiled per call. A value wholly inside one of <paramref name="skip"/> stays.
     /// </summary>
-    internal static string ReplaceWords(string text, IReadOnlyList<string> valuesLongestFirst, Func<string, string> replace)
+    internal static string ReplaceWords(
+        string text,
+        IReadOnlyList<string> valuesLongestFirst,
+        Func<string, string> replace,
+        IReadOnlyList<(int Start, int End)> skip)
     {
         if (valuesLongestFirst.Count == 0 || string.IsNullOrEmpty(text))
         {
@@ -215,7 +227,8 @@ internal static partial class TextPatterns
                 if (value.Length > 0
                     && text.AsSpan(i).StartsWith(value, StringComparison.OrdinalIgnoreCase)
                     && EdgeHolds(text, i - 1, value[0])
-                    && EdgeHolds(text, i + value.Length, value[^1]))
+                    && EdgeHolds(text, i + value.Length, value[^1])
+                    && !Inside(skip, i, i + value.Length))
                 {
                     found = value;
                     break;

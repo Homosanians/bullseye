@@ -12,10 +12,11 @@ namespace Bullseye.Diagnostics.Redaction;
 /// </summary>
 /// <remarks>
 /// Free text goes through, in order: <see cref="SecretRedactor"/> over the whole text and a login written before a host
-/// without a scheme (always, Hide on or off); with Hide on, the seeded values as written, URL-encoded and JSON-escaped,
-/// longest first, in any case, not inside another word, except one that is a single common word; the URL hosts and the
-/// host after a masked login; then IPv6, IPv4 (not a version number), MAC, email and home-path patterns. A field whose
-/// key names a secret (<c>Password</c>, <c>ApiKey</c>, <c>accessToken</c>) is <c>***</c> in both modes. Tokens never hold
+/// without a scheme (always, Hide on or off); with Hide on, the URL hosts; the seeded values as written, URL-encoded and
+/// JSON-escaped, longest first, in any case, not inside another word or a token, except one that is a single common
+/// word; the host after a masked login; then IPv6, IPv4 (not a version number), MAC, email and home-path patterns. A
+/// field whose key names a secret (<c>Password</c>, <c>ApiKey</c>, <c>accessToken</c>) is <c>***</c> in both modes,
+/// whatever its value. Tokens never hold
 /// the value: seeded cameras, zones, users, people and plates become <c>Camera 3</c> by creation order, whatever key
 /// they are logged under; the rest a prefix and 6 hex characters of the install's HMAC (<see cref="TokenKey"/>).
 /// </remarks>
@@ -23,15 +24,6 @@ public sealed class DiagnosticsRedactor
 {
     /// <summary>What replaces a secret, and text that could not be checked in time.</summary>
     private const string Mask = "***";
-
-    /// <summary>Marks a token put into a message before its free text is hidden, so no rule reads the token as a value.</summary>
-    private const char PlaceholderMark = '';
-
-    /// <summary>The first of the private-use characters that number the placeholders after <see cref="PlaceholderMark"/>.</summary>
-    private const char FirstPlaceholder = '';
-
-    /// <summary>How many placeholders one line can number; past that, tokens go in as they are.</summary>
-    private const int Placeholders = 0x0E00;
 
     private readonly TokenKey key;
     private readonly bool hide;
@@ -136,17 +128,26 @@ public sealed class DiagnosticsRedactor
             CollectOwn(other, properties, own);
         }
 
-        // Matched ordinally, not by a regex built for each line. The tokens go in as placeholders until the free-text rules
-        // are done, so a seeded "lan" or a camera called "Camera 1" never rewrites a token.
+        // Matched ordinally, not by a regex built for each line. The tokens go in as they are, so the patterns still see a
+        // login, URL or email around them; the seeded pass then skips every token, so none is rewritten.
         string[] ownValues = [.. own.Keys.OrderByDescending(value => value.Length)];
         string Free(string text)
         {
-            var placed = new List<string>();
-            text = TextPatterns.ReplaceWords(
-                text,
-                ownValues,
-                written => Placeholder(Counted("property", own.TryGetValue(written, out string? token) ? token : Mask), placed));
-            return Restore(Text(text, keepVersions: false), placed);
+            try
+            {
+                text = TextPatterns.ReplaceWords(
+                    text,
+                    ownValues,
+                    written => Counted("property", own.TryGetValue(written, out string? token) ? token : Mask),
+                    TextPatterns.TokenSpans(text));
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                Count("timeout");
+                return Mask;
+            }
+
+            return Text(text, keepVersions: false);
         }
 
         var result = new JsonObject();
@@ -175,34 +176,8 @@ public sealed class DiagnosticsRedactor
     private static string? StringOf(JsonNode? node) =>
         node is JsonValue value && value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : null;
 
-    private static string Placeholder(string token, List<string> placed)
-    {
-        int index = placed.IndexOf(token);
-        if (index < 0)
-        {
-            if (placed.Count >= Placeholders)
-            {
-                return token;
-            }
-
-            index = placed.Count;
-            placed.Add(token);
-        }
-
-        return PlaceholderOf(index);
-    }
-
-    private static string PlaceholderOf(int index) => string.Concat(PlaceholderMark, (char)(FirstPlaceholder + index));
-
-    private static string Restore(string text, List<string> placed)
-    {
-        for (int i = 0; i < placed.Count; i++)
-        {
-            text = text.Replace(PlaceholderOf(i), placed[i], StringComparison.Ordinal);
-        }
-
-        return text;
-    }
+    private static string? NumberOf(JsonNode? node) =>
+        node is JsonValue value && value.GetValueKind() == JsonValueKind.Number ? value.ToJsonString() : null;
 
     private void RequireFile()
     {
@@ -235,13 +210,16 @@ public sealed class DiagnosticsRedactor
                 return result;
             }
 
-            // Seeded values first, on the text as written: the tokens made after them are never read as a value.
+            // URL hosts first, whole, so no seeded value leaves part of one; the seeded pass then skips every token.
+            result = TextPatterns.Url().Replace(result, match => UrlHost(match.Value));
+
             if (seededWords is not null)
             {
-                result = seededWords.Replace(result, SeededToken);
+                (int Start, int End)[] tokens = TextPatterns.TokenSpans(result);
+                result = seededWords.Replace(
+                    result,
+                    match => TextPatterns.Inside(tokens, match.Index, match.Index + match.Length) ? match.Value : SeededToken(match));
             }
-
-            result = TextPatterns.Url().Replace(result, match => UrlHost(match.Value));
 
             // An email whose name was taken for a login ("to:someone@example.test") keeps no domain either.
             result = TextPatterns.MaskedLoginHost().Replace(result, match => HostToken(match.Value));
@@ -309,7 +287,7 @@ public sealed class DiagnosticsRedactor
     /// </summary>
     private static bool IsSecretKey(string fieldKey) => SecretRedactor.IsSecretName(fieldKey) && !FieldRules.IsListed(fieldKey);
 
-    /// <summary>Every string under a secret key becomes <c>***</c>: no hash, so equal secrets cannot be linked.</summary>
+    /// <summary>Every value under a secret key becomes <c>***</c>: no hash, so equal secrets cannot be linked.</summary>
     private JsonNode? Masked(JsonNode? value)
     {
         switch (value)
@@ -326,10 +304,9 @@ public sealed class DiagnosticsRedactor
                 return masked;
             case JsonArray items:
                 return new JsonArray([.. items.Select(Masked)]);
-            case JsonValue scalar when scalar.GetValueKind() == JsonValueKind.String:
-                return JsonValue.Create(Counted("secret", Mask));
             default:
-                return value.DeepClone();
+                // A number or a flag too: a PIN can be written as a number.
+                return JsonValue.Create(Counted("secret", Mask));
         }
     }
 
@@ -387,12 +364,13 @@ public sealed class DiagnosticsRedactor
 
                 break;
             default:
-                // A secret goes from the message even when it is a common word.
-                if (StringOf(before) is { } raw
+                // A secret goes from the message even when it is a common word or a number.
+                bool masked = string.Equals(StringOf(after), Mask, StringComparison.Ordinal);
+                if ((StringOf(before) ?? (masked ? NumberOf(before) : null)) is { } raw
                     && StringOf(after) is { } hidden
                     && !string.Equals(raw, hidden, StringComparison.Ordinal)
                     && !string.IsNullOrWhiteSpace(raw)
-                    && (!IsCommonWord(raw) || string.Equals(hidden, Mask, StringComparison.Ordinal)))
+                    && (!IsCommonWord(raw) || masked))
                 {
                     own.TryAdd(raw, hidden);
                 }
