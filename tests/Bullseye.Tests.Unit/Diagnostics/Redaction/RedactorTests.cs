@@ -231,6 +231,11 @@ public class RedactorTests
         AssertGone(deviceName, "Anna");
         AssertGone(deviceName, "Petrova");
         AssertGone(scope, "Krasnaya");
+
+        // The message is rendered from the line's own properties, so what layer 1 hid there is hidden in it too.
+        string message = result["m"]!.GetValue<string>();
+        AssertGone(message, "Krasnaya");
+        AssertGone(message, "Petrova");
         Assert.Equal(12, p["Seconds"]!.GetValue<int>());
         Assert.Equal("main", p["Stream"]!.GetValue<string>());
         Assert.Equal("2026-12-08T10:00:00.000Z", result["t"]!.GetValue<string>());
@@ -318,6 +323,8 @@ public class RedactorTests
         string[] traces =
         [
             .. FakeSite.FreeTextValues(),
+            // "Petrova" and "Krasnaya" also come from DeviceName and Scope, which no seed holds: a line's own property values
+            // hidden by field are hidden in its message and exception text too.
             "Anna", "Petrova", "Krasnaya", "kowalski", FakeSite.PathUser,
             FakeSite.Password, FakeSite.Token, "admin",
             FakeSite.LanIp, FakeSite.PublicIp, "192.168.", "2a01:4f8", "c0c:1234", "fe80::",
