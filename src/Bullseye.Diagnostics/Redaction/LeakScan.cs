@@ -83,8 +83,7 @@ public sealed class LeakScan
         {
             if (seeded is not null)
             {
-                leaks.AddRange(seeded.Matches(line).Select(match =>
-                    new Leak(seededRules.GetValueOrDefault(match.Value, "seed"), offset + match.Index)));
+                FindSeeded(line, offset, leaks);
             }
 
             // The scan's own IPv6 and MAC patterns start inside words the redactor's do not, so it is wider than the redactor.
@@ -97,6 +96,55 @@ public sealed class LeakScan
         {
             // A line that cannot be checked in time counts as a leak.
             leaks.Add(new Leak("timeout", offset));
+        }
+    }
+
+    /// <summary>
+    /// Seeded values in a line, except one wholly inside a redactor token: a camera called "Camera 1", or a short seed
+    /// such as "lan" or "mac", is no leak inside <c>Camera 12</c> or <c>lan-ip-0a1b2c</c>.
+    /// </summary>
+    private void FindSeeded(string line, int offset, List<Leak> leaks)
+    {
+        MatchCollection matches = seeded!.Matches(line);
+        if (matches.Count == 0)
+        {
+            return;
+        }
+
+        (int Start, int End)[] tokens = [.. TextPatterns.Token().Matches(line).Select(token => (token.Index, token.Index + token.Length))];
+        var found = new HashSet<int>();
+        bool skipped = false;
+        foreach (Match match in matches)
+        {
+            if (tokens.Any(token => token.Start <= match.Index && match.Index + match.Length <= token.End))
+            {
+                skipped = true;
+                continue;
+            }
+
+            found.Add(match.Index);
+            leaks.Add(new Leak(seededRules.GetValueOrDefault(match.Value, "seed"), offset + match.Index));
+        }
+
+        if (!skipped)
+        {
+            return;
+        }
+
+        // A match inside a token took up text a value overlapping that token could have started in: look again with the
+        // tokens blanked, keeping every offset.
+        char[] blanked = line.ToCharArray();
+        foreach ((int start, int end) in tokens)
+        {
+            Array.Fill(blanked, '\0', start, end - start);
+        }
+
+        foreach (Match match in seeded.Matches(new string(blanked)))
+        {
+            if (found.Add(match.Index))
+            {
+                leaks.Add(new Leak(seededRules.GetValueOrDefault(match.Value, "seed"), offset + match.Index));
+            }
         }
     }
 

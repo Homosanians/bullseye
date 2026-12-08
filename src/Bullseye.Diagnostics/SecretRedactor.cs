@@ -135,6 +135,16 @@ public static partial class SecretRedactor
 
     public static string RedactAddress(Uri? address) => address is null ? string.Empty : RedactAddress(address.OriginalString);
 
+    /// <summary>
+    /// Whether <paramref name="name"/>, a parameter or field name, names a secret by the words in the type's remarks
+    /// (<c>Password</c>, <c>ApiKey</c>, <c>accessToken</c>, <c>auth</c>), so a value logged under it is masked whole.
+    /// </summary>
+    internal static bool IsSecretName(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        return Classify(name.AsSpan(), out _, out _) != NameKind.None;
+    }
+
     /// <summary>True when the text carries a parameter that is named like a secret, in a path, a query, a fragment or anywhere else.</summary>
     public static bool HoldsPasswordParameter(string? text) => !string.IsNullOrEmpty(text) && Find(text).Secrets.Count > 0;
 

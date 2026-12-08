@@ -18,6 +18,8 @@ internal static partial class TextPatterns
 
     private const RegexOptions Options = RegexOptions.CultureInvariant;
 
+    private static readonly Regex TokenPattern = BuildToken();
+
     /// <summary>An absolute URL of any scheme, to the next whitespace or quote.</summary>
     [GeneratedRegex(@"(?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]*://[^\s""'<>]+", Options, TimeoutMilliseconds)]
     internal static partial Regex Url();
@@ -41,8 +43,15 @@ internal static partial class TextPatterns
         TimeoutMilliseconds)]
     internal static partial Regex Ipv6();
 
-    /// <summary>A dotted IPv4 address.</summary>
-    [GeneratedRegex(@"(?<![0-9.])(?:\d{1,3}\.){3}\d{1,3}(?![0-9]|\.\d)", Options, TimeoutMilliseconds)]
+    /// <summary>
+    /// A dotted IPv4 address, but not a version number: not right after "Version=", "version ", a JSON
+    /// <c>"Version":"</c> or <c>"Revision":"</c>, or a "v" that starts a word (<c>v10.2.3.4</c>). Only digits and dots
+    /// block an edge otherwise, so <c>cam_10.1.2.3</c> and <c>dev10.1.2.3</c> are found.
+    /// </summary>
+    [GeneratedRegex(
+        @"(?<!(?:(?<![A-Za-z])(?i:version|revision)|Version|Revision)""?\s*[=:]?\s*""?)(?<!(?<![A-Za-z])[vV])(?<![0-9.])(?:\d{1,3}\.){3}\d{1,3}(?![0-9]|\.\d)",
+        Options,
+        TimeoutMilliseconds)]
     internal static partial Regex Ipv4();
 
     /// <summary>A MAC address with colons, with dashes or in three dotted groups; only hex digits and separators block an edge.</summary>
@@ -67,6 +76,41 @@ internal static partial class TextPatterns
     /// </summary>
     [GeneratedRegex(@"[^\s:/@""'<>\[\]()]+:[^\s""']*@(?=[0-9A-Za-z\[])", Options, TimeoutMilliseconds)]
     internal static partial Regex Login();
+
+    /// <summary>
+    /// The host name after a masked login (<c>***@example.test</c>), so an email whose name was taken for a login
+    /// (<c>to:someone@example.test</c>) keeps no domain. An address after it is left to the address patterns.
+    /// </summary>
+    [GeneratedRegex(@"(?<=\*\*\*@)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}(?![A-Za-z0-9-]|\.[A-Za-z0-9])", Options, TimeoutMilliseconds)]
+    internal static partial Regex MaskedLoginHost();
+
+    /// <summary>
+    /// A token the redactor wrote: a numbered one (<c>Camera 3</c>), a prefix and 6 hex characters (<c>lan-ip-0a1b2c</c>,
+    /// <c>host-…</c>, <c>text-…</c>) or the <c>&lt;user&gt;</c> of a home path. The leak scan does not take a seeded value
+    /// inside one for a leak.
+    /// </summary>
+    internal static Regex Token() => TokenPattern;
+
+    /// <summary>The token prefix of a kind, as the redactor writes it before a hash.</summary>
+    internal static string Prefix(SensitiveKind kind) => kind switch
+    {
+        SensitiveKind.Camera => "camera",
+        SensitiveKind.Zone => "zone",
+        SensitiveKind.User => "user",
+        SensitiveKind.Person => "person",
+        SensitiveKind.Plate => "plate",
+        SensitiveKind.Serial => "serial",
+        SensitiveKind.Mac => "mac",
+        SensitiveKind.Email => "email",
+        SensitiveKind.Host => "host",
+        SensitiveKind.Address => "address",
+        SensitiveKind.Path => "path",
+        _ => "text",
+    };
+
+    /// <summary>Kinds whose seeded values become <c>Camera 3</c> by creation order rather than a hash.</summary>
+    internal static bool IsNumbered(SensitiveKind kind) =>
+        kind is SensitiveKind.Camera or SensitiveKind.Zone or SensitiveKind.User or SensitiveKind.Person or SensitiveKind.Plate;
 
     /// <summary>
     /// The address an <see cref="Ipv6"/> match in <paramref name="text"/> stands for, or null. A candidate glued to a
@@ -198,6 +242,20 @@ internal static partial class TextPatterns
     {
         string encoded = Uri.EscapeDataString(value);
         return [value, encoded, encoded.Replace("%20", "+", StringComparison.Ordinal), JsonEncodedText.Encode(value).ToString()];
+    }
+
+    /// <summary>Built from the same prefixes the redactor writes, so the two cannot drift apart.</summary>
+    private static Regex BuildToken()
+    {
+        SensitiveKind[] kinds = Enum.GetValues<SensitiveKind>();
+        string numbered = string.Join('|', kinds.Where(IsNumbered).Select(kind => kind.ToString()));
+        string hashed = string.Join(
+            '|',
+            AddressClass.Prefixes.Concat(kinds.Select(Prefix)).Distinct(StringComparer.Ordinal).OrderByDescending(prefix => prefix.Length).Select(Regex.Escape));
+        return new Regex(
+            $@"(?:{numbered}) \p{{N}}+(?!\p{{N}})|(?:{hashed})-[0-9a-f]{{6}}|<user>",
+            Options,
+            TimeSpan.FromMilliseconds(TimeoutMilliseconds));
     }
 
     private static string Word(string value) => Edge(value[0], before: true) + Regex.Escape(value) + Edge(value[^1], before: false);

@@ -48,6 +48,13 @@ internal static class FieldRules
         return pass ? PassRule : UnknownRule;
     }
 
+    /// <summary>A key whose value is a version or revision number (<c>Version</c>, <c>ProductVersion</c>), whose dotted quad is no address.</summary>
+    public static bool IsVersion(string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return key.EndsWith("Version", StringComparison.OrdinalIgnoreCase) || key.EndsWith("Revision", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static Dictionary<string, FieldRule> Build()
     {
         var rules = new Dictionary<string, FieldRule>(StringComparer.OrdinalIgnoreCase);
