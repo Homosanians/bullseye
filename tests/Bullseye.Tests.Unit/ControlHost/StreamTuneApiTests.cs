@@ -79,6 +79,48 @@ public class StreamTuneApiTests
     }
 
     [Fact]
+    public async Task A_codec_set_by_hand_is_read_back_as_the_streams_hand_choice()
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam1);
+        using (HttpResponseMessage before = await host.Client.GetAsync(Path))
+        {
+            Assert.Equal(JsonValueKind.Null, (await JsonAsync(before)).GetProperty("videoByHand").ValueKind);
+        }
+
+        using (HttpResponseMessage set = await host.Client.PutAsJsonAsync(Path, new { encoding = "H264" }))
+        {
+            Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        }
+
+        using HttpResponseMessage after = await host.Client.GetAsync(Path);
+        Assert.Equal("H264", (await JsonAsync(after)).GetProperty("videoByHand").GetString());
+        using HttpResponseMessage sub = await host.Client.GetAsync("api/v1/devices/gate/streams/sub/encoder");
+        Assert.Equal(JsonValueKind.Null, (await JsonAsync(sub)).GetProperty("videoByHand").ValueKind);
+    }
+
+    [Fact]
+    public async Task A_codec_the_camera_refuses_is_not_kept_as_a_hand_choice()
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Picky);
+
+        using HttpResponseMessage response = await host.Client.PutAsJsonAsync(Path, new { width = 2560, height = 1440, frameRate = 20, encoding = "H264" });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Null(host.Services.GetRequiredService<CameraStore>().VideoCodecByHand("gate", "main"));
+    }
+
+    [Fact]
+    public async Task Following_the_wanted_codecs_on_a_stream_of_no_camera_is_a_404()
+    {
+        await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam1);
+
+        using HttpResponseMessage missing = await host.Client.DeleteAsync("api/v1/devices/nobody/streams/main/encoder/by-hand");
+        using HttpResponseMessage noRole = await host.Client.DeleteAsync("api/v1/devices/gate/streams/third/encoder/by-hand");
+
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound), (missing.StatusCode, noRole.StatusCode));
+    }
+
+    [Fact]
     public async Task A_change_of_the_encoder_is_audited_without_the_values()
     {
         await using ControlHostFixture host = await HostAsync(SimulatedCamera.Cam1);

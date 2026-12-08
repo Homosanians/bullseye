@@ -120,6 +120,25 @@ public class WantedCodecAdoptionTests
     }
 
     [Fact]
+    public async Task A_stream_told_to_follow_the_wanted_codecs_again_loses_its_hand_choice_and_the_next_refresh_applies_the_list()
+    {
+        await using AudioEncoderApiTests.Rig rig = await AudioEncoderApiTests.HostAsync(SimulatedCamera.Cam2);
+        WantGlobally(rig.Host, video: ["H264", "H265"]);
+        using (HttpResponseMessage set = await rig.Host.Client.PutAsJsonAsync("api/v1/devices/gate/streams/main/encoder", new { encoding = "H265" }))
+        {
+            Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        }
+
+        using HttpResponseMessage follow = await rig.Host.Client.DeleteAsync("api/v1/devices/gate/streams/main/encoder/by-hand");
+        using HttpResponseMessage response = await rig.Host.Client.PostAsync("api/v1/devices/gate/audio/refresh", null);
+
+        Assert.Equal(HttpStatusCode.NoContent, follow.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("H264", await VideoEncodingAsync(rig.Host, "main"));
+        Assert.Null(rig.Host.Services.GetRequiredService<CameraStore>().VideoCodecByHand("gate", "main"));
+    }
+
+    [Fact]
     public async Task A_stream_that_holds_the_wanted_video_codec_already_is_left_alone()
     {
         await using AudioEncoderApiTests.Rig rig = await AudioEncoderApiTests.HostAsync(SimulatedCamera.Cam2);
