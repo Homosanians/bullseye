@@ -1,3 +1,4 @@
+using System.Globalization;
 using Bullseye.Media.Domain;
 
 namespace Bullseye.Media.Ingest.Rtsp;
@@ -191,6 +192,21 @@ public abstract class VideoDepacketizer
     private int _fragmentType;
     private int _fragmentStart;
 
+    // Packets with payload taken so far, and the one before this: the header bytes of each, for
+    // the first fragment that comes without its start.
+    private long _packets;
+    private readonly byte[] _headerBefore = new byte[3];
+    private int _headerBeforeLength;
+    private readonly byte[] _header = new byte[3];
+    private int _headerLength;
+
+    // The whole unit the last single unit packet added, which fragments of its type that follow
+    // at once carry on (see AddToFragment).
+    private long _singleUnitPacket = -1;
+    private int _singleUnitType;
+    private int _singleUnitStart;
+    private int _singleUnitTrimmed;
+
     /// <param name="maxAccessUnitBytes">The most bytes one access unit may hold while its packets are collected.</param>
     /// <param name="completed">Called with every completed access unit, from inside <see cref="Push"/>.</param>
     protected VideoDepacketizer(int maxAccessUnitBytes, AccessUnitCompleted completed)
@@ -251,6 +267,15 @@ public abstract class VideoDepacketizer
 
     /// <summary>Middle and end fragments dropped because no unit of their type was open.</summary>
     public long OrphanFragments { get; private set; }
+
+    /// <summary>
+    /// The first header bytes of the first fragment without a start and of the packet before it, as hex
+    /// ("62 01 01 after 42 01 01"), or null while none came. Headers only: no picture data.
+    /// </summary>
+    public string? FirstOrphanHeaders { get; private set; }
+
+    /// <summary>Units begun in a single unit packet and carried on by fragments without a start (see <see cref="TookSingleUnit"/>).</summary>
+    public long SingleUnitsCarriedOn { get; private set; }
 
     /// <summary>Times the sequence numbers showed that packets were lost.</summary>
     public long SequenceGaps { get; private set; }
@@ -316,6 +341,12 @@ public abstract class VideoDepacketizer
             _renumberedBeforeEmpty |= renumbered;
             return;
         }
+
+        _packets++;
+        _header.AsSpan(0, _headerLength).CopyTo(_headerBefore);
+        _headerBeforeLength = _headerLength;
+        _headerLength = Math.Min(_header.Length, payload.Length);
+        payload[.._headerLength].CopyTo(_header);
 
         lostBefore |= _lostBeforeEmpty;
         renumbered |= _renumberedBeforeEmpty;
@@ -511,10 +542,23 @@ public abstract class VideoDepacketizer
             return;
         }
 
-        if (!_fragmentOpen || type != _fragmentType)
+        if (!_fragmentOpen)
         {
-            OrphanFragments++;
-            Discard(AccessUnitDiscard.OrphanFragment);
+            if (!CarryOnSingleUnit(type))
+            {
+                Orphan();
+                return;
+            }
+
+            if (_broken)
+            {
+                return;
+            }
+        }
+
+        if (type != _fragmentType)
+        {
+            Orphan();
             return;
         }
 
@@ -538,6 +582,78 @@ public abstract class VideoDepacketizer
             _fragmentOpen = false;
             _units.Add((_fragmentStart, _used - _fragmentStart));
         }
+    }
+
+    /// <summary>
+    /// Says that the unit the single unit packet just taken added was whole as far as it goes: a
+    /// fragment of its type that comes in the very next packet, with no start of its own, carries it on.
+    /// <paramref name="length"/> is the unit's length as the packet carried it: the zero bytes that
+    /// ended the packet were taken off as padding, and belong to the unit again if it is carried on.
+    /// </summary>
+    protected void TookSingleUnit(int type, int length)
+    {
+        if (_broken || _units.Count == 0)
+        {
+            return;
+        }
+
+        (int start, int kept) = _units[^1];
+        _singleUnitPacket = _packets;
+        _singleUnitType = type;
+        _singleUnitStart = start;
+        _singleUnitTrimmed = length - kept;
+    }
+
+    /// <summary>
+    /// Some cameras send the beginning of a long unit as a single unit packet, under the unit's own
+    /// header, and only the rest as fragments, none marked as the start. A fragment that comes right
+    /// after such a packet, with its type and nothing between them, reopens that unit to carry it on.
+    /// </summary>
+    private bool CarryOnSingleUnit(int type)
+    {
+        if (_singleUnitPacket != _packets - 1 || _singleUnitType != type || _units.Count == 0)
+        {
+            return false;
+        }
+
+        (int start, int length) = _units[^1];
+        if (start != _singleUnitStart || start + length != _used)
+        {
+            return false;
+        }
+
+        _units.RemoveAt(_units.Count - 1);
+        _fragmentOpen = true;
+        _fragmentType = type;
+        _fragmentStart = start;
+        SingleUnitsCarriedOn++;
+
+        // The zeros that ended the packet were not padding: the unit goes on after them. Without room for
+        // them the access unit is thrown away as too large, as any other piece would make it.
+        if (_singleUnitTrimmed > 0 && Reserve(_singleUnitTrimmed))
+        {
+            Write(new byte[_singleUnitTrimmed]);
+        }
+
+        return true;
+    }
+
+    private void Orphan()
+    {
+        OrphanFragments++;
+        FirstOrphanHeaders ??= $"{Hex(_header.AsSpan(0, _headerLength))} after {Hex(_headerBefore.AsSpan(0, _headerBeforeLength))}";
+        Discard(AccessUnitDiscard.OrphanFragment);
+    }
+
+    private static string Hex(ReadOnlySpan<byte> bytes)
+    {
+        var parts = new string[bytes.Length];
+        for (int i = 0; i < bytes.Length; i++)
+        {
+            parts[i] = bytes[i].ToString("X2", CultureInfo.InvariantCulture);
+        }
+
+        return string.Join(' ', parts);
     }
 
     /// <summary>Drops a packet that does not add up, and the access unit it would have been part of.</summary>

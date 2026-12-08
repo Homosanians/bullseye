@@ -199,7 +199,7 @@ public sealed class RtspMediaReceiver : IDisposable
             : string.Create(CultureInfo.InvariantCulture, $"{DiscardedFrames} frame(s) thrown away: {string.Join("; ", reasons)}");
         return string.Create(
             CultureInfo.InvariantCulture,
-            $"{frames}. Packets dropped: {video.MalformedPackets} malformed, {video.UnsupportedPackets} of a kind not read, {video.OrphanFragments} fragment(s) without a start, {video.LatePackets} late or repeated; {video.SequenceGaps} gap(s) in the sequence numbers");
+            $"{frames}. Packets dropped: {video.MalformedPackets} malformed, {video.UnsupportedPackets} of a kind not read, {video.OrphanFragments} fragment(s) without a start{(video.FirstOrphanHeaders is { } first ? $" (the first {first}, header bytes after those of the packet before it)" : "")}, {video.LatePackets} late or repeated; {video.SequenceGaps} gap(s) in the sequence numbers");
     }
 
     /// <summary>The frames thrown away each for a reason of its own, which the log names one at a time.</summary>

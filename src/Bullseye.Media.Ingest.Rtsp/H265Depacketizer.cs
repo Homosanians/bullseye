@@ -89,15 +89,18 @@ public sealed class H265Depacketizer(bool decodingOrderNumbers, int maxAccessUni
     {
         if (!DecodingOrderNumbers)
         {
-            AddUnit(payload, default);
+            if (AddUnit(payload, default))
+            {
+                TookSingleUnit(TypeOf(payload), payload.Length);
+            }
         }
         else if (payload.Length < HeaderLength + OrderNumberLength)
         {
             DropMalformed();
         }
-        else
+        else if (AddUnit(payload[..HeaderLength], payload[(HeaderLength + OrderNumberLength)..]))
         {
-            AddUnit(payload[..HeaderLength], payload[(HeaderLength + OrderNumberLength)..]);
+            TookSingleUnit(TypeOf(payload), payload.Length - OrderNumberLength);
         }
     }
 
