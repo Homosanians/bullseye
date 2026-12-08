@@ -1,12 +1,15 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Bullseye.Diagnostics.Redaction;
 
 /// <summary>
-/// The patterns the redactor hides and the leak scan looks for again, and the whole-word matcher both use for known
-/// values. A word edge is any character that is not a letter, digit or underscore, so values that start or end with
-/// punctuation (<c>[2a01::1]:554</c>, <c>/home/x</c>) match after a space.
+/// The patterns the redactor hides and the leak scan looks for again, and the matchers both use for known values.
+/// Only a value's own kind of character blocks an edge: digits and dots for an IPv4 address, letters, digits and colons
+/// for IPv6 and MAC, letters next to a name that starts or ends with a letter. So an underscore, a digit next to a name
+/// or a letter next to an IPv4 address is an edge, and <c>snapshot_192.168.1.64.jpg</c> and <c>Back Gate_main</c> are
+/// found.
 /// </summary>
 internal static partial class TextPatterns
 {
@@ -31,18 +34,18 @@ internal static partial class TextPatterns
     /// candidate; <see cref="ParseAddress"/> decides. Brackets and a port stay outside the match.
     /// </summary>
     [GeneratedRegex(
-        @"(?<![\w:.%])(?:[0-9A-Fa-f]{0,4}:){2,7}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]{1,4})?(?:%[0-9A-Za-z_]+(?:[.-][0-9A-Za-z_]+)*)?(?![\w:])",
+        @"(?<![0-9A-Za-z:.%])(?:[0-9A-Fa-f]{0,4}:){2,7}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]{1,4})?(?:%[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?![0-9A-Za-z:])",
         Options,
         TimeoutMilliseconds)]
     internal static partial Regex Ipv6();
 
     /// <summary>A dotted IPv4 address.</summary>
-    [GeneratedRegex(@"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\w|\.\d)", Options, TimeoutMilliseconds)]
+    [GeneratedRegex(@"(?<![0-9.])(?:\d{1,3}\.){3}\d{1,3}(?![0-9]|\.\d)", Options, TimeoutMilliseconds)]
     internal static partial Regex Ipv4();
 
     /// <summary>A MAC address with colons, with dashes or in three dotted groups.</summary>
     [GeneratedRegex(
-        @"(?<![\w:.-])(?:[0-9A-Fa-f]{2}(?<sep>[:-])[0-9A-Fa-f]{2}(?:\k<sep>[0-9A-Fa-f]{2}){4}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4})(?![\w:-])",
+        @"(?<![0-9A-Za-z:.-])(?:[0-9A-Fa-f]{2}(?<sep>[:-])[0-9A-Fa-f]{2}(?:\k<sep>[0-9A-Fa-f]{2}){4}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4})(?![0-9A-Za-z:-])",
         Options,
         TimeoutMilliseconds)]
     internal static partial Regex Mac();
@@ -55,22 +58,44 @@ internal static partial class TextPatterns
     [GeneratedRegex(@"(?<prefix>/home/|/Users/|[A-Za-z]:\\{1,2}Users\\{1,2})(?<user>[^/\\\s""'<>]+)", Options | RegexOptions.IgnoreCase, TimeoutMilliseconds)]
     internal static partial Regex HomePath();
 
-    /// <summary>Matches any of <paramref name="values"/> as a whole word in any letter case, the longest first; null when there are none.</summary>
-    internal static Regex? Words(IEnumerable<string> values)
+    /// <summary>A login written before a host without a scheme (<c>admin:pw@10.0.0.5</c>), up to the last '@' of the word.</summary>
+    [GeneratedRegex(@"(?<![^\s=,;(\[<])[^\s:/@""'<>\[\]()]+:[^\s""']*@(?=[0-9A-Za-z\[])", Options, TimeoutMilliseconds)]
+    internal static partial Regex Login();
+
+    /// <summary>
+    /// Matches any of <paramref name="values"/> in any letter case, the longest first; null when there are none. A value
+    /// that starts or ends with a letter does not match next to another letter, so "Gate" leaves "Gateway", and one that
+    /// starts or ends with a digit not next to another digit; an underscore or punctuation is always an edge.
+    /// </summary>
+    internal static Regex? Words(IEnumerable<string> values) =>
+        Alternation(values, value => Edge(value[0], before: true) + Regex.Escape(value) + Edge(value[^1], before: false));
+
+    /// <summary>Matches any of <paramref name="values"/> anywhere, in any letter case: wider than <see cref="Words"/>, for the leak scan.</summary>
+    internal static Regex? Anywhere(IEnumerable<string> values) => Alternation(values, Regex.Escape);
+
+    /// <summary>The ways a value is written in a file: as is, URL-encoded (with %20 or +) and JSON-escaped.</summary>
+    internal static string[] Forms(string value)
+    {
+        string encoded = Uri.EscapeDataString(value);
+        return [value, encoded, encoded.Replace("%20", "+", StringComparison.Ordinal), JsonEncodedText.Encode(value).ToString()];
+    }
+
+    private static string Edge(char c, bool before) =>
+        char.IsLetter(c) ? (before ? @"(?<!\p{L})" : @"(?!\p{L})")
+        : char.IsDigit(c) ? (before ? @"(?<!\p{N})" : @"(?!\p{N})")
+        : string.Empty;
+
+    private static Regex? Alternation(IEnumerable<string> values, Func<string, string> alternative)
     {
         string[] alternatives = values
             .Where(value => !string.IsNullOrWhiteSpace(value))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderByDescending(value => value.Length)
-            .Select(Regex.Escape)
+            .Select(alternative)
             .ToArray();
-        if (alternatives.Length == 0)
-        {
-            return null;
-        }
-
-        string pattern = $@"(?<![\p{{L}}\p{{N}}_])(?:{string.Join('|', alternatives)})(?![\p{{L}}\p{{N}}_])";
-        return new Regex(pattern, Options | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(TimeoutMilliseconds));
+        return alternatives.Length == 0
+            ? null
+            : new Regex($"(?:{string.Join('|', alternatives)})", Options | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(TimeoutMilliseconds));
     }
 
     /// <summary>

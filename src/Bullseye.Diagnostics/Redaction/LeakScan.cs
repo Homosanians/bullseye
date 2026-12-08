@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Bullseye.Diagnostics.Redaction;
@@ -21,8 +20,9 @@ public static class LeakScan
         {
             foreach (SeededValue value in Scannable(seed, words))
             {
-                // Whole-word like the redactor, so a camera called "Gate" does not flag "Gateway"; any letter case.
-                Regex? forms = TextPatterns.Words(Forms(value.Value));
+                // Anywhere in any letter case: wider than the redactor's word edges, so what it would miss is caught here,
+                // at the price of a file left out now and then for a name inside another word.
+                Regex? forms = TextPatterns.Anywhere(TextPatterns.Forms(value.Value));
                 if (forms is null)
                 {
                     continue;
@@ -56,13 +56,6 @@ public static class LeakScan
 
     private static IEnumerable<SeededValue> Scannable(RedactionSeed seed, HashSet<string> words) =>
         seed.Values.Where(value => !string.IsNullOrWhiteSpace(value.Value) && !words.Contains(value.Value.Trim()));
-
-    /// <summary>The ways a value is written in a file: as is, URL-encoded (with %20 or +) and JSON-escaped.</summary>
-    private static string[] Forms(string value)
-    {
-        string encoded = Uri.EscapeDataString(value);
-        return [value, encoded, encoded.Replace("%20", "+", StringComparison.Ordinal), JsonEncodedText.Encode(value).ToString()];
-    }
 
     /// <summary>Addresses a redactor would have hidden: loopback and unspecified ones are not leaks.</summary>
     private static IEnumerable<Leak> Addresses(string text, Regex pattern, string rule) =>

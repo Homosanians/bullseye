@@ -90,9 +90,12 @@ internal static class FieldRules
         // Files and directories, whose user names are hidden.
         Kind(SensitiveKind.Path, "Path", "File", "FileName", "Directory", "BasePath", "DataDirectory", "CgroupDirectory", "RecordingsDirectory", "KeyDirectory", "ListPath", "DefaultPath", "WebRoot", "VolumeRoot", "TlsKeyFile", "TlsCertificateFile", "CaFileName", "AiSocket", "AiPidFile", "Manifest");
 
+        // Not here on purpose, so hidden as text: Change, Result and Outcome can quote what a camera answered, Trigger can be
+        // a filter's name, Service a push server's address, Route a request path with typed search words.
+
         // Closed vocabularies: our own names for streams, states, reasons, codecs, levels, kinds, methods and outcomes.
         Pass("Stream", "Streams", "State", "Reason", "Codec", "Codecs", "VideoCodec", "AudioCodec", "Level", "Levels", "LogLevel", "Kind", "Method", "Status", "HttpStatus", "Code", "FaultCode", "ExitCode");
-        Pass("Mode", "Role", "Scheme", "Stage", "Phase", "Step", "Outcome", "Verdict", "Result", "Action", "Direction", "Trigger", "Feature", "Family", "Klass", "FootageClass", "Label", "FromLabel", "Axis", "Side", "Form", "How", "Which", "Change", "Trust", "Clock", "Sink", "Log", "Field", "Restart", "KeepAliveMethod", "Service", "Route", "Command", "Variable");
+        Pass("Mode", "Role", "Scheme", "Stage", "Phase", "Step", "Verdict", "Action", "Direction", "Feature", "Family", "Klass", "FootageClass", "Label", "FromLabel", "Axis", "Side", "Form", "How", "Which", "Trust", "Clock", "Sink", "Log", "Field", "Restart", "KeepAliveMethod", "Command", "Variable");
         // Error and exception types are our code's names, not the user's.
         Pass("ErrorType", "ExceptionType", "ExceptionTypes");
         // Versions, revisions, modules, models and the inference device.

@@ -10,9 +10,10 @@ namespace Bullseye.Diagnostics.Redaction;
 /// the seeded values and the address, MAC, email, path and URL patterns. One instance per bundle.
 /// </summary>
 /// <remarks>
-/// Free text goes through, in order: <see cref="SecretRedactor"/> on every URL (always, Hide on or off); with Hide on,
-/// the URL hosts; the seeded values, longest first, whole-word, in any case, except one that is a single template word;
-/// then IPv6, IPv4, MAC, email and home-path patterns. Tokens never hold the value: seeded cameras, zones, users,
+/// Free text goes through, in order: <see cref="SecretRedactor"/> over the whole text and a login written before a host
+/// without a scheme (always, Hide on or off); with Hide on, the URL hosts; the seeded values as written, URL-encoded and
+/// JSON-escaped, longest first, in any case, not inside another word, except one that is a single template word; then
+/// IPv6, IPv4, MAC, email and home-path patterns. Tokens never hold the value: seeded cameras, zones, users,
 /// people and plates become <c>Camera 3</c> by creation order; the rest a prefix and 6 hex characters of the install's
 /// HMAC (<see cref="TokenKey"/>).
 /// </remarks>
@@ -20,8 +21,6 @@ public sealed class DiagnosticsRedactor
 {
     /// <summary>What replaces text that could not be checked in time.</summary>
     private const string Mask = "***";
-
-    private static readonly char[] UrlTail = ['.', ',', ';', ':', '!', '?', ')', '\''];
 
     private readonly TokenKey key;
     private readonly bool hide;
@@ -55,8 +54,11 @@ public sealed class DiagnosticsRedactor
             seededByKind.TryAdd((value.Kind, value.Value.ToUpperInvariant()), value);
             if (!IsTemplateWord(value.Value))
             {
-                // The first kind a value was seeded with names it in free text.
-                seededInText.TryAdd(value.Value, value);
+                // The first kind a value was seeded with names it in free text, in every way it is written.
+                foreach (string form in TextPatterns.Forms(value.Value))
+                {
+                    seededInText.TryAdd(form, value);
+                }
             }
         }
 
@@ -80,11 +82,20 @@ public sealed class DiagnosticsRedactor
 
         try
         {
-            string result = TextPatterns.Url().Replace(text, match => Url(match.Value));
+            // The secret rules read whole sentences, not only URLs: a query or a login without a scheme goes too.
+            string result = SecretRedactor.RedactAddress(text);
+            if (!string.Equals(result, text, StringComparison.Ordinal))
+            {
+                Count("secret");
+            }
+
+            result = TextPatterns.Login().Replace(result, _ => Counted("secret", Mask + "@"));
             if (!hide)
             {
                 return result;
             }
+
+            result = TextPatterns.Url().Replace(result, match => UrlHost(match.Value));
 
             if (seededWords is not null)
             {
@@ -153,14 +164,9 @@ public sealed class DiagnosticsRedactor
             {
                 JsonNode? hidden = Field(property.Key, property.Value);
                 properties[property.Key] = hidden;
-                if (hide
-                    && StringOf(property.Value) is { } before
-                    && StringOf(hidden) is { } after
-                    && !string.Equals(before, after, StringComparison.Ordinal)
-                    && !string.IsNullOrWhiteSpace(before)
-                    && !IsTemplateWord(before))
+                if (hide)
                 {
-                    own.TryAdd(before, after);
+                    CollectOwn(property.Value, hidden, own);
                 }
             }
         }
@@ -226,6 +232,42 @@ public sealed class DiagnosticsRedactor
         return result;
     }
 
+    /// <summary>
+    /// Pairs every string a property held, in lists and nested objects too, with what layer 1 made of it, so the message
+    /// and exception text lose the same values.
+    /// </summary>
+    private void CollectOwn(JsonNode? before, JsonNode? after, Dictionary<string, string> own)
+    {
+        switch (before, after)
+        {
+            case (JsonArray items, JsonArray hiddenItems) when items.Count == hiddenItems.Count:
+                for (int i = 0; i < items.Count; i++)
+                {
+                    CollectOwn(items[i], hiddenItems[i], own);
+                }
+
+                break;
+            case (JsonObject members, JsonObject hiddenMembers):
+                foreach (KeyValuePair<string, JsonNode?> member in members)
+                {
+                    CollectOwn(member.Value, hiddenMembers[member.Key], own);
+                }
+
+                break;
+            default:
+                if (StringOf(before) is { } raw
+                    && StringOf(after) is { } hidden
+                    && !string.Equals(raw, hidden, StringComparison.Ordinal)
+                    && !string.IsNullOrWhiteSpace(raw)
+                    && !IsTemplateWord(raw))
+                {
+                    own.TryAdd(raw, hidden);
+                }
+
+                break;
+        }
+    }
+
     private bool IsTemplateWord(string value) => templateWords.Contains(value.Trim());
 
     private string FieldText(string fieldKey, string value)
@@ -289,27 +331,9 @@ public sealed class DiagnosticsRedactor
     private string? AddressToken(IPAddress address) =>
         AddressClass.Prefix(address) is { } prefix ? prefix + "-" + key.Hash6(SensitiveKind.Address, address.ToString()) : null;
 
-    /// <summary>A URL loses its login and secret parameters always, and with Hide on its host becomes a token.</summary>
-    private string Url(string match)
-    {
-        string url = match.TrimEnd(UrlTail);
-        string tail = match[url.Length..];
-        string redacted = SecretRedactor.RedactAddress(url);
-        if (!string.Equals(redacted, url, StringComparison.Ordinal))
-        {
-            Count("secret");
-        }
-
-        if (hide)
-        {
-            redacted = TextPatterns.UrlHost().Replace(
-                redacted,
-                host => host.Groups["scheme"].Value + HostToken(host.Groups["host"].Value),
-                1);
-        }
-
-        return redacted + tail;
-    }
+    /// <summary>A URL's host becomes a token; its login and secrets are gone already.</summary>
+    private string UrlHost(string url) =>
+        TextPatterns.UrlHost().Replace(url, host => host.Groups["scheme"].Value + HostToken(host.Groups["host"].Value), 1);
 
     private string SeededToken(Match match) =>
         seededInText.TryGetValue(match.Value, out SeededValue? seeded)
