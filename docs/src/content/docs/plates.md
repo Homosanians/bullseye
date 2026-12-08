@@ -13,12 +13,12 @@ motorcycle or vehicle), so detection must be on for the camera too.
 
 ## Placing the camera
 
-A plate is a small thing read at speed. A camera that is good for watching an entrance is often
+A plate is a small thing read at speed. A camera that is good for watching a yard is often
 poor at reading plates, so a dedicated camera, or one placed with plates in mind, reads far
 better.
 
 - **Frame the plate, not the scene.** Point the camera where vehicles slow down or stop: a gate, a
-  dune entrance, a barrier. A plate must be at least **Minimum plate height** high on the main
+  yard entrance, a barrier. A plate must be at least **Minimum plate height** high on the main
   stream's picture to be read (`plates.min_height`, 38 pixels by default, 8 to 200). Below 38
   pixels most reads get several characters wrong.
 - **A short shutter.** A moving plate smears with a long exposure, above all at night. Set a fixed,
@@ -273,7 +273,7 @@ Forgetting a place deletes only the place and its sightings, never a read, crop 
 
 The learned places are listed on **Settings › Intelligence › Licence plates**, under **On-screen text**, for administrators. Nothing is shown there while no place is learned, or while Licence plates is off.
 
-- Each camera with learned places has a line such as "Ignored as on-screen text: 2 places, Dune".
+- Each camera with learned places has a line such as "Ignored as on-screen text: 2 places, Gate".
 - Under it, the camera's latest picture is shown small, with an outline over each place. A camera with no recording yet has no picture; the places are then listed in words only. The picture is the camera's snapshot, taken from the detection stream, while places are learned on the main stream's picture. On a camera whose two streams frame the scene differently, an outline can sit a little beside its text; the words under it are exact.
 - Each place is a row that says where it lies on the picture, by thirds, and how wide it is ("Top right, about 20% wide"), with the last time it set a box aside.
 
@@ -284,6 +284,6 @@ The learned places are listed on **Settings › Intelligence › Licence plates*
 - A spot that a fitted read blocked can be forgotten the same way through the API. Its block goes with it, so it becomes learnable again like any new spot. It is blocked again by the next read there that fits a format.
 - Forget deletes nothing else: no read, crop or event, and no other place, on this camera or another.
 
-While it runs, the **Forget** button shows that it is busy; the row leaves the list once Bullseye has forgotten the place. If Bullseye refuses, the button says why on its tooltip, and the place stays. Each place forgotten is written to the audit log ("forgot an on-screen text place on Dune of Licence plates"); forgetting a place that was already gone changes nothing and writes nothing.
+While it runs, the **Forget** button shows that it is busy; the row leaves the list once Bullseye has forgotten the place. If Bullseye refuses, the button says why on its tooltip, and the place stays. Each place forgotten is written to the audit log ("forgot an on-screen text place on Gate of Licence plates"); forgetting a place that was already gone changes nothing and writes nothing.
 
 The API lists every place, not just the learned ones: `GET /api/v1/plates/static-places`, optionally with `?camera=` for one camera, gives each place's state (`candidate`, `learned` or `blocked`), its camera, its box in fractions of the picture, when it was first and last seen, and how many tracks were sighted on it. `DELETE /api/v1/plates/static-places/{id}` forgets one place, whatever its state, and answers 204 whether or not it was there. Both are for administrators only.
