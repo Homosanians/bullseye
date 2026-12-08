@@ -1513,7 +1513,7 @@ function Molecules() {
               <UsageBar
                 label="Storage by camera, distinct colours"
                 segments={[
-                  { key: 'a', label: 'Dune', value: 1.15, color: 'var(--color-camera-1)' },
+                  { key: 'a', label: 'Gate', value: 1.15, color: 'var(--color-camera-1)' },
                   { key: 'b', label: 'Yard', value: 0.5, color: 'var(--color-camera-2)' },
                   { key: 'free', label: 'Free', value: 2, color: 'var(--color-usage-free)' },
                 ]}
@@ -1527,7 +1527,7 @@ function Molecules() {
               <UsageBar
                 label="Storage by camera, one colour twice"
                 segments={[
-                  { key: 'a', label: 'Dune', value: 1.15, color: 'var(--color-camera-1)' },
+                  { key: 'a', label: 'Gate', value: 1.15, color: 'var(--color-camera-1)' },
                   { key: 'b', label: 'Yard', value: 0.5, color: 'var(--color-camera-1)' },
                   { key: 'free', label: 'Free', value: 2, color: 'var(--color-usage-free)' },
                 ]}
