@@ -472,7 +472,26 @@ function SourceLegend({
     ...pairs.map(keyOf).filter((key) => hidden.has(key)),
   ];
   const sourceHidden = (source: string) => hidden.has(source);
-  const allHidden = sources.every(sourceHidden);
+  const shown = (pair: { source: string; kind: string }) =>
+    !sourceHidden(pair.source) && !hidden.has(keyOf(pair));
+  // Nothing of the group is drawn: its sources are hidden, or each of its kinds is.
+  const noneShown = !pairs.some(shown);
+  /**
+   * A tick on a kind of a hidden source shows that kind alone: the source comes back with each of
+   * its other kinds hidden, so "Show all" off and then one tick is that one kind, never all.
+   */
+  const tick = (pair: { source: string; kind: string }) => {
+    if (!sourceHidden(pair.source)) {
+      onToggle(keyOf(pair));
+      return;
+    }
+    onToggle(pair.source);
+    for (const other of pairs) {
+      if (other.source !== pair.source) continue;
+      const key = keyOf(other);
+      if ((other.kind === pair.kind) === hidden.has(key)) onToggle(key);
+    }
+  };
   return (
     <fieldset className={styles.group}>
       <legend className={styles.legend}>{title}</legend>
@@ -483,8 +502,8 @@ function SourceLegend({
       ))}
       <Checkbox
         label="Show all"
-        checked={!allHidden}
-        indeterminate={!allHidden && hiddenKeys.length > 0}
+        checked={!noneShown}
+        indeterminate={!noneShown && hiddenKeys.length > 0}
         onChange={() => {
           // Anything hidden: show it all. Nothing hidden: hide the group's sources.
           if (hiddenKeys.length > 0) for (const key of hiddenKeys) onToggle(key);
@@ -505,10 +524,9 @@ function SourceLegend({
                 <Truncate>{words}</Truncate>
               </span>
             }
-            checked={!sourceHidden(pair.source) && !hidden.has(keyOf(pair))}
-            disabled={sourceHidden(pair.source)}
+            checked={shown(pair)}
             onChange={() => {
-              onToggle(keyOf(pair));
+              tick(pair);
             }}
           />
         );
