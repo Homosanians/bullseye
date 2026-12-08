@@ -68,6 +68,11 @@
 
 .actions {
   display: flex;
+  /*
+   * Buttons keep their words on one line, so a row that does not fit wraps: the buttons that do
+   * not fit go to a row of their own, each row filled, the primary last. Never past the edge.
+   */
+  flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: var(--space-5);
 }

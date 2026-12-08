@@ -162,8 +162,9 @@ test('select all, adopt three cameras: two fail with a wrong login and are tried
     'Attic',
     'Shed',
   ]);
+  // The refused tries never reach the box: Barn once, then Attic and Shed again.
   expect(calls.filter((call) => call.method === 'POST' && call.path === 'adoptions')).toHaveLength(
-    5,
+    3,
   );
 });
 
