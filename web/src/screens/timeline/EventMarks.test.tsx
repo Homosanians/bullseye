@@ -435,6 +435,54 @@ test('The_filter_menu_hides_a_source_and_shows_it_again', async () => {
   );
 });
 
+test('After_Show_all_clears_the_group_a_tick_on_one_kind_shows_that_kind_alone', async () => {
+  scroller();
+  await marks();
+  const kinds = () => screen.queryAllByTestId('event-mark').map((one) => one.dataset.kind);
+  await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
+  const menu = within(screen.getByRole('dialog', { name: 'Event marks' })).getByRole('group', {
+    name: 'Camera',
+  });
+  const all = within(menu).getByRole('checkbox', { name: 'Show all' });
+  const box = (name: string) => within(menu).getByRole('checkbox', { name });
+
+  // Show all unticked: nothing is ticked, nothing is drawn, and every kind can still be ticked.
+  await userEvent.click(all);
+  expect(kinds()).toEqual([]);
+  expect(all).not.toBeChecked();
+  expect(all).not.toBePartiallyChecked();
+  for (const name of ['Motion', 'Person', 'Tamper']) {
+    expect(box(name)).not.toBeChecked();
+    expect(box(name)).toBeEnabled();
+  }
+
+  // One tick: that kind alone, and the group is mixed.
+  await userEvent.click(box('Person'));
+  expect(kinds()).toEqual(['person']);
+  expect(box('Person')).toBeChecked();
+  expect(box('Motion')).not.toBeChecked();
+  expect(box('Tamper')).not.toBeChecked();
+  expect(all).toBePartiallyChecked();
+
+  // A second tick adds its kind.
+  await userEvent.click(box('Tamper'));
+  expect(new Set(kinds())).toEqual(new Set(['person', 'tamper']));
+
+  // Unticking both leaves the group empty: unticked, not mixed.
+  await userEvent.click(box('Person'));
+  await userEvent.click(box('Tamper'));
+  expect(kinds()).toEqual([]);
+  expect(all).not.toBeChecked();
+  expect(all).not.toBePartiallyChecked();
+
+  // Show all brings every kind back.
+  await userEvent.click(all);
+  expect(all).toBeChecked();
+  expect(all).not.toBePartiallyChecked();
+  expect(kinds()).toContain('motion');
+  expect(kinds()).toContain('person');
+});
+
 test('A_live_event_from_the_socket_adds_a_mark_without_a_reload', async () => {
   const { sockets, asked } = scroller();
   const before = (await marks()).length;
