@@ -8,6 +8,12 @@ namespace Bullseye.Diagnostics.Redaction;
 /// email patterns. Built once per bundle. A seeded value that is one common word cannot be told from the log's own words
 /// and is not scanned for (<see cref="Unscannable"/>).
 /// </summary>
+/// <remarks>
+/// A seeded value is skipped only inside a token the redactor wrote (<see cref="DiagnosticsRedactor.EmittedTokens"/>).
+/// The check is by exact text, so raw text that equals a token written elsewhere in the bundle is skipped too: a camera
+/// called "Camera 1" left in raw text, while another camera's token is "Camera 1". The redactor itself hides that raw
+/// value; the scan, the second line of defence, accepts this narrow gap.
+/// </remarks>
 public sealed class LeakScan
 {
     private static readonly IReadOnlySet<string> NoTokens = new HashSet<string>();

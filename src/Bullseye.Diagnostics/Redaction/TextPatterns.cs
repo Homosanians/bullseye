@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -193,28 +192,14 @@ internal static partial class TextPatterns
         Alternation(values, value => value.Length >= anywhereLength ? Regex.Escape(value) : Word(value));
 
     /// <summary>
-    /// Replaces every one of <paramref name="valuesLongestFirst"/> in <paramref name="text"/>, in any letter case, with
-    /// what <paramref name="replace"/> makes of the text as written. The edges are those of <see cref="Words"/>; it
-    /// compares ordinally, so nothing is compiled per call. Where each replacement stands in the result is added to
-    /// <paramref name="written"/>.
+    /// Every place one of <paramref name="valuesLongestFirst"/> stands in <paramref name="text"/>, in any letter case,
+    /// the longest at each start; matches may overlap. The edges are those of <see cref="Words"/>; it compares
+    /// ordinally, so nothing is compiled per call.
     /// </summary>
-    internal static string ReplaceWords(
-        string text,
-        IReadOnlyList<string> valuesLongestFirst,
-        Func<string, string> replace,
-        List<(int Start, int End)> written)
+    internal static IEnumerable<(int Start, int Length)> WordMatches(string text, IReadOnlyList<string> valuesLongestFirst)
     {
-        if (valuesLongestFirst.Count == 0 || string.IsNullOrEmpty(text))
+        for (int i = 0; i < text.Length; i++)
         {
-            return text;
-        }
-
-        StringBuilder? result = null;
-        int copied = 0;
-        int i = 0;
-        while (i < text.Length)
-        {
-            string? found = null;
             foreach (string value in valuesLongestFirst)
             {
                 if (value.Length > 0
@@ -222,27 +207,18 @@ internal static partial class TextPatterns
                     && EdgeHolds(text, i - 1, value[0])
                     && EdgeHolds(text, i + value.Length, value[^1]))
                 {
-                    found = value;
+                    yield return (i, value.Length);
                     break;
                 }
             }
-
-            if (found is null)
-            {
-                i++;
-                continue;
-            }
-
-            result ??= new StringBuilder(text.Length);
-            result.Append(text, copied, i - copied);
-            int at = result.Length;
-            result.Append(replace(text.Substring(i, found.Length)));
-            written.Add((at, result.Length));
-            i += found.Length;
-            copied = i;
         }
+    }
 
-        return result is null ? text : result.Append(text, copied, text.Length - copied).ToString();
+    /// <summary>Whether <paramref name="value"/> is, whole, a token the redactor writes (<see cref="Token"/>).</summary>
+    internal static bool IsToken(string value)
+    {
+        Match match = TokenPattern.Match(value);
+        return match.Success && match.Index == 0 && match.Length == value.Length;
     }
 
     /// <summary>The ways a value is written in a file: as is, URL-encoded (with %20 or +) and JSON-escaped.</summary>

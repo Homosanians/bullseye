@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -76,8 +77,12 @@ public sealed class DiagnosticsRedactor
         seededWords = TextPatterns.Words(seededInText.Keys);
     }
 
-    /// <summary>Every token this redactor wrote in the bundle, as written; the leak scan skips exactly these.</summary>
-    public IReadOnlySet<string> EmittedTokens => emitted;
+    /// <summary>
+    /// A snapshot of the tokens this redactor has written in the bundle so far (<c>Camera 3</c>, <c>lan-ip-0a1b2c</c>,
+    /// <c>&lt;user&gt;</c>), exactly as written; the leak scan skips a seeded value only inside one of these. Take it
+    /// after hiding a file and pass it to <see cref="LeakScan.Find(string, IReadOnlySet{string})"/>.
+    /// </summary>
+    public IReadOnlySet<string> EmittedTokens => emitted.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>How many values each rule replaced in each file (file, rule, count); no values.</summary>
     public IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Counts =>
@@ -133,12 +138,17 @@ public sealed class DiagnosticsRedactor
             CollectOwn(other, properties, own);
         }
 
-        // The own values are also looked for as the secret rules leave them, as those run on the text first.
+        // The own values are also looked for as the secret rules and the URL hosts leave them, as those run on the text
+        // first.
         foreach ((string value, string hidden) in own.ToArray())
         {
             if (SecretsOnly(value) is { } secretless && !string.IsNullOrWhiteSpace(secretless) && !secretless.StartsWith(Mask, StringComparison.Ordinal))
             {
                 own.TryAdd(secretless, hidden);
+                if (hide)
+                {
+                    own.TryAdd(UrlHostsOnly(secretless), hidden);
+                }
             }
         }
 
@@ -207,28 +217,19 @@ public sealed class DiagnosticsRedactor
 
             result = TextPatterns.Login().Replace(result, _ => Counted("secret", Mask + "@"));
 
-            // Where this call wrote a token, so later passes of the same call leave it.
+            // Where this call wrote a token, so later passes of the same call leave it. URL hosts go first and whole, on
+            // the text as written, so no own or seeded value leaves part of a host.
             var written = new List<(int Start, int End)>();
-            if (ownValues is { Count: > 0 } && own is not null)
+            if (hide)
             {
-                result = TextPatterns.ReplaceWords(
-                    result,
-                    ownValues,
-                    value => Counted("property", own.TryGetValue(value, out string? token) ? token : Mask),
-                    written);
+                result = ApplyEdits(result, UrlHostEdits(result, written), written);
             }
 
+            // The line's own values and the seeded values in one pass, the longest match first, never inside a token.
+            result = ApplyEdits(result, ValueEdits(result, written, ownValues, own), written);
             if (!hide)
             {
                 return result;
-            }
-
-            // URL hosts whole, so no seeded value leaves part of one; then the seeded values, never inside a token this
-            // call wrote.
-            result = ApplyEdits(result, UrlHostEdits(result, written), written);
-            if (seededWords is not null)
-            {
-                result = ApplyEdits(result, SeededEdits(result, written), written);
             }
 
             // An email whose name was taken for a login ("to:someone@example.test") keeps no domain either.
@@ -437,13 +438,15 @@ public sealed class DiagnosticsRedactor
     }
 
     /// <summary>An address keeps its class (loopback and unspecified stay); a name becomes <c>host-</c> and a hash.</summary>
-    private string HostToken(string value)
+    private string HostToken(string value) => HostToken(value, count: true);
+
+    private string HostToken(string value, bool count)
     {
         IPAddress? address = TextPatterns.ParseAddress(value);
         if (address is not null)
         {
             string? token = AddressToken(address);
-            return token is null ? value : Counted("address", token);
+            return token is null ? value : count ? Counted("address", token) : token;
         }
 
         if (string.Equals(value, "localhost", StringComparison.OrdinalIgnoreCase) || TextPatterns.AddressToken().IsMatch(value))
@@ -451,7 +454,8 @@ public sealed class DiagnosticsRedactor
             return value;
         }
 
-        return Counted("host", "host-" + key.Hash6(SensitiveKind.Host, value));
+        string host = "host-" + key.Hash6(SensitiveKind.Host, value);
+        return count ? Counted("host", host) : host;
     }
 
     private string? AddressToken(IPAddress address) =>
@@ -487,22 +491,63 @@ public sealed class DiagnosticsRedactor
         return edits;
     }
 
-    /// <summary>The seeded values in <paramref name="text"/> as tokens, matched with the tokens already written blanked out.</summary>
-    private List<(int Start, int Length, string Value)> SeededEdits(string text, List<(int Start, int End)> written)
+    /// <summary>
+    /// The line's own values (both modes) and the seeded values (Hide on) in <paramref name="text"/> as tokens, matched
+    /// with the tokens already written blanked out. Of matches that overlap, the leftmost wins and, at one start, the
+    /// longest, so a seeded "Anna Smith" wins over an own "Anna".
+    /// </summary>
+    private List<(int Start, int Length, string Value)> ValueEdits(
+        string text,
+        List<(int Start, int End)> written,
+        IReadOnlyList<string>? ownValues,
+        Dictionary<string, string>? own)
     {
-        char[] blanked = text.ToCharArray();
-        foreach ((int start, int end) in written)
+        bool withOwn = ownValues is { Count: > 0 } && own is not null;
+        bool withSeeded = hide && seededWords is not null;
+        var edits = new List<(int Start, int Length, string Value)>();
+        if (!withOwn && !withSeeded)
         {
-            Array.Fill(blanked, '\0', start, end - start);
+            return edits;
         }
 
-        var edits = new List<(int Start, int Length, string Value)>();
-        foreach (Match match in seededWords!.Matches(new string(blanked)))
+        char[] blankedChars = text.ToCharArray();
+        foreach ((int start, int end) in written)
         {
-            string token = SeededToken(match);
-            if (!string.Equals(token, match.Value, StringComparison.Ordinal))
+            Array.Fill(blankedChars, '\0', start, end - start);
+        }
+
+        string blanked = new(blankedChars);
+        var candidates = new List<(int Start, int Length, bool Own)>();
+        if (withOwn)
+        {
+            // On the text as it stands: an own value may hold a URL host token ("onvif://host-…/location/…"), but never
+            // lies wholly inside one.
+            candidates.AddRange(TextPatterns.WordMatches(text, ownValues!)
+                .Where(match => !written.Any(span => span.Start <= match.Start && match.Start + match.Length <= span.End))
+                .Select(match => (match.Start, match.Length, true)));
+        }
+
+        if (withSeeded)
+        {
+            candidates.AddRange(seededWords!.Matches(blanked).Select(match => (match.Index, match.Length, false)));
+        }
+
+        int taken = 0;
+        foreach ((int start, int length, bool isOwn) in candidates.OrderBy(match => match.Start).ThenByDescending(match => match.Length))
+        {
+            if (start < taken)
             {
-                edits.Add((match.Index, match.Length, token));
+                continue;
+            }
+
+            taken = start + length;
+            string value = text.Substring(start, length);
+            string token = isOwn
+                ? Counted("property", own!.TryGetValue(value, out string? hidden) ? hidden : Mask)
+                : SeededToken(value);
+            if (!string.Equals(token, value, StringComparison.Ordinal))
+            {
+                edits.Add((start, length, token));
             }
         }
 
@@ -549,6 +594,23 @@ public sealed class DiagnosticsRedactor
         return builder.ToString();
     }
 
+    /// <summary>What the URL-host pass leaves of <paramref name="value"/>, without counting.</summary>
+    private string UrlHostsOnly(string value)
+    {
+        List<(int Start, int Length, string Value)> edits = [];
+        foreach (Match url in TextPatterns.Url().Matches(value))
+        {
+            Match host = TextPatterns.UrlHost().Match(url.Value);
+            if (host.Success)
+            {
+                Group name = host.Groups["host"];
+                edits.Add((url.Index + name.Index, name.Length, HostToken(name.Value, count: false)));
+            }
+        }
+
+        return ApplyEdits(value, edits, []);
+    }
+
     /// <summary>What the secret rules leave of <paramref name="value"/>, without counting; null if it cannot be read in time.</summary>
     private static string? SecretsOnly(string value)
     {
@@ -562,10 +624,10 @@ public sealed class DiagnosticsRedactor
         }
     }
 
-    private string SeededToken(Match match) =>
-        seededInText.TryGetValue(match.Value, out SeededValue? seeded)
-            ? SeedReplacement(seeded, match.Value)
-            : Counted("seed", Hashed(SensitiveKind.Text, match.Value));
+    private string SeededToken(string written) =>
+        seededInText.TryGetValue(written, out SeededValue? seeded)
+            ? SeedReplacement(seeded, written)
+            : Counted("seed", Hashed(SensitiveKind.Text, written));
 
     private string SeedReplacement(SeededValue seeded, string written)
     {
@@ -573,8 +635,7 @@ public sealed class DiagnosticsRedactor
         if (string.Equals(token, written, StringComparison.Ordinal))
         {
             // A camera named as its own token ("Camera 1" made first) stays, and is a token all the same.
-            emitted.Add(token);
-            return written;
+            return Emitted(written);
         }
 
         return Counted(TextPatterns.Prefix(seeded.Kind), token);
@@ -604,24 +665,24 @@ public sealed class DiagnosticsRedactor
         const string User = "<user>";
         return string.Equals(match.Groups["user"].Value, User, StringComparison.Ordinal)
             ? match.Value
-            : Counted("path", match.Groups["prefix"].Value + EmittedUser(User));
+            : Counted("path", match.Groups["prefix"].Value + Emitted(User));
     }
 
-    private string EmittedUser(string user)
+    /// <summary>Keeps <paramref name="token"/> in <see cref="EmittedTokens"/> when it is token-shaped (not a path or a whole field).</summary>
+    private string Emitted(string token)
     {
-        emitted.Add(user);
-        return user;
-    }
-
-    private string Counted(string rule, string token)
-    {
-        Count(rule);
-        if (!token.StartsWith(Mask, StringComparison.Ordinal))
+        if (TextPatterns.IsToken(token))
         {
             emitted.Add(token);
         }
 
         return token;
+    }
+
+    private string Counted(string rule, string token)
+    {
+        Count(rule);
+        return Emitted(token);
     }
 
     private void Count(string rule)
