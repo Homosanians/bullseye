@@ -1,6 +1,5 @@
 import { CalendarDays, ChevronDown, ChevronUp, Info, ZoomOut, ZoomIn } from 'lucide-react';
 import {
-  useContext,
   useId,
   useEffect,
   useMemo,
@@ -14,7 +13,6 @@ import {
   type RefObject,
   type SyntheticEvent,
 } from 'react';
-import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
 import { useConnectionState } from '../api/connection';
@@ -28,6 +26,7 @@ import {
 import { DatePickerPopover } from '../components/DatePicker';
 import { panelId, tabId, TabPanel, Tabs } from '../components/Tabs';
 import { Icon } from '../components/Icon';
+import { ToggleChip } from '../components/ToggleChip';
 import { StatusLine } from '../components/StatusLine';
 import { useMediaQuery } from '../components/useMediaQuery';
 import { PHONE_LANDSCAPE_QUERY, STACKED_QUERY } from '../breakpoints';
@@ -86,6 +85,7 @@ import {
 import { useNow } from './useNow';
 import { formatDateWords } from '../time/boxTime';
 import { EventMarks, EventMarksMenu } from './timeline/EventMarks';
+import { KindChips } from './timeline/KindChips';
 import { RangeLayer } from './timeline/RangeLayer';
 import type { ClipRange, RangeMove } from './timeline/rangeSelect';
 import { useEventMarks, useMarkFilter, type EventMarks as MarkSet } from './timeline/useEventMarks';
@@ -99,9 +99,7 @@ import { useGridEventMarks } from './timeline/useGridEventMarks';
 import { useOfflineBands } from './timeline/useOfflineBands';
 import { layoutBands, OfflineBandFills, OfflineBandLabels } from './timeline/OfflineBands';
 import offlineStyles from './timeline/offlineBands.module.css';
-import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 import { ZoomSlider } from './timeline/ZoomSlider';
-import { useDismiss } from './useDismiss';
 import type { CameraNaming } from './timeline/cameraNaming';
 import { useZoneClock } from './useZoneClock';
 import type { ZoneClock } from './zoneClock';
@@ -657,10 +655,10 @@ export interface TimeScrollerProps {
     onOpen: (cameraId: string, timeMs: number) => void;
   } | null;
   /**
-   * A phone held upright: LIVE at the top, one zoom button at the top right
-   * (pinch zooms too) with a calendar button under it that opens the day picker,
-   * a round Live button over the scale's bottom right while not live, the event filter
-   * in the bar's "⋯" (`StageMenuSlot`) and the pictures always open.
+   * A phone held upright: one head row above the scale (nothing over the tape), the kinds of the
+   * events as chips (`KindChips`) and the whole filter after them, then the calendar, the one Live
+   * (on while live, the way back to live in Playback) and Zoom out and Zoom in (pinch zooms too);
+   * the pictures always open.
    */
   phone?: boolean;
   /**
@@ -2098,90 +2096,69 @@ export function TimeScroller({
       scale={scale}
     />
   );
-  // A phone held upright: the event filter ends the bar's row (its slot), the
-  // zoom behind one small button at the top right, the calendar a button under it (2026-10-30).
-  const menuSlot = useContext(StageMenuSlotContext);
-  const [zoomOpen, setZoomOpen] = useState(false);
-  const zoomRoot = useRef<HTMLDivElement>(null);
-  const zoomToggle = useRef<HTMLButtonElement>(null);
-  useDismiss(phone && zoomOpen, zoomRoot, (byKeyboard) => {
-    setZoomOpen(false);
-    if (byKeyboard) zoomToggle.current?.focus();
-  });
+  // A phone held upright (2026-12-08): one head row above the scale, nothing over the tape. The
+  // kinds as chips and the whole filter after them, then the calendar, the one Live and the zoom:
+  // a tap zooms, as a pinch does.
   const phoneHead = phone && (
-    <>
-      <div className={styles.scrollerPhoneTop}>
-        {/* Now is at the top of the scale, and the time runs down from it. */}
-        <span
-          className={styles.scrollerLive}
-          hidden={liveless}
-          data-pressed={live ? '' : undefined}
-          aria-hidden="true"
-        >
-          LIVE
-        </span>
-        {/* The zoom, and under it the calendar: in this order on screen and on Tab. */}
-        <div className={styles.scrollerPhoneStack}>
-          <div className={styles.scrollerPhoneTools}>
-            {/*
-             * The grid's scale has no bar of its own with a "⋯": its filter stands beside the zoom,
-             * outside the zoom's own box, so that a tap on it shuts the zoom's panel.
-             */}
-            {menuSlot === null && filterMenu}
-            <div ref={zoomRoot} className={styles.scrollerPhoneZoom}>
-              <button
-                ref={zoomToggle}
-                type="button"
-                className={styles.scrollerZoomButton}
-                aria-label="Zoom"
-                title="Zoom (or pinch the scale)"
-                aria-expanded={zoomOpen}
-                onClick={() => {
-                  setZoomOpen((was) => !was);
-                }}
-              >
-                <Icon icon={ZoomIn} size="sm" />
-              </button>
-              {zoomOpen && <div className={styles.scrollerPhoneZoomPanel}>{zoomGroup}</div>}
-            </div>
-          </div>
-          {/*
-           * The calendar is a button under the zoom, as small as it: the date is read out, not shown, as the scale's
-           * labels and pill show the time.
-           */}
-          <button
-            ref={dayButton}
-            type="button"
-            className={styles.scrollerZoomButton}
-            aria-label={`${formatDateWords(at, { timeZone: clock.timeZone })}. Choose a day`}
-            title="Choose a day"
-            aria-haspopup="dialog"
-            aria-expanded={choosing}
-            onClick={() => {
-              setChoosing(true);
-            }}
-          >
-            <Icon icon={CalendarDays} size="sm" />
-          </button>
-          {datePicker}
-        </div>
+    <div className={styles.scrollerPhoneTop} role="toolbar" aria-label="Timeline">
+      <div className={styles.scrollerPhoneKinds}>
+        {filterMenu && (
+          <KindChips hidden={markFilter.hidden} onToggle={markFilter.toggle} events={menuEvents} />
+        )}
+        {filterMenu}
       </div>
-      {filterMenu && menuSlot?.node && createPortal(filterMenu, menuSlot.node)}
-    </>
-  );
-  const phoneFoot = phone && (
-    <div className={styles.scrollerPhoneFoot}>
-      {!live && !liveless && (
+      <div className={styles.scrollerPhoneTools}>
+        {/* The date is read out, not shown: the scale's labels and pill show the time. */}
+        <button
+          ref={dayButton}
+          type="button"
+          className={styles.scrollerZoomButton}
+          aria-label={`${formatDateWords(at, { timeZone: clock.timeZone })}. Choose a day`}
+          title="Choose a day"
+          aria-haspopup="dialog"
+          aria-expanded={choosing}
+          onClick={() => {
+            setChoosing(true);
+          }}
+        >
+          <Icon icon={CalendarDays} size="sm" />
+        </button>
+        {datePicker}
+        {/* The one Live: on while live, and in Playback the way back to live (L does the same). */}
+        {!liveless && (
+          <ToggleChip
+            pressed={live}
+            aria-label={live ? undefined : 'Back to live'}
+            onPress={goLive}
+          >
+            Live
+          </ToggleChip>
+        )}
         <button
           type="button"
-          className={styles.scrollerGoLive}
-          aria-label="Back to live"
-          title="Back to live (L)"
-          onClick={goLive}
+          className={styles.scrollerZoomButton}
+          aria-label="Zoom out"
+          title="Zoom out (or pinch the scale)"
+          disabled={level >= ZOOM_SPANS_MS.length - 1}
+          onClick={() => {
+            zoomTo(1);
+          }}
         >
-          Live
+          <Icon icon={ZoomOut} size="sm" />
         </button>
-      )}
+        <button
+          type="button"
+          className={styles.scrollerZoomButton}
+          aria-label="Zoom in"
+          title="Zoom in (or pinch the scale)"
+          disabled={level <= 0}
+          onClick={() => {
+            zoomTo(-1);
+          }}
+        >
+          <Icon icon={ZoomIn} size="sm" />
+        </button>
+      </div>
     </div>
   );
 
@@ -2520,7 +2497,6 @@ export function TimeScroller({
           />
         </TabPanel>
       )}
-      {phoneFoot}
       {marksOn && marksFailed && reachable && (
         <StatusLine data-testid="marks-note">{t('timeScroller.marksFailed')}</StatusLine>
       )}

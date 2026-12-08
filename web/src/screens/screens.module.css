@@ -4005,35 +4005,6 @@ a.cardStorage:hover {
     background: transparent;
   }
 
-  /*
-   * No row of its own for LIVE and the zoom (2026-10-28: the scale starts right under the row of
-   * controls): they lie over the scale's top, at the right end, where the pictures
-   * (`--size-phone-picture`) leave the strip empty; the zoom on top, the calendar under it,
-   * LIVE under that. None covers a label,
-   * the playhead's pill or a picture.
-   */
-  .scroller[data-phone] .scrollerPhoneTop {
-    position: relative;
-    z-index: 4;
-    grid-area: track;
-    flex-direction: column-reverse;
-    align-items: flex-end;
-    align-self: start;
-    justify-self: end;
-    gap: var(--space-1);
-    min-height: 0;
-    pointer-events: none;
-  }
-
-  .scroller[data-phone] .scrollerPhoneTop > * {
-    pointer-events: auto;
-  }
-
-  /* At the right edge under the zoom, also where the grid's event filter widens the row above. */
-  .scroller[data-phone] .scrollerPhoneTop > .scrollerLive {
-    align-self: flex-end;
-  }
-
   /* As wide as its widest label, held unseen in it: the bar right beside the labels. */
   .scroller[data-phone] .scrollerScaleHost {
     flex: none;
@@ -4043,21 +4014,17 @@ a.cardStorage:hover {
 
   /*
    * The chip of a gap on a phone held upright (2026-10-28): in the free column at the right edge,
-   * right of the pictures (`--size-phone-picture`), right-aligned with LIVE and level with the
-   * moment, but never higher than under the zoom, the calendar and LIVE, nor lower than over the
-   * round Live button at the scale's foot. It covers no label, pill or picture: "next" over the
-   * time, in the room the column has.
+   * right of the pictures (`--size-phone-picture`), level with the moment but never past the
+   * scale's top or foot (the head row is above the scale, nothing lies over it). It covers no
+   * label, pill or picture: "next" over the time, in the room the column has.
    */
   .scroller[data-phone] .scrollerGapChip,
   .scroller[data-phone] .scrollerGapChip[data-flip] {
     z-index: 2;
     top: clamp(
-      calc(
-        2 * (var(--size-control) + var(--space-1)) + var(--size-chip) + var(--space-2) +
-          var(--size-control) / 2
-      ),
+      calc(var(--size-control) / 2),
       var(--gap-along),
-      calc(100% - var(--size-touch) - var(--space-2) - var(--size-control) / 2)
+      calc(100% - var(--size-control) / 2)
     );
     right: calc(100% - 100vw + 2 * var(--space-2));
     display: flex;
@@ -4098,7 +4065,7 @@ a.cardStorage:hover {
   }
 }
 
-/* The standing scroller's own top and foot on a phone: the zoom, the calendar, LIVE, and Live. */
+/* A step of one camera's phone row. */
 .stageStep {
   display: inline-flex;
   flex: none;
@@ -4122,109 +4089,45 @@ a.cardStorage:hover {
   cursor: default;
 }
 
-/* The event filter's place in one camera's phone row: held out of sight, pressed by a row of "⋯". */
-.stageMenuSlot {
-  display: contents;
-}
-
+/*
+ * The head row of a phone's standing scroller (2026-12-08): one fixed row above the scale, never
+ * over it, a finger's height. The kinds of the events and the filter at the left (KindChips; a kind
+ * steps aside where the row is narrow, kindChips.module.css), the calendar, the one Live and the
+ * zoom at the right. It never scrolls sideways.
+ */
 .scrollerPhoneTop {
   grid-area: top;
+  container: timeline / inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: var(--size-control);
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--size-touch);
 }
 
-/* LIVE says what the top of the scale is: a label, the size of a chip, filled while live. */
-.scrollerPhoneTop .scrollerLive {
-  display: inline-flex;
-  align-items: center;
-  height: var(--size-chip);
-  cursor: default;
-}
-
-.scrollerLive[data-pressed] {
-  border-color: var(--color-accent);
-  background: var(--color-accent);
-  color: var(--color-text-on-accent);
-}
-
-/* The zoom row on top and the calendar right under the zoom, both at the right edge. */
-.scrollerPhoneStack {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--space-1);
-}
-
-/* The zoom button, and on the grid's scale the event filter before it. */
+.scrollerPhoneKinds,
 .scrollerPhoneTools {
   display: flex;
   align-items: center;
   gap: var(--space-1);
+  min-width: 0;
 }
 
-.scrollerPhoneZoom {
-  position: relative;
+.scrollerPhoneTools {
+  flex: none;
 }
 
-.scrollerPhoneZoomPanel {
-  position: absolute;
-  z-index: 6;
-  top: calc(100% + var(--space-1));
-  right: 0;
-  display: flex;
-  padding: var(--space-1);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-modal);
+/* A kind's chip is its glyph alone: at least as wide as it is high. */
+.scrollerPhoneKinds > button {
+  justify-content: center;
+  min-width: var(--size-control);
 }
 
-/* A track a finger can drag (the zoom slider "shows its track"). */
-.scrollerPhoneZoomPanel .scrollerZoomSlider {
-  display: flex;
-  min-width: calc(4 * var(--size-chip));
-}
-
-@media (pointer: coarse) {
-  .scrollerPhoneZoomPanel .scrollerZoomSlider {
-    height: var(--size-touch);
-  }
-}
-
-/*
- * Over the scale's bottom right, in the free column right of the pictures (the
- * scale shows to its foot): no row of its own under it.
- */
-.scrollerPhoneFoot {
-  position: relative;
-  z-index: 4;
-  grid-area: track;
-  align-self: end;
-  justify-self: end;
-  display: flex;
-  pointer-events: none;
-}
-
-.scrollerPhoneFoot > * {
-  pointer-events: auto;
-}
-
-.scrollerGoLive {
-  width: var(--size-touch);
-  height: var(--size-touch);
-  margin-left: auto;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-round);
-  background: var(--color-accent-fill);
-  box-shadow: var(--shadow-pill);
-  color: var(--color-text-on-accent);
-  font: inherit;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-bold);
-  cursor: pointer;
+/* The calendar and the zoom: a control's square, a finger's on touch. */
+.scrollerPhoneTools > .scrollerZoomButton {
+  width: var(--size-control);
+  height: var(--size-control);
 }
 
 /*

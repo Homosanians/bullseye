@@ -230,11 +230,13 @@ The days after the one played are above it: scrolling up reads them, a span of t
 
 On a phone held upright, the playhead stands still a fifth of the way down the timeline, and dragging the timeline or its event pictures moves the time under it: up goes back in time, and letting go plays from there (from live, that enters Playback). The drag stops at now, which is live again, and the playhead never scrolls out of view.
 
+One row stands above the timeline, never over it. At its left, **All** and a chip for each kind of event the timeline has now (a person, a vehicle and so on, shown by its picture), the most frequent first. A tap on a kind shows that kind alone, a tap on another adds it, and **All** shows every kind again. Where the phone is narrow only the most frequent kinds get a chip (one on a 360 px phone, at most three); the filter button after them lists every kind, the camera's and Bullseye's detections apart. At its right: the calendar to pick a day, **Live**, and zoom out and zoom in. **Live** is highlighted while the picture is live; in Playback a tap on it goes back to live (L does the same). Two fingers on the timeline zoom it too. The same row stands over the grid's timeline when it shows under the cameras.
+
 The row of controls under the picture stands still and never scrolls. Live it holds five buttons: the speaker, Hold to talk, PTZ, the quality (HQ or LQ) and **⋯**. The quality button opens a sheet to choose High or Low quality, and says there why the picture fell back to the other stream. Pause and the step back are the first two rows of **⋯** live (with a keyboard, Space and ← do them too); dragging the timeline back works as well.
 
 In Playback the row is the speaker, the step back, play/pause, the step forward, the speed (1×, 2×, 4× or 8×) and **⋯**. A tap on a step moves by the step it shows ("−10s"); holding it opens the list of steps, from one frame to ten minutes, and the one chosen is remembered for both. Nothing lies on the timeline over its event pictures.
 
-**⋯** opens a sheet of the rest. In Playback it starts with Quality and, for a camera that turns, PTZ, which goes back to live with the PTZ controls shown. Then: Talk settings (live), Clip and Add to case (Playback), Full screen, the timeline's event filter, Camera settings, Debug and Help.
+**⋯** opens a sheet of the rest. In Playback it starts with Quality and, for a camera that turns, PTZ, which goes back to live with the PTZ controls shown. Then: Talk settings (live), Clip and Add to case (Playback), Full screen, Camera settings, Debug and Help.
 
 ## The event player
 

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { expectNoSidewaysScroll } from './layout';
 
@@ -73,10 +73,40 @@ async function captionOf(page: Page, id: string) {
 }
 
 /**
+ * The head row of a phone's standing scale (2026-12-08): one row above the scale, never over it,
+ * a finger's height, as wide as the screen at most. All and the filter at the left, the calendar,
+ * one Live and the zoom at the right; no LIVE pill, no zoom button with a panel.
+ */
+async function expectHeadRow(scroller: Locator, scaleBox: { y: number }, size: { width: number }) {
+  const head = scroller.getByRole('toolbar', { name: 'Timeline' });
+  const row = await head.boundingBox();
+  if (!row) throw new Error('no head row');
+  expect(row.y + row.height).toBeLessThanOrEqual(scaleBox.y + 1);
+  expect(row.height).toBeGreaterThanOrEqual(44);
+  expect(row.x + row.width).toBeLessThanOrEqual(size.width + 1);
+  const all = await head.getByRole('button', { name: 'All' }).boundingBox();
+  const filter = await head.getByRole('button', { name: /^Event marks/ }).boundingBox();
+  const date = await head.getByRole('button', { name: /Choose a day$/ }).boundingBox();
+  const zoomIn = await head.getByRole('button', { name: 'Zoom in' }).boundingBox();
+  if (!all || !filter || !date || !zoomIn) throw new Error('no head controls');
+  // One row: every control on one line, each a finger's target.
+  for (const box of [all, filter, date, zoomIn]) {
+    expect(Math.abs(box.y + box.height / 2 - (row.y + row.height / 2))).toBeLessThanOrEqual(2);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  expect(all.x).toBeLessThan(filter.x);
+  expect(filter.x + filter.width).toBeLessThanOrEqual(date.x);
+  expect(zoomIn.x + zoomIn.width).toBeGreaterThan(size.width * 0.85);
+  await expect(head.getByRole('button', { name: /live/i })).toHaveCount(1);
+  await expect(scroller.getByText('LIVE', { exact: true })).toHaveCount(0);
+  await expect(scroller.getByRole('button', { name: 'Zoom', exact: true })).toHaveCount(0);
+}
+
+/**
  * The grid with its timeline on a phone held upright:
  * the cameras on top as a block of two columns, at most 40% of the height under the header and
- * scrolling inside itself, then the one-camera view's standing scale down to the bottom bar: LIVE
- * the zoom and the calendar at its top right, the event pictures right of the bar.
+ * scrolling inside itself, then the one-camera view's standing scale down to the bottom bar: its
+ * head row above it, the event pictures right of the bar.
  */
 async function expectStandingGrid(
   page: Page,
@@ -135,22 +165,12 @@ async function expectStandingGrid(
   expect(scaleBox.height).toBeGreaterThan(scaleBox.width);
   expect(Math.round(time.width)).toBe(size.width);
 
-  // The zoom, the calendar under it and LIVE at the top right; none in the top bar (2026-10-30).
-  const live = await scroller.getByText('LIVE', { exact: true }).boundingBox();
-  const zoom = await scroller.getByRole('button', { name: 'Zoom', exact: true }).boundingBox();
+  // One head row above the scale: the chips, the calendar, one Live and the zoom; none in the top
+  // bar, nothing over the tape (2026-12-08).
   await expect(page.getByRole('banner').getByRole('button', { name: /Choose a day$/ })).toHaveCount(
     0,
   );
-  const date = await scroller.getByRole('button', { name: /Choose a day$/ }).boundingBox();
-  if (!live || !zoom || !date) throw new Error('no chrome');
-  expect(live.x + live.width).toBeGreaterThan(size.width * 0.75);
-  expect(zoom.x + zoom.width).toBeGreaterThan(size.width * 0.75);
-  expect(live.y).toBeLessThan(scaleBox.y + scaleBox.height / 3);
-  expect(date.y).toBeGreaterThanOrEqual(zoom.y + zoom.height);
-  expect(date.y + date.height).toBeLessThanOrEqual(live.y);
-  expect(Math.abs(date.x + date.width - (zoom.x + zoom.width))).toBeLessThanOrEqual(1);
-  expect(Math.round(date.width)).toBe(Math.round(zoom.width));
-
+  await expectHeadRow(scroller, scaleBox, size);
   // The Alerts as pictures right of the bar.
   if (pictures) {
     const thumb = scroller.getByTestId('event-thumb').first();
@@ -159,9 +179,6 @@ async function expectStandingGrid(
     const picture = await thumb.boundingBox();
     if (!bar || !picture) throw new Error('no bar or picture');
     expect(picture.x).toBeGreaterThan(bar.x + bar.width);
-    // LIVE and the calendar lie right of the pictures, over none of them.
-    expect(live.x).toBeGreaterThanOrEqual(picture.x + picture.width);
-    expect(date.x).toBeGreaterThanOrEqual(picture.x + picture.width);
   }
   await expectNoSidewaysScroll(page, 'the grid with its standing scale');
 }
@@ -239,7 +256,7 @@ for (const size of SIZES) {
       expect(speakerBox?.width).toBeGreaterThanOrEqual(44);
       expect(speakerBox?.height).toBeGreaterThanOrEqual(44);
 
-      // The rest is in the sheet of "⋯", Quality first, the timeline's event filter too.
+      // The rest is in the sheet of "⋯", Quality first; the event filter is the scale's head row's.
       await controls.getByRole('button', { name: 'More controls' }).tap();
       const more = page.getByRole('dialog', { name: 'Gate' });
       await expect(more.getByRole('menuitem')).toHaveText([
@@ -247,7 +264,6 @@ for (const size of SIZES) {
         'Clip',
         'Add to case',
         'Full screen',
-        'Events on the timeline',
         'Camera settings',
         'Debug',
         'Help',
@@ -263,29 +279,18 @@ for (const size of SIZES) {
         await page.screenshot({ path: `${SHOTS}/one-camera-row-end-${String(size.width)}.png` });
       }
 
-      // The calendar is a button under the scale's zoom, not in the top bar;
-      // the scale runs to the scroller's foot, the round Live button over its bottom right.
+      // The calendar is in the scale's head row, not in the top bar; the scale runs to the
+      // scroller's foot, nothing over it.
       const scroller = page.getByRole('region', { name: 'Time' });
       await expect(
         page.locator('header').getByRole('button', { name: /Choose a day$/ }),
       ).toHaveCount(0);
-      const date = scroller.getByRole('button', { name: /Choose a day$/ });
-      const live = scroller.getByRole('button', { name: 'Back to live' });
-      const dateBox = await date.boundingBox();
-      const zoomBox = await scroller
-        .getByRole('button', { name: 'Zoom', exact: true })
-        .boundingBox();
-      const liveBox = await live.boundingBox();
+      const head = scroller.getByRole('toolbar', { name: 'Timeline' });
+      const live = head.getByRole('button', { name: 'Back to live' });
       const scaleBox = await scale.boundingBox();
-      if (!dateBox || !zoomBox || !liveBox || !scaleBox) throw new Error('no boxes');
-      expect(dateBox.x).toBeGreaterThan(size.width / 2);
-      expect(dateBox.y).toBeGreaterThanOrEqual(zoomBox.y + zoomBox.height);
-      expect(Math.abs(dateBox.x + dateBox.width - (zoomBox.x + zoomBox.width))).toBeLessThanOrEqual(
-        1,
-      );
-      expect(liveBox.x).toBeGreaterThan(size.width / 2);
+      if (!scaleBox) throw new Error('no scale');
+      await expectHeadRow(scroller, scaleBox, size);
       expect(time.y + time.height - (scaleBox.y + scaleBox.height)).toBeLessThan(24);
-      expect(liveBox.y + liveBox.height).toBeLessThanOrEqual(time.y + time.height + 1);
       // The labels and the track keep to the left: the pictures have the rest.
       expect(scaleBox.x + scaleBox.width).toBeLessThan(size.width / 2);
 
@@ -294,14 +299,20 @@ for (const size of SIZES) {
         await page.screenshot({ path: `${SHOTS}/one-camera-${String(size.width)}.png` });
       }
 
-      // The zoom is one button at the top right: it opens the zoom slider.
-      await scroller.getByRole('button', { name: 'Zoom', exact: true }).tap();
-      await expect(scroller.getByRole('slider', { name: 'Zoom level' })).toBeVisible();
+      // Zoom out in the head row is a tap's zoom (a pinch is the other).
+      const zoomed = Number(await scale.getAttribute('data-span'));
+      await head.getByRole('button', { name: 'Zoom out' }).tap();
+      await expect
+        .poll(async () => Number(await scale.getAttribute('data-span')))
+        .toBeGreaterThan(zoomed);
 
-      // The round Live button goes back to live, and is gone there.
+      // The one Live goes back to live, and is pressed there.
       await live.tap();
       await expect(page).toHaveURL(/#\/live\/gate$/);
-      await expect(live).toHaveCount(0);
+      await expect(head.getByRole('button', { name: 'Live' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
     });
 
     test('the speed in the row opens on a tap with exactly 1×, 2×, 4× and 8×, and the row never wraps', async ({
@@ -611,14 +622,38 @@ for (const size of SIZES) {
       await expectNoSidewaysScroll(page, 'one camera, the pictures beside the scale');
     });
 
-    test('the event filter, opened from "⋯", takes a kind’s marks off the scale', async ({
+    test('the event filter, the last of the head row’s chips, takes a kind’s marks off the scale, and All brings them back', async ({
       page,
     }) => {
       await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
       const marks = page.getByTestId('event-mark');
       await expect(marks.first()).toBeVisible();
       const before = await marks.count();
-      await tapInMore(page, 'Gate', 'Events on the timeline');
+      const head = page.getByRole('toolbar', { name: 'Timeline' });
+      // A kind's chip (its glyph, its name read out; not Live) shows that kind alone; All shows
+      // every kind again.
+      const kind = head
+        .locator('button[aria-pressed][aria-label]:not([aria-label="Back to live"])')
+        .filter({ visible: true })
+        .first();
+      await expect(kind).toBeVisible();
+      await kind.tap();
+      await expect(kind).toHaveAttribute('aria-pressed', 'true');
+      await expect(head.getByRole('button', { name: 'All' })).toHaveAttribute(
+        'aria-pressed',
+        'false',
+      );
+      await expect
+        .poll(
+          async () =>
+            new Set(
+              await marks.evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.kind)),
+            ).size,
+        )
+        .toBeLessThanOrEqual(1);
+      await head.getByRole('button', { name: 'All' }).tap();
+      await expect.poll(() => marks.count()).toBe(before);
+      await head.getByRole('button', { name: /^Event marks/ }).tap();
       const menu = page.getByRole('dialog', { name: 'Event marks' });
       await expect(menu).toBeVisible();
       // Each source is a group of its own with its "Show all" (camera events and Bullseye's
@@ -930,27 +965,16 @@ for (const size of SIZES) {
       expect(liveCaption.height).toBeLessThanOrEqual(28);
       expect(liveCaption.words).not.toBe('');
       expect(liveCaption.wordsWidth).toBeGreaterThan(10);
-      // No round Live button while live; the event filter beside the zoom (the grid has no "⋯" bar).
+      // The same head row as one camera's: one Live, pressed while live, and the event filter.
       const scroller = page.getByRole('region', { name: 'Time' });
+      const head = scroller.getByRole('toolbar', { name: 'Timeline' });
+      await expect(head.getByRole('button', { name: 'Live' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
       await expect(scroller.getByRole('button', { name: 'Back to live' })).toHaveCount(0);
-      const filter = scroller.getByRole('button', { name: /^Event marks/ });
-      const zoomButton = scroller.getByRole('button', { name: 'Zoom', exact: true });
-      await expect(filter).toBeVisible();
-      const filterBox = await filter.boundingBox();
-      const zoomBox = await zoomButton.boundingBox();
-      if (!filterBox || !zoomBox) throw new Error('no filter or zoom');
-      expect(filterBox.x + filterBox.width).toBeLessThanOrEqual(zoomBox.x);
-      expect(Math.abs(filterBox.y - zoomBox.y)).toBeLessThan(2);
-      for (const each of [filterBox, zoomBox]) {
-        expect(each.width).toBeGreaterThanOrEqual(44);
-        expect(each.height).toBeGreaterThanOrEqual(44);
-      }
-      // A tap on the filter shuts the zoom's panel.
-      await zoomButton.tap();
-      const zoomLevel = scroller.getByRole('slider', { name: 'Zoom level' });
-      await expect(zoomLevel).toBeVisible();
-      await filter.tap();
-      await expect(zoomLevel).toHaveCount(0);
+      await head.getByRole('button', { name: /^Event marks/ }).tap();
+      await expect(page.getByRole('dialog', { name: 'Event marks' })).toBeVisible();
       await page.keyboard.press('Escape');
 
       // A tap anywhere on a tile opens its camera: here its centre, the picture, not its name.

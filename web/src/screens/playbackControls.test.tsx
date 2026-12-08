@@ -949,9 +949,9 @@ async function moreRows(bar: HTMLElement, name = 'Gate') {
     .map((row) => row.textContent);
 }
 
-/** The rows of "⋯" but the event filter's (with the scroller's filter) and camera settings (an admin's). */
+/** The rows of "⋯" but camera settings (an admin's). */
 const commonRows = (rows: readonly (string | null)[]) =>
-  rows.filter((row) => row !== 'Events on the timeline' && row !== 'Camera settings');
+  rows.filter((row) => row !== 'Camera settings');
 
 test('on a phone in Playback the row is back a step, play/pause, forward a step, the speed and More after the speaker, every one seen', async () => {
   phoneUpright();

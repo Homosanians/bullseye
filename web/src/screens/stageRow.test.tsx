@@ -1,11 +1,9 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { createRef, useContext, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createRef, useState } from 'react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { ZoomStore } from '../video/zoomStore';
 import type { PtzControl } from './ptz/usePtz';
 import { StageControls, type StageQuality } from './StageControls';
-import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 
 /*
  * One camera's bar on a phone held upright: one fixed row of five (StageRow), the speaker, Hold to
@@ -57,34 +55,11 @@ const PTZ_CONTROL = {
   followable: false,
 } as unknown as PtzControl;
 
-/** The scroller's event filter, as `TimeScroller` puts it in the bar's slot: its own button and state. */
-function EventFilter() {
-  const slot = useContext(StageMenuSlotContext);
-  const [open, setOpen] = useState(false);
-  if (!slot?.node) return null;
-  return (
-    <>
-      {createPortal(
-        <button
-          type="button"
-          aria-label="Event marks"
-          onClick={() => {
-            setOpen(true);
-          }}
-        />,
-        slot.node,
-      )}
-      {open && <p>The event filter is open</p>}
-    </>
-  );
-}
-
 function Bar({
   quality,
   ptz = false,
   control = PTZ_CONTROL,
   talk = false,
-  filter = false,
   seekBack = () => undefined,
 }: {
   quality?: StageQuality;
@@ -92,57 +67,51 @@ function Bar({
   control?: PtzControl;
   /** A camera with sound that takes a voice: the speaker, Hold to talk and its settings. */
   talk?: boolean;
-  /** The scroller's event filter in the bar's slot. */
-  filter?: boolean;
   /** A step back from live into Playback, by this many milliseconds. */
   seekBack?: (ms: number) => void;
 }) {
   const [shown, setShown] = useState(false);
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
   return (
-    <StageMenuSlotContext value={{ node: slot, set: setSlot }}>
-      <StageControls
-        name="Gate"
-        figure={createRef<HTMLElement>()}
-        hold={createRef<HTMLCanvasElement>()}
-        zoom={new ZoomStore()}
-        frontVideo={() => null}
-        picture
-        pause={{ at: null, onChange: () => undefined }}
-        quality={quality}
-        ptz={ptz ? { shown, onChange: setShown, lens: false, control } : undefined}
-        seekBack={seekBack}
-        speaker={
-          talk ? (
-            <button type="button" aria-label="Turn sound on" data-slot="speaker">
-              S
-            </button>
-          ) : undefined
-        }
-        talk={
-          talk ? (
-            <span data-slot="talk">
-              <button type="button" aria-label="Hold to talk">
-                T
-              </button>
-            </span>
-          ) : undefined
-        }
-        talkSettings={
-          talk ? (
-            <button type="button" aria-label="Talk settings">
-              TS
-            </button>
-          ) : undefined
-        }
-        settings={
-          <button type="button" aria-label="Camera settings">
+    <StageControls
+      name="Gate"
+      figure={createRef<HTMLElement>()}
+      hold={createRef<HTMLCanvasElement>()}
+      zoom={new ZoomStore()}
+      frontVideo={() => null}
+      picture
+      pause={{ at: null, onChange: () => undefined }}
+      quality={quality}
+      ptz={ptz ? { shown, onChange: setShown, lens: false, control } : undefined}
+      seekBack={seekBack}
+      speaker={
+        talk ? (
+          <button type="button" aria-label="Turn sound on" data-slot="speaker">
             S
           </button>
-        }
-      />
-      {filter && <EventFilter />}
-    </StageMenuSlotContext>
+        ) : undefined
+      }
+      talk={
+        talk ? (
+          <span data-slot="talk">
+            <button type="button" aria-label="Hold to talk">
+              T
+            </button>
+          </span>
+        ) : undefined
+      }
+      talkSettings={
+        talk ? (
+          <button type="button" aria-label="Talk settings">
+            TS
+          </button>
+        ) : undefined
+      }
+      settings={
+        <button type="button" aria-label="Camera settings">
+          S
+        </button>
+      }
+    />
   );
 }
 
@@ -255,15 +224,15 @@ test('picking the chosen quality again in the sheet retries a fallback that can 
   expect(retry).toHaveBeenCalledTimes(1);
 });
 
-test('live, "⋯" opens a sheet named after the camera: Pause, Back a step, Talk settings, Full screen, Events on the timeline, Camera settings, Debug, Help', async () => {
+test('live, "⋯" opens a sheet named after the camera: Pause, Back a step, Talk settings, Full screen, Camera settings, Debug, Help', async () => {
   fullscreenEnabled();
-  render(<Bar talk filter quality={QUALITY} />);
+  // The event filter is the scroller's head row's, never a row of "⋯".
+  render(<Bar talk quality={QUALITY} />);
   expect(await openMore()).toEqual([
     'Pause',
     'Back 10 seconds',
     'Talk settings',
     'Full screen',
-    'Events on the timeline',
     'Camera settings',
     'Debug',
     'Help',
@@ -272,8 +241,14 @@ test('live, "⋯" opens a sheet named after the camera: Pause, Back a step, Talk
 
 test('a row of "⋯" a camera or a user lacks is not there', async () => {
   render(<Bar quality={QUALITY} />);
-  // No talk, no full screen in this browser, no event filter in the slot.
-  expect(await openMore()).toEqual(['Pause', 'Back 10 seconds', 'Camera settings', 'Debug', 'Help']);
+  // No talk, no full screen in this browser.
+  expect(await openMore()).toEqual([
+    'Pause',
+    'Back 10 seconds',
+    'Camera settings',
+    'Debug',
+    'Help',
+  ]);
 });
 
 test('Back 10 seconds in the "⋯" of live steps back into Playback by the step, as ← does', async () => {
@@ -306,13 +281,6 @@ test('Help in "⋯" opens the keyboard shortcuts, and they stay open', async () 
     await new Promise((resolve) => setTimeout(resolve, 50));
   });
   expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
-});
-
-test('Events on the timeline opens the event filter the scroller keeps, not a copy of it', async () => {
-  render(<Bar filter quality={QUALITY} />);
-  await openMore();
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Events on the timeline' }));
-  expect(screen.getByText('The event filter is open')).toBeInTheDocument();
 });
 
 test('a main stream slow to start is said by the dot alone: no line over the picture, no empty tray', () => {

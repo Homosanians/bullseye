@@ -8,6 +8,7 @@ import {
   Ellipsis,
   House,
   Joystick,
+  ListFilter,
   Maximize,
   Mic,
   Minus,
@@ -113,46 +114,88 @@ function Row({
 
 const LABELS = ['14:30', '14:15', '14:00', '13:45'];
 
+/**
+ * The head row of the standing scroller, above the tape (2026-12-08): All and the kinds as chips,
+ * the filter, then the calendar, the one Live and the zoom.
+ */
+function Head({ playback }: { playback: boolean }) {
+  return (
+    <div className={s.head} role="toolbar" aria-label="Timeline">
+      <ToggleChip pressed onPress={noop}>
+        All
+      </ToggleChip>
+      <ToggleChip pressed={false} onPress={noop} aria-label="Person">
+        <Icon icon={User} size="sm" />
+      </ToggleChip>
+      <Button label="Event marks" icon={ListFilter} />
+      <span className={s.headEnd}>
+        <Button label="Choose a day" icon={Calendar} />
+        <ToggleChip pressed={!playback} onPress={noop}>
+          Live
+        </ToggleChip>
+        <Button label="Zoom out" icon={Minus} />
+        <Button label="Zoom in" icon={Plus} />
+      </span>
+    </div>
+  );
+}
+
 function Scroller({
   playback = false,
   capsule = false,
+  floating = false,
 }: {
   playback?: boolean;
   /** The Don't: the steps, play/pause and the speed laid on the tape. */
   capsule?: boolean;
+  /** The Don't: LIVE, the zoom and the calendar over the tape, and a round Live over its foot. */
+  floating?: boolean;
 }) {
   return (
-    <div className={s.lower} aria-label="Timeline">
-      <span className={s.track} />
-      {LABELS.map((at, i) => (
-        <span key={at} className={s.label} style={{ top: `${32 + i * 22}%` }}>
-          {at}
+    <>
+      {floating ? null : <Head playback={playback} />}
+      <div className={s.lower} aria-label="Time">
+        <span className={s.track} />
+        {LABELS.map((at, i) => (
+          <span key={at} className={s.label} style={{ top: `${32 + i * 22}%` }}>
+            {at}
+          </span>
+        ))}
+        <span className={s.mark} style={{ top: '52%' }}>
+          <Icon icon={User} size="sm" />
         </span>
-      ))}
-      <span className={s.mark} style={{ top: '52%' }}>
-        <Icon icon={User} size="sm" />
-      </span>
-      <span className={`${s.picture} ${s.thumb}`} style={{ top: '52%' }} />
-      <span className={s.playhead} />
-      <span className={s.playheadPill}>{playback ? '14:21:40' : '14:32:05'}</span>
-      {capsule ? (
-        // The capsule of 2026-12-07, on the tape: it lies over the event picture under it.
-        <span className={s.capsule} style={{ top: '52%' }}>
-          <Button label="Back 10 seconds" text="−10s" />
-          <Button label="Play" icon={Play} />
-          <Button label="Forward 10 seconds" text="+10s" />
-          <Button label="Playback speed, 1×" text="1×" />
-        </span>
-      ) : null}
-      <span className={`${s.corner} ${s.cornerBottom}`}>
-        <span className={s.tool}>
-          <Button label="Timeline zoom" icon={ZoomIn} />
-        </span>
-        <span className={s.tool}>
-          <Button label="Day" icon={Calendar} />
-        </span>
-      </span>
-    </div>
+        <span className={`${s.picture} ${s.thumb}`} style={{ top: '52%' }} />
+        <span className={s.playhead} />
+        <span className={s.playheadPill}>{playback ? '14:21:40' : '14:32:05'}</span>
+        {capsule ? (
+          // The capsule of 2026-12-07, on the tape: it lies over the event picture under it.
+          <span className={s.capsule} style={{ top: '52%' }}>
+            <Button label="Back 10 seconds" text="−10s" />
+            <Button label="Play" icon={Play} />
+            <Button label="Forward 10 seconds" text="+10s" />
+            <Button label="Playback speed, 1×" text="1×" />
+          </span>
+        ) : null}
+        {floating ? (
+          // Before 2026-12-08: LIVE, the zoom and the calendar over the tape's top right, and a
+          // round Live over its foot: two Live controls, and buttons over the pictures.
+          <>
+            <span className={`${s.corner} ${s.cornerTop}`}>
+              <span className={s.live}>LIVE</span>
+              <span className={s.tool}>
+                <Button label="Zoom" icon={ZoomIn} />
+              </span>
+              <span className={s.tool}>
+                <Button label="Choose a day" icon={Calendar} />
+              </span>
+            </span>
+            <span className={`${s.corner} ${s.cornerBottom}`}>
+              <span className={s.roundLive}>Live</span>
+            </span>
+          </>
+        ) : null}
+      </div>
+    </>
   );
 }
 
@@ -311,6 +354,17 @@ function ControlsOverEventPicture() {
   );
 }
 
+/** Before 2026-12-08: LIVE, the zoom and the calendar floating over the tape, and a round Live. */
+function FloatingOverTape() {
+  return (
+    <Phone label="Buttons floating over the tape">
+      <Picture />
+      <Row playback />
+      <Scroller playback floating />
+    </Phone>
+  );
+}
+
 /** One camera on a phone held upright, v4. */
 export function PhonePlayerSpecimen() {
   return (
@@ -318,7 +372,7 @@ export function PhonePlayerSpecimen() {
       <DoDont
         good={{
           example: <Live />,
-          why: 'the picture clean, the camera’s own time and words in sight; live’s row of five under it (sound, talk, PTZ, HQ, More); the scroller in the rest, the time on its playhead.',
+          why: 'the picture clean, the camera’s own time and words in sight; live’s row of five under it (sound, talk, PTZ, HQ, More); the scroller in the rest, its head row above the tape, the time on its playhead.',
         }}
         bad={{
           example: <BoxesOverPicture />,
@@ -343,6 +397,16 @@ export function PhonePlayerSpecimen() {
         bad={{
           example: <ControlsOverEventPicture />,
           why: 'controls laid over an event picture: a capsule on the playhead covers the picture the tape brings under it.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: <Playback />,
+          why: 'one head row above the tape: All and the kinds, the filter, the day, one Live and the zoom; nothing over the pictures.',
+        }}
+        bad={{
+          example: <FloatingOverTape />,
+          why: 'two Live controls, a LIVE pill and a round Live button, and the zoom and the day floating over the tape’s pictures.',
         }}
       />
       <DoDont
