@@ -168,7 +168,8 @@ internal sealed partial class RtspStreamSession
         }
 
         _keepAliveInterval = KeepAlive.IntervalFor(_options.KeepAliveInterval, _sessionTimeoutSeconds ?? KeepAlive.DefaultSessionTimeoutSeconds);
-        var play = new RtspRequestPlay { RtspUri = _sessionControl, Session = _sessionId };
+        var play = new RtspRequestPlay { RtspUri = _sessionControl };
+        NameSession(play);
         play.Headers["Range"] = "npt=0.000-";
         Send(play);
     }

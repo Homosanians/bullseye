@@ -119,6 +119,7 @@ public sealed class StreamPipeline
     // The audio format of the session that runs; the receive thread's alone.
     private AudioFormat? _sessionAudio;
     private string? _stoppedReason;
+    private string? _lastSessionEnd;
     private long _audioFramesReceived;
 
     // Audio frames the audio path threw on, and whether the session that runs said so already (1).
@@ -252,6 +253,13 @@ public sealed class StreamPipeline
 
     /// <summary>Why the stream stopped for good; null while it runs or when it was stopped on purpose.</summary>
     public string? StoppedReason => Volatile.Read(ref _stoppedReason);
+
+    /// <summary>
+    /// How the last session that failed ended, as "Reason: detail", even while the receiver keeps reconnecting; null until one
+    /// failed. What the wizard's preview tells the person when no picture came, since a refusal the receiver retries never stops
+    /// the stream for good.
+    /// </summary>
+    public string? LastSessionEnd => Volatile.Read(ref _lastSessionEnd);
 
     /// <summary>The codec string and picture size of the session's first keyframe that carries them; null until one was seen.</summary>
     public (string Codec, int Width, int Height)? Picture
@@ -520,8 +528,13 @@ public sealed class StreamPipeline
                     }
                 }
             },
-            SessionEnded = _ =>
+            SessionEnded = end =>
             {
+                if (end.Reason is not (RtspEndReason.Canceled or RtspEndReason.Restarted))
+                {
+                    Volatile.Write(ref _lastSessionEnd, $"{end.Reason}: {end.Detail}");
+                }
+
                 // The camera may stay away for hours: what the recorder holds goes to disk now and the
                 // segment is completed, instead of waiting in memory for a session that may never come.
                 lock (_recording)
