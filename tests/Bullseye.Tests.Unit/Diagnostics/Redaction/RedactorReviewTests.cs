@@ -140,6 +140,7 @@ public class RedactorReviewTests
     [InlineData("connected to 10.0.0.5 version 2", "10.0.0.5")]
     [InlineData("update from 203.0.113.26 failed", "203.0.113.26")]
     [InlineData("dev10.1.2.3 seen", "10.1.2.3")]
+    [InlineData("after conversion 10.1.2.3 seen", "10.1.2.3")]
     public void An_address_after_other_words_is_still_hidden(string text, string address)
     {
         AssertGone(FakeSite.Redactor().HideText(text), address);
