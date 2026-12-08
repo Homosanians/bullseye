@@ -196,6 +196,34 @@ test('one failed camera is offered one way on, "Try again", which opens its own 
   expect(login).toHaveTextContent('Shed');
 });
 
+test('a failed camera lists the causes its detail leads to, as the single flow does', async () => {
+  const user = userEvent.setup();
+  setup(() => ({
+    startAdoption: () =>
+      Promise.reject(
+        new ApiError({
+          type: PROBLEM_CAMERA_LOGIN_REFUSED,
+          title: 'The camera refused the login',
+          status: 422,
+          detail: 'Check the user name and password, then the usual causes:',
+          hints: ['ONVIF is switched off on the camera', 'The camera needs a separate ONVIF user'],
+        }),
+      ),
+  }));
+  await selectAll(user, 'Adopt 3 cameras');
+  await signIn(user);
+  const dialog = await screen.findByRole('dialog', { name: 'Adopting cameras' });
+  await within(dialog).findByText('0 of 3 adopted, 3 failed', undefined, SLOW);
+  const row = within(dialog).getAllByRole('listitem')[0];
+  if (!row) throw new Error('no row');
+  const causes = within(row).getByRole('list', { name: 'Causes' });
+  expect(
+    within(causes)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual(['ONVIF is switched off on the camera', 'The camera needs a separate ONVIF user']);
+});
+
 test('no more than three cameras are adopted at the same time', async () => {
   const user = userEvent.setup();
   let running = 0;
