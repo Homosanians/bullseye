@@ -400,4 +400,56 @@ public class RedactorReviewTests
         Assert.Empty(scan.Find(written, redactor.EmittedTokens));
         Assert.NotEmpty(scan.Find(written, new HashSet<string>()));
     }
+
+    // Re-review of a0fad3571: a value inside a URL host hides the whole host; a longer seeded value wins over an own value.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_camera_inside_a_url_host_hides_the_whole_host(bool seeded)
+    {
+        var seed = new RedactionSeed();
+        if (seeded)
+        {
+            seed.Add(SensitiveKind.Camera, "frontdoor", 1);
+        }
+
+        JsonObject line = Line(
+            "Fetching {Camera}",
+            "Fetching http://frontdoor.smith-family.net/snap",
+            new JsonObject { ["Camera"] = "frontdoor" });
+
+        string message = Redactor(seed, FakeSite.CommonWords()).HideLogLine(line)["m"]!.GetValue<string>();
+
+        AssertGone(message, "smith-family");
+        AssertGone(message, "frontdoor");
+        Assert.Matches("^Fetching http://host-[0-9a-f]{6}/snap$", message);
+    }
+
+    [Fact]
+    public void A_longer_seeded_value_wins_over_an_own_value_inside_it()
+    {
+        var seed = new RedactionSeed();
+        seed.Add(SensitiveKind.Person, "Anna Smith", 1);
+        JsonObject line = Line("{Person} arrived", "Anna Smith arrived", new JsonObject { ["Person"] = "Anna" });
+
+        string message = Redactor(seed, FakeSite.CommonWords()).HideLogLine(line)["m"]!.GetValue<string>();
+
+        Assert.Equal("Person 1 arrived", message);
+    }
+
+    [Fact]
+    public void Emitted_tokens_are_a_snapshot_of_tokens_only()
+    {
+        DiagnosticsRedactor redactor = FakeSite.Redactor();
+        redactor.HideText($"saving to {FakeSite.LinuxPath} at {FakeSite.LanIp}");
+
+        IReadOnlySet<string> tokens = redactor.EmittedTokens;
+        redactor.HideText($"{FakeSite.BackGate} went offline");
+
+        Assert.Contains("<user>", tokens);
+        Assert.DoesNotContain("/home/<user>", tokens);
+        Assert.All(tokens, token => Assert.Matches("^(?:<user>|[a-z0-9-]+-[0-9a-f]{6}|[A-Z][a-z]+ [0-9]+)$", token));
+        Assert.DoesNotContain("Camera 1", tokens);
+        Assert.Contains("Camera 1", redactor.EmittedTokens);
+    }
 }
