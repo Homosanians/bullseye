@@ -14,6 +14,7 @@ import { useEventStill } from '../../search/useStill';
 import screens from '../screens.module.css';
 import type { EventMarks } from '../timeline/useEventMarks';
 import type { ZoneClock } from '../zoneClock';
+import { useLivePrefs } from './livePrefs';
 import {
   alertsSince,
   alertTypeKey,
@@ -207,12 +208,17 @@ function AlertPicture({
   const time = clock.clock(startMs);
   const look = kindLook(event.source, event.kind);
   const cameraId = event.cameraId;
+  // What a press does (View options, this browser): the camera at the event, or every camera.
+  const [{ eventsOpenCamera }] = useLivePrefs();
+  const does = eventsOpenCamera
+    ? `Open ${cameraName} at this time`
+    : 'Play every camera at this time';
   return (
     <li>
       <button
         type="button"
         className={screens.alertPicture}
-        aria-label={`${kindWords ?? look.label}, ${cameraName}, ${time}. Open ${cameraName} at this time`}
+        aria-label={`${kindWords ?? look.label}, ${cameraName}, ${time}. ${does}`}
         disabled={cameraId === null}
         onClick={() => {
           if (cameraId !== null) onOpen(cameraId, Math.round(playFromMs(startMs, leadInMs)));
