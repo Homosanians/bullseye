@@ -197,7 +197,7 @@ import { PrivacyMaskSpecimen } from './PrivacyMaskSpecimen';
 import { PhonePlayerSpecimen } from './PhonePlayerSpecimen';
 import { PtzStepsSpecimen } from './PtzStepsSpecimen';
 import { NoWayHomeSpecimen } from './NoWayHomeSpecimen';
-import { PtzSwitchSpecimen } from './PtzSwitchSpecimen';
+import { PtzNotSeenSpecimen, PtzSwitchSpecimen } from './PtzSwitchSpecimen';
 import { SectionTabsSpecimen } from './SectionTabsSpecimen';
 import {
   HairlineSpecimen,
@@ -3868,9 +3868,10 @@ function PtzSwitchPattern() {
     <Block
       id="ptz-switch"
       title="A camera that can't move has no PTZ controls"
-      rule="PTZ controls (ptz.enabled, per camera only; patterns/settings.md, A camera that can't move has no PTZ controls): the first row of a camera's PTZ card wherever the camera reports PTZ, an OnOffSetting saved with the panel's save bar, on by default. Saved off, the camera counts as fixed everywhere: the PTZ and Autotrack cards give way to the switch and one line, PTZ is off for this camera; Live has no PTZ button, pad, presets, Pick a target or follow chip; no autotrack, follow rule or move home runs, and its zones never pause as away. The camera's Overview says Reports PTZ (switched off). Switched off away from home, it goes home first, or stays position unknown, its zones paused until It's home, resume zones; every move of it is refused. A camera with a privacy mask can't be switched on again, and shows No PTZ with a privacy mask over its picture instead of a pad. Don't: PTZ controls on a camera that can't move."
+      rule="PTZ controls (ptz.enabled, per camera only; patterns/settings.md, A camera that can't move has no PTZ controls): the first row of a camera's PTZ card wherever the camera reports PTZ, an OnOffSetting saved with the panel's save bar, on by default. Saved off, the camera counts as fixed everywhere: the PTZ and Autotrack cards give way to the switch and one line, PTZ is off for this camera; Live has no PTZ button, pad, presets, Pick a target or follow chip; no autotrack, follow rule or move home runs, and its zones never pause as away. The camera's Overview says Reports PTZ (switched off). Switched off away from home, it goes home first, or stays position unknown, its zones paused until It's home, resume zones; every move of it is refused. A camera with a privacy mask can't be switched on again, and shows No PTZ with a privacy mask over its picture instead of a pad. Don't: PTZ controls on a camera that can't move. The self-test counts a move only where the camera's position or picture changed: a camera that took its moves and showed neither says not checked, could not confirm, with diagonal not checked, and Live offers it nothing that turns it (no pad, zoom, taps, Click to move or Pick a target); its card keeps the test and the switch. Don't: passed for a move nothing was seen to make."
     >
       <PtzSwitchSpecimen />
+      <PtzNotSeenSpecimen />
     </Block>
   );
 }

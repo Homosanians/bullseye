@@ -52,11 +52,15 @@ export function PtzCapabilityList({ caps }: { caps: PtzCapabilities }) {
         // A record from an older box has no diagonal check: diagonal is what it always sent.
         const passed = caps[check.key] ?? true;
         const reason = caps.reasons[check.key];
-        // Offered as "try", never "did not move", when a frozen position was the only evidence (2026-11-15).
-        const unchecked = check.key === 'canMove' && caps.moveUnchecked === true;
+        // Never "did not move" where nothing could be seen (2026-11-15), and never "passed" either (2026-12-08). Diagonal is tried
+        // only on a camera seen to move: on any other it was not checked, whatever the record's default says.
+        const unchecked =
+          (check.key === 'canMove' && caps.moveUnchecked === true) ||
+          (check.key === 'canMoveDiagonally' && !caps.canMove);
+        const ticked = passed && !unchecked;
         return (
-          <li key={check.key} className={styles.ptzCheck} data-passed={passed ? '' : undefined}>
-            <Icon icon={passed ? Check : X} size="sm" />
+          <li key={check.key} className={styles.ptzCheck} data-passed={ticked ? '' : undefined}>
+            <Icon icon={ticked ? Check : X} size="sm" />
             <span>
               {check.label}:{' '}
               <strong>

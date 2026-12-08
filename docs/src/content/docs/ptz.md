@@ -86,10 +86,34 @@ Bullseye, such as in the camera's own app or by its patrol, are not seen at all.
 A camera that reports where it points, or whose own home works, is not affected: it goes home as
 described above, and can follow.
 
+## A camera the self-test did not see move
+
+The self-test counts a move only when it sees one: the camera's reported position changed, or its
+picture did. A camera that answers its moves is not enough, because some fixed cameras say they have
+PTZ over ONVIF and answer every move without turning.
+
+The picture is checked only while detection is on for the camera. With no position that changes and
+no picture, the test can't confirm the move. It then says **Moves when told to: not checked**, with
+the reason and what to do: turn on detection for the camera and run the test again. **Moves
+diagonally** says **not checked** too, because that check is tried only on a camera seen to move.
+
+A camera the test did not see move is one it sent a turn to and then saw nothing change. Either it
+refused the move, or its position and picture did not change or could not be read. Live offers such
+a camera nothing that turns it: no pad, zoom buttons, taps, **Click to move** or **Pick a target**.
+Autotrack, follow rules and the move home don't run for it. Its zones never pause, because it was
+not moved. Its **PTZ** card keeps the self-test, so you can run it again with detection on, and the
+**PTZ controls** switch. A camera with no continuous pan or tilt is not judged this way, since the
+test sends it no turn.
+
+**Why.** Bullseye can't tell a camera that turns from one that only answers unless it sees a change.
+Offering a pad that does nothing, or saying "passed" for a move nobody saw, would be wrong either
+way. A stored result from before this rule may still say "passed": run the test again.
+
 ## PTZ controls: switching PTZ off
 
-Some fixed cameras say they have PTZ over ONVIF but cannot move. For such a camera, switch **PTZ
-controls** off in its **PTZ** card and save. The camera then counts as a fixed camera everywhere:
+Some fixed cameras say they have PTZ over ONVIF but cannot move. The self-test finds most of them
+(see [A camera the self-test did not see move](#a-camera-the-self-test-did-not-see-move)). To make
+such a camera count as fixed everywhere, switch **PTZ controls** off in its **PTZ** card and save:
 
 - Live shows no PTZ controls, no presets, no **Pick a target** and no follow status.
 - Autotrack, follow rules and the move home do not run for it.

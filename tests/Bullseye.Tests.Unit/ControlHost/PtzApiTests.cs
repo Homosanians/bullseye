@@ -54,7 +54,11 @@ public partial class PtzApiTests
         SessionIdle = TimeSpan.FromSeconds(5),
     };
 
-    private static async Task<Rig> RigAsync(SimulatedCamera camera, bool withDeviceService = true, IPtzQuirkProfiles? quirks = null, IPtzPresetUsers? users = null)
+    /// <summary>
+    /// A rig for <paramref name="camera"/>; <paramref name="picture"/> true draws its live picture from where its head points (<see cref="Scene"/>), so that
+    /// the self-test can see a camera turn that reports no position that changes (2026-12-08: no other evidence counts a move).
+    /// </summary>
+    private static async Task<Rig> RigAsync(SimulatedCamera camera, bool withDeviceService = true, IPtzQuirkProfiles? quirks = null, IPtzPresetUsers? users = null, bool picture = false)
     {
         var responder = new OnvifResponder(camera, TimeProvider.System);
         ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
@@ -78,6 +82,11 @@ public partial class PtzApiTests
         host.Services.GetRequiredService<CameraStore>().Add(
             new CameraRecord("gate", "Gate", camera.Manufacturer, camera.Model, "192.0.2.10", withDeviceService ? new Uri("http://192.0.2.10:8581/onvif/device_service") : null, "main", "sub", host.Time.GetUtcNow()),
             new CameraSecret("viewer", CameraPassword, new Uri("rtsp://192.0.2.10/main"), new Uri("rtsp://192.0.2.10/sub")));
+        if (picture)
+        {
+            ((FakeAiHost)host.Services.GetRequiredService<Bullseye.Control.Host.Analysis.IAiHost>()).Picture = _ => Scene(responder.PtzHead ?? default);
+        }
+
         return new Rig(host, responder);
     }
 
@@ -1018,7 +1027,7 @@ public partial class PtzApiTests
     [Fact]
     public async Task A_camera_that_reports_no_position_is_given_slots_and_a_fixed_slot_camera_keeps_the_bullseye_name()
     {
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzBlind with { Ptz = new SimulatedPtz { ReportsPosition = false, SupportsAbsolute = false, DropsPresetNames = true, FovTranslation = false } });
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzBlind with { Ptz = new SimulatedPtz { ReportsPosition = false, SupportsAbsolute = false, DropsPresetNames = true, FovTranslation = false } }, picture: true);
         JsonElement tested = await PostAsync(rig, "self-test", new { consent = true });
         JsonElement caps = tested.GetProperty("capabilities");
         Assert.True(caps.GetProperty("canMove").GetBoolean());
@@ -1187,7 +1196,7 @@ public partial class PtzApiTests
     [Fact]
     public async Task A_camera_with_no_home_and_no_position_has_no_home_in_Bullseye_and_its_test_leaves_its_position_unknown()
     {
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzNoHome);
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzNoHome, picture: true);
         await SelfTestAsync(rig);
 
         // Since 2026-12-06 Bullseye has no home for it. The test's own moves left it somewhere Bullseye can't see, so its position is unknown.
@@ -1201,6 +1210,48 @@ public partial class PtzApiTests
         Assert.Equal("Bullseye has no home for this camera", go.GetProperty("title").GetString());
         Assert.False(caps.GetProperty("home").GetProperty("settable").GetBoolean());
         Assert.False(caps.GetProperty("node").GetProperty("homeClaimed").GetBoolean());
+    }
+
+    /// <summary>A fixed camera that announces PTZ: it takes every move and does nothing, tells no position and has no home (2026-12-08).</summary>
+    private static readonly SimulatedCamera FixedWithPtz = SimulatedCamera.PtzFull with
+    {
+        Ptz = new SimulatedPtz { ReportsPosition = false, IgnoresContinuousMove = true, IgnoresRelativeMove = true, HomeClaimed = false },
+    };
+
+    [Fact]
+    public async Task A_fixed_camera_that_announces_ptz_is_not_said_to_move_and_is_offered_nothing_that_turns_it()
+    {
+        // No picture: nothing confirms a move, so none counts.
+        await using Rig rig = await RigAsync(FixedWithPtz);
+        JsonElement tested = await SelfTestAsync(rig);
+        JsonElement caps = await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"));
+
+        JsonElement record = tested.GetProperty("capabilities");
+        Assert.False(record.GetProperty("canMove").GetBoolean());
+        Assert.True(record.GetProperty("moveUnchecked").GetBoolean());
+        Assert.True(record.GetProperty("notSeenToMove").GetBoolean());
+        Assert.Contains("could not confirm", record.GetProperty("reasons").GetProperty("canMove").GetString(), StringComparison.Ordinal);
+
+        // Click to move is not tried on a camera not seen to move, so no "didn't move to the middle"; the notes say what to do instead.
+        string notes = string.Join(" ", tested.GetProperty("notes").EnumerateArray().Select(note => note.GetString()));
+        Assert.DoesNotContain("middle of the picture", notes, StringComparison.Ordinal);
+        Assert.Contains("switch PTZ controls off", notes, StringComparison.Ordinal);
+
+        JsonElement offer = caps.GetProperty("offer");
+        Assert.True(caps.GetProperty("hasPtz").GetBoolean());
+        Assert.False(offer.GetProperty("move").GetBoolean());
+        Assert.False(offer.GetProperty("zoom").GetBoolean());
+        Assert.False(offer.GetProperty("nudge").GetBoolean());
+        Assert.False(offer.GetProperty("center").GetBoolean());
+        Assert.False(offer.GetProperty("follow").GetBoolean());
+        Assert.False(offer.GetProperty("followZoom").GetBoolean());
+
+        // The test stays, to run again (with detection on, its picture can show a move).
+        Assert.True(offer.GetProperty("selfTest").GetBoolean());
+
+        // Not moved, so not lost: its zones do not pause, and it is not a camera with no way home.
+        Assert.False(caps.GetProperty("noWayHome").GetBoolean());
+        Assert.False(caps.GetProperty("positionUnknown").GetBoolean());
     }
 
     [Fact]
@@ -1794,7 +1845,7 @@ public partial class PtzApiTests
     [Fact]
     public async Task The_return_home_leaves_a_camera_with_no_way_home_alone_and_counts_no_failure()
     {
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzBlind);
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzBlind, picture: true);
         await SelfTestAsync(rig);
         rig.Host.Services.GetRequiredService<SettingsStore>().UpdateCamera("gate", new Dictionary<string, JsonElement> { ["ptz.return_home_after"] = JsonDocument.Parse("5").RootElement });
         await PostAsync(rig, "move", new { pan = 1, timeoutMs = 200 });
