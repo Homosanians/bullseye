@@ -139,6 +139,12 @@ public sealed class MediaControlTests : IAsyncDisposable
             return new RtspSessionEnd(RtspEndReason.AuthenticationFailed, 0, $"see rtsp://viewer:{Password}@192.0.2.1/x?password={Password}");
         }
 
+        if (options.Address.AbsolutePath.EndsWith("refused", StringComparison.Ordinal))
+        {
+            // A camera that turns down the stream's SETUP every time; the receiver keeps trying, so the stream never stops for good.
+            return new RtspSessionEnd(RtspEndReason.Refused, 0, "SETUP answered 454 Session Not Found");
+        }
+
         if (options.Address.AbsolutePath.EndsWith("silent", StringComparison.Ordinal))
         {
             // Connected, and no picture ever comes.
@@ -1164,6 +1170,37 @@ public sealed class MediaControlTests : IAsyncDisposable
 
         _time.Advance(TimeSpan.FromSeconds(27));
         Assert.True(SpinWait.SpinUntil(() => _previews.Find("slow", StreamRole.Main) is null, Soon));
+    }
+
+    [Fact]
+    public async Task A_preview_whose_camera_refuses_the_stream_says_so_instead_of_waiting_for_a_picture()
+    {
+        Start();
+        var request = new Wire.PreviewRequest
+        {
+            PreviewId = "refusing",
+            WaitSeconds = 4,
+            LifetimeSeconds = 30,
+            Streams = { new Wire.StreamSettings { Role = Wire.StreamRole.Main, Address = "rtsp://192.0.2.1/refused" } },
+        };
+        Task<Wire.PreviewReply> answer = _control.StartPreviewAsync(request, CancellationToken.None);
+
+        // Both the first reconnect wait (the session was refused) and the preview's own wait must be armed before the clock moves.
+        var armed = new HashSet<TimeSpan>();
+        while (!armed.Contains(TimeSpan.FromSeconds(1)) || !armed.Contains(TimeSpan.FromSeconds(4)))
+        {
+            armed.Add(await _time.NextDelayAsync());
+        }
+
+        _time.Advance(TimeSpan.FromSeconds(4));
+        Wire.PreviewReply reply = await answer.WaitAsync(Soon);
+
+        string problem = reply.Streams[0].Problem;
+        Assert.False(reply.Streams[0].Connected);
+        Assert.DoesNotContain("did not send a picture", problem, StringComparison.Ordinal);
+        Assert.Contains("refused", problem, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("454 Session Not Found", problem, StringComparison.Ordinal);
+        Assert.Null(_previews.Find("refusing", StreamRole.Main)!.StoppedReason);
     }
 
     [Fact]

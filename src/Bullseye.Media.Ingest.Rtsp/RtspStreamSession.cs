@@ -388,7 +388,7 @@ internal sealed partial class RtspStreamSession : IDisposable
             await Task.Delay(_keepAliveInterval, _time, cancellation).ConfigureAwait(false);
             RtspRequest request = _keepAliveByGetParameter ? new RtspRequestGetParameter() : new RtspRequestOptions();
             request.RtspUri = _sessionControl;
-            request.Session = _sessionId;
+            NameSession(request);
             request.ContextData = KeepAliveMarker;
             Send(request);
             IngestLog.KeepAliveSent(_logger, _keepAliveByGetParameter ? "GET_PARAMETER" : "OPTIONS");
@@ -483,7 +483,8 @@ internal sealed partial class RtspStreamSession : IDisposable
                 client.SendTimeout = TeardownSendTimeoutMilliseconds;
             }
 
-            var teardown = new RtspRequestTeardown { RtspUri = _sessionControl, Session = _sessionId };
+            var teardown = new RtspRequestTeardown { RtspUri = _sessionControl };
+            NameSession(teardown);
             MarkBackchannel(teardown);
             Authorize(teardown);
             listener.SendMessage(teardown);

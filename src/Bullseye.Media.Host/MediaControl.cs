@@ -716,7 +716,7 @@ public sealed class MediaControl
                 Codec = picture?.Codec ?? string.Empty,
                 Width = picture?.Width ?? 0,
                 Height = picture?.Height ?? 0,
-                Problem = connected ? string.Empty : Explain(pipeline.StoppedReason),
+                Problem = connected ? string.Empty : Explain(pipeline.StoppedReason ?? pipeline.LastSessionEnd),
             };
             if (measured.FramesPerSecond is { } frames)
             {
@@ -1233,14 +1233,36 @@ public sealed class MediaControl
         }
     }
 
-    /// <summary>Why a stream showed no picture, in words for the person at the wizard.</summary>
+    /// <summary>
+    /// Why a stream showed no picture, in words for the person at the wizard, from how it stopped or how its last session ended. A camera
+    /// that answers a request with an error is quoted, method and status, so a refused SETUP is not mistaken for a slow camera.
+    /// </summary>
     private static string Explain(string? stoppedReason) => stoppedReason switch
     {
-        null => "The camera did not send a picture in time. A stream with a very long keyframe interval may need a second try.",
+        null or "" => NoPictureInTime,
+        { } reason when reason.StartsWith(nameof(RtspEndReason.Timeout), StringComparison.Ordinal) => NoPictureInTime,
+        { } reason when reason.StartsWith(nameof(RtspEndReason.Refused) + ": ", StringComparison.Ordinal) => ExplainRefusal(reason[(nameof(RtspEndReason.Refused).Length + 2)..]),
         { } reason when reason.StartsWith(nameof(RtspEndReason.AuthenticationFailed), StringComparison.Ordinal) => "The camera refused the login for this stream.",
         { } reason when reason.StartsWith(nameof(RtspEndReason.Unusable), StringComparison.Ordinal) => "The stream is not H.264 or H.265 video, or the camera's description of it could not be used.",
         _ => "The stream could not be opened.",
     };
+
+    private const string NoPictureInTime = "The camera did not send a picture in time. A stream with a very long keyframe interval may need a second try.";
+
+    /// <summary>A refusal in words: what the camera answered, or that it could not be reached. The camera's own words pass the redactor.</summary>
+    private static string ExplainRefusal(string detail)
+    {
+        if (detail.StartsWith("could not connect", StringComparison.Ordinal))
+        {
+            return "Bullseye could not reach the camera at this address.";
+        }
+
+        const string Answered = " answered ";
+        int at = detail.IndexOf(Answered, StringComparison.Ordinal);
+        return at > 0
+            ? $"The camera refused to open this stream: it answered {SecretRedactor.RedactAddress(detail[..at])} with {SecretRedactor.RedactAddress(detail[(at + Answered.Length)..])}."
+            : "The stream could not be opened.";
+    }
 
     private (SegmentIndex Index, DateTimeOffset From, DateTimeOffset To) Range(string cameraId, long fromUnixMs, long toUnixMs)
     {
