@@ -172,8 +172,8 @@ public sealed record PtzNodeModel(bool ContinuousPanTilt, bool ContinuousZoom, b
 /// <paramref name="SwitchedOff"/>: the camera reports PTZ, but its <c>ptz.enabled</c> is off, so it counts as fixed and <paramref name="HasPtz"/> is false.
 /// <paramref name="NoWayHome"/>: the camera was tested, can't say where it points and its own home did not pass, so Bullseye has no home for it and it never
 /// follows; it goes home by itself, as set up in its own app. <paramref name="PositionUnknown"/>: Bullseye moved such a camera since it was last home, or it
-/// was switched off away from home and not taken home; its zones are paused until a person says it is home (POST <c>ptz/home/confirm</c>) or, for a camera
-/// with no way home, until it has been left alone for <c>ptz.return_home_after</c>, when Bullseye counts it home. <paramref name="ZonesResumeInMs"/>: then, how
+/// was switched off away from home and not taken home; its zones are paused until it is home again or, for a camera with no way
+/// home, until it has been left alone for <c>ptz.return_home_after</c> (five minutes when that is 0), when Bullseye counts it home. <paramref name="ZonesResumeInMs"/>: then, how
 /// long from this answer until that happens (a duration, so that the browser's clock does not matter); null when nothing counts it home by itself.
 /// </summary>
 public sealed record PtzCapabilitiesModel(
@@ -307,8 +307,6 @@ public static class PtzApi
         Move(api.MapPost("devices/{id}/ptz/home/go", GoHomeAsync), "GoDevicePtzHome");
         Write(api.MapPost("devices/{id}/ptz/home/set", SetHomeAsync), "SetDevicePtzHome");
 
-        // Live's "It's home, resume zones": a camera whose position is unknown is counted home again on a person's word. Nothing goes to the camera.
-        Move(api.MapPost("devices/{id}/ptz/home/confirm", ConfirmHomeAsync), "ConfirmDevicePtzHome");
 
         // The view calibration: the shares of the absolute ranges the widest picture spans, for the absolute move mode.
         Write<PtzCalibrationStartModel>(api.MapPost("devices/{id}/ptz/calibration/start", StartCalibrationAsync), "StartDevicePtzCalibration");
@@ -459,7 +457,6 @@ public static class PtzApi
             "go-to-preset" => $"moved {camera} to a PTZ preset",
             "go-home" => $"moved {camera} to its home position",
             "set-home" => $"set the home position of {camera}",
-            "confirm-home" => $"said {camera} is at its home position",
             "measure-response" => $"measured the PTZ response of {camera}",
             "reset-steps" => $"had {camera} try its own steps for click to move again",
             _ => $"tested PTZ on {camera}",
@@ -698,13 +695,6 @@ public static class PtzApi
         PtzActionResult result = await service.GoHomeAsync(id, Holder(context), PtzLeases.ManualPriority, context.RequestAborted).ConfigureAwait(false);
         Audit(context, "go-home", id, Outcome(result));
         return Results.Ok(Model(result));
-    });
-
-    private static Task<IResult> ConfirmHomeAsync(string id, HttpContext context, PtzService service) => RunAction(() =>
-    {
-        PtzActionResult result = service.ConfirmHome(id);
-        Audit(context, "confirm-home", id, Outcome(result));
-        return Task.FromResult(Results.Ok(Model(result)));
     });
 
     private static Task<IResult> SetHomeAsync(string id, bool? force, HttpContext context, PtzService service) => RunAction(async () =>

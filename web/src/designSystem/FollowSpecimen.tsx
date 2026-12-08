@@ -1,4 +1,4 @@
-import { Focus, Target } from 'lucide-react';
+import { Focus, Joystick, Target } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { CameraFollowRule } from '../api/types';
@@ -270,48 +270,81 @@ export function FollowPickSpecimen() {
  * A camera that can't find its way home (it stayed away for hours, its zones paused, with no word on Live).
  */
 
+/** The PTZ button of the bar carrying the paused zones' dot, as `StageControls` draws it: its name and tooltip say the rest. */
+function MarkedPtz() {
+  return (
+    <button
+      type="button"
+      className={tile.stageButton}
+      aria-label="PTZ, zones paused"
+      title="Zones resume in 1:23. Show the PTZ controls: a pad, optical zoom and presets."
+      aria-pressed={false}
+      data-marked=""
+    >
+      <Icon icon={Joystick} />
+      <StatusDot tone="warning" className={tile.stageButtonMark} />
+    </button>
+  );
+}
+
 /**
- * The one-camera view of a camera whose position is unknown: one chip in the auto-follow status's place, the time until its
- * zones resume and It's home, resume zones inside it; with no idle time set, "Zones paused" and the same action.
+ * The one-camera view of a camera whose position is unknown (far too much UI): one small warning dot on the
+ * PTZ button, on the wide bar and in the phone's row alike, named "PTZ, zones paused", the time to resume in its tooltip only.
  */
 function StuckRight() {
-  const [resumeAt] = useState(() => Date.now() + 83_000);
   return (
     <div className={styles.stack}>
       <figure className={tile.tile} aria-label="Front door, its zones paused">
         <Caption />
-        <FollowBadge deviceId="ds-follow-stuck" away={{ resumeAt, busy: false, onHome: noop }} />
-      </figure>
-      <figure className={tile.tile} aria-label="Front door, its zones paused with no idle time">
-        <Caption />
-        <FollowBadge
-          deviceId="ds-follow-stuck-never"
-          away={{ resumeAt: null, busy: false, onHome: noop }}
-        />
+        <div className={tile.stageBar}>
+          <span className={tile.stageTime}>
+            <time>14:03:10</time>
+          </span>
+          <span className={tile.stageBarEnd}>
+            <MarkedPtz />
+          </span>
+        </div>
       </figure>
     </div>
   );
 }
 
 /**
- * The counter-example: the state said twice, in the chip and again as a sentence over the
- * picture, with a separate "Camera is home" button beside the chip that pushed the PTZ controls aside.
+ * The counter-examples: the zones' status drawn over the picture, a chip under the
+ * camera's name over its own clock; and words and an action for it on the bar.
  */
 function StuckWrong() {
   return (
     <div className={styles.stack}>
-      <figure className={tile.tile} aria-label="Front door, the state said twice">
+      <figure className={tile.tile} aria-label="Front door, the zones status over the picture">
         <Caption />
         <div className={ptz.followGroup} data-rule="">
           <span className={`${tile.pictureBadge} ${ptz.followChip}`}>
-            Position unknown, zones paused
+            Zones resume in 1:23
+            <Button variant="secondary" onClick={noop}>
+              It’s home, resume zones
+            </Button>
+          </span>
+        </div>
+      </figure>
+      <figure
+        className={tile.tile}
+        aria-label="Front door, words and an action for the zones on the bar"
+      >
+        <Caption />
+        <div className={tile.stageBar}>
+          <span className={tile.stageTime}>
+            <time>14:03:10</time>
+          </span>
+          <span className={tile.stageTime}>
+            <StatusDot tone="warning" />
+            Zones resume in 1:23
           </span>
           <Button variant="secondary" onClick={noop}>
-            Camera is home
+            It’s home, resume zones
           </Button>
         </div>
       </figure>
-      <p>Position unknown, zones paused. Bullseye can’t tell when it is home again.</p>
     </div>
   );
 }
@@ -321,11 +354,11 @@ export function FollowStuckSpecimen() {
     <DoDont
       good={{
         example: <StuckRight />,
-        why: 'one chip in the auto-follow status’s place, without opening PTZ: “Zones resume in 1:23” counting down to when Bullseye resumes the zones by itself (“Zones paused” with no idle time), and It’s home, resume zones inside it, busy on the button while it runs.',
+        why: 'one small warning dot on the PTZ button, on the wide bar and in the phone row alike: its name says “PTZ, zones paused”, its tooltip when they resume. Nothing else.',
       }}
       bad={{
         example: <StuckWrong />,
-        why: 'the state said twice, in a chip and again as a sentence over the picture, with a separate Camera is home button beside the chip that pushes the PTZ controls aside; or a camera silently stuck away, its zones paused for hours with no word on Live.',
+        why: 'zones status drawn over the picture, a chip under the camera’s name over its own clock; or words or an action for it on the bar, a popover, a line in the PTZ controls.',
       }}
     />
   );

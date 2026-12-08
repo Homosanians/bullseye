@@ -192,6 +192,23 @@ public sealed class PtzLeases(TimeProvider time)
         }
     }
 
+    /// <summary>
+    /// The box could not put the camera home and left it away: it is idle from <paramref name="at"/>, so that it is counted home once its idle time runs out
+    /// (the box's own lease never makes a camera idle by itself). Nothing changes while someone holds it: their lease ending makes it idle.
+    /// </summary>
+    public void LeftAway(string camera, DateTimeOffset at)
+    {
+        ArgumentNullException.ThrowIfNull(camera);
+        lock (_gate)
+        {
+            Sweep(time.GetUtcNow());
+            if (!_leases.ContainsKey(camera))
+            {
+                _idleSince[camera] = at;
+            }
+        }
+    }
+
     /// <summary>The camera has been dealt with (put home, or it is not to be): it is not idle until the next lease ends.</summary>
     public void ClearIdle(string camera)
     {

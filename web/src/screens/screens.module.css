@@ -2208,21 +2208,6 @@ a.cardStorage:hover {
 }
 
 /*
- * A camera stuck away (ptz/FollowLayer.tsx): its chip, wider than a badge with its button inside, stands in a row under
- * the name and state (.tileCaption: its padding, one name line, one state line), so the two stack and never overlap.
- */
-.tile [data-follow-group][data-stuck] {
-  top: calc(4 * var(--space-1) + var(--line-height-sm) + var(--font-size-sm));
-}
-
-.tile:has(.zoomBadge) [data-follow-group][data-stuck] {
-  top: max(
-    calc(4 * var(--space-1) + var(--line-height-sm) + var(--font-size-sm)),
-    calc(2 * var(--space-1) + var(--size-control))
-  );
-}
-
-/*
  * A small badge over a picture: the one look of the tile's badges (LQ of a fill or a fallback, Following of a follow).
  * Where it stands is its own class's.
  */

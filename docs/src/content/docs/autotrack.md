@@ -48,8 +48,7 @@ Some rules hold for the automatic starts (Everything or a filter), not for a cli
   first. A match that arrives while a start is already under way is dropped, not queued.
 - **The pause after a follow** (`autotrack.cooldown`, **Pause after**, 30 seconds by default). After
   a follow ends, a filter or Everything may start the next one only this long after the camera is
-  back at its return point. "Back" means home, or at the return preset, reached by anyone (also by
-  pressing **It's home, resume zones** in Live). So after **Stop**, or after a person took the camera, nothing starts
+  back at its return point. "Back" means home, or at the return preset, reached by anyone. So after **Stop**, or after a person took the camera, nothing starts
   by itself until the camera is sent home. The card then says "The camera is not back yet".
 - **People first** (`autotrack.prefer_people`, on by default). When people and vehicles match at
   once, the follow starts on a person. A follow of a vehicle moves to a person once the vehicle has
@@ -172,18 +171,18 @@ the follow ends.
 
 ## How a follow ends, and where the camera goes
 
-| What ends it | What the camera does |
-| --- | --- |
-| The target lost for **Give up after** | Goes back to its return point |
-| **Longest follow** reached (`autotrack.max_duration`, 300 seconds by default, 0 for no limit) | Goes back to its return point |
-| Detection switched off for the camera | Goes back to its return point |
-| Detection stopped answering | Stops, then goes back to its return point |
-| **Stop** pressed in Live | Stops and stays where it is |
-| A person takes the camera (any PTZ control) | Stays where the person moves it |
-| Autotrack switched off, or a switch to a mode where it is off, under a follow that started by itself (Everything or a filter) | Stops, then goes back to its return point |
-| Autotrack switched off under a follow started by a click | Stops and stays where it is |
-| PTZ controls switched off | Stops, then goes home (see [Switching PTZ off](ptz.md#ptz-controls-switching-ptz-off)) |
-| The camera can't turn, or stops answering | Stays where it is |
+| What ends it                                                                                                                  | What the camera does                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| The target lost for **Give up after**                                                                                         | Goes back to its return point                                                          |
+| **Longest follow** reached (`autotrack.max_duration`, 300 seconds by default, 0 for no limit)                                 | Goes back to its return point                                                          |
+| Detection switched off for the camera                                                                                         | Goes back to its return point                                                          |
+| Detection stopped answering                                                                                                   | Stops, then goes back to its return point                                              |
+| **Stop** pressed in Live                                                                                                      | Stops and stays where it is                                                            |
+| A person takes the camera (any PTZ control)                                                                                   | Stays where the person moves it                                                        |
+| Autotrack switched off, or a switch to a mode where it is off, under a follow that started by itself (Everything or a filter) | Stops, then goes back to its return point                                              |
+| Autotrack switched off under a follow started by a click                                                                      | Stops and stays where it is                                                            |
+| PTZ controls switched off                                                                                                     | Stops, then goes home (see [Switching PTZ off](ptz.md#ptz-controls-switching-ptz-off)) |
+| The camera can't turn, or stops answering                                                                                     | Stays where it is                                                                      |
 
 **A follow that started by itself goes back when autotrack goes off.** No one is steering it, so
 leaving the camera turned away would keep its zones paused, the zones of Home's own filters
@@ -198,7 +197,7 @@ It is given up after 30 seconds.
 
 **Return home after idle** (`ptz.return_home_after`, see [PTZ cameras](ptz.md#home-and-away))
 starts counting once a follow lets the camera go. So a camera that went back to a return preset is
-still sent home once it has been idle that long.
+still sent home once it has been idle that long. At 0 a camera with position never returns this way; one with no position is still counted home after 5 minutes.
 
 ## Events from a follow
 
@@ -210,19 +209,19 @@ and stops by a person are written to the audit log.
 
 ## Its settings
 
-| Setting | Key | Default | Range | Where |
-| --- | --- | --- | --- | --- |
-| Autotrack | `autotrack.enabled` | Off | on or off, globally and per camera; per mode for automatic starts only | **Settings › Cameras**, a camera's **Autotrack** card; per mode, **Settings › Modes** |
-| Follow automatically: Everything | `autotrack.follow_everything` | Off | per camera only | a camera's **Autotrack** card |
-| How it moves | `autotrack.move_mode` | Auto | Auto, Steps or Continuous, per camera only | a camera's **Autotrack** card |
-| Aim at | `autotrack.aim` | Head and body | Head and body, Box centre or Box edges | **Settings › Cameras**, a camera's **Autotrack** card |
-| Dead zone | `autotrack.dead_zone` | 0.15 | 0.05 to 0.4 | **Settings › Cameras**, a camera's **Autotrack** card |
-| Give up after | `autotrack.lost_after` | 10 seconds | 1 to 60 seconds | **Settings › Cameras**, a camera's **Autotrack** card |
-| Longest follow | `autotrack.max_duration` | 300 seconds | 0 (no limit) to 3600 seconds | **Settings › Cameras**, a camera's **Autotrack** card |
-| Pause after | `autotrack.cooldown` | 30 seconds | 0 to 600 seconds | **Settings › Cameras**, a camera's **Autotrack** card |
-| Return to | `autotrack.return_preset` | Home | a preset, per camera only | a camera's **Autotrack** card |
-| Zoom to keep the size | `autotrack.zoom` | Off | on or off | **Settings › Cameras**, a camera's **Autotrack** card |
-| People first | `autotrack.prefer_people` | On | on or off | **Settings › Cameras**, a camera's **Autotrack** card |
+| Setting                          | Key                           | Default       | Range                                                                  | Where                                                                                 |
+| -------------------------------- | ----------------------------- | ------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Autotrack                        | `autotrack.enabled`           | Off           | on or off, globally and per camera; per mode for automatic starts only | **Settings › Cameras**, a camera's **Autotrack** card; per mode, **Settings › Modes** |
+| Follow automatically: Everything | `autotrack.follow_everything` | Off           | per camera only                                                        | a camera's **Autotrack** card                                                         |
+| How it moves                     | `autotrack.move_mode`         | Auto          | Auto, Steps or Continuous, per camera only                             | a camera's **Autotrack** card                                                         |
+| Aim at                           | `autotrack.aim`               | Head and body | Head and body, Box centre or Box edges                                 | **Settings › Cameras**, a camera's **Autotrack** card                                 |
+| Dead zone                        | `autotrack.dead_zone`         | 0.15          | 0.05 to 0.4                                                            | **Settings › Cameras**, a camera's **Autotrack** card                                 |
+| Give up after                    | `autotrack.lost_after`        | 10 seconds    | 1 to 60 seconds                                                        | **Settings › Cameras**, a camera's **Autotrack** card                                 |
+| Longest follow                   | `autotrack.max_duration`      | 300 seconds   | 0 (no limit) to 3600 seconds                                           | **Settings › Cameras**, a camera's **Autotrack** card                                 |
+| Pause after                      | `autotrack.cooldown`          | 30 seconds    | 0 to 600 seconds                                                       | **Settings › Cameras**, a camera's **Autotrack** card                                 |
+| Return to                        | `autotrack.return_preset`     | Home          | a preset, per camera only                                              | a camera's **Autotrack** card                                                         |
+| Zoom to keep the size            | `autotrack.zoom`              | Off           | on or off                                                              | **Settings › Cameras**, a camera's **Autotrack** card                                 |
+| People first                     | `autotrack.prefer_people`     | On            | on or off                                                              | **Settings › Cameras**, a camera's **Autotrack** card                                 |
 
 ## Cameras that can't follow
 

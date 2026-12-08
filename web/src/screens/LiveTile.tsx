@@ -61,6 +61,7 @@ import { ZoomBadge, ZoomMinimap } from './ZoomControl';
 import { liveHref } from './liveAddress';
 import { PtzCalibrationMark, PtzCalibrationPanel } from './ptz/PtzCalibrationPanel';
 import { FollowBadge, FollowBracket } from './ptz/FollowLayer';
+import { zonesPausedText } from './ptz/FollowStatus';
 import { useCameraFollowRule } from './ptz/FollowStatus';
 import { PtzLayer } from './ptz/PtzLayer';
 import { ZoneStageHost, type ZoneStage } from './zones/zoneStage';
@@ -1644,15 +1645,6 @@ export function LiveTile({
           deviceId={deviceId}
           follow={ptz.followable ? follow : undefined}
           autoFollow={autoFollow}
-          away={
-            ptz.positionUnknown
-              ? {
-                  resumeAt: ptz.zonesResumeAt,
-                  busy: ptz.confirmingHome,
-                  onHome: ptz.confirmHome,
-                }
-              : undefined
-          }
         />
       )}
       {stagedRecording && playback.view.filling && (
@@ -1799,7 +1791,24 @@ export function LiveTile({
           ptz={
             ptz.offer === null || calibrating
               ? undefined
-              : { shown: ptz.shown, onChange: ptz.setShown, lens: ptz.offer.zoom, control: ptz }
+              : {
+                  shown: ptz.shown,
+                  onChange: ptz.setShown,
+                  lens: ptz.offer.zoom,
+                  control: ptz,
+                  // Its zones paused (position unknown): one small dot on PTZ, the time to resume in its tooltip only.
+                  status: ptz.positionUnknown
+                    ? {
+                        tone: 'warning',
+                        name: t('liveFollow.ptzZonesPaused'),
+                        tip: (now: number) =>
+                          zonesPausedText(
+                            ptz.zonesResumeAt === null ? null : ptz.zonesResumeAt - now,
+                            t,
+                          ),
+                      }
+                    : undefined,
+                }
           }
           announce={grid?.announce}
           speaker={speaking ? speaker('bar') : undefined}

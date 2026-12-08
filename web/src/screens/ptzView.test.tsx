@@ -219,7 +219,7 @@ test('a camera with a privacy mask has no pad and says why instead', async () =>
   expect(screen.queryByRole('application', { name: 'PTZ pad' })).toBeNull();
 });
 
-test("a camera switched off away from home that could not go there offers It's home, resume zones, and nothing to move", async () => {
+test('a camera switched off away from home that could not go there shows nothing about zones: no PTZ button to carry the dot', async () => {
   await renderPtz('yard', async (client) => {
     const real = await client.getPtzCapabilities('yard');
     vi.spyOn(client, 'getPtzCapabilities').mockResolvedValue({
@@ -230,11 +230,14 @@ test("a camera switched off away from home that could not go there offers It's h
       offer: offer({ move: false }),
     });
   });
-  expect(
-    await screen.findByRole('button', { name: "It's home, resume zones" }, LATE),
-  ).toBeInTheDocument();
-  expect(screen.getByTestId('ptz-position-unknown')).toHaveTextContent(/^Zones paused/);
+  await screen.findByRole('toolbar', { name: 'Controls of Yard' }, LATE);
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
   expect(ptzButton()).toBeNull();
+  expect(screen.queryByRole('button', { name: /zones paused/, hidden: true })).toBeNull();
+  expect(screen.queryByRole('button', { name: /resume zones/i, hidden: true })).toBeNull();
+  expect(screen.queryByTestId('ptz-position-unknown')).toBeNull();
 });
 
 test('a user who may not control the camera sees nothing of PTZ', async () => {
@@ -1669,6 +1672,33 @@ test('on a phone the presets are a sheet behind the Presets button, not docked',
   await user.click(screen.getByRole('button', { name: /^Presets$/ }));
   const sheet = await screen.findByRole('dialog', { name: 'Presets' });
   expect(await within(sheet).findByRole('list', { name: 'Presets' })).toBeInTheDocument();
+});
+
+test('on a phone a camera whose zones are paused marks PTZ with a warning dot, and the opened controls say nothing more', async () => {
+  phone();
+  await renderPtz('yard', async (client) => {
+    const real = await client.getPtzCapabilities('yard');
+    vi.spyOn(client, 'getPtzCapabilities').mockResolvedValue({
+      ...real,
+      positionUnknown: true,
+      zonesResumeInMs: 83_000,
+    });
+  });
+  const button = await screen.findByRole(
+    'button',
+    { name: 'PTZ, zones paused', hidden: true },
+    LATE,
+  );
+  expect(button).toHaveAttribute('data-marked');
+  expect(button.querySelector('[data-tone="warning"]')).not.toBeNull();
+  // "⋯" carries nothing of it.
+  expect(screen.getByRole('button', { name: 'More controls' })).toBeInTheDocument();
+
+  fireEvent.click(button);
+  await screen.findByRole('application', { name: 'PTZ pad' }, LATE);
+  expect(screen.queryByTestId('ptz-zones-notice')).toBeNull();
+  expect(screen.getByTestId('ptz-overlay').textContent).not.toMatch(/zones/i);
+  expect(screen.queryByRole('button', { name: /resume zones/i, hidden: true })).toBeNull();
 });
 
 test('the choice to show PTZ is one choice for every camera, also for a tile that was mounted before it was made', () => {

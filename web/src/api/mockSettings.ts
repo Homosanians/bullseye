@@ -780,7 +780,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['ptz.return_home_after'] ?? null,
     unit: 'seconds',
     description:
-      'Seconds without control after which a PTZ camera goes home, 0 to 3600; 0 means never.',
+      'Seconds without control after which a PTZ camera goes home, 0 to 3600; 0 means never for a camera that knows where it points. A camera with no position still counts as home after 5 minutes.',
     check: seconds(0, 3600),
   },
   {

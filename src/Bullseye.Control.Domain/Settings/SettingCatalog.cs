@@ -313,7 +313,7 @@ public static class SettingCatalog
         SettingPaths.PtzEnabled, CameraOnly, "on/off", "Set per camera only. Off makes a camera that reports PTZ count as fixed everywhere: no PTZ controls in Live, no autotrack, follow rules or move home, and its zones never pause as away. For a fixed camera that says it has PTZ. On unless switched off; a camera that reports no PTZ is fixed either way.");
 
     public static SettingInfo PtzReturnHomeAfter { get; } = new(
-        SettingPaths.PtzReturnHomeAfter, GlobalAndCamera, "seconds", "Seconds without control after which a PTZ camera goes home, 0 to 3600; 0 means never.");
+        SettingPaths.PtzReturnHomeAfter, GlobalAndCamera, "seconds", "Seconds without control after which a PTZ camera goes home, 0 to 3600; 0 means never for a camera that knows where it points. A camera with no position still counts as home after 5 minutes.");
 
     public static SettingInfo PtzSwapAxes { get; } = new(
         SettingPaths.PtzSwapAxes, GlobalAndCamera, "on/off", "For a PTZ camera whose up and down move it left and right. Pan and tilt trade places. The server applies it before a move is sent.");

@@ -794,7 +794,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'ptz.return_home_after',
     card: 'cameras.ptz',
     label: 'Return home after idle',
-    help: 'A PTZ camera goes back to its home position after this many seconds without anyone controlling it. 0 means never. It gives way to anyone who takes control.',
+    help: 'A PTZ camera goes back to its home position after this many seconds without anyone controlling it. 0 means never, except that a camera that can’t say where it points still counts as home after 5 minutes. It gives way to anyone who takes control.',
     keywords: ['ptz', 'home', 'idle', 'park', 'pan tilt zoom', 'return to home', 'timeout'],
   },
   {

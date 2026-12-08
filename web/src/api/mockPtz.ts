@@ -310,8 +310,6 @@ export interface MockPtz {
   rewrite: (deviceId: string, key: string, force: boolean) => PtzOutcome<PtzRewritten>;
   go: (deviceId: string, key: string) => PtzOutcome<PtzAction>;
   goHome: (deviceId: string) => PtzOutcome<PtzAction>;
-  /** Live's "It's home, resume zones": counted home on a person's word; nothing moves. */
-  confirmHome: (deviceId: string) => PtzOutcome<PtzAction>;
   setHome: (deviceId: string, force: boolean) => PtzOutcome<PtzAction>;
   selfTest: (deviceId: string, consent: unknown) => PtzOutcome<PtzSelfTest>;
   /** Sets the shares saved for the camera, as the settings would (null: the built-in one). */
@@ -1134,18 +1132,6 @@ export function createMockPtz(
             }),
           );
         },
-        true,
-      ),
-    confirmHome: (deviceId) =>
-      withCamera(
-        deviceId,
-        () =>
-          done(
-            action({
-              verified: true,
-              note: 'Bullseye counts the camera as home again. Its zones apply.',
-            }),
-          ),
         true,
       ),
     setHome: (deviceId, force) =>
