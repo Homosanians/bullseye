@@ -186,6 +186,56 @@ public sealed class JsonLinesFileWriterTests : IDisposable
         Assert.Contains(lines, line => line.Contains(string.Create(CultureInfo.InvariantCulture, $"Dropped {writer.Dropped} log lines"), StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task A_rotation_that_cannot_finish_deletes_nothing_however_often_it_is_tried()
+    {
+        // A folder holding the name src.1.jsonl makes the live file's rename fail on every OS.
+        Directory.CreateDirectory(Rotated(1));
+        byte[] second = Encoding.UTF8.GetBytes("kept history two\n");
+        byte[] third = Encoding.UTF8.GetBytes("kept history three\n");
+        File.WriteAllBytes(Rotated(2), second);
+        File.WriteAllBytes(Rotated(3), third);
+
+        await using (var writer = new JsonLinesFileWriter(_directory, "src", _time, fileBytes: 1000, files: 5))
+        {
+            // 100 lines of 100 bytes: rotation is due, and tried again, many times over.
+            foreach (string line in Lines(100))
+            {
+                writer.Enqueue(line);
+            }
+
+            writer.Flush(Settle);
+        }
+
+        byte[][] rotated = [.. Directory.GetFiles(_directory, "src.*.jsonl").Select(File.ReadAllBytes)];
+        Assert.Contains(rotated, bytes => bytes.AsSpan().SequenceEqual(second));
+        Assert.Contains(rotated, bytes => bytes.AsSpan().SequenceEqual(third));
+        Assert.True(Directory.Exists(Rotated(1)), "the folder in the way is left alone");
+        Assert.Equal(Lines(100), File.ReadAllLines(Live));
+    }
+
+    [Fact]
+    public async Task A_failure_that_is_not_the_disk_never_stops_the_writer()
+    {
+        // The clock is read only for the dropped-lines line, so a throwing clock fails exactly that write.
+        var writer = new JsonLinesFileWriter(_directory, "src", new BrokenClock(), queueLines: 4);
+        using (File.Open(Live, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            foreach (string line in Lines(20))
+            {
+                writer.Enqueue(line);
+            }
+        }
+
+        writer.Flush(Settle);
+        writer.Enqueue("""{"m":"after"}""");
+        writer.Flush(Settle);
+
+        Assert.Contains("""{"m":"after"}""", File.ReadAllLines(Live));
+        Exception? thrown = await Record.ExceptionAsync(() => writer.DisposeAsync().AsTask());
+        Assert.Null(thrown);
+    }
+
     private string Live => Path.Combine(_directory, "src.jsonl");
 
     private string Rotated(int n) => Path.Combine(_directory, string.Create(CultureInfo.InvariantCulture, $"src.{n}.jsonl"));
@@ -195,4 +245,9 @@ public sealed class JsonLinesFileWriterTests : IDisposable
     /// <summary>Lines of 99 characters, so each is 100 bytes on disk with its newline.</summary>
     private static string[] Lines(int count) =>
         [.. Enumerable.Range(0, count).Select(i => string.Create(CultureInfo.InvariantCulture, $$"""{"m":"line {{i:D3}}"}""").PadRight(99, ' '))];
+
+    private sealed class BrokenClock : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => throw new InvalidOperationException("clock broken for the test");
+    }
 }
