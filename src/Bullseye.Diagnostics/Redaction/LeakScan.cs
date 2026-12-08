@@ -10,6 +10,8 @@ namespace Bullseye.Diagnostics.Redaction;
 /// </summary>
 public sealed class LeakScan
 {
+    private static readonly IReadOnlySet<string> NoTokens = new HashSet<string>();
+
     /// <summary>The shortest written form of a seeded value that is looked for inside other words.</summary>
     private const int AnywhereLength = 4;
 
@@ -54,18 +56,16 @@ public sealed class LeakScan
     public int Unscannable { get; }
 
     /// <summary>
-    /// The leaks in <paramref name="text"/>, by rule and offset in the whole text. It is scanned line by line, so a
-    /// line that cannot be checked in time counts as a leak (<c>timeout</c>) without stopping the scan of the others.
+    /// The leaks in <paramref name="text"/>, by rule and offset in the whole text. A seeded value wholly inside one of
+    /// <paramref name="emittedTokens"/> (the redactor's <see cref="DiagnosticsRedactor.EmittedTokens"/>) is no leak: a
+    /// camera called "Camera 1", or a short seed such as "lan", inside a token the redactor wrote. Text that only looks
+    /// like a token is scanned like any other. It is scanned line by line, so a line that cannot be checked in time
+    /// counts as a leak (<c>timeout</c>) without stopping the scan of the others.
     /// </summary>
     public IReadOnlyList<Leak> Find(string text, IReadOnlySet<string> emittedTokens)
     {
-        ArgumentNullException.ThrowIfNull(emittedTokens);
-        return Find(text);
-    }
-
-    public IReadOnlyList<Leak> Find(string text)
-    {
         ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(emittedTokens);
         var leaks = new List<Leak>();
         int start = 0;
         while (start <= text.Length)
@@ -76,20 +76,23 @@ public sealed class LeakScan
                 end = text.Length;
             }
 
-            FindInLine(text[start..end], start, leaks);
+            FindInLine(text[start..end], start, emittedTokens, leaks);
             start = end + 1;
         }
 
         return [.. leaks.OrderBy(leak => leak.Offset)];
     }
 
-    private void FindInLine(string line, int offset, List<Leak> leaks)
+    /// <summary>The leaks in text no redactor wrote tokens into.</summary>
+    public IReadOnlyList<Leak> Find(string text) => Find(text, NoTokens);
+
+    private void FindInLine(string line, int offset, IReadOnlySet<string> emittedTokens, List<Leak> leaks)
     {
         try
         {
             if (seeded is not null)
             {
-                FindSeeded(line, offset, leaks);
+                FindSeeded(line, offset, emittedTokens, leaks);
             }
 
             // The scan's own IPv6 and MAC patterns start inside words the redactor's do not, so it is wider than the redactor.
@@ -105,11 +108,8 @@ public sealed class LeakScan
         }
     }
 
-    /// <summary>
-    /// Seeded values in a line, except one wholly inside a redactor token: a camera called "Camera 1", or a short seed
-    /// such as "lan" or "mac", is no leak inside <c>Camera 12</c> or <c>lan-ip-0a1b2c</c>.
-    /// </summary>
-    private void FindSeeded(string line, int offset, List<Leak> leaks)
+    /// <summary>Seeded values in a line, except one wholly inside a token the redactor wrote.</summary>
+    private void FindSeeded(string line, int offset, IReadOnlySet<string> emittedTokens, List<Leak> leaks)
     {
         MatchCollection matches = seeded!.Matches(line);
         if (matches.Count == 0)
@@ -117,7 +117,12 @@ public sealed class LeakScan
             return;
         }
 
-        (int Start, int End)[] tokens = [.. TextPatterns.Token().Matches(line).Select(token => (token.Index, token.Index + token.Length))];
+        (int Start, int End)[] tokens =
+        [
+            .. TextPatterns.Token().Matches(line)
+                .Where(token => emittedTokens.Contains(Unescaped(token.Value)))
+                .Select(token => (token.Index, token.Index + token.Length)),
+        ];
         var found = new HashSet<int>();
         bool skipped = false;
         foreach (Match match in matches)
@@ -153,6 +158,10 @@ public sealed class LeakScan
             }
         }
     }
+
+    /// <summary>A token as the redactor wrote it: the JSON writer may have escaped the brackets of <c>&lt;user&gt;</c>.</summary>
+    private static string Unescaped(string token) =>
+        token.StartsWith('\\') ? "<user>" : token;
 
     /// <summary>Addresses a redactor would have hidden: loopback and unspecified ones are not leaks.</summary>
     private static IEnumerable<Leak> Addresses(Regex pattern, string line, int offset, Func<Match, IPAddress?> read, string rule) =>
