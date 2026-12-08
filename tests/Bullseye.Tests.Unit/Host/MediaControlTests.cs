@@ -145,6 +145,19 @@ public sealed class MediaControlTests : IAsyncDisposable
             return new RtspSessionEnd(RtspEndReason.Refused, 0, "SETUP answered 454 Session Not Found");
         }
 
+        if (options.Address.AbsolutePath.EndsWith("refusedonce", StringComparison.Ordinal))
+        {
+            // Refused the first time; the next session is set up and played, and then no picture comes.
+            if (Interlocked.Increment(ref _refusalsOnce) == 1)
+            {
+                return new RtspSessionEnd(RtspEndReason.Refused, 0, "SETUP answered 454 Session Not Found");
+            }
+
+            callbacks.Tracks(new RtspStreamTracks(VideoCodec.H264, null));
+            _setUpAfterRefusal.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
+        }
+
         if (options.Address.AbsolutePath.EndsWith("silent", StringComparison.Ordinal))
         {
             // Connected, and no picture ever comes.
@@ -174,6 +187,8 @@ public sealed class MediaControlTests : IAsyncDisposable
     };
 
     private readonly TaskCompletionSource _stuck = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _setUpAfterRefusal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _refusalsOnce;
 
     private void UntilSessions(int count) => Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref _sessions) >= count, Soon), $"fewer than {count} sessions");
 
@@ -1201,6 +1216,36 @@ public sealed class MediaControlTests : IAsyncDisposable
         Assert.Contains("refused", problem, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("454 Session Not Found", problem, StringComparison.Ordinal);
         Assert.Null(_previews.Find("refusing", StreamRole.Main)!.StoppedReason);
+    }
+
+    [Fact]
+    public async Task A_refusal_is_forgotten_once_a_later_session_is_set_up_so_a_silent_stream_says_no_picture_came()
+    {
+        Start();
+        var request = new Wire.PreviewRequest
+        {
+            PreviewId = "laterok",
+            WaitSeconds = 4,
+            LifetimeSeconds = 30,
+            Streams = { new Wire.StreamSettings { Role = Wire.StreamRole.Main, Address = "rtsp://192.0.2.1/refusedonce" } },
+        };
+        Task<Wire.PreviewReply> answer = _control.StartPreviewAsync(request, CancellationToken.None);
+
+        var armed = new HashSet<TimeSpan>();
+        while (!armed.Contains(TimeSpan.FromSeconds(1)) || !armed.Contains(TimeSpan.FromSeconds(4)))
+        {
+            armed.Add(await _time.NextDelayAsync());
+        }
+
+        // The reconnect wait runs out, and the second session is set up; then the preview's own wait runs out.
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await _setUpAfterRefusal.Task.WaitAsync(Soon);
+        _time.Advance(TimeSpan.FromSeconds(3));
+        Wire.PreviewReply reply = await answer.WaitAsync(Soon);
+
+        Assert.False(reply.Streams[0].Connected);
+        Assert.Contains("did not send a picture", reply.Streams[0].Problem, StringComparison.Ordinal);
+        Assert.DoesNotContain("454", reply.Streams[0].Problem, StringComparison.Ordinal);
     }
 
     [Fact]

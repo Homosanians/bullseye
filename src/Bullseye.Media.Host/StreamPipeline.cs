@@ -256,7 +256,7 @@ public sealed class StreamPipeline
 
     /// <summary>
     /// How the last session that failed ended, as "Reason: detail", even while the receiver keeps reconnecting; null until one
-    /// failed. What the wizard's preview tells the person when no picture came, since a refusal the receiver retries never stops
+    /// failed, and again once a later session is set up (its tracks are known, just before PLAY). What the wizard's preview tells the person when no picture came, since a refusal the receiver retries never stops
     /// the stream for good.
     /// </summary>
     public string? LastSessionEnd => Volatile.Read(ref _lastSessionEnd);
@@ -410,6 +410,8 @@ public sealed class StreamPipeline
                     }
 
                     // Set up is not receiving: the stream is Receiving once a frame of this session arrives.
+                    // A session that got this far was not refused: how an earlier one failed no longer says why no picture came.
+                    Volatile.Write(ref _lastSessionEnd, null);
                     Interlocked.Increment(ref _sessions);
                     _sessionHasFrame = false;
                     _sessionCodec = tracks.Video;
