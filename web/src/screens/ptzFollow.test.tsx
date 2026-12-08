@@ -844,52 +844,48 @@ test('the rule is read again when the tab comes back into view, or when a filter
   expect(read).toHaveBeenCalledTimes(3);
 });
 
-test("a camera whose position is unknown has one chip: when its zones resume, and It's home, resume zones inside it", async () => {
-  let unknown = true;
-  const { client } = await renderYard(ADMIN_ME, (shaped) => {
+/** The PTZ button of the bar, carrying the paused zones' dot: its name stable, the time only in its tooltip. */
+async function markedPtz() {
+  const button = await screen.findByRole(
+    'button',
+    { name: 'PTZ, zones paused', hidden: true },
+    LATE,
+  );
+  expect(button.closest('[role="toolbar"]')).toHaveAccessibleName('Controls of Yard');
+  expect(button).toHaveAttribute('data-marked');
+  expect(button.querySelector('[data-tone="warning"]')).not.toBeNull();
+  return button;
+}
+
+/** The dot is the only sign: no words on the bar or the picture, and no action for it anywhere. */
+function expectOnlyTheDot() {
+  const group = screen.queryByTestId('follow-badge-group');
+  expect(group?.textContent ?? '').not.toMatch(/zones/i);
+  const bar = screen.getByRole('toolbar', { name: 'Controls of Yard' });
+  expect(bar.textContent).not.toMatch(/zones/i);
+  expect(screen.queryByTestId('ptz-position-unknown')).toBeNull();
+  expect(screen.queryByRole('button', { name: /resume zones/i, hidden: true })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Camera is home', hidden: true })).toBeNull();
+  expect(screen.queryByText(/Position unknown/)).toBeNull();
+}
+
+test('a camera whose position is unknown has one sign, a warning dot on PTZ: its tooltip says when the zones resume, nothing else on the bar or the picture', async () => {
+  await renderYard(ADMIN_ME, (shaped) => {
     // The capabilities renderYard set, read once before they are shaped.
     const shown = shaped.getPtzCapabilities('yard');
     vi.spyOn(shaped, 'getPtzCapabilities').mockImplementation(async () => ({
       ...(await shown),
-      positionUnknown: unknown,
-      zonesResumeInMs: unknown ? 83_000 : null,
+      positionUnknown: true,
+      zonesResumeInMs: 83_000,
     }));
   });
-  const confirm = vi.spyOn(client, 'confirmPtzHome').mockImplementation(() => {
-    unknown = false;
-    return Promise.resolve({
-      ok: true,
-      verified: true,
-      note: '',
-      preset: null,
-      position: null,
-      superseded: false,
-      method: null,
-    });
-  });
-
-  const chip = await screen.findByTestId('ptz-position-unknown', undefined, LATE);
-  expect(chip).toHaveTextContent(/^Zones resume in 1:2\dIt's home, resume zones$/);
-  expect(chip).not.toHaveTextContent('·');
-  expect(screen.queryByText(/Position unknown/)).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Camera is home' })).toBeNull();
-  // It stands where the idle auto-follow status would, which it replaces: one chip, its one action inside it.
-  expect(screen.queryByTestId('follow-status')).toBeNull();
-  const group = screen.getByTestId('follow-badge-group');
-  // The group's other child is its hidden polite region, kept for the end of a follow.
-  expect([...group.children].filter((child) => !child.classList.contains('sr-only'))).toEqual([
-    chip,
-  ]);
-  const resume = within(chip).getByRole('button', { name: "It's home, resume zones" });
-
-  fireEvent.click(resume);
-  await waitFor(() => {
-    expect(screen.queryByTestId('ptz-position-unknown')).toBeNull();
-  }, LATE);
-  expect(confirm).toHaveBeenCalledWith('yard');
+  const button = await markedPtz();
+  expect(button.getAttribute('title')).toMatch(/^Zones resume in 1:2\d\. /);
+  expect(button.getAttribute('title')).not.toMatch(/[·…]/);
+  expectOnlyTheDot();
 });
 
-test('with nothing to count down the chip says Zones paused, with the same action', async () => {
+test('with nothing to count down the dot says Zones paused in its tooltip', async () => {
   await renderYard(ADMIN_ME, (shaped) => {
     const shown = shaped.getPtzCapabilities('yard');
     vi.spyOn(shaped, 'getPtzCapabilities').mockImplementation(async () => ({
@@ -897,12 +893,12 @@ test('with nothing to count down the chip says Zones paused, with the same actio
       positionUnknown: true,
     }));
   });
-  const chip = await screen.findByTestId('ptz-position-unknown', undefined, LATE);
-  expect(chip).toHaveTextContent(/^Zones pausedIt's home, resume zones$/);
-  expect(within(chip).getByRole('button', { name: "It's home, resume zones" })).toBeInTheDocument();
+  const button = await markedPtz();
+  expect(button.getAttribute('title')).toMatch(/^Zones paused\. /);
+  expectOnlyTheDot();
 });
 
-test("a user without the Ptz permission is not offered It's home, resume zones", async () => {
+test('a user without the Ptz permission sees no dot and nothing about zones', async () => {
   await renderYard(userWith(['live']), (shaped) => {
     const shown = shaped.getPtzCapabilities('yard');
     vi.spyOn(shaped, 'getPtzCapabilities').mockImplementation(async () => ({
@@ -914,7 +910,8 @@ test("a user without the Ptz permission is not offered It's home, resume zones",
     await new Promise((resolve) => setTimeout(resolve, 50));
   });
 
-  expect(screen.queryByRole('button', { name: "It's home, resume zones" })).toBeNull();
+  expect(screen.queryByRole('button', { name: /zones paused/, hidden: true })).toBeNull();
+  expect(screen.queryByRole('button', { name: /resume zones/i, hidden: true })).toBeNull();
 });
 
 test('a camera with no way home offers no Pick a target, whatever its switches say', async () => {

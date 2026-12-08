@@ -63,7 +63,7 @@ public sealed record PtzCapabilitiesView(bool HasPtz, bool Tested, PtzCapabiliti
 
     /// <summary>
     /// The camera has no way home (<see cref="PtzCapabilities.NoWayHome"/>) and the box moved it, or it was switched off away from home and not taken home:
-    /// it stays away, its zones paused, until a person says it is home or, with no way home, until its idle time ran out with no further move.
+    /// it stays away, its zones paused, until its idle time (five minutes when that is 0) ran out with no further move and Bullseye counts it home.
     /// </summary>
     public bool PositionUnknown { get; init; }
 
@@ -371,7 +371,7 @@ public sealed partial class PtzService(
             Follow: move && route != PtzStepRoute.None && !caps.NoWayHome,
             // Autotrack zooms by timed continuous zooms whatever turns the camera: offered where it zooms and says how far.
             FollowZoom: move && AutotrackFollow.CanZoom(caps, route) && !caps.NoWayHome);
-        // Switched off away from home and not taken home: unknown until a person says it is home, as for a camera with no way home that the box moved.
+        // Switched off away from home and not taken home: unknown, as for a camera with no way home that the box moved.
         bool positionUnknown = (hasPtz && PositionUnknown(camera.Id, caps)) || parking?.Unknown(camera.Id) == true;
         return new PtzCapabilitiesView(hasPtz, caps.Tested, caps, offer)
         {
@@ -1155,12 +1155,13 @@ public sealed partial class PtzService(
     }
 
     /// <summary>
-    /// The move home after idle time. Gives way to anyone who has the camera; null when there is nowhere to go. A camera with no way home goes home by
-    /// itself after the same idle time, as set up in its own app: it is sent nothing and counted home (<see cref="CountedHomeAfterIdle"/>).
+    /// The move home after idle time. Gives way to anyone who has the camera; null when there is nowhere to go. A camera Bullseye can only count home
+    /// (<see cref="OnlyCountedHome"/>) is sent nothing and counted home (<see cref="CountedHomeAfterIdle"/>): one with no way home goes home by itself
+    /// after the same idle time, as set up in its own app; one switched off whose way home failed is not moved again with its controls off.
     /// </summary>
     public async Task<PtzActionResult?> ReturnHomeAsync(string cameraId, CancellationToken cancellationToken)
     {
-        if (NoWayHome(cameraId))
+        if (OnlyCountedHome(cameraId))
         {
             CountedHomeAfterIdle(cameraId);
             return null;

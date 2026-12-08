@@ -959,7 +959,7 @@ export interface PtzCapabilities {
   notSeenToMove?: boolean;
   /**
    * The camera has no way home (`noWayHome`) and Bullseye moved it, or it was switched off away from home and not taken home: it stays away, its zones
-   * paused, until a person says it is home (`POST …/ptz/home/confirm`) or, with no way home, until it has been left alone for `ptz.return_home_after`.
+   * paused until it is counted home: with no way home, once it has been left alone for `ptz.return_home_after` (five minutes when that is 0).
    * Older boxes leave it out.
    */
   positionUnknown?: boolean;
@@ -2969,8 +2969,6 @@ export interface ApiRoutes {
    */
   'POST devices/{id}/ptz/presets/{key}/rewrite': Route<undefined, PtzRewritten>;
   'POST devices/{id}/ptz/home/go': Route<undefined, PtzAction>;
-  /** Live's "It's home, resume zones": a camera whose position is unknown is counted home again on a person's word (`positionUnknown` clears). Nothing moves. */
-  'POST devices/{id}/ptz/home/confirm': Route<undefined, PtzAction>;
   /** Sets home where the camera points. Query `force=true` to replace a home that something uses; without it 409 `PROBLEM_PTZ_PRESET_IN_USE` lists the uses. */
   'POST devices/{id}/ptz/home/set': Route<undefined, PtzAction>;
   /** Admin only. Moves the camera and writes a test preset to it; 422 `PROBLEM_VALIDATION` (path `consent`) without consent. About ten seconds. */
@@ -4259,7 +4257,6 @@ const PHASE_1_ROUTES = [
   'POST devices/{id}/ptz/presets/{key}/go',
   'POST devices/{id}/ptz/presets/{key}/rewrite',
   'POST devices/{id}/ptz/home/go',
-  'POST devices/{id}/ptz/home/confirm',
   'POST devices/{id}/ptz/home/set',
   'POST devices/{id}/ptz/self-test',
   'POST devices/{id}/ptz/calibration/start',

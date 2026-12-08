@@ -7,7 +7,7 @@ import { BottomSheet } from '../components/BottomSheet';
 import { Icon } from '../components/Icon';
 import { ListMenu } from '../components/ListMenu';
 import { SegmentedControl } from '../components/SegmentedControl';
-import { StatusDot } from '../components/StatusDot';
+import { StatusDot, type StatusTone } from '../components/StatusDot';
 import { useMediaQuery } from '../components/useMediaQuery';
 import type { ZoomStore } from '../video/zoomStore';
 import styles from './screens.module.css';
@@ -230,6 +230,20 @@ export interface StagePtz {
   lens: boolean;
   /** The PTZ control, for Click to move and Presets, which stand in the bar before the pause button while the controls are shown. */
   control?: PtzControl;
+  /**
+   * A state of the camera the PTZ button carries as a small dot in its corner, in the phone's row and on the wide bar alike
+   * (zones paused while its position is unknown): the one sign of it, no words on the bar. One status at a time.
+   */
+  status?: StageButtonStatus;
+}
+
+/** A dot a bar button carries in its corner. */
+export interface StageButtonStatus {
+  tone: StatusTone;
+  /** The button's whole name while it carries the dot ("PTZ, zones paused"): stable, never a ticking time. */
+  name: string;
+  /** The tooltip's first sentence, as it is at `now` ("Zones resume in 1:23"): the time is said there only. */
+  tip?: (now: number) => string;
 }
 
 export interface StageControlsProps {
@@ -423,18 +437,21 @@ export function StageControls({
   const ptzBar = ptz?.shown === true && ptz.control && ptzBarHasControls(ptz.control) && (
     <PtzBarControls control={ptz.control} />
   );
+  const ptzStatus = ptz?.status;
+  const ptzTip = ptzStatus?.tip?.(now);
   const ptzToggle = ptz && (
     <button
       type="button"
       className={styles.stageButton}
-      aria-label="PTZ"
-      title={
+      aria-label={ptzStatus?.name ?? 'PTZ'}
+      title={`${ptzTip === undefined ? '' : `${ptzTip}. `}${
         ptz.shown
           ? `Hide the PTZ controls. ${CENTRE_HINT}`
           : `Show the PTZ controls: a pad, optical zoom and presets. ${CENTRE_HINT}`
-      }
+      }`}
       aria-pressed={ptz.shown}
       data-zoomed={ptz.shown ? '' : undefined}
+      data-marked={ptzStatus === undefined ? undefined : ''}
       data-slot="ptz"
       onClick={() => {
         ptz.onChange(!ptz.shown);
@@ -442,6 +459,9 @@ export function StageControls({
       }}
     >
       <Icon icon={Joystick} />
+      {ptzStatus !== undefined && (
+        <StatusDot tone={ptzStatus.tone} className={styles.stageButtonMark} />
+      )}
     </button>
   );
 

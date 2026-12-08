@@ -1162,7 +1162,7 @@ async function openNoWayHome(returnHomeAfter: number | null) {
 }
 
 const NO_IDLE_TIME =
-  /Set Return home after idle to the camera’s own return time, or its zones stay paused after every move until someone resumes them on Live./;
+  /Set Return home after idle to the camera’s own return time\. At 0 Bullseye counts it home only after 5 minutes with no move, and its zones stay paused until then\./;
 
 test('a camera with no way home and no idle time warns on its PTZ card', async () => {
   viewport(1440);

@@ -5,8 +5,7 @@ import { Button } from '../../components/Button';
 import { Icon } from '../../components/Icon';
 import { Status } from '../../components/Status';
 import type { CameraFollowRule } from '../../api/types';
-import { useNow } from '../useNow';
-import { autoFollowText, followDetailText, zonesPausedText } from './FollowStatus';
+import { autoFollowText, followDetailText } from './FollowStatus';
 import { followWordOf, useFollowing } from './followWords';
 import tile from '../screens.module.css';
 import styles from './ptz.module.css';
@@ -108,46 +107,6 @@ export function FollowBracket({
   );
 }
 
-/** A camera stuck away, as Live's chip says it: when its zones resume by themselves, and the person's word that it is home. */
-export interface StuckAway {
-  /** When Bullseye resumes the zones by itself, on this browser's clock; null when nothing will (the chip says "Zones paused"). */
-  resumeAt: number | null;
-  /** "It's home, resume zones" is on its way: the button is busy. */
-  busy: boolean;
-  onHome: () => void;
-}
-
-/**
- * The one chip of a camera stuck away: "Zones resume in 1:23" counting down each second (or "Zones paused"), and "It's home, resume zones"
- * inside it, busy on the button while it runs. No second sentence, nothing beside it that could push the PTZ controls.
- */
-function ZonesPausedChip({ away }: { away: StuckAway }) {
-  const { t } = useTranslation('core');
-  const now = useNow();
-  const left = away.resumeAt === null ? null : away.resumeAt - now;
-  return (
-    <span
-      className={`${tile.pictureBadge} ${styles.followChip} ${styles.zonesChip}`}
-      data-testid="ptz-position-unknown"
-    >
-      <span
-        className={styles.zonesChipText}
-        title={t(left === null ? 'liveFollow.zonesPausedHint' : 'liveFollow.zonesResumeHint')}
-      >
-        {zonesPausedText(left, t)}
-      </span>
-      <Button
-        variant="secondary"
-        busy={away.busy}
-        title={t('liveFollow.resumeZonesHint')}
-        onClick={away.onHome}
-      >
-        {t('liveFollow.resumeZones')}
-      </Button>
-    </span>
-  );
-}
-
 /**
  * The Following badge at the top right of a camera's tile, for every viewer of the camera: the grid's tiles and
  * the one-camera view alike, from the events socket's word. In the one-camera view a user who may move the camera
@@ -158,19 +117,12 @@ export function FollowBadge({
   deviceId,
   follow,
   autoFollow = null,
-  away,
 }: {
   deviceId: string;
   /** The follow of the one-camera view, for a user who may move the camera; undefined on a grid tile. */
   follow?: FollowControl;
   /** The camera's Follow automatically, where this user may read it (an admin); null otherwise: no guessed "off". */
   autoFollow?: CameraFollowRule | null;
-  /**
-   * The camera's position is unknown: it can't find its way home, so it stays away and its zones are paused. Said in the chip's
-   * place while nothing is followed, one chip with the time until its zones resume and "It's home, resume zones" inside it (one-camera view
-   * only, for a user with the Ptz permission); undefined while it is known.
-   */
-  away?: StuckAway;
 }) {
   const { t } = useTranslation('core');
   const said = useFollowing(deviceId);
@@ -204,21 +156,16 @@ export function FollowBadge({
           t,
         )
       : null;
-  // A camera stuck away says so before anything else it could say while idle: never silently away.
-  const stuck = away !== undefined && !following && endText === null;
   const idle =
-    follow !== undefined && !following && endText === null && !stuck
-      ? autoFollowText(autoFollow, t)
-      : null;
-  if (!following && follow === undefined && !stuck) return null;
+    follow !== undefined && !following && endText === null ? autoFollowText(autoFollow, t) : null;
+  if (!following && follow === undefined) return null;
   return (
     <div
       className={styles.followGroup}
       data-follow-group=""
       data-following={following ? '' : undefined}
-      data-stuck={stuck ? '' : undefined}
       data-rule={
-        (following && (rule !== null || everything)) || detail !== null || idle !== null || stuck
+        (following && (rule !== null || everything)) || detail !== null || idle !== null
           ? ''
           : undefined
       }
@@ -252,7 +199,6 @@ export function FollowBadge({
           {idle}
         </span>
       )}
-      {stuck && <ZonesPausedChip away={away} />}
       {following && follow?.following === true && (
         <Button
           variant="primary"
