@@ -252,6 +252,12 @@ public abstract class VideoDepacketizer
     /// <summary>Middle and end fragments dropped because no unit of their type was open.</summary>
     public long OrphanFragments { get; private set; }
 
+    /// <summary>
+    /// The first header bytes of the first fragment without a start and of the packet before it, as hex
+    /// ("62 01 01 after 42 01 01"), or null while none came. Headers only: no picture data.
+    /// </summary>
+    public string? FirstOrphanHeaders { get; private set; }
+
     /// <summary>Times the sequence numbers showed that packets were lost.</summary>
     public long SequenceGaps { get; private set; }
 

@@ -205,4 +205,58 @@ public sealed class H265DepacketizerTests
         Assert.Empty(run.Delivered);
         Assert.Equal(3, run.Depacketizer.DiscardedAccessUnits);
     }
+
+    [Fact]
+    public void A_unit_whose_first_piece_comes_as_a_single_unit_packet_is_carried_on_by_its_fragments()
+    {
+        DepacketizerRun run = NewRun();
+
+        // Some cameras send the beginning of a long unit as a single unit packet, with the unit's own header,
+        // and only the rest as fragments, none of them marked as the start.
+        run.Push(1000, marker: false, Vps);
+        run.Push(1000, marker: false, 0x26, 0x01, 0xAF);
+        run.Push(1000, marker: false, 0x62, 0x01, 0x13, 0x01);
+        run.Push(1000, marker: true, 0x62, 0x01, 0x53, 0x02);
+
+        Assert.Equal([Vps, [0x26, 0x01, 0xAF, 0x01, 0x02]], Assert.Single(run.Delivered).Units);
+        Assert.Equal(0, run.Depacketizer.OrphanFragments);
+    }
+
+    [Fact]
+    public void A_fragment_after_a_single_unit_of_another_type_still_belongs_to_nothing()
+    {
+        DepacketizerRun run = NewRun();
+
+        run.Push(1000, marker: false, 0x26, 0x01, 0xAF);
+        run.Push(1000, marker: true, 0x62, 0x01, 0x41, 0x02);
+
+        Assert.Empty(run.Delivered);
+        Assert.Equal(1, run.Depacketizer.OrphanFragments);
+    }
+
+    [Fact]
+    public void A_fragment_with_a_packet_between_it_and_the_single_unit_still_belongs_to_nothing()
+    {
+        DepacketizerRun run = NewRun();
+
+        run.Push(1000, marker: false, 0x26, 0x01, 0xAF);
+        run.Push(1000, marker: false, 0x4E, 0x01, 0x05);
+        run.Push(1000, marker: true, 0x62, 0x01, 0x53, 0x02);
+
+        Assert.Empty(run.Delivered);
+        Assert.Equal(1, run.Depacketizer.OrphanFragments);
+    }
+
+    [Fact]
+    public void The_first_fragment_without_a_start_is_described_by_its_header_bytes_and_those_of_the_packet_before_it()
+    {
+        DepacketizerRun run = NewRun();
+
+        run.Push(1000, marker: false, Sps);
+        run.Push(1000, marker: false, 0x62, 0x01, 0x01, 0x07, 0x08);
+        run.Push(2000, marker: false, Pps);
+        run.Push(2000, marker: true, 0x62, 0x01, 0x41, 0x09);
+
+        Assert.Equal("62 01 01 after 42 01 01", run.Depacketizer.FirstOrphanHeaders);
+    }
 }
