@@ -134,6 +134,36 @@ public sealed class PlateCutTests
     }
 
     [Fact]
+    public void A_wide_read_whose_extra_character_is_less_sure_than_an_alert_needs_is_taken_unsure()
+    {
+        PlateOutput doubtful = PlateDecoderTests.Output(10, "X", "0", "0", "0", "X", "X", "1", "7", ("7", 0.55, "1", 0.3));
+
+        Assert.Equal((true, true), PlateTier2Family.Widened(Decode(CutShort), Decode(doubtful), extraLeast: 0.6));
+        Assert.Equal((true, false), PlateTier2Family.Widened(Decode(CutShort), Decode(doubtful), extraLeast: 0.5));
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("0.6", true)]
+    [InlineData("0.5", false)]
+    public void A_wide_read_s_extra_character_is_held_to_the_plates_minimum_confidence(string? least, bool unsure)
+    {
+        var reader = new WideReader(CutShort, PlateDecoderTests.Output(10, "X", "0", "0", "0", "X", "X", "1", "7", ("7", 0.55, "1", 0.3)));
+        using ITier2Models models = Family(reader).Load(default);
+        Tier2Frame frame = Frame();
+        var settings = new Dictionary<string, string>(frame.Settings);
+        if (least is not null)
+        {
+            settings[PlateModule.MinConfidenceSetting] = least;
+        }
+
+        string value = Assert.Single(models.Run(frame with { Settings = settings }, default)).ValueJson;
+
+        Assert.Contains("\"text\":\"X000XX177\"", value, StringComparison.Ordinal);
+        Assert.Equal(unsure, value.Contains(PlateModule.UnsureKey, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_doubtful_extra_character_of_a_wide_read_keeps_the_read_below_the_confidence_an_alert_needs()
     {
         // The read's confidence is its least sure character's, the extra one too, so plates.min_confidence (60 % by default) holds

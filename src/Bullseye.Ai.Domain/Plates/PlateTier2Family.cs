@@ -229,7 +229,7 @@ public sealed class PlateTier2Family : ITier2Family
     /// tenth of each box cut off, 3 more exactly and 5 fewer wrongly sure. The longer read stored unsure instead read no fewer wrongly
     /// sure and 3 fewer sure. Pure.
     /// </summary>
-    public static (bool TakeWide, bool Unsure) Widened(PlateDecoded kept, PlateDecoded wide)
+    public static (bool TakeWide, bool Unsure) Widened(PlateDecoded kept, PlateDecoded wide, double extraLeast = 0)
     {
         ArgumentNullException.ThrowIfNull(kept);
         ArgumentNullException.ThrowIfNull(wide);

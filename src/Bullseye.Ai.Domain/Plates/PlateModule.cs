@@ -34,6 +34,9 @@ public static class PlateModule
     /// <summary>The setting of the least plate height, in the main frame's pixels of the detector's box (<c>plates.min_height</c>).</summary>
     public const string MinHeightSetting = "plates.min_height";
 
+    /// <summary>The setting of how sure the reader must be of a read before it can alert, 0.5 to 0.99 (<c>plates.min_confidence</c>).</summary>
+    public const string MinConfidenceSetting = "plates.min_confidence";
+
     /// <summary>The setting of the formats tried, in the admin's order, as a JSON array of format ids (<c>plates.formats</c>).</summary>
     public const string FormatsSetting = "plates.formats";
 
