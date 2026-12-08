@@ -46,7 +46,11 @@ export const EVENT_HQ_SHARE_INFO = "The high quality's part of the share, 10 to 
 export const EVENT_LOG_MIN_DAYS = 7;
 export const AUDIT_LOG_MIN_DAYS = 30;
 export const LOG_MAX_DAYS = 3650;
+export const HOST_LOG_MIN_DAYS = 1;
+export const HOST_LOG_MAX_DAYS = 30;
 
 export const EVENT_LOG_DAYS_INFO = `Events older than this many days are deleted from the event log. ${EVENT_LOG_MIN_DAYS} to ${LOG_MAX_DAYS} days.`;
 
 export const AUDIT_LOG_DAYS_INFO = `Entries older than this many days are deleted from the audit log, the record of who did what. ${AUDIT_LOG_MIN_DAYS} to ${LOG_MAX_DAYS} days.`;
+
+export const HOST_LOG_DAYS_INFO = `How long each part of Bullseye keeps its own log files; older files are deleted. ${HOST_LOG_MIN_DAYS} to ${HOST_LOG_MAX_DAYS} days.`;
