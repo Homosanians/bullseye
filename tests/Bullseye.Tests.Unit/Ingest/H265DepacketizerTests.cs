@@ -259,4 +259,43 @@ public sealed class H265DepacketizerTests
 
         Assert.Equal("62 01 01 after 42 01 01", run.Depacketizer.FirstOrphanHeaders);
     }
+
+    [Fact]
+    public void A_first_piece_that_ends_in_zero_bytes_keeps_them_when_its_fragments_carry_it_on()
+    {
+        DepacketizerRun run = NewRun();
+
+        // The zeros end the packet, not the unit: with the 0x03 that follows they are an emulation prevention sequence.
+        run.Push(1000, marker: false, 0x26, 0x01, 0xAF, 0x00, 0x00);
+        run.Push(1000, marker: false, 0x62, 0x01, 0x13, 0x03, 0x01);
+        run.Push(1000, marker: true, 0x62, 0x01, 0x53, 0x02);
+
+        Assert.Equal([[0x26, 0x01, 0xAF, 0x00, 0x00, 0x03, 0x01, 0x02]], Assert.Single(run.Delivered).Units);
+    }
+
+    [Fact]
+    public void A_fragment_after_lost_packets_does_not_carry_on_the_single_unit_before_them()
+    {
+        DepacketizerRun run = NewRun();
+
+        run.Push(1000, marker: false, 0x26, 0x01, 0xAF);
+        run.Sequence++;
+        run.Push(1000, marker: true, 0x62, 0x01, 0x53, 0x02);
+
+        Assert.Empty(run.Delivered);
+        Assert.Equal(0, run.Depacketizer.SingleUnitsCarriedOn);
+    }
+
+    [Fact]
+    public void With_decoding_order_numbers_a_first_piece_in_a_single_unit_packet_is_carried_on_too()
+    {
+        DepacketizerRun run = NewRun(decodingOrderNumbers: true);
+
+        // The number follows the header of the single unit packet; fragments without a start carry none.
+        run.Push(1000, marker: false, 0x26, 0x01, 0x00, 0x05, 0xAF, 0x00);
+        run.Push(1000, marker: false, 0x62, 0x01, 0x13, 0x03, 0x01);
+        run.Push(1000, marker: true, 0x62, 0x01, 0x53, 0x02);
+
+        Assert.Equal([[0x26, 0x01, 0xAF, 0x00, 0x03, 0x01, 0x02]], Assert.Single(run.Delivered).Units);
+    }
 }
