@@ -130,4 +130,83 @@ public class RedactorEdgeTests
 
         AssertGone(result!.GetValue<string>(), "Shed Corner");
     }
+
+    [Theory]
+    [InlineData(true, '"')]
+    [InlineData(false, '"')]
+    [InlineData(true, '\'')]
+    [InlineData(false, '\'')]
+    public void A_quoted_login_without_a_scheme_goes(bool hide, char quote)
+    {
+        DiagnosticsRedactor redactor = FakeSite.Redactor(hide);
+        string quoted = $"{quote}admin:Pw0rd9q@10.0.0.5{quote}";
+        var line = new JsonObject
+        {
+            ["t"] = "2026-12-08T10:00:00.000Z",
+            ["l"] = "Error",
+            ["c"] = "Bullseye.Media.Session",
+            ["mt"] = "Session ended: {Reason}",
+            ["m"] = "Session ended: refused",
+            ["x"] = new JsonObject
+            {
+                ["type"] = "System.IO.IOException",
+                ["text"] = $"System.IO.IOException: cannot open {quoted}\n   at Session.Open()",
+            },
+        };
+
+        string text = redactor.Text($"cannot open {quoted} now");
+        string exception = redactor.LogLine(line)["x"]!["text"]!.GetValue<string>();
+
+        AssertGone(text, "Pw0rd9q");
+        AssertGone(exception, "Pw0rd9q");
+        AssertGone(exception, "admin:");
+    }
+
+    [Fact]
+    public void A_short_seeded_value_inside_a_word_is_no_leak()
+    {
+        var seed = new RedactionSeed();
+        seed.Add(SensitiveKind.Zone, "Up", 1);
+
+        Assert.Empty(LeakScan.Find("Update done, Upstairs", seed, FakeSite.TemplateWords()));
+        Assert.NotEmpty(LeakScan.Find("motion in Up now", seed, FakeSite.TemplateWords()));
+    }
+
+    [Fact]
+    public void A_seeded_value_of_four_letters_inside_a_word_is_a_leak()
+    {
+        var seed = new RedactionSeed();
+        seed.Add(SensitiveKind.Zone, "Shed", 1);
+        const string text = "file toolshedding.mp4";
+
+        IReadOnlyList<Leak> leaks = LeakScan.Find(text, seed, FakeSite.TemplateWords());
+
+        Assert.Contains(leaks, leak => leak.Offset == text.IndexOf("shed", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("cam2a01:4f8::1", "2a01:4f8")]
+    [InlineData("ipv6addr2a01:4f8:c0c:1234::1", "2a01:4f8")]
+    [InlineData("camg00:11:22:33:44:55", "00:11:22:33:44:55")]
+    [InlineData("cam00:11:22:33:44:55x", "00:11:22:33:44:55")]
+    public void An_ipv6_or_mac_glued_to_letters_is_hidden_and_found(string written, string value)
+    {
+        string text = $"wrote {written} now";
+
+        string result = FakeSite.Redactor().Text(text);
+
+        AssertGone(result, value);
+        Assert.Contains(
+            LeakScan.Find(text, FakeSite.Seed(), FakeSite.TemplateWords()),
+            leak => leak.Offset == text.IndexOf(value, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Code_with_double_colons_stays()
+    {
+        const string text = "threw in std::vector and Foo::Bar, Error::Code";
+
+        Assert.Equal(text, FakeSite.Redactor().Text(text));
+        Assert.Empty(LeakScan.Find(text, FakeSite.Seed(), FakeSite.TemplateWords()));
+    }
 }
