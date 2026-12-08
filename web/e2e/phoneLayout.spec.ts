@@ -700,8 +700,12 @@ for (const size of SIZES) {
       // The browser's own way out (Escape, Back) leaves as well.
       await tapInMore(page, 'Gate', 'Full screen');
       await expect(figure).toHaveAttribute('data-full', '');
-      // A step back from live swaps the live bar for Playback's: full screen stays.
-      await controls.getByRole('button', { name: /^Back / }).tap();
+      // A step back from live (←: the phone's live row has no step button) swaps the live bar for
+      // Playback's: full screen stays.
+      await page.evaluate(() => {
+        (document.activeElement as HTMLElement | null)?.blur();
+      });
+      await page.keyboard.press('ArrowLeft');
       await expect(figure).toHaveAttribute('data-mode', 'playback');
       await expect(figure).toHaveAttribute('data-full', '');
       expect(await page.evaluate(() => document.fullscreenElement?.tagName)).toBe('FIGURE');
