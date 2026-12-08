@@ -468,7 +468,7 @@ export function StageControls({
     // A phone held upright: one fixed row of five under the picture, with no name row (StageRow):
     // the speaker, Hold to talk, PTZ, LQ/HQ (its sheet) and "⋯" (its sheet: talk settings, full
     // screen, the event filter, camera settings, Debug and Help, their own buttons kept mounted).
-    // No step back and no play/pause there: Space and ← do them, and the scroller's drag goes back.
+    // No step back and no play/pause in the row: they are the sheet's first rows (and Space, ←).
     // The zoom button is not shown (a pinch zooms) but stays mounted, so that the level is still
     // said. The PTZ bar stands over the picture.
     return (
@@ -482,6 +482,22 @@ export function StageControls({
           )
         }
         more={[
+          // The row has no room for them: pause and a step back are the
+          // sheet's first rows, as Space and ← are the keys'.
+          ...(pause && (picture || paused)
+            ? [{ id: 'pause', label: paused ? 'Resume' : 'Pause', run: togglePause }]
+            : []),
+          ...(seekBack
+            ? [
+                {
+                  id: 'back',
+                  label: `Back ${stepWords.spoken}`,
+                  run: () => {
+                    seekBack(stepMs);
+                  },
+                },
+              ]
+            : []),
           { id: 'talkSettings', label: 'Talk settings', held: talkSettings },
           ...(fullscreen
             ? [{ id: 'full', label: full ? 'Leave full screen' : 'Full screen', run: toggleFull }]

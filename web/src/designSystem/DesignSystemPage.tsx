@@ -4387,7 +4387,7 @@ function LiveStepPattern() {
     <Block
       id="live-step-back"
       title="Step back from live"
-      rule="The wide live bar of the one-camera view has Playback's back step button right after play/pause. A click plays the recording that far back (10 s at first); resting on it, holding it or Up opens the steps, 1 s to 10 min, without the frame (a remembered frame step is 10 s live). The step is Playback's own, its memory shared. The left arrow steps back the same way, Shift and the left arrow a minute; the right arrow does nothing live, and the wide bar has no forward step. The phone's one row keeps its own step back and dimmed forward step."
+      rule="The wide live bar of the one-camera view has Playback's back step button right after play/pause. A click plays the recording that far back (10 s at first); resting on it, holding it or Up opens the steps, 1 s to 10 min, without the frame (a remembered frame step is 10 s live). The step is Playback's own, its memory shared. The left arrow steps back the same way, Shift and the left arrow a minute; the right arrow does nothing live, and the wide bar has no forward step. On a phone held upright, Pause and the step back are the first rows of live's ⋯ sheet."
     >
       <LiveStepSpecimen />
     </Block>
