@@ -107,13 +107,72 @@ async function signIn(
 
 const SLOW = { timeout: 8000 };
 
-test('select all, adopt three cameras: two succeed and one fails with a wrong login, which is tried again alone', async () => {
+test('select all, adopt three cameras: two fail with a wrong login and are tried again with another login', async () => {
   const user = userEvent.setup();
   const asked: string[] = [];
-  let shedTries = 0;
+  const refusedOnce = new Set<string>();
   const { onAdoptedMany, calls } = setup((real) => ({
     startAdoption: (request: StartAdoptionRequest) => {
       asked.push(request.cameraId);
+      if (
+        (request.cameraId === 'found-shed' || request.cameraId === 'found-attic') &&
+        !refusedOnce.has(request.cameraId)
+      ) {
+        refusedOnce.add(request.cameraId);
+        return Promise.reject(refused());
+      }
+      return real.startAdoption(request);
+    },
+  }));
+
+  await selectAll(user, 'Adopt 3 cameras');
+  await signIn(user);
+
+  const dialog = await screen.findByRole('dialog', { name: 'Adopting cameras' });
+  await within(dialog).findByText('1 of 3 adopted, 2 failed', undefined, SLOW);
+  expect(within(dialog).getByRole('list', { name: 'Cameras' })).toHaveTextContent(
+    'The camera refused the login',
+  );
+  expect(onAdoptedMany).toHaveBeenCalledTimes(1);
+  expect(onAdoptedMany.mock.calls[0]?.[0].map((device) => device.name)).toEqual(['Barn']);
+  // Short verbs that say what happens; the primary Done comes last.
+  expect(
+    within(dialog)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  ).toEqual(expect.arrayContaining(['Try each again', 'Change login', 'Done']));
+  expect(within(dialog).getAllByRole('button').at(-1)).toHaveTextContent('Done');
+
+  // Only the failed cameras are run again, with a login typed anew.
+  await user.click(within(dialog).getByRole('button', { name: 'Change login' }));
+  const again = await screen.findByRole('dialog', { name: 'Adopt 2 cameras' });
+  expect(within(again).getByLabelText('Username')).toHaveValue('');
+  expect(within(again).getByLabelText('Password')).toHaveValue('');
+  await user.type(within(again).getByLabelText('Username'), MOCK_ONVIF_USERNAME);
+  await user.type(within(again).getByLabelText('Password'), MOCK_ONVIF_PASSWORD);
+  await user.click(within(again).getByRole('button', { name: 'Adopt' }));
+
+  const last = await screen.findByRole('dialog', { name: 'Adopting cameras' });
+  await within(last).findByText('3 of 3 adopted', undefined, SLOW);
+  expect(asked.filter((id) => id === 'found-shed')).toHaveLength(2);
+  expect(asked.filter((id) => id === 'found-attic')).toHaveLength(2);
+  expect(asked.filter((id) => id === 'found-barn')).toHaveLength(1);
+  expect(onAdoptedMany).toHaveBeenCalledTimes(2);
+  expect(onAdoptedMany.mock.calls[1]?.[0].map((device) => device.name).sort()).toEqual([
+    'Attic',
+    'Shed',
+  ]);
+  // The refused tries never reach the box: Barn once, then Attic and Shed again.
+  expect(calls.filter((call) => call.method === 'POST' && call.path === 'adoptions')).toHaveLength(
+    3,
+  );
+});
+
+test('one failed camera is offered one way on, "Try again", which opens its own steps', async () => {
+  const user = userEvent.setup();
+  let shedTries = 0;
+  setup((real) => ({
+    startAdoption: (request: StartAdoptionRequest) => {
       if (request.cameraId === 'found-shed' && shedTries++ === 0) return Promise.reject(refused());
       return real.startAdoption(request);
     },
@@ -124,33 +183,45 @@ test('select all, adopt three cameras: two succeed and one fails with a wrong lo
 
   const dialog = await screen.findByRole('dialog', { name: 'Adopting cameras' });
   await within(dialog).findByText('2 of 3 adopted, 1 failed', undefined, SLOW);
-  expect(within(dialog).getByRole('list', { name: 'Cameras' })).toHaveTextContent(
-    'The camera refused the login',
-  );
-  expect(onAdoptedMany).toHaveBeenCalledTimes(1);
-  expect(onAdoptedMany.mock.calls[0]?.[0].map((device) => device.name).sort()).toEqual([
-    'Attic',
-    'Barn',
-  ]);
+  // No "each" or "one by one" for one camera, and no second way that asks for the login too.
+  expect(
+    within(dialog)
+      .getAllByRole('button')
+      .map((button) => button.textContent)
+      .filter((words) => words !== ''),
+  ).toEqual(['Try again', 'Done']);
 
-  // Only the failed camera is run again, with a login typed anew.
-  await user.click(within(dialog).getByRole('button', { name: 'Try another login for these' }));
-  const again = await screen.findByRole('dialog', { name: 'Adopt 1 camera' });
-  expect(within(again).getByLabelText('Username')).toHaveValue('');
-  expect(within(again).getByLabelText('Password')).toHaveValue('');
-  await user.type(within(again).getByLabelText('Username'), MOCK_ONVIF_USERNAME);
-  await user.type(within(again).getByLabelText('Password'), MOCK_ONVIF_PASSWORD);
-  await user.click(within(again).getByRole('button', { name: 'Adopt' }));
+  await user.click(within(dialog).getByRole('button', { name: 'Try again' }));
+  const login = await screen.findByRole('dialog', { name: 'New camera found' });
+  expect(login).toHaveTextContent('Shed');
+});
 
-  const last = await screen.findByRole('dialog', { name: 'Adopting cameras' });
-  await within(last).findByText('3 of 3 adopted', undefined, SLOW);
-  expect(asked.filter((id) => id === 'found-shed')).toHaveLength(2);
-  expect(asked.filter((id) => id === 'found-barn')).toHaveLength(1);
-  expect(onAdoptedMany).toHaveBeenCalledTimes(2);
-  expect(onAdoptedMany.mock.calls[1]?.[0].map((device) => device.name)).toEqual(['Shed']);
-  expect(calls.filter((call) => call.method === 'POST' && call.path === 'adoptions')).toHaveLength(
-    3,
-  );
+test('a failed camera lists the causes its detail leads to, as the single flow does', async () => {
+  const user = userEvent.setup();
+  setup(() => ({
+    startAdoption: () =>
+      Promise.reject(
+        new ApiError({
+          type: PROBLEM_CAMERA_LOGIN_REFUSED,
+          title: 'The camera refused the login',
+          status: 422,
+          detail: 'Check the user name and password, then the usual causes:',
+          hints: ['ONVIF is switched off on the camera', 'The camera needs a separate ONVIF user'],
+        }),
+      ),
+  }));
+  await selectAll(user, 'Adopt 3 cameras');
+  await signIn(user);
+  const dialog = await screen.findByRole('dialog', { name: 'Adopting cameras' });
+  await within(dialog).findByText('0 of 3 adopted, 3 failed', undefined, SLOW);
+  const row = within(dialog).getAllByRole('listitem')[0];
+  if (!row) throw new Error('no row');
+  const causes = within(row).getByRole('list', { name: 'Causes' });
+  expect(
+    within(causes)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual(['ONVIF is switched off on the camera', 'The camera needs a separate ONVIF user']);
 });
 
 test('no more than three cameras are adopted at the same time', async () => {
@@ -289,7 +360,7 @@ test('the names to store are worked out against the devices and the batch', () =
   expect(chooseNames(['Barn', 'Attic'], ['Gate'])).toEqual([null, null]);
 });
 
-test('"Adopt one by one" opens the single flow for each failed camera in turn, then the list', async () => {
+test('"Try each again" opens the single flow for each failed camera in turn, then the list', async () => {
   const user = userEvent.setup();
   const refusedOnce = new Set<string>();
   const { onAdoptedMany } = setup((real) => ({
@@ -308,7 +379,7 @@ test('"Adopt one by one" opens the single flow for each failed camera in turn, t
   await signIn(user);
   const batch = await screen.findByRole('dialog', { name: 'Adopting cameras' });
   await within(batch).findByText('1 of 3 adopted, 2 failed', undefined, SLOW);
-  await user.click(within(batch).getByRole('button', { name: 'Adopt one by one' }));
+  await user.click(within(batch).getByRole('button', { name: 'Try each again' }));
 
   // Wrong for the batch, right for each by itself: login, streams, test, then the next.
   for (const camera of ['Barn', 'Attic']) {

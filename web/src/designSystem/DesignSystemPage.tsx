@@ -151,6 +151,7 @@ import { InfoBesideSpecimen } from './InfoBesideSpecimen';
 import { LiveGridFillSpecimen } from './LiveGridFillSpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { CameraPickerSpecimen } from './CameraPickerSpecimen';
+import { ModalActionsSpecimen } from './ModalActionsSpecimen';
 import { ThemeMenuSpecimen } from './ThemeMenuSpecimen';
 import { TopBarOrderSpecimen } from './TopBarOrderSpecimen';
 import { DeletedCamerasSpecimen } from './DeletedCamerasSpecimen';
@@ -908,6 +909,7 @@ export function DesignSystemPage() {
         <LabelBudgetPattern />
         <TitleCountPattern />
         <SurfaceRadiusPattern />
+        <ModalActionsPattern />
         <ModeSchedulePattern />
         <ModeAutotrackPattern />
         <ModeCaptionPattern />
@@ -4120,6 +4122,18 @@ function SurfaceRadiusPattern() {
       rule="What groups or floats (setting group, System card, side panel, modal, toast, menu, popover, callout, sheet) takes --radius-card, 8 px; a control, tile, thumbnail or chip takes --radius-control, 4 px (foundations.md, Radii). designSystem.test.ts lists the surface classes."
     >
       <SurfaceRadiusSpecimen />
+    </Block>
+  );
+}
+
+function ModalActionsPattern() {
+  return (
+    <Block
+      id="modal-actions"
+      title="A dialog's footer fits at every width"
+      rule="ModalActions (components.md, Modal): the buttons in one row, each filling its share, the primary last. Where they do not fit (a phone, a long translation) the row wraps and each button keeps its words on one line. Labels are short verbs that say what happens. Don't: buttons that run past the dialog's edge, the last one cut off."
+    >
+      <ModalActionsSpecimen />
     </Block>
   );
 }
