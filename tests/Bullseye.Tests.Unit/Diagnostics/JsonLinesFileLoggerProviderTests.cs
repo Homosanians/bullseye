@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace Bullseye.Tests.Unit.Diagnostics;
 
 /// <summary>Log lines become JSON lines in a file, filtered by the same rules as the console.</summary>
-public sealed partial class JsonLinesFileLoggerProviderTests : IAsyncDisposable
+public sealed partial class JsonLinesFileLoggerProviderTests : IDisposable
 {
     private static readonly TimeSpan Settle = TimeSpan.FromSeconds(10);
     private static readonly DateTimeOffset Now = new(2026, 10, 12, 8, 0, 0, 250, TimeSpan.Zero);
@@ -25,9 +25,10 @@ public sealed partial class JsonLinesFileLoggerProviderTests : IAsyncDisposable
         _logger = new JsonLinesFileLoggerProvider(_rules, _writer, time).CreateLogger(Category);
     }
 
-    public async ValueTask DisposeAsync()
+    // xUnit 2 disposes a test class only through IDisposable.
+    public void Dispose()
     {
-        await _writer.DisposeAsync();
+        _writer.DisposeAsync().AsTask().GetAwaiter().GetResult();
         if (Directory.Exists(_directory))
         {
             Directory.Delete(_directory, recursive: true);
