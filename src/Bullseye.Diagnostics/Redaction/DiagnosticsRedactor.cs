@@ -494,7 +494,8 @@ public sealed class DiagnosticsRedactor
     /// <summary>
     /// The line's own values (both modes) and the seeded values (Hide on) in <paramref name="text"/> as tokens, matched
     /// with the tokens already written blanked out. Of matches that overlap, the leftmost wins and, at one start, the
-    /// longest, so a seeded "Anna Smith" wins over an own "Anna".
+    /// longest, so a seeded "Anna Smith" wins over an own "Anna"; the winner's token then covers every match it overlaps,
+    /// so "Lee Anna Smith" leaves no "Smith".
     /// </summary>
     private List<(int Start, int Length, string Value)> ValueEdits(
         string text,
@@ -532,26 +533,35 @@ public sealed class DiagnosticsRedactor
             candidates.AddRange(seededWords!.Matches(blanked).Select(match => (match.Index, match.Length, false)));
         }
 
-        int taken = 0;
+        // A candidate that overlaps the winner, or another candidate it was folded into, widens the winner's edit: one
+        // token, the winner's, over the union, so no tail of the loser stays.
+        (int Start, int End, string Token)? group = null;
         foreach ((int start, int length, bool isOwn) in candidates.OrderBy(match => match.Start).ThenByDescending(match => match.Length))
         {
-            if (start < taken)
+            if (group is { } current && start < current.End)
             {
+                group = current with { End = Math.Max(current.End, start + length) };
                 continue;
             }
 
-            taken = start + length;
+            AddGroup(group);
             string value = text.Substring(start, length);
             string token = isOwn
                 ? Counted("property", own!.TryGetValue(value, out string? hidden) ? hidden : Mask)
                 : SeededToken(value);
-            if (!string.Equals(token, value, StringComparison.Ordinal))
-            {
-                edits.Add((start, length, token));
-            }
+            group = (start, start + length, token);
         }
 
+        AddGroup(group);
         return edits;
+
+        void AddGroup((int Start, int End, string Token)? done)
+        {
+            if (done is { } union && !string.Equals(text.Substring(union.Start, union.End - union.Start), union.Token, StringComparison.Ordinal))
+            {
+                edits.Add((union.Start, union.End - union.Start, union.Token));
+            }
+        }
     }
 
     /// <summary>
