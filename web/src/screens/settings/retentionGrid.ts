@@ -87,6 +87,15 @@ export const GRID_PATHS: readonly string[] = [
   ...CELL_KEYS.map((key) => CAP_PATHS[key]),
 ];
 
+/** The paths a camera holds of the grid's own: what its Global choice takes back to inheriting. Not yet worked out. */
+export function gridOwnPaths(
+  _own: (path: string) => boolean,
+  _mode: SettingData | null,
+  _inheritedMode: SettingData | null,
+): string[] {
+  return [];
+}
+
 /** The longest cap, 3650 days in hours (`RetentionLimits.MaxCapDays`). */
 export const MAX_CAP_HOURS = 3650 * 24;
 
