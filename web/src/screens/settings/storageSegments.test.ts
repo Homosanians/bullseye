@@ -135,7 +135,7 @@ test('a camera keeps its colour whatever the sizes are', () => {
   expect(after[0]?.label).toBe('Yard');
 });
 
-test('by camera: past six the rest are grouped as Others, and the colours cycle', () => {
+test('by camera: past six the rest are grouped as Others', () => {
   const streams = Array.from({ length: 9 }, (_, i) => {
     const id = `cam${String(i + 1)}`;
     return [stream(id, 'main', 90 - i * 10), stream(id, 'sub', 1)];
