@@ -28,10 +28,17 @@ public static class PlateOcrFamily
 
     /// <summary>
     /// How much of the box's size is added on each side before reading: the comparison's end-to-end figure was measured with 4 %, and on
-    /// dune crops wider ones read fewer of 61 legible plates exactly (4 %: 22, 8 %: 20, 12 %: 12, 15 %: 3), the plate smaller in
+    /// one camera's crops wider ones read fewer of 61 legible plates exactly (4 %: 22, 8 %: 20, 12 %: 12, 15 %: 3), the plate smaller in
     /// the reader's picture. The levelled read (<see cref="PlateStraightening"/>) adds the same.
     /// </summary>
     public const double CropMargin = 0.04;
+
+    /// <summary>
+    /// How much of the box's width the wide re-read adds on each side (<see cref="IPlateReader.ReadWide"/>). Never the first read: wider
+    /// crops read fewer plates (<see cref="CropMargin"/>). As a second read of one that looks cut short, on one camera's crops, it gave back
+    /// cut region digits (<see cref="PlateTier2Family.Widened"/>).
+    /// </summary>
+    public const double SideMargin = 0.10;
 
     /// <summary>Loads the entry's file. Throws <see cref="DetectorLoadException"/> when the entry lacks its alphabet, slots or pad, or no device takes it.</summary>
     public static IPlateReader Create(ModelEntry entry, string path, DetectorOptions options, CancellationToken cancellation)
@@ -58,15 +65,24 @@ public static class PlateOcrFamily
     public static PlateOutput Decode(ReadOnlySpan<float> probabilities, string alphabet, int slots, char pad) => new(alphabet, pad, slots, probabilities);
 
     /// <summary>The plate's box with <see cref="CropMargin"/> on each side, inside the frame.</summary>
-    public static PixelRect Widen(PixelRect plate, int frameWidth, int frameHeight)
+    public static PixelRect Widen(PixelRect plate, int frameWidth, int frameHeight) =>
+        Grow(plate, plate.Width * CropMargin, plate.Height * CropMargin, frameWidth, frameHeight);
+
+    private static PixelRect Grow(PixelRect plate, double marginX, double marginY, int frameWidth, int frameHeight)
     {
-        double marginX = plate.Width * CropMargin, marginY = plate.Height * CropMargin;
         int x1 = Math.Max(0, (int)Math.Floor(plate.X - marginX));
         int y1 = Math.Max(0, (int)Math.Floor(plate.Y - marginY));
         int x2 = Math.Min(frameWidth, (int)Math.Ceiling(plate.Right + marginX));
         int y2 = Math.Min(frameHeight, (int)Math.Ceiling(plate.Bottom + marginY));
         return new PixelRect(x1, y1, Math.Max(0, x2 - x1), Math.Max(0, y2 - y1));
     }
+
+    /// <summary>
+    /// The plate's box with <see cref="SideMargin"/> of its width on each side and <see cref="CropMargin"/> of its height above and below,
+    /// inside the frame: the wide re-read's crop, for a read the box may have cut short.
+    /// </summary>
+    public static PixelRect WidenToSides(PixelRect plate, int frameWidth, int frameHeight) =>
+        Grow(plate, plate.Width * SideMargin, plate.Height * CropMargin, frameWidth, frameHeight);
 
     /// <summary>
     /// Stretches a part of a packed BGR frame to <paramref name="width"/> × <paramref name="height"/> packed RGB bytes, bilinear with the
@@ -162,6 +178,19 @@ public static class PlateOcrFamily
             }
 
             PlateStraightening.Stretch(frame.Bgr.Span, frame.Width, frame.Height, plate, slope, _image, _entry.InputWidth, _entry.InputHeight);
+            return Infer(_image, cancellation);
+        }
+
+        public PlateOutput? ReadWide(DecodedFrame frame, PixelRect plate, CancellationToken cancellation)
+        {
+            ArgumentNullException.ThrowIfNull(frame);
+            PixelRect part = WidenToSides(plate, frame.Width, frame.Height);
+            if (part.Width <= 0 || part.Height <= 0)
+            {
+                return null;
+            }
+
+            Stretch(frame.Bgr.Span, frame.Width, part, _image, _entry.InputWidth, _entry.InputHeight);
             return Infer(_image, cancellation);
         }
 

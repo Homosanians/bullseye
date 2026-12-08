@@ -53,6 +53,16 @@ public sealed class PlateTier2Family : ITier2Family
     }
 
     /// <summary>
+    /// How sure the reader must be of a read before it can alert (<c>plates.min_confidence</c>): the setting, else its default, 0.6.
+    /// </summary>
+    public static double MinConfidence(IReadOnlyDictionary<string, string> settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return settings.TryGetValue(PlateModule.MinConfidenceSetting, out string? text)
+            && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double least) && double.IsFinite(least) ? least : 0.6;
+    }
+
+    /// <summary>
     /// How much the track's box is widened on each side, as a share of its size, for a plate to count as lying on it: the sub-stream
     /// box mapped onto the main picture is a little off, more so for a moving car.
     /// </summary>
@@ -209,6 +219,54 @@ public sealed class PlateTier2Family : ITier2Family
         return levelled.Format is not null && plain.Format is null ? levelled : null;
     }
 
+    /// <summary>
+    /// The least <see cref="PlateDecoder.Incomplete"/> of a fitted read that is read again wide (<see cref="IPlateReader.ReadWide"/>). Measured
+    /// on real plate crops, 0.02 passed no exact read and caught the cut ones; most plates are read once.
+    /// </summary>
+    public const double CutSuspected = 0.02;
+
+    /// <summary>
+    /// Which read to keep after a wide re-read, and whether it is unsure:
+    /// <list type="bullet">
+    /// <item>the wide read fits and the kept one fits nothing: the wide read, unsure, since only a crop wider than the box fitted it;</item>
+    /// <item>the wide read is the kept one with one more character after it (the region's cut digit), in the same format: the wide read,
+    /// sure, so it can alert; unsure when the reader was less sure of the extra character than <paramref name="extraLeast"/>
+    /// (<c>plates.min_confidence</c>). Measured on one camera's crops, the 4 such reads were all right, their extra characters at 0.51
+    /// to 0.89; with a tenth of each box cut off, the one wrong one's was at 0.51;</item>
+    /// <item>the two fit but read otherwise: the kept one, unsure;</item>
+    /// <item>otherwise (the same read, a wide read cut shorter, or one that fits nothing): the kept one, as it was.</item>
+    /// </list>
+    /// Measured on a month of one camera's crops (66 known tracks), it read 3 more plates exactly, all sure, and 3 fewer wrongly sure; with a
+    /// tenth of each box cut off, 3 more exactly and 5 fewer wrongly sure. The longer read stored unsure instead read no fewer wrongly
+    /// sure and 3 fewer sure. Pure.
+    /// </summary>
+    /// <param name="extraLeast">The least probability of a longer wide read's extra character for it to be taken sure.</param>
+    public static (bool TakeWide, bool Unsure) Widened(PlateDecoded kept, PlateDecoded wide, double extraLeast = 0)
+    {
+        ArgumentNullException.ThrowIfNull(kept);
+        ArgumentNullException.ThrowIfNull(wide);
+        if (wide.Format is null)
+        {
+            return (false, false);
+        }
+
+        if (kept.Format is null)
+        {
+            return (true, true);
+        }
+
+        string plain = kept.Read.Text, wider = wide.Read.Text;
+        if (wider == plain || (plain.Length > wider.Length && plain.StartsWith(wider, StringComparison.Ordinal)))
+        {
+            return (false, false);
+        }
+
+        // Only the kept read's own format may take the longer read sure: another country's longer plate is a different read.
+        return wide.Format == kept.Format && wider.Length == plain.Length + 1 && wider.StartsWith(plain, StringComparison.Ordinal)
+            ? (true, wide.Read.Slots[plain.Length].Confidence < extraLeast)
+            : (false, true);
+    }
+
     /// <summary>The fewest single-character insertions, deletions and substitutions that turn one text into the other.</summary>
     private static int Distance(string a, string b)
     {
@@ -281,7 +339,8 @@ public sealed class PlateTier2Family : ITier2Family
     /// A read's value as the module stores it: <c>{"text": ..., "format": ..., "country": ...}</c>, the format's id and its country; a read
     /// that fits no format has the format <c>unknown</c> and no country. A read another reader than the job's fixed-slot one decided
     /// (<paramref name="decider"/>) names it (<c>reader</c>, <c>readerVersion</c>), and says <c>"calibrated": false</c> while that reader's
-    /// gate is uncalibrated, so the UI can say so. A read some frame of which only its levelled read or its look-alikes fitted says <c>"unsure": true</c>
+    /// gate is uncalibrated, so the UI can say so. A read some frame of which only its levelled read, its wide re-read or its look-alikes fitted, or whose wide re-read read
+    /// another plate, says <c>"unsure": true</c>
     /// (<paramref name="unsure"/>, <see cref="PlateModule.UnsureKey"/>). A consensus read says how many frames were pooled into it
     /// (<paramref name="consensus"/>, <see cref="PlateModule.ConsensusKey"/>).
     /// </summary>
@@ -315,7 +374,8 @@ public sealed class PlateTier2Family : ITier2Family
             }
         }
 
-        // Only a levelled read or the look-alikes fitted a format: kept, but the ingest holds it low, so it never alerts (Levelled).
+        // Only a levelled or wide re-read or the look-alikes fitted a format, or the wide re-read read another plate: kept, but the ingest
+        // holds it low, so it never alerts (Levelled, Widened).
         if (unsure)
         {
             value[PlateModule.UnsureKey] = true;
@@ -356,7 +416,7 @@ public sealed class PlateTier2Family : ITier2Family
             PlateDecoded decoded;
             SlotRead slot;
             PlateDecider? decider;
-            bool unsure;
+            bool unsure, doubted;
             while (true)
             {
                 if (Pick(left, frame.Target, frame.Reach) is not { } picked)
@@ -368,7 +428,11 @@ public sealed class PlateTier2Family : ITier2Family
                 plate = picked;
                 PlateOutput output = stages.Reader.Read(frame.Frame, plate.Rect, cancellation);
                 decoded = PlateDecoder.Decode(output, enabled);
+
+                // Unsure: only a re-read or the look-alikes fitted it, no proof of a plate. Doubted: it fitted plainly, but the wide re-read read
+                // another plate. Both are stored unsure; only the first counts as no plate on a learned place.
                 unsure = false;
+                doubted = false;
 
                 // A plain read that fits no format is read again levelled when the plate is tilted (Levelled); the kept read's slots
                 // are the ones the consensus pools. A plain read that fits is never read again, so a well-read plate costs nothing more.
@@ -379,6 +443,33 @@ public sealed class PlateTier2Family : ITier2Family
                     output = levelled;
                     decoded = better;
                     unsure = true;
+                }
+
+                // A plain read that fits but whose reader saw a character after it, or that fits nothing, is read again from a crop
+                // wider to its sides: the box may have cut the plate's end off (Widened). A read the reader was sure ended is read once.
+                if (!unsure
+                    && (decoded.Format is null || PlateDecoder.Incomplete(output, decoded) > CutSuspected)
+                    && stages.Reader.ReadWide(frame.Frame, plate.Rect, cancellation) is { } wide)
+                {
+                    PlateDecoded wider = PlateDecoder.Decode(wide, enabled);
+                    (bool take, bool doubt) = Widened(decoded, wider, MinConfidence(frame.Settings));
+
+                    // A plain fit stays proof of a plate on a learned place, however the wide read doubts it; a fit only the wide read
+                    // made is none.
+                    if (decoded.Format is null)
+                    {
+                        unsure = doubt;
+                    }
+                    else
+                    {
+                        doubted = doubt;
+                    }
+
+                    if (take)
+                    {
+                        output = wide;
+                        decoded = wider;
+                    }
                 }
 
                 slot = new SlotRead(output, decoded.Gap, enabled);
@@ -399,7 +490,7 @@ public sealed class PlateTier2Family : ITier2Family
 
                 // A box on a learned place is read first: one that fits an enabled format plainly is a real plate there (a car parked on the place),
                 // kept so the control host un-learns the place. One that fits none is the on-screen text: set aside, the place reported, and
-                // the rest chosen among again, so a real plate in the same frame still wins. A fit only the levelled read made (unsure) is
+                // the rest chosen among again, so a real plate in the same frame still wins. A fit only the levelled or wide re-read made (unsure) is
                 // no proof of a plate, so it counts as fitting none here.
                 if ((decoded.Format is null || unsure) && IgnoredAt(plate, frame) is { } place)
                 {
@@ -417,8 +508,8 @@ public sealed class PlateTier2Family : ITier2Family
                 return [];
             }
 
-            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format, decider, unsure: unsure), decoded.Read.Confidence, plate.Rect);
-            _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format), decider, slot, plate.Score, unsure));
+            var finding = new Tier2Finding(PlateModule.Kind, ValueJson(text, decoded.Format, decider, unsure: unsure || doubted), decoded.Read.Confidence, plate.Rect);
+            _reads.AddOrUpdate(finding, new Decoded(decoded, decoded.Format is null ? int.MaxValue : IndexOf(enabled, decoded.Format), decider, slot, plate.Score, unsure || doubted));
             return [finding];
         }
 

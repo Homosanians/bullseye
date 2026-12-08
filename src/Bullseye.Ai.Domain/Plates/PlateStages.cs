@@ -36,6 +36,12 @@ public interface IPlateReader : IDisposable
     /// reader does not level plates. The family keeps whichever of the two reads fits a format, the surer when both do.
     /// </summary>
     PlateOutput? ReadLevelled(DecodedFrame frame, PixelRect plate, CancellationToken cancellation) => null;
+
+    /// <summary>
+    /// Reads the plate again from a crop wider to its sides, for a read the box may have cut short; null when the reader does not read
+    /// wide. The family decides which read to keep (<see cref="PlateTier2Family.Widened"/>).
+    /// </summary>
+    PlateOutput? ReadWide(DecodedFrame frame, PixelRect plate, CancellationToken cancellation) => null;
 }
 
 /// <summary>
