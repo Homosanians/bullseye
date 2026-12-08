@@ -1338,15 +1338,15 @@ export function WantedCameraSettingsCard({ scope }: SectionProps) {
 }
 
 export const RETURN_HOME_INFO =
-  'A PTZ camera goes back to its home position after this many seconds without anyone controlling it. 0 means never. It gives way to anyone who takes control.';
+  'A PTZ camera goes back to its home position after this many seconds without anyone controlling it. 0 means never, except that a camera that can’t say where it points still counts as home after 5 minutes. It gives way to anyone who takes control.';
 
 /** The same row for a camera with no way home: it goes home by itself, and Bullseye only counts it home. */
 export const RETURN_HOME_OWN_INFO =
-  'This camera goes home by itself, as set up in its own app; Bullseye sends it nothing. After this many seconds with no move, Bullseye counts it home and its zones apply again, so set the same time as the camera’s own return. 0 means never: its zones stay paused after every move.';
+  'This camera goes home by itself, as set up in its own app; Bullseye sends it nothing. After this many seconds with no move, Bullseye counts it home and its zones apply again, so set the same time as the camera’s own return. 0 means never for a camera that knows where it points; this one can’t say, so at 0 Bullseye still counts it home after 5 minutes with no move.';
 
 /**
  * Whether the camera's Return home after idle is set (above 0), as shown, edits included. For a camera with no way home it is what counts the camera
- * home after a move: at 0 its zones stay paused after every move.
+ * home after a move: at 0 it is still counted home after 5 minutes (`PtzIdleHome`), its zones paused until then.
  */
 export function idleTimeSet(scope: SettingsScope): boolean {
   const seconds = current(scope, 'ptz.return_home_after');

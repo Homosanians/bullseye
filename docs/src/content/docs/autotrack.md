@@ -197,7 +197,7 @@ It is given up after 30 seconds.
 
 **Return home after idle** (`ptz.return_home_after`, see [PTZ cameras](ptz.md#home-and-away))
 starts counting once a follow lets the camera go. So a camera that went back to a return preset is
-still sent home once it has been idle that long.
+still sent home once it has been idle that long. At 0 a camera with position never returns this way; one with no position is still counted home after 5 minutes.
 
 ## Events from a follow
 

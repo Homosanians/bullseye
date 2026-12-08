@@ -8,7 +8,7 @@ namespace Bullseye.Control.Host.Ptz;
 
 /// <summary>
 /// The cameras whose PTZ controls were switched off (<c>ptz.enabled</c>) while away from home, and are not fixed yet: going home, or not known to be home
-/// (the way home failed or there is none) until a person says it is ("It's home, resume zones" on Live), or, with no way home, until its idle time ran out. Until then the camera still counts as away, its zones paused, as a
+/// (the way home failed or there is none): with no way home, until its idle time ran out (<see cref="PtzIdleHome.ReturnHomeAfter"/>). Until then the camera still counts as away, its zones paused, as a
 /// PTZ camera's are. Kept in memory, as the home tracker's state is.
 /// </summary>
 public sealed class PtzParking
@@ -22,7 +22,7 @@ public sealed class PtzParking
     /// <summary>The camera's switch is off but it is not fixed yet: it is going home, or its position is unknown.</summary>
     public bool Holds(string cameraId) => _cameras.ContainsKey(cameraId);
 
-    /// <summary>The camera's switch is off and it could not be taken home: it stays away until a person says it is home.</summary>
+    /// <summary>The camera's switch is off and it could not be taken home: it stays away until it is counted home.</summary>
     public bool Unknown(string cameraId) => _cameras.TryGetValue(cameraId, out bool going) && !going;
 
     internal void Going(string cameraId) => Set(cameraId, true);
@@ -57,7 +57,7 @@ public sealed partial class PtzService
     /// <summary>
     /// Takes a camera whose PTZ controls were just switched off home, through the move home (its own home, or the home Bullseye keeps), as the box: its
     /// zones apply only once it is there. One that can't be taken home, or has no way home at all (<see cref="PtzCapabilities.NoWayHome"/>: it is sent
-    /// nothing), stays "position unknown" until a person says it is home; one with no way home is also counted home once its idle time ran out
+    /// nothing), stays "position unknown"; one with no way home is counted home once its idle time ran out
     /// (<see cref="PtzIdleHome"/>). True when it is home. Never throws for the camera's sake.
     /// </summary>
     public async Task<bool> ReturnSwitchedOffAsync(string cameraId, CancellationToken cancellationToken)

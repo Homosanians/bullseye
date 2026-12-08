@@ -16,12 +16,24 @@ namespace Bullseye.Control.Host.Ptz;
 public sealed class PtzIdleHome(PtzLeases leases, PtzService service, PtzSessions sessions, SettingsStore settings, CameraStore cameras, PtzOptions options, TimeProvider time, ILoggerFactory loggers) : BackgroundService
 {
     /// <summary>
+    /// How long a camera with no way home waits to be counted home when its <c>ptz.return_home_after</c> is 0. Its zones pause after every move Bullseye
+    /// makes and no person can say it is home, so 0 can't mean never for it: its zones would stay paused for good. Five minutes is longer than a camera's
+    /// own return usually takes, and short enough that its zones are not off for long. No setting fits: <c>ptz.return_home_after</c> is the one, and 0 is
+    /// its "never" for a camera that knows where it points.
+    /// </summary>
+    public static readonly TimeSpan NoWayHomeFallback = TimeSpan.FromMinutes(5);
+
+    /// <summary>
     /// The idle time after which a camera is sent home, or counted home with no way home, from its resolved settings (<c>ptz.return_home_after</c>,
-    /// <c>ptz.enabled</c>); null when nothing happens after idle: the time is 0, or its PTZ controls are off and it has a way home. Live's countdown
-    /// (<see cref="PtzService"/>'s capabilities) reads the same rule.
+    /// <c>ptz.enabled</c>); null when nothing happens after idle: the time is 0 on a camera that knows where it points, or its PTZ controls are off and it
+    /// has a way home. A camera with no way home is never left paused for good: at 0 it is counted home after <see cref="NoWayHomeFallback"/>. Live's
+    /// countdown (<see cref="PtzService"/>'s capabilities) reads the same rule.
     /// </summary>
     public static TimeSpan? ReturnHomeAfter(TimeSpan after, bool ptzEnabled, bool noWayHome) =>
-        after <= TimeSpan.Zero || (!ptzEnabled && !noWayHome) ? null : after;
+        !ptzEnabled && !noWayHome ? null
+        : after > TimeSpan.Zero ? after
+        : noWayHome ? NoWayHomeFallback
+        : null;
 
     private readonly ILogger _logger = loggers.CreateLogger(ControlLog.ApiCategory);
 

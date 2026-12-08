@@ -1282,7 +1282,7 @@
   },
   "ptzHome": {
     "noWayHome": "Bullseye has no home for this camera: it can't say where it points, and its own home did not pass the PTZ test. Set where it goes home, and when, in the camera's own app.",
-    "noIdleTime": "Set Return home after idle to the camera’s own return time, or its zones stay paused after every move."
+    "noIdleTime": "Set Return home after idle to the camera’s own return time. At 0 Bullseye counts it home only after 5 minutes with no move, and its zones stay paused until then."
   },
   "ptzSwitch": {
     "label": "PTZ controls",

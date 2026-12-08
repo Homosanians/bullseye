@@ -14,7 +14,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 /// <summary>
 /// A camera that can't say where it points and whose own home did not pass the test: Bullseye has no home for it and does not follow with it. It
 /// goes home by itself, as set up in the camera's own app. Presets and manual moves stay; a move Bullseye sent leaves its position unknown, its zones
-/// paused, until it has been left alone for its idle time (when its own return has brought it home) or a person says it is home. A camera that reports where it points, or whose home works, is as before.
+/// paused, until it has been left alone for its idle time, or five minutes when that is 0 (when its own return has brought it home). A camera that reports where it points, or whose home works, is as before.
 /// </summary>
 public partial class PtzApiTests
 {

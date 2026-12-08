@@ -569,7 +569,7 @@ test('a camera with no way home says it goes home by itself and when its zones r
   expect(zones).not.toHaveTextContent(/stay paused after every move/);
 });
 
-test('a camera with no way home and no idle time warns that its zones stay paused after every move', async () => {
+test('a camera with no way home and no idle time warns that its zones stay paused for 5 minutes after every move', async () => {
   const { zones } = await openZones('yard', {
     before: (client) => {
       noWayHome(client);
@@ -579,7 +579,7 @@ test('a camera with no way home and no idle time warns that its zones stay pause
   const button = await within(zones).findByRole('button', { name: GO_HOME_NAME });
   await waitFor(() => {
     expect(button).toHaveAccessibleDescription(
-      /set it to the camera’s own return time, or its zones stay paused after every move/,
+      /set it to the camera’s own return time\. Until then Bullseye counts it home only after 5 minutes with no move/,
     );
   });
 });

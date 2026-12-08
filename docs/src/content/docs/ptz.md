@@ -32,7 +32,7 @@ camera with PTZ controls switched off is never away, so its zones always apply. 
 [Zones and masks](zones.md#while-a-camera-is-turned).
 
 **Return home after idle** sends the camera home after that many seconds without anyone controlling it
-(0, the default, never does). The key is `ptz.return_home_after`, 0 to 3600 seconds, for all cameras
+(0, the default, never does; a camera that can't say where it points is still counted home after 5 minutes, see below). The key is `ptz.return_home_after`, 0 to 3600 seconds, for all cameras
 or per camera. The move home gives way to anyone else: it never interrupts a person or a follow.
 
 ## Who controls the camera
@@ -57,7 +57,7 @@ finds this in the camera's self-test. Such a camera has **no home in Bullseye**:
 
 - Live shows no **Home** button, and going home or setting home is refused.
 - **Return home after idle** sends it nothing. It is the time after which Bullseye counts the camera
-  home again (see below), so set it to the same time as the camera's own return.
+  home again (see below), so set it to the same time as the camera's own return. At 0 it is counted home after 5 minutes.
 - Switched off away from home (see [Switching PTZ off](#ptz-controls-switching-ptz-off)), it is sent
   nothing and is counted home the same way.
 - It has no autotrack: no switch, no **Pick a target**, and no follow starts on it by itself (see
@@ -78,8 +78,9 @@ time again. On Live the PTZ button carries a small warning dot while the zones a
 computer and on a phone alike. Its tooltip says when they resume, "Zones resume in 1:23", counting down
 to that moment. Nothing else is shown, and nothing is drawn over the picture, so the camera's own clock
 stays readable. A camera with PTZ switched off has no PTZ button, so it shows no dot. With the time at
-0, the default, nothing counts down: the tooltip says "Zones paused", and the zones stay paused after
-every move. Its PTZ card and **Zones** tab warn about this until the time is set. Moves made outside
+0, the default, the camera never returns by Bullseye's word, but one with no position still counts as
+home after 5 minutes with no move, so its zones never stay paused for good; the tooltip counts down
+to that. Its PTZ card and **Zones** tab warn about this until the time is set. Moves made outside
 Bullseye, such as in the camera's own app or by its patrol, are not seen at all.
 
 A camera that reports where it points, or whose own home works, is not affected: it goes home as
@@ -98,7 +99,7 @@ controls** off in its **PTZ** card and save. The camera then counts as a fixed c
 
 A camera switched off while it is away from home goes home first, the way it always goes home (its
 own home, or the home Bullseye keeps), and its zones stay paused until it is there. If it can't go
-home, its zones stay paused. One with no home in Bullseye (see [Cameras that can't say where they
+home, its zones stay paused until it is counted home. One with no home in Bullseye (see [Cameras that can't say where they
 point](#cameras-that-cant-say-where-they-point)) is sent nothing, and is counted home once its
 **Return home after idle** time has passed with no move. Once switched off, nothing moves it: a move
 from another Live tab, a rule or autotrack is refused.
