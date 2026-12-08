@@ -3651,6 +3651,67 @@
         }
       }
     },
+    "/api/v1/devices/{id}/streams/{role}/encoder/by-hand": {
+      "delete": {
+        "tags": [
+          "Devices"
+        ],
+        "operationId": "FollowWantedVideoCodecs",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/adoptions/{id}/streams/{role}/encoder": {
       "get": {
         "tags": [
@@ -38640,6 +38701,12 @@
           "shared": {
             "type": "boolean",
             "default": false
+          },
+          "videoByHand": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

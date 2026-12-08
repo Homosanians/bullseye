@@ -55,7 +55,7 @@ namespace Bullseye.Control.Host.Store;
 public sealed class ControlDatabase : IDisposable
 {
     public const string FileName = "control.sqlite";
-    public const int SchemaVersion = 38;
+    public const int SchemaVersion = 39;
 
     private const string SiteIdKey = "site_id";
     private const string SchemaVersionKey = "schema_version";
@@ -1030,6 +1030,12 @@ public sealed class ControlDatabase : IDisposable
             language TEXT,
             updated_ms INTEGER NOT NULL
         ) WITHOUT ROWID;
+        """,
+
+        // 39: The video codec a user set by hand on a stream, null for none: the wanted codecs of the settings leave that stream alone.
+        """
+        ALTER TABLE cameras ADD COLUMN main_video_by_hand TEXT;
+        ALTER TABLE cameras ADD COLUMN sub_video_by_hand TEXT;
         """,
     ];
 

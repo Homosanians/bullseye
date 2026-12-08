@@ -403,6 +403,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "The {Role} stream of camera {Camera} offers none of the wanted {Kind} codecs; it is left as it is")]
     public static partial void WantedCodecNoneOffered(ILogger logger, string camera, string role, string kind);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "The {Role} stream of camera {Camera} keeps the video codec set by hand ({Codec}); the wanted codecs leave it alone")]
+    public static partial void WantedCodecKeptByHand(ILogger logger, string camera, string role, string codec);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "The {Role} stream audio of camera {Camera} was set by {User}: {Changes}; {Differences} not taken as asked; restart expected: {Restart}")]
     public static partial void AudioEncoderSet(ILogger logger, string camera, string role, string user, string changes, int differences, bool restart);
 

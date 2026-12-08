@@ -575,6 +575,8 @@ export interface ApiClient {
     role: StreamRole,
     change: EncoderValues,
   ): Promise<EncoderApplied>;
+  /** Lets go of the codec set by hand on a stream: the next refresh applies the wanted codecs to it again. */
+  followWantedVideoCodecs(deviceId: string, role: StreamRole): Promise<void>;
   /** Measurements of one stream for the stats overlay: the box's side of a freeze. */
   getStreamStats(deviceId: string, role: StreamRole): Promise<StreamStats>;
   /** What the PTZ panel may offer for a camera; `hasPtz` false is "No PTZ". */
@@ -1133,6 +1135,7 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET devices/{id}/streams/{role}/stats': isStreamStats,
   'GET devices/{id}/streams/{role}/encoder': isStreamEncoder,
   'PUT devices/{id}/streams/{role}/encoder': isEncoderApplied,
+  'DELETE devices/{id}/streams/{role}/encoder/by-hand': null,
   'GET adoptions/{id}/streams/{role}/encoder': isStreamEncoder,
   'PUT adoptions/{id}/streams/{role}/encoder': isEncoderApplied,
   'POST devices/{id}/certificate': isDevice,
@@ -1776,6 +1779,15 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
             undefined,
             role,
           );
+    },
+    async followWantedVideoCodecs(deviceId, role) {
+      await call(
+        'DELETE devices/{id}/streams/{role}/encoder/by-hand',
+        deviceId,
+        undefined,
+        undefined,
+        role,
+      );
     },
     getStreamStats(deviceId, role) {
       return call('GET devices/{id}/streams/{role}/stats', deviceId, undefined, undefined, role);

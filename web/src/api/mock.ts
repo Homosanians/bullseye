@@ -1007,6 +1007,8 @@ export function createMockControlPlane(
     problem(409, 'This camera is not deleted', { type: PROBLEM_CAMERA_NOT_DELETED });
   /** The cameras' video encoders (wizard step 6). The router puts a route's `{role}` in the query. */
   const encoders = createMockEncoders();
+  // The video codec set by hand per device stream (`id:role`).
+  const videoByHand = new Map<string, string>();
   const roleOf = (query: URLSearchParams): 'main' | 'sub' =>
     query.get('role') === 'sub' ? 'sub' : 'main';
   /** The cameras' PTZ. The router puts a route's `{key}` in the query. */
@@ -2202,12 +2204,32 @@ export function createMockControlPlane(
 
     'GET devices/{id}/streams/{role}/encoder': (_request, id, query) => {
       if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
-      return ok(200, encoders.read(`device:${id}`, roleOf(query)));
+      const role = roleOf(query);
+      return ok(200, {
+        ...encoders.read(`device:${id}`, role),
+        videoByHand: videoByHand.get(`${id}:${role}`) ?? null,
+      });
     },
 
     'PUT devices/{id}/streams/{role}/encoder': (request, id, query) => {
       if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
-      return tuned(encoders.apply(`device:${id}`, roleOf(query), request));
+      const role = roleOf(query);
+      const outcome = encoders.apply(`device:${id}`, role, request);
+      // A codec the camera took is the stream's hand choice: the wanted codecs leave it alone.
+      if (
+        outcome.kind === 'applied' &&
+        request.encoding &&
+        !outcome.applied.differences.some((difference) => difference.field === 'encoding')
+      ) {
+        videoByHand.set(`${id}:${role}`, request.encoding);
+      }
+      return tuned(outcome);
+    },
+
+    'DELETE devices/{id}/streams/{role}/encoder/by-hand': (_request, id, query) => {
+      if (!devices.some((candidate) => candidate.id === id)) return deviceMissing();
+      videoByHand.delete(`${id}:${roleOf(query)}`);
+      return noContent;
     },
 
     'GET adoptions/{id}/streams/{role}/encoder': (_request, id, query) => {

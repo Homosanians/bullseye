@@ -219,6 +219,13 @@ public sealed class CameraRefresh(CameraStore cameras, SettingsStore settings, A
     /// <summary>Reads the stream's video encoder and sets it to the first wanted codec it offers, when it holds another. A failure leaves the stream as it is.</summary>
     private async Task SwitchVideoAsync(CameraRecord camera, string role, TuneTarget target, IReadOnlyList<string> wanted, CancellationToken cancellation)
     {
+        // A codec a user chose for this stream by hand wins: the encoder is not even read.
+        if (cameras.VideoCodecByHand(camera.Id, role) is { } byHand)
+        {
+            ControlLog.WantedCodecKeptByHand(_log, camera.Id, role, byHand);
+            return;
+        }
+
         WantedCodec pick;
         try
         {

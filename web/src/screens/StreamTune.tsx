@@ -317,6 +317,14 @@ export interface Tuner {
   readAt: number | null;
   /** Reads the camera again now, dropping the kept reading and any unapplied change. */
   refresh: () => void;
+  /** The video codec set on this stream by hand, which the wanted codecs leave alone; null for none. */
+  byHand: string | null;
+  /** True while the hand-set codec is being let go. */
+  following: boolean;
+  /** Why letting go of the hand-set codec did not go through, or null. */
+  followFailure: string | null;
+  /** Lets go of the hand-set codec: the next refresh applies the wanted codecs to this stream again. */
+  followWanted: () => Promise<void>;
 }
 
 export { ENCODER_READ_FOR_MS };
@@ -357,6 +365,8 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
   const [failure, setFailure] = useState<string | null>(null);
   const [adjusted, setAdjusted] = useState<string[]>([]);
   const [serverProblems, setServerProblems] = useState<Partial<Record<Field, string>>>({});
+  const [following, setFollowing] = useState(false);
+  const [followFailure, setFollowFailure] = useState<string | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
@@ -409,6 +419,35 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
     setReads((count) => count + 1);
   }, [api, cacheKey]);
 
+  // What the box keeps as the stream's hand-set codec, shown and kept for the next reading.
+  const keepByHand = useCallback(
+    (videoByHand: string | null) => {
+      setLoad((was) =>
+        was.status === 'ready' ? { ...was, encoder: { ...was.encoder, videoByHand } } : was,
+      );
+      const kept = readingsOf(api).get(cacheKey);
+      if (kept)
+        readingsOf(api).set(cacheKey, { ...kept, encoder: { ...kept.encoder, videoByHand } });
+    },
+    [api, cacheKey],
+  );
+
+  const followWanted = useCallback(async () => {
+    const current = ownerRef.current;
+    if (!('device' in current)) return;
+    setFollowing(true);
+    setFollowFailure(null);
+    try {
+      await api.followWantedVideoCodecs(current.device, role);
+      keepByHand(null);
+    } catch (error) {
+      const message = describeError(error);
+      setFollowFailure(message.detail ? `${message.title}. ${message.detail}` : message.title);
+    } finally {
+      setFollowing(false);
+    }
+  }, [api, role, keepByHand]);
+
   const encoder = load.status === 'ready' ? load.encoder : null;
   const codec = encoder ? codecOf(encoder, draft) : undefined;
   const change = useMemo(() => changeOf(base, draft), [base, draft]);
@@ -456,6 +495,13 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
       if (answer.readBack === null) readingsOf(api).delete(cacheKey);
       else if (kept)
         readingsOf(api).set(cacheKey, { ...kept, encoder: { ...kept.encoder, current: held } });
+      // A codec the camera took on a camera Bullseye keeps is its hand choice: the wanted codecs leave it alone.
+      if (
+        'device' in ownerRef.current &&
+        change.encoding &&
+        !answer.differences.some((difference) => difference.field === 'encoding')
+      )
+        keepByHand(change.encoding);
       return answer;
     } catch (error) {
       const message = describeError(error);
@@ -472,7 +518,7 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
     } finally {
       setApplying(false);
     }
-  }, [api, role, change, base, cacheKey]);
+  }, [api, role, change, base, cacheKey, keepByHand]);
 
   const revert = useCallback(() => {
     setDraft(toDraft(base));
@@ -500,6 +546,10 @@ export function useStreamEncoder(owner: EncoderOwner, role: StreamRole, enabled 
     revert,
     readAt,
     refresh,
+    byHand: encoder?.videoByHand ?? null,
+    following,
+    followFailure,
+    followWanted,
   };
 }
 
@@ -656,19 +706,35 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
       }
     >
       {measuredLine && <SettingNote>Measured now: {measuredLine}.</SettingNote>}
-      {wanted && (
+      {wanted && tuner.byHand !== null ? (
+        <SettingRow
+          label="Wanted video codecs"
+          labelFor="group"
+          info="A codec set by hand on this stream stays. Follow the wanted codecs to let the next refresh set this stream from the wanted list again."
+          note={tuner.followFailure ?? `Set by hand to ${codecLabel(tuner.byHand)}.`}
+        >
+          <Button
+            waiting={tuner.following}
+            onClick={() => {
+              void tuner.followWanted();
+            }}
+          >
+            Follow the wanted codecs
+          </Button>
+        </SettingRow>
+      ) : wanted ? (
         <SettingNote>
           Wanted video codecs:{' '}
           {wantedLine(
             pickWanted(
               wanted,
               encoder.options.map((options) => options.encoding),
-              encoder.current?.encoding,
+              tuner.base.encoding,
             ),
           )}
           .
         </SettingNote>
-      )}
+      ) : null}
       {encoder.shared && (
         <SettingNote>
           {`This setting is shared with the ${tuner.role === 'main' ? 'sub' : 'main'} stream on this camera: a change here changes both.`}

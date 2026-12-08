@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Adoption;
@@ -99,6 +100,42 @@ public class WantedCodecAdoptionTests
         IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(rig.Host);
         Assert.Contains(rows, row => row.Description == "The server set the main stream video of Gate to H.264 (wanted camera settings).");
         Assert.Contains(rows, row => row.Description == "The server set the sub stream video of Gate to H.264 (wanted camera settings).");
+    }
+
+    [Fact]
+    public async Task A_video_codec_set_by_hand_wins_over_the_wanted_list_and_the_other_stream_still_follows_it()
+    {
+        await using AudioEncoderApiTests.Rig rig = await AudioEncoderApiTests.HostAsync(SimulatedCamera.Cam2);
+        WantGlobally(rig.Host, video: ["H264", "H265"]);
+        using (HttpResponseMessage set = await rig.Host.Client.PutAsJsonAsync("api/v1/devices/gate/streams/main/encoder", new { encoding = "H265" }))
+        {
+            Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        }
+
+        using HttpResponseMessage response = await rig.Host.Client.PostAsync("api/v1/devices/gate/audio/refresh", null);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("H265", await VideoEncodingAsync(rig.Host, "main"));
+        Assert.Equal("H264", await VideoEncodingAsync(rig.Host, "sub"));
+    }
+
+    [Fact]
+    public async Task A_stream_told_to_follow_the_wanted_codecs_again_loses_its_hand_choice_and_the_next_refresh_applies_the_list()
+    {
+        await using AudioEncoderApiTests.Rig rig = await AudioEncoderApiTests.HostAsync(SimulatedCamera.Cam2);
+        WantGlobally(rig.Host, video: ["H264", "H265"]);
+        using (HttpResponseMessage set = await rig.Host.Client.PutAsJsonAsync("api/v1/devices/gate/streams/main/encoder", new { encoding = "H265" }))
+        {
+            Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        }
+
+        using HttpResponseMessage follow = await rig.Host.Client.DeleteAsync("api/v1/devices/gate/streams/main/encoder/by-hand");
+        using HttpResponseMessage response = await rig.Host.Client.PostAsync("api/v1/devices/gate/audio/refresh", null);
+
+        Assert.Equal(HttpStatusCode.NoContent, follow.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("H264", await VideoEncodingAsync(rig.Host, "main"));
+        Assert.Null(rig.Host.Services.GetRequiredService<CameraStore>().VideoCodecByHand("gate", "main"));
     }
 
     [Fact]
