@@ -1,0 +1,248 @@
+using Bullseye.Diagnostics;
+using Bullseye.Tests.Unit.ControlHost;
+
+namespace Bullseye.Tests.Unit.Diagnostics;
+
+/// <summary>
+/// Old host log files go by age; the live files, every name that is not exactly a rotated log, a crash report or a dump, and
+/// anything outside the logs directory or deeper than <c>crash/</c> are never deleted.
+/// </summary>
+public sealed class HostLogPrunerTests : IDisposable
+{
+    private static readonly DateTimeOffset Now = new(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
+    private const int Days = 7;
+    private static readonly string[] Sources = ["control", "media", "ai", "supervisor"];
+
+    private readonly string _root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "bullseye-prune-" + Guid.NewGuid().ToString("N"))).FullName;
+
+    private string Logs => Path.Combine(_root, "logs");
+
+    private string Crash => Path.Combine(Logs, "crash");
+
+    public HostLogPrunerTests() => Directory.CreateDirectory(Logs);
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_root))
+        {
+            foreach (string file in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
+            {
+                File.SetAttributes(file, FileAttributes.Normal);
+            }
+
+            Directory.Delete(_root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Old_rotated_files_go()
+    {
+        string old = Aged(Path.Combine(Logs, "media.2.jsonl"), 8);
+        string young = Aged(Path.Combine(Logs, "media.1.jsonl"), 6);
+
+        IReadOnlyList<string> deleted = HostLogPruner.Prune(Logs, Now, Days);
+
+        Assert.False(File.Exists(old));
+        Assert.True(File.Exists(young));
+        Assert.Equal([old], deleted);
+    }
+
+    [Fact]
+    public void Every_source_rotates_away()
+    {
+        string[] paths = [.. Sources.Select(source => Aged(Path.Combine(Logs, source + ".12.jsonl"), 8))];
+
+        IReadOnlyList<string> deleted = HostLogPruner.Prune(Logs, Now, Days);
+
+        Assert.All(paths, path => Assert.False(File.Exists(path)));
+        Assert.Equal(paths.Order(StringComparer.Ordinal), deleted.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void The_live_file_is_never_deleted()
+    {
+        string[] live = [.. Sources.Select(source => Aged(Path.Combine(Logs, source + ".jsonl"), 100))];
+
+        IReadOnlyList<string> deleted = HostLogPruner.Prune(Logs, Now, 1);
+
+        Assert.All(live, path => Assert.True(File.Exists(path)));
+        Assert.Empty(deleted);
+    }
+
+    [Fact]
+    public void Files_that_do_not_match_are_never_deleted()
+    {
+        string[] kept =
+        [
+            Aged(Path.Combine(Logs, "notes.txt"), 100),
+            Aged(Path.Combine(Logs, "media.jsonl.bak"), 100),
+            Aged(Path.Combine(Logs, "camera.1.jsonl"), 100),
+            Aged(Path.Combine(Logs, "media.1.jsonl.tmp"), 100),
+            Aged(Path.Combine(Logs, "media.0.jsonl"), 100),
+            Aged(Path.Combine(Logs, "media.01.jsonl"), 100),
+            Aged(Path.Combine(Logs, "MEDIA.2.jsonl"), 100),
+            Aged(Path.Combine(Logs, "x.media.2.jsonl"), 100),
+            Aged(Path.Combine(Logs, "x.dmp"), 100),
+            Aged(Path.Combine(Logs, "x.crash.json"), 100),
+            Aged(Path.Combine(Crash, "media.2.jsonl"), 100),
+            Aged(Path.Combine(Crash, "a.dmpx"), 100),
+            Aged(Path.Combine(Crash, "a.crash.json.bak"), 100),
+            Aged(Path.Combine(Crash, "a.crash.jsonx"), 100),
+            Aged(Path.Combine(Crash, "sub", "old.crash.json"), 100),
+            Aged(Path.Combine(Crash, "sub", "old.dmp"), 100),
+            Aged(Path.Combine(Logs, "other", "media.2.jsonl"), 100),
+        ];
+        string folder = Path.Combine(Logs, "media.3.jsonl");
+        Directory.CreateDirectory(folder);
+        Directory.SetLastWriteTimeUtc(folder, (Now - TimeSpan.FromDays(100)).UtcDateTime);
+
+        IReadOnlyList<string> deleted = HostLogPruner.Prune(Logs, Now, Days);
+
+        Assert.All(kept, path => Assert.True(File.Exists(path), path));
+        Assert.True(Directory.Exists(folder));
+        Assert.Empty(deleted);
+    }
+
+    [Fact]
+    public void Only_the_newest_dump_stays()
+    {
+        string oldest = Aged(Path.Combine(Crash, "media-1.dmp"), 3);
+        string newest = Aged(Path.Combine(Crash, "media-2.dmp"), 1);
+        string middle = Aged(Path.Combine(Crash, "ai-1.dmp"), 2);
+
+        IReadOnlyList<string> deleted = HostLogPruner.Prune(Logs, Now, Days);
+
+        Assert.True(File.Exists(newest));
+        Assert.False(File.Exists(oldest));
+        Assert.False(File.Exists(middle));
+        Assert.Equal(new List<string> { middle, oldest }.Order(StringComparer.Ordinal), deleted.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Dumps_of_the_same_time_keep_exactly_one()
+    {
+        Aged(Path.Combine(Crash, "a.dmp"), 2);
+        Aged(Path.Combine(Crash, "b.dmp"), 2);
+
+        IReadOnlyList<string> deleted = HostLogPruner.Prune(Logs, Now, Days);
+
+        Assert.Single(Directory.GetFiles(Crash));
+        Assert.Single(deleted);
+    }
+
+    [Fact]
+    public void Crash_reports_follow_the_days()
+    {
+        string old = Aged(Path.Combine(Crash, "media-20260601.crash.json"), 8);
+        string young = Aged(Path.Combine(Crash, "media-20260610.crash.json"), 6);
+
+        IReadOnlyList<string> deleted = HostLogPruner.Prune(Logs, Now, Days);
+
+        Assert.False(File.Exists(old));
+        Assert.True(File.Exists(young));
+        Assert.Equal([old], deleted);
+    }
+
+    [Fact]
+    public void A_file_from_the_future_is_kept()
+    {
+        string future = Aged(Path.Combine(Logs, "media.3.jsonl"), -30);
+        string report = Aged(Path.Combine(Crash, "media.crash.json"), -30);
+
+        IReadOnlyList<string> deleted = HostLogPruner.Prune(Logs, Now, Days);
+
+        Assert.True(File.Exists(future));
+        Assert.True(File.Exists(report));
+        Assert.Empty(deleted);
+    }
+
+    [Fact]
+    public void Pruning_twice_deletes_nothing_more()
+    {
+        Aged(Path.Combine(Logs, "media.2.jsonl"), 8);
+        Aged(Path.Combine(Logs, "ai.1.jsonl"), 6);
+        Aged(Path.Combine(Crash, "media.crash.json"), 8);
+        Aged(Path.Combine(Crash, "a.dmp"), 3);
+        Aged(Path.Combine(Crash, "b.dmp"), 1);
+
+        IReadOnlyList<string> first = HostLogPruner.Prune(Logs, Now, Days);
+        string[] left = Directory.GetFiles(Logs, "*", SearchOption.AllDirectories);
+        IReadOnlyList<string> second = HostLogPruner.Prune(Logs, Now, Days);
+
+        Assert.Equal(3, first.Count);
+        Assert.Empty(second);
+        Assert.Equal(left.Order(StringComparer.Ordinal), Directory.GetFiles(Logs, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void A_missing_directory_is_no_error()
+    {
+        Assert.Empty(HostLogPruner.Prune(Path.Combine(_root, "absent"), Now, Days));
+    }
+
+    [Fact]
+    public void A_missing_crash_folder_is_no_error()
+    {
+        string old = Aged(Path.Combine(Logs, "media.2.jsonl"), 8);
+
+        Assert.Equal([old], HostLogPruner.Prune(Logs, Now, Days));
+    }
+
+    [Fact]
+    public void A_crash_folder_that_links_elsewhere_is_not_pruned()
+    {
+        string outside = Path.Combine(_root, "outside");
+        string report = Aged(Path.Combine(outside, "media.crash.json"), 100);
+        string first = Aged(Path.Combine(outside, "a.dmp"), 100);
+        string second = Aged(Path.Combine(outside, "b.dmp"), 50);
+        IdentityDeletionTests.Link(Crash, outside);
+
+        IReadOnlyList<string> deleted = HostLogPruner.Prune(Logs, Now, Days);
+
+        Assert.True(File.Exists(report));
+        Assert.True(File.Exists(first));
+        Assert.True(File.Exists(second));
+        Assert.Empty(deleted);
+        Directory.Delete(Crash);
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_deleted_is_skipped()
+    {
+        string locked = Aged(Path.Combine(Logs, "media.2.jsonl"), 8);
+        string other = Aged(Path.Combine(Logs, "media.3.jsonl"), 8);
+
+        IReadOnlyList<string> deleted;
+        using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            deleted = HostLogPruner.Prune(Logs, Now, Days);
+        }
+
+        Assert.False(File.Exists(other));
+        Assert.Contains(other, deleted);
+        if (OperatingSystem.IsWindows())
+        {
+            // Elsewhere an open file can be deleted; here the lock holds, and the file is skipped, not reported.
+            Assert.True(File.Exists(locked));
+            Assert.Equal([other], deleted);
+        }
+    }
+
+    [Fact]
+    public void Days_below_one_are_refused()
+    {
+        Aged(Path.Combine(Logs, "media.2.jsonl"), 8);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => HostLogPruner.Prune(Logs, Now, 0));
+        Assert.True(File.Exists(Path.Combine(Logs, "media.2.jsonl")));
+    }
+
+    /// <summary>Writes a file <paramref name="days"/> days before <see cref="Now"/>; a negative age is in the future.</summary>
+    private static string Aged(string path, int days)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "{}\n");
+        File.SetLastWriteTimeUtc(path, (Now - TimeSpan.FromDays(days)).UtcDateTime);
+        return path;
+    }
+}
