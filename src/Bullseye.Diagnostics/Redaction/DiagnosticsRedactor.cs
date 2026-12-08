@@ -530,7 +530,7 @@ public sealed class DiagnosticsRedactor
 
         if (withSeeded)
         {
-            // At every start, not only after the last hit, so seeded values that overlap ("Anna Smith", "Smith Gantry")
+            // At every start, not only after the last hit, so seeded values that overlap ("Anna Smith", "Smith Orchard")
             // are all seen and folded below. The edges stay the pattern's own: it reads the characters before the start.
             for (Match match = seededWords!.Match(blanked); match.Success; match = seededWords.Match(blanked, match.Index + 1))
             {

@@ -456,8 +456,8 @@ public class RedactorReviewTests
     // Re-review: overlapping own and seeded values leave no tail of the one that loses.
     [Theory]
     [InlineData(SensitiveKind.Person, "Anna Smith", "Person", "Lee Anna", "Lee Anna Smith arrived", "Smith")]
-    [InlineData(SensitiveKind.Zone, "Smith Gantry", "Person", "Anna Smith", "Anna Smith Gantry motion", "Gantry")]
-    [InlineData(SensitiveKind.Zone, "Back Yard", "Camera", "Yard Shed", "Back Yard Shed opened", "Shed")]
+    [InlineData(SensitiveKind.Zone, "Smith Orchard", "Person", "Anna Smith", "Anna Smith Orchard motion", "Orchard")]
+    [InlineData(SensitiveKind.Zone, "Rose Arbor", "Camera", "Arbor Hut", "Rose Arbor Hut opened", "Hut")]
     public void Overlapping_own_and_seeded_values_leave_no_tail(
         SensitiveKind kind, string seededValue, string ownKey, string ownValue, string message, string tail)
     {
@@ -475,25 +475,25 @@ public class RedactorReviewTests
     {
         var seed = new RedactionSeed();
         seed.Add(SensitiveKind.Person, "Anna Smith", 1);
-        seed.Add(SensitiveKind.Zone, "Smith Gantry", 1);
+        seed.Add(SensitiveKind.Zone, "Smith Orchard", 1);
         return Redactor(seed, FakeSite.CommonWords());
     }
 
     [Fact]
     public void Two_overlapping_seeded_values_leave_no_tail()
     {
-        AssertGone(SmithRedactor().HideText("Anna Smith Gantry"), "Gantry");
+        AssertGone(SmithRedactor().HideText("Anna Smith Orchard"), "Orchard");
     }
 
     [Fact]
     public void An_own_value_and_two_overlapping_seeded_values_leave_no_tail()
     {
-        JsonObject line = Line("{Person} motion", "Lee Anna Smith Gantry motion", new JsonObject { ["Person"] = "Lee Anna" });
+        JsonObject line = Line("{Person} motion", "Lee Anna Smith Orchard motion", new JsonObject { ["Person"] = "Lee Anna" });
 
         string message = SmithRedactor().HideLogLine(line)["m"]!.GetValue<string>();
 
         AssertGone(message, "Smith");
-        AssertGone(message, "Gantry");
+        AssertGone(message, "Orchard");
     }
 
     [Fact]
@@ -501,8 +501,8 @@ public class RedactorReviewTests
     {
         var seed = new RedactionSeed();
         seed.Add(SensitiveKind.Person, "Anna Smith", 1);
-        seed.Add(SensitiveKind.Zone, "Back Yard", 1);
+        seed.Add(SensitiveKind.Zone, "Rose Arbor", 1);
 
-        Assert.Equal("Person 1 Zone 1 seen", Redactor(seed, FakeSite.CommonWords()).HideText("Anna Smith Back Yard seen"));
+        Assert.Equal("Person 1 Zone 1 seen", Redactor(seed, FakeSite.CommonWords()).HideText("Anna Smith Rose Arbor seen"));
     }
 }

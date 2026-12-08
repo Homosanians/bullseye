@@ -331,7 +331,7 @@ public class RedactorTests
             FakeSite.Password, FakeSite.Token, "admin",
             FakeSite.LanIp, FakeSite.PublicIp, "192.168.", "2001:db8", "c0c:1234", "fe80::",
             FakeSite.MacColons, FakeSite.MacDashes, FakeSite.MacDots, "22:aa", "22-aa", "22aa",
-            "Porch", "Dune", "SN-TEST",
+            "Porch", "Side Path", "SN-TEST",
         ];
         foreach (string trace in traces)
         {

@@ -12,7 +12,7 @@ internal static class FakeSite
     public const string BackGate = "Back Gate";
     public const string ErrorCamera = "Error";
     public const string AnnasPorch = "Anna's Porch";
-    public const string Zone = "Dune Left";
+    public const string Zone = "Side Path Left";
     public const string User = "tester.kowalski";
     public const string Email = "tester@example.test";
     public const string Person = "Anna Petrova";
