@@ -220,7 +220,8 @@ public sealed class PlateTier2Family : ITier2Family
     /// <list type="bullet">
     /// <item>the wide read fits and the kept one fits nothing: the wide read, unsure, since only a crop wider than the box fitted it;</item>
     /// <item>the wide read is the kept one with one more character after it (the region's cut digit), in the same format: the wide read,
-    /// sure, so it can alert;</item>
+    /// sure, so it can alert, but only as sure as its least sure character: the extra one counts in the read's confidence, so
+    /// <c>plates.min_confidence</c> holds a doubtful one low and it never alerts;</item>
     /// <item>the two fit but read otherwise: the kept one, unsure;</item>
     /// <item>otherwise (the same read, a wide read cut shorter, or one that fits nothing): the kept one, as it was.</item>
     /// </list>

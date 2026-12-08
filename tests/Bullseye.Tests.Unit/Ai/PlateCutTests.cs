@@ -134,6 +134,67 @@ public sealed class PlateCutTests
     }
 
     [Fact]
+    public void A_doubtful_extra_character_of_a_wide_read_keeps_the_read_below_the_confidence_an_alert_needs()
+    {
+        // The read's confidence is its least sure character's, the extra one too, so plates.min_confidence (60 % by default) holds
+        // a longer read whose extra character is doubtful low: it is stored, never alerts.
+        var reader = new WideReader(CutShort, PlateDecoderTests.Output(10, "X", "0", "0", "0", "X", "X", "1", "7", ("7", 0.55, "1", 0.3)));
+        using ITier2Models models = Family(reader).Load(default);
+
+        Tier2Finding found = Assert.Single(models.Run(Frame(), default));
+
+        Assert.Contains("\"text\":\"X000XX177\"", found.ValueJson, StringComparison.Ordinal);
+        Assert.Equal(0.55, found.Confidence, 2);
+    }
+
+    [Fact]
+    public void A_plate_only_its_levelled_read_fitted_is_not_read_wide()
+    {
+        var reader = new WideReader(PlateDecoderTests.Output(10, "Q", "Q", "0", "0", "X", "X", "1", "7"), Whole, levelled: CutShort);
+        using ITier2Models models = Family(reader).Load(default);
+
+        string value = Assert.Single(models.Run(Frame(), default)).ValueJson;
+
+        Assert.Equal(0, reader.Wide);
+        Assert.Contains("\"text\":\"X000XX17\"", value, StringComparison.Ordinal);
+        Assert.Contains($"\"{PlateModule.UnsureKey}\":true", value, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_plate_only_the_wide_read_fitted_counts_as_none_on_a_learned_place()
+    {
+        var reader = new WideReader(PlateDecoderTests.Output(10, "Q", "Q", "0", "0", "X", "X", "1", "7"), Whole);
+        using ITier2Models models = Family(reader).Load(default);
+        List<string> hits = [];
+
+        IReadOnlyList<Tier2Finding> found = models.Run(
+            Frame() with { Ignored = [new Tier2Ignored("p1", new PixelRect(800, 600, 160, 40))], IgnoredHit = hits.Add }, default);
+
+        Assert.Empty(found);
+        Assert.Equal(["p1"], hits);
+    }
+
+    [Fact]
+    public void The_consensus_of_a_frame_read_wide_and_a_frame_read_whole_is_the_whole_plate_sure()
+    {
+        var reader = new WideReader(CutShort, Whole);
+        using ITier2Models models = Family(reader).Load(default);
+        List<Tier2Finding> found = [.. models.Run(Frame(), default)];
+        reader.Plain = Whole;
+        found.AddRange(models.Run(Frame(), default));
+
+        IReadOnlyList<Tier2Conclusion> concluded = models.Conclude(found);
+
+        Assert.Equal(1, reader.Wide);
+        Assert.NotEmpty(concluded);
+        Assert.All(concluded, conclusion =>
+        {
+            Assert.Contains("\"text\":\"X000XX177\"", conclusion.ValueJson, StringComparison.Ordinal);
+            Assert.DoesNotContain(PlateModule.UnsureKey, conclusion.ValueJson, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
     public void The_wide_crop_adds_a_tenth_of_the_box_s_width_on_each_side_and_the_usual_margin_above_and_below_inside_the_frame()
     {
         Assert.Equal(new PixelRect(90, 48, 120, 34), PlateOcrFamily.WidenToSides(new PixelRect(100, 50, 100, 30), 1920, 1080));
@@ -168,10 +229,14 @@ public sealed class PlateCutTests
         }
     }
 
-    /// <summary>Reads the box as <paramref name="plain"/>, and wide as <paramref name="wide"/>, counting the wide reads.</summary>
-    private sealed class WideReader(PlateOutput plain, PlateOutput wide) : IPlateReader
+    /// <summary>
+    /// Reads the box as <see cref="Plain"/>, wide as <paramref name="wide"/> and levelled as <paramref name="levelled"/>, counting the wide reads.
+    /// </summary>
+    private sealed class WideReader(PlateOutput plain, PlateOutput wide, PlateOutput? levelled = null) : IPlateReader
     {
         public int Wide { get; private set; }
+
+        public PlateOutput Plain { get; set; } = plain;
 
         public string Model => "fixed";
 
@@ -179,7 +244,9 @@ public sealed class PlateCutTests
 
         public string Device => "fake";
 
-        public PlateOutput Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation) => plain;
+        public PlateOutput Read(DecodedFrame frame, PixelRect plate, CancellationToken cancellation) => Plain;
+
+        public PlateOutput? ReadLevelled(DecodedFrame frame, PixelRect plate, CancellationToken cancellation) => levelled;
 
         public PlateOutput? ReadWide(DecodedFrame frame, PixelRect plate, CancellationToken cancellation)
         {
