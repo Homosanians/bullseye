@@ -8,7 +8,7 @@ namespace Bullseye.Control.Host.Ptz;
 
 /// <summary>
 /// The cameras whose PTZ controls were switched off (<c>ptz.enabled</c>) while away from home, and are not fixed yet: going home, or not known to be home
-/// (the way home failed or there is none): with no way home, until its idle time ran out (<see cref="PtzIdleHome.ReturnHomeAfter"/>). Until then the camera still counts as away, its zones paused, as a
+/// (the way home failed or there is none), until its idle time ran out and Bullseye counts it home (<see cref="PtzIdleHome.ReturnHomeAfter"/>). Until then the camera still counts as away, its zones paused, as a
 /// PTZ camera's are. Kept in memory, as the home tracker's state is.
 /// </summary>
 public sealed class PtzParking
@@ -57,7 +57,7 @@ public sealed partial class PtzService
     /// <summary>
     /// Takes a camera whose PTZ controls were just switched off home, through the move home (its own home, or the home Bullseye keeps), as the box: its
     /// zones apply only once it is there. One that can't be taken home, or has no way home at all (<see cref="PtzCapabilities.NoWayHome"/>: it is sent
-    /// nothing), stays "position unknown"; one with no way home is counted home once its idle time ran out
+    /// nothing), stays "position unknown" until it is counted home once its idle time ran out
     /// (<see cref="PtzIdleHome"/>). True when it is home. Never throws for the camera's sake.
     /// </summary>
     public async Task<bool> ReturnSwitchedOffAsync(string cameraId, CancellationToken cancellationToken)
@@ -114,6 +114,8 @@ public sealed partial class PtzService
         }
         else
         {
+            // Away and not put home: counted home once its idle time runs out from here, so its zones never stay paused for good.
+            leases.LeftAway(cameraId, time.GetUtcNow());
             parking.Lost(cameraId);
         }
 

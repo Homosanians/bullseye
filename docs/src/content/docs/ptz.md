@@ -99,9 +99,9 @@ controls** off in its **PTZ** card and save. The camera then counts as a fixed c
 
 A camera switched off while it is away from home goes home first, the way it always goes home (its
 own home, or the home Bullseye keeps), and its zones stay paused until it is there. If it can't go
-home, its zones stay paused until it is counted home. One with no home in Bullseye (see [Cameras that can't say where they
-point](#cameras-that-cant-say-where-they-point)) is sent nothing, and is counted home once its
-**Return home after idle** time has passed with no move. Once switched off, nothing moves it: a move
+home, it is not sent again and its zones stay paused until Bullseye counts it home, once its **Return home after idle**
+time has passed (5 minutes when that is 0). One with no home in Bullseye (see [Cameras that can't say where they
+point](#cameras-that-cant-say-where-they-point)) is sent nothing, and is counted home the same way. Once switched off, nothing moves it: a move
 from another Live tab, a rule or autotrack is refused.
 
 A camera with a privacy mask does not turn, so PTZ controls can't be switched on again while it has
