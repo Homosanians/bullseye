@@ -22,6 +22,7 @@ import { areaHref } from '../areas';
 import { formatBytes } from '../dashboardFacts';
 import { describeError } from '../errors';
 import { formatOldest } from '../format';
+import { EVENT_LOG_DAYS_PATH } from './EventLogCap';
 import { setPerCameraOpen, takeGoTo, usePerCameraOpen, openPerCameraAndGo } from './perCameraOpen';
 import { type CellKey } from './retentionGrid';
 import { cameraNumbers, formatKept, type CellNumbers, type KeptNumbers } from './retentionNumbers';
@@ -143,11 +144,14 @@ export function StoragePerCamera({
   storage,
   now: at,
   refresh = 0,
+  eventLogDays,
 }: {
   storage: StorageHealth;
   now?: number;
   /** Moves after each save of the page: the cameras' settings are read again. */
   refresh?: number;
+  /** The event log's days as set (global only, so no camera's settings carry them); the built-in ones otherwise. */
+  eventLogDays?: number | null;
 }) {
   const [open, setOpen] = usePerCameraOpen();
   const [drawn] = useState(() => Date.now());
@@ -207,7 +211,11 @@ export function StoragePerCamera({
       const own = overrides.values.get(row.id);
       if (own === undefined) continue;
       const read = (path: string): SettingData | null =>
-        own.has(path) ? (own.get(path) ?? null) : (SETTING_DEFAULTS[path] ?? null);
+        own.has(path)
+          ? (own.get(path) ?? null)
+          : path === EVENT_LOG_DAYS_PATH && eventLogDays !== undefined
+            ? eventLogDays
+            : (SETTING_DEFAULTS[path] ?? null);
       const numbers = cameraNumbers({
         id: row.id,
         read,
@@ -218,7 +226,7 @@ export function StoragePerCamera({
       if (numbers !== null) result.set(row.id, numbers);
     }
     return result;
-  }, [all, overrides, storage, now]);
+  }, [all, overrides, storage, now, eventLogDays]);
   const keepsEvents = storage.streams.some((stream) => typeof stream.eventUsedBytes === 'number');
   const needle = filter.trim().toLocaleLowerCase();
   const rows = useMemo(
