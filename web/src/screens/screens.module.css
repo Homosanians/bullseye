@@ -3791,18 +3791,18 @@ a.cardStorage:hover {
 }
 
 /*
- * One camera's phone row: one fixed row of five, never scrolling (StageRow): the speaker, Hold to
- * talk, PTZ, LQ/HQ and "⋯", spread evenly over the width, each a finger's target. A control the
- * camera or the user lacks has no slot and the rest spread; a slot kept empty (talk and PTZ in
- * Playback) keeps its place unseen, so that the others never move between live and Playback.
+ * One camera's phone row: one fixed row, never scrolling (StageRow): live the speaker, Hold to talk,
+ * PTZ, LQ/HQ and "⋯"; in Playback the speaker, back a step, play/pause, forward a step, the speed
+ * and "⋯". Spread evenly over the width, each at least a finger's target. A control the camera or
+ * the user lacks has no slot and the rest spread; no slot is ever kept empty.
  */
-.stageBar[data-five] {
+.stageBar[data-phone-row] {
   gap: 0;
   height: var(--size-touch);
   padding: 0;
 }
 
-.stageBar[data-five] .stageRow {
+.stageBar[data-phone-row] .stageRow {
   display: flex;
   flex: 1;
   flex-wrap: nowrap;
@@ -3812,23 +3812,17 @@ a.cardStorage:hover {
   height: 100%;
 }
 
-.stageBar[data-five] .stageRow > * {
+.stageBar[data-phone-row] .stageRow > * {
   flex: none;
 }
 
-/* Each of the five as wide as the others, so that a slot kept empty moves nothing. */
-.stageBar[data-five] .stageRow > [data-slot] {
+/* Each a finger's target; a step's words ("−10s") may make it wider. */
+.stageBar[data-phone-row] .stageRow > [data-slot] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--size-touch);
   min-width: var(--size-touch);
   height: var(--size-touch);
-}
-
-/* Talk's and PTZ's place in Playback: there, a target's size, but unseen and never reached. */
-.stageSlotEmpty {
-  visibility: hidden;
 }
 
 /* "⋯" and, held over it out of sight, the buttons its sheet's rows press (StageRow). */
@@ -3927,12 +3921,6 @@ a.cardStorage:hover {
   .liveStagedPage .stageBar .stageButton:disabled {
     opacity: 0.4;
     cursor: default;
-  }
-
-  .liveStagedPage .tileStaged .stageBar .stageStep {
-    min-width: var(--size-control);
-    padding: 0 var(--space-0-5);
-    font-size: var(--font-size-sm);
   }
 
   /*
@@ -4237,55 +4225,6 @@ a.cardStorage:hover {
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
   cursor: pointer;
-}
-
-/*
- * The place of one camera's steps, play/pause and speed on a phone held upright
- * (`PlayheadControls`): centred on the playhead's line, at the scale's right end, `--space-2` left
- * of the column of LIVE, the zoom and the calendar (`--playhead-clear`, that column's width as
- * measured), which a fifth of a short scroller's height reaches. Over the marks (1), the pictures
- * and the playhead (2); under the zoom's panel and the calendar (4), and the popovers.
- */
-.playheadSlot {
-  position: absolute;
-  z-index: 3;
-  right: calc(var(--playhead-clear) + var(--space-2));
-  display: flex;
-  translate: 0 -50%;
-}
-
-/*
- * While a menu of its own is open (a step's, the speed's), it lies over the scroller's tools, and
- * the scroller does not cut it at its top: it opens up over the row and the picture.
- */
-.playheadSlot:has([aria-expanded='true']) {
-  z-index: var(--z-menu);
-}
-
-.scroller:has(.playheadSlot [aria-expanded='true']) {
-  overflow-y: visible;
-}
-
-/* The capsule: a raised surface, round, with the bar's own buttons at a finger's size. */
-.playheadControls {
-  --bar-fg: var(--color-text-primary);
-  --bar-soft: var(--color-surface-control);
-  display: flex;
-  align-items: center;
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-round);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-popover);
-}
-
-.playheadControls .stageButton,
-.playheadControls .stageStep {
-  min-width: var(--size-touch-target);
-  height: var(--size-touch-target);
-}
-
-.playheadControls .stageButton:not([data-text]) {
-  width: var(--size-touch-target);
 }
 
 /*

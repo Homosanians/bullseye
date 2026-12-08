@@ -46,9 +46,6 @@ const OWN_KEYS =
   'dialog, [data-current], [data-open], [data-own-keys]';
 
 /** Things a Space acts on by itself. */
-/** A bar of controls: the camera's toolbar, and its capsule on the scroller's playhead line. */
-const BAR = '[role="toolbar"], [data-playhead-controls]';
-
 const PRESSED_BY_SPACE = 'button, a[href], summary, [role="button"], [role="switch"], [role="tab"]';
 
 /** True when a menu of the controls is open anywhere (one opened by the pointer keeps no focus). */
@@ -146,9 +143,9 @@ export function useStageKeys(
     // press by the keyboard (detail 0) keeps the focus, and Space stays that control's own.
     const onClick = (event: MouseEvent) => {
       if (event.detail === 0 || !(event.target instanceof Element)) return;
-      if (!event.target.closest(BAR)) return;
+      if (!event.target.closest('[role="toolbar"]')) return;
       const held = document.activeElement;
-      if (held instanceof HTMLButtonElement && held.closest(BAR)) held.blur();
+      if (held instanceof HTMLButtonElement && held.closest('[role="toolbar"]')) held.blur();
     };
     document.addEventListener('keydown', onKey);
     document.addEventListener('click', onClick);

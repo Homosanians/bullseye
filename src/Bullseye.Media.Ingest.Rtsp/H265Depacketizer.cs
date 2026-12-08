@@ -169,6 +169,15 @@ public sealed class H265Depacketizer(bool decodingOrderNumbers, int maxAccessUni
         bool start = (payload[2] & StartBit) != 0;
         bool end = (payload[2] & EndBit) != 0;
         int type = payload[2] & FragmentTypeBits;
+        if (!start && OpenFragmentType is int open && type != open && type == open << 1)
+        {
+            // Some cameras write the type of later fragments one bit up, where a unit header has it
+            // (0x26 for a keyframe). Only the start fragment gives it as RFC 7798 does. A slice type
+            // shifted so is never the type of the unit itself, which is open, so it carries that unit on.
+            type = open;
+            ShiftedFragmentTypes++;
+        }
+
         if ((start && end) || type > LastUnitType)
         {
             DropMalformed();

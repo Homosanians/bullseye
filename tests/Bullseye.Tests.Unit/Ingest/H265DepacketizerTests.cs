@@ -298,4 +298,34 @@ public sealed class H265DepacketizerTests
 
         Assert.Equal([[0x26, 0x01, 0xAF, 0x00, 0x03, 0x01, 0x02]], Assert.Single(run.Delivered).Units);
     }
+
+    [Theory]
+    [InlineData(19)] // a keyframe: 0x26 in the later fragments
+    [InlineData(1)] // a picture after it: 0x02
+    [InlineData(31)] // the last slice type: 0x3E, past the types a unit may have
+    public void Later_fragments_that_give_the_type_shifted_as_in_a_unit_header_carry_on_the_open_unit(int type)
+    {
+        DepacketizerRun run = NewRun();
+        byte shifted = (byte)(type << 1);
+
+        // Some cameras write the type of the middle and end fragments one bit up, where a unit header has it.
+        run.Push(1000, marker: false, 0x62, 0x01, (byte)(0x80 | type), 0x81);
+        run.Push(1000, marker: false, 0x62, 0x01, shifted, 0x01);
+        run.Push(1000, marker: true, 0x62, 0x01, (byte)(0x40 | shifted), 0x02);
+
+        Assert.Equal([[(byte)(type << 1), 0x01, 0x81, 0x01, 0x02]], Assert.Single(run.Delivered).Units);
+        Assert.Equal(0, run.Depacketizer.OrphanFragments);
+    }
+
+    [Fact]
+    public void A_later_fragment_of_another_type_still_belongs_to_nothing()
+    {
+        DepacketizerRun run = NewRun();
+
+        run.Push(1000, marker: false, 0x62, 0x01, 0x93, 0x81);
+        run.Push(1000, marker: true, 0x62, 0x01, 0x41, 0x02);
+
+        Assert.Empty(run.Delivered);
+        Assert.Equal(1, run.Depacketizer.OrphanFragments);
+    }
 }

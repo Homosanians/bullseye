@@ -18,7 +18,6 @@ import type { LoadedCoverage } from './nextFootage';
 import { useTime, type PlaybackView } from './playback';
 import styles from './screens.module.css';
 import { highQualityAt, lowQualityAt, qualitiesOf } from './scrollerTrack';
-import { PlayheadControls } from './PlayheadControls';
 import { ShortcutsHelp } from './ShortcutsHelp';
 import { StageMenuButton } from './StageMenuButton';
 import { useStageKeys, type StageKeyAction } from './stageKeys';
@@ -41,7 +40,7 @@ import {
   type StepId,
 } from './stepping';
 import { StageOverflow } from './StageOverflow';
-import { EMPTY_SLOT, EVENTS_ROW, StageRow } from './StageRow';
+import { EVENTS_ROW, StageRow } from './StageRow';
 import { StageQualityButton } from './StageControls';
 import { StatsButton } from './StatsOverlay';
 import { NO_FIGURE, useFullscreen, type FullscreenControl } from './useFullscreen';
@@ -111,15 +110,14 @@ export interface PlaybackControlsProps {
   range?: RangeSession;
   /**
    * The one-camera view's speaker (`SpeakerButton size="bar"`), with the recording's sound: after
-   * play/pause on a wide bar, before full screen in the phone's one row. The grid's bar has none.
+   * play/pause on a wide bar, first in the phone's one row. The grid's bar has none.
    */
   speaker?: ReactNode;
   /**
-   * One camera's phone row: the camera takes a voice (live's Hold to talk), or moves (live's PTZ).
-   * Playback has neither, but keeps their slots, empty, so that the row's others never move.
+   * The camera moves, for this user: one camera's phone row offers PTZ as a row of "⋯", which goes
+   * back to live with the PTZ controls shown (Playback has no PTZ of its own).
    */
-  talkSlot?: boolean;
-  ptzSlot?: boolean;
+  onPtz?: () => void;
   /** "Camera settings" (admins, `CameraSettingsButton`): a row of "⋯" on one camera's phone row. */
   settings?: ReactNode;
   /** The speeds of the menu on a computer: all of `SPEEDS` (to 128×), or the grid's, to 16×. */
@@ -151,8 +149,7 @@ export function PlaybackControls({
   caseCamera,
   range,
   speaker,
-  talkSlot = false,
-  ptzSlot = false,
+  onPtz,
   settings,
   speeds = SPEEDS,
 }: PlaybackControlsProps) {
@@ -472,13 +469,11 @@ export function PlaybackControls({
     </span>
   );
   /**
-   * One camera on a phone held upright: one row of controls under the picture,
-   * with no name row. Back a step, play/pause, forward a step and the speed stand in a capsule on
-   * the scroller's playhead line (PlayheadControls; first in the row where there is no scroller),
-   * then the row of five, as live (StageRow): the speaker, Hold to talk's and PTZ's slots kept
-   * empty, LQ/HQ (its sheet) and "⋯" (its sheet: clip, case, full screen, the event filter, camera
-   * settings, Debug and Help). The zoom button is not shown (a pinch zooms) but stays mounted, so
-   * that the level is still said.
+   * One camera on a phone held upright: one row of controls under the picture, with no name row
+   * (StageRow): the speaker, back a step, play/pause, forward a step, the speed and "⋯" (its sheet:
+   * Quality, PTZ for a camera that moves, clip, case, full screen, the event filter, camera
+   * settings, Debug and Help). Nothing is laid on the time scroller. The zoom button is not shown
+   * (a pinch zooms) but stays mounted, so that the level is still said.
    */
   const phoneStage = compact && caseCamera !== undefined;
 
@@ -506,22 +501,22 @@ export function PlaybackControls({
       {phoneStage ? (
         <StageRow
           name={name}
-          speaker={speaker}
-          talk={talkSlot ? EMPTY_SLOT : undefined}
-          ptz={ptzSlot ? EMPTY_SLOT : undefined}
-          quality={
-            hasBoth && (
-              <StageQualityButton
-                value={playback.role}
-                onChange={onQuality}
-                unavailable={{
-                  ...(highHere ? {} : { main: ONLY_LOW_HERE }),
-                  ...(lowHere ? {} : { sub: ONLY_HIGH_HERE }),
-                }}
-              />
-            )
-          }
           more={[
+            {
+              id: 'quality',
+              label: 'Quality',
+              held: hasBoth && (
+                <StageQualityButton
+                  value={playback.role}
+                  onChange={onQuality}
+                  unavailable={{
+                    ...(highHere ? {} : { main: ONLY_LOW_HERE }),
+                    ...(lowHere ? {} : { sub: ONLY_HIGH_HERE }),
+                  }}
+                />
+              ),
+            },
+            ...(onPtz === undefined ? [] : [{ id: 'ptz', label: 'PTZ', run: onPtz }]),
             { id: 'clip', label: 'Clip', held: clipButton },
             { id: 'case', label: 'Add to case', held: caseButton },
             ...(fullscreen
@@ -537,13 +532,11 @@ export function PlaybackControls({
         >
           {zoomControl && <span hidden>{zoomControl}</span>}
           <span className="sr-only">{time}</span>
-          {/* On the scroller's playhead line when it stands there, else first in the row. */}
-          <PlayheadControls full={full}>
-            {stepButton('back')}
-            {phonePlayButton}
-            {stepButton('forward')}
-            {phoneSpeedButton}
-          </PlayheadControls>
+          {speaker}
+          <span data-slot="back">{stepButton('back')}</span>
+          <span data-slot="play">{phonePlayButton}</span>
+          <span data-slot="forward">{stepButton('forward')}</span>
+          <span data-slot="speed">{phoneSpeedButton}</span>
         </StageRow>
       ) : (
         <div

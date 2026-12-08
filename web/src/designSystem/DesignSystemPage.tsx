@@ -4278,7 +4278,7 @@ function PhoneRowPattern() {
     <Block
       id="phone-row"
       title="One camera on a phone"
-      rule="On a phone held upright one camera is the picture at the full width with nothing over it, one fixed row of five (the speaker, Hold to talk, PTZ, LQ/HQ and “⋯”, the same live and in Playback, talk's slot kept empty in Playback), then the time scroller standing up in the rest of the height. The scroller's playhead stands still a fifth from its top and the tape moves under the finger; its pill shows the time and a capsule at its right holds −10s, play/pause and, in Playback, +10s and the speed. PTZ puts a panel in the scroller's place: Click to move and Pick a target as chips, the notice line, the round pad with zoom beside it and the presets as chips. Full screen, Talk settings, clip, case, the event filter, camera settings, debug and help are rows of the “⋯” sheet. ; patterns/live-timeline.md, One camera is, top to bottom."
+      rule="On a phone held upright one camera is the picture at the full width with nothing over it, one fixed row (live: the speaker, Hold to talk, PTZ, LQ/HQ and “⋯”; Playback: the speaker, −10s, play/pause, +10s, the speed and “⋯”, with no empty slot), then the time scroller standing up in the rest of the height. The scroller's playhead stands still a fifth from its top and the tape moves under the finger; its pill shows the time, and nothing lies on the tape over its event pictures. PTZ puts a panel in the scroller's place: Click to move and Pick a target as chips, the notice line, the round pad with zoom beside it and the presets as chips. Full screen, Talk settings, clip, case, the event filter, camera settings, debug and help are rows of the “⋯” sheet, and in Playback Quality and PTZ too. ; patterns/live-timeline.md, One camera is, top to bottom."
     >
       <PhonePlayerSpecimen />
     </Block>
@@ -4387,7 +4387,7 @@ function LiveStepPattern() {
     <Block
       id="live-step-back"
       title="Step back from live"
-      rule="The wide live bar of the one-camera view has Playback's back step button right after play/pause. A click plays the recording that far back (10 s at first); resting on it, holding it or Up opens the steps, 1 s to 10 min, without the frame (a remembered frame step is 10 s live). The step is Playback's own, its memory shared. The left arrow steps back the same way, Shift and the left arrow a minute; the right arrow does nothing live, and the wide bar has no forward step. The phone's one row keeps its own step back and dimmed forward step."
+      rule="The wide live bar of the one-camera view has Playback's back step button right after play/pause. A click plays the recording that far back (10 s at first); resting on it, holding it or Up opens the steps, 1 s to 10 min, without the frame (a remembered frame step is 10 s live). The step is Playback's own, its memory shared. The left arrow steps back the same way, Shift and the left arrow a minute; the right arrow does nothing live, and the wide bar has no forward step. On a phone held upright, Pause and the step back are the first rows of live's ⋯ sheet."
     >
       <LiveStepSpecimen />
     </Block>

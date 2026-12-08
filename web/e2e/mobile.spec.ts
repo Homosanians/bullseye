@@ -479,7 +479,7 @@ test.describe('on the smallest phone, 360 x 740', () => {
     await fontsReady(page);
     const picture = await settledBox(page.locator('figure[data-device="gate"]'));
     await settledBox(bar);
-    // The phone bar is one fixed row of five (2026-12-07): each control lies inside the picture.
+    // The phone bar is one fixed row (2026-12-08): each control lies inside the picture.
     for (const button of await bar.getByRole('button').all()) {
       await button.evaluate((element) => {
         element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -599,9 +599,8 @@ test('in Playback a long press on a step or the speed opens its menu above, and 
     await locator.dispatchEvent('pointerup', touch);
   };
 
-  // The steps and the speed stand in the capsule on the scroller's playhead line.
-  const capsule = page.getByRole('group', { name: 'Playback controls' });
-  const back = capsule.getByRole('button', { name: 'Back 10 seconds' });
+  // The steps and the speed stand in the row under the picture.
+  const back = bar.getByRole('button', { name: /^Back 10 seconds/ });
   await longPress(back);
   const menu = page.getByRole('menu', { name: 'Back step' });
   await expect(menu).toBeVisible();
@@ -627,13 +626,13 @@ test('in Playback a long press on a step or the speed opens its menu above, and 
 
   await menu.getByRole('menuitemradio', { name: '30 s' }).tap();
   await expect(menu).toHaveCount(0);
-  await expect(capsule.getByRole('button', { name: 'Back 30 seconds' })).toBeVisible();
+  await expect(bar.getByRole('button', { name: /^Back 30 seconds/ })).toBeVisible();
   await expect
     .poll(() => Number(new URL(page.url()).hash.split('at=')[1]))
     .toBeLessThan(before - 20_000);
 
-  // The speed is on the playhead on a phone held upright, and a tap opens its menu.
-  const speed = capsule.getByRole('button', { name: 'Playback speed, 1×' });
+  // The speed is in the row on a phone held upright, and a tap opens its menu.
+  const speed = bar.getByRole('button', { name: 'Playback speed, 1×' });
   await speed.tap();
   const speeds = page.getByRole('menu', { name: 'Playback speed' });
   await expect(speeds).toBeVisible();
@@ -641,7 +640,7 @@ test('in Playback a long press on a step or the speed opens its menu above, and 
   if (!speedsBox) throw new Error('no box');
   expect(speedsBox.x + speedsBox.width).toBeLessThanOrEqual(view.width);
   await speeds.getByRole('menuitemradio', { name: '8×', exact: true }).tap();
-  await expect(capsule.getByRole('button', { name: 'Playback speed, 8×' })).toBeVisible();
+  await expect(bar.getByRole('button', { name: 'Playback speed, 8×' })).toBeVisible();
 });
 
 test('the grid in Playback is a block of two columns over its standing scale, and the tiles out of view are paused', async ({
@@ -683,23 +682,22 @@ test('on a phone nothing in the Playback bar moves when a step is tapped or a la
   await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
   const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
   await expect(bar).toBeVisible();
-  // The bar's row, and the capsule of steps, play/pause and speed on the playhead line.
-  const capsule = page.getByRole('group', { name: 'Playback controls' });
-  const boxesOf = (root: typeof bar) =>
-    root.locator('> *, > * > button, > * > [role="radiogroup"]').evaluateAll((items) =>
+  // The bar's row: the speaker, the steps, play/pause, the speed and "⋯".
+  const row = bar.locator('> [data-row]');
+  const boxes = () =>
+    row.locator('> *, > * > button, > * > * > button').evaluateAll((items) =>
       items.map((item) => {
         const { x, y, width, height } = item.getBoundingClientRect();
         return [x, y, width, height].map((value) => Math.round(value * 100) / 100);
       }),
     );
-  const boxes = async () => [...(await boxesOf(bar)), ...(await boxesOf(capsule))];
   await fontsReady(page);
   const before = await settledBoxes(boxes);
   expect(before.length).toBeGreaterThan(5);
 
-  const back = capsule.getByRole('button', { name: /^Back \d+/ });
-  const forward = capsule.getByRole('button', { name: /^Forward \d+/ });
-  const speed = capsule.getByRole('button', { name: /^Playback speed/ });
+  const back = bar.getByRole('button', { name: /^Back \d+/ });
+  const forward = bar.getByRole('button', { name: /^Forward \d+/ });
+  const speed = bar.getByRole('button', { name: /^Playback speed/ });
   for (let tap = 0; tap < 3; tap++) await back.tap();
   for (let tap = 0; tap < 3; tap++) await forward.tap();
   // A tap steps and opens no menu.
@@ -720,7 +718,7 @@ test('on a phone nothing in the Playback bar moves when a step is tapped or a la
     .tap();
   await expect(forward).toHaveText('+10m');
   await expectBoxesKept(boxes, before);
-  // The speed is on the playhead on a phone held upright, and a tap opens its menu of four.
+  // The speed is in the row on a phone held upright, and a tap opens its menu of four.
   for (const label of ['8×', '2×']) {
     await speed.tap();
     await page
@@ -744,12 +742,11 @@ for (const size of [
     const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
     await expect(bar).toBeVisible();
     const touch = { pointerType: 'touch', isPrimary: true, bubbles: true };
-    // On the scroller's playhead line, in the capsule.
-    const capsule = page.getByRole('group', { name: 'Playback controls' });
+    // In the row under the picture.
     for (const [button, menuName] of [
-      [capsule.getByRole('button', { name: /^Playback speed/ }), 'Playback speed'],
-      [capsule.getByRole('button', { name: /^Back \d+/ }), 'Back step'],
-      [capsule.getByRole('button', { name: /^Forward \d+/ }), 'Forward step'],
+      [bar.getByRole('button', { name: /^Playback speed/ }), 'Playback speed'],
+      [bar.getByRole('button', { name: /^Back \d+/ }), 'Back step'],
+      [bar.getByRole('button', { name: /^Forward \d+/ }), 'Forward step'],
     ] as const) {
       await button.dispatchEvent('pointerdown', touch);
       await expect(page.getByRole('menu')).toBeVisible();
