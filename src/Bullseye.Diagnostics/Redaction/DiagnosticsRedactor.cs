@@ -304,11 +304,10 @@ public sealed class DiagnosticsRedactor
     }
 
     /// <summary>
-    /// A key that names a secret by <see cref="SecretRedactor"/>'s words, unless the key list gives it a rule of its own
-    /// (<c>KeyDirectory</c> is a path, not a key).
+    /// A key that names a secret by <see cref="SecretRedactor"/>'s words, unless the key list names that very key
+    /// (<c>KeyDirectory</c> is a path, not a key); an ending or a start that passes (<c>AccessTokenId</c>) does not.
     /// </summary>
-    private static bool IsSecretKey(string fieldKey) =>
-        SecretRedactor.IsSecretName(fieldKey) && FieldRules.Classify(fieldKey).Rule == FieldRuleKind.Unknown;
+    private static bool IsSecretKey(string fieldKey) => SecretRedactor.IsSecretName(fieldKey) && !FieldRules.IsListed(fieldKey);
 
     /// <summary>Every string under a secret key becomes <c>***</c>: no hash, so equal secrets cannot be linked.</summary>
     private JsonNode? Masked(JsonNode? value)

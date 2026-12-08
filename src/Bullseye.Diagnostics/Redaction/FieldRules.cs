@@ -48,6 +48,13 @@ internal static class FieldRules
         return pass ? PassRule : UnknownRule;
     }
 
+    /// <summary>Whether <paramref name="key"/> is in the list itself, not only matched by an ending or a start.</summary>
+    public static bool IsListed(string key)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        return Rules.ContainsKey(key);
+    }
+
     /// <summary>A key whose value is a version or revision number (<c>Version</c>, <c>ProductVersion</c>), whose dotted quad is no address.</summary>
     public static bool IsVersion(string key)
     {

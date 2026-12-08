@@ -86,8 +86,8 @@ internal static partial class TextPatterns
 
     /// <summary>
     /// A token the redactor wrote: a numbered one (<c>Camera 3</c>), a prefix and 6 hex characters (<c>lan-ip-0a1b2c</c>,
-    /// <c>host-…</c>, <c>text-…</c>) or the <c>&lt;user&gt;</c> of a home path. The leak scan does not take a seeded value
-    /// inside one for a leak.
+    /// <c>host-…</c>, <c>text-…</c>) or the <c>&lt;user&gt;</c> of a home path, also JSON-escaped. The leak scan does not
+    /// take a seeded value inside one for a leak.
     /// </summary>
     internal static Regex Token() => TokenPattern;
 
@@ -253,7 +253,7 @@ internal static partial class TextPatterns
             '|',
             AddressClass.Prefixes.Concat(kinds.Select(Prefix)).Distinct(StringComparer.Ordinal).OrderByDescending(prefix => prefix.Length).Select(Regex.Escape));
         return new Regex(
-            $@"(?:{numbered}) \p{{N}}+(?!\p{{N}})|(?:{hashed})-[0-9a-f]{{6}}|<user>",
+            $@"(?:{numbered}) \p{{N}}+(?!\p{{N}})|(?:{hashed})-[0-9a-f]{{6}}|<user>|\\u003[Cc]user\\u003[Ee]",
             Options,
             TimeSpan.FromMilliseconds(TimeoutMilliseconds));
     }
