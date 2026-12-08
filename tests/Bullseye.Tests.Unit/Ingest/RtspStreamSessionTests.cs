@@ -258,6 +258,32 @@ public sealed class RtspStreamSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task A_session_that_ends_with_no_keyframe_says_what_was_thrown_away_and_why()
+    {
+        long silence = TimeSpan.FromMinutes(10).Ticks;
+        using RtspStreamSession session = NewSession(liveSilenceTimeout: () => TimeSpan.FromTicks(Volatile.Read(ref silence)));
+        Task<RtspSessionEnd> running = session.RunAsync(_cancel.Token);
+        await _camera.Playing.WaitAsync(Guard);
+
+        // Keyframes that hold a start code inside their unit are thrown away; the frames between them wait for one in vain.
+        byte[] keyframeWithStartCode = [0x65, 0x88, 0x00, 0x00, 0x01, 0x84];
+        for (uint i = 0; i < 6; i++)
+        {
+            _camera.SendFrame(1000 + (i * 3600), i % 3 == 0 ? keyframeWithStartCode : NonIdr);
+        }
+
+        _camera.SendSenderReport();
+        await _camera.ReceiverReport.WaitAsync(Guard);
+        Volatile.Write(ref silence, TimeSpan.FromMilliseconds(1).Ticks);
+        RtspSessionEnd end = await running.WaitAsync(Guard);
+
+        Assert.Equal(RtspEndReason.Timeout, end.Reason);
+        string warning = Assert.Single(Log.Split(Environment.NewLine), line => line.Contains("no keyframe", StringComparison.Ordinal));
+        Assert.Contains("4 frame(s) were dropped", warning, StringComparison.Ordinal);
+        Assert.Contains("2 frame(s) thrown away: 2 because a unit holds 00 00 00, 00 00 01 or 00 00 02", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_session_stopped_before_a_keyframe_came_has_nothing_to_warn_about()
     {
         // Stopped by the host a moment after it began: no keyframe was due yet.
