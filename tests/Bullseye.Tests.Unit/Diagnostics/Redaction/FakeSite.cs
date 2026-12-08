@@ -24,12 +24,12 @@ internal static class FakeSite
     public const string MacDots = "0011.22aa.bbce";
 
     public const string LanIp = "192.168.77.21";
-    public const string PublicIp = "8.26.56.26";
+    public const string PublicIp = "203.0.113.26";
 
-    public const string Ip6Short = "2a01:4f8:c0c:1234::1";
-    public const string Ip6Long = "2a01:4f8:c0c:1234:0:0:0:1";
+    public const string Ip6Short = "2001:db8:c0c:1234::1";
+    public const string Ip6Long = "2001:db8:c0c:1234:0:0:0:1";
     public const string Ip6LinkLocal = "fe80::1%eth0";
-    public const string Ip6WithPort = "[2a01:4f8:c0c:1234::1]:554";
+    public const string Ip6WithPort = "[2001:db8:c0c:1234::1]:554";
     public const string Ip4Mapped = "::ffff:192.168.77.21";
 
     /// <summary>The user name in the paths below.</summary>
@@ -55,8 +55,8 @@ internal static class FakeSite
         "Recording to {Path} stopped",
     ];
 
-    /// <summary>The words of <see cref="Templates"/>, without the holes.</summary>
-    public static string[] TemplateWords() =>
+    /// <summary>The common words: here only the words of <see cref="Templates"/>, without the holes.</summary>
+    public static string[] CommonWords() =>
         Templates
             .SelectMany(t => Regex.Replace(t, @"\{[^}]*\}", " ").Split([' ', ':'], StringSplitOptions.RemoveEmptyEntries))
             .Distinct(StringComparer.Ordinal)
@@ -80,16 +80,16 @@ internal static class FakeSite
         return seed;
     }
 
-    /// <summary>The seeded values that are not template words, so free text can be checked for them.</summary>
+    /// <summary>The seeded values that are not common words, so free text can be checked for them.</summary>
     public static string[] FreeTextValues() =>
         [BackGate, AnnasPorch, Zone, User, Email, Person, Plate, Serial, MacColons, LanIp];
 
-    /// <summary>The seeded values that are template words, checked in fields only.</summary>
+    /// <summary>The seeded values that are common words, checked in fields only.</summary>
     public static string[] FieldOnlyValues() => [ErrorCamera];
 
     public static TokenKey Key() => new(Enumerable.Range(0, 32).Select(i => (byte)i).ToArray());
 
     public static TokenKey OtherKey() => new(Enumerable.Range(0, 32).Select(i => (byte)(200 - i)).ToArray());
 
-    public static DiagnosticsRedactor Redactor(bool hide = true) => new(Seed(), Key(), hide, TemplateWords());
+    public static DiagnosticsRedactor Redactor(bool hide = true) => new(Seed(), Key(), hide, CommonWords());
 }

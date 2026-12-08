@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -32,7 +33,7 @@ internal static partial class TextPatterns
     /// <summary>
     /// What may be an IPv6 address in any spelling: compressed, full, with a dotted IPv4 tail or a <c>%zone</c>. Only a
     /// candidate; <see cref="Ipv6At"/> decides. Brackets and a port stay outside the match. Only hex digits, ':', '.' and
-    /// '%' block an edge, so <c>cam2a01:4f8::1</c> is found.
+    /// '%' block an edge, so <c>cam2001:db8::1</c> is found.
     /// </summary>
     [GeneratedRegex(
         @"(?<![0-9A-Fa-f:.%])(?:[0-9A-Fa-f]{0,4}:){2,7}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]{1,4})?(?:%[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?![0-9A-Fa-f:])",
@@ -94,7 +95,7 @@ internal static partial class TextPatterns
 
     /// <summary>
     /// The leak scan's IPv6 candidates: <see cref="Ipv6"/> without its lookbehind, so an address glued to a word that ends
-    /// in hex letters (<c>cafe2a01:4f8::1</c>) is found at its first group. <see cref="Ipv6ScanAt"/> decides.
+    /// in hex letters (<c>cafe2001:db8::1</c>) is found at its first group. <see cref="Ipv6ScanAt"/> decides.
     /// </summary>
     [GeneratedRegex(
         @"(?:[0-9A-Fa-f]{0,4}:){2,7}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]{1,4})?(?:%[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?![0-9A-Fa-f:])",
@@ -137,17 +138,80 @@ internal static partial class TextPatterns
     /// that starts or ends with a letter does not match next to another letter, so "Gate" leaves "Gateway", and one that
     /// starts or ends with a digit not next to another digit; an underscore or punctuation is always an edge.
     /// </summary>
-    internal static Regex? Words(IEnumerable<string> values) =>
-        Alternation(values, value => Edge(value[0], before: true) + Regex.Escape(value) + Edge(value[^1], before: false));
+    internal static Regex? Words(IEnumerable<string> values) => Alternation(values, Word);
 
-    /// <summary>Matches any of <paramref name="values"/> anywhere, in any letter case: wider than <see cref="Words"/>, for the leak scan.</summary>
-    internal static Regex? Anywhere(IEnumerable<string> values) => Alternation(values, Regex.Escape);
+    /// <summary>
+    /// For the leak scan, one pattern for all <paramref name="values"/>, longest first, in any letter case: a value of
+    /// <paramref name="anywhereLength"/> or more characters anywhere, even inside another word (wider than
+    /// <see cref="Words"/>); a shorter one with the edges of <see cref="Words"/>, so "Up" does not flag every "Update".
+    /// </summary>
+    internal static Regex? Scan(IEnumerable<string> values, int anywhereLength) =>
+        Alternation(values, value => value.Length >= anywhereLength ? Regex.Escape(value) : Word(value));
+
+    /// <summary>
+    /// Replaces every one of <paramref name="valuesLongestFirst"/> in <paramref name="text"/>, in any letter case, with
+    /// what <paramref name="replace"/> makes of the text as written. The edges are those of <see cref="Words"/>; it
+    /// compares ordinally, so nothing is compiled per call.
+    /// </summary>
+    internal static string ReplaceWords(string text, IReadOnlyList<string> valuesLongestFirst, Func<string, string> replace)
+    {
+        if (valuesLongestFirst.Count == 0 || string.IsNullOrEmpty(text))
+        {
+            return text;
+        }
+
+        StringBuilder? result = null;
+        int copied = 0;
+        int i = 0;
+        while (i < text.Length)
+        {
+            string? found = null;
+            foreach (string value in valuesLongestFirst)
+            {
+                if (value.Length > 0
+                    && text.AsSpan(i).StartsWith(value, StringComparison.OrdinalIgnoreCase)
+                    && EdgeHolds(text, i - 1, value[0])
+                    && EdgeHolds(text, i + value.Length, value[^1]))
+                {
+                    found = value;
+                    break;
+                }
+            }
+
+            if (found is null)
+            {
+                i++;
+                continue;
+            }
+
+            result ??= new StringBuilder(text.Length);
+            result.Append(text, copied, i - copied).Append(replace(text.Substring(i, found.Length)));
+            i += found.Length;
+            copied = i;
+        }
+
+        return result is null ? text : result.Append(text, copied, text.Length - copied).ToString();
+    }
 
     /// <summary>The ways a value is written in a file: as is, URL-encoded (with %20 or +) and JSON-escaped.</summary>
     internal static string[] Forms(string value)
     {
         string encoded = Uri.EscapeDataString(value);
         return [value, encoded, encoded.Replace("%20", "+", StringComparison.Ordinal), JsonEncodedText.Encode(value).ToString()];
+    }
+
+    private static string Word(string value) => Edge(value[0], before: true) + Regex.Escape(value) + Edge(value[^1], before: false);
+
+    /// <summary>The ordinal twin of <see cref="Edge"/>: whether the character at <paramref name="at"/> may stand next to a value's end <paramref name="end"/>.</summary>
+    private static bool EdgeHolds(string text, int at, char end)
+    {
+        if (at < 0 || at >= text.Length)
+        {
+            return true;
+        }
+
+        char next = text[at];
+        return char.IsLetter(end) ? !char.IsLetter(next) : !char.IsDigit(end) || !char.IsNumber(next);
     }
 
     private static string Edge(char c, bool before) =>

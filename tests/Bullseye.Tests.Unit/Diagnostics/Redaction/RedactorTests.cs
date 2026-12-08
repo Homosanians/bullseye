@@ -28,7 +28,7 @@ public class RedactorTests
         {
             foreach (string spelling in new[] { value, value.ToUpperInvariant(), value.ToLowerInvariant() })
             {
-                string result = redactor.Text($"Saw {spelling} at noon, then nothing.");
+                string result = redactor.HideText($"Saw {spelling} at noon, then nothing.");
 
                 AssertGone(result, value);
                 Assert.StartsWith("Saw ", result, StringComparison.Ordinal);
@@ -46,9 +46,9 @@ public class RedactorTests
 
         foreach (string spelling in spellings)
         {
-            string result = redactor.Text($"peer {spelling} closed");
+            string result = redactor.HideText($"peer {spelling} closed");
 
-            AssertGone(result, "2a01:4f8");
+            AssertGone(result, "2001:db8");
             AssertGone(result, "c0c:1234");
             Match token = Regex.Match(result, "ip6-public-[0-9a-f]{6}");
             Assert.True(token.Success, result);
@@ -61,7 +61,7 @@ public class RedactorTests
     [Fact]
     public void Link_local_ipv6_keeps_its_class()
     {
-        string result = FakeSite.Redactor().Text($"bound to {FakeSite.Ip6LinkLocal} for discovery");
+        string result = FakeSite.Redactor().HideText($"bound to {FakeSite.Ip6LinkLocal} for discovery");
 
         AssertGone(result, "fe80::");
         Assert.Matches("ip6-link-[0-9a-f]{6}", result);
@@ -70,7 +70,7 @@ public class RedactorTests
     [Fact]
     public void An_ipv4_mapped_address_is_hidden()
     {
-        string result = FakeSite.Redactor().Text($"peer {FakeSite.Ip4Mapped} closed");
+        string result = FakeSite.Redactor().HideText($"peer {FakeSite.Ip4Mapped} closed");
 
         AssertGone(result, FakeSite.LanIp);
     }
@@ -80,15 +80,15 @@ public class RedactorTests
     {
         DiagnosticsRedactor redactor = FakeSite.Redactor();
 
-        Assert.Equal("saving to /home/<user>/clips now", redactor.Text($"saving to {FakeSite.LinuxPath} now"));
-        Assert.Equal("saving to /Users/<user>/x now", redactor.Text($"saving to {FakeSite.MacPath} now"));
-        Assert.Equal(@"saving to C:\Users\<user>\x now", redactor.Text($"saving to {FakeSite.WindowsPath} now"));
+        Assert.Equal("saving to /home/<user>/clips now", redactor.HideText($"saving to {FakeSite.LinuxPath} now"));
+        Assert.Equal("saving to /Users/<user>/x now", redactor.HideText($"saving to {FakeSite.MacPath} now"));
+        Assert.Equal(@"saving to C:\Users\<user>\x now", redactor.HideText($"saving to {FakeSite.WindowsPath} now"));
     }
 
     [Fact]
     public void An_rtsp_url_loses_login_and_token_and_its_host_becomes_a_token()
     {
-        string result = FakeSite.Redactor().Text($"opening {FakeSite.RtspUrl} failed");
+        string result = FakeSite.Redactor().HideText($"opening {FakeSite.RtspUrl} failed");
 
         Assert.Contains("rtsp://", result, StringComparison.Ordinal);
         Assert.Contains("lan-ip-", result, StringComparison.Ordinal);
@@ -108,7 +108,7 @@ public class RedactorTests
         {
             foreach (string spelling in new[] { mac.ToUpperInvariant(), mac.ToLowerInvariant() })
             {
-                string result = redactor.Text($"camera mac {spelling} seen");
+                string result = redactor.HideText($"camera mac {spelling} seen");
 
                 AssertGone(result, mac);
                 AssertGone(result, "22:aa");
@@ -122,8 +122,8 @@ public class RedactorTests
     {
         DiagnosticsRedactor redactor = FakeSite.Redactor();
 
-        string seeded = redactor.Text($"mail to {FakeSite.Email} failed");
-        string unseeded = redactor.Text("mail to someone.else@example.test failed");
+        string seeded = redactor.HideText($"mail to {FakeSite.Email} failed");
+        string unseeded = redactor.HideText("mail to someone.else@example.test failed");
 
         AssertGone(seeded, FakeSite.Email);
         AssertGone(unseeded, "someone.else");
@@ -135,12 +135,12 @@ public class RedactorTests
     {
         DiagnosticsRedactor redactor = FakeSite.Redactor();
 
-        string lan = redactor.Text($"camera at {FakeSite.LanIp} answered");
-        string pub = redactor.Text($"update from {FakeSite.PublicIp} answered");
+        string lan = redactor.HideText($"camera at {FakeSite.LanIp} answered");
+        string pub = redactor.HideText($"update from {FakeSite.PublicIp} answered");
 
         Assert.Matches("^camera at lan-ip-[0-9a-f]{6} answered$", lan);
         Assert.Matches("^update from public-ip-[0-9a-f]{6} answered$", pub);
-        Assert.Equal("listening on 127.0.0.1 and :: now", redactor.Text("listening on 127.0.0.1 and :: now"));
+        Assert.Equal("listening on 127.0.0.1 and :: now", redactor.HideText("listening on 127.0.0.1 and :: now"));
     }
 
     [Fact]
@@ -157,10 +157,10 @@ public class RedactorTests
     [Fact]
     public void The_same_value_gets_the_same_token_with_the_same_key()
     {
-        const string Line = "update from 8.26.56.26, serial SN-TEST-000111, mac 00:11:22:AA:BB:CC";
+        const string Line = "update from 203.0.113.26, serial SN-TEST-000111, mac 00:11:22:AA:BB:CC";
 
-        string first = FakeSite.Redactor().Text(Line);
-        string second = FakeSite.Redactor().Text(Line);
+        string first = FakeSite.Redactor().HideText(Line);
+        string second = FakeSite.Redactor().HideText(Line);
 
         Assert.Equal(first, second);
         AssertGone(first, FakeSite.PublicIp);
@@ -169,11 +169,11 @@ public class RedactorTests
     [Fact]
     public void Another_key_gives_other_tokens()
     {
-        const string Line = "update from 8.26.56.26";
-        var other = new DiagnosticsRedactor(FakeSite.Seed(), FakeSite.OtherKey(), hide: true, FakeSite.TemplateWords());
+        const string Line = "update from 203.0.113.26";
+        var other = new DiagnosticsRedactor(FakeSite.Seed(), FakeSite.OtherKey(), hide: true, FakeSite.CommonWords());
 
-        string first = FakeSite.Redactor().Text(Line);
-        string second = other.Text(Line);
+        string first = FakeSite.Redactor().HideText(Line);
+        string second = other.HideText(Line);
 
         Assert.Matches("public-ip-[0-9a-f]{6}", first);
         Assert.Matches("public-ip-[0-9a-f]{6}", second);
@@ -198,10 +198,10 @@ public class RedactorTests
     {
         DiagnosticsRedactor redactor = FakeSite.Redactor();
 
-        Assert.Equal("Camera 1 went offline", redactor.Text($"{FakeSite.BackGate} went offline"));
-        Assert.Equal("Camera 3 went offline", redactor.Text($"{FakeSite.AnnasPorch} went offline"));
-        Assert.Equal("Camera 1", redactor.Field("Camera", JsonValue.Create(FakeSite.BackGate))?.GetValue<string>());
-        Assert.Equal("Camera 3", redactor.Field("Camera", JsonValue.Create(FakeSite.AnnasPorch))?.GetValue<string>());
+        Assert.Equal("Camera 1 went offline", redactor.HideText($"{FakeSite.BackGate} went offline"));
+        Assert.Equal("Camera 3 went offline", redactor.HideText($"{FakeSite.AnnasPorch} went offline"));
+        Assert.Equal("Camera 1", redactor.HideField("Camera", JsonValue.Create(FakeSite.BackGate))?.GetValue<string>());
+        Assert.Equal("Camera 3", redactor.HideField("Camera", JsonValue.Create(FakeSite.AnnasPorch))?.GetValue<string>());
     }
 
     [Fact]
@@ -223,7 +223,7 @@ public class RedactorTests
             },
         };
 
-        JsonObject result = FakeSite.Redactor().LogLine(line);
+        JsonObject result = FakeSite.Redactor().HideLogLine(line);
         JsonObject p = result["p"]!.AsObject();
 
         string deviceName = p["DeviceName"]!.GetValue<string>();
@@ -257,7 +257,7 @@ public class RedactorTests
             ["p"] = new JsonObject { ["Camera"] = FakeSite.ErrorCamera },
         };
 
-        JsonObject result = FakeSite.Redactor().LogLine(line);
+        JsonObject result = FakeSite.Redactor().HideLogLine(line);
 
         Assert.StartsWith("Error while reading", result["m"]!.GetValue<string>(), StringComparison.Ordinal);
         Assert.Equal("Error while reading {Camera}", result["mt"]!.GetValue<string>());
@@ -267,7 +267,7 @@ public class RedactorTests
     [Fact]
     public void With_hide_off_names_stay_but_secrets_go()
     {
-        string result = FakeSite.Redactor(hide: false).Text($"{FakeSite.BackGate}: opening {FakeSite.RtspUrl} failed");
+        string result = FakeSite.Redactor(hide: false).HideText($"{FakeSite.BackGate}: opening {FakeSite.RtspUrl} failed");
 
         Assert.Contains(FakeSite.BackGate, result, StringComparison.Ordinal);
         Assert.Contains(FakeSite.LanIp, result, StringComparison.Ordinal);
@@ -281,9 +281,9 @@ public class RedactorTests
         DiagnosticsRedactor redactor = FakeSite.Redactor();
 
         redactor.BeginFile("logs/control.jsonl");
-        redactor.Text($"{FakeSite.BackGate} at {FakeSite.LanIp}, update from {FakeSite.PublicIp}");
+        redactor.HideText($"{FakeSite.BackGate} at {FakeSite.LanIp}, update from {FakeSite.PublicIp}");
         redactor.BeginFile("logs/media.jsonl");
-        redactor.Text($"plate {FakeSite.Plate}");
+        redactor.HideText($"plate {FakeSite.Plate}");
 
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> counts = redactor.Counts;
         Assert.Equal(3, counts["logs/control.jsonl"].Values.Sum());
@@ -311,7 +311,7 @@ public class RedactorTests
         var fieldValues = new List<string>();
         foreach (JsonObject line in lines)
         {
-            JsonObject result = redactor.LogLine(line);
+            JsonObject result = redactor.HideLogLine(line);
             output.Add(result.ToJsonString(Unescaped));
             if (result["p"] is JsonObject p)
             {
@@ -327,7 +327,7 @@ public class RedactorTests
             // hidden by field are hidden in its message and exception text too.
             "Anna", "Petrova", "Krasnaya", "kowalski", FakeSite.PathUser,
             FakeSite.Password, FakeSite.Token, "admin",
-            FakeSite.LanIp, FakeSite.PublicIp, "192.168.", "2a01:4f8", "c0c:1234", "fe80::",
+            FakeSite.LanIp, FakeSite.PublicIp, "192.168.", "2001:db8", "c0c:1234", "fe80::",
             FakeSite.MacColons, FakeSite.MacDashes, FakeSite.MacDots, "22:aa", "22-aa",
         ];
         foreach (string trace in traces)
@@ -335,7 +335,7 @@ public class RedactorTests
             AssertGone(all, trace);
         }
 
-        // A seeded value that is a template word ("Error") stays in the log's own words; it must still go from every field.
+        // A seeded value that is a common word ("Error") stays in the log's own words; it must still go from every field.
         foreach (string value in FakeSite.FieldOnlyValues())
         {
             Assert.DoesNotContain(fieldValues, field => field.Contains(value, StringComparison.OrdinalIgnoreCase));

@@ -12,7 +12,7 @@ namespace Bullseye.Diagnostics.Redaction;
 /// <remarks>
 /// Free text goes through, in order: <see cref="SecretRedactor"/> over the whole text and a login written before a host
 /// without a scheme (always, Hide on or off); with Hide on, the URL hosts; the seeded values as written, URL-encoded and
-/// JSON-escaped, longest first, in any case, not inside another word, except one that is a single template word; then
+/// JSON-escaped, longest first, in any case, not inside another word, except one that is a single common word; then
 /// IPv6, IPv4, MAC, email and home-path patterns. Tokens never hold the value: seeded cameras, zones, users,
 /// people and plates become <c>Camera 3</c> by creation order; the rest a prefix and 6 hex characters of the install's
 /// HMAC (<see cref="TokenKey"/>).
@@ -24,7 +24,7 @@ public sealed class DiagnosticsRedactor
 
     private readonly TokenKey key;
     private readonly bool hide;
-    private readonly HashSet<string> templateWords;
+    private readonly HashSet<string> commonWords;
     private readonly Dictionary<(SensitiveKind Kind, string Value), SeededValue> seededByKind = [];
     private readonly Dictionary<string, SeededValue> seededInText = new(StringComparer.OrdinalIgnoreCase);
     private readonly Regex? seededWords;
@@ -33,16 +33,19 @@ public sealed class DiagnosticsRedactor
 
     /// <summary>
     /// Builds a redactor over <paramref name="seed"/>. With <paramref name="hide"/> off only secrets go.
-    /// <paramref name="templateWords"/> are the words of the log message templates, which a seeded value never replaces in free text.
+    /// <paramref name="commonWords"/> are the words of our own message templates plus the values of our closed
+    /// vocabularies (stream names, states, reasons, codecs), in any letter case. A seeded value that is one common word
+    /// (a camera called "Main" or "Gate") is hidden in fields only: in free text it cannot be told from the log's own
+    /// words, so it is left there and the leak scan does not look for it (<see cref="LeakScan.Unscannable"/>).
     /// </summary>
-    public DiagnosticsRedactor(RedactionSeed seed, TokenKey key, bool hide, IEnumerable<string> templateWords)
+    public DiagnosticsRedactor(RedactionSeed seed, TokenKey key, bool hide, IEnumerable<string> commonWords)
     {
         ArgumentNullException.ThrowIfNull(seed);
         ArgumentNullException.ThrowIfNull(key);
-        ArgumentNullException.ThrowIfNull(templateWords);
+        ArgumentNullException.ThrowIfNull(commonWords);
         this.key = key;
         this.hide = hide;
-        this.templateWords = new HashSet<string>(templateWords, StringComparer.OrdinalIgnoreCase);
+        this.commonWords = new HashSet<string>(commonWords, StringComparer.OrdinalIgnoreCase);
 
         foreach (SeededValue value in seed.Values)
         {
@@ -52,7 +55,7 @@ public sealed class DiagnosticsRedactor
             }
 
             seededByKind.TryAdd((value.Kind, value.Value.ToUpperInvariant()), value);
-            if (!IsTemplateWord(value.Value))
+            if (!IsCommonWord(value.Value))
             {
                 // The first kind a value was seeded with names it in free text, in every way it is written.
                 foreach (string form in TextPatterns.Forms(value.Value))
@@ -73,7 +76,7 @@ public sealed class DiagnosticsRedactor
             StringComparer.Ordinal);
 
     /// <summary>Hides sensitive values in free text.</summary>
-    public string Text(string text)
+    public string HideText(string text)
     {
         if (string.IsNullOrEmpty(text))
         {
@@ -119,7 +122,7 @@ public sealed class DiagnosticsRedactor
     }
 
     /// <summary>Hides a field by its key: safe values pass, known keys get their kind's token, other strings a token.</summary>
-    public JsonNode? Field(string key, JsonNode? value)
+    public JsonNode? HideField(string key, JsonNode? value)
     {
         ArgumentNullException.ThrowIfNull(key);
         switch (value)
@@ -130,7 +133,7 @@ public sealed class DiagnosticsRedactor
                 var hiddenMembers = new JsonObject();
                 foreach (KeyValuePair<string, JsonNode?> member in members)
                 {
-                    hiddenMembers[member.Key] = Field(member.Key, member.Value);
+                    hiddenMembers[member.Key] = HideField(member.Key, member.Value);
                 }
 
                 return hiddenMembers;
@@ -138,7 +141,7 @@ public sealed class DiagnosticsRedactor
                 var hiddenItems = new JsonArray();
                 foreach (JsonNode? item in items)
                 {
-                    hiddenItems.Add(Field(key, item));
+                    hiddenItems.Add(HideField(key, item));
                 }
 
                 return hiddenItems;
@@ -150,7 +153,7 @@ public sealed class DiagnosticsRedactor
     }
 
     /// <summary>Hides one JSON log line: the message and exception as free text, the properties by field.</summary>
-    public JsonObject LogLine(JsonObject line)
+    public JsonObject HideLogLine(JsonObject line)
     {
         ArgumentNullException.ThrowIfNull(line);
 
@@ -163,7 +166,7 @@ public sealed class DiagnosticsRedactor
             properties = new JsonObject();
             foreach (KeyValuePair<string, JsonNode?> property in raw)
             {
-                JsonNode? hidden = Field(property.Key, property.Value);
+                JsonNode? hidden = HideField(property.Key, property.Value);
                 properties[property.Key] = hidden;
                 if (hide)
                 {
@@ -172,23 +175,12 @@ public sealed class DiagnosticsRedactor
             }
         }
 
-        Regex? ownWords = TextPatterns.Words(own.Keys);
+        // Matched ordinally, not by a regex built for each line.
+        string[] ownValues = [.. own.Keys.OrderByDescending(value => value.Length)];
         string Free(string text)
         {
-            if (ownWords is not null)
-            {
-                try
-                {
-                    text = ownWords.Replace(text, match => Counted("property", own.TryGetValue(match.Value, out string? token) ? token : Mask));
-                }
-                catch (RegexMatchTimeoutException)
-                {
-                    Count("timeout");
-                    return Mask;
-                }
-            }
-
-            return Text(text);
+            text = TextPatterns.ReplaceWords(text, ownValues, written => Counted("property", own.TryGetValue(written, out string? token) ? token : Mask));
+            return HideText(text);
         }
 
         var result = new JsonObject();
@@ -198,9 +190,9 @@ public sealed class DiagnosticsRedactor
             {
                 "t" or "l" or "c" or "e" or "mt" => pair.Value?.DeepClone(),
                 "p" => properties ?? pair.Value?.DeepClone(),
-                "m" => StringOf(pair.Value) is { } message ? JsonValue.Create(Free(message)) : Field(pair.Key, pair.Value),
+                "m" => StringOf(pair.Value) is { } message ? JsonValue.Create(Free(message)) : HideField(pair.Key, pair.Value),
                 "x" when pair.Value is JsonObject exception => Exception(exception, Free),
-                _ => Field(pair.Key, pair.Value),
+                _ => HideField(pair.Key, pair.Value),
             };
         }
 
@@ -226,7 +218,7 @@ public sealed class DiagnosticsRedactor
             {
                 "type" => pair.Value?.DeepClone(),
                 "text" when StringOf(pair.Value) is { } text => JsonValue.Create(free(text)),
-                _ => Field(pair.Key, pair.Value),
+                _ => HideField(pair.Key, pair.Value),
             };
         }
 
@@ -260,7 +252,7 @@ public sealed class DiagnosticsRedactor
                     && StringOf(after) is { } hidden
                     && !string.Equals(raw, hidden, StringComparison.Ordinal)
                     && !string.IsNullOrWhiteSpace(raw)
-                    && !IsTemplateWord(raw))
+                    && !IsCommonWord(raw))
                 {
                     own.TryAdd(raw, hidden);
                 }
@@ -269,20 +261,20 @@ public sealed class DiagnosticsRedactor
         }
     }
 
-    private bool IsTemplateWord(string value) => templateWords.Contains(value.Trim());
+    private bool IsCommonWord(string value) => commonWords.Contains(value.Trim());
 
     private string FieldText(string fieldKey, string value)
     {
         if (!hide)
         {
-            return Text(value);
+            return HideText(value);
         }
 
         FieldRule rule = FieldRules.Classify(fieldKey);
         return rule.Rule switch
         {
             // A closed vocabulary still goes through the free-text rules: an address or a secret in a reason goes.
-            FieldRuleKind.Pass => Text(value),
+            FieldRuleKind.Pass => HideText(value),
             FieldRuleKind.Kind when rule.Kind is { } kind => KindToken(kind, value),
             _ => Counted("field", Hashed(SensitiveKind.Text, value)),
         };
@@ -300,7 +292,7 @@ public sealed class DiagnosticsRedactor
         {
             case SensitiveKind.Address when value.Contains("://", StringComparison.Ordinal):
             case SensitiveKind.Path:
-                return Text(value);
+                return HideText(value);
             case SensitiveKind.Address:
             case SensitiveKind.Host:
                 return HostToken(value);

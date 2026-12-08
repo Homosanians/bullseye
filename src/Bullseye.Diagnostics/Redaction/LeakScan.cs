@@ -5,73 +5,106 @@ namespace Bullseye.Diagnostics.Redaction;
 
 /// <summary>
 /// Checks a redacted file again: every seeded value (case-folded, URL-encoded, JSON-escaped) and leftover IP, MAC and
-/// email patterns. A value that is one of the template words cannot be told from the log's own words and is not scanned.
+/// email patterns. Built once per bundle. A seeded value that is one common word cannot be told from the log's own words
+/// and is not scanned for (<see cref="Unscannable"/>).
 /// </summary>
-public static class LeakScan
+public sealed class LeakScan
 {
     /// <summary>The shortest written form of a seeded value that is looked for inside other words.</summary>
     private const int AnywhereLength = 4;
 
-    /// <summary>The leaks in <paramref name="text"/>, by rule and offset.</summary>
-    public static IReadOnlyList<Leak> Find(string text, RedactionSeed seed, IEnumerable<string> templateWords)
+    /// <summary>All seeded forms in one pattern; null when nothing is seeded.</summary>
+    private readonly Regex? seeded;
+
+    /// <summary>The rule a seeded form is reported under (<c>seed-CAMERA</c>), by the form in any letter case.</summary>
+    private readonly Dictionary<string, string> seededRules = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Builds the scan for one bundle's <paramref name="seed"/> and the same common words the redactor had.</summary>
+    public LeakScan(RedactionSeed seed, IEnumerable<string> commonWords)
     {
-        ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(seed);
-        var words = new HashSet<string>(templateWords, StringComparer.OrdinalIgnoreCase);
-        var leaks = new List<Leak>();
-        try
+        ArgumentNullException.ThrowIfNull(commonWords);
+        var common = new HashSet<string>(commonWords, StringComparer.OrdinalIgnoreCase);
+        foreach (SeededValue value in seed.Values)
         {
-            foreach (SeededValue value in Scannable(seed, words))
+            if (string.IsNullOrWhiteSpace(value.Value))
             {
-                // A form of AnywhereLength or more characters is found anywhere, in any letter case: wider than the
-                // redactor's edges, at the price of a file left out now and then for a name inside another word. A shorter
-                // one ("Up") would flag every "Update", so it keeps the redactor's edges.
-                string[] forms = TextPatterns.Forms(value.Value);
-                string rule = "seed-" + value.Kind.ToString().ToUpperInvariant();
-                foreach (Regex? pattern in new[]
-                {
-                    TextPatterns.Anywhere(forms.Where(form => form.Length >= AnywhereLength)),
-                    TextPatterns.Words(forms.Where(form => form.Length < AnywhereLength)),
-                })
-                {
-                    if (pattern is not null)
-                    {
-                        leaks.AddRange(pattern.Matches(text).Select(match => new Leak(rule, match.Index)));
-                    }
-                }
+                continue;
             }
 
-            // The scan's own IPv6 and MAC patterns start inside words the redactor's do not, so it is wider than the redactor.
-            leaks.AddRange(Addresses(TextPatterns.Ipv6Scan(), text, match => TextPatterns.Ipv6ScanAt(text, match), "ipv6"));
-            leaks.AddRange(Addresses(TextPatterns.Ipv4(), text, match => TextPatterns.ParseAddress(match.Value), "ipv4"));
-            leaks.AddRange(TextPatterns.MacScan().Matches(text).Select(match => new Leak("mac", match.Index)));
-            leaks.AddRange(TextPatterns.Email().Matches(text).Select(match => new Leak("email", match.Index)));
+            if (common.Contains(value.Value.Trim()))
+            {
+                Unscannable++;
+                continue;
+            }
+
+            string rule = "seed-" + value.Kind.ToString().ToUpperInvariant();
+            foreach (string form in TextPatterns.Forms(value.Value))
+            {
+                seededRules.TryAdd(form, rule);
+            }
         }
-        catch (RegexMatchTimeoutException)
+
+        // A form of AnywhereLength or more characters is found anywhere, in any letter case: wider than the redactor's
+        // edges, at the price of a file left out now and then for a name inside another word.
+        seeded = TextPatterns.Scan(seededRules.Keys, AnywhereLength);
+    }
+
+    /// <summary>How many seeded values are common words and so cannot be scanned for.</summary>
+    public int Unscannable { get; }
+
+    /// <summary>
+    /// The leaks in <paramref name="text"/>, by rule and offset in the whole text. It is scanned line by line, so a
+    /// line that cannot be checked in time counts as a leak (<c>timeout</c>) without stopping the scan of the others.
+    /// </summary>
+    public IReadOnlyList<Leak> Find(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var leaks = new List<Leak>();
+        int start = 0;
+        while (start <= text.Length)
         {
-            // A text that cannot be checked in time counts as a leak.
-            leaks.Add(new Leak("timeout", 0));
+            int end = text.IndexOf('\n', start);
+            if (end < 0)
+            {
+                end = text.Length;
+            }
+
+            FindInLine(text[start..end], start, leaks);
+            start = end + 1;
         }
 
         return [.. leaks.OrderBy(leak => leak.Offset)];
     }
 
-    /// <summary>How many seeded values are template words and so cannot be scanned for.</summary>
-    public static int Unscannable(RedactionSeed seed, IEnumerable<string> templateWords)
+    private void FindInLine(string line, int offset, List<Leak> leaks)
     {
-        ArgumentNullException.ThrowIfNull(seed);
-        var words = new HashSet<string>(templateWords, StringComparer.OrdinalIgnoreCase);
-        return seed.Values.Count(value => !string.IsNullOrWhiteSpace(value.Value) && words.Contains(value.Value.Trim()));
+        try
+        {
+            if (seeded is not null)
+            {
+                leaks.AddRange(seeded.Matches(line).Select(match =>
+                    new Leak(seededRules.GetValueOrDefault(match.Value, "seed"), offset + match.Index)));
+            }
+
+            // The scan's own IPv6 and MAC patterns start inside words the redactor's do not, so it is wider than the redactor.
+            leaks.AddRange(Addresses(TextPatterns.Ipv6Scan(), line, offset, match => TextPatterns.Ipv6ScanAt(line, match), "ipv6"));
+            leaks.AddRange(Addresses(TextPatterns.Ipv4(), line, offset, match => TextPatterns.ParseAddress(match.Value), "ipv4"));
+            leaks.AddRange(TextPatterns.MacScan().Matches(line).Select(match => new Leak("mac", offset + match.Index)));
+            leaks.AddRange(TextPatterns.Email().Matches(line).Select(match => new Leak("email", offset + match.Index)));
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            // A line that cannot be checked in time counts as a leak.
+            leaks.Add(new Leak("timeout", offset));
+        }
     }
 
-    private static IEnumerable<SeededValue> Scannable(RedactionSeed seed, HashSet<string> words) =>
-        seed.Values.Where(value => !string.IsNullOrWhiteSpace(value.Value) && !words.Contains(value.Value.Trim()));
-
     /// <summary>Addresses a redactor would have hidden: loopback and unspecified ones are not leaks.</summary>
-    private static IEnumerable<Leak> Addresses(Regex pattern, string text, Func<Match, IPAddress?> read, string rule) =>
-        pattern.Matches(text)
+    private static IEnumerable<Leak> Addresses(Regex pattern, string line, int offset, Func<Match, IPAddress?> read, string rule) =>
+        pattern.Matches(line)
             .Where(match => read(match) is IPAddress address && AddressClass.Prefix(address) is not null)
-            .Select(match => new Leak(rule, match.Index));
+            .Select(match => new Leak(rule, offset + match.Index));
 }
 
 /// <summary>A leak: the rule that found it and where; never the value.</summary>

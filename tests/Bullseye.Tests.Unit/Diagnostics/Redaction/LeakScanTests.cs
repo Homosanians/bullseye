@@ -8,7 +8,7 @@ namespace Bullseye.Tests.Unit.Diagnostics.Redaction;
 /// </summary>
 public class LeakScanTests
 {
-    private static IReadOnlyList<Leak> Find(string text) => LeakScan.Find(text, FakeSite.Seed(), FakeSite.TemplateWords());
+    private static IReadOnlyList<Leak> Find(string text) => new LeakScan(FakeSite.Seed(), FakeSite.CommonWords()).Find(text);
 
     [Fact]
     public void Finds_a_seeded_value_url_encoded()
@@ -58,13 +58,13 @@ public class LeakScanTests
     [Fact]
     public void A_redacted_text_has_no_leaks()
     {
-        var redactor = new DiagnosticsRedactor(FakeSite.Seed(), FakeSite.Key(), hide: true, FakeSite.TemplateWords());
+        var redactor = new DiagnosticsRedactor(FakeSite.Seed(), FakeSite.Key(), hide: true, FakeSite.CommonWords());
         string text =
             $"{FakeSite.BackGate} and {FakeSite.AnnasPorch} in {FakeSite.Zone}: {FakeSite.Person} ({FakeSite.User}, {FakeSite.Email}) " +
             $"plate {FakeSite.Plate}, serial {FakeSite.Serial}, mac {FakeSite.MacDashes}, {FakeSite.RtspUrl}, " +
             $"{FakeSite.PublicIp}, {FakeSite.Ip6Short}, {FakeSite.Ip6LinkLocal}, {FakeSite.LinuxPath}";
 
-        string redacted = redactor.Text(text);
+        string redacted = redactor.HideText(text);
 
         Assert.Empty(Find(redacted));
     }
@@ -90,7 +90,7 @@ public class LeakScanTests
     [Fact]
     public void A_template_word_value_cannot_be_scanned_and_is_counted()
     {
-        Assert.Equal(1, LeakScan.Unscannable(FakeSite.Seed(), FakeSite.TemplateWords()));
+        Assert.Equal(1, new LeakScan(FakeSite.Seed(), FakeSite.CommonWords()).Unscannable);
         Assert.Empty(Find("Error while reading Camera 2"));
     }
 }

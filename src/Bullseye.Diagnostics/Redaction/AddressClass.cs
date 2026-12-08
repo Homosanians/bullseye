@@ -4,14 +4,14 @@ using System.Net.Sockets;
 namespace Bullseye.Diagnostics.Redaction;
 
 /// <summary>The class an address token keeps.</summary>
-public static class AddressClass
+internal static class AddressClass
 {
     /// <summary><c>lan-ip</c>, <c>public-ip</c>, <c>ip6-link</c> or <c>ip6-public</c>; null for loopback and unspecified, kept as is.</summary>
     /// <remarks>
     /// LAN: 10/8, 172.16/12, 192.168/16, 100.64/10 (carrier-grade NAT) and 169.254/16 for IPv4; link-local fe80::/10,
     /// site-local fec0::/10 and unique-local fc00::/7 for IPv6. Every other address is public.
     /// </remarks>
-    public static string? Prefix(IPAddress address)
+    internal static string? Prefix(IPAddress address)
     {
         ArgumentNullException.ThrowIfNull(address);
         if (address.IsIPv4MappedToIPv6)
