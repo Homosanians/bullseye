@@ -208,8 +208,7 @@ public class RedactorReviewTests
         string message = redactor.HideLogLine(line)["m"]!.GetValue<string>();
 
         Assert.Matches("^Camera 1 opened rtsp://lan-ip-[0-9a-f]{6}/x$", message);
-        // A raw value shaped like a token cannot be told from one, so it stays as written; the name says nothing.
-        Assert.Equal("Camera 1 went offline", redactor.HideText("Camera 1 went offline"));
+        Assert.Equal("Camera 2 went offline", redactor.HideText("Camera 1 went offline"));
     }
 
     // Item 9: an email after a login-looking prefix loses its domain too.
@@ -339,5 +338,66 @@ public class RedactorReviewTests
 
         Assert.Equal("***", redactor.HideField("Password", JsonValue.Create(938271))!.GetValue<string>());
         AssertGone(redactor.HideLogLine(line).ToJsonString(Unescaped), "938271");
+    }
+
+    // Re-review: raw text shaped like a token is no token; only what the redactor wrote is skipped.
+    [Fact]
+    public void A_plate_written_after_its_kind_word_is_hidden_and_found()
+    {
+        var seed = new RedactionSeed();
+        seed.Add(SensitiveKind.Plate, "4711", 1);
+        DiagnosticsRedactor redactor = Redactor(seed, FakeSite.CommonWords());
+        JsonObject line = Line(
+            "Plate {Plate} read",
+            "Plate 4711 read",
+            new JsonObject { ["Plate"] = "4711" },
+            "System.IO.IOException: Plate 4711 read twice\n   at Plates.Read()");
+
+        string all = redactor.HideLogLine(line).ToJsonString(Unescaped);
+
+        AssertGone(all, "4711");
+        Assert.NotEmpty(new LeakScan(seed, FakeSite.CommonWords()).Find("Plate 4711 read", redactor.EmittedTokens));
+    }
+
+    [Fact]
+    public void A_seeded_serial_after_a_token_prefix_is_hidden_and_found()
+    {
+        var seed = new RedactionSeed();
+        seed.Add(SensitiveKind.Serial, "a1b2c3", 1);
+        DiagnosticsRedactor redactor = Redactor(seed, FakeSite.CommonWords());
+
+        AssertGone(redactor.HideText("serial-a1b2c3 ok"), "a1b2c3");
+        Assert.NotEmpty(new LeakScan(seed, FakeSite.CommonWords()).Find("serial-a1b2c3 ok", redactor.EmittedTokens));
+    }
+
+    [Theory]
+    [InlineData("Pin 1234 accepted", true)]
+    [InlineData("Pin 1234 accepted", false)]
+    [InlineData("User 1234 signed in", true)]
+    [InlineData("User 1234 signed in", false)]
+    public void A_numeric_secret_after_a_word_stays_masked(string message, bool hide)
+    {
+        JsonObject line = Line("{Password} accepted", message, new JsonObject { ["Password"] = 1234 });
+
+        string all = FakeSite.Redactor(hide).HideLogLine(line).ToJsonString(Unescaped);
+
+        AssertGone(all, "1234");
+    }
+
+    [Fact]
+    public void The_scan_skips_only_tokens_the_redactor_wrote()
+    {
+        var seed = new RedactionSeed();
+        seed.Add(SensitiveKind.Camera, FakeSite.BackGate, 1);
+        seed.Add(SensitiveKind.Camera, "Camera 1", 2);
+        seed.Add(SensitiveKind.Zone, "lan", 1);
+        DiagnosticsRedactor redactor = Redactor(seed, FakeSite.CommonWords());
+        var scan = new LeakScan(seed, FakeSite.CommonWords());
+
+        string written = redactor.HideText($"{FakeSite.BackGate} at 10.1.2.3");
+
+        Assert.Matches("^Camera 1 at lan-ip-[0-9a-f]{6}$", written);
+        Assert.Empty(scan.Find(written, redactor.EmittedTokens));
+        Assert.NotEmpty(scan.Find(written, new HashSet<string>()));
     }
 }

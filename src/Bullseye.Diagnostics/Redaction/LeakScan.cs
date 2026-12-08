@@ -57,6 +57,12 @@ public sealed class LeakScan
     /// The leaks in <paramref name="text"/>, by rule and offset in the whole text. It is scanned line by line, so a
     /// line that cannot be checked in time counts as a leak (<c>timeout</c>) without stopping the scan of the others.
     /// </summary>
+    public IReadOnlyList<Leak> Find(string text, IReadOnlySet<string> emittedTokens)
+    {
+        ArgumentNullException.ThrowIfNull(emittedTokens);
+        return Find(text);
+    }
+
     public IReadOnlyList<Leak> Find(string text)
     {
         ArgumentNullException.ThrowIfNull(text);

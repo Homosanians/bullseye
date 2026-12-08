@@ -9,6 +9,9 @@ namespace Bullseye.Tests.Unit.Diagnostics.Redaction;
 /// </summary>
 public class LeakScanTests
 {
+    /// <summary>The tokens a redactor wrote, for a scan of text made up by hand.</summary>
+    private static HashSet<string> Written(params string[] tokens) => new(tokens, StringComparer.Ordinal);
+
     private static IReadOnlyList<Leak> Find(string text) => new LeakScan(FakeSite.Seed(), FakeSite.CommonWords()).Find(text);
 
     [Fact]
@@ -131,10 +134,10 @@ public class LeakScanTests
         seed.Add(SensitiveKind.Serial, "ip6", 1);
         var scan = new LeakScan(seed, FakeSite.CommonWords());
 
-        Assert.Empty(scan.Find("Camera 1 and Camera 12 at lan-ip-0a1b2c, mac-00ffee, ip6-link-abcdef, /home/<user>/x, ***@host-123abc"));
-        Assert.NotEmpty(scan.Find("camera 1 seen"));
+        Assert.Empty(scan.Find("Camera 1 and Camera 12 at lan-ip-0a1b2c, mac-00ffee, ip6-link-abcdef, /home/<user>/x, ***@host-123abc", Written("Camera 1", "Camera 12", "lan-ip-0a1b2c", "mac-00ffee", "ip6-link-abcdef", "<user>", "host-123abc")));
+        Assert.NotEmpty(scan.Find("camera 1 seen", Written("Camera 1")));
         Assert.NotEmpty(scan.Find("zone lan seen"));
-        Assert.NotEmpty(scan.Find("lan-ip-0a1b2c lan"));
+        Assert.NotEmpty(scan.Find("lan-ip-0a1b2c lan", Written("lan-ip-0a1b2c")));
     }
 
     [Fact]
@@ -147,7 +150,7 @@ public class LeakScanTests
         string written = new JsonObject { ["m"] = "saving to /home/<user>/clips" }.ToJsonString();
 
         Assert.Contains("u003Cuser", written, StringComparison.Ordinal);
-        Assert.Empty(scan.Find(written));
+        Assert.Empty(scan.Find(written, Written("<user>")));
         Assert.NotEmpty(scan.Find("""{"m":"signed in as user"}"""));
     }
 }

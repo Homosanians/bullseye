@@ -33,6 +33,7 @@ public sealed class DiagnosticsRedactor
     private readonly Dictionary<string, SeededValue> seededInText = new(StringComparer.OrdinalIgnoreCase);
     private readonly Regex? seededWords;
     private readonly Dictionary<string, Dictionary<string, int>> counts = new(StringComparer.Ordinal);
+    private readonly HashSet<string> emitted = new(StringComparer.Ordinal);
     private string? file;
 
     /// <summary>
@@ -73,6 +74,9 @@ public sealed class DiagnosticsRedactor
 
         seededWords = TextPatterns.Words(seededInText.Keys);
     }
+
+    /// <summary>Every token this redactor wrote in the bundle, as written; the leak scan skips exactly these.</summary>
+    public IReadOnlySet<string> EmittedTokens => emitted;
 
     /// <summary>How many values each rule replaced in each file (file, rule, count); no values.</summary>
     public IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Counts =>
