@@ -112,6 +112,35 @@ public partial class PtzApiTests
     }
 
     [Fact]
+    public async Task A_camera_switched_off_away_whose_way_home_failed_is_counted_home_after_five_minutes_never_paused_for_good()
+    {
+        // Its home does nothing: the move home goes out, the camera stays where it was and says so.
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzHomeLies);
+        await SelfTestAsync(rig);
+        await PatchSettingsAsync(rig, new Dictionary<string, object> { ["detection.enabled"] = true });
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 600 });
+        await Task.Delay(500);
+        await PostAsync(rig, "stop");
+        rig.Host.Time.Advance(PtzLeases.Grace + TimeSpan.FromSeconds(1));
+        AnalysisConfigurationPusher pusher = rig.Host.Services.GetRequiredService<AnalysisConfigurationPusher>();
+        PtzIdleHome idle = rig.Host.Services.GetRequiredService<PtzIdleHome>();
+
+        SwitchPtz(rig, on: false);
+        await rig.Host.Services.GetRequiredService<PtzSwitchWatch>().Returning("gate").WaitAsync(TimeSpan.FromSeconds(20));
+        await idle.RunOnceAsync(CancellationToken.None);
+        JsonElement lost = await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"));
+
+        Assert.True(lost.GetProperty("positionUnknown").GetBoolean());
+        Assert.Equal(JsonValueKind.Number, lost.GetProperty("zonesResumeInMs").ValueKind);
+        Assert.True(pusher.CameraOf("gate")!.Ptz);
+
+        rig.Host.Time.Advance(TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(1));
+        await idle.RunOnceAsync(CancellationToken.None);
+        Assert.False((await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"))).GetProperty("positionUnknown").GetBoolean());
+        Assert.False(pusher.CameraOf("gate")!.Ptz);
+    }
+
+    [Fact]
     public async Task A_camera_with_ptz_switched_off_refuses_every_move_whoever_asks()
     {
         await using Rig rig = await RigAsync(SimulatedCamera.PtzFull);
