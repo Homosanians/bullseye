@@ -19,9 +19,9 @@ using Bullseye.Control.Onvif;
 using Bullseye.Tests.Unit.CameraSim;
 using Bullseye.Tools.CameraSim.Onvif;
 using Google.Protobuf;
-using Zone = Bullseye.Control.Domain.Analysis.Zone;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Zone = Bullseye.Control.Domain.Analysis.Zone;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 

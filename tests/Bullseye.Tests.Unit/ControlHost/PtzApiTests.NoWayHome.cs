@@ -279,4 +279,63 @@ public partial class PtzApiTests
         Assert.True(await PositionUnknownAsync(rig));
         Assert.True(ZonesPaused(rig));
     }
+
+    [Theory]
+    [InlineData(30, true, false, 30)]
+    [InlineData(30, false, true, 30)]
+    [InlineData(30, false, false, null)]
+    [InlineData(0, true, true, null)]
+    public void The_time_after_idle_follows_the_cameras_settings_alone(int seconds, bool ptzEnabled, bool noWayHome, int? expected)
+    {
+        // Read from the resolved settings PtzIdleHome is given itself, never from a service that might have been built without them.
+        TimeSpan? after = PtzIdleHome.ReturnHomeAfter(TimeSpan.FromSeconds(seconds), ptzEnabled, noWayHome);
+
+        Assert.Equal(expected is { } value ? TimeSpan.FromSeconds(value) : null, after);
+    }
+
+    /// <summary>How long until Bullseye resumes the camera's zones by itself, as its capabilities say; null when nothing will.</summary>
+    private static async Task<long?> ZonesResumeInMsAsync(Rig rig)
+    {
+        JsonElement caps = await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"));
+        return caps.TryGetProperty("zonesResumeInMs", out JsonElement value) && value.ValueKind == JsonValueKind.Number ? value.GetInt64() : null;
+    }
+
+    [Fact]
+    public async Task Its_capabilities_say_how_long_until_its_zones_resume_counting_from_when_it_was_left_alone()
+    {
+        await using Rig rig = await NoWayHomeIdleRigAsync(30);
+        PtzIdleHome idle = rig.Host.Services.GetRequiredService<PtzIdleHome>();
+        rig.Host.Time.Advance(PtzLeases.Grace + TimeSpan.FromSeconds(31));
+        await idle.RunOnceAsync(CancellationToken.None);
+        long? atHome = await ZonesResumeInMsAsync(rig);
+        await PostAsync(rig, "move", new { pan = 1, timeoutMs = 200 });
+        await PostAsync(rig, "stop");
+
+        // Still held for the grace after the stop: counted from where that lease ends.
+        long? whileHeld = await ZonesResumeInMsAsync(rig);
+        rig.Host.Time.Advance(PtzLeases.Grace + TimeSpan.FromSeconds(10));
+        await idle.RunOnceAsync(CancellationToken.None);
+        long? leftAlone = await ZonesResumeInMsAsync(rig);
+
+        Assert.Null(atHome);
+        Assert.Equal((long)(PtzLeases.Grace + TimeSpan.FromSeconds(30)).TotalMilliseconds, whileHeld);
+        Assert.Equal(20_000, leftAlone);
+    }
+
+    [Fact]
+    public async Task Nothing_counts_down_with_no_idle_time_set_or_once_a_person_says_it_is_home()
+    {
+        await using Rig never = await NoWayHomeIdleRigAsync(0);
+        await PostAsync(never, "move", new { pan = 1, timeoutMs = 200 });
+        await PostAsync(never, "stop");
+        await using Rig confirmed = await NoWayHomeIdleRigAsync(30);
+        await PostAsync(confirmed, "move", new { pan = 1, timeoutMs = 200 });
+        await PostAsync(confirmed, "stop");
+        await PostAsync(confirmed, "home/confirm");
+
+        Assert.True(await PositionUnknownAsync(never));
+        Assert.Null(await ZonesResumeInMsAsync(never));
+        Assert.False(await PositionUnknownAsync(confirmed));
+        Assert.Null(await ZonesResumeInMsAsync(confirmed));
+    }
 }

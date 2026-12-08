@@ -173,6 +173,25 @@ public sealed class PtzLeases(TimeProvider time)
         }
     }
 
+    /// <summary>
+    /// When the camera is left alone from: the end of its live lease while one is held (as long as nobody renews it), else when its last lease ended; null when
+    /// neither (the box itself holds it, or it has been dealt with since).
+    /// </summary>
+    public DateTimeOffset? AloneFrom(string camera)
+    {
+        ArgumentNullException.ThrowIfNull(camera);
+        lock (_gate)
+        {
+            Sweep(time.GetUtcNow());
+            if (_leases.TryGetValue(camera, out PtzLease? held))
+            {
+                return held.Holder.Kind == PtzHolderKind.System ? null : held.ExpiresAt;
+            }
+
+            return _idleSince.TryGetValue(camera, out DateTimeOffset since) ? since : null;
+        }
+    }
+
     /// <summary>The camera has been dealt with (put home, or it is not to be): it is not idle until the next lease ends.</summary>
     public void ClearIdle(string camera)
     {

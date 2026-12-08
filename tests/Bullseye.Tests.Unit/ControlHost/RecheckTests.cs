@@ -830,7 +830,11 @@ public sealed class RecheckTests : IDisposable
             bool moves = ++run % 3 == 0;
             return new Tier2Reply
             {
-                JobId = job.JobId, State = "refused", Reason = "yielded", StreamRead = "sub", RanOut = !moves,
+                JobId = job.JobId,
+                State = "refused",
+                Reason = "yielded",
+                StreamRead = "sub",
+                RanOut = !moves,
                 ResumeFromUnixMs = moves ? job.FromUnixMs + 1000 : 0,
             };
         };

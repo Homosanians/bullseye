@@ -29,6 +29,9 @@ const API_ONLY: readonly string[] = [
   'POST media/replace',
   // Where a camera with no PullPoint posts its Basic Notifications: the camera calls it, not this app.
   'POST camera-events/{subscriptionId}',
+  // The body matching measurement: an admin starts and reads it through the API, with no card in the app yet.
+  'POST faces/body-matching',
+  'GET faces/body-matching',
 ];
 
 /**

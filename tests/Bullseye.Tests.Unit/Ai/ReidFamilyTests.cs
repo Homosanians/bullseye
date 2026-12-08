@@ -3,12 +3,12 @@ using Bullseye.Ai.Domain.Faces;
 using Bullseye.Ai.Inference;
 using Bullseye.Ai.Inference.Faces;
 using Bullseye.Ai.Inference.Plates;
+using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Library;
 using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
-using Bullseye.Control.Domain.Modules;
 using Bullseye.Tests.Unit.Contracts;
 
 namespace Bullseye.Tests.Unit.Ai;

@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.Extensions.Logging;
 using Bullseye.Ai.Domain.Detection;
 using Bullseye.Ai.Domain.Plates;
+using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Ai.Inference.Plates;
 

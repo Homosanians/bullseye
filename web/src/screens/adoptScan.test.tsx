@@ -132,7 +132,9 @@ test('a scan of more than one /24 shows what it covers and starts only on "Scan 
   await waitFor(() => {
     expect(scanCalls(calls)).toHaveLength(1);
   });
-  expect(scanCalls(calls)[0]?.body).toBe(JSON.stringify({ kind: 'network', range: '10.20.0.0/16' }));
+  expect(scanCalls(calls)[0]?.body).toBe(
+    JSON.stringify({ kind: 'network', range: '10.20.0.0/16' }),
+  );
 });
 
 test('cancelling the confirm scans nothing', async () => {
@@ -257,9 +259,9 @@ test('the list of ranges is counted, checked and timed', () => {
   expect(rangesProblem('10.20.0.0/16, 10.1.0.0/16')).toMatch(/at most 65536/);
   expect(rangesProblem('')).toMatch(/at least one/);
   expect(rangesProblem('10.20.0.0/24, 10.20.50.0/24')).toBeNull();
-  expect(editableRanges(['10.20.30.0/24', '172.18.0.0/24'], ['10.20.30.0/24', '10.20.50.0/24'])).toBe(
-    '10.20.30.0/24, 10.20.50.0/24',
-  );
+  expect(
+    editableRanges(['10.20.30.0/24', '172.18.0.0/24'], ['10.20.30.0/24', '10.20.50.0/24']),
+  ).toBe('10.20.30.0/24, 10.20.50.0/24');
   expect(scanTime(256)).toBe('under a minute');
   expect(scanTime(65536)).toBe('about 13 minutes');
 });

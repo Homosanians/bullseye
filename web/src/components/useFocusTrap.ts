@@ -83,7 +83,7 @@ export interface FocusTrapOptions {
  * in `<body>` is `inert` and the page does not scroll; the focus moves in, Tab stays inside,
  * Escape calls `onEscape`, and the focus returns to where it was when the layer goes.
  *
- * `layer` is the element that is a direct child of `<body>` (the portal's root); `container`
+ * `layer` is the portal's root: a direct child of `<body>`, or of the element in full screen; `container`
  * is the element inside it that holds the focusable content.
  */
 export function useFocusTrap(
@@ -108,10 +108,17 @@ export function useFocusTrap(
     open.push(self);
 
     // `inert` takes the page behind out of the Tab order, the pointer's reach and the
-    // accessibility tree; the Tab handling below stays for browsers without `inert`.
-    const behind = Array.from(document.body.children).filter(
-      (sibling) => sibling !== layer.current && !sibling.hasAttribute('inert'),
-    );
+    // accessibility tree; the Tab handling below stays for browsers without `inert`. A layer drawn
+    // inside the element in full screen (a `BottomSheet` there) makes the siblings inert at each
+    // level up to `<body>`, never the elements that hold it.
+    const behind: Element[] = [];
+    for (let at = layer.current; at !== null && at !== document.body; at = at.parentElement) {
+      const parent: HTMLElement | null = at.parentElement;
+      if (parent === null) break;
+      for (const sibling of Array.from(parent.children)) {
+        if (sibling !== at && !sibling.hasAttribute('inert')) behind.push(sibling);
+      }
+    }
     for (const sibling of behind) sibling.setAttribute('inert', '');
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';

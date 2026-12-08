@@ -363,13 +363,13 @@ public sealed partial class PtzService
                 return new PtzActionResult(true, false, "The camera has not answered the move yet, so it was not checked. It may still turn.", Method: run.Method);
 
             case "steps" or "unseen":
-            {
-                // It was not seen to turn in the time a click has (it landed, or the picture saw no turn while it was unanswered): a miss, as a step seen not to
-                // turn is; one a click, as a step and its retry missing are.
-                bool twice = KeepMiss(cameraId, run, begun);
-                string then = twice && node.ContinuousPan is not null ? " The next click tries short turns instead." : " The next click tries again.";
-                return new PtzActionResult(true, false, "The camera took the move but was not seen to turn in time." + then, Method: run.Method, SeenTurning: false);
-            }
+                {
+                    // It was not seen to turn in the time a click has (it landed, or the picture saw no turn while it was unanswered): a miss, as a step seen not to
+                    // turn is; one a click, as a step and its retry missing are.
+                    bool twice = KeepMiss(cameraId, run, begun);
+                    string then = twice && node.ContinuousPan is not null ? " The next click tries short turns instead." : " The next click tries again.";
+                    return new PtzActionResult(true, false, "The camera took the move but was not seen to turn in time." + then, Method: run.Method, SeenTurning: false);
+                }
 
             case "pulse":
                 // "Nothing turns it" takes click to move and Follow away, so a pulse is judged only by what was seen, never by the time that ran out. The step given

@@ -6,7 +6,7 @@ import { Icon } from '../../components/Icon';
 import type { ListMenuOption } from '../../components/ListMenu';
 import styles from '../screens.module.css';
 import { StageMenuButton } from '../StageMenuButton';
-import { actionText } from './PtzPanel';
+import { presetMoveText } from './PtzPanel';
 import { readCachedPresets, writeCachedPresets } from './presetCache';
 import { BUSY_NOTICE, type PtzControl } from './usePtz';
 
@@ -93,7 +93,7 @@ export function PtzPresetsMenu({
     api.goToPtzPreset(deviceId, preset.key).then(
       (result) => {
         setGoing(false);
-        setNotice(result.ok && result.verified ? null : actionText(result, preset.name));
+        setNotice(presetMoveText(result, preset));
         // A camera with no way home is position unknown once moved: Live says so with the capabilities read again.
         if (control.caps?.noWayHome === true) control.reload();
       },

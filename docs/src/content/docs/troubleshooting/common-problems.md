@@ -67,6 +67,19 @@ where each is explained.
 - **"This link has expired or was withdrawn"**: the link expired, was revoked, or `share-link.key`
   was lost. Make a new one.
 
+## Adding a camera
+
+The wizard's test of a stream says why no picture came, from how the last try ended. Bullseye keeps trying while the test
+runs, so the message is about the last answer, not the first.
+
+- **"The camera did not send a picture in time"**: the camera took the stream but no picture arrived before the test
+  ended. A stream with a very long keyframe interval may need a second try.
+- **"The camera refused to open this stream: it answered SETUP with 454 Session Not Found"** (or another request and
+  status): the camera turned down a step of the stream's setup. The words after "with" are the camera's own. Check the
+  stream's address on the camera, and that the stream is turned on there.
+- **"Bullseye could not reach the camera at this address"**: nothing answered at the address. Check the address and
+  that the camera is on the same network.
+
 ## Camera events
 
 - **"This camera sends no events"**, or one of the Basic Notification lines: see

@@ -350,7 +350,7 @@ describe('the public tree', () => {
     expect(scan(ruling)).toBe('');
   }, 300_000);
 
-  test("has our private network in no tracked file, this one and the exempt ones included", () => {
+  test('has our private network in no tracked file, this one and the exempt ones included', () => {
     expect(scan((line) => ownerNetwork(line), allTexts())).toBe('');
   }, 300_000);
 

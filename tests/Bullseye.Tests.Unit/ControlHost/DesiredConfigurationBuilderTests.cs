@@ -1,7 +1,7 @@
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
-using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Store;
 using Bullseye.Control.Host.Talk;
 using Wire = Bullseye.Contracts.Media;

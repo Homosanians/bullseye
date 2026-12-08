@@ -18,7 +18,11 @@
   background:
     linear-gradient(var(--color-surface-inverse-soft), var(--color-surface-inverse-soft)) 12% 40% /
       34% 34% no-repeat,
-    linear-gradient(to bottom, var(--color-surface-inverse-soft) 0 45%, var(--color-surface-inverse) 45% 100%);
+    linear-gradient(
+      to bottom,
+      var(--color-surface-inverse-soft) 0 45%,
+      var(--color-surface-inverse) 45% 100%
+    );
 }
 
 /* The camera's own words, burned into its picture. */
