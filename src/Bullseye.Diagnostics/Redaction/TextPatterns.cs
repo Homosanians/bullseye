@@ -92,6 +92,44 @@ internal static partial class TextPatterns
         return groups.Count(group => group.Length > 0) >= 3 || groups[0].Length >= 3 ? address : null;
     }
 
+    /// <summary>
+    /// The leak scan's IPv6 candidates: <see cref="Ipv6"/> without its lookbehind, so an address glued to a word that ends
+    /// in hex letters (<c>cafe2a01:4f8::1</c>) is found at its first group. <see cref="Ipv6ScanAt"/> decides.
+    /// </summary>
+    [GeneratedRegex(
+        @"(?:[0-9A-Fa-f]{0,4}:){2,7}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]{1,4})?(?:%[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?![0-9A-Fa-f:])",
+        Options,
+        TimeoutMilliseconds)]
+    internal static partial Regex Ipv6Scan();
+
+    /// <summary>
+    /// The leak scan's MAC candidates: only digits and separators block the start, so <c>cafe00:11:22:33:44:55</c> is
+    /// found; a group is exactly two hex characters, so a match cannot start inside one.
+    /// </summary>
+    [GeneratedRegex(
+        @"(?<![0-9:.-])(?:[0-9A-Fa-f]{2}(?<sep>[:-])[0-9A-Fa-f]{2}(?:\k<sep>[0-9A-Fa-f]{2}){4}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4})(?![0-9A-Fa-f:-])",
+        Options,
+        TimeoutMilliseconds)]
+    internal static partial Regex MacScan();
+
+    /// <summary>
+    /// The address an <see cref="Ipv6Scan"/> match stands for, or null. A match right after a letter or digit needs three
+    /// groups, or a first group of three or more characters holding a digit, so <c>Interface::Add</c> (<c>face::Add</c>)
+    /// and <c>std::vector</c> are no address.
+    /// </summary>
+    internal static IPAddress? Ipv6ScanAt(string text, Match match)
+    {
+        IPAddress? address = ParseAddress(match.Value);
+        if (address is null || match.Index == 0 || !char.IsLetterOrDigit(text[match.Index - 1]))
+        {
+            return address;
+        }
+
+        string[] groups = match.Value.Split('%')[0].Split(':');
+        bool numberedFirst = groups[0].Length >= 3 && groups[0].Any(char.IsAsciiDigit);
+        return groups.Count(group => group.Length > 0) >= 3 || numberedFirst ? address : null;
+    }
+
     private static bool IsGlue(char c) => char.IsLetter(c) || c == '_';
 
     /// <summary>

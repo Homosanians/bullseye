@@ -41,9 +41,10 @@ public static class LeakScan
                 }
             }
 
-            leaks.AddRange(Addresses(TextPatterns.Ipv6(), text, match => TextPatterns.Ipv6At(text, match), "ipv6"));
+            // The scan's own IPv6 and MAC patterns start inside words the redactor's do not, so it is wider than the redactor.
+            leaks.AddRange(Addresses(TextPatterns.Ipv6Scan(), text, match => TextPatterns.Ipv6ScanAt(text, match), "ipv6"));
             leaks.AddRange(Addresses(TextPatterns.Ipv4(), text, match => TextPatterns.ParseAddress(match.Value), "ipv4"));
-            leaks.AddRange(TextPatterns.Mac().Matches(text).Select(match => new Leak("mac", match.Index)));
+            leaks.AddRange(TextPatterns.MacScan().Matches(text).Select(match => new Leak("mac", match.Index)));
             leaks.AddRange(TextPatterns.Email().Matches(text).Select(match => new Leak("email", match.Index)));
         }
         catch (RegexMatchTimeoutException)
