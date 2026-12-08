@@ -800,6 +800,7 @@ export const english = {
         range: 'Shortest camera',
       },
       measuring: 'Not estimated yet: measuring what the cameras record takes about an hour.',
+      early: 'Early estimate: it firms up after an hour of recording.',
       length: {
         hours: '{count} h',
         days: '{count} d',

@@ -405,6 +405,8 @@ export function KeptFootage({
         )
       : acrossCameras(shown, cameras);
   const estimates = keptEstimates(shown, numbers);
+  // A camera just added is estimated from what it records now until an hour is measured: the timeline says so once.
+  const provisional = streams.some((stream) => stream.provisional === true && !stream.settled);
   const ranges =
     cameras === undefined
       ? undefined
@@ -423,6 +425,7 @@ export function KeptFootage({
           <RetentionTimeline
             numbers={numbers}
             today={drawn}
+            provisional={provisional}
             {...(ranges !== undefined ? { ranges } : {})}
           />
         }

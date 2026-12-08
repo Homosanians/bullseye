@@ -714,9 +714,10 @@ message StreamEstimate {
   int64 budget_bytes = 3;
   // The bytes it holds now.
   int64 used_bytes = 4;
-  // The measured rate of the stream over the last 24 hours, in bytes per day. Absent while the
-  // camera has less than an hour of data ("estimating"), and for a stream outside the sharing
-  // (its camera is switched off, or it wrote nothing in 24 hours).
+  // The measured rate of the stream over the last 24 hours, in bytes per day; while the camera has
+  // less than an hour of data, its live bitrate (provisional). Absent while it has neither
+  // ("estimating"), and for a stream outside the sharing (its camera is switched off, or it wrote
+  // nothing in 24 hours).
   optional double daily_bytes = 5;
   // How many days of footage the budget holds at that rate. Absent when daily_bytes is.
   optional double estimated_days = 6;
@@ -737,6 +738,10 @@ message StreamEstimate {
   optional int64 event_used_bytes = 11;
   // The start of the oldest of that footage. Absent when there is none.
   optional int64 event_oldest_unix_ms = 12;
+  // True: daily_bytes and estimated_days are an early estimate from what the stream records now
+  // (its live bitrate), for a camera with less than an hour of data; event_daily_bytes then takes
+  // the event part of the cameras measured. The hour of measurement replaces it.
+  bool provisional = 13;
 }
 
 // What the media core runs for one camera of the configuration it applied last.

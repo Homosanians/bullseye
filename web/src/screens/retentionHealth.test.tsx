@@ -242,3 +242,13 @@ test('the health answer is checked for the strategy and the figures of each stre
   );
   expect(isHealth({ ...health, alerts: [{ ...shortHistory, severity: 'note' }] })).toBe(false);
 });
+
+test('a provisional estimate is a flag of the stream, absent from an older server', () => {
+  const early = { ...stream('gate', 'main', 300, 100), provisional: true };
+  const health: Health = { status: 'ok', alerts: [], storage: { ...storage, streams: [early] } };
+
+  expect(isHealth(health)).toBe(true);
+  expect(
+    isHealth({ ...health, storage: { ...storage, streams: [{ ...early, provisional: 'yes' }] } }),
+  ).toBe(false);
+});
