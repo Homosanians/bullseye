@@ -35,6 +35,11 @@ export interface RetentionContext {
   limitBytes: number;
   /** Automatic: the age limit in days, or null for none. */
   maxDays: number | null;
+  /**
+   * The event log's days (`logs.event_days`): under Automatic with no age limit a share's event footage lives no longer
+   * than the log keeps its event, whose row protects it (EventFootage.Protection); past that it is continuous footage.
+   */
+  eventLogDays?: number | null;
 }
 
 /** One stream class's history, in days: regular footage with the choice and with the mode off, and how far event footage reaches. */
@@ -117,6 +122,7 @@ function spaceCost(
   figures: Figures,
   cap: number,
   maxDays: number | null,
+  eventLogDays: number | null,
 ): StreamCost {
   const limit = (days: number) => (maxDays === null ? days : Math.min(days, maxDays));
   const off = figures.budget / figures.rate;
@@ -127,17 +133,18 @@ function spaceCost(
     return { regular: limit(off), regularOff: limit(off), events: limit(off), noGain: 'noEvents' };
   }
   // Event footage within its protection, but no further than the budget holds of it alone.
-  const reach = Math.min(
-    protectedDays(choice, role, figures, cap),
-    figures.budget / figures.events,
-  );
+  const held = Math.min(protectedDays(choice, role, figures, cap), figures.budget / figures.events);
+  // A share with no age limit: no longer than the event log keeps the event.
+  const logDays = choice.mode === 'share' && maxDays === null ? (eventLogDays ?? null) : null;
+  const reach = logDays === null ? held : Math.min(held, logDays);
   if (reach <= off) {
-    // A share that holds no more days than continuous footage: events gain nothing (days mode says its own days).
+    // A share that holds no more days than continuous footage: events gain nothing (days mode says its own days); one
+    // held to the event log's days is not full.
     return {
       regular: limit(off),
       regularOff: limit(off),
       events: limit(off),
-      ...(choice.mode === 'share' ? { noGain: 'full' as const } : {}),
+      ...(choice.mode === 'share' && held <= off ? { noGain: 'full' as const } : {}),
     };
   }
   const regular =
@@ -222,8 +229,12 @@ export function eventCost(
   if (space) {
     return {
       mode: choice.mode,
-      main: main && spaceCost(choice, 'main', main, caps.main, context.maxDays),
-      sub: sub && spaceCost(choice, 'sub', sub, caps.sub, context.maxDays),
+      main:
+        main &&
+        spaceCost(choice, 'main', main, caps.main, context.maxDays, context.eventLogDays ?? null),
+      sub:
+        sub &&
+        spaceCost(choice, 'sub', sub, caps.sub, context.maxDays, context.eventLogDays ?? null),
     };
   }
   const classes = [

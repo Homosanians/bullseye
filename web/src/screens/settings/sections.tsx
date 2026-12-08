@@ -35,6 +35,7 @@ import { EVENT_FOOTAGE_PATHS, useHealth } from './RetentionEvents';
 import { KeptFootage } from './RetentionKept';
 import { CAP_PATHS, CELL_KEYS, strategyText } from './retentionGrid';
 import { StorageOverview } from './StorageOverview';
+import { eventLogDays } from './EventLogCap';
 import { StoragePerCamera } from './StoragePerCamera';
 import { formatBytes as formatSize } from '../dashboardFacts';
 import { footageOlderThan } from './retentionPreview';
@@ -1060,7 +1061,11 @@ export function RetentionCard({ scope, health = null }: SectionProps & { health?
       {/* Each camera's figures, under either strategy, after Kept footage and its Space split (the page reads the
           bar, what is kept, how the room is divided, then each camera): the whole list the bar's popover leaves out. */}
       {health?.storage && health.storage.streams.length > 0 && (
-        <StoragePerCamera storage={health.storage} refresh={scope.savedCount} />
+        <StoragePerCamera
+          storage={health.storage}
+          refresh={scope.savedCount}
+          eventLogDays={eventLogDays(scope)}
+        />
       )}
     </SettingGroup>
   );

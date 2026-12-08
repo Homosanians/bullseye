@@ -436,7 +436,7 @@ export function choiceFromRead(read: (path: string) => SettingData | null): Even
   };
 }
 
-/** What else the projection needs, from the settings: the strategy's days and the age limit. */
+/** What else the projection needs, from the settings: the strategy's days, the age limit and the event log's days. */
 export function contextFromRead(
   read: (path: string) => SettingData | null,
   strategy: 'space' | 'days',
@@ -444,6 +444,7 @@ export function contextFromRead(
 ): RetentionContext {
   const total = numberOr(read('retention.total_days'), 30);
   const maxDays = read('retention.max_days');
+  const logDays = read('logs.event_days');
   return {
     strategy,
     mainDays:
@@ -451,6 +452,7 @@ export function contextFromRead(
     subDays: total,
     limitBytes,
     maxDays: typeof maxDays === 'number' ? maxDays : null,
+    eventLogDays: typeof logDays === 'number' ? logDays : null,
   };
 }
 
