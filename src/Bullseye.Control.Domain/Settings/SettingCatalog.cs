@@ -92,6 +92,7 @@ public static class SettingPaths
     public const string PublicUrl = "network.public_url";
     public const string LogsAuditDays = "logs.audit_days";
     public const string LogsEventDays = "logs.event_days";
+    public const string LogsHostDays = "logs.host_days";
     public const string SessionIdleLimit = "sessions.idle_limit";
     public const string SessionLongest = "sessions.longest";
     public const string ClockSync = "clock.sync";
@@ -417,6 +418,9 @@ public static class SettingCatalog
     public static SettingInfo LogsAuditDays { get; } = new(
         SettingPaths.LogsAuditDays, GlobalOnly, "days", "How long the audit log keeps who did what.");
 
+    public static SettingInfo LogsHostDays { get; } = new(
+        SettingPaths.LogsHostDays, GlobalOnly, "days", "How long each part of Bullseye keeps its own log files; older files are deleted.");
+
     public static SettingInfo LogsEventDays { get; } = new(
         SettingPaths.LogsEventDays, GlobalOnly, "days", "How long the event log keeps events.");
 
@@ -718,6 +722,7 @@ public static class SettingCatalog
         PublicUrl,
         LogsAuditDays,
         LogsEventDays,
+        LogsHostDays,
         SessionIdleLimit,
         SessionLongest,
         ClockSync,

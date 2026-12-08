@@ -238,6 +238,9 @@ public sealed record SettingsLayer
     /// <summary><c>logs.event_days</c>: how long the event log is kept. Global only.</summary>
     public int? LogsEventDays { get; init; }
 
+    /// <summary><c>logs.host_days</c>: how long each part of Bullseye keeps its own log files. Global only.</summary>
+    public int? LogsHostDays { get; init; }
+
     /// <summary><c>sessions.idle_limit</c>: a session not used for this long ends (sign out after inactivity). Global only.</summary>
     public TimeSpan? SessionIdleLimit { get; init; }
 
@@ -607,6 +610,8 @@ public sealed record EffectiveSettings
 
     public required int LogsEventDays { get; init; }
 
+    public required int LogsHostDays { get; init; }
+
     public required TimeSpan SessionIdleLimit { get; init; }
 
     public required TimeSpan SessionLongest { get; init; }
@@ -891,6 +896,7 @@ public sealed record EffectiveSettings
         PublicUrl = PublicUrl is null ? null : SettingsCodec.PublicUrlText(PublicUrl),
         LogsAuditDays = LogsAuditDays,
         LogsEventDays = LogsEventDays,
+        LogsHostDays = LogsHostDays,
         SessionIdleLimit = SessionIdleLimit,
         SessionLongest = SessionLongest,
         ClockSync = ClockSync,
@@ -1062,6 +1068,7 @@ public static class BuiltInDefaults
         PublicUrl = null,
         LogsAuditDays = 365,
         LogsEventDays = 90,
+        LogsHostDays = 7,
         // Sign out after 30 days without use, and after 90 days in all (the limits before they were settings).
         SessionIdleLimit = TimeSpan.FromDays(30),
         SessionLongest = TimeSpan.FromDays(90),

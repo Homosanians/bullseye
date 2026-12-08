@@ -328,6 +328,6 @@ public sealed class Phase1bSettingsTests : IDisposable
         Assert.True(result.IsSaved, string.Join("; ", result.Problems.Select(problem => problem.Problem.Message)));
         Assert.Null(result.ConfigVersion);
         Assert.Equal(version, _database.ConfigVersion);
-        Assert.Equal(9, result.Changes.Count);
+        Assert.Equal(10, result.Changes.Count);
     }
 }

@@ -86,6 +86,9 @@ Under **Settings › System › Logs**:
 | --- | --- | --- |
 | **Keep events for** (`logs.event_days`) | 90 days | 7 to 3650 days |
 | **Keep the audit log for** (`logs.audit_days`) | 365 days | 30 to 3650 days |
+| **Server log days** (`logs.host_days`) | 7 days | 1 to 30 days |
+
+**Server log days** is how long each part of Bullseye keeps its own log files; older files are deleted.
 
 Older rows are deleted once a day. The event log also keeps at most 500,000 events and the audit
 log 2,000,000 rows; past that, the oldest go first. The audit log's old rows go a batch at a
