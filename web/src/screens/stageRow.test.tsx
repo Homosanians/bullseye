@@ -5,7 +5,6 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { ZoomStore } from '../video/zoomStore';
 import type { PtzControl } from './ptz/usePtz';
 import { StageControls, type StageQuality } from './StageControls';
-import { PlayheadSlotContext } from './timeline/playheadSlot';
 import { StageMenuSlotContext } from './timeline/stageMenuSlot';
 
 /*
@@ -83,15 +82,12 @@ function EventFilter() {
 function Bar({
   quality,
   ptz = false,
-  playhead = false,
   control = PTZ_CONTROL,
   talk = false,
   filter = false,
 }: {
   quality?: StageQuality;
   ptz?: boolean;
-  /** A standing scroller gives the playhead's place (a phone held upright, no clip range on). */
-  playhead?: boolean;
   control?: PtzControl;
   /** A camera with sound that takes a voice: the speaker, Hold to talk and its settings. */
   talk?: boolean;
@@ -100,8 +96,7 @@ function Bar({
 }) {
   const [shown, setShown] = useState(false);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
-  const [line, setLine] = useState<HTMLElement | null>(null);
-  const bar = (
+  return (
     <StageMenuSlotContext value={{ node: slot, set: setSlot }}>
       <StageControls
         name="Gate"
@@ -146,15 +141,6 @@ function Bar({
       {filter && <EventFilter />}
     </StageMenuSlotContext>
   );
-  if (!playhead) return bar;
-  return (
-    <PlayheadSlotContext value={{ node: line, set: setLine }}>
-      <section aria-label="Time">
-        <span ref={setLine} />
-      </section>
-      {bar}
-    </PlayheadSlotContext>
-  );
 }
 
 const QUALITY: StageQuality = { value: 'main', onChange: () => undefined };
@@ -191,7 +177,7 @@ async function openMore(): Promise<string[]> {
 }
 
 test('the live row is exactly the speaker, Hold to talk, PTZ, LQ/HQ and More, in that order', () => {
-  render(<Bar playhead talk ptz quality={QUALITY} />);
+  render(<Bar talk ptz quality={QUALITY} />);
   const row = rowOf();
   expect(slotsOf(row)).toEqual([
     { slot: 'speaker', seen: true },
@@ -214,7 +200,7 @@ test('the live row is exactly the speaker, Hold to talk, PTZ, LQ/HQ and More, in
 
 test('the row never scrolls and has no corner over the picture', () => {
   fullscreenEnabled();
-  render(<Bar playhead talk quality={QUALITY} />);
+  render(<Bar talk quality={QUALITY} />);
   const bar = screen.getByRole('toolbar', { name: 'Controls of Gate' });
   expect(bar).not.toHaveAttribute('data-scroll');
   expect(bar).not.toHaveAttribute('data-more');
@@ -223,13 +209,13 @@ test('the row never scrolls and has no corner over the picture', () => {
 });
 
 test('a camera without sound, talk or PTZ has no slot for them, and the rest spread', () => {
-  render(<Bar playhead quality={QUALITY} />);
+  render(<Bar quality={QUALITY} />);
   expect(slotsOf(rowOf()).map((each) => each.slot)).toEqual(['quality', 'more']);
 });
 
 test('LQ/HQ shows the quality chosen and opens a Quality sheet of both, the chosen one checked', () => {
   const onChange = vi.fn();
-  render(<Bar playhead quality={{ value: 'main', onChange }} />);
+  render(<Bar quality={{ value: 'main', onChange }} />);
   const button = within(rowOf()).getByRole('button', { name: 'Picture quality, HQ' });
   expect(button).toHaveTextContent('HQ');
   fireEvent.click(button);
@@ -244,7 +230,7 @@ test('LQ/HQ shows the quality chosen and opens a Quality sheet of both, the chos
 });
 
 test('a fallback marks LQ/HQ with the warning dot, and its reason is one warning line in the Quality sheet, not over the picture', () => {
-  render(<Bar playhead quality={{ ...QUALITY, fallback: { reason: REASON } }} />);
+  render(<Bar quality={{ ...QUALITY, fallback: { reason: REASON } }} />);
   const button = within(rowOf()).getByRole('button', {
     name: "Picture quality, HQ, main stream couldn't start",
   });
@@ -260,7 +246,7 @@ test('a fallback marks LQ/HQ with the warning dot, and its reason is one warning
 
 test('picking the chosen quality again in the sheet retries a fallback that can be retried', () => {
   const retry = vi.fn();
-  render(<Bar playhead quality={{ ...QUALITY, fallback: { reason: REASON, retry } }} />);
+  render(<Bar quality={{ ...QUALITY, fallback: { reason: REASON, retry } }} />);
   fireEvent.click(within(rowOf()).getByRole('button', { name: /^Picture quality, HQ/ }));
   fireEvent.click(screen.getByRole('menuitemradio', { name: 'High quality' }));
   expect(retry).toHaveBeenCalledTimes(1);
@@ -268,7 +254,7 @@ test('picking the chosen quality again in the sheet retries a fallback that can 
 
 test('live, "⋯" opens a sheet named after the camera: Talk settings, Full screen, Events on the timeline, Camera settings, Debug, Help', async () => {
   fullscreenEnabled();
-  render(<Bar playhead talk filter quality={QUALITY} />);
+  render(<Bar talk filter quality={QUALITY} />);
   expect(await openMore()).toEqual([
     'Talk settings',
     'Full screen',
@@ -280,13 +266,13 @@ test('live, "⋯" opens a sheet named after the camera: Talk settings, Full scre
 });
 
 test('a row of "⋯" a camera or a user lacks is not there', async () => {
-  render(<Bar playhead quality={QUALITY} />);
+  render(<Bar quality={QUALITY} />);
   // No talk, no full screen in this browser, no event filter in the slot.
   expect(await openMore()).toEqual(['Camera settings', 'Debug', 'Help']);
 });
 
 test('Debug in "⋯" turns the same switch as the Debug button and the key', async () => {
-  render(<Bar playhead quality={QUALITY} />);
+  render(<Bar quality={QUALITY} />);
   await openMore();
   fireEvent.click(screen.getByRole('menuitem', { name: 'Debug' }));
   expect(screen.queryByRole('dialog', { name: 'Gate' })).toBeNull();
@@ -299,7 +285,7 @@ test('Debug in "⋯" turns the same switch as the Debug button and the key', asy
 });
 
 test('Help in "⋯" opens the keyboard shortcuts, and they stay open', async () => {
-  render(<Bar playhead quality={QUALITY} />);
+  render(<Bar quality={QUALITY} />);
   await openMore();
   fireEvent.click(screen.getByRole('menuitem', { name: 'Help' }));
   expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
@@ -310,7 +296,7 @@ test('Help in "⋯" opens the keyboard shortcuts, and they stay open', async () 
 });
 
 test('Events on the timeline opens the event filter the scroller keeps, not a copy of it', async () => {
-  render(<Bar playhead filter quality={QUALITY} />);
+  render(<Bar filter quality={QUALITY} />);
   await openMore();
   fireEvent.click(screen.getByRole('menuitem', { name: 'Events on the timeline' }));
   expect(screen.getByText('The event filter is open')).toBeInTheDocument();
@@ -319,7 +305,7 @@ test('Events on the timeline opens the event filter the scroller keeps, not a co
 test('a main stream slow to start is said by the dot alone: no line over the picture, no empty tray', () => {
   const slow = 'Main stream is slow to start. Showing the sub stream.';
   const { container } = render(
-    <Bar playhead quality={{ ...QUALITY, fallback: { reason: slow, quiet: true } }} />,
+    <Bar quality={{ ...QUALITY, fallback: { reason: slow, quiet: true } }} />,
   );
   const button = within(rowOf()).getByRole('button', {
     name: 'Picture quality, HQ, main stream is slow to start',
@@ -356,34 +342,18 @@ test('PTZ toggle in the row opens PTZ, its bar over the picture outside the row'
   expect(row.contains(clickToMove)).toBe(false);
 });
 
-test('on a phone, live, the capsule on the playhead holds Back and Pause, and the row has neither', () => {
-  render(<Bar playhead quality={QUALITY} />);
-  const capsule = within(screen.getByRole('region', { name: 'Time' })).getByRole('group', {
-    name: 'Playback controls',
-  });
-  const names = within(capsule)
-    .getAllByRole('button')
-    .map((button) => button.getAttribute('aria-label'));
-  expect(names).toEqual(['Back 10 seconds', 'Pause']);
-  const row = screen.getByRole('toolbar', { name: 'Controls of Gate' });
-  expect(within(row).queryByRole('button', { name: /^Back / })).toBeNull();
-  expect(within(row).queryByRole('button', { name: 'Pause' })).toBeNull();
-});
-
-test('live has no step forward and no speed on a phone, in the capsule or the row', () => {
-  render(<Bar playhead quality={QUALITY} />);
-  expect(screen.queryByRole('button', { name: /^Forward / })).toBeNull();
-  expect(screen.queryByRole('button', { name: /Playback speed/ })).toBeNull();
-});
-
-test('without a scroller to stand on, a phone keeps Back and Pause in the row, first', () => {
-  render(<Bar quality={QUALITY} />);
-  expect(screen.queryByRole('group', { name: 'Playback controls' })).toBeNull();
-  const row = screen.getByRole('toolbar', { name: 'Controls of Gate' });
-  const names = within(row)
-    .getAllByRole('button')
-    .map((button) => button.getAttribute('aria-label'));
-  expect(names.slice(0, 2)).toEqual(['Back 10 seconds', 'Pause']);
+test('on a phone, live, the row has no step back, no play/pause, no step forward and no speed: the five alone', () => {
+  render(<Bar talk ptz quality={QUALITY} />);
+  for (const name of [/^Back /, /^Forward /, /Playback speed/, /^Play$/, /^Pause$/]) {
+    expect(screen.queryByRole('button', { name })).toBeNull();
+  }
+  expect(slotsOf(rowOf()).map((each) => each.slot)).toEqual([
+    'speaker',
+    'talk',
+    'ptz',
+    'quality',
+    'more',
+  ]);
 });
 
 test('the desktop bar is unchanged: LQ/HQ and Full screen at its end, no row of five, no "⋯" sheet', () => {
@@ -402,7 +372,7 @@ test('in full screen the sheets of "⋯" and LQ/HQ are drawn in the picture show
   fullscreenEnabled();
   const { container } = render(
     <figure aria-label="Gate">
-      <Bar playhead quality={QUALITY} />
+      <Bar quality={QUALITY} />
     </figure>,
   );
   const figure = container.querySelector('figure');
