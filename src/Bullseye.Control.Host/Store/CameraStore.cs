@@ -587,6 +587,22 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
         });
     }
 
+    /// <summary>Lets go of the video codec set by hand on a stream, so the wanted codecs apply to it again.</summary>
+    /// <returns>False when there is no such camera.</returns>
+    public bool ClearVideoCodecByHand(string id, string role)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        string column = VideoByHandColumn(role);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"UPDATE cameras SET {column} = NULL WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", id);
+            return command.ExecuteNonQuery() > 0;
+        });
+    }
+
     /// <summary>The video codec a user set by hand on the stream, or null when none was (or there is no such camera).</summary>
     public string? VideoCodecByHand(string id, string role)
     {

@@ -52,9 +52,10 @@ public sealed record EncoderValuesModel(
 /// <summary>
 /// A stream's encoder: <paramref name="Current"/> (null when it could not be read), what it can be set to, whether
 /// it can be adjusted at all (<paramref name="Adjustable"/> false: nothing is offered, and <paramref name="Notes"/> says why),
-/// and facts about what ONVIF carries and does not.
+/// and facts about what ONVIF carries and does not. <paramref name="VideoByHand"/> is the codec a user set on an adopted camera's
+/// stream by hand, which the wanted codecs of the settings leave alone; null for none, and always for a camera being adopted.
 /// </summary>
-public sealed record StreamEncoderModel(string Role, EncoderValuesModel? Current, IReadOnlyList<CodecOptionsModel> Options, bool Adjustable, IReadOnlyList<string> Notes, bool Shared = false);
+public sealed record StreamEncoderModel(string Role, EncoderValuesModel? Current, IReadOnlyList<CodecOptionsModel> Options, bool Adjustable, IReadOnlyList<string> Notes, bool Shared = false, string? VideoByHand = null);
 
 /// <summary>One member the camera did not take as asked, and what it holds instead.</summary>
 public sealed record EncoderDifferenceModel(string Field, string Wanted, string Actual);
@@ -164,6 +165,12 @@ public static class StreamTuneApi
         .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
         .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
+        api.MapDelete("devices/{id}/streams/{role}/encoder/by-hand", FollowWanted)
+        .WithName("FollowWantedVideoCodecs").WithTags("Devices")
+        .RequireAccess(AccessAction.TuneStream)
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesProblem(StatusCodes.Status404NotFound);
+
         api.MapGet("adoptions/{id}/streams/{role}/encoder", ReadAdoptionAsync)
         .WithName("GetAdoptionStreamEncoder").WithTags("Adoption")
         .RequireAccess(AccessAction.TuneStream)
@@ -254,12 +261,30 @@ public static class StreamTuneApi
     private static Resolved Gone(string kind, string id, string role, string what) => new(kind, id, role, null, null, Problems.Missing(what));
 
     private static Task<IResult> ReadDeviceAsync(string id, string role, HttpContext context, CameraStore cameras, StreamTuning tuning) =>
-        ReadAsync(ForDevice(id, role, cameras), tuning, context.RequestAborted);
+        ReadAsync(ForDevice(id, role, cameras), tuning, role is "main" or "sub" ? cameras.VideoCodecByHand(id, role) : null, context.RequestAborted);
 
     private static Task<IResult> ReadAdoptionAsync(string id, string role, HttpContext context, AdoptionService adoptions, StreamTuning tuning) =>
-        ReadAsync(ForAdoption(id, role, adoptions), tuning, context.RequestAborted);
+        ReadAsync(ForAdoption(id, role, adoptions), tuning, byHand: null, context.RequestAborted);
 
-    private static async Task<IResult> ReadAsync(Resolved resolved, StreamTuning tuning, CancellationToken cancellation)
+    /// <summary>Lets go of the codec set by hand on a stream: the next refresh applies the wanted codecs to it again. The camera is not asked.</summary>
+    private static IResult FollowWanted(string id, string role, HttpContext context, CameraStore cameras)
+    {
+        if (role is not ("main" or "sub"))
+        {
+            return Problems.Missing("The stream");
+        }
+
+        if (cameras.Find(id) is not { } camera || !cameras.ClearVideoCodecByHand(id, role))
+        {
+            return Problems.Missing("The device");
+        }
+
+        string user = context.SignedInUser()?.Name ?? "-";
+        context.Record(AuditActions.DeviceChanged, $"{user} had the {role} stream of {camera.Name} follow the wanted video codecs again.", id);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> ReadAsync(Resolved resolved, StreamTuning tuning, string? byHand, CancellationToken cancellation)
     {
         if (resolved.Problem is not null)
         {
@@ -274,7 +299,7 @@ public static class StreamTuneApi
         try
         {
             TuneRead read = await tuning.ReadAsync(target, cancellation).ConfigureAwait(false);
-            return Results.Ok(new StreamEncoderModel(resolved.Role, Values(read.Current), [.. read.Options.Codecs.Select(Codec)], true, Notes(read.Options), read.Shared));
+            return Results.Ok(new StreamEncoderModel(resolved.Role, Values(read.Current), [.. read.Options.Codecs.Select(Codec)], true, Notes(read.Options), read.Shared, byHand));
         }
         catch (StreamTuneException error)
         {
@@ -347,9 +372,11 @@ public static class StreamTuneApi
             if (resolved.Kind == "device")
             {
                 CameraStore? store = context.RequestServices.GetService<CameraStore>();
-                if (wanted.Encoding is { } codec)
+                // A codec chosen for this stream by hand wins over the wanted codecs of the settings from now on, once the camera took it.
+                if (wanted.Encoding is { } codec
+                    && !result.Differences.Any(difference => difference.Field == "encoding")
+                    && (result.ReadBack?.Encoding is null || string.Equals(result.ReadBack.Encoding, codec, StringComparison.OrdinalIgnoreCase)))
                 {
-                    // A codec chosen for this stream by hand wins over the wanted codecs of the settings from now on.
                     store?.KeepVideoCodecByHand(resolved.Id, resolved.Role, codec);
                 }
 
