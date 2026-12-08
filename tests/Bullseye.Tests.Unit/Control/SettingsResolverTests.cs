@@ -124,6 +124,7 @@ public class SettingsResolverTests
         new(SettingCatalog.PublicUrl, (l, n) => l with { PublicUrl = $"https://nvr{n}.example" }, s => s.PublicUrl, n => new Uri($"https://nvr{n}.example")),
         new(SettingCatalog.LogsAuditDays, (l, n) => l with { LogsAuditDays = 400 + n }, s => s.LogsAuditDays, n => 400 + n),
         new(SettingCatalog.LogsEventDays, (l, n) => l with { LogsEventDays = 20 + n }, s => s.LogsEventDays, n => 20 + n),
+        new(SettingCatalog.LogsHostDays, (l, n) => l with { LogsHostDays = 10 + n }, s => s.LogsHostDays, n => 10 + n),
         new(SettingCatalog.SessionIdleLimit, (l, n) => l with { SessionIdleLimit = TimeSpan.FromHours(n + 1) }, s => s.SessionIdleLimit, n => TimeSpan.FromHours(n + 1)),
         new(SettingCatalog.SessionLongest, (l, n) => l with { SessionLongest = TimeSpan.FromDays(n + 1) }, s => s.SessionLongest, n => TimeSpan.FromDays(n + 1)),
         new(SettingCatalog.ClockSync, (l, n) => l with { ClockSync = Syncs[n - 1] }, s => s.ClockSync, n => Syncs[n - 1]),
@@ -353,7 +354,7 @@ public class SettingsResolverTests
         // A stream is down after 30 s (recording health), the logs keep a year and three months, cameras follow the box's clock.
         Assert.Equal(TimeSpan.FromSeconds(30), d.StreamDownAfter);
         Assert.Null(d.PublicUrl);
-        Assert.Equal((365, 90), (d.LogsAuditDays, d.LogsEventDays));
+        Assert.Equal((365, 90, 7), (d.LogsAuditDays, d.LogsEventDays, d.LogsHostDays));
         Assert.Equal(ClockSyncMode.Box, d.ClockSync);
         Assert.Null(d.ClockNtpServer);
         Assert.Equal((ClockFormat.H24, DateFormat.Dmy), (d.TimeClockFormat, d.TimeDateFormat));
