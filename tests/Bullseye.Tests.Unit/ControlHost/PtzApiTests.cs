@@ -1203,6 +1203,48 @@ public partial class PtzApiTests
         Assert.False(caps.GetProperty("node").GetProperty("homeClaimed").GetBoolean());
     }
 
+    /// <summary>A fixed camera that announces PTZ: it takes every move and does nothing, tells no position and has no home (2026-12-08).</summary>
+    private static readonly SimulatedCamera FixedWithPtz = SimulatedCamera.PtzFull with
+    {
+        Ptz = new SimulatedPtz { ReportsPosition = false, IgnoresContinuousMove = true, IgnoresRelativeMove = true, HomeClaimed = false },
+    };
+
+    [Fact]
+    public async Task A_fixed_camera_that_announces_ptz_is_not_said_to_move_and_is_offered_nothing_that_turns_it()
+    {
+        // No picture: nothing confirms a move, so none counts.
+        await using Rig rig = await RigAsync(FixedWithPtz);
+        JsonElement tested = await SelfTestAsync(rig);
+        JsonElement caps = await JsonAsync(await rig.Client.GetAsync(Base + "capabilities"));
+
+        JsonElement record = tested.GetProperty("capabilities");
+        Assert.False(record.GetProperty("canMove").GetBoolean());
+        Assert.True(record.GetProperty("moveUnchecked").GetBoolean());
+        Assert.True(record.GetProperty("notSeenToMove").GetBoolean());
+        Assert.Contains("could not confirm", record.GetProperty("reasons").GetProperty("canMove").GetString(), StringComparison.Ordinal);
+
+        // Click to move is not tried on a camera not seen to move, so no "didn't move to the middle"; the notes say what to do instead.
+        string notes = string.Join(" ", tested.GetProperty("notes").EnumerateArray().Select(note => note.GetString()));
+        Assert.DoesNotContain("middle of the picture", notes, StringComparison.Ordinal);
+        Assert.Contains("switch PTZ controls off", notes, StringComparison.Ordinal);
+
+        JsonElement offer = caps.GetProperty("offer");
+        Assert.True(caps.GetProperty("hasPtz").GetBoolean());
+        Assert.False(offer.GetProperty("move").GetBoolean());
+        Assert.False(offer.GetProperty("zoom").GetBoolean());
+        Assert.False(offer.GetProperty("nudge").GetBoolean());
+        Assert.False(offer.GetProperty("center").GetBoolean());
+        Assert.False(offer.GetProperty("follow").GetBoolean());
+        Assert.False(offer.GetProperty("followZoom").GetBoolean());
+
+        // The test stays, to run again (with detection on, its picture can show a move).
+        Assert.True(offer.GetProperty("selfTest").GetBoolean());
+
+        // Not moved, so not lost: its zones do not pause, and it is not a camera with no way home.
+        Assert.False(caps.GetProperty("noWayHome").GetBoolean());
+        Assert.False(caps.GetProperty("positionUnknown").GetBoolean());
+    }
+
     [Fact]
     public async Task Setting_home_waits_for_the_person_who_has_the_camera_and_is_a_camera_action_for_an_editor()
     {

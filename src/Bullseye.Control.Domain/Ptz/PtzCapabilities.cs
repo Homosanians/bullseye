@@ -14,6 +14,12 @@ public sealed record PtzCapabilities
     /// </summary>
     public bool MoveUnchecked { get; init; }
 
+    /// <summary>
+    /// The test sent the camera a turn and saw nothing confirm that it turned: it refused the move, or its reported position and its picture both showed
+    /// no change or could not be had. Such a camera is offered nothing that turns it (2026-12-08).
+    /// </summary>
+    public bool NotSeenToMove { get; init; }
+
     public bool CanReportPosition { get; init; }
 
     public bool CanAbsolute { get; init; }

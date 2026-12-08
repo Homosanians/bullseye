@@ -622,3 +622,32 @@ test('a test record from an older box, with no diagonal check, counts diagonal a
   render(<PtzCapabilityList caps={caps} />);
   expect(screen.getByText(/Moves diagonally/)).toHaveTextContent('passed');
 });
+
+test('a camera the test could not see move is not said to pass moving or moving diagonally', () => {
+  // Took every move, tells no position, and its picture was not available: nothing confirmed it moved (2026-12-08).
+  const caps = {
+    tested: true,
+    testedAt: '2026-12-08T10:00:00Z',
+    canMove: false,
+    moveUnchecked: true,
+    notSeenToMove: true,
+    canReportPosition: false,
+    canAbsolute: false,
+    canSavePreset: false,
+    canRemovePreset: false,
+    canMoveDiagonally: true,
+    homeWorks: false,
+    reasons: {
+      canMove: 'Bullseye could not confirm that it moved.',
+      canMoveDiagonally: 'Not checked, because the camera was not seen to move.',
+    },
+  } as unknown as PtzCapabilities;
+  render(<PtzCapabilityList caps={caps} />);
+  const moves = screen.getByText(/Moves when told to/);
+  const diagonal = screen.getByText(/Moves diagonally/);
+  expect(moves).not.toHaveTextContent('passed');
+  expect(moves).toHaveTextContent('could not confirm');
+  expect(diagonal).not.toHaveTextContent('passed');
+  expect(diagonal).toHaveTextContent('not checked');
+  expect(diagonal).toHaveTextContent('not seen to move');
+});

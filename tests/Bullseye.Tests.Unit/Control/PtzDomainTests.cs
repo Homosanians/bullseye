@@ -277,10 +277,12 @@ public class PtzDomainTests
     [Fact]
     public void A_camera_that_moves_but_reports_no_position_gets_slots_and_no_positions()
     {
+        // Its picture saw it turn: a camera that moves is one seen to move.
         PtzCapabilities result = PtzSelfTestDecision.Decide(Everything() with
         {
             StatusReadable = false,
             PositionChangedAfterNudge = null,
+            PictureMovedAfterNudge = true,
             AbsoluteAccepted = false,
             AbsoluteReached = null,
             GotoPresetReached = null,
@@ -299,22 +301,80 @@ public class PtzDomainTests
     }
 
     [Fact]
-    public void A_position_that_never_changes_with_no_picture_is_not_trusted_and_never_says_the_camera_did_not_move()
+    public void A_position_that_never_changes_with_no_picture_is_not_confirmed_and_never_says_the_camera_did_not_move()
     {
         PtzCapabilities result = PtzSelfTestDecision.Decide(Everything() with { PositionChangedAfterNudge = false }, Now);
 
-        // 2026-11-15: a camera whose joystick works reported the same position after every move.
-        Assert.True(result.CanMove);
+        // A move counts only where something was seen to change (2026-12-08): a frozen position with no picture confirms nothing.
+        Assert.False(result.CanMove);
         Assert.True(result.MoveUnchecked);
+        Assert.True(result.NotSeenToMove);
         Assert.False(result.CanReportPosition);
         Assert.False(result.CanAbsolute);
-        Assert.Contains("could not be checked", result.Reasons["canMove"], StringComparison.Ordinal);
+        Assert.Contains("could not confirm", result.Reasons["canMove"], StringComparison.Ordinal);
+        Assert.Contains("turn on detection", result.Reasons["canMove"], StringComparison.Ordinal);
         Assert.DoesNotContain("did not move", result.Reasons["canMove"], StringComparison.Ordinal);
 
         // Arrivals judged by the frozen position are not taken either way.
         Assert.True(result.CanSavePreset);
         Assert.False(result.HomeWorks);
         Assert.Contains("reports where it points", result.Reasons["homeWorks"], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_camera_that_took_a_move_but_reports_no_position_and_has_no_picture_is_not_said_to_move()
+    {
+        // A fixed camera that announces PTZ: it takes every move, tells no position, and its picture could not be had.
+        PtzCapabilities result = PtzSelfTestDecision.Decide(Everything() with
+        {
+            StatusReadable = false,
+            PositionChangedAfterNudge = null,
+            PictureMovedAfterNudge = null,
+            MovedOnBothAxes = null,
+            AbsoluteAccepted = null,
+            AbsoluteReached = null,
+            GotoPresetReached = null,
+            HomeReached = null,
+        }, Now);
+
+        Assert.False(result.CanMove);
+        Assert.True(result.MoveUnchecked);
+        Assert.True(result.NotSeenToMove);
+        Assert.Contains("could not confirm", result.Reasons["canMove"], StringComparison.Ordinal);
+        Assert.Contains("does not report where it points", result.Reasons["canMove"], StringComparison.Ordinal);
+        Assert.Contains("turn on detection", result.Reasons["canMove"], StringComparison.Ordinal);
+
+        // Diagonal was never tried: it is said so, never passed.
+        Assert.Contains("not checked", result.Reasons["canMoveDiagonally"], StringComparison.Ordinal);
+
+        // It was not moved, so it is not a camera Bullseye lost: no "no way home" and no paused zones.
+        Assert.False(result.NoWayHome);
+    }
+
+    [Fact]
+    public void A_camera_whose_picture_stayed_or_that_refused_the_move_is_not_seen_to_move()
+    {
+        PtzCapabilities stayed = PtzSelfTestDecision.Decide(Everything() with { StatusReadable = false, PositionChangedAfterNudge = null, PictureMovedAfterNudge = false, MovedOnBothAxes = null }, Now);
+        PtzCapabilities refused = PtzSelfTestDecision.Decide(Everything() with { ContinuousAccepted = false, PositionChangedAfterNudge = null, MovedOnBothAxes = null }, Now);
+
+        Assert.False(stayed.CanMove);
+        Assert.False(stayed.MoveUnchecked);
+        Assert.True(stayed.NotSeenToMove);
+        Assert.False(refused.CanMove);
+        Assert.True(refused.NotSeenToMove);
+        Assert.Contains("not checked", refused.Reasons["canMoveDiagonally"], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_camera_the_test_sent_no_turn_to_and_one_seen_to_move_are_not_marked_as_not_moving()
+    {
+        // No continuous pan in its node: the nudge was never sent, so nothing was seen either way.
+        PtzCapabilities untried = PtzSelfTestDecision.Decide(Everything() with { ContinuousAccepted = null, PositionChangedAfterNudge = null }, Now);
+        PtzCapabilities moved = PtzSelfTestDecision.Decide(Everything(), Now);
+
+        Assert.False(untried.NotSeenToMove);
+        Assert.False(moved.NotSeenToMove);
+        Assert.False(PtzCapabilities.Untested.NotSeenToMove);
     }
 
     [Fact]
