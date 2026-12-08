@@ -531,6 +531,12 @@ public abstract class VideoDepacketizer
         BeginsWhereItShould(_fragmentStart, whole: false);
     }
 
+    /// <summary>The type of the fragmented unit that is open, or null when none is.</summary>
+    protected int? OpenFragmentType => _fragmentOpen && !_broken ? _fragmentType : null;
+
+    /// <summary>Later fragments that gave the type of their open unit one bit up, as a unit header has it, and were taken.</summary>
+    public long ShiftedFragmentTypes { get; protected set; }
+
     /// <summary>
     /// Appends a middle or end fragment to the open unit. Without an open unit of the same
     /// type the fragment belongs to nothing, and the access unit it came in cannot be whole.
