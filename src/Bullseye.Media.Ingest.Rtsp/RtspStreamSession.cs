@@ -176,6 +176,7 @@ internal sealed partial class RtspStreamSession : IDisposable
             if (end.Reason == RtspEndReason.Timeout && _isPlaying && end.VideoFrames == 0 && _media is { FramesBeforeKeyframe: > 0 } media)
             {
                 IngestLog.NoKeyframe(_logger, media.FramesBeforeKeyframe);
+                IngestLog.NoKeyframeThrownAway(_logger, media.ThrownAway());
             }
 
             // Closing first frees anything still blocked on the socket, so stopping never waits for a send.

@@ -57,6 +57,13 @@ internal static partial class IngestLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "The session ended with no keyframe: {Dropped} frame(s) were dropped while waiting for one")]
     public static partial void NoKeyframe(ILogger logger, long dropped);
 
+    /// <summary>
+    /// Follows <see cref="NoKeyframe"/>: what the session threw away, by reason. A line of its own, so the one before it stays a line of
+    /// numbers only, which the camera probe writes at its level.
+    /// </summary>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "What the session that got no keyframe threw away: {ThrownAway}")]
+    public static partial void NoKeyframeThrownAway(ILogger logger, string thrownAway);
+
     [LoggerMessage(Level = LogLevel.Debug, Message = "A background task of the session failed: {Reason}")]
     public static partial void HelperFailed(ILogger logger, string reason);
 
