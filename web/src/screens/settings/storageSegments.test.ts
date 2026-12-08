@@ -164,6 +164,28 @@ test('by camera: past six the rest are grouped as Others, and the colours cycle'
   expect(others?.detail).toBe('3 cameras. High quality 60 GB, low quality 3 GB');
 });
 
+test('named cameras never share a colour, however many cameras there are', () => {
+  // Nine cameras; the first and the ninth by id are the two largest, so both are named.
+  const sizes = [90, 1, 2, 3, 4, 5, 6, 7, 80];
+  const streams = sizes.map((gb, i) => stream(`cam${String(i + 1)}`, 'main', gb));
+  const options = { view: 'camera' as const, names: new Map<string, string>(), format };
+
+  const segments = storageSegments(storage(streams, 200), options);
+  const named = segments.filter((s) => s.key.startsWith('camera-'));
+  const rows = cameraFootage(storage(streams, 200), options.names);
+
+  expect(named.map((s) => s.label)).toEqual(['cam1', 'cam9', 'cam8', 'cam7', 'cam6', 'cam5']);
+  expect(new Set(named.map((s) => s.color)).size).toBe(named.length);
+  // By id among the named: cam1, cam5, cam6, cam7, cam8, cam9.
+  expect(named.find((s) => s.label === 'cam1')?.color).toBe('var(--color-camera-1)');
+  expect(named.find((s) => s.label === 'cam9')?.color).toBe('var(--color-camera-6)');
+  // The hover table and the legend read the same colour.
+  for (const segment of named) {
+    expect(rows.find((row) => row.label === segment.label)?.color).toBe(segment.color);
+  }
+  expect(rows.find((row) => row.id === 'cam2')?.color).toBe('var(--color-usage-others)');
+});
+
 test('the camera colours cycle past eight', () => {
   expect(cameraColor(0)).toBe('var(--color-camera-1)');
   expect(cameraColor(7)).toBe('var(--color-camera-8)');
