@@ -189,3 +189,22 @@ test("the wheel over the grid's Feed tab scrolls the list; over the scroller's h
   screen.getByRole('tab', { name: 'Feed' }).dispatchEvent(overHead);
   expect(overHead.defaultPrevented).toBe(true);
 });
+
+test("the grid's phone scale has the same head row: All and the filter, the calendar, Live and the zoom", async () => {
+  scroller({
+    phone: true,
+    gridDetections: null,
+    gridMarks: { cameraIds: ['gate', 'yard'], nameOf: (id) => NAMES[id] ?? id, onOpen: vi.fn() },
+  });
+  const row = screen.getByRole('toolbar', { name: 'Timeline' });
+  expect(within(row).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+  expect(within(row).getByRole('button', { name: 'Event marks' })).toBeInTheDocument();
+  expect(within(row).getByRole('button', { name: /Choose a day$/ })).toBeInTheDocument();
+  expect(within(row).getByRole('button', { name: 'Live' })).toHaveAttribute('aria-pressed', 'true');
+  expect(within(row).getByRole('button', { name: 'Zoom in' })).toBeInTheDocument();
+  expect(screen.queryByText('LIVE')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Zoom' })).toBeNull();
+  await waitFor(() => {
+    expect(screen.getAllByRole('button', { name: /^Event marks/ })).toHaveLength(1);
+  });
+});

@@ -255,15 +255,15 @@ test('picking the chosen quality again in the sheet retries a fallback that can 
   expect(retry).toHaveBeenCalledTimes(1);
 });
 
-test('live, "⋯" opens a sheet named after the camera: Pause, Back a step, Talk settings, Full screen, Events on the timeline, Camera settings, Debug, Help', async () => {
+test('live, "⋯" opens a sheet named after the camera: Pause, Back a step, Talk settings, Full screen, Camera settings, Debug, Help', async () => {
   fullscreenEnabled();
+  // The event filter is the scroller's head row's, never a row of "⋯".
   render(<Bar talk filter quality={QUALITY} />);
   expect(await openMore()).toEqual([
     'Pause',
     'Back 10 seconds',
     'Talk settings',
     'Full screen',
-    'Events on the timeline',
     'Camera settings',
     'Debug',
     'Help',

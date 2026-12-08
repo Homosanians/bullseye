@@ -1078,3 +1078,84 @@ test('The_events_window_closes_each_time_the_scale_is_moved_by_hand', async () =
     expect(screen.queryByRole('dialog')).toBeNull();
   }
 });
+
+/** A phone's head row: the event chips, the calendar, Live and the zoom, above the scale. */
+const phoneHead = () => screen.getByRole('toolbar', { name: 'Timeline' });
+
+/** Three persons, two vehicles and a tamper: the kinds by how often they come. */
+function busyCamera() {
+  const at = (minutes: number) => new Date(NOW - minutes * MINUTE).toISOString();
+  return () =>
+    json({
+      items: [
+        event('p1', { start: at(5) }),
+        event('p2', { start: at(15) }),
+        event('p3', { source: 'server_analytics', start: at(25) }),
+        event('v1', { kind: 'vehicle', start: at(10) }),
+        event('v2', { kind: 'vehicle', start: at(20) }),
+        event('t1', { source: 'onvif_profile_t', kind: 'tamper', start: at(30) }),
+      ],
+    });
+}
+
+test('On_a_phone_the_head_row_has_All_then_a_chip_per_kind_with_events_most_frequent_first_and_the_filter_last', async () => {
+  scroller({ answer: busyCamera(), props: { phone: true } });
+  await waitFor(async () => {
+    expect(await marks()).toHaveLength(6);
+  });
+  const row = phoneHead();
+  const chips = within(row)
+    .getAllByRole('button')
+    .filter((one) => one.hasAttribute('aria-pressed'))
+    .map((one) => one.getAttribute('aria-label') ?? one.textContent);
+  expect(chips.slice(0, 4)).toEqual(['All', 'Person', 'Vehicle', 'Tamper']);
+  expect(within(row).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+  // The whole filter is the chips' last: every kind, and the camera's and Bullseye's apart.
+  expect(within(row).getByRole('button', { name: 'Event marks' })).toBeInTheDocument();
+  // The filter is in one place only.
+  expect(screen.getAllByRole('button', { name: /^Event marks/ })).toHaveLength(1);
+});
+
+test('On_a_phone_a_kind_chip_shows_that_kind_alone_and_All_shows_every_kind_again', async () => {
+  scroller({ answer: busyCamera(), props: { phone: true } });
+  await waitFor(async () => {
+    expect(await marks()).toHaveLength(6);
+  });
+  const kinds = () =>
+    [...new Set(screen.queryAllByTestId('event-mark').map((one) => one.dataset.kind))].sort();
+  const row = phoneHead();
+  fireEvent.click(within(row).getByRole('button', { name: 'Person' }));
+  // Every person, from the camera and from Bullseye; nothing else.
+  expect(kinds()).toEqual(['person']);
+  expect(within(row).getByRole('button', { name: 'Person' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(within(row).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'false');
+  expect(within(row).getByRole('button', { name: 'Vehicle' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  // A second kind joins the first.
+  fireEvent.click(within(row).getByRole('button', { name: 'Vehicle' }));
+  expect(kinds()).toEqual(['person', 'vehicle']);
+  // Both off again: nothing is left picked, so every kind shows.
+  fireEvent.click(within(row).getByRole('button', { name: 'Person' }));
+  fireEvent.click(within(row).getByRole('button', { name: 'Vehicle' }));
+  expect(kinds()).toEqual(['person', 'tamper', 'vehicle']);
+  expect(within(row).getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+  // All undoes the filter's own hiding too.
+  fireEvent.click(within(row).getByRole('button', { name: 'Tamper' }));
+  expect(kinds()).toEqual(['tamper']);
+  fireEvent.click(within(row).getByRole('button', { name: 'All' }));
+  expect(kinds()).toEqual(['person', 'tamper', 'vehicle']);
+});
+
+test('Off_a_phone_there_are_no_kind_chips', async () => {
+  scroller({ answer: busyCamera() });
+  await waitFor(async () => {
+    expect(await marks()).toHaveLength(6);
+  });
+  expect(screen.queryByRole('toolbar', { name: 'Timeline' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'All' })).toBeNull();
+});

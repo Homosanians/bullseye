@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
@@ -198,4 +198,59 @@ test('let go on a phone, the tape stays at the picked moment while the picture s
     time.set(at - 5 * MINUTE);
   });
   expect(valueNow()).toBe(at - 5 * MINUTE);
+});
+
+/** The row of controls across the top of a phone's scale, above it and not over it. */
+function head(): HTMLElement {
+  return screen.getByRole('toolbar', { name: 'Timeline' });
+}
+
+test('a phone scale has one head row above it: the calendar, Live pressed while live, and zoom out and in', () => {
+  measure();
+  const { container } = scroller({ phone: true });
+  const row = head();
+  expect(within(row).getByRole('button', { name: /Choose a day$/ })).toBeInTheDocument();
+  expect(within(row).getByRole('button', { name: 'Live' })).toHaveAttribute('aria-pressed', 'true');
+  expect(within(row).getByRole('button', { name: 'Zoom out' })).toBeInTheDocument();
+  expect(within(row).getByRole('button', { name: 'Zoom in' })).toBeInTheDocument();
+  // The row comes before the scale, not over it.
+  const scale = screen.getByRole('slider', { name: 'Time on the scale' });
+  expect(row.compareDocumentPosition(scale) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(row.contains(scale)).toBe(false);
+  // No LIVE pill over the tape, no zoom button with a panel, no round Live button.
+  expect(screen.queryByText('LIVE')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Zoom' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Back to live' })).toBeNull();
+  expect(container.querySelector('[aria-expanded][aria-label="Zoom"]')).toBeNull();
+});
+
+test('a phone scale in Playback has one Live control, in the head row, and it goes back to live', () => {
+  measure();
+  const { onLive } = inPlayback({ phone: true });
+  const lives = screen.getAllByRole('button', { name: /live/i });
+  expect(lives).toHaveLength(1);
+  const [live] = lives;
+  expect(head()).toContainElement(live as HTMLElement);
+  expect(live).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(live as HTMLElement);
+  expect(onLive).toHaveBeenCalledTimes(1);
+});
+
+test("a deleted camera's phone scale has no Live control, the calendar and the zoom stay", () => {
+  measure();
+  inPlayback({ phone: true, liveless: true });
+  expect(screen.queryByRole('button', { name: /live/i })).toBeNull();
+  expect(within(head()).getByRole('button', { name: /Choose a day$/ })).toBeInTheDocument();
+  expect(within(head()).getByRole('button', { name: 'Zoom in' })).toBeInTheDocument();
+});
+
+test('the head row zooms a phone scale in and out by a tap', () => {
+  measure();
+  scroller({ phone: true });
+  const before = span();
+  fireEvent.click(within(head()).getByRole('button', { name: 'Zoom out' }));
+  act(() => {
+    vi.advanceTimersByTime(1000);
+  });
+  expect(span()).toBeGreaterThan(before);
 });
