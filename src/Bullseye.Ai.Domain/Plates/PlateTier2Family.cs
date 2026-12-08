@@ -53,6 +53,16 @@ public sealed class PlateTier2Family : ITier2Family
     }
 
     /// <summary>
+    /// How sure the reader must be of a read before it can alert (<c>plates.min_confidence</c>): the setting, else its default, 0.6.
+    /// </summary>
+    public static double MinConfidence(IReadOnlyDictionary<string, string> settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return settings.TryGetValue(PlateModule.MinConfidenceSetting, out string? text)
+            && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double least) && double.IsFinite(least) ? least : 0.6;
+    }
+
+    /// <summary>
     /// How much the track's box is widened on each side, as a share of its size, for a plate to count as lying on it: the sub-stream
     /// box mapped onto the main picture is a little off, more so for a moving car.
     /// </summary>
@@ -220,8 +230,9 @@ public sealed class PlateTier2Family : ITier2Family
     /// <list type="bullet">
     /// <item>the wide read fits and the kept one fits nothing: the wide read, unsure, since only a crop wider than the box fitted it;</item>
     /// <item>the wide read is the kept one with one more character after it (the region's cut digit), in the same format: the wide read,
-    /// sure, so it can alert, but only as sure as its least sure character: the extra one counts in the read's confidence, so
-    /// <c>plates.min_confidence</c> holds a doubtful one low and it never alerts;</item>
+    /// sure, so it can alert; unsure when the reader was less sure of the extra character than <paramref name="extraLeast"/>
+    /// (<c>plates.min_confidence</c>). Measured on one camera's crops, the 4 such reads were all right, their extra characters at 0.51
+    /// to 0.89; with a tenth of each box cut off, the one wrong one's was at 0.51;</item>
     /// <item>the two fit but read otherwise: the kept one, unsure;</item>
     /// <item>otherwise (the same read, a wide read cut shorter, or one that fits nothing): the kept one, as it was.</item>
     /// </list>
@@ -229,6 +240,7 @@ public sealed class PlateTier2Family : ITier2Family
     /// tenth of each box cut off, 3 more exactly and 5 fewer wrongly sure. The longer read stored unsure instead read no fewer wrongly
     /// sure and 3 fewer sure. Pure.
     /// </summary>
+    /// <param name="extraLeast">The least probability of a longer wide read's extra character for it to be taken sure.</param>
     public static (bool TakeWide, bool Unsure) Widened(PlateDecoded kept, PlateDecoded wide, double extraLeast = 0)
     {
         ArgumentNullException.ThrowIfNull(kept);
@@ -251,7 +263,7 @@ public sealed class PlateTier2Family : ITier2Family
 
         // Only the kept read's own format may take the longer read sure: another country's longer plate is a different read.
         return wide.Format == kept.Format && wider.Length == plain.Length + 1 && wider.StartsWith(plain, StringComparison.Ordinal)
-            ? (true, false)
+            ? (true, wide.Read.Slots[plain.Length].Confidence < extraLeast)
             : (false, true);
     }
 
@@ -440,16 +452,23 @@ public sealed class PlateTier2Family : ITier2Family
                     && stages.Reader.ReadWide(frame.Frame, plate.Rect, cancellation) is { } wide)
                 {
                     PlateDecoded wider = PlateDecoder.Decode(wide, enabled);
-                    (bool take, bool doubt) = Widened(decoded, wider);
-                    if (take)
+                    (bool take, bool doubt) = Widened(decoded, wider, MinConfidence(frame.Settings));
+
+                    // A plain fit stays proof of a plate on a learned place, however the wide read doubts it; a fit only the wide read
+                    // made is none.
+                    if (decoded.Format is null)
                     {
-                        output = wide;
-                        decoded = wider;
                         unsure = doubt;
                     }
                     else
                     {
                         doubted = doubt;
+                    }
+
+                    if (take)
+                    {
+                        output = wide;
+                        decoded = wider;
                     }
                 }
 
