@@ -346,7 +346,14 @@ public static class StreamTuneApi
             afterApplied?.Invoke(result);
             if (resolved.Kind == "device")
             {
-                string cameraName = context.RequestServices.GetService<CameraStore>()?.Find(resolved.Id)?.Name ?? resolved.Id;
+                CameraStore? store = context.RequestServices.GetService<CameraStore>();
+                if (wanted.Encoding is { } codec)
+                {
+                    // A codec chosen for this stream by hand wins over the wanted codecs of the settings from now on.
+                    store?.KeepVideoCodecByHand(resolved.Id, resolved.Role, codec);
+                }
+
+                string cameraName = store?.Find(resolved.Id)?.Name ?? resolved.Id;
                 context.Record(AuditActions.DeviceChanged, $"{user} changed the {resolved.Role} stream settings of {cameraName}.", resolved.Id);
             }
 

@@ -566,6 +566,46 @@ public sealed class CameraStore(ControlDatabase database, SecretBox box, TimePro
         });
     }
 
+    /// <summary>
+    /// Keeps the video codec a user set by hand on a stream. From then on the wanted codecs of the settings (global or the camera's)
+    /// leave that stream alone: the camera's own choice, made for this stream, wins over a list made for every camera.
+    /// </summary>
+    /// <returns>False when there is no such camera.</returns>
+    public bool KeepVideoCodecByHand(string id, string role, string codec)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(codec);
+        string column = VideoByHandColumn(role);
+        return database.Write((connection, transaction) =>
+        {
+            using SqliteCommand command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = $"UPDATE cameras SET {column} = $codec WHERE id = $id;";
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$codec", codec);
+            return command.ExecuteNonQuery() > 0;
+        });
+    }
+
+    /// <summary>The video codec a user set by hand on the stream, or null when none was (or there is no such camera).</summary>
+    public string? VideoCodecByHand(string id, string role)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        string column = VideoByHandColumn(role);
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = $"SELECT {column} FROM cameras WHERE id = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar() as string;
+    }
+
+    private static string VideoByHandColumn(string role) => role switch
+    {
+        "main" => "main_video_by_hand",
+        "sub" => "sub_video_by_hand",
+        _ => throw new ArgumentException("A stream is main or sub.", nameof(role)),
+    };
+
     /// <summary>The restart counters of every camera's main and sub stream; a camera not in the answer has none (zero).</summary>
     public IReadOnlyDictionary<string, (ulong Main, ulong Sub)> RestartGenerations()
     {
