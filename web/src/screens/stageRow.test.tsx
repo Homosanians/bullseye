@@ -85,6 +85,7 @@ function Bar({
   control = PTZ_CONTROL,
   talk = false,
   filter = false,
+  seekBack = () => undefined,
 }: {
   quality?: StageQuality;
   ptz?: boolean;
@@ -93,6 +94,8 @@ function Bar({
   talk?: boolean;
   /** The scroller's event filter in the bar's slot. */
   filter?: boolean;
+  /** A step back from live into Playback, by this many milliseconds. */
+  seekBack?: (ms: number) => void;
 }) {
   const [shown, setShown] = useState(false);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -108,7 +111,7 @@ function Bar({
         pause={{ at: null, onChange: () => undefined }}
         quality={quality}
         ptz={ptz ? { shown, onChange: setShown, lens: false, control } : undefined}
-        seekBack={() => undefined}
+        seekBack={seekBack}
         speaker={
           talk ? (
             <button type="button" aria-label="Turn sound on" data-slot="speaker">
@@ -252,10 +255,12 @@ test('picking the chosen quality again in the sheet retries a fallback that can 
   expect(retry).toHaveBeenCalledTimes(1);
 });
 
-test('live, "⋯" opens a sheet named after the camera: Talk settings, Full screen, Events on the timeline, Camera settings, Debug, Help', async () => {
+test('live, "⋯" opens a sheet named after the camera: Pause, Back a step, Talk settings, Full screen, Events on the timeline, Camera settings, Debug, Help', async () => {
   fullscreenEnabled();
   render(<Bar talk filter quality={QUALITY} />);
   expect(await openMore()).toEqual([
+    'Pause',
+    'Back 10 seconds',
     'Talk settings',
     'Full screen',
     'Events on the timeline',
@@ -268,7 +273,15 @@ test('live, "⋯" opens a sheet named after the camera: Talk settings, Full scre
 test('a row of "⋯" a camera or a user lacks is not there', async () => {
   render(<Bar quality={QUALITY} />);
   // No talk, no full screen in this browser, no event filter in the slot.
-  expect(await openMore()).toEqual(['Camera settings', 'Debug', 'Help']);
+  expect(await openMore()).toEqual(['Pause', 'Back 10 seconds', 'Camera settings', 'Debug', 'Help']);
+});
+
+test('Back 10 seconds in the "⋯" of live steps back into Playback by the step, as ← does', async () => {
+  const seekBack = vi.fn();
+  render(<Bar quality={QUALITY} seekBack={seekBack} />);
+  await openMore();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Back 10 seconds' }));
+  expect(seekBack).toHaveBeenCalledWith(10_000);
 });
 
 test('Debug in "⋯" turns the same switch as the Debug button and the key', async () => {
