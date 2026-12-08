@@ -513,7 +513,9 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
   }, []);
   // The grid's timeline marks the Alerts of its cameras: View options (this browser's) turn them
   // off, or leave some cameras out.
-  const [{ events: storedTimelineEvents, eventsHidden, gridTimeline, otherStrip }] = useLivePrefs();
+  const [
+    { events: storedTimelineEvents, eventsHidden, gridTimeline, otherStrip, eventsOpenCamera },
+  ] = useLivePrefs();
   const timelineFilters = useFilters();
   const timelineEvents = timelineChoice(
     storedTimelineEvents,
@@ -916,8 +918,16 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
           : liveHref(device.id),
     );
   };
-  /** A mark of the grid's timeline (or its picture): that camera at the event. */
+  /**
+   * A mark of the grid's timeline (or its picture), a row of its Detections or the phone's Alerts:
+   * that camera at the event; or, where View options say events do not open their camera, the
+   * grid stays and every camera plays from that moment.
+   */
   const openAtEvent = (cameraId: string, atMs: number) => {
+    if (!eventsOpenCamera) {
+      pickGrid(atMs);
+      return;
+    }
     const device = devices.find((one) => one.id === cameraId);
     if (device) open(device, atMs);
   };
@@ -2042,4 +2052,3 @@ export function Live({ path = '' }: Partial<ScreenProps>) {
     </div>
   );
 }
-

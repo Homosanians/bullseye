@@ -16,6 +16,7 @@ const MARKS_KEY = 'bullseye.liveTimelineEvents';
 const MARKS_HIDDEN_KEY = 'bullseye.liveTimelineEventsHidden';
 const GRID_TIMELINE_KEY = 'bullseye.liveGridTimeline';
 const OTHER_STRIP_KEY = 'bullseye.liveOtherStrip';
+const EVENTS_OPEN_KEY = 'bullseye.liveEventsOpenCamera';
 
 /** Where the other cameras sit beside one camera shown large, on a wide screen. */
 export type ThumbsPlace = 'left' | 'bottom';
@@ -65,6 +66,12 @@ export interface LivePrefs {
   gridTimeline: boolean;
   /** A phone held upright: the other cameras' strip over one camera. Off by default; elsewhere as ever. */
   otherStrip: boolean;
+  /**
+   * A press on an event of the grid (a mark of its timeline, a row of its Detections, the phone's
+   * Alerts) opens that camera at the event. Off, the grid stays and every camera plays from that
+   * moment. On by default.
+   */
+  eventsOpenCamera: boolean;
 }
 
 const KEYS: readonly string[] = [
@@ -75,6 +82,7 @@ const KEYS: readonly string[] = [
   MARKS_HIDDEN_KEY,
   GRID_TIMELINE_KEY,
   OTHER_STRIP_KEY,
+  EVENTS_OPEN_KEY,
 ];
 
 const sameList = (a: readonly string[], b: readonly string[]) =>
@@ -87,11 +95,13 @@ const same = (a: LivePrefs, b: LivePrefs) =>
   a.events === b.events &&
   sameList(a.eventsHidden, b.eventsHidden) &&
   a.gridTimeline === b.gridTimeline &&
-  a.otherStrip === b.otherStrip;
+  a.otherStrip === b.otherStrip &&
+  a.eventsOpenCamera === b.eventsOpenCamera;
 
 /**
  * Auto, Grid, the others on the left, Alerts on the timeline, and on a phone no docked grid timeline
- * and no strip over one camera: a fresh browser, and one whose storage refuses.
+ * and no strip over one camera, and an event opens its camera: a fresh browser, and one whose
+ * storage refuses.
  */
 const DEFAULTS: LivePrefs = Object.freeze({
   columns: 'auto',
@@ -101,6 +111,7 @@ const DEFAULTS: LivePrefs = Object.freeze({
   eventsHidden: Object.freeze([]),
   gridTimeline: false,
   otherStrip: false,
+  eventsOpenCamera: true,
 });
 
 /** The left-out cameras as stored: a JSON list of ids; anything else is none. */
@@ -138,6 +149,7 @@ function storedOrNull(): LivePrefs | null {
       eventsHidden: parseHidden(storage.getItem(MARKS_HIDDEN_KEY)),
       gridTimeline: storage.getItem(GRID_TIMELINE_KEY) === '1',
       otherStrip: storage.getItem(OTHER_STRIP_KEY) === '1',
+      eventsOpenCamera: storage.getItem(EVENTS_OPEN_KEY) !== '0',
     };
   } catch {
     return null;
@@ -177,6 +189,9 @@ export function setLivePrefs(next: Partial<LivePrefs>): void {
     }
     if (now.otherStrip !== was.otherStrip) {
       window.localStorage.setItem(OTHER_STRIP_KEY, now.otherStrip ? '1' : '0');
+    }
+    if (now.eventsOpenCamera !== was.eventsOpenCamera) {
+      window.localStorage.setItem(EVENTS_OPEN_KEY, now.eventsOpenCamera ? '1' : '0');
     }
     if (!sameList(now.eventsHidden, was.eventsHidden)) {
       window.localStorage.setItem(MARKS_HIDDEN_KEY, JSON.stringify(now.eventsHidden));

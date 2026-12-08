@@ -44,6 +44,7 @@ import {
   FIT_INFO,
   FOLLOW_INFO,
   KEEP_SUB_OPEN_INFO,
+  EVENTS_OPEN_INFO,
   LABEL_CHOICES,
 } from './liveOptions';
 import type { ChangeResult, GlobalLivePath, LiveSettings } from './liveQuality';
@@ -283,6 +284,26 @@ const THUMBS_CHOICES = [
   { value: 'bottom', label: 'Bottom' },
 ];
 
+const EVENTS_OPEN_LABEL = 'Events open their camera';
+
+/**
+ * What a press on an event of the grid does: opens its camera at the event (the default), or
+ * keeps the grid and plays every camera from that moment. A choice of this browser.
+ */
+function EventsOpenRow() {
+  const [prefs, setPrefs] = useLivePrefs();
+  return (
+    <SwitchLine
+      label={EVENTS_OPEN_LABEL}
+      checked={prefs.eventsOpenCamera}
+      onChange={(checked) => {
+        setPrefs({ eventsOpenCamera: checked });
+      }}
+      after={<Info about={EVENTS_OPEN_LABEL} text={EVENTS_OPEN_INFO} />}
+    />
+  );
+}
+
 /**
  * Where the other cameras sit beside one camera shown large: a column on the left (the default)
  * or a strip under the picture. A choice of this browser, like Columns. Only where the view lies
@@ -496,6 +517,7 @@ function Body({
                 }}
               />
             )}
+            {timelineCameras && <EventsOpenRow />}
             {phoneUpright && <PhoneRows />}
             <KeepSubOpenRow />
           </SettingsGroup>
@@ -702,8 +724,8 @@ export interface ViewOptionsProps {
 /**
  * The live page's View options (grouped by Task L7): a sliders button that opens a
  * popover (a sheet on a phone and a tablet held upright) with how the grid looks.
- * - "This browser": Columns, where the other cameras sit beside one camera, and keeping sub
- *   streams open: this screen's own choices, kept in the browser; anyone may change them.
+ * - "This browser": Columns, where the other cameras sit beside one camera, what the grid's
+ *   timeline marks, whether an event opens its camera, and keeping sub streams open: this screen's own choices, kept in the browser; anyone may change them.
  * - "For everyone": labels, dimming, the picture's fit, seamless tiles and the live quality. These
  *   are the global settings, the same as Settings › General › Live view; a change shows in the
  *   grid at once. A session that may not change global settings (the server refuses with 403)
