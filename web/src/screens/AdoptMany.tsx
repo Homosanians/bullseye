@@ -553,6 +553,17 @@ export function ManyStep({
                   {/* The reason, then its detail on a line of its own: both wrap inside the row. */}
                   {reason && <span className={styles.batchDetail}>{reason.title}</span>}
                   {reason?.detail && <span className={styles.batchDetail}>{reason.detail}</span>}
+                  {/* The causes the detail leads to, as the single flow's ErrorBlock lists them. */}
+                  {reason?.hints && reason.hints.length > 0 && (
+                    <ul
+                      className={`${styles.batchDetail} ${styles.batchHints}`}
+                      aria-label={t('adoptMany.causes')}
+                    >
+                      {reason.hints.map((hint) => (
+                        <li key={hint}>{hint}</li>
+                      ))}
+                    </ul>
+                  )}
                 </span>
                 <StatusText tone={TONES[row.status]} className={styles.batchStatus}>
                   {WORDS[row.status]}

@@ -839,7 +839,8 @@
   "adoptMany": {
     "tryAgain": "Try again",
     "tryEachAgain": "Try each again",
-    "changeLogin": "Change login"
+    "changeLogin": "Change login",
+    "causes": "Causes"
   },
   "addToList": {
     "title": "Add {subject} to a list",
