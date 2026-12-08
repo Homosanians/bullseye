@@ -119,10 +119,14 @@ public sealed class JsonLinesFileWriter : IAsyncDisposable
         catch (TimeoutException)
         {
             // A disk that still refuses: stop retrying and let the queued lines go.
+            _stopping.Set();
+            await _run.ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // The writer catches its own failures; should one still escape, disposing does not rethrow it.
         }
 
-        _stopping.Set();
-        await _run.ConfigureAwait(false);
         _stopping.Dispose();
     }
 
@@ -188,7 +192,7 @@ public sealed class JsonLinesFileWriter : IAsyncDisposable
                 {
                     stream = Append(stream, DroppedLine(unreported));
                 }
-                catch (Exception e) when (IsDiskFailure(e))
+                catch
                 {
                     Interlocked.Add(ref _unreported, unreported);
                     throw;
@@ -200,6 +204,19 @@ public sealed class JsonLinesFileWriter : IAsyncDisposable
         catch (Exception e) when (IsDiskFailure(e))
         {
             return line;
+        }
+        catch (Exception)
+        {
+            // Not the disk, so trying the same line again would fail the same way: the
+            // writer drops it, counts it, and carries on rather than stop logging.
+            if (line is not null)
+            {
+                Interlocked.Decrement(ref _pending);
+                Interlocked.Increment(ref _dropped);
+                Interlocked.Increment(ref _unreported);
+            }
+
+            return null;
         }
         finally
         {
@@ -242,21 +259,30 @@ public sealed class JsonLinesFileWriter : IAsyncDisposable
     }
 
     /// <summary>
-    /// Deletes exactly <c>&lt;source&gt;.{files-1}.jsonl</c>, then renames each exact
-    /// <c>&lt;source&gt;.n.jsonl</c> one up, the live file last. A failure leaves the live
-    /// file in place, so writing carries on and rotation is tried again on the next line.
+    /// Renames each exact <c>&lt;source&gt;.n.jsonl</c> one up, the live file last, but only
+    /// up to the first free number: exactly <c>&lt;source&gt;.{files-1}.jsonl</c> is deleted,
+    /// and only when every number below it is taken. A rotation that fails partway leaves a
+    /// free number behind, so trying again on the next line deletes nothing more. The
+    /// writer carries on appending to the live file meanwhile.
     /// </summary>
     private void Rotate()
     {
         try
         {
-            File.Delete(FileName(_files - 1));
-            for (int n = _files - 2; n >= 0; n--)
+            int top = 1;
+            while (top < _files - 1 && File.Exists(FileName(top)))
             {
-                if (File.Exists(FileName(n)))
-                {
-                    File.Move(FileName(n), FileName(n + 1));
-                }
+                top++;
+            }
+
+            if (top == _files - 1)
+            {
+                File.Delete(FileName(top));
+            }
+
+            for (int n = top - 1; n >= 0; n--)
+            {
+                File.Move(FileName(n), FileName(n + 1));
             }
         }
         catch (Exception e) when (IsDiskFailure(e))
