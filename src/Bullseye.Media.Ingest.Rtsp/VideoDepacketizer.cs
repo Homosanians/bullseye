@@ -205,6 +205,7 @@ public abstract class VideoDepacketizer
     private long _singleUnitPacket = -1;
     private int _singleUnitType;
     private int _singleUnitStart;
+    private int _singleUnitTrimmed;
 
     /// <param name="maxAccessUnitBytes">The most bytes one access unit may hold while its packets are collected.</param>
     /// <param name="completed">Called with every completed access unit, from inside <see cref="Push"/>.</param>
@@ -541,10 +542,18 @@ public abstract class VideoDepacketizer
             return;
         }
 
-        if (!_fragmentOpen && !CarryOnSingleUnit(type))
+        if (!_fragmentOpen)
         {
-            Orphan();
-            return;
+            if (!CarryOnSingleUnit(type))
+            {
+                Orphan();
+                return;
+            }
+
+            if (_broken)
+            {
+                return;
+            }
         }
 
         if (type != _fragmentType)
@@ -578,17 +587,21 @@ public abstract class VideoDepacketizer
     /// <summary>
     /// Says that the unit the single unit packet just taken added was whole as far as it goes: a
     /// fragment of its type that comes in the very next packet, with no start of its own, carries it on.
+    /// <paramref name="length"/> is the unit's length as the packet carried it: the zero bytes that
+    /// ended the packet were taken off as padding, and belong to the unit again if it is carried on.
     /// </summary>
-    protected void TookSingleUnit(int type)
+    protected void TookSingleUnit(int type, int length)
     {
         if (_broken || _units.Count == 0)
         {
             return;
         }
 
+        (int start, int kept) = _units[^1];
         _singleUnitPacket = _packets;
         _singleUnitType = type;
-        _singleUnitStart = _units[^1].Offset;
+        _singleUnitStart = start;
+        _singleUnitTrimmed = length - kept;
     }
 
     /// <summary>
@@ -614,6 +627,14 @@ public abstract class VideoDepacketizer
         _fragmentType = type;
         _fragmentStart = start;
         SingleUnitsCarriedOn++;
+
+        // The zeros that ended the packet were not padding: the unit goes on after them. Without room for
+        // them the access unit is thrown away as too large, as any other piece would make it.
+        if (_singleUnitTrimmed > 0 && Reserve(_singleUnitTrimmed))
+        {
+            Write(new byte[_singleUnitTrimmed]);
+        }
+
         return true;
     }
 

@@ -91,7 +91,7 @@ public sealed class H265Depacketizer(bool decodingOrderNumbers, int maxAccessUni
         {
             if (AddUnit(payload, default))
             {
-                TookSingleUnit(TypeOf(payload));
+                TookSingleUnit(TypeOf(payload), payload.Length);
             }
         }
         else if (payload.Length < HeaderLength + OrderNumberLength)
@@ -100,7 +100,7 @@ public sealed class H265Depacketizer(bool decodingOrderNumbers, int maxAccessUni
         }
         else if (AddUnit(payload[..HeaderLength], payload[(HeaderLength + OrderNumberLength)..]))
         {
-            TookSingleUnit(TypeOf(payload));
+            TookSingleUnit(TypeOf(payload), payload.Length - OrderNumberLength);
         }
     }
 
