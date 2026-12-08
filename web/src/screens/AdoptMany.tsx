@@ -546,7 +546,7 @@ export function ManyStep({
             return (
               <li key={row.camera.id} className={styles.batchRow} data-status={row.status}>
                 <Icon icon={Cctv} />
-                <span className={styles.batchText}>
+                <div className={styles.batchText}>
                   <span className={styles.batchName} title={name}>
                     {name}
                   </span>
@@ -559,12 +559,12 @@ export function ManyStep({
                       className={`${styles.batchDetail} ${styles.batchHints}`}
                       aria-label={t('adoptMany.causes')}
                     >
-                      {reason.hints.map((hint) => (
-                        <li key={hint}>{hint}</li>
+                      {reason.hints.map((hint, index) => (
+                        <li key={`${String(index)}-${hint}`}>{hint}</li>
                       ))}
                     </ul>
                   )}
-                </span>
+                </div>
                 <StatusText tone={TONES[row.status]} className={styles.batchStatus}>
                   {WORDS[row.status]}
                 </StatusText>
