@@ -252,7 +252,7 @@ public sealed class RtspStreamSessionTests : IDisposable
 
         Assert.Equal(RtspEndReason.Timeout, end.Reason);
         Assert.Equal(0, end.VideoFrames);
-        string warning = Assert.Single(Log.Split(Environment.NewLine), line => line.Contains("no keyframe", StringComparison.Ordinal));
+        string warning = Assert.Single(Log.Split(Environment.NewLine), line => line.Contains("ended with no keyframe", StringComparison.Ordinal));
         Assert.Contains("WARN", warning, StringComparison.Ordinal);
         Assert.Contains("7 frame(s)", warning, StringComparison.Ordinal);
     }
@@ -278,8 +278,10 @@ public sealed class RtspStreamSessionTests : IDisposable
         RtspSessionEnd end = await running.WaitAsync(Guard);
 
         Assert.Equal(RtspEndReason.Timeout, end.Reason);
-        string warning = Assert.Single(Log.Split(Environment.NewLine), line => line.Contains("no keyframe", StringComparison.Ordinal));
-        Assert.Contains("4 frame(s) were dropped", warning, StringComparison.Ordinal);
+        string[] lines = Log.Split(Environment.NewLine);
+        Assert.Contains("4 frame(s) were dropped", Assert.Single(lines, line => line.Contains("ended with no keyframe", StringComparison.Ordinal)), StringComparison.Ordinal);
+        string warning = Assert.Single(lines, line => line.Contains("got no keyframe threw away", StringComparison.Ordinal));
+        Assert.Contains("WARN", warning, StringComparison.Ordinal);
         Assert.Contains("2 frame(s) thrown away: 2 because a unit holds 00 00 00, 00 00 01 or 00 00 02", warning, StringComparison.Ordinal);
     }
 
