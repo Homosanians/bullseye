@@ -469,4 +469,40 @@ public class RedactorReviewTests
 
         AssertGone(result, tail);
     }
+
+    // Re-review: two overlapping seeded values leave no tail either; neighbours stay two tokens.
+    private static DiagnosticsRedactor SmithRedactor()
+    {
+        var seed = new RedactionSeed();
+        seed.Add(SensitiveKind.Person, "Anna Smith", 1);
+        seed.Add(SensitiveKind.Zone, "Smith Gantry", 1);
+        return Redactor(seed, FakeSite.CommonWords());
+    }
+
+    [Fact]
+    public void Two_overlapping_seeded_values_leave_no_tail()
+    {
+        AssertGone(SmithRedactor().HideText("Anna Smith Gantry"), "Gantry");
+    }
+
+    [Fact]
+    public void An_own_value_and_two_overlapping_seeded_values_leave_no_tail()
+    {
+        JsonObject line = Line("{Person} motion", "Lee Anna Smith Gantry motion", new JsonObject { ["Person"] = "Lee Anna" });
+
+        string message = SmithRedactor().HideLogLine(line)["m"]!.GetValue<string>();
+
+        AssertGone(message, "Smith");
+        AssertGone(message, "Gantry");
+    }
+
+    [Fact]
+    public void Neighbouring_seeded_values_stay_two_tokens()
+    {
+        var seed = new RedactionSeed();
+        seed.Add(SensitiveKind.Person, "Anna Smith", 1);
+        seed.Add(SensitiveKind.Zone, "Back Yard", 1);
+
+        Assert.Equal("Person 1 Zone 1 seen", Redactor(seed, FakeSite.CommonWords()).HideText("Anna Smith Back Yard seen"));
+    }
 }
