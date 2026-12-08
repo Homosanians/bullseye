@@ -3283,6 +3283,8 @@ function OptionsPattern() {
   const [dim, setDim] = useState(false);
   const [events, setEvents] = useState('alerts');
   const [picking, setPicking] = useState(false);
+  const [eventsOpen, setEventsOpen] = useState(true);
+  const [eventsPress, setEventsPress] = useState('camera');
   const [cameraFilter, setCameraFilter] = useState<CameraFilter>({ chosen: [], none: false });
   const columnsControl = (
     <SegmentedControl
@@ -3376,6 +3378,14 @@ function OptionsPattern() {
                         }}
                       />
                     )}
+                    <Setting>
+                      <Switch
+                        labelPlacement="start"
+                        label="Events open their camera"
+                        checked={eventsOpen}
+                        onChange={setEventsOpen}
+                      />
+                    </Setting>
                   </SettingsGroup>
                   <SettingsGroup title="For everyone">
                     <Setting label="Labels">{labelsControl}</Setting>
@@ -3435,6 +3445,52 @@ function OptionsPattern() {
             </div>
           ),
           why: '"Spacings inconsistent": a camera list that seems to belong to the choice above, switches packed tight, headings like labels.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.optionsPanel}>
+              <Setting>
+                <Switch
+                  labelPlacement="start"
+                  label="Events open their camera"
+                  checked={eventsOpen}
+                  onChange={setEventsOpen}
+                  after={
+                    <InfoTip about="Events open their camera" placement="bottom">
+                      On: an event opens its camera at that moment. Off: the grid stays and every
+                      camera plays from that moment.
+                    </InfoTip>
+                  }
+                />
+              </Setting>
+            </div>
+          ),
+          why: 'A choice that is on or off is one switch, its default on: what off does is in the (i).',
+        }}
+        bad={{
+          example: (
+            <div className={styles.optionsPanel}>
+              <Setting label="When you press an event">
+                <SegmentedControl
+                  label="When you press an event"
+                  fill
+                  options={[
+                    { value: 'camera', label: 'Open its camera' },
+                    { value: 'grid', label: 'Stay on the grid' },
+                  ]}
+                  value={eventsPress}
+                  onChange={setEventsPress}
+                />
+              </Setting>
+              <p>
+                Stay on the grid moves every camera to the moment of the event, so you can see what
+                the others showed at the same time.
+              </p>
+            </div>
+          ),
+          why: 'Two long choices and a line of copy for an on or off setting: the panel grows for one switch.',
         }}
       />
     </Block>

@@ -48,10 +48,15 @@ Saved in this browser only. Your phone, laptop and desktop each keep their own.
   the button. Shown to those who may talk. See [Sound](./sound.md).
 - **Volume:** how loud cameras' sound plays here.
 - **Live view:** the grid's **Columns**, where **Other cameras** sit beside one camera shown
-  large, which **Timeline events** the grid's timeline marks, and **Keep streams open**. These are
+  large, which **Timeline events** the grid's timeline marks, **Events open their camera**, and
+  **Keep streams open**. These are
   the same as the **This browser** rows of the live view's View options, under the same names: change either, and both
   show it. On a phone held upright, **Grid timeline** and **Camera strip** take the place of
   Columns and Other cameras.
+- **Events open their camera** (on by default): on the grid of cameras, pressing an event (a mark's
+  **Play from here** on the timeline, a row of the Detections list, or an Alert on a phone) opens
+  that camera at the event. Turn it off to stay on the grid instead: every camera plays from the
+  moment of the event, so you can see what the others showed at the same time.
 - **Playback:** the **Step size** of the back and forward buttons.
 
 Every row applies as soon as you change it: Preferences has no Save button.
