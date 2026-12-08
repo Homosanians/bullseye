@@ -22,15 +22,15 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Icon } from '../components/Icon';
-import { StatusDot } from '../components/StatusDot';
 import { ToggleChip } from '../components/ToggleChip';
 import { DoDont } from './DoDont';
 import s from './phonePlayerSpecimen.module.css';
 
 /*
  * One camera on a phone held upright, v4 (live-timeline.md, "One camera is, top to bottom", the
- * fixed row, the playhead that stands still and the PTZ panel). A drawing at a
- * phone's width of the layout and of the patterns it removed. Sample picture, no camera's footage.
+ * fixed rows of live and Playback, the playhead that stands still and the PTZ panel; owner,
+ * 2026-12-07 and 2026-12-08). A drawing at a phone's width of the layout and of the patterns it
+ * removed. Sample picture, no camera's footage.
  */
 
 const noop = () => undefined;
@@ -40,28 +40,15 @@ function Button({
   icon,
   text,
   pressed,
-  empty,
-  mark,
 }: {
   label: string;
   icon?: LucideIcon;
   text?: string;
   pressed?: boolean;
-  empty?: boolean;
-  mark?: boolean;
 }) {
   return (
-    <button
-      type="button"
-      className={s.button}
-      aria-label={empty ? undefined : label}
-      aria-hidden={empty ? true : undefined}
-      tabIndex={empty ? -1 : undefined}
-      aria-pressed={pressed}
-      data-empty={empty ? '' : undefined}
-    >
+    <button type="button" className={s.button} aria-label={label} aria-pressed={pressed}>
       {icon ? <Icon icon={icon} /> : text}
-      {mark ? <StatusDot tone="warning" className={s.buttonMark} /> : null}
     </button>
   );
 }
@@ -76,12 +63,47 @@ function Picture({ children }: { children?: ReactNode }) {
   );
 }
 
-/** The fixed row: the same five slots live and in Playback; talk's slot empty in Playback. */
-function Row({ playback = false, ptz = false }: { playback?: boolean; ptz?: boolean }) {
+/**
+ * The fixed row. Live: the speaker, Hold to talk, PTZ, HQ and More. Playback: the speaker, the
+ * steps, play/pause, the speed and More, Quality and PTZ in More. `holes`: the Playback row before
+ * 2026-12-08, the live five with talk's and PTZ's slots left empty.
+ */
+function Row({
+  playback = false,
+  ptz = false,
+  holes = false,
+}: {
+  playback?: boolean;
+  ptz?: boolean;
+  holes?: boolean;
+}) {
+  if (holes) {
+    return (
+      <div className={s.row} role="toolbar" aria-label="Controls">
+        <Button label="Turn sound off" icon={Volume2} />
+        <span className={s.hole} aria-hidden="true" />
+        <span className={s.hole} aria-hidden="true" />
+        <Button label="Quality, HQ" text="HQ" />
+        <Button label="More" icon={Ellipsis} />
+      </div>
+    );
+  }
+  if (playback) {
+    return (
+      <div className={s.row} role="toolbar" aria-label="Controls">
+        <Button label="Turn sound off" icon={Volume2} />
+        <Button label="Back 10 seconds" text="−10s" />
+        <Button label="Play" icon={Play} />
+        <Button label="Forward 10 seconds" text="+10s" />
+        <Button label="Playback speed, 1×" text="1×" />
+        <Button label="More" icon={Ellipsis} />
+      </div>
+    );
+  }
   return (
     <div className={s.row} role="toolbar" aria-label="Controls">
       <Button label="Turn sound off" icon={Volume2} />
-      <Button label="Hold to talk" icon={Mic} empty={playback} />
+      <Button label="Hold to talk" icon={Mic} />
       <Button label="PTZ" icon={Joystick} pressed={ptz} />
       <Button label="Quality, HQ" text="HQ" />
       <Button label="More" icon={Ellipsis} />
@@ -91,7 +113,14 @@ function Row({ playback = false, ptz = false }: { playback?: boolean; ptz?: bool
 
 const LABELS = ['14:30', '14:15', '14:00', '13:45'];
 
-function Scroller({ playback = false }: { playback?: boolean }) {
+function Scroller({
+  playback = false,
+  capsule = false,
+}: {
+  playback?: boolean;
+  /** The Don't: the steps, play/pause and the speed laid on the tape. */
+  capsule?: boolean;
+}) {
   return (
     <div className={s.lower} aria-label="Timeline">
       <span className={s.track} />
@@ -106,12 +135,15 @@ function Scroller({ playback = false }: { playback?: boolean }) {
       <span className={`${s.picture} ${s.thumb}`} style={{ top: '52%' }} />
       <span className={s.playhead} />
       <span className={s.playheadPill}>{playback ? '14:21:40' : '14:32:05'}</span>
-      <span className={s.capsule}>
-        <Button label="Back 10 seconds" text="−10s" />
-        <Button label={playback ? 'Play' : 'Pause'} icon={playback ? Play : Pause} />
-        {playback ? <Button label="Forward 10 seconds" text="+10s" /> : null}
-        {playback ? <Button label="Playback speed, 1×" text="1×" /> : null}
-      </span>
+      {capsule ? (
+        // The capsule of 2026-12-07, on the tape: it lies over the event picture under it.
+        <span className={s.capsule} style={{ top: '52%' }}>
+          <Button label="Back 10 seconds" text="−10s" />
+          <Button label="Play" icon={Play} />
+          <Button label="Forward 10 seconds" text="+10s" />
+          <Button label="Playback speed, 1×" text="1×" />
+        </span>
+      ) : null}
       <span className={`${s.corner} ${s.cornerBottom}`}>
         <span className={s.tool}>
           <Button label="Timeline zoom" icon={ZoomIn} />
@@ -186,7 +218,7 @@ function Live() {
   );
 }
 
-/** The same row in Playback, talk's slot kept empty; the capsule gains forward and the speed. */
+/** Playback: its own row of six, nothing on the tape. */
 function Playback() {
   return (
     <Phone label="One camera in Playback on a phone">
@@ -257,6 +289,28 @@ function PadOverPicture() {
   );
 }
 
+/** The Playback row before 2026-12-08: live's five with talk and PTZ left as holes. */
+function RowWithHoles() {
+  return (
+    <Phone label="A row with empty slots">
+      <Picture />
+      <Row holes />
+      <Scroller playback />
+    </Phone>
+  );
+}
+
+/** The capsule of 2026-12-07: the steps, play/pause and the speed laid on the tape. */
+function ControlsOverEventPicture() {
+  return (
+    <Phone label="Controls over an event picture">
+      <Picture />
+      <Row holes />
+      <Scroller playback capsule />
+    </Phone>
+  );
+}
+
 /** One camera on a phone held upright, v4. */
 export function PhonePlayerSpecimen() {
   return (
@@ -264,7 +318,7 @@ export function PhonePlayerSpecimen() {
       <DoDont
         good={{
           example: <Live />,
-          why: 'the picture clean, the camera’s own time and words in sight; one row of five under it; the scroller in the rest, the time, play/pause and −10s together on its playhead.',
+          why: 'the picture clean, the camera’s own time and words in sight; live’s row of five under it (sound, talk, PTZ, HQ, More); the scroller in the rest, the time on its playhead.',
         }}
         bad={{
           example: <BoxesOverPicture />,
@@ -274,11 +328,31 @@ export function PhonePlayerSpecimen() {
       <DoDont
         good={{
           example: <Playback />,
-          why: 'in Playback the row stands still, talk’s slot kept empty, and the capsule on the playhead gains +10s and the speed.',
+          why: 'Playback’s own row: sound, −10s, play/pause, +10s, the speed and More, every one there to press; Quality and PTZ are rows of More; nothing lies on the tape.',
+        }}
+        bad={{
+          example: <RowWithHoles />,
+          why: 'a row with empty slots: talk’s and PTZ’s places left blank in Playback look broken.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: <Playback />,
+          why: 'the steps, play/pause and the speed in the row under the picture; the event pictures on the tape stay in sight.',
+        }}
+        bad={{
+          example: <ControlsOverEventPicture />,
+          why: 'controls laid over an event picture: a capsule on the playhead covers the picture the tape brings under it.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: <Live />,
+          why: 'a row that stands still: no control is cut at the edge.',
         }}
         bad={{
           example: <RowThatScrolls />,
-          why: 'a row that scrolls sideways, its last control cut at the edge, its buttons moving between live and Playback.',
+          why: 'a row that scrolls sideways, its last control cut at the edge.',
         }}
       />
       <DoDont

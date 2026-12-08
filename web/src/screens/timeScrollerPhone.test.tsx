@@ -5,7 +5,6 @@ import { ApiContext } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import { TimeCell } from './playback';
 import { PHONE_PLAYHEAD, TimeScroller, type TimeScrollerProps } from './TimeScroller';
-import { PlayheadSlotContext } from './timeline/playheadSlot';
 
 /*
  * A phone held upright: the playhead stands still a fifth of the way down the scale, and a drag
@@ -199,48 +198,4 @@ test('let go on a phone, the tape stays at the picked moment while the picture s
     time.set(at - 5 * MINUTE);
   });
   expect(valueNow()).toBe(at - 5 * MINUTE);
-});
-
-/** The scroller under a bar that asks for the playhead's place: the place it gives, or null. */
-function withSlot(props: Partial<TimeScrollerProps>) {
-  let node: HTMLElement | null = null;
-  const set = (given: HTMLElement | null) => {
-    node = given;
-  };
-  const view = render(
-    <ApiContext value={createApiClient({ fetch: createMockControlPlane(NOW).fetch })}>
-      <PlayheadSlotContext value={{ node: null, set }}>
-        <TimeScroller deviceId="gate" onPlayAt={vi.fn()} onLive={vi.fn()} {...props} />
-      </PlayheadSlotContext>
-    </ApiContext>,
-  );
-  return { ...view, slot: () => node };
-}
-
-test('on a phone the scroller gives the playhead controls a place on the playhead line, beside the scale', () => {
-  measure();
-  const { slot } = withSlot({ phone: true });
-  const place = slot();
-  expect(place).not.toBeNull();
-  const playhead = screen.getByTestId('playhead');
-  // On the playhead's line, at its height, but outside the slider and the hidden playhead.
-  expect(place?.style.top).toBe(playhead.style.top);
-  expect(slider().contains(place)).toBe(false);
-  expect(place?.closest('[aria-hidden="true"]')).toBeNull();
-  expect(screen.getByRole('region', { name: 'Time' }).contains(place)).toBe(true);
-});
-
-test('with a clip range on, a phone scroller gives the playhead controls no place', () => {
-  measure();
-  const { slot } = withSlot({
-    phone: true,
-    range: { value: { startMs: NOW - 2 * MINUTE, endMs: NOW - MINUTE }, onChange: vi.fn() },
-  });
-  expect(slot()).toBeNull();
-});
-
-test('off a phone the scroller gives the playhead controls no place', () => {
-  measure();
-  const { slot } = withSlot({});
-  expect(slot()).toBeNull();
 });

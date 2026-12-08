@@ -66,7 +66,9 @@ function RightFallback() {
       </figure>
       <figure className={tile.tile} aria-label="Bakery, one camera on a phone">
         {/* A phone held upright: LQ/HQ in the row carries the dot, the reason a line in its sheet. */}
-        <StageRow name="Bakery" quality={<PhoneQuality quality={PHONE_QUALITY} />} more={[]} />
+        <StageRow name="Bakery" more={[]}>
+          <PhoneQuality quality={PHONE_QUALITY} />
+        </StageRow>
       </figure>
       <figure className={tile.tile} aria-label="Bakery, in the grid">
         <span
@@ -110,7 +112,9 @@ const SLOW_QUALITY: StageQuality = {
 function RightSlow() {
   return (
     <figure className={tile.tile} aria-label="Garden, the main stream slow to start">
-      <StageRow name="Garden" quality={<PhoneQuality quality={SLOW_QUALITY} />} more={[]} />
+      <StageRow name="Garden" more={[]}>
+        <PhoneQuality quality={SLOW_QUALITY} />
+      </StageRow>
     </figure>
   );
 }
@@ -128,9 +132,10 @@ function WrongSlow() {
             </span>
           </span>
         }
-        quality={<PhoneQuality quality={SLOW_QUALITY} />}
         more={[]}
-      />
+      >
+        <PhoneQuality quality={SLOW_QUALITY} />
+      </StageRow>
     </figure>
   );
 }

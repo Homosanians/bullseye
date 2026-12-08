@@ -23,7 +23,6 @@ import { NO_FIGURE, useFullscreen, type FullscreenControl } from './useFullscree
 import { useNow } from './useNow';
 import { useZoneClock } from './useZoneClock';
 import { LiveStepButton, liveStep } from './LiveStepButton';
-import { PlayheadControls } from './PlayheadControls';
 import { MINUTE, readStep, stepOf, type StepId } from './stepping';
 import { ZoomControl } from './ZoomControl';
 
@@ -267,8 +266,8 @@ export interface StageControlsProps {
   /** Says a change in the grid's polite region. */
   announce?: (text: string) => void;
   /**
-   * A step back from live plays the recording that far back (the scroller's own pick): the phone's
-   * row and the wide bar's step button, and the left arrow. Without it the step is not offered.
+   * A step back from live plays the recording that far back (the scroller's own pick): the wide
+   * bar's step button, and the left arrow. Without it the step is not offered.
    */
   seekBack?: (stepMs: number) => void;
   /**
@@ -469,10 +468,9 @@ export function StageControls({
     // A phone held upright: one fixed row of five under the picture, with no name row (StageRow):
     // the speaker, Hold to talk, PTZ, LQ/HQ (its sheet) and "⋯" (its sheet: talk settings, full
     // screen, the event filter, camera settings, Debug and Help, their own buttons kept mounted).
-    // Back a step into Playback and play/pause stand in a capsule on the scroller's playhead line
-    // (PlayheadControls; first in the row where there is no scroller); live has no step forward
-    // (nothing is later) and no speed (it plays at 1×). The zoom button is not shown (a pinch zooms)
-    // but stays mounted, so that the level is still said. The PTZ bar stands over the picture.
+    // No step back and no play/pause in the row: they are the sheet's first rows (and Space, ←).
+    // The zoom button is not shown (a pinch zooms) but stays mounted, so that the level is still
+    // said. The PTZ bar stands over the picture.
     return (
       <StageRow
         name={name}
@@ -483,20 +481,23 @@ export function StageControls({
             </span>
           )
         }
-        speaker={speaker}
-        talk={talk}
-        ptz={ptzToggle}
-        quality={
-          quality && (
-            <StageQualityButton
-              value={quality.value}
-              onChange={quality.onChange}
-              fallback={quality.fallback}
-              why={fallbackWhy(quality)}
-            />
-          )
-        }
         more={[
+          // The row has no room for them: pause and a step back are the
+          // sheet's first rows, as Space and ← are the keys'.
+          ...(pause && (picture || paused)
+            ? [{ id: 'pause', label: paused ? 'Resume' : 'Pause', run: togglePause }]
+            : []),
+          ...(seekBack
+            ? [
+                {
+                  id: 'back',
+                  label: `Back ${stepWords.spoken}`,
+                  run: () => {
+                    seekBack(stepMs);
+                  },
+                },
+              ]
+            : []),
           { id: 'talkSettings', label: 'Talk settings', held: talkSettings },
           ...(fullscreen
             ? [{ id: 'full', label: full ? 'Leave full screen' : 'Full screen', run: toggleFull }]
@@ -514,43 +515,17 @@ export function StageControls({
           <time dateTime={new Date(time).toISOString()}>{clock.clock(time)}</time>
           {paused && <span>Paused</span>}
         </span>
-        {/* On the scroller's playhead line when it stands there, else first in the row. */}
-        <PlayheadControls full={full}>
-          <button
-            type="button"
-            className={styles.stageStep}
-            aria-label={`Back ${stepWords.spoken}`}
-            title={`Back ${stepWords.label}`}
-            disabled={!seekBack}
-            onClick={() => {
-              seekBack?.(stepMs);
-            }}
-          >
-            −{stepWords.short}
-          </button>
-          {pause && (picture || paused) ? (
-            <button
-              type="button"
-              className={styles.stageButton}
-              aria-label={paused ? 'Play' : 'Pause'}
-              title={paused ? 'Play (Space)' : 'Pause (Space)'}
-              onClick={togglePause}
-            >
-              <Icon icon={paused ? Play : Pause} />
-            </button>
-          ) : (
-            // The row never has a hole: Play stands there, disabled, until there is a picture.
-            <button
-              type="button"
-              className={styles.stageButton}
-              aria-label="Play"
-              title="Nothing to play here"
-              disabled
-            >
-              <Icon icon={Play} />
-            </button>
-          )}
-        </PlayheadControls>
+        {speaker}
+        {talk}
+        {ptzToggle}
+        {quality && (
+          <StageQualityButton
+            value={quality.value}
+            onChange={quality.onChange}
+            fallback={quality.fallback}
+            why={fallbackWhy(quality)}
+          />
+        )}
       </StageRow>
     );
   }

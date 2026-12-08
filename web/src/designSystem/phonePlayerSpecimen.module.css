@@ -100,14 +100,13 @@
   color: var(--color-text-accent);
 }
 
-.button[data-empty] {
-  visibility: hidden;
-}
-
-.buttonMark {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-1);
+/* A slot left empty, drawn for the Don't: a blank a finger's size in the row. */
+.hole {
+  flex: none;
+  width: var(--size-touch-target);
+  height: var(--size-touch-target);
+  border: var(--border-width) dashed var(--color-border);
+  border-radius: var(--radius-control);
 }
 
 .lower {
