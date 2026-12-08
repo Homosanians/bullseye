@@ -87,13 +87,21 @@ export const GRID_PATHS: readonly string[] = [
   ...CELL_KEYS.map((key) => CAP_PATHS[key]),
 ];
 
-/** The paths a camera holds of the grid's own: what its Global choice takes back to inheriting. Not yet worked out. */
+/**
+ * The paths of the grid's own a camera holds (`own`), in `GRID_PATHS` order: what its Global choice takes back to
+ * inheriting, Global being chosen while there are none. `events.hold_window` is only read. `recording.mode` is the
+ * Recording rows' too: it counts only where it says another Kept than the inherited mode (`mode` is the camera's), so a
+ * camera's own `never` is neither read as an override of the grid nor reset by it.
+ */
 export function gridOwnPaths(
-  _own: (path: string) => boolean,
-  _mode: SettingData | null,
-  _inheritedMode: SettingData | null,
+  own: (path: string) => boolean,
+  mode: SettingData | null,
+  inheritedMode: SettingData | null,
 ): string[] {
-  return [];
+  return GRID_PATHS.filter((path) => {
+    if (path === HOLD || !own(path)) return false;
+    return path !== MODE || (mode === 'events_only') !== (inheritedMode === 'events_only');
+  });
 }
 
 /** The longest cap, 3650 days in hours (`RetentionLimits.MaxCapDays`). */

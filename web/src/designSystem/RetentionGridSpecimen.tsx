@@ -569,3 +569,70 @@ export function RetentionTimelineSpecimen() {
     />
   );
 }
+
+/** What the global layer has in the specimen below: Standard. */
+const GLOBAL_GRID = presetGrid('standard');
+const sameAsGlobal = (grid: GridState) =>
+  grid.regularKept === GLOBAL_GRID.regularKept &&
+  JSON.stringify(grid.cells) === JSON.stringify(GLOBAL_GRID.cells);
+
+/**
+ * A camera's grid with Global: chosen while the camera has no rows of its own, pressing it takes them back. A preset or a
+ * row equal to the global layer's follows it again, as a camera's rows do (patterns/settings.md, Captions).
+ */
+function CameraDemo() {
+  const [own, setOwn] = useState<GridState | null>(null);
+  const grid = own ?? GLOBAL_GRID;
+  return (
+    <RetentionGrid
+      grid={grid}
+      estimates={estimatesOf(grid)}
+      presets
+      onChange={(next) => {
+        setOwn(sameAsGlobal(next) ? null : next);
+      }}
+      global={{
+        selected: own === null,
+        onSelect: () => {
+          setOwn(null);
+        },
+      }}
+      header={<RetentionTimeline numbers={numbersOf(grid)} />}
+    />
+  );
+}
+
+/** A camera's preset row: Global first, chosen while it inherits; the Don't, the global layer's preset read as its own. */
+export function RetentionGlobalChoiceSpecimen() {
+  return (
+    <DoDont
+      stacked
+      good={{
+        example: (
+          <div className={styles.rowKindsPanel}>
+            <SettingGroup title="Gate">
+              <CameraDemo />
+            </SettingGroup>
+          </div>
+        ),
+        why: "a new camera reads Global: its rows are the Retention page's, and a change there reaches it. Saver gives it its own rows; Global takes them back.",
+      }}
+      bad={{
+        example: (
+          <div className={styles.rowKindsPanel}>
+            <SettingGroup title="Gate">
+              <RetentionGrid
+                grid={GLOBAL_GRID}
+                estimates={estimatesOf(GLOBAL_GRID)}
+                presets
+                onChange={noop}
+                header={<RetentionTimeline numbers={numbersOf(GLOBAL_GRID)} />}
+              />
+            </SettingGroup>
+          </div>
+        ),
+        why: 'a camera that inherits every row shows Standard chosen, as if Standard were set on it: nothing says it follows the Retention page, and there is no one press back to it.',
+      }}
+    />
+  );
+}
