@@ -58,7 +58,7 @@ public class LeakScanTests
     [Fact]
     public void A_redacted_text_has_no_leaks()
     {
-        var redactor = new DiagnosticsRedactor(FakeSite.Seed(), FakeSite.Key(), hide: true, FakeSite.CommonWords());
+        var redactor = FakeSite.Begun(new DiagnosticsRedactor(FakeSite.Seed(), FakeSite.Key(), hide: true, FakeSite.CommonWords()));
         string text =
             $"{FakeSite.BackGate} and {FakeSite.AnnasPorch} in {FakeSite.Zone}: {FakeSite.Person} ({FakeSite.User}, {FakeSite.Email}) " +
             $"plate {FakeSite.Plate}, serial {FakeSite.Serial}, mac {FakeSite.MacDashes}, {FakeSite.RtspUrl}, " +
@@ -92,5 +92,47 @@ public class LeakScanTests
     {
         Assert.Equal(1, new LeakScan(FakeSite.Seed(), FakeSite.CommonWords()).Unscannable);
         Assert.Empty(Find("Error while reading Camera 2"));
+    }
+
+    [Fact]
+    public void Loopback_and_unspecified_addresses_are_no_leaks()
+    {
+        Assert.Empty(Find("listening on 127.0.0.1 and :: now, also [::1]:8080"));
+    }
+
+    [Fact]
+    public void A_leak_on_a_later_line_is_found_at_its_offset_in_the_whole_text()
+    {
+        const string text = "first line is clean\nsecond holds Back Gate\r\nthird holds 10.1.2.3";
+
+        IReadOnlyList<Leak> leaks = Find(text);
+
+        Assert.Contains(leaks, leak => leak.Rule == "seed-CAMERA" && leak.Offset == text.IndexOf("Back Gate", StringComparison.Ordinal));
+        Assert.Contains(leaks, leak => leak.Rule == "ipv4" && leak.Offset == text.IndexOf("10.1.2.3", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("""{"Version":"1.0.0.0","Revision":"10.2.3.4"}""")]
+    [InlineData("Bullseye.Media, Version=10.0.0.0, Culture=neutral")]
+    [InlineData("running version 10.2.3.4, Bullseye v10.2.3.4")]
+    public void A_version_number_is_no_leak(string text)
+    {
+        Assert.Empty(Find(text));
+    }
+
+    [Fact]
+    public void A_redactor_token_holding_a_seeded_value_is_no_leak()
+    {
+        var seed = new RedactionSeed();
+        seed.Add(SensitiveKind.Camera, "Camera 1", 2);
+        seed.Add(SensitiveKind.Zone, "lan", 1);
+        seed.Add(SensitiveKind.User, "mac", 1);
+        seed.Add(SensitiveKind.Serial, "ip6", 1);
+        var scan = new LeakScan(seed, FakeSite.CommonWords());
+
+        Assert.Empty(scan.Find("Camera 1 and Camera 12 at lan-ip-0a1b2c, mac-00ffee, ip6-link-abcdef, /home/<user>/x, ***@host-123abc"));
+        Assert.NotEmpty(scan.Find("camera 1 seen"));
+        Assert.NotEmpty(scan.Find("zone lan seen"));
+        Assert.NotEmpty(scan.Find("lan-ip-0a1b2c lan"));
     }
 }

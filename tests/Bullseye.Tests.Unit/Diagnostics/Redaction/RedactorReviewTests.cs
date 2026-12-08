@@ -1,0 +1,254 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Bullseye.Diagnostics.Redaction;
+
+namespace Bullseye.Tests.Unit.Diagnostics.Redaction;
+
+/// <summary>
+/// What the final review found: secret fields with Hide off, JSON keys, names under a host key, version numbers, common
+/// words as names, tokens that hold a seeded value, an email after a login-looking prefix, a non-object property bag,
+/// hiding before a file is begun and the seed's gaps.
+/// </summary>
+public class RedactorReviewTests
+{
+    private static readonly JsonSerializerOptions Unescaped = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static void AssertGone(string result, string value) =>
+        Assert.DoesNotContain(value, result, StringComparison.OrdinalIgnoreCase);
+
+    private static JsonObject Line(string template, string message, JsonNode? properties, string? exception = null)
+    {
+        var line = new JsonObject
+        {
+            ["t"] = "2026-12-08T10:00:00.000Z",
+            ["l"] = "Warning",
+            ["c"] = "Bullseye.Control.Session",
+            ["mt"] = template,
+            ["m"] = message,
+            ["p"] = properties,
+        };
+        if (exception is not null)
+        {
+            line["x"] = new JsonObject { ["type"] = "System.IO.IOException", ["text"] = exception };
+        }
+
+        return line;
+    }
+
+    private static DiagnosticsRedactor Redactor(RedactionSeed seed, IEnumerable<string> commonWords) =>
+        FakeSite.Begun(new DiagnosticsRedactor(seed, FakeSite.Key(), hide: true, commonWords));
+
+    // Item 2: a secret field never passes, Hide on or off, and equal secrets are not linkable.
+    [Theory]
+    [InlineData("Password", true)]
+    [InlineData("Password", false)]
+    [InlineData("ApiKey", true)]
+    [InlineData("ApiKey", false)]
+    [InlineData("Token", true)]
+    [InlineData("Token", false)]
+    [InlineData("accessToken", false)]
+    public void A_secret_field_is_masked_in_both_modes(string key, bool hide)
+    {
+        JsonNode? result = FakeSite.Redactor(hide).HideField(key, JsonValue.Create("Hq7wz2Rk"));
+
+        Assert.Equal("***", result!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_secret_property_leaves_the_message_and_exception_in_both_modes(bool hide)
+    {
+        JsonObject line = Line(
+            "Signing in with {Password}",
+            "Signing in with Hq7wz2Rk",
+            new JsonObject { ["Password"] = "Hq7wz2Rk" },
+            "System.IO.IOException: refused Hq7wz2Rk\n   at Session.Open()");
+
+        string all = FakeSite.Redactor(hide).HideLogLine(line).ToJsonString(Unescaped);
+
+        AssertGone(all, "Hq7wz2Rk");
+    }
+
+    // Item 3: a dictionary keyed by a camera name, host or user loses its keys too.
+    [Fact]
+    public void Json_object_keys_are_hidden()
+    {
+        var value = new JsonObject
+        {
+            [FakeSite.BackGate] = 3,
+            [FakeSite.LanIp] = "ok",
+            [FakeSite.User] = new JsonObject { ["Seconds"] = 4 },
+        };
+
+        string result = FakeSite.Redactor().HideField("Uptime", value)!.ToJsonString(Unescaped);
+
+        AssertGone(result, FakeSite.BackGate);
+        AssertGone(result, FakeSite.LanIp);
+        AssertGone(result, "kowalski");
+        Assert.Contains("Camera 1", result, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_value_under_a_hidden_key_still_leaves_the_message()
+    {
+        JsonObject line = Line(
+            "Motion by camera {ByCamera}",
+            "Motion by camera Shed Corner motion",
+            new JsonObject { ["ByCamera"] = new JsonObject { [FakeSite.BackGate] = "Shed Corner motion" } });
+
+        string all = FakeSite.Redactor().HideLogLine(line).ToJsonString(Unescaped);
+
+        AssertGone(all, FakeSite.BackGate);
+        AssertGone(all, "Shed Corner");
+    }
+
+    // Item 4: a seeded value keeps its own token whatever key it is logged under.
+    [Theory]
+    [InlineData("Name")]
+    [InlineData("Host")]
+    public void A_seeded_name_under_another_kinds_key_keeps_its_token(string key)
+    {
+        DiagnosticsRedactor redactor = FakeSite.Redactor();
+
+        Assert.Equal("Camera 1", redactor.HideField(key, JsonValue.Create(FakeSite.BackGate))!.GetValue<string>());
+        Assert.Equal("Camera 3", redactor.HideField(key, JsonValue.Create(FakeSite.AnnasPorch.ToUpperInvariant()))!.GetValue<string>());
+        Assert.Matches("^host-[0-9a-f]{6}$", redactor.HideField(key, JsonValue.Create("nas.lan.test"))!.GetValue<string>());
+    }
+
+    // Item 5: version numbers are no addresses.
+    [Theory]
+    [InlineData("Version", "1.0.0.0")]
+    [InlineData("ProductVersion", "10.0.0.0")]
+    [InlineData("Revision", "10.2.3.4")]
+    public void A_version_field_keeps_its_dotted_number(string key, string version)
+    {
+        Assert.Equal(version, FakeSite.Redactor().HideField(key, JsonValue.Create(version))!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("loaded Bullseye.Media, Version=10.0.0.0, Culture=neutral")]
+    [InlineData("running version 10.2.3.4 now")]
+    [InlineData("Bullseye v10.2.3.4 started")]
+    public void A_dotted_number_after_version_stays(string text)
+    {
+        Assert.Equal(text, FakeSite.Redactor().HideText(text));
+    }
+
+    [Theory]
+    [InlineData("connected to 10.0.0.5 version 2", "10.0.0.5")]
+    [InlineData("update from 203.0.113.26 failed", "203.0.113.26")]
+    [InlineData("dev10.1.2.3 seen", "10.1.2.3")]
+    public void An_address_after_other_words_is_still_hidden(string text, string address)
+    {
+        AssertGone(FakeSite.Redactor().HideText(text), address);
+    }
+
+    [Fact]
+    public void A_kept_version_is_no_leak_for_the_scan()
+    {
+        JsonObject line = Line(
+            "Bullseye {Version} started",
+            "Bullseye 1.0.0.0 started",
+            new JsonObject { ["Version"] = "1.0.0.0" },
+            "System.TypeLoadException: Bullseye.Media, Version=10.0.0.0, Culture=neutral");
+
+        string written = FakeSite.Redactor().HideLogLine(line).ToJsonString(Unescaped);
+
+        Assert.Contains("\"Version\":\"1.0.0.0\"", written, StringComparison.Ordinal);
+        Assert.Empty(new LeakScan(FakeSite.Seed(), FakeSite.CommonWords()).Find(written));
+    }
+
+    // Item 6: a camera called by a common word is hidden in fields and leaves the log's own words alone.
+    [Fact]
+    public void A_camera_called_by_a_common_word_is_hidden_in_fields_only()
+    {
+        var seed = new RedactionSeed();
+        seed.Add(SensitiveKind.Camera, "Main", 1);
+        string[] common = [.. FakeSite.CommonWords(), "main", "sub"];
+        DiagnosticsRedactor redactor = Redactor(seed, common);
+        var scan = new LeakScan(seed, common);
+
+        Assert.Equal("Camera 1", redactor.HideField("Camera", JsonValue.Create("Main"))!.GetValue<string>());
+        Assert.Equal("main", redactor.HideField("Stream", JsonValue.Create("main"))!.GetValue<string>());
+        Assert.Equal("switched to main stream", redactor.HideText("switched to main stream"));
+        Assert.Empty(scan.Find("switched to main stream, Maintenance done"));
+        Assert.Equal(1, scan.Unscannable);
+    }
+
+    // The redactor's own tokens are never taken for a seeded value.
+    [Fact]
+    public void A_token_is_not_taken_for_a_seeded_value()
+    {
+        var seed = new RedactionSeed();
+        seed.Add(SensitiveKind.Camera, FakeSite.BackGate, 1);
+        seed.Add(SensitiveKind.Camera, "Camera 1", 2);
+        seed.Add(SensitiveKind.Zone, "lan", 1);
+        DiagnosticsRedactor redactor = Redactor(seed, FakeSite.CommonWords());
+        JsonObject line = Line(
+            "{Camera} opened {Url}",
+            $"{FakeSite.BackGate} opened rtsp://10.1.2.3/x",
+            new JsonObject { ["Camera"] = FakeSite.BackGate });
+
+        string message = redactor.HideLogLine(line)["m"]!.GetValue<string>();
+
+        Assert.Matches("^Camera 1 opened rtsp://lan-ip-[0-9a-f]{6}/x$", message);
+        Assert.Equal("Camera 2 went offline", redactor.HideText("Camera 1 went offline"));
+    }
+
+    // Item 9: an email after a login-looking prefix loses its domain too.
+    [Theory]
+    [InlineData("mail to:someone@example.test failed")]
+    [InlineData("open mailto:someone@example.test now")]
+    [InlineData("sent to:someone@example.test.")]
+    [InlineData("connecting admin:Pw0rd9q@example.test:554 failed")]
+    public void An_email_or_host_after_a_login_looking_prefix_is_hidden(string text)
+    {
+        string result = FakeSite.Redactor().HideText(text);
+
+        AssertGone(result, "example.test");
+        AssertGone(result, "someone");
+        AssertGone(result, "Pw0rd9q");
+        Assert.Empty(new LeakScan(FakeSite.Seed(), FakeSite.CommonWords()).Find(result));
+    }
+
+    // Item 10: a property bag that is not an object is hidden like any field.
+    [Fact]
+    public void A_property_bag_that_is_not_an_object_is_hidden()
+    {
+        DiagnosticsRedactor redactor = FakeSite.Redactor();
+
+        string text = redactor.HideLogLine(Line("{Camera}", "x", JsonValue.Create(FakeSite.BackGate))).ToJsonString(Unescaped);
+        string list = redactor.HideLogLine(Line("{Camera}", "x", new JsonArray(FakeSite.BackGate, FakeSite.LanIp))).ToJsonString(Unescaped);
+
+        AssertGone(text, FakeSite.BackGate);
+        AssertGone(list, FakeSite.BackGate);
+        AssertGone(list, FakeSite.LanIp);
+    }
+
+    // Item 14: counts always belong to a file.
+    [Fact]
+    public void Hiding_before_a_file_is_begun_throws()
+    {
+        var redactor = new DiagnosticsRedactor(FakeSite.Seed(), FakeSite.Key(), hide: true, FakeSite.CommonWords());
+
+        Assert.Throws<InvalidOperationException>(() => redactor.HideText("nothing to hide"));
+        Assert.Throws<InvalidOperationException>(() => redactor.HideField("Camera", JsonValue.Create(FakeSite.BackGate)));
+        Assert.Throws<InvalidOperationException>(() => redactor.HideLogLine(Line("x", "x", new JsonObject())));
+    }
+
+    // Item 15: the seed keeps the sources that failed.
+    [Fact]
+    public void The_seed_keeps_its_gaps()
+    {
+        var seed = new RedactionSeed();
+
+        seed.MarkGap("faces", "Bullseye.Faces", "the module did not answer");
+        seed.MarkGap("database", null, "locked");
+
+        Assert.Equal(
+            new[] { new SeedGap("faces", "Bullseye.Faces", "the module did not answer"), new SeedGap("database", null, "locked") },
+            seed.Gaps);
+    }
+}

@@ -91,5 +91,13 @@ internal static class FakeSite
 
     public static TokenKey OtherKey() => new(Enumerable.Range(0, 32).Select(i => (byte)(200 - i)).ToArray());
 
-    public static DiagnosticsRedactor Redactor(bool hide = true) => new(Seed(), Key(), hide, CommonWords());
+    /// <summary>A redactor over the fake site, counting under a test file.</summary>
+    public static DiagnosticsRedactor Redactor(bool hide = true) => Begun(new DiagnosticsRedactor(Seed(), Key(), hide, CommonWords()));
+
+    /// <summary>Begins a test file on <paramref name="redactor"/>, as a bundle does before it hides anything.</summary>
+    public static DiagnosticsRedactor Begun(DiagnosticsRedactor redactor)
+    {
+        redactor.BeginFile("test.jsonl");
+        return redactor;
+    }
 }

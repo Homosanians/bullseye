@@ -170,7 +170,7 @@ public class RedactorTests
     public void Another_key_gives_other_tokens()
     {
         const string Line = "update from 203.0.113.26";
-        var other = new DiagnosticsRedactor(FakeSite.Seed(), FakeSite.OtherKey(), hide: true, FakeSite.CommonWords());
+        var other = FakeSite.Begun(new DiagnosticsRedactor(FakeSite.Seed(), FakeSite.OtherKey(), hide: true, FakeSite.CommonWords()));
 
         string first = FakeSite.Redactor().HideText(Line);
         string second = other.HideText(Line);
@@ -328,7 +328,8 @@ public class RedactorTests
             "Anna", "Petrova", "Krasnaya", "kowalski", FakeSite.PathUser,
             FakeSite.Password, FakeSite.Token, "admin",
             FakeSite.LanIp, FakeSite.PublicIp, "192.168.", "2001:db8", "c0c:1234", "fe80::",
-            FakeSite.MacColons, FakeSite.MacDashes, FakeSite.MacDots, "22:aa", "22-aa",
+            FakeSite.MacColons, FakeSite.MacDashes, FakeSite.MacDots, "22:aa", "22-aa", "22aa",
+            "Porch", "Dune", "SN-TEST",
         ];
         foreach (string trace in traces)
         {
