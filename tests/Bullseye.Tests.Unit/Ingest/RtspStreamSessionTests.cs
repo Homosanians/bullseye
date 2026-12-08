@@ -150,6 +150,32 @@ public sealed class RtspStreamSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task A_camera_that_refuses_an_unknown_session_sets_up_because_the_first_setup_names_none()
+    {
+        // A strict camera answers 454 Session Not Found to a Session header it never gave, an empty one included.
+        _camera.RefusesUnknownSessions = true;
+        using RtspStreamSession session = NewSession();
+        Task<RtspSessionEnd> running = session.RunAsync(_cancel.Token);
+
+        Task first = await Task.WhenAny(_camera.Playing, running).WaitAsync(Guard);
+        if (first == running)
+        {
+            RtspSessionEnd early = await running;
+            Assert.Fail($"The session ended before PLAY: {early.Reason} {early.Detail}");
+        }
+
+        await _cancel.CancelAsync();
+        await running.WaitAsync(Guard);
+
+        string setup = _camera.Requests.First(request => request.StartsWith("SETUP ", StringComparison.Ordinal));
+        Assert.DoesNotContain(setup.Split("\r\n"), line => line.StartsWith("Session:", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("\r\nSession: 12345678", _camera.Requests.First(request => request.StartsWith("PLAY ", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.All(
+            _camera.Requests.SelectMany(request => request.Split("\r\n")).Where(line => line.StartsWith("Session:", StringComparison.OrdinalIgnoreCase)),
+            line => Assert.Equal("12345678", line[8..].Trim()));
+    }
+
+    [Fact]
     public async Task A_receiver_report_that_cannot_be_sent_does_not_replace_the_real_end()
     {
         // The write of the receiver report throws an exception of no expected type, as the library
