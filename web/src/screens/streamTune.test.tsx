@@ -629,3 +629,44 @@ test('the camera is read once for ten minutes, and Refresh reads it again', asyn
     vi.useRealTimers();
   }
 });
+
+test('a codec set by hand says so on its stream and the stream can follow the wanted codecs again', async () => {
+  const user = userEvent.setup();
+  const { client, calls } = setUp();
+  const [device] = await client.listDevices();
+  if (!device) throw new Error('The mock has no device');
+  render(
+    <ApiContext value={client}>
+      <StreamTunePanel
+        owner={{ device: device.id }}
+        roles={['main', 'sub']}
+        wanted={{ video: ['H264', 'H265'], audio: [] }}
+      />
+    </ApiContext>,
+  );
+  await screen.findByRole('combobox', { name: 'Main stream codec' });
+  const card = screen.getByRole('region', { name: 'Main stream' });
+  expect(card).toHaveTextContent('Wanted video codecs: Applied: H.264.');
+
+  await chooseOption('Main stream codec', 'H.265', user);
+  await user.click(within(card).getByRole('button', { name: 'Apply' }));
+
+  const follow = await within(card).findByRole('button', { name: 'Follow the wanted codecs' });
+  expect(card).toHaveTextContent('Set by hand to H.265');
+  expect(card).not.toHaveTextContent('Refresh sets it');
+  const sub = screen.getByRole('region', { name: 'Sub stream' });
+  expect(within(sub).queryByRole('button', { name: 'Follow the wanted codecs' })).toBeNull();
+
+  await user.click(follow);
+  await waitFor(() => {
+    expect(within(card).queryByRole('button', { name: 'Follow the wanted codecs' })).toBeNull();
+  });
+  expect(
+    calls.some(
+      (call) =>
+        call.method === 'DELETE' &&
+        call.path === `devices/${device.id}/streams/main/encoder/by-hand`,
+    ),
+  ).toBe(true);
+  expect(card).toHaveTextContent('Wanted video codecs: H.264 wanted; Refresh sets it.');
+});
