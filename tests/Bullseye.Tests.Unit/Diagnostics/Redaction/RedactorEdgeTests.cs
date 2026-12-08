@@ -209,4 +209,26 @@ public class RedactorEdgeTests
         Assert.Equal(text, FakeSite.Redactor().Text(text));
         Assert.Empty(LeakScan.Find(text, FakeSite.Seed(), FakeSite.TemplateWords()));
     }
+
+    [Theory]
+    [InlineData("cafe2a01:4f8::1", "2a01:4f8::1")]
+    [InlineData("eth02a01:4f8:c0c:1234::1", "2a01:4f8")]
+    [InlineData("cafe00:11:22:33:44:55", "00:11:22:33:44:55")]
+    public void The_scan_finds_an_address_glued_to_hex_letters(string written, string value)
+    {
+        string text = $"wrote {written} now";
+
+        IReadOnlyList<Leak> leaks = LeakScan.Find(text, FakeSite.Seed(), FakeSite.TemplateWords());
+
+        Assert.Contains(leaks, leak => leak.Offset == text.IndexOf(value, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_scan_leaves_code_with_double_colons_glued_to_words()
+    {
+        // "Cafe::Bead" standing alone is a valid IPv6 address (cafe::bead), so the guard has it glued to a word.
+        const string text = "threw in Interface::Add, MyCafe::Bead and std::vector";
+
+        Assert.Empty(LeakScan.Find(text, FakeSite.Seed(), FakeSite.TemplateWords()));
+    }
 }
