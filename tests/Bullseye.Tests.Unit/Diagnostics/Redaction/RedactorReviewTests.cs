@@ -48,11 +48,24 @@ public class RedactorReviewTests
     [InlineData("Token", true)]
     [InlineData("Token", false)]
     [InlineData("accessToken", false)]
+    [InlineData("AccessTokenId", true)]
+    [InlineData("AccessTokenId", false)]
+    [InlineData("MaxPassword", true)]
     public void A_secret_field_is_masked_in_both_modes(string key, bool hide)
     {
         JsonNode? result = FakeSite.Redactor(hide).HideField(key, JsonValue.Create("Hq7wz2Rk"));
 
         Assert.Equal("***", result!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_listed_key_with_a_secret_word_keeps_its_own_rule(bool hide)
+    {
+        JsonNode? result = FakeSite.Redactor(hide).HideField("KeyDirectory", JsonValue.Create("/home/tester/keys"));
+
+        Assert.Equal(hide ? "/home/<user>/keys" : "/home/tester/keys", result!.GetValue<string>());
     }
 
     [Theory]

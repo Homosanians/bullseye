@@ -308,11 +308,13 @@ public class RedactorTests
         Assert.Equal(50, lines.Count);
 
         var output = new List<string>();
+        var written = new List<string>();
         var fieldValues = new List<string>();
         foreach (JsonObject line in lines)
         {
             JsonObject result = redactor.HideLogLine(line);
             output.Add(result.ToJsonString(Unescaped));
+            written.Add(result.ToJsonString());
             if (result["p"] is JsonObject p)
             {
                 fieldValues.AddRange(p.Select(pair => pair.Value?.ToString() ?? string.Empty));
@@ -335,6 +337,11 @@ public class RedactorTests
         {
             AssertGone(all, trace);
         }
+
+        // The scan finds nothing in the output, as read and as a plain JSON writer writes it, so no file is left out.
+        var scan = new LeakScan(FakeSite.Seed(), FakeSite.CommonWords());
+        Assert.Empty(scan.Find(all));
+        Assert.Empty(scan.Find(string.Join('\n', written)));
 
         // A seeded value that is a common word ("Error") stays in the log's own words; it must still go from every field.
         foreach (string value in FakeSite.FieldOnlyValues())

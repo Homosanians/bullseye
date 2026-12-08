@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Bullseye.Diagnostics.Redaction;
 
 namespace Bullseye.Tests.Unit.Diagnostics.Redaction;
@@ -134,5 +135,19 @@ public class LeakScanTests
         Assert.NotEmpty(scan.Find("camera 1 seen"));
         Assert.NotEmpty(scan.Find("zone lan seen"));
         Assert.NotEmpty(scan.Find("lan-ip-0a1b2c lan"));
+    }
+
+    [Fact]
+    public void A_json_escaped_user_token_is_no_leak_for_a_user_called_user()
+    {
+        var seed = new RedactionSeed();
+        seed.Add(SensitiveKind.User, "user", 1);
+        var scan = new LeakScan(seed, FakeSite.CommonWords());
+
+        string written = new JsonObject { ["m"] = "saving to /home/<user>/clips" }.ToJsonString();
+
+        Assert.Contains("u003Cuser", written, StringComparison.Ordinal);
+        Assert.Empty(scan.Find(written));
+        Assert.NotEmpty(scan.Find("""{"m":"signed in as user"}"""));
     }
 }
