@@ -166,6 +166,7 @@ import {
 } from './SettingRowKindsSpecimen';
 import {
   RetentionGridProblemSpecimen,
+  RetentionGlobalChoiceSpecimen,
   RetentionGridSpecimen,
   RetentionNumbersSpecimen,
   RetentionKnobsSpecimen,
@@ -1506,6 +1507,37 @@ function Molecules() {
             }
           />
         </div>
+        {/* foundations.md, Named cameras never share a colour (2026-12-08). */}
+        <DoDont
+          good={{
+            example: (
+              <UsageBar
+                label="Storage by camera, distinct colours"
+                segments={[
+                  { key: 'a', label: 'Gate', value: 1.15, color: 'var(--color-camera-1)' },
+                  { key: 'b', label: 'Yard', value: 0.5, color: 'var(--color-camera-2)' },
+                  { key: 'free', label: 'Free', value: 2, color: 'var(--color-usage-free)' },
+                ]}
+                format={(v) => `${v.toFixed(1)} TB`}
+              />
+            ),
+            why: 'each named camera has its own colour: its place among the named cameras sorted by id.',
+          }}
+          bad={{
+            example: (
+              <UsageBar
+                label="Storage by camera, one colour twice"
+                segments={[
+                  { key: 'a', label: 'Gate', value: 1.15, color: 'var(--color-camera-1)' },
+                  { key: 'b', label: 'Yard', value: 0.5, color: 'var(--color-camera-1)' },
+                  { key: 'free', label: 'Free', value: 2, color: 'var(--color-usage-free)' },
+                ]}
+                format={(v) => `${v.toFixed(1)} TB`}
+              />
+            ),
+            why: 'two named cameras in one colour: a colour by place among all cameras repeats past eight.',
+          }}
+        />
         <Collapsible title="Storage per camera (closed by default, remembered)">
           <p className={styles.empty}>
             A sortable table of every camera, as on the Retention settings page.
@@ -2792,7 +2824,7 @@ function RetentionGridPattern() {
       <Block
         id="retention-timeline"
         title="Retention timeline"
-        rule="How long each kind of footage is kept, read only, between the presets and the retention grid's rows (RetentionTimeline). Back by dates: today at the right end, the far end the farthest reach; linear to 60 days, then the older days pressed together and hatched. Ticks are calendar steps in the server's zone and date order, every step of the size chosen kept (month or coarser where days are pressed), the year once where it changes; today's and the far end's labels give way to a step. One lane per quality, named as the rows, its one short line a date (since Nov 25), last 12 h for a capped lane, or on the global page the cameras' range (12 h to 4 d); the numbers stay in the rows. A lane is one run of colours: continuous footage (a muted teal), then the events kept apart beyond it; solid is kept now, faint what more fits; continuous footage at least 14 px wide, nothing over it; By time: a dashed track to a dashed mark, 30 days set. A line for the shortest camera on the global page. A legend of at most three short keys, the marks short (Cap, Set, Older, Shortest camera), together and only when drawn. Each drawn thing but the hatching and the target has a tip, the shared ChartTooltip in its one-line form at the pointer's x, under its lane (above the low lane, off the dates), on hover or a tap until a tap elsewhere: its cell (Continuous, high quality) over one short line, 4 d, since Nov 25 on a solid continuous run, 7 d, Nov 9 to Nov 16 on a solid events run, Room for 9 d more on a faint one, Up to 12 h on a cap, Shortest camera over its reach; where Max allocated events gain no days and draw no run, the continuous run's line adds why (4 d, since Nov 25. Share full at this camera's event rate); on the Retention page a bar runs to the longest camera's reach, worked out camera by camera, never pooled; nothing takes the keyboard, the image's text says it all. Don't: ages turned into dates, darker and paler keys, a sentence of numbers in the lane, a tip of its own kind, a sentence in a tip, or a tip that repeats a drawn label. Don't: a global lane drawn from all cameras pooled into one, or a lane with no event colour whose tip never says why."
+        rule="How long each kind of footage is kept, read only, between the presets and the retention grid's rows (RetentionTimeline). Back by dates: today at the right end, the far end the farthest reach; linear to 60 days, then the older days pressed together and hatched. Ticks are calendar steps in the server's zone and date order, every step of the size chosen kept (month or coarser where days are pressed), the year once where it changes; today's and the far end's labels give way to a step. One lane per quality, named as the rows, its one short line a date (since Nov 25), last 12 h for a capped lane, or on the global page the cameras' range (12 h to 4 d); the numbers stay in the rows. A lane is one run of colours: continuous footage (a muted teal), then the events kept apart beyond it; solid is kept now, faint what more fits; continuous footage at least 14 px wide, nothing over it; By time: a dashed track to a dashed mark, 30 days set. A line for the shortest camera on the global page. A legend of at most three short keys, the marks short (Cap, Set, Older, Shortest camera), together and only when drawn. Each drawn thing but the hatching and the target has a tip, the shared ChartTooltip in its one-line form at the pointer's x, under its lane (above the low lane, off the dates), on hover or a tap until a tap elsewhere: its cell (Continuous, high quality) over one short line, 4 d, since Nov 25 on a solid continuous run, 7 d, Nov 9 to Nov 16 on a solid events run, Room for 9 d more on a faint one, Up to 12 h on a cap, Shortest camera over its reach; where Max allocated events gain no days and draw no run, the continuous run's line adds why (4 d, since Nov 25. Share full at this camera's event rate); on the Retention page a bar runs to the longest camera's reach, worked out camera by camera, never pooled; nothing takes the keyboard, the image's text says it all. A camera just added is drawn the same from its live bitrate until an hour is measured, and the one polite line under the lanes says Early estimate: it firms up after an hour of recording. Don't: a just-added camera left at Not estimated yet while its streams arrive, or its early estimate drawn another way. Don't: ages turned into dates, darker and paler keys, a sentence of numbers in the lane, a tip of its own kind, a sentence in a tip, or a tip that repeats a drawn label. Don't: a global lane drawn from all cameras pooled into one, or a lane with no event colour whose tip never says why."
       >
         <RetentionTimelineSpecimen />
       </Block>
@@ -2823,6 +2855,13 @@ function RetentionGridPattern() {
         rule="On the global Retention page and a camera's Retention panel the grid stands in place of the day rows, the event footage mode, its days and quality, and a camera's age limit, under a Kept footage heading whose (i) says the four kinds and the longer-of rule; the settings search files all of them under that one heading, and a refusal or a link to one of its settings (a refusal of retention.cap_event_hq) focuses the cell that writes it. Retention reads from the whole to the part: Keep footage, then, in space mode and on the global page only, the Cameras row right under it (Same days | Same space, how the disk is shared between the cameras), a form row in the same columns, always in sight; then the timeline and the rows; then Space split, collapsed, its summary the split at a glance (HQ by time 30%, events 25%; on a camera This camera's space: HQ by time 30%, events 25%), its (i) one short line for each part: the HQ split row (By space | By time, the slider under the choice in the right control column on a wide window, and a muted line, HQ keeps 30% of time), then Events share while events are kept Max allocated. Moving the slider previews the timeline and the rows from the draft; no estimate cards of their own. The global age limit stays under it, in space mode only. A camera says the strategy as text (By space, set on the Retention page) and shows the age limit row, with its reset, only while it has its own. The scope's drafts are the grid's one record, read at every render, so a remount loses nothing: every report clears the grid's paths and writes exactly what it reports, recording.mode with them; while a cell has a problem the held grid is a draft too: Save stays off, its description says why (never a line beside it), and Discard drops it. A camera's own cell has its reset after its row, an edit of the cell to its inherited rule read as the global grid has it; a reset never changes the other cell, except when keeping it would make the row refused: then the whole row resets. Don't: the strategy as a toggle on a camera, the split's rows open beside the grid, the Cameras choice hidden inside Space split, or a whole-disk choice placed under per-camera rows."
       >
         <RetentionScreenSpecimen />
+      </Block>
+      <Block
+        id="retention-global-choice"
+        title="Retention grid: Global on a camera"
+        rule="On a camera's Retention panel the preset row starts with Global: Global, Standard, Events only, Saver, Custom; the Retention page's row has no Global. Global is chosen while the camera holds none of the settings the grid writes (a recording mode counts only where it changes Kept: a camera's own Never stays the Recording rows'), and the rows show what it inherits. Pressing it takes every one of them back to inheriting, as each row's reset does: a draft the Save bar counts, sent as inherit. A preset or a row of the camera's own gives it its own values; one equal to the global value is no override, so picking the preset the Retention page has leaves Global chosen. Under By time there are no presets, so no Global: each row keeps its reset. Don't: a camera that inherits every row showing Standard chosen, as if it were set on the camera."
+      >
+        <RetentionGlobalChoiceSpecimen />
       </Block>
       <Block
         id="retention-order"
@@ -3244,6 +3283,8 @@ function OptionsPattern() {
   const [dim, setDim] = useState(false);
   const [events, setEvents] = useState('alerts');
   const [picking, setPicking] = useState(false);
+  const [eventsOpen, setEventsOpen] = useState(true);
+  const [eventsPress, setEventsPress] = useState('camera');
   const [cameraFilter, setCameraFilter] = useState<CameraFilter>({ chosen: [], none: false });
   const columnsControl = (
     <SegmentedControl
@@ -3337,6 +3378,14 @@ function OptionsPattern() {
                         }}
                       />
                     )}
+                    <Setting>
+                      <Switch
+                        labelPlacement="start"
+                        label="Events open their camera"
+                        checked={eventsOpen}
+                        onChange={setEventsOpen}
+                      />
+                    </Setting>
                   </SettingsGroup>
                   <SettingsGroup title="For everyone">
                     <Setting label="Labels">{labelsControl}</Setting>
@@ -3396,6 +3445,52 @@ function OptionsPattern() {
             </div>
           ),
           why: '"Spacings inconsistent": a camera list that seems to belong to the choice above, switches packed tight, headings like labels.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.optionsPanel}>
+              <Setting>
+                <Switch
+                  labelPlacement="start"
+                  label="Events open their camera"
+                  checked={eventsOpen}
+                  onChange={setEventsOpen}
+                  after={
+                    <InfoTip about="Events open their camera" placement="bottom">
+                      On: an event opens its camera at that moment. Off: the grid stays and every
+                      camera plays from that moment.
+                    </InfoTip>
+                  }
+                />
+              </Setting>
+            </div>
+          ),
+          why: 'A choice that is on or off is one switch, its default on: what off does is in the (i).',
+        }}
+        bad={{
+          example: (
+            <div className={styles.optionsPanel}>
+              <Setting label="When you press an event">
+                <SegmentedControl
+                  label="When you press an event"
+                  fill
+                  options={[
+                    { value: 'camera', label: 'Open its camera' },
+                    { value: 'grid', label: 'Stay on the grid' },
+                  ]}
+                  value={eventsPress}
+                  onChange={setEventsPress}
+                />
+              </Setting>
+              <p>
+                Stay on the grid moves every camera to the moment of the event, so you can see what
+                the others showed at the same time.
+              </p>
+            </div>
+          ),
+          why: 'Two long choices and a line of copy for an on or off setting: the panel grows for one switch.',
         }}
       />
     </Block>

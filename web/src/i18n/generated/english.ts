@@ -727,6 +727,7 @@ export const english = {
         days: '{days, plural, one {# day} other {# days}}',
       },
       preset: {
+        global: 'Global',
         standard: 'Standard',
         eventsOnly: 'Events only',
         saver: 'Saver',
@@ -747,6 +748,8 @@ export const english = {
       },
       label: 'Kept footage',
       presetLabel: 'Preset',
+      presetInfoGlobal:
+        "Global follows the Retention page: the rows show what this camera inherits, and a change there reaches it. Pressing Global sets every row back to the global value. A preset or a row of your own sets this camera's rows; one equal to the global value follows it again.",
       presetInfo:
         'Fills the four rows at once. Standard, where a new install starts, keeps everything at Max allocated, and events outlive continuous footage within their share. Custom is shown when the rows match no preset, and puts back the rows you made after you try a preset. It is off until you make your own rows.',
       kept: 'Kept',
@@ -800,6 +803,7 @@ export const english = {
         range: 'Shortest camera',
       },
       measuring: 'Not estimated yet: measuring what the cameras record takes about an hour.',
+      early: 'Early estimate: it firms up after an hour of recording.',
       length: {
         hours: '{count} h',
         days: '{count} d',
@@ -2195,6 +2199,7 @@ export const english = {
       timelineEvents: 'Timeline events',
       timelineOff: 'Off',
       keepStreams: 'Keep streams open',
+      eventsOpenCamera: 'Events open their camera',
       gridTimeline: 'Grid timeline',
       cameraStrip: 'Camera strip',
       playback: 'Playback',

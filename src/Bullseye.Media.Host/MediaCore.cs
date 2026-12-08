@@ -375,15 +375,37 @@ public sealed class MediaCore : IAsyncDisposable
         double sum = 0;
         foreach (StreamPipeline stream in Streams)
         {
-            StreamMeasurement measured = stream.Meter.Read();
-            long staleTicks = (long)(stream.SilenceTimeout.TotalSeconds * MediaTime.ClockRate);
-            if (stream.Recorded && stream.State == StreamState.Receiving && measured.LastFrame is { } last && now - last.Ticks <= staleTicks)
-            {
-                sum += measured.BitsPerSecond ?? 0;
-            }
+            sum += RecordsNow(stream, now) ?? 0;
         }
 
         return sum;
+    }
+
+    /// <summary>
+    /// The measured bitrate one stream records now, by the same rule as <see cref="RecordedBitsPerSecond"/>; null when it is not
+    /// recorded, not receiving, stale, or not measured yet. The early retention estimate of a camera just added.
+    /// </summary>
+    public double? StreamBitsPerSecond(string cameraId, StreamRole role)
+    {
+        long now = Clock.Now.Ticks;
+        foreach (StreamPipeline stream in Streams)
+        {
+            if (stream.Role == role && string.Equals(stream.CameraId, cameraId, StringComparison.Ordinal))
+            {
+                return RecordsNow(stream, now);
+            }
+        }
+
+        return null;
+    }
+
+    private static double? RecordsNow(StreamPipeline stream, long now)
+    {
+        StreamMeasurement measured = stream.Meter.Read();
+        long staleTicks = (long)(stream.SilenceTimeout.TotalSeconds * MediaTime.ClockRate);
+        return stream.Recorded && stream.State == StreamState.Receiving && measured.LastFrame is { } last && now - last.Ticks <= staleTicks
+            ? measured.BitsPerSecond
+            : null;
     }
 
     /// <summary>Called under the lock as streams leave the set: what their feeds dropped and what their hubs counted stay in the measurements.</summary>

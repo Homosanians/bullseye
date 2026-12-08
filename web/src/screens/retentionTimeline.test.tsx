@@ -995,3 +995,69 @@ test("the tip follows the pointer's x, under its lane, and above it where under 
     top: 12,
   });
 });
+
+/* ---------- A camera just added: an early estimate from its live bitrate ---------- */
+
+const EARLY = 'Early estimate: it firms up after an hour of recording.';
+
+test('a provisional estimate draws its projection and says once, quietly, that it is early', () => {
+  const kept: KeptNumbers = { now: 2 / 24, fits: 37, cap: null };
+  const { container } = render(
+    <RetentionTimeline
+      numbers={{ regularHigh: kept, regularLow: kept, eventHigh: kept, eventLow: kept }}
+      provisional
+    />,
+  );
+  const line = screen.getByText(EARLY);
+  expect(line.closest('[aria-live="polite"]')).not.toBeNull();
+  expect(screen.getByRole('img').contains(line)).toBe(false);
+  expect(screen.queryByText(/^Not estimated yet/)).toBeNull();
+  expect(container.querySelectorAll('[aria-live="polite"]').length).toBe(1);
+  expect(EARLY).not.toMatch(/·|…/);
+  // The room left is drawn as for any camera: a faint part of the lane.
+  expect(container.querySelector('[data-shade="fits"]')).not.toBeNull();
+});
+
+test('a measured estimate says nothing about being early', () => {
+  const kept: KeptNumbers = { now: 5, fits: 37, cap: null };
+  render(
+    <RetentionTimeline
+      numbers={{ regularHigh: kept, regularLow: kept, eventHigh: kept, eventLow: kept }}
+    />,
+  );
+  expect(screen.queryByText(EARLY)).toBeNull();
+});
+
+test('a just-added camera with provisional streams gets a projection, not "Not estimated yet"', () => {
+  const early = (role: 'main' | 'sub', rate: number): StreamEstimate => ({
+    cameraId: 'gate',
+    stream: role,
+    budgetBytes: rate * 37,
+    usedBytes: (rate * 2) / 24,
+    bytesPerDay: rate,
+    estimatedDays: 37,
+    oldest: new Date(Date.UTC(2026, 11, 8, 10)).toISOString(),
+    settled: false,
+    provisional: true,
+  });
+  const storage: StorageHealth = {
+    limitBytes: 1e12,
+    usedBytes: 1e9,
+    filesystemBytes: 2e12,
+    reachDays: 37,
+    totalDays: 37,
+    limitedByFreeSpace: false,
+    strategy: 'space',
+    streams: [early('main', 64.8e9), early('sub', 6.48e9)],
+    deletedCameras: [],
+  };
+  const numbers = cameraNumbers({
+    id: 'gate',
+    read: () => null,
+    storage,
+    streams: storage.streams,
+    today: Date.UTC(2026, 11, 8, 12),
+  });
+  expect(numbers?.regularHigh.fits).not.toBeNull();
+  expect(numbers && formatKept(numbers.regularLow)).not.toBe('Not estimated yet');
+});

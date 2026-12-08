@@ -739,3 +739,90 @@ test('Discard after Custom puts the saved grid back', async () => {
   expect(presetRadio(grid(form), 'Standard')).toBeChecked();
   expect(patches).toHaveLength(0);
 });
+
+/*
+ * Global on a camera's preset row: chosen while the camera holds none of the grid's paths, the cells showing what it
+ * inherits. Pressing it takes every path the grid writes back to inheriting, as the cells' resets do, a draft the Save
+ * bar counts. The global page has no Global.
+ */
+test('a camera that inherits every row has Global chosen; the global page has no Global', async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  const { form } = await openGate(user);
+  const radios = within(grid(form)).getByRole('radiogroup', { name: 'Preset' });
+  expect(
+    within(radios)
+      .getAllByRole('radio')
+      .map((radio) => radio.closest('label')?.textContent),
+  ).toEqual(['Global', 'Standard', 'Events only', 'Saver', 'Custom']);
+  expect(presetRadio(grid(form), 'Global')).toBeChecked();
+  expect(presetRadio(grid(form), 'Standard')).not.toBeChecked();
+
+  window.location.hash = '#/settings/storage/retention';
+  const page = grid(await retention());
+  expect(
+    within(within(page).getByRole('radiogroup', { name: 'Preset' })).queryByRole('radio', {
+      name: 'Global',
+    }),
+  ).toBeNull();
+  expect(presetRadio(page, 'Standard')).toBeChecked();
+});
+
+test('Global on a camera with its own rows returns them to inheriting: Save sends them as inherit', async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  await createApiClient({ fetch: box.fetch }).updateCameraSettings('gate', {
+    values: { 'retention.cap_regular_hq': 12, 'retention.cap_event_hq': 168 },
+  });
+  const { patches } = renderSettings(box);
+  const { panel, form } = await openGate(user);
+  expect(presetRadio(grid(form), 'Custom')).toBeChecked();
+  expect(presetRadio(grid(form), 'Global')).not.toBeChecked();
+
+  await user.click(presetRadio(grid(form), 'Global'));
+  expect(presetRadio(grid(form), 'Global')).toBeChecked();
+  expect(cell(grid(form), /^Continuous, high quality: Max allocated/)).toBeInTheDocument();
+  expect(
+    within(grid(form)).queryByRole('button', { name: /^Use the global value for/ }),
+  ).toBeNull();
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(cameraPatches(patches)).toHaveLength(1);
+  });
+  expect(cameraPatches(patches)[0]?.body.inherit).toEqual([
+    'retention.cap_regular_hq',
+    'retention.cap_event_hq',
+  ]);
+  expect(cameraPatches(patches)[0]?.body.values).toBeUndefined();
+});
+
+test('a preset gives the camera its own rows; the preset the global layer has leaves Global chosen', async () => {
+  const user = userEvent.setup();
+  renderSettings();
+  const { panel, form } = await openGate(user);
+  await user.click(presetRadio(grid(form), 'Saver'));
+  expect(presetRadio(grid(form), 'Saver')).toBeChecked();
+  expect(presetRadio(grid(form), 'Global')).not.toBeChecked();
+
+  // Standard is what the global layer has: taking it by hand is no override.
+  await user.click(presetRadio(grid(form), 'Standard'));
+  expect(presetRadio(grid(form), 'Global')).toBeChecked();
+  expect(presetRadio(grid(form), 'Standard')).not.toBeChecked();
+  expect(within(panel).getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
+test("Global leaves a camera's own never alone: the grid never makes a camera record", async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  await createApiClient({ fetch: box.fetch }).updateCameraSettings('gate', {
+    values: { 'recording.mode': 'never', 'retention.cap_regular_hq': 12 },
+  });
+  const { patches } = renderSettings(box);
+  const { panel, form } = await openGate(user);
+  await user.click(presetRadio(grid(form), 'Global'));
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(cameraPatches(patches)).toHaveLength(1);
+  });
+  expect(cameraPatches(patches)[0]?.body.inherit).toEqual(['retention.cap_regular_hq']);
+});

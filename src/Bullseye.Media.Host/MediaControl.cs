@@ -1055,6 +1055,7 @@ public sealed class MediaControl
                 BudgetBytes = budget.BudgetBytes,
                 UsedBytes = budget.UsedBytes,
                 Settled = budget.Settled,
+                Provisional = budget.Provisional,
             };
             if (budget.BytesPerDay is { } perDay && double.IsFinite(perDay))
             {

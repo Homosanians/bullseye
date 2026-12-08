@@ -11,6 +11,7 @@ import {
   draftsFor,
   formatCap,
   gridOf,
+  gridOwnPaths,
   presetGrid,
   presetName,
   presetOf,
@@ -635,5 +636,31 @@ describe('PR 530 re-review', () => {
     });
     const roomy = estimates(grid, { high: 40, low: 40 }, { high: null, low: null }, null);
     expect(roomy.regularLow).toEqual({ rule: 'Up to 30 days', detail: '2 d of up to 30 d' });
+  });
+});
+
+describe("a camera's Global choice", () => {
+  const owning =
+    (...paths: string[]) =>
+    (path: string) =>
+      paths.includes(path);
+
+  it('is the paths the grid writes that the camera holds, never the hold window it only reads', () => {
+    expect(gridOwnPaths(owning(), 'always', 'always')).toEqual([]);
+    expect(
+      gridOwnPaths(
+        owning('retention.cap_regular_hq', 'retention.event_quality', 'events.hold_window'),
+        'always',
+        'always',
+      ),
+    ).toEqual(['retention.event_quality', 'retention.cap_regular_hq']);
+  });
+
+  it("counts the camera's recording mode only where it says another Kept than the inherited mode", () => {
+    const mode = owning('recording.mode');
+    expect(gridOwnPaths(mode, 'events_only', 'always')).toEqual(['recording.mode']);
+    expect(gridOwnPaths(mode, 'always', 'events_only')).toEqual(['recording.mode']);
+    // A camera that does not record is the Recording rows' choice: Global neither reads nor resets it.
+    expect(gridOwnPaths(mode, 'never', 'always')).toEqual([]);
   });
 });

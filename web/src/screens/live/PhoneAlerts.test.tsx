@@ -5,6 +5,7 @@ import { ApiContext } from '../../api/context';
 import type { BoxEventModel } from '../../api/types';
 import { ZoneClock } from '../zoneClock';
 import { AlertTypeChips, PhoneAlerts, type TodayAlerts } from './PhoneAlerts';
+import { setLivePrefs } from './livePrefs';
 
 const START = Date.UTC(2026, 10, 4, 9, 0);
 
@@ -113,4 +114,28 @@ test('a saved filter chosen is named by its name over the strip and when it is e
   );
   expect(screen.getByRole('region', { name: 'Gate today' })).toBeInTheDocument();
   expect(screen.getByText('Nothing in Gate today')).toBeInTheDocument();
+});
+
+test('a picture says what pressing it does: opens its camera, or, where events do not open their camera, plays every camera', () => {
+  const view = () =>
+    render(
+      <ApiContext value={createApiClient({ fetch: fetch404 })}>
+        <PhoneAlerts
+          today={todayOf([alert('a', 'person', 1)])}
+          nameOf={() => 'Gate'}
+          clock={new ZoneClock('UTC')}
+          onOpen={() => undefined}
+        />
+      </ApiContext>,
+    );
+  setLivePrefs({ eventsOpenCamera: true });
+  const first = view();
+  expect(screen.getByRole('button', { name: /Open Gate at this time$/ })).toBeInTheDocument();
+  first.unmount();
+  setLivePrefs({ eventsOpenCamera: false });
+  view();
+  expect(
+    screen.getByRole('button', { name: /, Gate, .*\. Play every camera at this time$/ }),
+  ).toBeInTheDocument();
+  setLivePrefs({ eventsOpenCamera: true });
 });

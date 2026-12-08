@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Bullseye.Media.Domain;
 
 namespace Bullseye.Media.Retention;
@@ -39,13 +40,21 @@ public sealed record StreamFigure(string CameraId, StreamRole Stream)
     /// count them from the segments it is shown.
     /// </summary>
     public long? EventBytes { get; init; }
+
+    /// <summary>
+    /// What the stream writes now as the media core's meter reads it, in bytes per day; null when it is not receiving or not measured.
+    /// The estimate of a camera with less than <see cref="SpaceBudgets.MinimumData"/> of footage, marked provisional, until that hour
+    /// replaces it. Never a weight in the sharing: the budgets are the same with it or without it.
+    /// </summary>
+    public double? LiveBytesPerDay { get; init; }
 }
 
 /// <summary>
 /// The space one stream is given, and what follows from it. <paramref name="Settled"/> is true for a stream whose
 /// budget is only what it holds now: it takes part in no sharing (its camera is switched off, or it wrote nothing
-/// within <see cref="SpaceBudgets.WritingWindow"/>, a day). <paramref name="BytesPerDay"/> and <paramref name="EstimatedDays"/> are null while the
-/// camera has less than an hour of data ("estimating") and for a settled stream.
+/// within <see cref="SpaceBudgets.WritingWindow"/>, a day). <paramref name="BytesPerDay"/> and <paramref name="EstimatedDays"/> come from the
+/// stream's live bitrate, marked <see cref="Provisional"/>, while the camera has less than an hour of data; they are null for a settled
+/// stream, and for one with neither an hour of data nor a live bitrate ("estimating").
 /// </summary>
 public sealed record StreamBudget(string CameraId, StreamRole Stream)
 {
@@ -59,6 +68,14 @@ public sealed record StreamBudget(string CameraId, StreamRole Stream)
     public bool Removed { get; init; }
 
     public double? BytesPerDay { get; init; }
+
+    /// <summary>
+    /// True while <see cref="BytesPerDay"/> and <see cref="EstimatedDays"/> come from the stream's live bitrate
+    /// (<see cref="StreamFigure.LiveBytesPerDay"/>), the camera having less than an hour of footage: an early estimate.
+    /// Written only when true, so a plan made with no live bitrate reads as it did before the flag (the recorded golden plans).
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Provisional { get; init; }
 
     /// <summary>The budget divided by the measured daily rate: how many days of footage the budget holds.</summary>
     public double? EstimatedDays { get; init; }
@@ -107,7 +124,7 @@ public sealed record SpaceBudgetResult(IReadOnlyList<StreamBudget> Streams)
 /// order. What the settled streams hold is taken off the limit. The rest, the pool, is shared between the cameras
 /// that write, in proportion to each camera's measured bytes per day (main and sub together, over the last
 /// week). A camera with less than an hour of data has no measured rate and weighs the mean of the cameras that
-/// have one, or the same as the others when none does. A camera's share goes to its main stream by its
+/// have one, or the same as the others when none does; its estimate is from its live bitrate, provisional, which never weighs. A camera's share goes to its main stream by its
 /// <c>high_quality_share</c> and the rest to its sub stream; a camera that writes only one of them gives that one
 /// the whole share.
 /// </para>
@@ -226,6 +243,48 @@ public static class SpaceBudgets
     {
         ArgumentNullException.ThrowIfNull(figure);
         return figure.BytesWindow > 0 && figure.NewestEndUtc is { } newest && newest > now - WritingWindow;
+    }
+
+    /// <summary>
+    /// The streams with each provisional one's event part (<see cref="StreamBudget.EventBytesPerDay"/>) taken from the cameras measured
+    /// for an hour or more: the mean of their event parts, as a fraction of their rate, for the same quality, times its live rate. An
+    /// hour or two of a new camera rarely holds an event, so its own part says little yet. With no measured stream of its quality it keeps
+    /// its own.
+    /// </summary>
+    public static IReadOnlyList<StreamBudget> WithProvisionalEventRates(IReadOnlyList<StreamBudget> streams)
+    {
+        ArgumentNullException.ThrowIfNull(streams);
+        double? Fraction(StreamRole role)
+        {
+            double[] parts =
+            [
+                .. streams
+                    .Where(budget => budget.Stream == role && !budget.Provisional && !budget.Settled && budget.BytesPerDay is > 0 && budget.EventBytesPerDay is not null)
+                    .Select(budget => Math.Clamp(budget.EventBytesPerDay!.Value / budget.BytesPerDay!.Value, 0, 1)),
+            ];
+            return parts.Length > 0 ? parts.Average() : null;
+        }
+
+        (double? main, double? sub) = (Fraction(StreamRole.Main), Fraction(StreamRole.Sub));
+        return
+        [
+            .. streams.Select(budget => budget.Provisional && budget.BytesPerDay is { } perDay && (budget.Stream == StreamRole.Main ? main : sub) is { } part
+                ? budget with { EventBytesPerDay = perDay * part }
+                : budget),
+        ];
+    }
+
+    /// <summary>
+    /// A stream's rate and the days its budget holds at it: the rate measured over its <see cref="RateSpan"/> once its camera has
+    /// <see cref="MinimumData"/> of footage (<paramref name="measured"/>); before that its live bitrate, marked provisional; else none.
+    /// The days strategy reports the same rule, with no budget.
+    /// </summary>
+    public static (double? PerDay, double? Days, bool Provisional) Rate(double? measured, StreamFigure figure, long budget)
+    {
+        ArgumentNullException.ThrowIfNull(figure);
+        bool provisional = measured is null && figure.LiveBytesPerDay is { } live && double.IsFinite(live) && live > 0;
+        double? perDay = provisional ? figure.LiveBytesPerDay : measured;
+        return (perDay, perDay is > 0 ? budget / perDay : null, provisional);
     }
 
     /// <summary>The share of a camera's space that is the main stream's, as a fraction.</summary>
@@ -413,14 +472,14 @@ public static class SpaceBudgets
 
                 decimal share = stream.Stream == StreamRole.Main ? mainBudget : subBudget;
                 long budget = (long)Math.Min(long.MaxValue, Math.Floor(share));
-                double? perDay = HasRate ? PerDay(stream) : null;
-                double? days = perDay is > 0 ? budget / perDay : null;
+                (double? perDay, double? days, bool provisional) = Rate(HasRate ? PerDay(stream) : null, stream, budget);
                 into.Add(new StreamBudget(Id, stream.Stream)
                 {
                     BudgetBytes = budget,
                     UsedBytes = Math.Max(0, stream.UsedBytes),
                     BytesPerDay = perDay,
                     EstimatedDays = days,
+                    Provisional = provisional,
                     OldestUtc = stream.OldestUtc,
                     NewestEndUtc = stream.NewestEndUtc,
                 });

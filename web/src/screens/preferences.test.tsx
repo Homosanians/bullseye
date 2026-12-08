@@ -185,6 +185,11 @@ test('This device rows apply at once: the page has no Save', async () => {
   expect(window.localStorage.getItem('bullseye.keepSubOpen')).toBe('1');
   await user.click(within(device).getByRole('radio', { name: '3' }));
   expect(window.localStorage.getItem('bullseye.liveColumns')).toBe('3');
+  // The same switch as View options' on the grid, on at first.
+  const events = within(device).getByRole('switch', { name: 'Events open their camera' });
+  expect(events).toBeChecked();
+  await user.click(events);
+  expect(window.localStorage.getItem('bullseye.liveEventsOpenCamera')).toBe('0');
   expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
 });
 

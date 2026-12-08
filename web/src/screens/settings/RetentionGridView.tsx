@@ -80,9 +80,16 @@ export interface RetentionGridProps {
    * says so under its Max allocated line. None: the line is not drawn.
    */
   eventLogDays?: number | null;
+  /**
+   * The camera layer only: Global first on the preset row, chosen while the camera holds none of the grid's paths (the
+   * cells then show what it inherits). Pressing it hands `onSelect` the return of them all to inheriting, never `onChange`.
+   */
+  global?: { selected: boolean; onSelect: () => void };
 }
 
 type RuleKind = CellRule['kind'];
+/** A choice of the preset row: a preset, or Global on a camera. */
+type PresetChoice = PresetName | 'global';
 
 const PRESET_NAMES: readonly PresetName[] = ['standard', 'eventsOnly', 'saver', 'custom'];
 const isEvent = (key: CellKey) => key === 'eventHigh' || key === 'eventLow';
@@ -100,6 +107,7 @@ export function RetentionGrid({
   header,
   custom = null,
   eventLogDays = null,
+  global,
 }: RetentionGridProps) {
   const { t } = useTranslation('core');
   const base = useId();
@@ -183,19 +191,34 @@ export function RetentionGrid({
         <span id={presetId} className={styles.presetLabel} aria-hidden="true">
           {t('retentionGrid.presetLabel')}
         </span>
-        <InfoTip about={t('retentionGrid.presetLabel')}>{t('retentionGrid.presetInfo')}</InfoTip>
+        <InfoTip about={t('retentionGrid.presetLabel')}>
+          {global ? (
+            <>
+              <p>{t('retentionGrid.presetInfoGlobal')}</p>
+              <p>{t('retentionGrid.presetInfo')}</p>
+            </>
+          ) : (
+            t('retentionGrid.presetInfo')
+          )}
+        </InfoTip>
       </span>
-      <SegmentedControl<PresetName>
+      <SegmentedControl<PresetChoice>
         label={t('retentionGrid.presetLabel')}
-        options={PRESET_NAMES.map((name) => ({
-          value: name,
-          label: presetName(name),
-          // Custom puts the person's own grid back; off while there is none.
-          disabled: name === 'custom' && custom === null,
-        }))}
-        value={presetOf(grid)}
+        options={[
+          ...(global
+            ? [{ value: 'global' as const, label: t('retentionGrid.preset.global') }]
+            : []),
+          ...PRESET_NAMES.map((name) => ({
+            value: name,
+            label: presetName(name),
+            // Custom puts the person's own grid back; off while there is none.
+            disabled: name === 'custom' && custom === null,
+          })),
+        ]}
+        value={global?.selected ? 'global' : presetOf(grid)}
         onChange={(name) => {
-          if (name !== 'custom') onChange(presetGrid(name));
+          if (name === 'global') global?.onSelect();
+          else if (name !== 'custom') onChange(presetGrid(name));
           else if (custom !== null) onChange(custom);
         }}
       />

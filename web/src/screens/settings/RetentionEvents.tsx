@@ -241,6 +241,8 @@ export function useEventFootageCost({
           subDays: total,
           limitBytes,
           maxDays: !unbounded && typeof maxDays === 'number' ? maxDays : null,
+          // The share's event footage lives no longer than the event log keeps its event (none with an age limit).
+          eventLogDays: eventLogCapDays(scope, strategy),
         })
       : null;
   const deleted = new Set((storage?.deletedCameras ?? []).map((camera) => camera.cameraId));

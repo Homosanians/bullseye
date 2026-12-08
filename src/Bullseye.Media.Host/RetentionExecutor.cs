@@ -202,6 +202,7 @@ public sealed partial class RetentionExecutor : IDisposable
     private readonly ILogger _logger;
     private readonly RetentionExecutorOptions _options;
     private readonly Func<double> _recordedBitsPerSecond;
+    private readonly Func<string, StreamRole, double?> _streamBitsPerSecond;
     private readonly Func<RetentionMarks> _marks;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly RateSmoother _smoother = new();
@@ -252,6 +253,10 @@ public sealed partial class RetentionExecutor : IDisposable
     /// <param name="recordedBitsPerSecond">What the recorded streams write now, in bits per second (<see cref="MediaCore.RecordedBitsPerSecond"/>); none when null.</param>
     /// <param name="marks">Events and locked clips; none when null.</param>
     /// <param name="meter">The meter of the process's media core; one of its own when null.</param>
+    /// <param name="streamBitsPerSecond">
+    /// What one stream records now, in bits per second (<see cref="MediaCore.StreamBitsPerSecond"/>), null when it is not recording
+    /// now: the early estimate of a camera with less than an hour of footage. None when null.
+    /// </param>
     public RetentionExecutor(
         SegmentIndex index,
         ISegmentStore store,
@@ -263,7 +268,8 @@ public sealed partial class RetentionExecutor : IDisposable
         RetentionExecutorOptions? options = null,
         Func<double>? recordedBitsPerSecond = null,
         Func<RetentionMarks>? marks = null,
-        Meter? meter = null)
+        Meter? meter = null,
+        Func<string, StreamRole, double?>? streamBitsPerSecond = null)
     {
         ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(store);
@@ -285,6 +291,7 @@ public sealed partial class RetentionExecutor : IDisposable
         ArgumentOutOfRangeException.ThrowIfLessThan(_options.MaxRounds, 1, nameof(options));
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(_options.Interval, TimeSpan.Zero, nameof(options));
         _recordedBitsPerSecond = recordedBitsPerSecond ?? (static () => 0);
+        _streamBitsPerSecond = streamBitsPerSecond ?? (static (_, _) => null);
         _marks = marks ?? (static () => RetentionMarks.None);
 
         meter ??= new Meter(new MeterOptions(MediaCore.MeterName) { Scope = this });
@@ -1231,6 +1238,7 @@ public sealed partial class RetentionExecutor : IDisposable
             CoveredWindow = TimeSpan.FromTicks(Math.Clamp(usage.WindowCovered.Ticks, 0, (now - WindowStart(usage.CameraId)).Ticks)),
             OldestUtc = usage.Oldest,
             NewestEndUtc = usage.NewestEnd,
+            LiveBytesPerDay = owner._streamBitsPerSecond(usage.CameraId, usage.Stream) is { } bits ? bits / 8 * 86_400 : null,
         };
 
         private List<StreamFigure> Measure() =>
@@ -1713,11 +1721,13 @@ public sealed partial class RetentionExecutor : IDisposable
                     budgets.Find(streams[i].CameraId, StreamRole.Sub)?.BudgetBytes ?? 0);
             }
 
+            streams = [.. SpaceBudgets.WithProvisionalEventRates(streams)];
             var subs = streams.Where(budget => budget.Stream == StreamRole.Sub).ToDictionary(budget => budget.CameraId, StringComparer.Ordinal);
             owner._shortHistory.RemoveWhere(camera => !subs.ContainsKey(camera));
             foreach ((string camera, StreamBudget budget) in subs)
             {
-                if (budget.Settled || budget.EstimatedDays is not { } days)
+                // An early estimate from the live bitrate raises nothing: the hour of measurement says whether the history is short.
+                if (budget.Settled || budget.Provisional || budget.EstimatedDays is not { } days)
                 {
                     continue;
                 }
@@ -1737,8 +1747,8 @@ public sealed partial class RetentionExecutor : IDisposable
 
         /// <summary>
         /// Under the days strategy: every stream's figures as the space strategy reports them, but for the budget, which days have none
-        /// (zero), and the estimate that follows from it (none). The rate is measured as the space strategy measures it: none while the
-        /// stream has less than an hour of data. Ordered by camera id, main before sub.
+        /// (zero), and the estimate that follows from it (none). The rate is measured as the space strategy measures it: the live bitrate,
+        /// provisional, while the stream has less than an hour of data. Ordered by camera id, main before sub.
         /// </summary>
         private StreamBudget[] DaysFigures()
         {
@@ -1749,25 +1759,37 @@ public sealed partial class RetentionExecutor : IDisposable
             long Holds(string camera, StreamRole stream) =>
                 Math.Max(0, figures.Find(figure => figure.Stream == stream && string.Equals(figure.CameraId, camera, StringComparison.Ordinal))?.UsedBytes ?? 0);
 
+            StreamBudget Figures(StreamFigure figure)
+            {
+                bool writes = SpaceBudgets.Writes(figure, now);
+                double? measured = writes && SpaceBudgets.RateSpan(figure, RetentionOf(figure.CameraId)) is { } span && span >= SpaceBudgets.MinimumData
+                    ? figure.BytesWindow / span.TotalDays
+                    : null;
+                (double? perDay, _, bool provisional) = writes ? SpaceBudgets.Rate(measured, figure, 0) : (null, null, false);
+                return new StreamBudget(figure.CameraId, figure.Stream)
+                {
+                    BudgetBytes = 0,
+                    UsedBytes = Math.Max(0, figure.UsedBytes),
+                    Settled = !writes,
+                    BytesPerDay = perDay,
+                    Provisional = provisional,
+                    OldestUtc = figure.OldestUtc,
+                    NewestEndUtc = figure.NewestEndUtc,
+                };
+            }
+
             return
             [
-                .. figures
-                    .OrderBy(figure => figure.CameraId, StringComparer.Ordinal)
-                    .ThenBy(figure => figure.Stream)
-                    .Select(figure => WithEventFootage(
-                        WithEventRate(new StreamBudget(figure.CameraId, figure.Stream)
-                        {
-                            BudgetBytes = 0,
-                            UsedBytes = Math.Max(0, figure.UsedBytes),
-                            Settled = !SpaceBudgets.Writes(figure, now),
-                            BytesPerDay = SpaceBudgets.Writes(figure, now) && SpaceBudgets.RateSpan(figure, RetentionOf(figure.CameraId)) is { } span && span >= SpaceBudgets.MinimumData
-                                ? figure.BytesWindow / span.TotalDays
-                                : null,
-                            OldestUtc = figure.OldestUtc,
-                            NewestEndUtc = figure.NewestEndUtc,
-                        }),
-                        Holds(figure.CameraId, StreamRole.Main),
-                        Holds(figure.CameraId, StreamRole.Sub))),
+                .. SpaceBudgets.WithProvisionalEventRates(
+                [
+                    .. figures
+                        .OrderBy(figure => figure.CameraId, StringComparer.Ordinal)
+                        .ThenBy(figure => figure.Stream)
+                        .Select(figure => WithEventFootage(
+                            WithEventRate(Figures(figure)),
+                            Holds(figure.CameraId, StreamRole.Main),
+                            Holds(figure.CameraId, StreamRole.Sub))),
+                ]),
             ];
         }
 
