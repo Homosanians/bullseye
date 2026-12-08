@@ -12,6 +12,7 @@ import {
   cellProblem,
   draftsFor,
   gridOf,
+  gridOwnPaths,
   resetCell,
   type CellKey,
   type CellRule,
@@ -343,6 +344,32 @@ export function KeptFootage({
     }
     return scope.stored(path)?.source === 'camera';
   };
+  /**
+   * Global on a camera: chosen while it holds none of the grid's paths and no held grid. Pressing it is the cells' resets
+   * at once: each path of its own back to inheriting (a draft Save sends as `inherit`), every other draft of the grid's
+   * dropped. A `never` from the Recording rows is never touched.
+   */
+  const ownPaths =
+    layer === 'camera'
+      ? gridOwnPaths(own, current(scope, MODE), scope.inherited(MODE) ?? null)
+      : [];
+  const global =
+    layer === 'camera'
+      ? {
+          selected: held === null && ownPaths.length === 0,
+          onSelect: () => {
+            scope.forget(GRID_HOLD_PATH);
+            discard();
+            for (const path of OWNED) {
+              if (!ownPaths.includes(path) && scope.draft[path] !== undefined) scope.forget(path);
+            }
+            for (const path of ownPaths) {
+              if (scope.stored(path)?.source === 'camera') scope.reset(path);
+              else scope.forget(path);
+            }
+          },
+        }
+      : undefined;
   const shared = new Set([EVENT_MODE, EVENT_QUALITY, TIERED, TOTAL_DAYS]);
   const marks = Object.fromEntries(
     CELL_KEYS.map((key) => {
@@ -438,6 +465,7 @@ export function KeptFootage({
         cellPaths={cellPaths}
         eventLogDays={eventLogCapDays(scope, strategy)}
         {...(layer === 'camera' ? { onReset } : {})}
+        {...(global ? { global } : {})}
       />
       {short !== null && <SettingNote icon={TriangleAlert}>{short}</SettingNote>}
     </div>

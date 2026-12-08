@@ -166,6 +166,7 @@ import {
 } from './SettingRowKindsSpecimen';
 import {
   RetentionGridProblemSpecimen,
+  RetentionGlobalChoiceSpecimen,
   RetentionGridSpecimen,
   RetentionNumbersSpecimen,
   RetentionKnobsSpecimen,
@@ -2854,6 +2855,13 @@ function RetentionGridPattern() {
         rule="On the global Retention page and a camera's Retention panel the grid stands in place of the day rows, the event footage mode, its days and quality, and a camera's age limit, under a Kept footage heading whose (i) says the four kinds and the longer-of rule; the settings search files all of them under that one heading, and a refusal or a link to one of its settings (a refusal of retention.cap_event_hq) focuses the cell that writes it. Retention reads from the whole to the part: Keep footage, then, in space mode and on the global page only, the Cameras row right under it (Same days | Same space, how the disk is shared between the cameras), a form row in the same columns, always in sight; then the timeline and the rows; then Space split, collapsed, its summary the split at a glance (HQ by time 30%, events 25%; on a camera This camera's space: HQ by time 30%, events 25%), its (i) one short line for each part: the HQ split row (By space | By time, the slider under the choice in the right control column on a wide window, and a muted line, HQ keeps 30% of time), then Events share while events are kept Max allocated. Moving the slider previews the timeline and the rows from the draft; no estimate cards of their own. The global age limit stays under it, in space mode only. A camera says the strategy as text (By space, set on the Retention page) and shows the age limit row, with its reset, only while it has its own. The scope's drafts are the grid's one record, read at every render, so a remount loses nothing: every report clears the grid's paths and writes exactly what it reports, recording.mode with them; while a cell has a problem the held grid is a draft too: Save stays off, its description says why (never a line beside it), and Discard drops it. A camera's own cell has its reset after its row, an edit of the cell to its inherited rule read as the global grid has it; a reset never changes the other cell, except when keeping it would make the row refused: then the whole row resets. Don't: the strategy as a toggle on a camera, the split's rows open beside the grid, the Cameras choice hidden inside Space split, or a whole-disk choice placed under per-camera rows."
       >
         <RetentionScreenSpecimen />
+      </Block>
+      <Block
+        id="retention-global-choice"
+        title="Retention grid: Global on a camera"
+        rule="On a camera's Retention panel the preset row starts with Global: Global, Standard, Events only, Saver, Custom; the Retention page's row has no Global. Global is chosen while the camera holds none of the settings the grid writes (a recording mode counts only where it changes Kept: a camera's own Never stays the Recording rows'), and the rows show what it inherits. Pressing it takes every one of them back to inheriting, as each row's reset does: a draft the Save bar counts, sent as inherit. A preset or a row of the camera's own gives it its own values; one equal to the global value is no override, so picking the preset the Retention page has leaves Global chosen. Under By time there are no presets, so no Global: each row keeps its reset. Don't: a camera that inherits every row showing Standard chosen, as if it were set on the camera."
+      >
+        <RetentionGlobalChoiceSpecimen />
       </Block>
       <Block
         id="retention-order"
