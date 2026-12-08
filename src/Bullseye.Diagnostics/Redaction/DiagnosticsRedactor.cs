@@ -530,7 +530,12 @@ public sealed class DiagnosticsRedactor
 
         if (withSeeded)
         {
-            candidates.AddRange(seededWords!.Matches(blanked).Select(match => (match.Index, match.Length, false)));
+            // At every start, not only after the last hit, so seeded values that overlap ("Anna Smith", "Smith Gantry")
+            // are all seen and folded below. The edges stay the pattern's own: it reads the characters before the start.
+            for (Match match = seededWords!.Match(blanked); match.Success; match = seededWords.Match(blanked, match.Index + 1))
+            {
+                candidates.Add((match.Index, match.Length, false));
+            }
         }
 
         // A candidate that overlaps the winner, or another candidate it was folded into, widens the winner's edit: one
