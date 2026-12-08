@@ -229,6 +229,11 @@ public abstract class VideoDepacketizer
     /// </summary>
     public long DiscardedAccessUnits { get; private set; }
 
+    private readonly long[] _discardsByReason = new long[Enum.GetValues<AccessUnitDiscard>().Length];
+
+    /// <summary>Access units thrown away for the given reason, counted as <see cref="DiscardedAccessUnits"/> counts them.</summary>
+    public long DiscardsFor(AccessUnitDiscard reason) => _discardsByReason[(int)reason];
+
     /// <summary>Access units thrown away because they would have passed the cap.</summary>
     public long OversizedAccessUnits { get; private set; }
 
@@ -696,6 +701,7 @@ public abstract class VideoDepacketizer
         if (!_lastEndedThrownAway || _thrownAwayTimestamp != _timestamp)
         {
             DiscardedAccessUnits++;
+            _discardsByReason[(int)reason]++;
             if (reason == AccessUnitDiscard.TooLarge)
             {
                 OversizedAccessUnits++;

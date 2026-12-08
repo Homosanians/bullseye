@@ -13,12 +13,12 @@ motorcycle or vehicle), so detection must be on for the camera too.
 
 ## Placing the camera
 
-A plate is a small thing read at speed. A camera that is good for watching an entrance is often
+A plate is a small thing read at speed. A camera that is good for watching a yard is often
 poor at reading plates, so a dedicated camera, or one placed with plates in mind, reads far
 better.
 
 - **Frame the plate, not the scene.** Point the camera where vehicles slow down or stop: a gate, a
-  dune entrance, a barrier. A plate must be at least **Minimum plate height** high on the main
+  yard entrance, a barrier. A plate must be at least **Minimum plate height** high on the main
   stream's picture to be read (`plates.min_height`, 38 pixels by default, 8 to 200). Below 38
   pixels most reads get several characters wrong.
 - **A short shutter.** A moving plate smears with a long exposure, above all at night. Set a fixed,
@@ -203,6 +203,8 @@ The plate detector draws a box around the plate. The reader then reads what is i
 
 - **The box, a little wider.** 4 % of the box's size is added on each side, so a character at the plate's edge is not cut. Wider crops were measured (8, 12 and 15 %) and read fewer plates right: the reader sees the plate smaller and more of the car around it.
 - **A tilted plate is read twice.** A camera above an entrance sees a car turning in at an angle, so its plate slopes across the box, and the reader sees the characters slanted and the plate's ends cut. When the plate's rows slope by 5 degrees or more, Bullseye measures the slope from the plate's edges and the characters' rows, rotates the plate back to level and reads it again. It does this only when the first read fits no format, and keeps the levelled read only when it fits one. A first read that fits is always kept, so a well-read plate costs nothing more. A plate only its levelled read fitted is marked **Unsure** whatever its confidence: it is stored, shown and found by a search, but never alerts. About half such reads were wrong when measured. A plate sloping by less than 5 degrees is read once: reading it levelled changed nothing.
+- **A plate that looks cut short is read again wider.** A box sometimes cuts the plate's end off, a region's third digit say. The read can still fit the format as a plate with a shorter region, and the reader still sees part of the cut digit. So when the reader was not sure the plate ended after its read (where the format allows a longer plate), or the read fits no format, Bullseye reads the plate again with a tenth of the box's width added on each side. If the wider read is the same plate with one more character at its end, in the same format, it is kept. It is a sure read that can alert only when the reader was at least as sure of the added character as **Minimum confidence**; otherwise it is marked **Unsure**. If it reads a different plate, the first read is kept and marked **Unsure**, but it still counts as a plate on a learned place, since it fitted by itself. If only the wider read fits a format, it is kept and marked **Unsure**. A plate the reader was sure ended is read once, so most plates cost nothing more, and a plate only its levelled read fitted is not read wider. On a place where Bullseye has learned to ignore on-screen text, a plate only the wider read fitted counts as no plate, like one only the levelled read fitted.
+- **0 and O are counted alike as a last try.** The reader can be sure of the digit 0 where the format puts the letter O, or of O where it puts 0, so the read fits no format. When nothing else fitted it, Bullseye decodes the read again with 0 and O counted as one character, each slot taking whichever the format allows there. No other characters are bent: 8 and B counted alike fitted no more plates when measured. A plate fitted only this way is marked **Unsure**, so it is stored, shown and found by a search, but never alerts.
 
 ## Unknown format
 
@@ -272,7 +274,7 @@ Forgetting a place deletes only the place and its sightings, never a read, crop 
 
 The learned places are listed on **Settings › Intelligence › Licence plates**, under **On-screen text**, for administrators. Nothing is shown there while no place is learned, or while Licence plates is off.
 
-- Each camera with learned places has a line such as "Ignored as on-screen text: 2 places, Dune".
+- Each camera with learned places has a line such as "Ignored as on-screen text: 2 places, Gate".
 - Under it, the camera's latest picture is shown small, with an outline over each place. A camera with no recording yet has no picture; the places are then listed in words only. The picture is the camera's snapshot, taken from the detection stream, while places are learned on the main stream's picture. On a camera whose two streams frame the scene differently, an outline can sit a little beside its text; the words under it are exact.
 - Each place is a row that says where it lies on the picture, by thirds, and how wide it is ("Top right, about 20% wide"), with the last time it set a box aside.
 
@@ -283,6 +285,6 @@ The learned places are listed on **Settings › Intelligence › Licence plates*
 - A spot that a fitted read blocked can be forgotten the same way through the API. Its block goes with it, so it becomes learnable again like any new spot. It is blocked again by the next read there that fits a format.
 - Forget deletes nothing else: no read, crop or event, and no other place, on this camera or another.
 
-While it runs, the **Forget** button shows that it is busy; the row leaves the list once Bullseye has forgotten the place. If Bullseye refuses, the button says why on its tooltip, and the place stays. Each place forgotten is written to the audit log ("forgot an on-screen text place on Dune of Licence plates"); forgetting a place that was already gone changes nothing and writes nothing.
+While it runs, the **Forget** button shows that it is busy; the row leaves the list once Bullseye has forgotten the place. If Bullseye refuses, the button says why on its tooltip, and the place stays. Each place forgotten is written to the audit log ("forgot an on-screen text place on Gate of Licence plates"); forgetting a place that was already gone changes nothing and writes nothing.
 
 The API lists every place, not just the learned ones: `GET /api/v1/plates/static-places`, optionally with `?camera=` for one camera, gives each place's state (`candidate`, `learned` or `blocked`), its camera, its box in fractions of the picture, when it was first and last seen, and how many tracks were sighted on it. `DELETE /api/v1/plates/static-places/{id}` forgets one place, whatever its state, and answers 204 whether or not it was there. Both are for administrators only.

@@ -33,6 +33,7 @@ internal sealed class FakeCamera : IRtspTransport, IDisposable
     private volatile bool _failInterleaved;
     private uint _commands;
     private ushort _sequence;
+    private bool _sessionGiven;
 
     public FakeCamera()
     {
@@ -49,6 +50,12 @@ internal sealed class FakeCamera : IRtspTransport, IDisposable
     public Task ReceiverReport => _receiverReport.Task;
 
     public List<string> Requests { get; } = [];
+
+    /// <summary>
+    /// Answers 454 Session Not Found to any request that carries a Session header before a SETUP answer gave one, or that names
+    /// another session: what a strict camera does, empty header included.
+    /// </summary>
+    public bool RefusesUnknownSessions { get; set; }
 
     public int ReceiverReports { get; private set; }
 
@@ -189,6 +196,14 @@ internal sealed class FakeCamera : IRtspTransport, IDisposable
         Requests.Add(request);
         string method = request.Split(' ', 2)[0];
         string sequence = request.Split("\r\n").First(line => line.StartsWith("CSeq:", StringComparison.OrdinalIgnoreCase))[5..].Trim();
+        string? session = request.Split("\r\n").FirstOrDefault(line => line.StartsWith("Session:", StringComparison.OrdinalIgnoreCase));
+        if (RefusesUnknownSessions && session is not null && (!_sessionGiven || session[8..].Trim() != "12345678"))
+        {
+            _toSession.Writer.TryWrite(Encoding.ASCII.GetBytes($"RTSP/1.0 454 Session Not Found\r\nCSeq: {sequence}\r\n\r\n"));
+            return;
+        }
+
+        _sessionGiven |= method == "SETUP";
         string head = $"RTSP/1.0 200 OK\r\nCSeq: {sequence}\r\n";
         string answer = method switch
         {

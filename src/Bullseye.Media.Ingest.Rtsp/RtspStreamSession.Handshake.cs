@@ -27,6 +27,18 @@ internal sealed partial class RtspStreamSession
     private static string? Header(RtspMessage message, string name) =>
         message.Headers.TryGetValue(name, out string? value) ? value : null;
 
+    /// <summary>
+    /// Names the session on a request once a SETUP answer has given one, and never before: a camera that checks the header answers
+    /// 454 Session Not Found to an empty or unknown one. The library writes a null Session as an empty header, so it is not set at all.
+    /// </summary>
+    private void NameSession(RtspRequest request)
+    {
+        if (_sessionId is { Length: > 0 } session)
+        {
+            request.Session = session;
+        }
+    }
+
     private static string MethodOf(RtspResponse response) => response.OriginalRequest?.RequestTyped.ToString() ?? "an unknown request";
 
     /// <summary>Adds the login to a request once the camera has asked for one. Called under the send gate.</summary>
@@ -300,7 +312,8 @@ internal sealed partial class RtspStreamSession
 
     private RtspRequestSetup NewSetup(Uri control, int channel)
     {
-        var setup = new RtspRequestSetup { RtspUri = control, Session = _sessionId };
+        var setup = new RtspRequestSetup { RtspUri = control };
+        NameSession(setup);
         setup.AddTransport(new RtspTransport
         {
             LowerTransport = RtspTransport.LowerTransportType.TCP,
@@ -381,7 +394,8 @@ internal sealed partial class RtspStreamSession
             _keepAliveInterval.TotalSeconds,
             _keepAliveByGetParameter ? "GET_PARAMETER" : "OPTIONS");
 
-        var play = new RtspRequestPlay { RtspUri = _sessionControl, Session = _sessionId };
+        var play = new RtspRequestPlay { RtspUri = _sessionControl };
+        NameSession(play);
 
         // Some older cameras do not start without a range.
         play.Headers["Range"] = "npt=0.000-";

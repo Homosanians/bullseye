@@ -893,6 +893,12 @@ export const english = {
       hoursSame: 'The hours must differ.',
       show: 'Show',
     },
+    adoptMany: {
+      tryAgain: 'Try again',
+      tryEachAgain: 'Try each again',
+      changeLogin: 'Change login',
+      causes: 'Causes',
+    },
     addToList: {
       title: 'Add {subject} to a list',
       list: 'List',

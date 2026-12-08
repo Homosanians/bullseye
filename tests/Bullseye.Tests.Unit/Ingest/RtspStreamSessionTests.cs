@@ -150,6 +150,32 @@ public sealed class RtspStreamSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task A_camera_that_refuses_an_unknown_session_sets_up_because_the_first_setup_names_none()
+    {
+        // A strict camera answers 454 Session Not Found to a Session header it never gave, an empty one included.
+        _camera.RefusesUnknownSessions = true;
+        using RtspStreamSession session = NewSession();
+        Task<RtspSessionEnd> running = session.RunAsync(_cancel.Token);
+
+        Task first = await Task.WhenAny(_camera.Playing, running).WaitAsync(Guard);
+        if (first == running)
+        {
+            RtspSessionEnd early = await running;
+            Assert.Fail($"The session ended before PLAY: {early.Reason} {early.Detail}");
+        }
+
+        await _cancel.CancelAsync();
+        await running.WaitAsync(Guard);
+
+        string setup = _camera.Requests.First(request => request.StartsWith("SETUP ", StringComparison.Ordinal));
+        Assert.DoesNotContain(setup.Split("\r\n"), line => line.StartsWith("Session:", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("\r\nSession: 12345678", _camera.Requests.First(request => request.StartsWith("PLAY ", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.All(
+            _camera.Requests.SelectMany(request => request.Split("\r\n")).Where(line => line.StartsWith("Session:", StringComparison.OrdinalIgnoreCase)),
+            line => Assert.Equal("12345678", line[8..].Trim()));
+    }
+
+    [Fact]
     public async Task A_receiver_report_that_cannot_be_sent_does_not_replace_the_real_end()
     {
         // The write of the receiver report throws an exception of no expected type, as the library
@@ -226,9 +252,37 @@ public sealed class RtspStreamSessionTests : IDisposable
 
         Assert.Equal(RtspEndReason.Timeout, end.Reason);
         Assert.Equal(0, end.VideoFrames);
-        string warning = Assert.Single(Log.Split(Environment.NewLine), line => line.Contains("no keyframe", StringComparison.Ordinal));
+        string warning = Assert.Single(Log.Split(Environment.NewLine), line => line.Contains("ended with no keyframe", StringComparison.Ordinal));
         Assert.Contains("WARN", warning, StringComparison.Ordinal);
         Assert.Contains("7 frame(s)", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_session_that_ends_with_no_keyframe_says_what_was_thrown_away_and_why()
+    {
+        long silence = TimeSpan.FromMinutes(10).Ticks;
+        using RtspStreamSession session = NewSession(liveSilenceTimeout: () => TimeSpan.FromTicks(Volatile.Read(ref silence)));
+        Task<RtspSessionEnd> running = session.RunAsync(_cancel.Token);
+        await _camera.Playing.WaitAsync(Guard);
+
+        // Keyframes that hold a start code inside their unit are thrown away; the frames between them wait for one in vain.
+        byte[] keyframeWithStartCode = [0x65, 0x88, 0x00, 0x00, 0x01, 0x84];
+        for (uint i = 0; i < 6; i++)
+        {
+            _camera.SendFrame(1000 + (i * 3600), i % 3 == 0 ? keyframeWithStartCode : NonIdr);
+        }
+
+        _camera.SendSenderReport();
+        await _camera.ReceiverReport.WaitAsync(Guard);
+        Volatile.Write(ref silence, TimeSpan.FromMilliseconds(1).Ticks);
+        RtspSessionEnd end = await running.WaitAsync(Guard);
+
+        Assert.Equal(RtspEndReason.Timeout, end.Reason);
+        string[] lines = Log.Split(Environment.NewLine);
+        Assert.Contains("4 frame(s) were dropped", Assert.Single(lines, line => line.Contains("ended with no keyframe", StringComparison.Ordinal)), StringComparison.Ordinal);
+        string warning = Assert.Single(lines, line => line.Contains("got no keyframe threw away", StringComparison.Ordinal));
+        Assert.Contains("WARN", warning, StringComparison.Ordinal);
+        Assert.Contains("2 frame(s) thrown away: 2 because a unit holds 00 00 00, 00 00 01 or 00 00 02", warning, StringComparison.Ordinal);
     }
 
     [Fact]
