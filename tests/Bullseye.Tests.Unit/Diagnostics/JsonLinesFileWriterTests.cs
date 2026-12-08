@@ -78,6 +78,12 @@ public sealed class JsonLinesFileWriterTests : IDisposable
     }
 
     [Fact]
+    public void One_file_is_refused_so_rotation_never_deletes_the_live_file()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new JsonLinesFileWriter(_directory, "src", _time, files: 1));
+    }
+
+    [Fact]
     public async Task Rotation_never_touches_other_files()
     {
         var others = new Dictionary<string, byte[]>
@@ -145,8 +151,7 @@ public sealed class JsonLinesFileWriterTests : IDisposable
         Assert.Equal(string.Create(CultureInfo.InvariantCulture, $"Dropped {writer.Dropped} log lines"), root.GetProperty("m").GetString());
         Assert.Equal("WARN", root.GetProperty("l").GetString());
         Assert.Equal("Bullseye.Diagnostics", root.GetProperty("c").GetString());
-        Assert.Equal(Start, DateTimeOffset.Parse(root.GetProperty("t").GetString()!, CultureInfo.InvariantCulture));
-        Assert.EndsWith("Z", root.GetProperty("t").GetString(), StringComparison.Ordinal);
+        Assert.Equal("2026-01-02T03:04:05.000Z", root.GetProperty("t").GetString());
     }
 
     [Fact]

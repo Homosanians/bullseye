@@ -40,7 +40,8 @@ public sealed class JsonLinesFileWriter : IAsyncDisposable
         ArgumentException.ThrowIfNullOrEmpty(source);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentOutOfRangeException.ThrowIfLessThan(fileBytes, 1);
-        ArgumentOutOfRangeException.ThrowIfLessThan(files, 1);
+        // One file would make rotation delete the live file itself; the rule deletes only <source>.{files-1}.jsonl.
+        ArgumentOutOfRangeException.ThrowIfLessThan(files, 2);
         ArgumentOutOfRangeException.ThrowIfLessThan(queueLines, 1);
         if (source.IndexOfAny(['/', '\\']) >= 0 || source is "." or "..")
         {
@@ -273,7 +274,7 @@ public sealed class JsonLinesFileWriter : IAsyncDisposable
         using (var json = new Utf8JsonWriter(output))
         {
             json.WriteStartObject();
-            json.WriteString("t", _time.GetUtcNow().UtcDateTime);
+            json.WriteString("t", _time.GetUtcNow().UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture));
             json.WriteString("l", "WARN");
             json.WriteString("c", "Bullseye.Diagnostics");
             json.WriteString("m", string.Create(CultureInfo.InvariantCulture, $"Dropped {count} log lines"));
