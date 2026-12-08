@@ -828,7 +828,8 @@ export function isStreamEncoder(value: unknown): value is StreamEncoder {
     value.options.every(isCodecOptions) &&
     typeof value.adjustable === 'boolean' &&
     Array.isArray(value.notes) &&
-    value.notes.every(isString)
+    value.notes.every(isString) &&
+    (value.videoByHand === undefined || value.videoByHand === null || isString(value.videoByHand))
   );
 }
 

@@ -589,6 +589,11 @@ export interface StreamEncoder {
   /** True when the camera uses this stream's encoder setting for another stream too: a change affects both. */
   shared?: boolean;
   notes: string[];
+  /**
+   * The video codec set on this stream by hand, which the wanted codecs leave alone; null or absent for none, and always for a camera
+   * being adopted.
+   */
+  videoByHand?: string | null;
 }
 
 export interface EncoderDifference {
@@ -2810,6 +2815,8 @@ export interface ApiRoutes {
   'GET devices/{id}/streams/{role}/encoder': Route<undefined, StreamEncoder>;
   /** Sets the encoder, then reads it back (see `EncoderApplied`). */
   'PUT devices/{id}/streams/{role}/encoder': Route<EncoderValues, EncoderApplied>;
+  /** Lets go of the stream's hand-set video codec (`StreamEncoder.videoByHand`): the next refresh applies the wanted codecs. 404. */
+  'DELETE devices/{id}/streams/{role}/encoder/by-hand': Route<undefined, undefined>;
   /** The same for a camera in the wizard, with the login the adoption holds. */
   'GET adoptions/{id}/streams/{role}/encoder': Route<undefined, StreamEncoder>;
   'PUT adoptions/{id}/streams/{role}/encoder': Route<EncoderValues, EncoderApplied>;
@@ -4211,6 +4218,7 @@ const PHASE_1_ROUTES = [
   'GET devices/{id}/streams/{role}/stats',
   'GET devices/{id}/streams/{role}/encoder',
   'PUT devices/{id}/streams/{role}/encoder',
+  'DELETE devices/{id}/streams/{role}/encoder/by-hand',
   'GET adoptions/{id}/streams/{role}/encoder',
   'PUT adoptions/{id}/streams/{role}/encoder',
   'POST devices/{id}/certificate',
