@@ -1,5 +1,6 @@
 import { Cctv, Eye, EyeOff } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type SubmitEvent } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useApi } from '../api/context';
 import type { CameraCertificate, Device, DiscoveredCamera, StreamTest } from '../api/types';
 import { Button } from '../components/Button';
@@ -113,6 +114,7 @@ export function ManyStep({
   /** Back to the list, to adopt the cameras that failed one at a time. */
   onOneByOne: (failed: DiscoveredCamera[]) => void;
 }) {
+  const { t } = useTranslation('core');
   const api = useApi();
   const [rows, setRows] = useState<Row[]>(() =>
     cameras.map((camera) => ({
@@ -544,17 +546,25 @@ export function ManyStep({
             return (
               <li key={row.camera.id} className={styles.batchRow} data-status={row.status}>
                 <Icon icon={Cctv} />
-                <span className={styles.batchText}>
+                <div className={styles.batchText}>
                   <span className={styles.batchName} title={name}>
                     {name}
                   </span>
-                  {reason && (
-                    <span className={styles.batchDetail}>
-                      {reason.title}
-                      {reason.detail ? ` ${reason.detail}` : ''}
-                    </span>
+                  {/* The reason, then its detail on a line of its own: both wrap inside the row. */}
+                  {reason && <span className={styles.batchDetail}>{reason.title}</span>}
+                  {reason?.detail && <span className={styles.batchDetail}>{reason.detail}</span>}
+                  {/* The causes the detail leads to, as the single flow's ErrorBlock lists them. */}
+                  {reason?.hints && reason.hints.length > 0 && (
+                    <ul
+                      className={`${styles.batchDetail} ${styles.batchHints}`}
+                      aria-label={t('adoptMany.causes')}
+                    >
+                      {reason.hints.map((hint, index) => (
+                        <li key={`${String(index)}-${hint}`}>{hint}</li>
+                      ))}
+                    </ul>
                   )}
-                </span>
+                </div>
                 <StatusText tone={TONES[row.status]} className={styles.batchStatus}>
                   {WORDS[row.status]}
                 </StatusText>
@@ -563,7 +573,19 @@ export function ManyStep({
           })}
       </ul>
       <ModalActions>
-        {!running && failed.length > 0 && (
+        {/* One camera has its own steps, which ask for the login too: one way on. Several: each by
+            itself, or all again with another login. */}
+        {!running && failed.length === 1 && (
+          <Button
+            block
+            onClick={() => {
+              onOneByOne(failed.map((row) => row.camera));
+            }}
+          >
+            {t('adoptMany.tryAgain')}
+          </Button>
+        )}
+        {!running && failed.length > 1 && (
           <>
             <Button
               block
@@ -571,10 +593,10 @@ export function ManyStep({
                 onOneByOne(failed.map((row) => row.camera));
               }}
             >
-              Adopt one by one
+              {t('adoptMany.tryEachAgain')}
             </Button>
             <Button block onClick={anotherLogin}>
-              Try another login for these
+              {t('adoptMany.changeLogin')}
             </Button>
           </>
         )}

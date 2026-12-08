@@ -1052,6 +1052,12 @@
   overflow-wrap: anywhere;
 }
 
+/* The causes under a failed camera's reason: a short list, wrapped inside the row. */
+.batchHints {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
 .batchStatus {
   flex: none;
   /* Half the row at most: a long status word wraps before it squeezes the name away. */

@@ -162,6 +162,46 @@ public sealed class RtspMediaReceiver : IDisposable
     /// <summary>The most bytes ever held for a video frame in this session. Never more than the cap.</summary>
     public int MostHeldFrameBytes => _depacketizer.MostHeldBytes;
 
+    /// <summary>
+    /// What the session threw away of its video, by reason, in one line for the log: the frames, then the packets dropped
+    /// on their own. The log names a reason only for the first frame thrown away and then once per 250, so a session that
+    /// ended with no keyframe says here whether its keyframes were lost, and why. Read once the session is over.
+    /// </summary>
+    public string ThrownAway()
+    {
+        var reasons = new List<string>();
+        foreach (AccessUnitDiscard reason in Enum.GetValues<AccessUnitDiscard>())
+        {
+            if (reason != AccessUnitDiscard.None && _depacketizer.DiscardsFor(reason) is > 0 and long count)
+            {
+                reasons.Add(string.Create(CultureInfo.InvariantCulture, $"{count} because {Describe(reason)}"));
+            }
+        }
+
+        if (_builder.RefusedAccessUnits > 0)
+        {
+            reasons.Add(string.Create(CultureInfo.InvariantCulture, $"{_builder.RefusedAccessUnits} because of more parameter sets than a stream can have"));
+        }
+
+        if (_builder.UnresolvedKeyframes > 0)
+        {
+            reasons.Add(string.Create(CultureInfo.InvariantCulture, $"{_builder.UnresolvedKeyframes} keyframe(s) whose parameter sets are not known ({_builder.LastUnresolved})"));
+        }
+
+        if (_builder.OutOfChainFrames > 0)
+        {
+            reasons.Add(string.Create(CultureInfo.InvariantCulture, $"{_builder.OutOfChainFrames} in groups of pictures given up"));
+        }
+
+        VideoDepacketizer video = _depacketizer;
+        string frames = DiscardedFrames == 0
+            ? "no frame thrown away"
+            : string.Create(CultureInfo.InvariantCulture, $"{DiscardedFrames} frame(s) thrown away: {string.Join("; ", reasons)}");
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{frames}. Packets dropped: {video.MalformedPackets} malformed, {video.UnsupportedPackets} of a kind not read, {video.OrphanFragments} fragment(s) without a start, {video.LatePackets} late or repeated; {video.SequenceGaps} gap(s) in the sequence numbers");
+    }
+
     /// <summary>The frames thrown away each for a reason of its own, which the log names one at a time.</summary>
     private long DiscardedOneByOne => _depacketizer.DiscardedAccessUnits + _builder.RefusedAccessUnits + _builder.UnresolvedKeyframes;
 
