@@ -193,7 +193,7 @@ public sealed class PlateDecoderTests
     /// A reader's output over the fake reader's alphabet: per slot either one sure character (0.95) or the two likeliest with their
     /// probabilities, the rest spread over the other characters; the slots after them the pad.
     /// </summary>
-    private static PlateOutput Output(int slots, params object[] characters)
+    internal static PlateOutput Output(int slots, params object[] characters)
     {
         string alphabet = FakePlateFamily.Alphabet;
         float[] probabilities = new float[slots * alphabet.Length];
