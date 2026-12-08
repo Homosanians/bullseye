@@ -5,7 +5,7 @@ export type StorageView = 'quality' | 'camera';
 
 /** The cameras named in the by-camera view before the rest are grouped as "Others". */
 export const MAX_NAMED_CAMERAS = 6;
-/** The number of `--color-camera-N` tokens: the colours cycle past it. */
+/** The number of `--color-camera-N` tokens; the bar names fewer, so a named camera's colour is its own. */
 export const CAMERA_COLORS = 8;
 
 const HIGH = 'var(--color-quality-high)';
@@ -98,9 +98,10 @@ export interface CameraFootageRow extends CameraFootage {
 }
 
 /**
- * Each camera with footage on the volume, largest first (by id among equals). A camera keeps its
- * colour by its place among all the cameras sorted by id; past the six the bar names, it wears the
- * Others colour, as it does on the bar.
+ * Each camera with footage on the volume, largest first (by id among equals). The bar names the
+ * first six; each of those is coloured by its place among the named cameras sorted by id, so no two
+ * share a colour and a colour changes only when the set of named cameras does. The rest wear the
+ * Others colour, as they do on the bar. The bar, its legend and the hover table all read `color`.
  */
 export function cameraFootage(
   storage: StorageHealth,
@@ -108,15 +109,14 @@ export function cameraFootage(
 ): CameraFootageRow[] {
   const { streams } = storage;
   const ids = [...new Set(streams.map((stream) => stream.cameraId))].sort();
-  return ids
-    .map((id, index) => {
+  const rows = ids
+    .map((id) => {
       const own = streams.filter((stream) => stream.cameraId === id);
       const main = sum(own, 'main');
       const sub = sum(own, 'sub');
       const gone = deletedName(id, storage.deletedCameras);
       return {
         id,
-        index,
         label: cameraLabel(id, names, storage.deletedCameras),
         name: gone ?? names.get(id) ?? id,
         deleted: gone !== undefined,
@@ -129,11 +129,15 @@ export function cameraFootage(
         subStream: own.find((stream) => stream.stream === 'sub'),
       };
     })
-    .sort((a, b) => b.total - a.total || a.id.localeCompare(b.id))
-    .map(({ index, ...camera }, place) => ({
-      ...camera,
-      color: place < MAX_NAMED_CAMERAS ? cameraColor(index) : OTHERS,
-    }));
+    .sort((a, b) => b.total - a.total || a.id.localeCompare(b.id));
+  const namedIds = rows
+    .slice(0, MAX_NAMED_CAMERAS)
+    .map((row) => row.id)
+    .sort();
+  return rows.map((row) => ({
+    ...row,
+    color: namedIds.includes(row.id) ? cameraColor(namedIds.indexOf(row.id)) : OTHERS,
+  }));
 }
 
 /**
@@ -155,7 +159,7 @@ export function cameraLabel(
   return gone === undefined ? (names.get(id) ?? id) : `${gone} (deleted)`;
 }
 
-/** The colour of a camera: by its place among all the cameras sorted by id, so it never changes with sizes. */
+/** The colour of the camera at this place among the named cameras sorted by id (fewer than the tokens, so never reused). */
 export function cameraColor(index: number): string {
   return `var(--color-camera-${(index % CAMERA_COLORS) + 1})`;
 }

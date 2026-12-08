@@ -1506,6 +1506,37 @@ function Molecules() {
             }
           />
         </div>
+        {/* foundations.md, Named cameras never share a colour (2026-12-08). */}
+        <DoDont
+          good={{
+            example: (
+              <UsageBar
+                label="Storage by camera, distinct colours"
+                segments={[
+                  { key: 'a', label: 'Gate', value: 1.15, color: 'var(--color-camera-1)' },
+                  { key: 'b', label: 'Yard', value: 0.5, color: 'var(--color-camera-2)' },
+                  { key: 'free', label: 'Free', value: 2, color: 'var(--color-usage-free)' },
+                ]}
+                format={(v) => `${v.toFixed(1)} TB`}
+              />
+            ),
+            why: 'each named camera has its own colour: its place among the named cameras sorted by id.',
+          }}
+          bad={{
+            example: (
+              <UsageBar
+                label="Storage by camera, one colour twice"
+                segments={[
+                  { key: 'a', label: 'Gate', value: 1.15, color: 'var(--color-camera-1)' },
+                  { key: 'b', label: 'Yard', value: 0.5, color: 'var(--color-camera-1)' },
+                  { key: 'free', label: 'Free', value: 2, color: 'var(--color-usage-free)' },
+                ]}
+                format={(v) => `${v.toFixed(1)} TB`}
+              />
+            ),
+            why: 'two named cameras in one colour: a colour by place among all cameras repeats past eight.',
+          }}
+        />
         <Collapsible title="Storage per camera (closed by default, remembered)">
           <p className={styles.empty}>
             A sortable table of every camera, as on the Retention settings page.
