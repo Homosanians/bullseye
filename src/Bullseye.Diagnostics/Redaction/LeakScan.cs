@@ -9,6 +9,9 @@ namespace Bullseye.Diagnostics.Redaction;
 /// </summary>
 public static class LeakScan
 {
+    /// <summary>The shortest written form of a seeded value that is looked for inside other words.</summary>
+    private const int AnywhereLength = 4;
+
     /// <summary>The leaks in <paramref name="text"/>, by rule and offset.</summary>
     public static IReadOnlyList<Leak> Find(string text, RedactionSeed seed, IEnumerable<string> templateWords)
     {
@@ -20,20 +23,26 @@ public static class LeakScan
         {
             foreach (SeededValue value in Scannable(seed, words))
             {
-                // Anywhere in any letter case: wider than the redactor's word edges, so what it would miss is caught here,
-                // at the price of a file left out now and then for a name inside another word.
-                Regex? forms = TextPatterns.Anywhere(TextPatterns.Forms(value.Value));
-                if (forms is null)
-                {
-                    continue;
-                }
-
+                // A form of AnywhereLength or more characters is found anywhere, in any letter case: wider than the
+                // redactor's edges, at the price of a file left out now and then for a name inside another word. A shorter
+                // one ("Up") would flag every "Update", so it keeps the redactor's edges.
+                string[] forms = TextPatterns.Forms(value.Value);
                 string rule = "seed-" + value.Kind.ToString().ToUpperInvariant();
-                leaks.AddRange(forms.Matches(text).Select(match => new Leak(rule, match.Index)));
+                foreach (Regex? pattern in new[]
+                {
+                    TextPatterns.Anywhere(forms.Where(form => form.Length >= AnywhereLength)),
+                    TextPatterns.Words(forms.Where(form => form.Length < AnywhereLength)),
+                })
+                {
+                    if (pattern is not null)
+                    {
+                        leaks.AddRange(pattern.Matches(text).Select(match => new Leak(rule, match.Index)));
+                    }
+                }
             }
 
-            leaks.AddRange(Addresses(text, TextPatterns.Ipv6(), "ipv6"));
-            leaks.AddRange(Addresses(text, TextPatterns.Ipv4(), "ipv4"));
+            leaks.AddRange(Addresses(TextPatterns.Ipv6(), text, match => TextPatterns.Ipv6At(text, match), "ipv6"));
+            leaks.AddRange(Addresses(TextPatterns.Ipv4(), text, match => TextPatterns.ParseAddress(match.Value), "ipv4"));
             leaks.AddRange(TextPatterns.Mac().Matches(text).Select(match => new Leak("mac", match.Index)));
             leaks.AddRange(TextPatterns.Email().Matches(text).Select(match => new Leak("email", match.Index)));
         }
@@ -58,9 +67,9 @@ public static class LeakScan
         seed.Values.Where(value => !string.IsNullOrWhiteSpace(value.Value) && !words.Contains(value.Value.Trim()));
 
     /// <summary>Addresses a redactor would have hidden: loopback and unspecified ones are not leaks.</summary>
-    private static IEnumerable<Leak> Addresses(string text, Regex pattern, string rule) =>
+    private static IEnumerable<Leak> Addresses(Regex pattern, string text, Func<Match, IPAddress?> read, string rule) =>
         pattern.Matches(text)
-            .Where(match => TextPatterns.ParseAddress(match.Value) is IPAddress address && AddressClass.Prefix(address) is not null)
+            .Where(match => read(match) is IPAddress address && AddressClass.Prefix(address) is not null)
             .Select(match => new Leak(rule, match.Index));
 }
 

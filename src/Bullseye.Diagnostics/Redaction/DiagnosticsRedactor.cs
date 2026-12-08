@@ -102,8 +102,9 @@ public sealed class DiagnosticsRedactor
                 result = seededWords.Replace(result, SeededToken);
             }
 
-            result = TextPatterns.Ipv6().Replace(result, match => AddressMatch(match, "ipv6"));
-            result = TextPatterns.Ipv4().Replace(result, match => AddressMatch(match, "ipv4"));
+            string before = result;
+            result = TextPatterns.Ipv6().Replace(before, match => AddressMatch(match, TextPatterns.Ipv6At(before, match), "ipv6"));
+            result = TextPatterns.Ipv4().Replace(result, match => AddressMatch(match, TextPatterns.ParseAddress(match.Value), "ipv4"));
             result = TextPatterns.Mac().Replace(result, match => Counted("mac", "mac-" + key.Hash6(SensitiveKind.Mac, TextPatterns.MacDigits(match.Value))));
             result = TextPatterns.Email().Replace(result, match => Counted("email", "email-" + key.Hash6(SensitiveKind.Email, match.Value)));
             result = TextPatterns.HomePath().Replace(result, HomePath);
@@ -360,9 +361,8 @@ public sealed class DiagnosticsRedactor
 
     private string Hashed(SensitiveKind kind, string value) => Prefix(kind) + "-" + key.Hash6(kind, value);
 
-    private string AddressMatch(Match match, string rule)
+    private string AddressMatch(Match match, IPAddress? address, string rule)
     {
-        IPAddress? address = TextPatterns.ParseAddress(match.Value);
         string? token = address is null ? null : AddressToken(address);
         return token is null ? match.Value : Counted(rule, token);
     }

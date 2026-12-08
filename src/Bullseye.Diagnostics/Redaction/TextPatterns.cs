@@ -6,7 +6,7 @@ namespace Bullseye.Diagnostics.Redaction;
 
 /// <summary>
 /// The patterns the redactor hides and the leak scan looks for again, and the matchers both use for known values.
-/// Only a value's own kind of character blocks an edge: digits and dots for an IPv4 address, letters, digits and colons
+/// Only a value's own kind of character blocks an edge: digits and dots for an IPv4 address, hex digits and separators
 /// for IPv6 and MAC, letters next to a name that starts or ends with a letter. So an underscore, a digit next to a name
 /// or a letter next to an IPv4 address is an edge, and <c>snapshot_192.168.1.64.jpg</c> and <c>Back Gate_main</c> are
 /// found.
@@ -31,10 +31,11 @@ internal static partial class TextPatterns
 
     /// <summary>
     /// What may be an IPv6 address in any spelling: compressed, full, with a dotted IPv4 tail or a <c>%zone</c>. Only a
-    /// candidate; <see cref="ParseAddress"/> decides. Brackets and a port stay outside the match.
+    /// candidate; <see cref="Ipv6At"/> decides. Brackets and a port stay outside the match. Only hex digits, ':', '.' and
+    /// '%' block an edge, so <c>cam2a01:4f8::1</c> is found.
     /// </summary>
     [GeneratedRegex(
-        @"(?<![0-9A-Za-z:.%])(?:[0-9A-Fa-f]{0,4}:){2,7}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]{1,4})?(?:%[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?![0-9A-Za-z:])",
+        @"(?<![0-9A-Fa-f:.%])(?:[0-9A-Fa-f]{0,4}:){2,7}(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]{1,4})?(?:%[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?![0-9A-Fa-f:])",
         Options,
         TimeoutMilliseconds)]
     internal static partial Regex Ipv6();
@@ -43,9 +44,9 @@ internal static partial class TextPatterns
     [GeneratedRegex(@"(?<![0-9.])(?:\d{1,3}\.){3}\d{1,3}(?![0-9]|\.\d)", Options, TimeoutMilliseconds)]
     internal static partial Regex Ipv4();
 
-    /// <summary>A MAC address with colons, with dashes or in three dotted groups.</summary>
+    /// <summary>A MAC address with colons, with dashes or in three dotted groups; only hex digits and separators block an edge.</summary>
     [GeneratedRegex(
-        @"(?<![0-9A-Za-z:.-])(?:[0-9A-Fa-f]{2}(?<sep>[:-])[0-9A-Fa-f]{2}(?:\k<sep>[0-9A-Fa-f]{2}){4}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4})(?![0-9A-Za-z:-])",
+        @"(?<![0-9A-Fa-f:.-])(?:[0-9A-Fa-f]{2}(?<sep>[:-])[0-9A-Fa-f]{2}(?:\k<sep>[0-9A-Fa-f]{2}){4}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4})(?![0-9A-Fa-f:-])",
         Options,
         TimeoutMilliseconds)]
     internal static partial Regex Mac();
@@ -58,9 +59,40 @@ internal static partial class TextPatterns
     [GeneratedRegex(@"(?<prefix>/home/|/Users/|[A-Za-z]:\\{1,2}Users\\{1,2})(?<user>[^/\\\s""'<>]+)", Options | RegexOptions.IgnoreCase, TimeoutMilliseconds)]
     internal static partial Regex HomePath();
 
-    /// <summary>A login written before a host without a scheme (<c>admin:pw@10.0.0.5</c>), up to the last '@' of the word.</summary>
-    [GeneratedRegex(@"(?<![^\s=,;(\[<])[^\s:/@""'<>\[\]()]+:[^\s""']*@(?=[0-9A-Za-z\[])", Options, TimeoutMilliseconds)]
+    /// <summary>
+    /// A login written before a host without a scheme (<c>admin:pw@10.0.0.5</c>), up to the last '@' of the word and
+    /// never across a quote. It starts after any character a user name cannot hold (space, quote, ':', '/', brackets,
+    /// '=' and so on), so a quoted login in exception text or JSON is found.
+    /// </summary>
+    [GeneratedRegex(@"[^\s:/@""'<>\[\]()]+:[^\s""']*@(?=[0-9A-Za-z\[])", Options, TimeoutMilliseconds)]
     internal static partial Regex Login();
+
+    /// <summary>
+    /// The address an <see cref="Ipv6"/> match in <paramref name="text"/> stands for, or null. A candidate glued to a
+    /// letter or '_' needs three groups or a first group of three or more digits, so code such as <c>std::vector</c> and
+    /// <c>Foo::Bar</c> is no address.
+    /// </summary>
+    internal static IPAddress? Ipv6At(string text, Match match)
+    {
+        IPAddress? address = ParseAddress(match.Value);
+        if (address is null)
+        {
+            return null;
+        }
+
+        int end = match.Index + match.Length;
+        bool glued = (match.Index > 0 && IsGlue(text[match.Index - 1])) || (end < text.Length && IsGlue(text[end]));
+        if (!glued)
+        {
+            return address;
+        }
+
+        string core = match.Value.Split('%')[0];
+        string[] groups = core.Split(':');
+        return groups.Count(group => group.Length > 0) >= 3 || groups[0].Length >= 3 ? address : null;
+    }
+
+    private static bool IsGlue(char c) => char.IsLetter(c) || c == '_';
 
     /// <summary>
     /// Matches any of <paramref name="values"/> in any letter case, the longest first; null when there are none. A value
