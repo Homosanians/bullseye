@@ -630,15 +630,27 @@ for (const size of SIZES) {
       await expect(marks.first()).toBeVisible();
       const before = await marks.count();
       const head = page.getByRole('toolbar', { name: 'Timeline' });
-      // A kind's chip shows that kind alone; All shows every kind again.
-      const kinds = head.locator('button[aria-pressed][aria-label]');
-      await expect(kinds.first()).toBeVisible();
-      await kinds.first().tap();
+      // A kind's chip (its glyph, its name read out; not Live) shows that kind alone; All shows
+      // every kind again.
+      const kind = head
+        .locator('button[aria-pressed][aria-label]:not([aria-label="Back to live"])')
+        .filter({ visible: true })
+        .first();
+      await expect(kind).toBeVisible();
+      await kind.tap();
+      await expect(kind).toHaveAttribute('aria-pressed', 'true');
       await expect(head.getByRole('button', { name: 'All' })).toHaveAttribute(
         'aria-pressed',
         'false',
       );
-      await expect.poll(() => marks.count()).toBeLessThanOrEqual(before);
+      await expect
+        .poll(
+          async () =>
+            new Set(
+              await marks.evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.kind)),
+            ).size,
+        )
+        .toBeLessThanOrEqual(1);
       await head.getByRole('button', { name: 'All' }).tap();
       await expect.poll(() => marks.count()).toBe(before);
       await head.getByRole('button', { name: /^Event marks/ }).tap();

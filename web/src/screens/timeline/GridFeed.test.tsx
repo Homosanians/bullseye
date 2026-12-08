@@ -207,4 +207,12 @@ test("the grid's phone scale has the same head row: All and the filter, the cale
   await waitFor(() => {
     expect(screen.getAllByRole('button', { name: /^Event marks/ })).toHaveLength(1);
   });
+  // The grid's marks bring their kinds' chips, as one camera's do.
+  await waitFor(() => {
+    expect(
+      within(row)
+        .getAllByRole('button')
+        .filter((one) => one.hasAttribute('aria-pressed') && one.hasAttribute('aria-label')),
+    ).not.toHaveLength(0);
+  });
 });
