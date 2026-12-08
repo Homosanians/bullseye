@@ -15,7 +15,7 @@ import { Switch } from '../../components/Switch';
 import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { chooseTheme, useTheme, useThemeSaveFailure, type ThemeChoice } from '../../theme';
 import { useKeepSubOpen } from '../keepSubOpen';
-import { KEEP_SUB_OPEN_INFO } from '../liveOptions';
+import { EVENTS_OPEN_INFO, KEEP_SUB_OPEN_INFO } from '../liveOptions';
 import { COLUMNS_CHOICES, parseColumnsChoice } from '../live/layout';
 import { parseTimelineEvents, useLivePrefs } from '../live/livePrefs';
 import { DeliveryCards } from '../settings/DeliveryCards';
@@ -292,6 +292,20 @@ function LiveViewCard() {
             }}
           />
         )}
+      </SettingRow>
+      <SettingRow
+        label={t('preferences.eventsOpenCamera')}
+        labelFor="group"
+        info={EVENTS_OPEN_INFO}
+      >
+        <Switch
+          label={t('preferences.eventsOpenCamera')}
+          hideLabel
+          checked={prefs.eventsOpenCamera}
+          onChange={(checked) => {
+            setPrefs({ eventsOpenCamera: checked });
+          }}
+        />
       </SettingRow>
       <SettingRow label={t('preferences.keepStreams')} labelFor="group" info={KEEP_SUB_OPEN_INFO}>
         <Switch label={t('preferences.keepStreams')} hideLabel checked={keep} onChange={setKeep} />

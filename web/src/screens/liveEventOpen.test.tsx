@@ -84,8 +84,6 @@ const DETECTION: FeedRow = {
   label: 'person',
   score: 0.9,
   zones: [],
-  ruleId: null,
-  ruleName: null,
   urgency: 'normal',
 };
 

@@ -7,6 +7,7 @@ const ALERTS = {
   eventsHidden: [],
   gridTimeline: false,
   otherStrip: false,
+  eventsOpenCamera: true,
 };
 
 /** The module as a page load sees it: nothing held yet, so the browser's storage is read anew. */

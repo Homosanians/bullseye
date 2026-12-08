@@ -22,6 +22,9 @@ export const FOLLOW_INFO =
 export const KEEP_SUB_OPEN_INFO =
   'Shows every camera at once when you scroll back. Costs one low-quality stream per camera on this device and on the server; best on a PC or tablet on Wi-Fi. On a phone it uses mobile data. A camera that is offline keeps being retried in the background. Kept for this browser only.';
 
+export const EVENTS_OPEN_INFO =
+  'On: an event opens its camera at that moment. Off: the grid stays and every camera plays from that moment.';
+
 export const FIT_CHOICES = [
   { value: 'contain', label: 'Fit (bars)' },
   { value: 'cover', label: 'Fill (crop)' },

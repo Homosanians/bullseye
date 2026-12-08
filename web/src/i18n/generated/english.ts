@@ -2199,6 +2199,7 @@ export const english = {
       timelineEvents: 'Timeline events',
       timelineOff: 'Off',
       keepStreams: 'Keep streams open',
+      eventsOpenCamera: 'Events open their camera',
       gridTimeline: 'Grid timeline',
       cameraStrip: 'Camera strip',
       playback: 'Playback',
