@@ -79,22 +79,22 @@ public sealed class PlateTier2Family : ITier2Family
 
     /// <summary>
     /// The least detector score of a frame's box for that frame to count as evidence for a read that fits no format
-    /// (<see cref="Supported"/>). Measured on a month of dune and yard boxes, 121 of 131 on real plates scored 0.6 or more, and 12 of 23 on
-    /// other things less. On dune footage 0.5, 0.6 and 0.7 kept and dropped the same reads, though a jacket's print had a second
+    /// (<see cref="Supported"/>). Measured on a month of two cameras' boxes, 121 of 131 on real plates scored 0.6 or more, and 12 of 23 on
+    /// other things less. On the same footage 0.5, 0.6 and 0.7 kept and dropped the same reads, though a jacket's print had a second
     /// frame at 0.50; 0.8 dropped 3 more real plates' reads.
     /// </summary>
     public const double UnfittedMinScore = 0.6;
 
     /// <summary>
     /// The fewest frames of a job that must agree on a read that fits no format (<see cref="Supported"/>). Of the 47 reads of lettering
-    /// and on-screen text kept in a month of dune and yard footage (a taxi's door, a jacket, a van's side, a clock), 2 had two frames on
+    /// and on-screen text kept in a month of two cameras' footage (a taxi's door, a jacket, a van's side, a clock), 2 had two frames on
     /// boxes scored 0.6 or more; the rest came from one frame of their job or from boxes the detector doubted.
     /// </summary>
     public const int UnfittedMinFrames = 2;
 
     /// <summary>
     /// How many characters two frames' reads may differ by and still agree (<see cref="Supported"/>): a blurred real plate seldom reads
-    /// the same twice. Measured on dune footage, exact agreement dropped 6 real plates' reads and one character's tolerance 2, and both
+    /// the same twice. Measured on real footage, exact agreement dropped 6 real plates' reads and one character's tolerance 2, and both
     /// dropped the same lettering.
     /// </summary>
     public const int UnfittedTolerance = 1;
@@ -177,7 +177,7 @@ public sealed class PlateTier2Family : ITier2Family
 
     /// <summary>
     /// The letters the reader gives for a digit of on-screen text, counted as digits by the junk guard (<see cref="Plausible"/>): B for 8
-    /// and O for 0. Only these two: measured on dune footage, they turned the clock's reads into digits only. Folding D, Q, I or L as well
+    /// and O for 0. Only these two: measured on real footage, they turned the clock's reads into digits only. Folding D, Q, I or L as well
     /// caught no more on-screen text and made more misread real plates digits only; Z, S, G and T made several real plates digits only
     /// for each piece of on-screen text they caught.
     /// </summary>
@@ -200,7 +200,7 @@ public sealed class PlateTier2Family : ITier2Family
     /// <summary>
     /// The levelled read (<see cref="IPlateReader.ReadLevelled"/>) when it is the one to keep: it fits a format and the plain read fits
     /// none; null to keep the plain read. A plain read that fits always stays, even against a surer levelled fit: a right plain fit lost
-    /// to a wrong levelled one that was surer, and a wrong fitted read can alert. Measured on a month of dune crops (129 tracks), it read 4 more plates exactly and fitted 8 more, 4 of them wrongly, so such a read is stored unsure (<see cref="PlateModule.UnsureKey"/>): kept, searchable and shown, never alerting.
+    /// to a wrong levelled one that was surer, and a wrong fitted read can alert. Measured on a month of one camera's crops (129 tracks), it read 4 more plates exactly and fitted 8 more, 4 of them wrongly, so such a read is stored unsure (<see cref="PlateModule.UnsureKey"/>): kept, searchable and shown, never alerting.
     /// </summary>
     public static PlateDecoded? Levelled(PlateDecoded plain, PlateDecoded levelled)
     {
@@ -211,7 +211,7 @@ public sealed class PlateTier2Family : ITier2Family
 
     /// <summary>
     /// The least <see cref="PlateDecoder.Incomplete"/> of a fitted read that is read again wide (<see cref="IPlateReader.ReadWide"/>). Measured
-    /// on dune crops, 0.02 passed no exact read and caught the cut ones; most plates are read once.
+    /// on real plate crops, 0.02 passed no exact read and caught the cut ones; most plates are read once.
     /// </summary>
     public const double CutSuspected = 0.02;
 
@@ -224,7 +224,7 @@ public sealed class PlateTier2Family : ITier2Family
     /// <item>the two fit but read otherwise: the kept one, unsure;</item>
     /// <item>otherwise (the same read, a wide read cut shorter, or one that fits nothing): the kept one, as it was.</item>
     /// </list>
-    /// Measured on a month of dune crops (66 known tracks), it read 3 more plates exactly, all sure, and 3 fewer wrongly sure; with a
+    /// Measured on a month of one camera's crops (66 known tracks), it read 3 more plates exactly, all sure, and 3 fewer wrongly sure; with a
     /// tenth of each box cut off, 3 more exactly and 5 fewer wrongly sure. The longer read stored unsure instead read no fewer wrongly
     /// sure and 3 fewer sure. Pure.
     /// </summary>

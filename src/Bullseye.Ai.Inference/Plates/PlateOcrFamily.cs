@@ -28,14 +28,14 @@ public static class PlateOcrFamily
 
     /// <summary>
     /// How much of the box's size is added on each side before reading: the comparison's end-to-end figure was measured with 4 %, and on
-    /// dune crops wider ones read fewer of 61 legible plates exactly (4 %: 22, 8 %: 20, 12 %: 12, 15 %: 3), the plate smaller in
+    /// one camera's crops wider ones read fewer of 61 legible plates exactly (4 %: 22, 8 %: 20, 12 %: 12, 15 %: 3), the plate smaller in
     /// the reader's picture. The levelled read (<see cref="PlateStraightening"/>) adds the same.
     /// </summary>
     public const double CropMargin = 0.04;
 
     /// <summary>
     /// How much of the box's width the wide re-read adds on each side (<see cref="IPlateReader.ReadWide"/>). Never the first read: wider
-    /// crops read fewer plates (<see cref="CropMargin"/>). As a second read of one that looks cut short, on dune crops, it gave back
+    /// crops read fewer plates (<see cref="CropMargin"/>). As a second read of one that looks cut short, on one camera's crops, it gave back
     /// cut region digits (<see cref="PlateTier2Family.Widened"/>).
     /// </summary>
     public const double SideMargin = 0.10;

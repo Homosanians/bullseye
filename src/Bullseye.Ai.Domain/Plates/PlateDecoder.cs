@@ -81,7 +81,7 @@ public static partial class PlateDecoder
     }
 
     /// <summary>
-    /// The characters counted alike by <see cref="DecodeLookAlike"/>, in pairs: 0 and O. Measured on dune crops, a Russian plate's
+    /// The characters counted alike by <see cref="DecodeLookAlike"/>, in pairs: 0 and O. Measured on real plate crops, a Russian plate's
     /// first letter O was read as 0 at 0.88 (O at 0.035), too sure a digit for the <see cref="Gate"/>, so the read fitted nothing. Counting
     /// 8 and B alike as well recovered no more plates there.
     /// </summary>
@@ -91,7 +91,7 @@ public static partial class PlateDecoder
     /// Decodes a read that fits no format again with each pair of <see cref="LookAlikes"/> counted as one in every slot: each takes the
     /// pair's summed probability, so a format's letter slot takes O where the reader was sure of 0, and its digit slot 0 where it was sure
     /// of O. Nothing else is bent: a letter the format never allows stays unknown format. A read fitted only so is no proof of the plate,
-    /// so the family stores it unsure. Measured on a month of dune crops it added no wrong read that could alert. Pure.
+    /// so the family stores it unsure. Measured on a month of one camera's crops it added no wrong read that could alert. Pure.
     /// </summary>
     public static PlateDecoded DecodeLookAlike(PlateOutput output, IReadOnlyList<PlateFormat> formats)
     {
@@ -125,7 +125,7 @@ public static partial class PlateDecoder
     /// How sure the reader was of a character after a fitted read, where a longer template of its format would put one: 1 less the pad's
     /// probability in the slot after the read; 0 for a read of no format or of its format's longest template. A box that cut a plate's end
     /// off (a Russian region's third digit) leaves the reader part of the cut character, and the read still fits the shorter template.
-    /// Measured on dune crops: 0.00 for every exact read, up to 0.49 for cut ones. Pure.
+    /// Measured on real plate crops: 0.00 for every exact read, up to 0.49 for cut ones. Pure.
     /// </summary>
     public static double Incomplete(PlateOutput output, PlateDecoded decoded)
     {
