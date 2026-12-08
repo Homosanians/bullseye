@@ -76,7 +76,7 @@ public sealed partial class JsonLinesFileLoggerProviderTests : IAsyncDisposable
     [Fact]
     public void An_event_id_of_zero_is_left_out()
     {
-        Log.Started(_logger);
+        _logger.Log(LogLevel.Information, default, "Started", null, static (state, _) => state);
 
         Assert.False(OnlyLine().TryGetProperty("e", out _));
     }
@@ -193,9 +193,6 @@ public sealed partial class JsonLinesFileLoggerProviderTests : IAsyncDisposable
     {
         [LoggerMessage(EventId = 7, Level = LogLevel.Warning, Message = "Session ended: {Reason} after {Seconds} s")]
         public static partial void SessionEnded(ILogger logger, string reason, int seconds);
-
-        [LoggerMessage(Level = LogLevel.Information, Message = "Started")]
-        public static partial void Started(ILogger logger);
 
         [LoggerMessage(Level = LogLevel.Debug, Message = "camera {Camera}")]
         public static partial void CameraDebug(ILogger logger, string camera);
