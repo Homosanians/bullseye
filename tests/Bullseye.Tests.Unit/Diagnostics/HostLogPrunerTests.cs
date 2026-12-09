@@ -228,10 +228,12 @@ public sealed class HostLogPrunerTests : IDisposable
         }
     }
 
-    [Storage.FileLinkFact]
+    [LinkTimeFact]
     public void A_file_link_with_a_matching_name_is_never_deleted()
     {
-        // The dump link is the sharp case: dumps go whatever their age, so only the link rule keeps it beside a newer real dump.
+        // The pruner reads a link's own time, so each link is itself backdated 100 days: then, without the link rule, the
+        // rotated-log link and the crash-report link would be old enough to go, and the dump link would be an older dump than
+        // y.dmp and go too. Each of the three fails on its own if the rule is lost.
         string outside = Path.Combine(_root, "outside");
         string[] targets =
         [
@@ -249,6 +251,8 @@ public sealed class HostLogPrunerTests : IDisposable
         for (int index = 0; index < links.Length; index++)
         {
             File.CreateSymbolicLink(links[index], targets[index]);
+            LinkTimes.Backdate(links[index], (Now - TimeSpan.FromDays(100)).UtcDateTime);
+            Assert.Equal((Now - TimeSpan.FromDays(100)).UtcDateTime, new FileInfo(links[index]).LastWriteTimeUtc);
         }
 
         string newer = Aged(Path.Combine(Crash, "y.dmp"), 1);
@@ -300,5 +304,83 @@ public sealed class HostLogPrunerTests : IDisposable
         File.WriteAllText(path, "{}\n");
         File.SetLastWriteTimeUtc(path, (Now - TimeSpan.FromDays(days)).UtcDateTime);
         return path;
+    }
+}
+
+/// <summary>A test that needs a file link whose own last write time can be set in the past.</summary>
+internal sealed class LinkTimeFactAttribute : FactAttribute
+{
+    public LinkTimeFactAttribute()
+    {
+        Skip = LinkTimes.SkipReason;
+    }
+}
+
+/// <summary>Sets a link's own last write time, not its target's; probed once, so a system that cannot is a skip, not a pass.</summary>
+internal static class LinkTimes
+{
+    private static readonly Lazy<string?> Reason = new(Probe);
+
+    public static string? SkipReason => Reason.Value;
+
+    /// <summary>
+    /// On Windows through <see cref="File.SetLastWriteTimeUtc"/>, which the probe checks lands on the link; elsewhere through
+    /// <c>touch -h</c>, which sets the link itself (the runtime's own setter follows a link there).
+    /// </summary>
+    public static void Backdate(string link, DateTime utc)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            File.SetLastWriteTimeUtc(link, utc);
+            return;
+        }
+
+        var start = new System.Diagnostics.ProcessStartInfo("touch")
+        {
+            UseShellExecute = false,
+            RedirectStandardError = true,
+        };
+        start.ArgumentList.Add("-h");
+        start.ArgumentList.Add("-d");
+        start.ArgumentList.Add("@" + new DateTimeOffset(utc, TimeSpan.Zero).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture));
+        start.ArgumentList.Add(link);
+        using var touch = System.Diagnostics.Process.Start(start)!;
+        touch.WaitForExit();
+        if (touch.ExitCode != 0)
+        {
+            throw new IOException("touch -h failed: " + touch.StandardError.ReadToEnd());
+        }
+    }
+
+    private static string? Probe()
+    {
+        if (Storage.Links.FileLinkSkipReason is { } noLink)
+        {
+            return noLink;
+        }
+
+        string directory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "bullseye-linktime-" + Guid.NewGuid().ToString("N"))).FullName;
+        try
+        {
+            var targetTime = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var linkTime = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            string target = Path.Combine(directory, "target");
+            string link = Path.Combine(directory, "link");
+            File.WriteAllText(target, "x");
+            File.SetLastWriteTimeUtc(target, targetTime);
+            File.CreateSymbolicLink(link, target);
+            Backdate(link, linkTime);
+            return new FileInfo(link).LastWriteTimeUtc == linkTime && File.GetLastWriteTimeUtc(target) == targetTime
+                ? null
+                : "A link's own last write time cannot be set here apart from its target's, so a link would never look old.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException or System.ComponentModel.Win32Exception)
+        {
+            return "A link's own last write time cannot be set here (" + error.GetType().Name + ").";
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 }
