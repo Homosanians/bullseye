@@ -887,6 +887,13 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "{Count} stills of footage that has expired were deleted")]
     public static partial void StillsSwept(ILogger logger, int count);
 
+    // The host log files' age pruning. A count only, never a path.
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} host log files older than the kept days were deleted")]
+    public static partial void HostLogsPruned(ILogger logger, int count);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The host log files could not be pruned ({ErrorType}); tried again in an hour")]
+    public static partial void HostLogsPruneFailed(ILogger logger, string errorType);
+
     // Footage days. Counts and timings only, never the dates asked for.
     [LoggerMessage(Level = LogLevel.Debug, Message = "The footage days of {Camera} were answered: {Days} days in {Milliseconds} ms")]
     public static partial void FootageDaysServed(ILogger logger, string camera, int days, long milliseconds);

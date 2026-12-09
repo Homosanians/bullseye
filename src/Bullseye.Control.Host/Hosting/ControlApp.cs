@@ -204,6 +204,12 @@ public static class ControlApp
         // A camera event's notice asks whether its still can be made before it carries the picture's address.
         builder.Services.AddSingleton<IStillReadiness>(services => services.GetRequiredService<StillService>());
         builder.Services.AddHostedService<StillSweeper>();
+        // The host log files in <data>/logs: old rotated files and crash reports go by the server log days, one crash dump stays.
+        builder.Services.AddHostedService(services => new HostLogRetention(
+            Path.Combine(options.DataDirectory, "logs"),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
         // What the open live sockets have done, and the box's own CPU, for the stats overlay.
         builder.Services.AddSingleton(services => new RelayRegistry(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new CpuMeter(services.GetRequiredService<TimeProvider>()));
