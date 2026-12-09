@@ -314,6 +314,9 @@ public static class ServeHost
     /// <summary>The key media tickets are signed with, in the key directory: the control plane signs, the media core checks.</summary>
     public const string TicketKeyFileName = "media-ticket.key";
 
+    /// <summary>The name of the media core's log file in the logs folder: media.jsonl.</summary>
+    public const string LogSource = "media";
+
     /// <param name="options">What the process was started with.</param>
     /// <param name="configure">Changes to the builder after the root's own registrations: the tests' seam.</param>
     /// <param name="console">Where the console logger writes; standard output when null.</param>
@@ -375,6 +378,9 @@ public static class ServeHost
         builder.Logging.SetMinimumLevel(LogLevel.Trace);
         TextWriter output = console ?? Console.Out;
         builder.Services.AddSingleton<ILoggerProvider>(services => new RuleConsoleLoggerProvider(rules, output, services.GetRequiredService<TimeProvider>()));
+        // The same lines, by the same rules, as JSON lines in <data>/logs/media.jsonl; the container disposes the writer last.
+        builder.Services.AddSingleton(services => new JsonLinesFileWriter(HostLogFolder.In(options.DataDirectory), LogSource, services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<ILoggerProvider>(services => new JsonLinesFileLoggerProvider(rules, services.GetRequiredService<JsonLinesFileWriter>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.Configure<HostOptions>(host => host.ShutdownTimeout = TimeSpan.FromSeconds(9));
 
         // Detailed errors off: a failure the service does not turn into a status of its own says nothing of itself to the caller.

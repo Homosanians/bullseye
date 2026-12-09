@@ -1,4 +1,5 @@
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Diagnostics;
 
 // The control plane process: the API, the web app, and the link to the media core.
 // Everything it is started with comes from environment variables; see ControlOptions.
@@ -72,6 +73,8 @@ try
 {
     ControlOptions options = ControlOptions.FromEnvironment(Environment.GetEnvironmentVariable);
     await using WebApplication app = ControlApp.Build(options);
+    // An exception nothing caught ends the process; its last line reaches control.jsonl first.
+    UnhandledExceptionLog.Attach(app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory), app.Services.GetRequiredService<JsonLinesFileWriter>());
     await ListenSetup.StartAsync(app).ConfigureAwait(false);
     await app.WaitForShutdownAsync().ConfigureAwait(false);
     return 0;

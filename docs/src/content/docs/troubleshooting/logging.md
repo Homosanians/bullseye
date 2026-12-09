@@ -6,9 +6,63 @@ The recorder's log is the first place to look when something is wrong. This page
 
 ## Where the log goes
 
-The recorder writes its log to standard output, as plain text, one line per message. It does not write a log file. To keep the log, redirect the output or let whatever runs the recorder collect it.
+Each process writes its log to standard output, as plain text, one line per message: that is the container's log.
 
-Configuration problems found at start are different: they are printed to standard error, and the recorder exits with code 2.
+On the server (the image, or any process started with `--serve`), each process also writes the same lines, chosen by the same [log rules](#log-rules), to its own file in the `logs` folder of the data folder (`/data/logs` in the image):
+
+| File | Written by |
+| --- | --- |
+| `control.jsonl` | The control plane. |
+| `media.jsonl` | The media core. |
+| `ai.jsonl` | The AI host, while it runs. |
+| `supervisor.jsonl` | The supervisor that starts the three: its own lines, and each start and each end of a process, with the exit code and what it means. |
+
+The recorder started on its own with a configuration file writes no file. To keep its log, redirect the output or let whatever runs the recorder collect it.
+
+Configuration problems found at start are different: they are printed to standard error, and the process exits with code 2.
+
+### A line in the file
+
+Each line of a file is one JSON object:
+
+```json
+{"t":"2026-12-09T13:05:09.412Z","l":"INFO","c":"Bullseye.Media.Ingest.Rtsp","e":600417045,"mt":"First keyframe after {Milliseconds} ms","m":"First keyframe after 380 ms","p":{"Milliseconds":380,"Camera":"gate","Stream":"main"}}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `t` | The date and time in UTC, to the millisecond. |
+| `l` | The level, with the labels of the table below. |
+| `c` | The category: the component that wrote the line. |
+| `e` | The event id of the message. Left out when it has none. |
+| `mt` | The message before the values were put in. Left out when there is none. Lines with the same `mt` are the same message. |
+| `m` | The message, as on standard output. |
+| `p` | The values of the message by name, and the camera and the stream the line is about. Numbers and true or false are JSON numbers and booleans; everything else is text. |
+| `x` | The exception, on a line that has one: `type`, and `text` with its stack. |
+
+The supervisor's lines have `t`, `l`, `c` (`Bullseye.Supervisor`), `m` and `p`. When it starts a process, `p` holds `Host` (`control`, `media` or `ai`), `Event` (`start`) and `Pid`. When a process ends, `p` holds `Host`, `Event` (`end`), `ExitCode` and `Meaning`, what the exit code means. Its other lines have an empty `p`.
+
+A process that ends on an exception nothing caught writes one last Critical line with the exception, and waits up to a second for it to reach the file.
+
+A process never waits for its file. When writing falls behind by 8,192 lines, the newest are dropped, and a line written after them says `Dropped N log lines`. While the disk refuses to write, the lines wait and are tried again.
+
+### How long the files are kept
+
+- **Each process's file** is moved aside at 10 MB: `control.jsonl` becomes `control.1.jsonl`, the older ones move up one number, and at most five files are kept per process, `control.jsonl` to `control.4.jsonl`, 50 MB in all. Then the oldest goes.
+- **The supervisor's file** is moved to `supervisor.1.jsonl` at 10 MB, which replaces the one before. So it keeps two.
+- **Once an hour** the control plane deletes the moved-aside files (`control.1.jsonl` and the like, `supervisor.1.jsonl` too) last written longer ago than **Server log days** (`logs.host_days`; 7 days by default, 1 to 30), under **Settings › System › Logs**.
+- **The file being written** (`control.jsonl` and the like) is never deleted, whatever its age. It is only moved aside.
+- **Nothing else** in the `logs` folder is touched, nor any folder in it but `crash`.
+
+### Crash reports
+
+When a process crashes in the runtime itself, the runtime writes two files to `logs/crash` before the process ends: a crash report (`….crash.json`, the threads' stacks and the exception) and a small dump (`….dmp`, the stacks without the memory). Both are named after the program, the process id and the time. The supervisor then starts the process again.
+
+The control plane keeps only the newest dump; the others are deleted at the next hourly run. Crash reports are deleted like the moved-aside files, after **Server log days**.
+
+### Where the files go
+
+The files stay on the server. Bullseye sends them nowhere; they leave the server only when an admin takes them off it. What the log keeps out (below) is kept out of the files too. Read a file before you share it: it shows your cameras' names and addresses.
 
 ## Reading a line
 

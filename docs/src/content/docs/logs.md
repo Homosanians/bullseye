@@ -88,9 +88,7 @@ Under **Settings › System › Logs**:
 | **Keep the audit log for** (`logs.audit_days`) | 365 days | 30 to 3650 days |
 | **Server log days** (`logs.host_days`) | 7 days | 1 to 30 days |
 
-**Server log days** is how long each part of Bullseye keeps its own log files; older files are deleted.
-
-Older rows are deleted once a day. The event log also keeps at most 500,000 events and the audit
+Older event and audit rows are deleted once a day. The event log also keeps at most 500,000 events and the audit
 log 2,000,000 rows; past that, the oldest go first. The audit log's old rows go a batch at a
 time, so new rows are still written while a large purge runs.
 
@@ -98,6 +96,11 @@ One exception: an event that keeps footage (an [Alert](./camera-events.md#detect
 in the log as long as its footage is kept for it, even past **Keep events for** and the row limit.
 Under Automatic retention with event footage Max allocated and no age limit (the defaults), no age bounds that footage, so
 its events follow **Keep events for**: past it, their footage is kept as continuous footage.
+
+**Server log days** is about files, not rows: the log files each part of Bullseye writes in the data
+folder, and its crash reports. Once an hour, the files that were moved aside and the crash reports
+older than that are deleted; the file being written is never deleted, and of the crash dumps only
+the newest is kept. See [How long the files are kept](./troubleshooting/logging.md#how-long-the-files-are-kept).
 
 **If `logs.sqlite` is lost**, Bullseye makes a new, empty one and goes on. The event history and the
 audit log are gone, and so is the longer keeping of event footage, which follows the events in it.

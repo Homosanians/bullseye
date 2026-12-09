@@ -190,9 +190,16 @@ LABEL org.opencontainers.image.version="${BULLSEYE_VERSION}"
 # Both processes read the same data and key directories: the shared identity of their mutual-TLS
 # link (the media core listens on 127.0.0.1:7443, the control plane dials it there), the media
 # core's key with the configuration it saved, and the control plane's database and keys.
+# A process the runtime ends on a crash leaves a crash report (<dump>.crash.json) and a small dump (type 1: the stacks, no
+# heap) in /data/logs/crash, the folder the supervisor makes (Bullseye.Diagnostics.HostLogFolder); the control plane keeps
+# the newest dump and deletes reports by the server log days.
 ENV DOTNET_gcServer=0 \
     DOTNET_TieredPGO=0 \
     DOTNET_EnableDiagnostics=0 \
+    DOTNET_DbgEnableMiniDump=1 \
+    DOTNET_DbgMiniDumpType=1 \
+    DOTNET_DbgMiniDumpName=/data/logs/crash/%e.%p.%t.dmp \
+    DOTNET_EnableCrashReport=1 \
     BULLSEYE_DATA=/data \
     BULLSEYE_KEY_DIR=/data/keys \
     BULLSEYE_RECORDINGS=/recordings \

@@ -290,7 +290,7 @@ The_supervisor_writes_its_lines_as_json() {
 }
 
 The_supervisor_records_each_start_and_end() {
-  echo 'mode=exit; code=3' > "$sandbox/logs/ai.mode"
+  echo 'mode=exit; code=7' > "$sandbox/logs/ai.mode"
   raise_marker
   start_supervisor
   wait_for 12 has_lines "$sandbox/logs/ai.starts" 2 || fail "the AI host was not started again"
@@ -302,7 +302,7 @@ The_supervisor_records_each_start_and_end() {
   grep -q "\"m\":\"the AI host started (pid $ai_pid)\",\"p\":{\"Host\":\"ai\",\"Event\":\"start\",\"Pid\":$ai_pid}" "$file" \
     || fail "the AI host's first start is not there with its pid"
   [ "$(grep -c '"Host":"ai","Event":"start"' "$file")" -ge 2 ] || fail "not every start of the AI host is there"
-  grep -q '"l":"WARN",.*"p":{"Host":"ai","Event":"end","ExitCode":3,"Meaning":"ended abnormally"}' "$file" || fail "the AI host's end is not there"
+  grep -q '"l":"WARN",.*"p":{"Host":"ai","Event":"end","ExitCode":7,"Meaning":"ended abnormally"}' "$file" || fail "the AI host's end is not there"
   for host in media control; do
     [ "$(grep -c "\"Host\":\"$host\",\"Event\":\"start\"" "$file")" = 1 ] || fail "$host did not start exactly once"
     grep -q "\"l\":\"INFO\",.*\"p\":{\"Host\":\"$host\",\"Event\":\"end\",\"ExitCode\":0,\"Meaning\":\"stopped in order\"}" "$file" \
@@ -331,7 +331,7 @@ Past_ten_mib_the_supervisor_file_moves_to_supervisor_1_and_nothing_else_is_touch
   json_lines "$logs/supervisor.jsonl" || fail "the new live file is not JSON lines"
   [ "$(cat "$logs/supervisor.2.jsonl")" = oldest ] || fail "supervisor.2.jsonl was touched"
   [ "$(checksums "$logs" | grep -v '/supervisor\.')" = "$(cat "$sandbox/before/others")" ] || fail "another file was touched"
-  [ "$(find "$logs" -type f | wc -l)" = 9 ] || fail "files came or went: $(find "$logs" -type f)"
+  [ "$(find "$logs" -type f | wc -l)" = 8 ] || fail "files came or went: $(find "$logs" -type f)"
 }
 
 A_folder_named_supervisor_1_is_left_alone_and_the_live_file_grows() {

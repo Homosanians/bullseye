@@ -12,9 +12,6 @@ namespace Bullseye.Diagnostics;
 /// </summary>
 public static partial class HostLogPruner
 {
-    /// <summary>The folder of the logs directory the crash reports and dumps are written to.</summary>
-    public const string CrashFolder = "crash";
-
     private const string CrashReportSuffix = ".crash.json";
     private const string DumpSuffix = ".dmp";
 
@@ -43,7 +40,7 @@ public static partial class HostLogPruner
             }
         }
 
-        var crash = new DirectoryInfo(Path.Combine(logs.FullName, CrashFolder));
+        var crash = new DirectoryInfo(Path.Combine(logs.FullName, HostLogFolder.Crash));
         if (!crash.Exists || IsLink(crash))
         {
             return deleted;

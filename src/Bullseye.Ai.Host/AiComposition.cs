@@ -27,6 +27,9 @@ public static class AiComposition
     /// <summary>How long the VA-API codec probe may take before its result is given up for the run.</summary>
     private static readonly TimeSpan CodecProbeBound = TimeSpan.FromSeconds(10);
 
+    /// <summary>The name of the AI host's log file in the logs folder: ai.jsonl.</summary>
+    public const string LogSource = "ai";
+
     private const UnixFileMode OwnerOnlyDirectory = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
 
     /// <param name="options">What the process was started with.</param>
@@ -47,6 +50,9 @@ public static class AiComposition
         builder.Logging.SetMinimumLevel(LogLevel.Trace);
         TextWriter output = console ?? Console.Out;
         builder.Services.AddSingleton<ILoggerProvider>(services => new RuleConsoleLoggerProvider(rules, output, services.GetRequiredService<TimeProvider>()));
+        // The same lines, by the same rules, as JSON lines in <data>/logs/ai.jsonl; the container disposes the writer last.
+        builder.Services.AddSingleton(services => new JsonLinesFileWriter(HostLogFolder.In(options.DataDirectory), LogSource, services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<ILoggerProvider>(services => new JsonLinesFileLoggerProvider(rules, services.GetRequiredService<JsonLinesFileWriter>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.Configure<HostOptions>(host => host.ShutdownTimeout = TimeSpan.FromSeconds(3));
         builder.Services.AddGrpc(grpc => grpc.EnableDetailedErrors = false);
 
