@@ -818,6 +818,79 @@
 }
 
 /*
+ * A small tile (a phone's two columns, a tablet's or a wall's many: 240 px and under) keeps its
+ * overlays small (the label, the speaker and the Sub/Main switch of a touched
+ * tile covered half of it). The label is one row: the state's dot and the name, the state's words
+ * only while live but not plainly live (`data-words`); the name is no finger-high link, the whole
+ * tile opens the camera. On touch no Sub/Main switch: it took the tap at the tile's centre and
+ * changed the stream instead of opening the camera; the one-camera view keeps its own choice.
+ */
+@container (width <= 240px) {
+  .tile:not(.tileStaged) .tileCaption {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-0-5) var(--space-1);
+  }
+
+  /* The name keeps its room while the state's words give way; a long one ends in an ellipsis. */
+  .tile:not(.tileStaged) .tileCaption .tileName {
+    flex-shrink: 0;
+    max-width: 100%;
+  }
+
+  .tile:not(.tileStaged) .tileCaption .tileLink {
+    display: inline;
+    min-height: auto;
+  }
+
+  .tile:not(.tileStaged) .tileCaption .tileState {
+    order: -1;
+    flex: none;
+  }
+
+  .tile:not(.tileStaged) .tileCaption .tileState > span:last-child,
+  .tile:not(.tileStaged) .tileCaption .tileNote {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .tile:not(.tileStaged) .tileCaption[data-words] .tileState {
+    display: contents;
+  }
+
+  .tile:not(.tileStaged) .tileCaption[data-words] .tileState > :first-child {
+    order: -1;
+    flex: none;
+  }
+
+  .tile:not(.tileStaged) .tileCaption[data-words] .tileState > span:last-child {
+    position: static;
+    order: 1;
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    overflow: hidden;
+    clip-path: none;
+    font-weight: var(--font-weight-regular);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* With a mouse it still shows on hover only, as on a large tile. */
+  @media (hover: none) {
+    .tile:not(.tileStaged) .tileSwitch {
+      display: none;
+    }
+  }
+}
+
+/*
  * ---------- Adoption wizard: test step ----------
  * The tile, the facts and the notes are one Group: the group sets the space between them.
  */
@@ -2285,6 +2358,54 @@ a.cardStorage:hover {
   pointer-events: none;
 }
 
+/*
+ * A small zoomed tile (240 px and under: "2.3×" and its × with the map took a
+ * third of the tile): the badge is one line, its × drawn in a `--size-chip` square whose target is
+ * still a finger's on touch, grown into the tile (down and left) since the tile clips past its
+ * edge. On touch no map: the level says the zoom, and a finger pans the picture itself.
+ */
+@container (width <= 240px) {
+  .tile:not(.tileStaged) .zoomBadge {
+    gap: 0;
+    padding-left: var(--space-1);
+  }
+
+  .tile:not(.tileStaged) .zoomBadgeReset {
+    position: relative;
+    width: var(--size-chip);
+    height: var(--size-chip);
+  }
+
+  /* The label stops short of the badge (the level and its ×: two chips wide at most). */
+  .tile:not(.tileStaged):has(.zoomBadge) .tileCaption {
+    max-width: calc(100% - 3 * var(--space-1) - 2 * var(--size-chip));
+  }
+
+  .tile:not(.tileStaged):has(.zoomBadge) [data-follow-group] {
+    top: calc(2 * var(--space-1) + var(--size-chip));
+  }
+
+  /* With a mouse it still shows on hover, as on a large tile. */
+  @media (hover: none) {
+    .tile .zoomMinimap[data-compact],
+    .tile:hover .zoomMinimap[data-compact],
+    .tile:focus-within .zoomMinimap[data-compact] {
+      display: none;
+    }
+  }
+}
+
+@container (width <= 240px) {
+  @media (pointer: coarse) {
+    .tile:not(.tileStaged) .zoomBadgeReset::after {
+      position: absolute;
+      inset: 0 0 calc(var(--size-chip) - var(--size-touch-target))
+        calc(var(--size-chip) - var(--size-touch-target));
+      content: '';
+    }
+  }
+}
+
 /* HQ or LQ where the recording has only the other: said by its tooltip, drawn as unavailable. */
 .stageBar [data-only] {
   cursor: default;
@@ -3672,11 +3793,13 @@ a.cardStorage:hover {
   /*
    * A grid tile's label on a phone: the name at the label's top and the state
    * right under it, in --space-1-5 of padding. The name is no finger-high link here: the whole tile
-   * opens the camera (`.tileOpen`).
+   * opens the camera (`.tileOpen`). A small tile has its one-row label instead (`@container`, above).
    */
-  .liveGridPage .tile:not(.tileStaged) .tileCaption {
-    gap: var(--space-0-5);
-    padding: var(--space-1-5);
+  @container (width > 240px) {
+    .liveGridPage .tile:not(.tileStaged) .tileCaption {
+      gap: var(--space-0-5);
+      padding: var(--space-1-5);
+    }
   }
 
   .liveGridPage .tile:not(.tileStaged) .tileCaption .tileLink {

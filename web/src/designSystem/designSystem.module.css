@@ -819,6 +819,33 @@
   line-height: var(--line-height-sm);
 }
 
+/* The small tile specimen: a tile at the grid's least width, under the small-tile rules. */
+.smallTileSpecimen {
+  width: var(--size-strip-tile);
+}
+
+/* Its counter-example: the large tile's two-line label and switch, as they stood on a small tile. */
+.smallTileDontLabel {
+  position: absolute;
+  top: var(--space-1);
+  left: var(--space-1);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: var(--size-touch-target);
+  padding: var(--space-1);
+  border-radius: var(--radius-control);
+  background: var(--color-thumb-overlay);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.smallTileDontSwitch {
+  position: absolute;
+  right: var(--space-1);
+  bottom: var(--space-1);
+}
+
 /* The own plate formats specimen: a format line and the add button under it. */
 .dsOwnFormats {
   display: flex;

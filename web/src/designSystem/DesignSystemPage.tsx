@@ -119,6 +119,11 @@ import { StatusDot } from '../components/StatusDot';
 import { Switch } from '../components/Switch';
 import { BracketGroup } from '../components/BracketGroup';
 import { CellStack } from '../components/CellStack';
+import { SpeakerButton } from '../audio/SpeakerButton';
+import audioTileStyles from '../screens/liveTileAudio.module.css';
+import screenStyles from '../screens/screens.module.css';
+import { ZoomBadge } from '../screens/ZoomControl';
+import { ZoomStore } from '../video/zoomStore';
 import { Table, type TableColumn } from '../components/Table';
 import { Tabs } from '../components/Tabs';
 import { ToggleChip } from '../components/ToggleChip';
@@ -4522,8 +4527,81 @@ function LiveGridFillPattern() {
       title="Live grid tiles"
       rule="The Live grid's tiles always keep 16:9: the columns share its width, each tile as wide as its column, each row as tall as its tiles, from the top left, nothing between the rows but the gap. Where rows sharing the room's height keep the cells within 10% of 16:9 (1.6 to 1.96), they fill it exactly; otherwise rows taller than the room scroll, and shorter leave the rest of the room under them. One row never scrolls: the room's height caps its tiles, the spare room on the right. Fit, Fill and Stretch matter for a stream that is not 16:9. On Auto, the count with the biggest cells that shows every camera without scrolling, else the biggest height-capped tiles, so Auto never scrolls while some count shows every camera; View options' Auto (N) is always that count."
     >
-      <LiveGridFillSpecimen />
+      <div className={styles.stack}>
+        <LiveGridFillSpecimen />
+        <SmallTileOverlaysSpecimen />
+      </div>
     </Block>
+  );
+}
+
+/** A zoom store at 2.3×, for the badge of the small tile specimen. */
+function useSpecimenZoom(): ZoomStore {
+  const [store] = useState(() => {
+    const zoom = new ZoomStore();
+    zoom.attach(
+      () => ({ width: 160, height: 90 }),
+      () => ({ width: 1920, height: 1080 }),
+    );
+    zoom.zoomAt(2.3);
+    return zoom;
+  });
+  return store;
+}
+
+/**
+ * The overlays of a small tile (240 px and under): a one-row label, the
+ * speaker and the zoom badge's × drawn in a chip's square (a finger's target on touch), no Sub/Main
+ * switch or map on touch. Against the large tile's overlays crowded onto the small one.
+ */
+function SmallTileOverlaysSpecimen() {
+  const zoom = useSpecimenZoom();
+  const caption = (
+    <span className={screenStyles.tileState}>
+      <StatusDot tone="warning" />
+      <span>Catching up…</span>
+    </span>
+  );
+  return (
+    <DoDont
+      good={{
+        example: (
+          <div className={`${screenStyles.tile} ${styles.smallTileSpecimen}`}>
+            <div className={screenStyles.tileCaption} data-visible="" data-words="">
+              <span className={screenStyles.tileName}>Gate</span>
+              {caption}
+            </div>
+            <ZoomBadge store={zoom} name="Gate" lowQuality={false} />
+            <span className={audioTileStyles.tileSpeaker} data-on="">
+              <SpeakerButton sound="on" reason={null} onToggle={() => undefined} />
+            </span>
+          </div>
+        ),
+        why: 'one row for the dot, the name and the state; the speaker and the zoom badge in a chip’s size; no Sub/Main switch or map on touch.',
+      }}
+      bad={{
+        example: (
+          <div className={`${screenStyles.tile} ${styles.smallTileSpecimen}`}>
+            <div className={styles.smallTileDontLabel}>
+              <strong>Gate</strong>
+              {caption}
+            </div>
+            <div className={styles.smallTileDontSwitch}>
+              <SegmentedControl
+                label="Stream of Gate"
+                options={[
+                  { value: 'sub', label: 'Sub' },
+                  { value: 'main', label: 'Main' },
+                ]}
+                value="sub"
+                onChange={() => undefined}
+              />
+            </div>
+          </div>
+        ),
+        why: 'the large tile’s two-line label, a finger-high name and the Sub/Main switch on a 160 px tile: half the picture covered.',
+      }}
+    />
   );
 }
 
