@@ -158,6 +158,65 @@
   translate: 0 -50%;
 }
 
+/* "+N" on a bare picture (the Don't). */
+.more {
+  position: absolute;
+  top: var(--space-0-5);
+  right: var(--space-0-5);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-round);
+  background: var(--color-surface-inverse-soft);
+  color: var(--color-text-on-inverse);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+/* An event card: the picture and its words beside it, the current one on the accent's tint. */
+.card {
+  position: absolute;
+  right: var(--space-2);
+  /* Right of the drawn scale, a gap after it, as the bare pictures are. */
+  left: calc(var(--size-phone-scale) + var(--space-3));
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-control);
+  translate: 0 -50%;
+}
+
+.card[aria-current='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-subtle);
+}
+
+.picture.cardPicture {
+  flex: none;
+  /* The card's picture at the drawing's scale (a 300 px phone, about three quarters of 360 px and up). */
+  width: calc(var(--size-phone-card-picture) * 3 / 4);
+  border-radius: var(--radius-control);
+}
+
+.cardWords {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cardKind {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+}
+
+.cardLine {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
 .playhead {
   position: absolute;
   top: 20%;

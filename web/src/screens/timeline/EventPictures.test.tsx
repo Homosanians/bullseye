@@ -15,7 +15,12 @@ import { LiveSocketContext } from '../../video/context';
 import { fakeSockets } from '../../video/fakes';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { rememberFeedChoice } from '../../feed/feedChoice';
-import { TimeScroller } from '../TimeScroller';
+import { TimeCell } from '../playback';
+import { TimeScroller, type TimeScrollerProps } from '../TimeScroller';
+import { DEFAULT_ZOOM } from '../timeScale';
+import { ZoneClock } from '../zoneClock';
+import { EventStrip } from './EventStrip';
+import { placeThumbs } from './placeThumbs';
 import { LONG_PRESS_MS, PREVIEW_DELAY_MS } from './usePreview';
 
 const NOW = Date.parse('2026-10-13T12:00:00Z');
@@ -58,7 +63,30 @@ afterEach(() => {
   vi.unstubAllGlobals();
   Reflect.deleteProperty(HTMLElement.prototype, 'clientHeight');
   Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+  Reflect.deleteProperty(HTMLElement.prototype, 'offsetWidth');
 });
+
+/**
+ * A phone's style sheet, as the strip's probes read it: a card's picture 128 px wide (72 px high)
+ * and the gutter from the scale 20 px. jsdom lays nothing out, so the probes are answered here.
+ */
+function phoneSizes() {
+  Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
+    configurable: true,
+    get(this: HTMLElement) {
+      if (this.style.width === 'var(--strip-picture-cap)') return 128;
+      if (this.style.width === 'var(--strip-gutter)') return 20;
+      return 0;
+    },
+  });
+}
+
+/** The cards of a phone's strip, top (newest) first. */
+async function phoneCards() {
+  const strip = await screen.findByRole('group', { name: 'Event pictures' });
+  const cards = await within(strip).findAllByTestId('event-thumb');
+  return [...cards].sort((a, b) => Number.parseFloat(a.style.top) - Number.parseFloat(b.style.top));
+}
 
 function event(
   id: string,
@@ -81,7 +109,12 @@ function event(
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 
-function scroller(events: BoxEventModel[], preRollSeconds = 8, leadInSeconds = 7) {
+function scroller(
+  events: BoxEventModel[],
+  preRollSeconds = 8,
+  leadInSeconds = 7,
+  more: Partial<TimeScrollerProps> = {},
+) {
   const onPlayAt = vi.fn();
   const sockets = fakeSockets();
   const box = createMockControlPlane(NOW);
@@ -120,6 +153,7 @@ function scroller(events: BoxEventModel[], preRollSeconds = 8, leadInSeconds = 7
               cameraName="Gate"
               onPlayAt={onPlayAt}
               onLive={vi.fn()}
+              {...more}
             />
           </StillLoaderContext>
         </LiveSocketContext>
@@ -326,4 +360,107 @@ test('a strip picture carries a kind badge only where the scale does not show th
   ]);
   // The mixed one shows the kind of the event its picture is from: the earliest, the person.
   expect(ordered[3]).toHaveAccessibleName(/^Person at .*, and 1 more event here. Play$/);
+});
+
+test('on a phone an event picture is a card: the kind, the time to the second and how long it lasted beside it, one button that plays from the start', async () => {
+  phoneSizes();
+  const { onPlayAt } = scroller([event('a', 20)], 8, 7, { phone: true });
+  const [card] = await phoneCards();
+  if (!card) throw new Error('no card');
+  expect(card.tagName).toBe('BUTTON');
+  expect(card.querySelector('button')).toBeNull();
+  const words = within(card).getByTestId('event-card-words');
+  expect(within(words).getByText('Person')).toBeInTheDocument();
+  expect(words.querySelector('[data-kind-icon="person"]')).not.toBeNull();
+  // The time to the second, then how long it lasted (30 s here).
+  expect(words).toHaveTextContent(/\d:\d\d:\d\d/);
+  expect(words).toHaveTextContent('30 s');
+  // One camera's view names no camera.
+  expect(words).not.toHaveTextContent('Gate');
+  // The words say the kind: no badge on the picture, no "+N".
+  expect(card.querySelector('[data-kind-badge]')).toBeNull();
+  // A tap anywhere on the card plays from the start less the lead-in, as a picture's press does.
+  await waitFor(async () => {
+    await userEvent.click(within(card).getByText('30 s'));
+    expect(onPlayAt).toHaveBeenLastCalledWith(NOW - 20 * MINUTE - 7000);
+  });
+});
+
+test('on a phone the card the playhead is inside is marked as the current one', async () => {
+  phoneSizes();
+  const time = new TimeCell();
+  // Ten seconds into the event of 20 minutes ago (30 s long).
+  const at = NOW - 20 * MINUTE + 10_000;
+  time.set(at);
+  scroller([event('a', 20), event('b', 40)], 8, 7, { phone: true, playback: { time, at } });
+  const cards = await phoneCards();
+  expect(cards).toHaveLength(2);
+  expect(cards[0]).toHaveAttribute('aria-current', 'true');
+  expect(cards[1]).not.toHaveAttribute('aria-current');
+});
+
+test('on a phone dense events fold into one card that says how many and of which kinds, and cards never overlap', async () => {
+  phoneSizes();
+  // Ten pixels a minute and 72 px cards: 20, 21 and 22 minutes ago share one card.
+  const { onPlayAt } = scroller(
+    [event('a', 22), event('v', 21, { kind: 'vehicle' }), event('c', 20), event('d', 40)],
+    8,
+    7,
+    { phone: true },
+  );
+  const cards = await phoneCards();
+  expect(cards).toHaveLength(2);
+  const [fold, alone] = cards;
+  if (!fold || !alone) throw new Error('no cards');
+  const words = within(fold).getByTestId('event-card-words');
+  expect(words).toHaveTextContent('3 events');
+  // Its kinds as glyphs, each once.
+  expect(
+    [...words.querySelectorAll('[data-kind-icon]')].map((one) =>
+      one.getAttribute('data-kind-icon'),
+    ),
+  ).toEqual(['person', 'vehicle']);
+  expect(fold).not.toHaveTextContent('+2');
+  expect(fold).toHaveAccessibleName(/^3 events, from .*\. Play$/);
+  // A card is its picture's height (128 px wide at 16:9): the next starts at least that far down.
+  expect(
+    Number.parseFloat(alone.style.top) - Number.parseFloat(fold.style.top),
+  ).toBeGreaterThanOrEqual(72);
+  // A tap plays the earliest of them, from its lead-in.
+  await waitFor(async () => {
+    await userEvent.click(fold);
+    expect(onPlayAt).toHaveBeenLastCalledWith(NOW - 22 * MINUTE - 7000);
+  });
+});
+
+test("the grid's phone cards say whose camera each event is", () => {
+  phoneSizes();
+  const clock = new ZoneClock('UTC');
+  const events = [event('a', 20), event('b', 40, { cameraId: 'side' })];
+  const placed = placeThumbs(events, { topMs: NOW, zoom: DEFAULT_ZOOM }, 600, 72);
+  render(
+    <AsAdmin>
+      <ApiContext value={createApiClient({ fetch: createMockControlPlane(NOW).fetch })}>
+        <StillLoaderContext value={new StillLoader({ fetch: () => new Promise(() => undefined) })}>
+          <EventStrip
+            placed={placed}
+            height={600}
+            inset={0}
+            cameraName={(id) => (id === 'side' ? 'Side Path' : 'Gate')}
+            clock={clock}
+            leadInMs={7000}
+            onPlay={vi.fn()}
+            thumbPx={128}
+            cards
+            playheadMs={NOW}
+          />
+        </StillLoaderContext>
+      </ApiContext>
+    </AsAdmin>,
+  );
+  const words = screen.getAllByTestId('event-card-words');
+  expect(words.map((one) => one.textContent)).toEqual([
+    expect.stringContaining('Side Path'),
+    expect.stringContaining('Gate'),
+  ]);
 });
