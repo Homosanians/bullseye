@@ -58,8 +58,12 @@ exactly the types that were ticked, per camera where a camera had its own.
 
 ## Where events show
 
-- **On the timeline:** a mark for each event, outlined for camera alarms and filled for camera
-  analytics.
+- **On the timeline:** a mark for each event, outlined for camera alarms, filled for camera
+  analytics and tinted for Bullseye detections. The filter button beside LIVE (on a phone, under
+  the timeline's More controls) lists the same three groups as Search, each kind with how many of
+  its marks the timeline shows; the group's own box shows or hides all of it, and after hiding a
+  group a tick on one kind shows that kind alone. The button's number is how many kinds are
+  hidden, and the (i) by the menu's title says how each group's marks are drawn.
 - **In Search:** camera alarms and camera analytics, each a group of its own.
 - **In the log:** a row for each event; see [Logs](./logs.md).
 - **In Notifications:** a row for each alarm and analytics kind, in two groups.
