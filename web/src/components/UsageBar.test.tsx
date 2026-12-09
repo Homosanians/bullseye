@@ -14,7 +14,9 @@ const SEGMENTS = [
 
 test('the legend and the popover draw their dots without a React warning', async () => {
   const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-  render(<UsageBar label="Recordings volume" segments={SEGMENTS} format={(value) => `${value} GB`} />);
+  render(
+    <UsageBar label="Recordings volume" segments={SEGMENTS} format={(value) => `${value} GB`} />,
+  );
   // The popover lists the segments too: open it so its dots are drawn as well.
   await userEvent.click(screen.getByRole('button', { name: /Recordings volume/ }));
 
