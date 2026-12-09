@@ -42,7 +42,7 @@ public sealed class SharedApiTests
     {
         ControlHostFixture host = await ControlHostFixture.StartAsync(services);
         AddCamera(host, Gate, "Front gate", "192.0.2.51");
-        AddCamera(host, Yard, "Back yard", "192.0.2.52");
+        AddCamera(host, Yard, "Bakery", "192.0.2.52");
         host.Media.Status.ContractRevision = Wire.ContractRevision.LockedRanges;
         host.Media.Segments = request =>
         {
@@ -177,7 +177,7 @@ public sealed class SharedApiTests
         Assert.Equal(HttpStatusCode.OK, opened);
         JsonElement[] listed = [.. shared.GetProperty("clips").EnumerateArray()];
         JsonElement gate = listed.Single(clip => clip.GetProperty("cameraName").GetString() == "Front gate");
-        JsonElement yard = listed.Single(clip => clip.GetProperty("cameraName").GetString() == "Back yard");
+        JsonElement yard = listed.Single(clip => clip.GetProperty("cameraName").GetString() == "Bakery");
         Assert.Single(gate.GetProperty("privacyMasks").EnumerateArray());
         Assert.True(!yard.TryGetProperty("privacyMasks", out JsonElement none) || none.ValueKind == JsonValueKind.Null);
         Assert.Equal((HttpStatusCode.Forbidden, Problems.Forbidden), (gateSegments, Type(refused)));
@@ -305,7 +305,7 @@ public sealed class SharedApiTests
 
         Assert.Equal(HttpStatusCode.OK, opened);
         Assert.Equal(("Broken gate", "Seen at night."), (shared.GetProperty("title").GetString(), shared.GetProperty("summary").GetString()));
-        Assert.Equal(["Front gate", "Back yard"], shared.GetProperty("clips").EnumerateArray().Select(clip => clip.GetProperty("cameraName").GetString()));
+        Assert.Equal(["Front gate", "Bakery"], shared.GetProperty("clips").EnumerateArray().Select(clip => clip.GetProperty("cameraName").GetString()));
         Assert.Equal(clips, shared.GetProperty("clips").EnumerateArray().Select(clip => clip.GetProperty("id").GetString()));
         Assert.Equal("The van.", shared.GetProperty("clips")[0].GetProperty("note").GetString());
         foreach (string answer in new[] { text, segments, ticket })
@@ -375,7 +375,7 @@ public sealed class SharedApiTests
         string[] names = [.. zip.Entries.Select(entry => entry.FullName).Order(StringComparer.Ordinal)];
 
         // Folders by camera label and clip number: two cameras of one label stay apart.
-        Assert.Equal(["README.txt", "case.json", "clips/01-Front gate/20261013-120000Z-main.mp4", "clips/02-Back yard/20261013-121000Z-main.mp4", "clips/03-Front gate/20261013-122000Z-main.mp4"], names);
+        Assert.Equal(["README.txt", "case.json", "clips/01-Front gate/20261013-120000Z-main.mp4", "clips/02-Bakery/20261013-121000Z-main.mp4", "clips/03-Front gate/20261013-122000Z-main.mp4"], names);
         var texts = new List<string>(names);
         foreach (string name in new[] { "README.txt", "case.json" })
         {
@@ -392,7 +392,7 @@ public sealed class SharedApiTests
         }
 
         using JsonDocument manifest = JsonDocument.Parse(texts[^1]);
-        Assert.Equal(["Front gate", "Back yard", "Front gate"], manifest.RootElement.GetProperty("clips").EnumerateArray().Select(clip => clip.GetProperty("cameraName").GetString()));
+        Assert.Equal(["Front gate", "Bakery", "Front gate"], manifest.RootElement.GetProperty("clips").EnumerateArray().Select(clip => clip.GetProperty("cameraName").GetString()));
         Assert.Equal("The van.", manifest.RootElement.GetProperty("clips")[0].GetProperty("note").GetString());
 
         // The owner's own download is the archive it always was: camera ids in its folders and manifest.

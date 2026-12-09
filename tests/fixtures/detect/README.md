@@ -16,7 +16,7 @@ never will be**: one of them shows a car's number plate. No frame of them is com
 | --- | --- | --- |
 | `3_persons_go_behind_trees_and_foliage_pets_a_dog_and_walks_away.mp4` | three people pass behind trees and foliage; one pets a dog and walks away | 1280 x 720, H.264, about 15 fps, 21.5 s |
 | `laggy_twitchy_video_dune_car_with_visible_lp_drives_people_come_out_and_it_drives_in.mp4` | an entrance: a car drives up, people get out, it drives in; the stream stutters; **the plate is readable** | 1920 x 1080, H.265, 25 fps, 30.4 s |
-| `person_on_dune_while_camera_moves_with_ptz_presets.mp4` | a person on an entrance while the PTZ camera moves between presets (the PTZ move's regression case) | 1920 x 1080, H.265, 25 fps, 57.4 s |
+| `person_on_dune_while_camera_moves_with_ptz_presets.mp4` | a person at an entrance while the PTZ camera moves between presets (the PTZ move's regression case) | 1920 x 1080, H.265, 25 fps, 57.4 s |
 | `person_walks_by_and_walks_away.mp4` | one person walks across a garden and away; no plate | 1920 x 1088, H.264, 25 fps, 19.0 s |
 
 ## The expected tracks

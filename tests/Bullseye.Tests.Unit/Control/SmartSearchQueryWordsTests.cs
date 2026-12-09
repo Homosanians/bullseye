@@ -70,7 +70,7 @@ public sealed class SmartSearchQueryWordsTests
     }
 
     [Theory]
-    [InlineData("a car parked in an entrance")]
+    [InlineData("a car parked in a dune")]
     [InlineData("this dune at night")]
     [InlineData("машина и эта подъездная")]
     public void A_name_used_as_an_ordinary_noun_after_an_article_stays_in_the_sentence(string sentence)

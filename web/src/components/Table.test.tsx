@@ -284,12 +284,12 @@ test('rows whose data did not change are not drawn again, and keep their element
   const gateRow = screen.getByRole('row', { name: 'Gate' });
   drawn.mockClear();
 
-  const renamed = { ...(CAMERAS[1] as Camera), name: 'Back yard' };
+  const renamed = { ...(CAMERAS[1] as Camera), name: 'Bakery' };
   rerender(table([CAMERAS[0] as Camera, renamed, CAMERAS[2] as Camera]));
 
   expect(drawn.mock.calls.map(([camera]) => camera.id)).toEqual(['yard']);
   expect(screen.getByRole('row', { name: 'Gate' })).toBe(gateRow);
-  expect(screen.getByRole('row', { name: 'Back yard' })).toBeInTheDocument();
+  expect(screen.getByRole('row', { name: 'Bakery' })).toBeInTheDocument();
 });
 
 test('a row is drawn again when it becomes selected, and the latest onSelect is called', async () => {

@@ -4639,7 +4639,7 @@ function ErrorMessagesPattern() {
   );
 }
 
-const DS_SPECIMEN_FILTERS = ['Front door', 'Dune cars', 'Back yard'];
+const DS_SPECIMEN_FILTERS = ['Front door', 'Dune cars', 'Bakery'];
 
 /** One of the filter rules on the shared `DoDont`: its title over the pair, the Don't's why in the owner's words. */
 /** A player's picture waiting on the box: the last frame (here a dark box), the spinner over it. */

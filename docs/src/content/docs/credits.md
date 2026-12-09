@@ -12,7 +12,7 @@ All eleven clips are from Pexels, under the [Pexels licence](https://www.pexels.
 | --- | --- | --- |
 | Dune | [Modern suburban house exterior with car](https://www.pexels.com/video/modern-suburban-house-exterior-with-car-29635453/) | [dp singh Bhullar](https://www.pexels.com/@dpsinghbhullar/) |
 | Front door | [A person leaving a parcel at the door](https://www.pexels.com/video/a-person-leaving-a-parcel-at-the-door-6667230/) | [Kampus Production](https://www.pexels.com/@kampus/) |
-| Bakery | [A dog playing fetch a ball in the home bakery](https://www.pexels.com/video/a-dog-playing-fetch-a-ball-in-the-home-bakery-3852659/) | [Andrew Kota](https://www.pexels.com/@andrew-kota-1968573/) |
+| Bakery | [A dog playing fetch with a ball at home](https://www.pexels.com/video/3852659/) | [Andrew Kota](https://www.pexels.com/@andrew-kota-1968573/) |
 | Car park | [Rainy day in a busy parking lot](https://www.pexels.com/video/rainy-day-in-a-busy-parking-lot-31635329/) | [Altaf Shah](https://www.pexels.com/@altaf-shah-3143825/) |
 | Night road | [Night view of driving cars from the top of parking](https://www.pexels.com/video/night-view-of-driving-cars-from-the-top-of-parking-17721505/) | [Mr Clinci](https://www.pexels.com/@mr-clinci-660545027/) |
 | Porch | [Man putting the orders on the doorstep](https://www.pexels.com/video/man-putting-the-orders-on-the-doorstep-8926528/) | [Kampus Production](https://www.pexels.com/@kampus/) |
