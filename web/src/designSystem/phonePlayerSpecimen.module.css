@@ -175,7 +175,8 @@
 .card {
   position: absolute;
   right: var(--space-2);
-  left: 84px;
+  /* Right of the drawn scale, a gap after it, as the bare pictures are. */
+  left: calc(var(--size-phone-scale) + var(--space-3));
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -191,7 +192,8 @@
 
 .picture.cardPicture {
   flex: none;
-  width: 96px;
+  /* The card's picture at the drawing's scale (a 300 px phone, about three quarters of 360 px and up). */
+  width: calc(var(--size-phone-card-picture) * 3 / 4);
   border-radius: var(--radius-control);
 }
 
