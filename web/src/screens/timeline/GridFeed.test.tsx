@@ -167,8 +167,9 @@ test("the feed's list keeps to the kinds the timeline's event filter shows", asy
   await userEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Event marks' }));
   const dialog = screen.getByRole('dialog', { name: 'Event marks' });
-  const bullseye = within(dialog).getByRole('group', { name: 'Bullseye detections' });
-  await userEvent.click(within(bullseye).getByRole('checkbox', { name: 'Person' }));
+  await userEvent.click(
+    within(dialog).getByRole('checkbox', { name: 'Person, Bullseye detections' }),
+  );
   await userEvent.keyboard('{Escape}');
   await userEvent.click(screen.getByRole('tab', { name: 'Feed' }));
   const again = await screen.findByRole('list', { name: 'Detections' });

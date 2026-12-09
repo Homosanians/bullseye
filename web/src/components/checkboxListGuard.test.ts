@@ -38,7 +38,6 @@ const ALLOWED_CHECKBOX_MAPS: Readonly<Record<string, { maps: number; why: string
     maps: 1,
     why: 'TODO: ChecklistSetting (the settings work owns it)',
   },
-  'screens/timeline/EventMarks.tsx': { maps: 1, why: "TODO: the timeline marks' kind list" },
 };
 
 /** The lines (1-based) of every `<Checkbox>` inside a `.map(...)` callback of a TSX source. */
