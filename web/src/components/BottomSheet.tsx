@@ -32,7 +32,12 @@ export function BottomSheet({
   const titleId = useId();
   const scrim = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
-  useFocusTrap(scrim, sheet, { onEscape: onClose });
+  // With an (i) by the title the sheet itself takes the focus: its first stop would be the (i),
+  // whose tip opens on focus and would cover the sheet's first rows unasked.
+  useFocusTrap(scrim, sheet, {
+    onEscape: onClose,
+    initialFocus: titleAfter === undefined ? 'content' : 'container',
+  });
 
   return createPortal(
     // The scrim is a pointer shortcut only; Escape and the close button do the same for the keyboard.
