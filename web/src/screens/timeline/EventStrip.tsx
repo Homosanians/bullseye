@@ -335,11 +335,17 @@ function Card({
         </span>
         <span className={styles.pictureCardWords} data-testid="event-card-words">
           <span className={styles.pictureCardKind}>
-            {(fold ? looks : [look]).map((each) => (
-              <EventGlyph key={each.icon} look={each} />
-            ))}
+            {!fold && <EventGlyph look={look} />}
             <span className={styles.pictureCardName}>{what}</span>
           </span>
+          {/* A fold's kinds go on a line of their own, so "3 events" is never cut short. */}
+          {fold && (
+            <span className={styles.pictureCardKinds}>
+              {looks.map((each) => (
+                <EventGlyph key={each.icon} look={each} />
+              ))}
+            </span>
+          )}
           {named && <span className={styles.pictureCardCamera}>{cameras}</span>}
           <time className={styles.pictureCardLine} dateTime={event.start}>
             {time}

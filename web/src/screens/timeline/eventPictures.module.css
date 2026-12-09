@@ -271,6 +271,14 @@
   line-height: var(--line-height-md);
 }
 
+.pictureCardKinds {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow: hidden;
+}
+
 .pictureCardName,
 .pictureCardCamera,
 .pictureCardLine {
