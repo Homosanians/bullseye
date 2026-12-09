@@ -64,6 +64,21 @@ public sealed class AnalysisFeedRecordingTests : IAsyncDisposable
     }
 
     [Fact]
+    public void The_main_streams_picture_is_read_from_its_pipeline_and_the_main_stream_is_never_fed()
+    {
+        _core.Start();
+        Assert.True(SpinWait.SpinUntil(() => _cameras.Began("gate/main") == 1 && _cameras.Began("gate/sub") == 1, Soon));
+        StreamPipeline main = _core.Streams.Single(stream => stream.Role == StreamRole.Main);
+        _cameras.Last("gate/main").Deliver(groups: 1);
+        Assert.True(SpinWait.SpinUntil(() => _control.MainPictureOf("gate") is not null, Soon), "the main stream's picture was never read");
+
+        (string _, int width, int height) = main.Picture!.Value;
+        Assert.Equal(new PictureSize(width, height), _control.MainPictureOf("gate"));
+        Assert.Null(_control.MainPictureOf("nowhere"));
+        Assert.Equal(0, main.Hub.Feeds);
+    }
+
+    [Fact]
     public async Task A_feed_whose_reader_stalls_costs_the_recording_no_frame_and_no_wait()
     {
         _core.Start();

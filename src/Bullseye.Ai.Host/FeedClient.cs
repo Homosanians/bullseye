@@ -391,23 +391,17 @@ public sealed class FeedClient : IAsyncDisposable, IFeedSource
     /// <summary>One batch into the cameras' channels. Nothing here waits.</summary>
     private void Split(Wire.FeedBatch batch)
     {
-        foreach (Wire.FeedCodec codec in batch.Codecs)
-        {
-            if (_cameras.TryGetValue(codec.CameraId, out CameraFeed? feed))
-            {
-                // A new configuration: what the buffer holds decodes with the old one.
-                feed.Buffer.Clear();
-                feed.AwaitingKeyframe = true;
-                feed.Post(new FeedItem.Format(Format(codec)));
-            }
-        }
-
+        // A codec applies from its own sequence: the packets of the batch before it still decode with the old configuration (the
+        // end of a group of pictures, when the media core says the camera's picture just before the next keyframe).
+        List<Wire.FeedCodec>? codecs = batch.Codecs.Count > 0 ? [.. batch.Codecs] : null;
         foreach (Wire.FeedPacket packet in batch.Packets)
         {
             if (!_cameras.TryGetValue(packet.CameraId, out CameraFeed? feed))
             {
                 continue;
             }
+
+            ApplyCodecs(codecs, packet.CameraId, packet.Sequence);
 
             ReadOnlyMemory<byte> data = packet.Data.Memory;
             _bytes.Add(data.Length, new KeyValuePair<string, object?>("camera", feed.CameraId));
@@ -446,6 +440,9 @@ public sealed class FeedClient : IAsyncDisposable, IFeedSource
             }
         }
 
+        // The codecs whose first packet comes in a later batch.
+        ApplyCodecs(codecs, camera: null, before: ulong.MaxValue);
+
         if (batch.Ended.Count > 0)
         {
             DateTimeOffset now = _time.GetUtcNow();
@@ -461,6 +458,29 @@ public sealed class FeedClient : IAsyncDisposable, IFeedSource
             }
 
             Kick();
+        }
+    }
+
+    // Posts, in order, the batch's codecs of the camera (every camera when null) that apply at or before the packet numbered
+    // before: a new configuration, so what the buffer holds decodes with the old one and the decoder waits for a keyframe.
+    private void ApplyCodecs(List<Wire.FeedCodec>? codecs, string? camera, ulong before)
+    {
+        for (int at = 0; codecs is not null && at < codecs.Count;)
+        {
+            Wire.FeedCodec codec = codecs[at];
+            if ((camera is not null && !string.Equals(codec.CameraId, camera, StringComparison.Ordinal)) || codec.FromSequence > before)
+            {
+                at++;
+                continue;
+            }
+
+            codecs.RemoveAt(at);
+            if (_cameras.TryGetValue(codec.CameraId, out CameraFeed? feed))
+            {
+                feed.Buffer.Clear();
+                feed.AwaitingKeyframe = true;
+                feed.Post(new FeedItem.Format(Format(codec)));
+            }
         }
     }
 
