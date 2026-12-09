@@ -1,25 +1,17 @@
 import type { BoxEventModel } from '../../api/types';
 import { ToggleChip } from '../../components/ToggleChip';
 import { EventGlyph } from '../../events/EventGlyph';
-import { DRAWN_SOURCES, isDrawnSource, kindLook, knownKinds } from '../../events/eventKinds';
+import { DRAWN_SOURCES, isDrawnSource, kindLook } from '../../events/eventKinds';
 import { compareKinds } from '../../events/eventWords';
 import styles from './kindChips.module.css';
+// Every source and kind the filter offers, as `EventMarksMenu` lists them, and the filter's keys.
+import { markKey as pairKey, offeredKinds as offered } from './markFilter';
 
 /** The most kinds a phone's head row offers as chips: the rest are in the filter after them. */
 export const MOST_KIND_CHIPS = 3;
 
 /** Each kind steps aside where the row is too narrow for it (`kindChips.module.css`). */
 const RANK_CLASS = [styles.first, styles.second, styles.third];
-
-const pairKey = (source: string, kind: string) => `${source}|${kind}`;
-
-/** Every source and kind the filter offers (as `EventMarksMenu` lists them), as the filter's keys. */
-function offered(events: readonly BoxEventModel[]): { source: string; kind: string }[] {
-  return DRAWN_SOURCES.flatMap((source) => {
-    const seen = events.filter((event) => event.source === source).map((event) => event.kind);
-    return [...new Set([...knownKinds(source), ...seen])].map((kind) => ({ source, kind }));
-  });
-}
 
 /**
  * What the filter should hide for the kinds picked (null: nothing picked, every kind shows), in

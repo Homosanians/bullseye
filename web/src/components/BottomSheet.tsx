@@ -9,6 +9,8 @@ export interface BottomSheetProps {
   title: string;
   /** Called on Escape, on the close button and on a press on the scrim above the sheet. */
   onClose: () => void;
+  /** Right after the title, on its line: an (i) that explains the sheet. */
+  titleAfter?: ReactNode;
   /** Icon actions in the title bar, before the close (a player's previous, next and download). */
   headerActions?: ReactNode;
   children: ReactNode;
@@ -20,7 +22,13 @@ export interface BottomSheetProps {
  * It keeps clear of the home indicator with the safe-area inset. In full screen it is drawn inside
  * the element in full screen, the only one the browser draws then.
  */
-export function BottomSheet({ title, onClose, headerActions, children }: BottomSheetProps) {
+export function BottomSheet({
+  title,
+  onClose,
+  titleAfter,
+  headerActions,
+  children,
+}: BottomSheetProps) {
   const titleId = useId();
   const scrim = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
@@ -50,9 +58,19 @@ export function BottomSheet({ title, onClose, headerActions, children }: BottomS
             headerActions === undefined ? styles.head : `${styles.head} ${styles.withActions}`
           }
         >
-          <h2 id={titleId} className={styles.title}>
-            {title}
-          </h2>
+          {titleAfter === undefined ? (
+            <h2 id={titleId} className={styles.title}>
+              {title}
+            </h2>
+          ) : (
+            // The (i) stays beside the words; the line takes the room the actions leave.
+            <span className={styles.titleLine}>
+              <h2 id={titleId} className={styles.title}>
+                {title}
+              </h2>
+              {titleAfter}
+            </span>
+          )}
           {headerActions}
           <button
             type="button"

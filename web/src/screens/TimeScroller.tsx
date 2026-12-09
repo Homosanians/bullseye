@@ -1138,6 +1138,18 @@ export function TimeScroller({
     playEvent(timeMs, event);
   };
   const menuEvents = cameraEvents;
+  // The events of the time the scale shows, hidden or not: the menu's count of each kind.
+  const fromMs = view.topMs - span;
+  const toMs = view.topMs;
+  const eventsInView = useMemo(
+    () =>
+      cameraEvents.filter(
+        (event) =>
+          Date.parse(event.start) <= toMs &&
+          (event.end === null ? now : Date.parse(event.end)) >= fromMs,
+      ),
+    [cameraEvents, fromMs, toMs, now],
+  );
   // Where the strip has the room (a phone held upright, the full-width scroller under the picture
   // of an upright tablet) the pictures are bigger than the desktop column's but no wider than
   // `--size-phone-picture`, so that
@@ -2093,6 +2105,7 @@ export function TimeScroller({
       hidden={markFilter.hidden}
       onToggle={markFilter.toggle}
       events={menuEvents}
+      inView={eventsInView}
       scale={scale}
     />
   );

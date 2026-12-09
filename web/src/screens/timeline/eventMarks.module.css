@@ -292,51 +292,37 @@
   font-weight: var(--font-weight-bold);
 }
 
-.menu {
+/* The filter menu's title line: "Event marks", its (i), and Show all at the end. */
+.popoverHead {
   display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.group {
-  display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: var(--space-1);
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
+  min-height: var(--size-list-row-dense);
+  margin-bottom: var(--space-1);
 }
 
-.legend {
-  padding: 0;
+.popoverTitle {
+  margin: 0;
+  font-size: var(--font-size-md);
+  line-height: var(--line-height-md);
   font-weight: var(--font-weight-bold);
 }
 
-.how {
-  margin: 0;
-  color: var(--color-text-tertiary-small);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
+.popoverActions {
+  margin-left: auto;
 }
 
-/* A long kind ends in an ellipsis inside the legend, whole in its tooltip. */
-.kind {
-  min-width: 0;
-  max-width: 100%;
-  padding-left: var(--space-4);
+/* The key in the (i): one line per drawn source, its swatch and how it is drawn. */
+.drawnKey {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }
 
-.kind > span {
-  min-width: 0;
-}
-
-.kindLabel {
+.drawnLine {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1-5);
-  min-width: 0;
-  max-width: 100%;
 }
 
 /*

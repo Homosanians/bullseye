@@ -42,9 +42,10 @@ function sized(size: number) {
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      constructor(private readonly callback: () => void) {}
+      constructor(private readonly callback: (entries: readonly unknown[]) => void) {}
       observe() {
-        this.callback();
+        // No entries, as a real observer's first call can be read (an (i)'s tip reads them).
+        this.callback([]);
       }
       unobserve() {}
       disconnect() {}
@@ -517,7 +518,7 @@ test('The_marks_menu_counts_the_marks_in_view_of_each_kind', async () => {
           event('b', { start: at(25) }),
           event('ours', { source: 'server_analytics', kind: 'vehicle', start: at(40) }),
           // Loaded, but hours before what the scale shows: not counted.
-          event('old', { start: at(300) }),
+          event('old', { start: at(300), end: at(299) }),
         ],
       }),
   });

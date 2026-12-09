@@ -24,6 +24,13 @@ interface ScrollerPopoverProps {
   children: ReactNode;
   /** A side panel's width (`--size-side-panel`) beside the control: the events dialog, with its pictures. */
   wide?: boolean;
+  /**
+   * After the title: an (i) with what the panel needs explained. The panel then shows its title
+   * (a bottom sheet always does), with the (i) beside it.
+   */
+  titleAfter?: ReactNode;
+  /** At the end of the title line: a link action of the whole panel ("Show all"). */
+  actions?: ReactNode;
 }
 
 /**
@@ -38,17 +45,26 @@ export function ScrollerPopover({
   onClose,
   children,
   wide = false,
+  titleAfter,
+  actions,
 }: ScrollerPopoverProps) {
   const phone = useMediaQuery(PHONE_QUERY);
   if (phone) {
     return (
-      <BottomSheet title={title} onClose={onClose}>
+      <BottomSheet title={title} onClose={onClose} titleAfter={titleAfter} headerActions={actions}>
         {children}
       </BottomSheet>
     );
   }
   return (
     <Panel title={title} anchor={anchor} fallback={fallback} onClose={onClose} wide={wide}>
+      {(titleAfter !== undefined || actions !== undefined) && (
+        <div className={styles.popoverHead}>
+          <h2 className={styles.popoverTitle}>{title}</h2>
+          {titleAfter}
+          {actions !== undefined && <span className={styles.popoverActions}>{actions}</span>}
+        </div>
+      )}
       {children}
     </Panel>
   );
@@ -56,6 +72,11 @@ export function ScrollerPopover({
 
 function Panel({ title, anchor, fallback, onClose, children, wide }: ScrollerPopoverProps) {
   const panel = useRef<HTMLDivElement>(null);
+  /**
+   * Set by a press that React passes up the panel's tree, before the page's own listener hears it:
+   * a portal of the panel (an (i)'s tip, drawn in `<body>`) is outside it in the page, not here.
+   */
+  const pressedInside = useRef(false);
   const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
 
   /** The focus goes back to what opened the panel, or to the scale when that is gone. */
@@ -75,6 +96,11 @@ function Panel({ title, anchor, fallback, onClose, children, wide }: ScrollerPop
       giveBack();
     };
     const onPointer = (event: PointerEvent) => {
+      // A press inside the panel's own tree, a portal of it included (an (i)'s open tip).
+      if (pressedInside.current) {
+        pressedInside.current = false;
+        return;
+      }
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (panel.current?.contains(target) || anchor.current?.contains(target)) return;
@@ -116,6 +142,9 @@ function Panel({ title, anchor, fallback, onClose, children, wide }: ScrollerPop
       className={styles.popover}
       data-wide={wide === true ? '' : undefined}
       style={place ?? { top: 0, left: 0, opacity: 0 }}
+      onPointerDown={() => {
+        pressedInside.current = true;
+      }}
       // Tab does not wander off into the page behind: past either end of the panel it closes
       // it, and the focus goes back to where it came from.
       onKeyDown={(event) => {
