@@ -7,7 +7,8 @@ namespace Bullseye.Diagnostics;
 /// <c>&lt;source&gt;.N.jsonl</c> older than the days; in its <c>crash/</c> folder a <c>*.crash.json</c> older than the days
 /// and every <c>*.dmp</c> but the newest. The live <c>&lt;source&gt;.jsonl</c>, every other name, every folder below
 /// <c>crash/</c>, a <c>crash/</c> that is a link to somewhere else, and any file that is itself a link are never touched.
-/// A file that cannot be deleted is skipped; a missing directory is nothing to do.
+/// A file that cannot be deleted is skipped; a missing directory is nothing to do. If the logs directory itself is a link it
+/// is followed, as the place the host was given, and the same exact-name scoping applies inside it.
 /// </summary>
 public static partial class HostLogPruner
 {

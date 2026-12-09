@@ -228,6 +228,62 @@ public sealed class HostLogPrunerTests : IDisposable
         }
     }
 
+    [Storage.FileLinkFact]
+    public void A_file_link_with_a_matching_name_is_never_deleted()
+    {
+        // The dump link is the sharp case: dumps go whatever their age, so only the link rule keeps it beside a newer real dump.
+        string outside = Path.Combine(_root, "outside");
+        string[] targets =
+        [
+            Aged(Path.Combine(outside, "log.txt"), 100),
+            Aged(Path.Combine(outside, "dump.bin"), 100),
+            Aged(Path.Combine(outside, "report.txt"), 100),
+        ];
+        string[] links =
+        [
+            Path.Combine(Logs, "media.2.jsonl"),
+            Path.Combine(Crash, "x.dmp"),
+            Path.Combine(Crash, "x.crash.json"),
+        ];
+        Directory.CreateDirectory(Crash);
+        for (int index = 0; index < links.Length; index++)
+        {
+            File.CreateSymbolicLink(links[index], targets[index]);
+        }
+
+        string newer = Aged(Path.Combine(Crash, "y.dmp"), 1);
+
+        IReadOnlyList<string> deleted = HostLogPruner.Prune(Logs, Now, Days);
+
+        Assert.Empty(deleted);
+        Assert.True(File.Exists(newer));
+        Assert.All(links, link => Assert.NotNull(new FileInfo(link).LinkTarget));
+        Assert.All(targets, target =>
+        {
+            Assert.Equal("{}\n", File.ReadAllText(target));
+            Assert.Equal((Now - TimeSpan.FromDays(100)).UtcDateTime, File.GetLastWriteTimeUtc(target));
+        });
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(int.MaxValue)]
+    public void Days_out_of_range_change_nothing(int days)
+    {
+        Aged(Path.Combine(Logs, "media.2.jsonl"), 100);
+        Aged(Path.Combine(Logs, "media.jsonl"), 100);
+        Aged(Path.Combine(Crash, "a.crash.json"), 100);
+        Aged(Path.Combine(Crash, "a.dmp"), 100);
+        Aged(Path.Combine(Crash, "b.dmp"), 1);
+        string[] before = Directory.GetFiles(Logs, "*", SearchOption.AllDirectories);
+
+        IReadOnlyList<string>? deleted = null;
+        Exception? refused = Record.Exception(() => deleted = HostLogPruner.Prune(Logs, Now, days));
+
+        Assert.True(refused is ArgumentOutOfRangeException || deleted is { Count: 0 }, refused?.ToString() ?? $"{deleted?.Count} deleted");
+        Assert.Equal(before.Order(StringComparer.Ordinal), Directory.GetFiles(Logs, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public void Days_below_one_are_refused()
     {
