@@ -42,9 +42,10 @@ function sized(size: number) {
   vi.stubGlobal(
     'ResizeObserver',
     class {
-      constructor(private readonly callback: () => void) {}
+      constructor(private readonly callback: (entries: readonly unknown[]) => void) {}
       observe() {
-        this.callback();
+        // No entries, as a real observer's first call can be read (an (i)'s tip reads them).
+        this.callback([]);
       }
       unobserve() {}
       disconnect() {}
@@ -107,6 +108,9 @@ function scroller({ answer, hold, props = {}, size = 624, entry }: Setup = {}) {
   );
   return { ...view, onPlayAt, sockets, asked };
 }
+
+/** A box's name, and the count of its marks in view where it has one: "Person, Camera analytics (2)". */
+const counted = (name: string) => new RegExp(`^${name}( \\(\\d+\\))?$`);
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -266,17 +270,16 @@ test('The_filter_menu_hides_Bullseye_detections_on_their_own', async () => {
   const sources = () => screen.queryAllByTestId('event-mark').map((one) => one.dataset.source);
   await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
   const menu = screen.getByRole('dialog', { name: 'Event marks' });
-  const group = within(menu).getByRole('group', { name: 'Bullseye detections' });
-  expect(within(group).getByText('Tinted: Bullseye detections')).toBeInTheDocument();
-  await userEvent.click(within(group).getByRole('checkbox', { name: 'Show all' }));
+  const box = (name: string) => within(menu).getByRole('checkbox', { name: counted(name) });
+  // The group's own box is its Show all.
+  await userEvent.click(box('Bullseye detections'));
   expect(sources()).toEqual(['onvif_profile_m']);
-  // The camera's group is untouched by it.
-  const camera = within(menu).getByRole('group', { name: 'Camera' });
-  expect(within(camera).getByRole('checkbox', { name: 'Show all' })).toBeChecked();
-  await userEvent.click(within(group).getByRole('checkbox', { name: 'Show all' }));
+  // The camera's groups are untouched by it.
+  expect(box('Camera analytics')).toBeChecked();
+  await userEvent.click(box('Bullseye detections'));
   expect(sources()).toEqual(['onvif_profile_m', 'server_analytics']);
   // A kind of ours alone, and the camera's Person stays.
-  await userEvent.click(within(group).getByRole('checkbox', { name: 'Person' }));
+  await userEvent.click(box('Person, Bullseye detections'));
   expect(sources()).toEqual(['onvif_profile_m']);
 });
 
@@ -403,84 +406,162 @@ test('The_filter_menu_hides_a_source_and_shows_it_again', async () => {
   expect(person()).toHaveLength(1);
 
   await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
-  // The Camera group, with how each of its sources is drawn.
-  const menu = within(screen.getByRole('dialog', { name: 'Event marks' })).getByRole('group', {
-    name: 'Camera',
-  });
-  expect(within(menu).getByText('Outlined: alarms')).toBeInTheDocument();
-  expect(within(menu).getByText('Filled: analytics')).toBeInTheDocument();
-  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Person' }));
+  const menu = screen.getByRole('dialog', { name: 'Event marks' });
+  const box = (name: string) => within(menu).getByRole('checkbox', { name: counted(name) });
+  await userEvent.click(box('Person, Camera analytics'));
   expect(person()).toHaveLength(0);
   // The button says in a number that something is hidden.
   expect(screen.getByRole('button', { name: 'Event marks, 1 hidden' })).toHaveTextContent('1');
-  // The other kinds are still there, and Camera is mixed.
+  // The other kinds are still there, and Camera analytics is mixed.
   expect(screen.getAllByTestId('event-mark').some((one) => one.dataset.kind === 'tamper')).toBe(
     true,
   );
-  const camera = within(menu).getByRole('checkbox', { name: 'Show all' });
-  expect(camera).toBePartiallyChecked();
+  const analytics = box('Camera analytics');
+  expect(analytics).toBePartiallyChecked();
 
-  // The group's box shows everything again, and then hides the camera's marks.
-  await userEvent.click(camera);
+  // The group's box shows everything again, and then hides the camera's analytics.
+  const fromAnalytics = () =>
+    screen.queryAllByTestId('event-mark').filter((one) => one.dataset.source === 'onvif_profile_m');
+  await userEvent.click(analytics);
   expect(person()).toHaveLength(1);
-  await userEvent.click(camera);
-  expect(screen.queryAllByTestId('event-mark')).toHaveLength(0);
-  await userEvent.click(camera);
+  await userEvent.click(analytics);
+  expect(fromAnalytics()).toHaveLength(0);
+  // The camera's alarms are another group: they stay.
+  expect(screen.getAllByTestId('event-mark').some((one) => one.dataset.kind === 'tamper')).toBe(
+    true,
+  );
+  await userEvent.click(analytics);
   expect(person()).toHaveLength(1);
 
   // A kind alone can be hidden too.
-  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Tamper' }));
+  await userEvent.click(box('Tamper, Camera alarms'));
   expect(screen.getAllByTestId('event-mark').some((one) => one.dataset.kind === 'tamper')).toBe(
     false,
   );
 });
 
-test('After_Show_all_clears_the_group_a_tick_on_one_kind_shows_that_kind_alone', async () => {
+test('After_the_group_box_clears_the_group_a_tick_on_one_kind_shows_that_kind_alone', async () => {
   scroller();
   await marks();
-  const kinds = () => screen.queryAllByTestId('event-mark').map((one) => one.dataset.kind);
+  // The camera's alarms in the mock: motion and tamper.
+  const kinds = () =>
+    screen
+      .queryAllByTestId('event-mark')
+      .filter((one) => one.dataset.source === 'onvif_profile_t')
+      .map((one) => one.dataset.kind);
+  expect(new Set(kinds())).toEqual(new Set(['motion', 'tamper']));
   await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
-  const menu = within(screen.getByRole('dialog', { name: 'Event marks' })).getByRole('group', {
-    name: 'Camera',
-  });
-  const all = within(menu).getByRole('checkbox', { name: 'Show all' });
-  const box = (name: string) => within(menu).getByRole('checkbox', { name });
+  const menu = screen.getByRole('dialog', { name: 'Event marks' });
+  const box = (name: string) => within(menu).getByRole('checkbox', { name: counted(name) });
+  const all = box('Camera alarms');
+  const motion = () => box('Motion, Camera alarms');
+  const tamper = () => box('Tamper, Camera alarms');
 
-  // Show all unticked: nothing is ticked, nothing is drawn, and every kind can still be ticked.
+  // The group unticked: none of it is ticked, none drawn, and every kind can still be ticked.
   await userEvent.click(all);
   expect(kinds()).toEqual([]);
   expect(all).not.toBeChecked();
   expect(all).not.toBePartiallyChecked();
-  for (const name of ['Motion', 'Person', 'Tamper']) {
-    expect(box(name)).not.toBeChecked();
-    expect(box(name)).toBeEnabled();
+  for (const one of [motion(), tamper()]) {
+    expect(one).not.toBeChecked();
+    expect(one).toBeEnabled();
   }
+  // The camera's analytics are another group: untouched.
+  expect(box('Person, Camera analytics')).toBeChecked();
 
   // One tick: that kind alone, and the group is mixed.
-  await userEvent.click(box('Person'));
-  expect(kinds()).toEqual(['person']);
-  expect(box('Person')).toBeChecked();
-  expect(box('Motion')).not.toBeChecked();
-  expect(box('Tamper')).not.toBeChecked();
+  await userEvent.click(tamper());
+  expect(kinds()).toEqual(['tamper']);
+  expect(tamper()).toBeChecked();
+  expect(motion()).not.toBeChecked();
   expect(all).toBePartiallyChecked();
 
   // A second tick adds its kind.
-  await userEvent.click(box('Tamper'));
-  expect(new Set(kinds())).toEqual(new Set(['person', 'tamper']));
+  await userEvent.click(motion());
+  expect(new Set(kinds())).toEqual(new Set(['motion', 'tamper']));
 
   // Unticking both leaves the group empty: unticked, not mixed.
-  await userEvent.click(box('Person'));
-  await userEvent.click(box('Tamper'));
+  await userEvent.click(motion());
+  await userEvent.click(tamper());
   expect(kinds()).toEqual([]);
   expect(all).not.toBeChecked();
   expect(all).not.toBePartiallyChecked();
 
-  // Show all brings every kind back.
+  // The group's box brings every kind back.
   await userEvent.click(all);
   expect(all).toBeChecked();
   expect(all).not.toBePartiallyChecked();
-  expect(kinds()).toContain('motion');
-  expect(kinds()).toContain('person');
+  expect(new Set(kinds())).toEqual(new Set(['motion', 'tamper']));
+});
+
+test('The_marks_menu_keeps_how_each_source_is_drawn_in_an_info_tip_by_its_title', async () => {
+  scroller();
+  await marks();
+  await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
+  const menu = screen.getByRole('dialog', { name: 'Event marks' });
+  // No key lines before the boxes: the (i) by the title holds them.
+  const tip = within(menu).getByRole('button', { name: 'More about Event marks' });
+  await userEvent.click(tip);
+  const key = screen.getByRole('tooltip');
+  expect(key).toHaveTextContent('Outlined: alarms');
+  expect(key).toHaveTextContent('Filled: analytics');
+  expect(key).toHaveTextContent('Tinted: Bullseye detections');
+  // A press inside the tip leaves the menu open.
+  await userEvent.click(key);
+  expect(screen.getByRole('dialog', { name: 'Event marks' })).toBeInTheDocument();
+});
+
+test('The_marks_menu_counts_the_marks_in_view_of_each_kind', async () => {
+  const at = (minutes: number) => new Date(NOW - minutes * MINUTE).toISOString();
+  scroller({
+    answer: () =>
+      json({
+        items: [
+          event('a', { start: at(5) }),
+          event('b', { start: at(25) }),
+          event('ours', { source: 'server_analytics', kind: 'vehicle', start: at(40) }),
+          // Loaded, but hours before what the scale shows: not counted.
+          event('old', { start: at(300), end: at(299) }),
+        ],
+      }),
+  });
+  await waitFor(async () => {
+    expect(await marks()).toHaveLength(3);
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
+  const menu = screen.getByRole('dialog', { name: 'Event marks' });
+  const row = (name: string) =>
+    within(menu)
+      .getByRole('checkbox', { name: counted(name) })
+      .closest('[data-mark-kind]') as HTMLElement;
+  expect(row('Person, Camera analytics')).toHaveTextContent(/2$/);
+  expect(row('Vehicle, Bullseye detections')).toHaveTextContent(/1$/);
+  // A screen reader hears the count too.
+  expect(
+    within(menu).getByRole('checkbox', { name: 'Person, Camera analytics (2)' }),
+  ).toBeInTheDocument();
+  // A kind with no marks in view says 0, and the count stays when its kind is unticked.
+  expect(row('Animal, Bullseye detections')).toHaveTextContent(/0$/);
+  await userEvent.click(
+    within(menu).getByRole('checkbox', { name: counted('Person, Camera analytics') }),
+  );
+  expect(row('Person, Camera analytics')).toHaveTextContent(/2$/);
+});
+
+test('The_marks_menu_has_one_Show_all_while_something_is_hidden', async () => {
+  scroller();
+  await marks();
+  await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
+  const menu = screen.getByRole('dialog', { name: 'Event marks' });
+  expect(within(menu).queryByRole('button', { name: 'Show all' })).toBeNull();
+  await userEvent.click(within(menu).getByRole('checkbox', { name: counted('Camera alarms') }));
+  await userEvent.click(
+    within(menu).getByRole('checkbox', { name: counted('Person, Camera analytics') }),
+  );
+  await userEvent.click(within(menu).getByRole('button', { name: 'Show all' }));
+  expect(within(menu).getByRole('checkbox', { name: counted('Camera alarms') })).toBeChecked();
+  expect(within(menu).getByRole('checkbox', { name: counted('Camera analytics') })).toBeChecked();
+  expect(screen.getByRole('button', { name: 'Event marks' })).toBeInTheDocument();
 });
 
 test('A_live_event_from_the_socket_adds_a_mark_without_a_reload', async () => {

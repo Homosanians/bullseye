@@ -12,21 +12,15 @@ import {
 import { useApi } from '../../api/context';
 import type { BoxEventModel } from '../../api/types';
 import { Button } from '../../components/Button';
-import { Checkbox } from '../../components/Checkbox';
+import { CheckboxTree, type CheckboxTreeItem } from '../../components/CheckboxTree';
+import { InfoTip } from '../../components/InfoTip';
 import { Skeleton } from '../../components/Skeleton';
 import { Truncate } from '../../components/Truncate';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../../components/Icon';
 import { EventGlyph, SourceGlyph } from '../../events/EventGlyph';
-import { DETECTOR_SOURCE, MARK_SOURCES, kindLook, knownKinds } from '../../events/eventKinds';
-import {
-  CAMERA_GROUP,
-  compareKinds,
-  detectionGroupOf,
-  groupWords,
-  kindLabelsInGroup,
-  sourceDrawn,
-} from '../../events/eventWords';
+import { DRAWN_SOURCES, kindLook } from '../../events/eventKinds';
+import { kindLabelsInGroup, sourceDrawn } from '../../events/eventWords';
 import { EVENT_LEAD_IN_MS, playFromMs, skewWords } from '../../events/playFrom';
 import { StillImage } from '../../search/StillImage';
 import { useHoverPreview } from '../../search/useHoverPreview';
@@ -40,6 +34,7 @@ import { nameOf, namesEach, type CameraNaming } from './cameraNaming';
 import styles from './eventMarks.module.css';
 import { foldMarks, type FoldedMark } from './foldMarks';
 import { MARK_TARGET_PX } from './markSize';
+import { hiddenAfter, hiddenKindCount, markChecked, markGroups, markKey } from './markFilter';
 import type { SkeletonBar } from '../scrollerLoading';
 import { ScrollerPopover } from './ScrollerPopover';
 
@@ -443,120 +438,80 @@ function EventsDialogPicture({
   );
 }
 
-/**
- * A group of the legend: how its sources are drawn (the camera's outlined alarms and filled
- * analytics; Bullseye's tinted detections), a box for the whole group, and a box for each kind
- * with its glyph. The kinds stay kinds of their own source (a hidden kind is `source|kind`), and
- * the same words from two sources are told apart. A group never holds another group's source.
- */
-function SourceLegend({
-  title,
-  sources,
-  hidden,
-  onToggle,
-  events,
-}: Pick<EventMarksMenuProps, 'hidden' | 'onToggle' | 'events'> & {
-  title: string;
-  sources: readonly string[];
-}) {
-  const pairs = sources
-    .flatMap((source) => {
-      const seen = events.filter((event) => event.source === source).map((event) => event.kind);
-      return [...new Set([...knownKinds(source), ...seen])].map((kind) => ({ source, kind }));
-    })
-    .sort(compareKinds);
-  const labels = kindLabelsInGroup(pairs);
-  const keyOf = ({ source, kind }: { source: string; kind: string }) => `${source}|${kind}`;
-  const hiddenKeys = [
-    ...sources.filter((source) => hidden.has(source)),
-    ...pairs.map(keyOf).filter((key) => hidden.has(key)),
-  ];
-  const sourceHidden = (source: string) => hidden.has(source);
-  const shown = (pair: { source: string; kind: string }) =>
-    !sourceHidden(pair.source) && !hidden.has(keyOf(pair));
-  // Nothing of the group is drawn: its sources are hidden, or each of its kinds is.
-  const noneShown = !pairs.some(shown);
-  /**
-   * A tick on a kind of a hidden source shows that kind alone: the source comes back with each of
-   * its other kinds hidden, so "Show all" off and then one tick is that one kind, never all.
-   */
-  const tick = (pair: { source: string; kind: string }) => {
-    if (!sourceHidden(pair.source)) {
-      onToggle(keyOf(pair));
-      return;
-    }
-    onToggle(pair.source);
-    for (const other of pairs) {
-      if (other.source !== pair.source) continue;
-      const key = keyOf(other);
-      if ((other.kind === pair.kind) === hidden.has(key)) onToggle(key);
-    }
-  };
-  return (
-    <fieldset className={styles.group}>
-      <legend className={styles.legend}>{title}</legend>
-      {sources.map((source) => (
-        <p key={source} className={styles.how}>
-          <SourceGlyph source={source} /> {sourceDrawn(source)}
-        </p>
-      ))}
-      <Checkbox
-        label="Show all"
-        checked={!noneShown}
-        indeterminate={!noneShown && hiddenKeys.length > 0}
-        onChange={() => {
-          // Anything hidden: show it all. Nothing hidden: hide the group's sources.
-          if (hiddenKeys.length > 0) for (const key of hiddenKeys) onToggle(key);
-          else for (const source of sources) onToggle(source);
-        }}
-      />
-      {pairs.map((pair) => {
-        const look = kindLook(pair.source, pair.kind);
-        const words = labels.get(`${pair.source}.${pair.kind}`) ?? pair.kind;
-        return (
-          <Checkbox
-            key={keyOf(pair)}
-            className={styles.kind}
-            title={words}
-            label={
-              <span className={styles.kindLabel}>
-                <EventGlyph look={look} />
-                <Truncate>{words}</Truncate>
-              </span>
-            }
-            checked={shown(pair)}
-            onChange={() => {
-              tick(pair);
-            }}
-          />
-        );
-      })}
-    </fieldset>
-  );
-}
-
-const DETECTOR_SOURCES: readonly string[] = [DETECTOR_SOURCE];
-
 interface EventMarksMenuProps {
   /** The sources and the kinds the filter holds hidden (`useMarkFilter`). */
   hidden: ReadonlySet<string>;
   onToggle: (key: string) => void;
   /** The events loaded, so that a kind this app does not know is in the menu as well. */
   events: readonly BoxEventModel[];
+  /** The events of the time the scale shows, hidden or not: each kind's count. */
+  inView?: readonly BoxEventModel[];
   /** Where the focus goes when the button is gone. */
   scale: RefObject<HTMLElement | null>;
 }
 
+/** How each drawn source's marks look: the menu's key, behind the (i) by its title. */
+function DrawnKey() {
+  return (
+    <span className={styles.drawnKey}>
+      {DRAWN_SOURCES.map((source) => (
+        <span key={source} className={styles.drawnLine}>
+          <SourceGlyph source={source} /> {sourceDrawn(source)}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /**
- * The legend and the filter of the marks, in the scroller's header: the Camera group, then
- * Bullseye's detections; each source with how it is drawn (outlined, filled or tinted), and under
- * it its kinds, each with its own glyph. Unchecking one
- * takes its marks off the scale at once; the button says in a number how many are hidden.
+ * The filter of the marks, in the scroller's header: the Events page's tree (`CheckboxTree`), a
+ * group per drawn source (Camera alarms, Camera analytics, Bullseye detections) whose box is its
+ * Show all, and each kind with its glyph and how many of its marks the scale shows. How a source is
+ * drawn (outlined, filled, tinted) is in the (i) by the title. Unticking a kind takes its marks off
+ * the scale at once; the button says in a number how many kinds are unticked.
  */
-export function EventMarksMenu({ hidden, onToggle, events, scale }: EventMarksMenuProps) {
+export function EventMarksMenu({ hidden, onToggle, events, inView, scale }: EventMarksMenuProps) {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const name = hidden.size > 0 ? `Event marks, ${String(hidden.size)} hidden` : 'Event marks';
+  const groups = useMemo(() => markGroups(events), [events]);
+  const checked = useMemo(() => markChecked(groups, hidden), [groups, hidden]);
+  const counts = useMemo(() => {
+    if (inView === undefined) return null;
+    const found = new Map<string, number>();
+    for (const event of inView) {
+      const key = markKey(event.source, event.kind);
+      found.set(key, (found.get(key) ?? 0) + 1);
+    }
+    return found;
+  }, [inView]);
+  const items = useMemo<CheckboxTreeItem[]>(
+    () =>
+      groups.map((group) => ({
+        id: group.source,
+        label: <Truncate>{group.label}</Truncate>,
+        title: group.label,
+        fold: 'open',
+        children: group.kinds.map((kind) => ({
+          id: kind.key,
+          icon: <EventGlyph look={kindLook(group.source, kind.kind)} />,
+          label: <Truncate>{kind.label}</Truncate>,
+          title: kind.label,
+          // Read out with its group: "Person, Camera analytics".
+          ariaLabel: `${kind.label}, ${group.label}`,
+          count: counts === null ? undefined : (counts.get(kind.key) ?? 0),
+          data: { 'mark-kind': kind.key },
+        })),
+      })),
+    [groups, counts],
+  );
+  /** Sets the filter to `next` by its own toggles, one per key that differs. */
+  const apply = (next: ReadonlySet<string>) => {
+    for (const key of new Set([...hidden, ...next])) {
+      if (hidden.has(key) !== next.has(key)) onToggle(key);
+    }
+  };
+  const unticked = hiddenKindCount(groups, hidden);
+  const name = unticked > 0 ? `Event marks, ${String(unticked)} hidden` : 'Event marks';
   return (
     <>
       <button
@@ -567,15 +522,15 @@ export function EventMarksMenu({ hidden, onToggle, events, scale }: EventMarksMe
         title={name}
         aria-haspopup="dialog"
         aria-expanded={open}
-        data-filtered={hidden.size > 0 ? '' : undefined}
+        data-filtered={unticked > 0 ? '' : undefined}
         onClick={() => {
           setOpen((last) => !last);
         }}
       >
         <Icon icon={ListFilter} size="sm" />
-        {hidden.size > 0 && (
+        {unticked > 0 && (
           <span className={styles.menuBadge} aria-hidden="true">
-            {hidden.size}
+            {unticked}
           </span>
         )}
       </button>
@@ -587,23 +542,35 @@ export function EventMarksMenu({ hidden, onToggle, events, scale }: EventMarksMe
           onClose={() => {
             setOpen(false);
           }}
+          titleAfter={
+            <InfoTip about="Event marks" placement="bottom">
+              <DrawnKey />
+            </InfoTip>
+          }
+          actions={
+            // As the badge: only while a box is unticked (a key of a kind no longer offered is not).
+            unticked > 0 ? (
+              <Button
+                variant="link"
+                onClick={() => {
+                  apply(new Set());
+                }}
+              >
+                Show all
+              </Button>
+            ) : undefined
+          }
         >
-          <div className={styles.menu}>
-            <SourceLegend
-              title={groupWords(CAMERA_GROUP)}
-              sources={MARK_SOURCES}
-              hidden={hidden}
-              onToggle={onToggle}
-              events={events}
-            />
-            <SourceLegend
-              title={groupWords(detectionGroupOf(DETECTOR_SOURCE))}
-              sources={DETECTOR_SOURCES}
-              hidden={hidden}
-              onToggle={onToggle}
-              events={events}
-            />
-          </div>
+          <CheckboxTree
+            label="Event marks"
+            items={items}
+            checked={checked}
+            tickParents
+            mixedTicksAll
+            onChange={(next) => {
+              apply(hiddenAfter(groups, hidden, checked, next));
+            }}
+          />
         </ScrollerPopover>
       )}
     </>

@@ -242,8 +242,11 @@ export function CheckboxTree({
           const name = item.title ?? (typeof item.label === 'string' ? item.label : '');
           const data = dataOf(item.data);
           const counted = item.count === undefined ? name : `${name} (${String(item.count)})`;
+          // An item's own name says its count as the label would ("Person, Camera analytics (3)").
           const ownName =
-            item.ariaLabel ??
+            (item.ariaLabel !== undefined && item.count !== undefined
+              ? `${item.ariaLabel} (${String(item.count)})`
+              : item.ariaLabel) ??
             (grid && heading
               ? `${heading.label} ${counted}`
               : item.count === undefined

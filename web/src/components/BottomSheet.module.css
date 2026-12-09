@@ -69,3 +69,22 @@
 .withActions > .close {
   margin-left: 0;
 }
+
+/*
+ * With `titleAfter` (an (i)): the title and its (i) are one line, which takes the room the actions
+ * leave; the words give way with an ellipsis, the (i) keeps its size beside them.
+ */
+.titleLine {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.titleLine > .title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
