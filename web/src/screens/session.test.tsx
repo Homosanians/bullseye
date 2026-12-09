@@ -881,6 +881,29 @@ test('the health details label a limit capped by free space', async () => {
   ).toBeInTheDocument();
 });
 
+test('the health details write a terabyte volume in TB, as the Storage page does', async () => {
+  const user = userEvent.setup();
+  renderHealth({
+    status: 'ok',
+    alerts: [],
+    storage: {
+      limitBytes: 3.6e12,
+      usedBytes: 1.2e12,
+      filesystemBytes: 4e12,
+      reachDays: 41,
+      totalDays: 30,
+      limitedByFreeSpace: false,
+      strategy: 'space',
+      streams: [],
+      deletedCameras: [],
+    },
+  });
+
+  await user.click(await screen.findByRole('button', { name: /System health/ }));
+  const panel = await screen.findByRole('region', { name: 'System health' });
+  expect(within(panel).getByText('1.2 TB of 3.6 TB used')).toBeInTheDocument();
+});
+
 test('the details close on a click elsewhere', async () => {
   const user = userEvent.setup();
   renderHealth({ status: 'ok', alerts: [], storage: null });

@@ -9,6 +9,7 @@ import { StatusDot, type StatusTone } from '../components/StatusDot';
 import { useModules } from '../modules/useModules';
 import styles from './screens.module.css';
 import { healthLabel } from './healthLabels';
+import { formatBytes } from './settings/sections';
 import { useDismiss } from './useDismiss';
 
 const TONE: Record<Health['status'], StatusTone> = {
@@ -16,8 +17,6 @@ const TONE: Record<Health['status'], StatusTone> = {
   warning: 'warning',
   error: 'danger',
 };
-
-const gigabytes = (bytes: number) => `${Math.round(bytes / 1e9)} GB`;
 
 /** The words beside the dot: none when all is well, its short label for one problem, a count for more. */
 function shortReason(health: Health | null, names: ReadonlyMap<string, string>): string {
@@ -180,7 +179,7 @@ export function HealthIndicator({ pollMs = 15_000 }: { pollMs?: number }) {
           {storage && (
             <>
               <p className={styles.healthFact}>
-                {gigabytes(storage.usedBytes)} of {gigabytes(storage.limitBytes)} used
+                {formatBytes(storage.usedBytes)} of {formatBytes(storage.limitBytes)} used
                 {storage.limitedByFreeSpace ? ' (limited by free space)' : ''}
               </p>
               {storage.strategy === 'days' && storage.reachDays !== null && (
