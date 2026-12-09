@@ -65,7 +65,7 @@ public sealed class PlateStraighteningTests
 
         Tier2Finding read = Assert.Single(models.Run(Frame(), default));
 
-        // Marked unsure: half of such fits were wrong on dune crops, so it is kept, searchable and shown, but never alerts.
+        // Marked unsure: half of such fits were wrong on plate crops, so it is kept, searchable and shown, but never alerts.
         Assert.Equal("""{"text":"Q12W","format":"zz-car","country":"ZZ","unsure":true}""", read.ValueJson);
         Assert.Equal(0.8, read.Confidence, 6);
     }

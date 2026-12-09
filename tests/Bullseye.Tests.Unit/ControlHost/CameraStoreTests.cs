@@ -261,9 +261,9 @@ public sealed class CameraStoreTests : IDisposable
     {
         _store.Add(Camera("gate"), Secret());
 
-        Assert.True(_store.Rename("gate", "Back Yard"));
+        Assert.True(_store.Rename("gate", "Bakery"));
 
-        Assert.Equal(Camera("gate") with { Name = "Back Yard" }, Assert.Single(_store.List()));
+        Assert.Equal(Camera("gate") with { Name = "Bakery" }, Assert.Single(_store.List()));
         Assert.Null(_store.Find("back-yard"));
         Assert.Equal("sim-password", _store.Secret("gate").Password);
         Assert.Equal(1, _database.ConfigVersion);

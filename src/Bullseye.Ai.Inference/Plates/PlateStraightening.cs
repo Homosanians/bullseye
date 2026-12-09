@@ -11,7 +11,7 @@ namespace Bullseye.Ai.Inference.Plates;
 public static class PlateStraightening
 {
     /// <summary>
-    /// The least slope, in degrees, that has a plate read a second time (<see cref="Straightens"/>). Measured on dune crops, the levelled
+    /// The least slope, in degrees, that has a plate read a second time (<see cref="Straightens"/>). Measured on plate crops, the levelled
     /// read gained nothing below 5 degrees, and reading every plate twice gave the same reads as reading only those from 5 degrees up.
     /// </summary>
     public const double MinSlope = 5;

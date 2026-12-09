@@ -11,7 +11,7 @@ import { CameraPicker } from './CameraPicker';
 const CAMERAS = [
   { id: 'gate', name: 'Gate' },
   { id: 'drive', name: 'Dune' },
-  { id: 'yard', name: 'Back yard' },
+  { id: 'yard', name: 'Bakery' },
 ];
 
 function Providers({ children }: { children: ReactNode }) {
@@ -44,8 +44,8 @@ test('a press opens the cameras, the current one marked', async () => {
   renderPicker();
   await userEvent.click(screen.getByRole('button', { name: 'Dune. Choose a camera' }));
   const sheet = screen.getByRole('dialog', { name: 'Cameras' });
-  const tiles = within(sheet).getAllByRole('button', { name: /^(Gate|Dune|Back yard)$/ });
-  expect(tiles.map((tile) => tile.textContent)).toEqual(['Gate', 'Dune', 'Back yard']);
+  const tiles = within(sheet).getAllByRole('button', { name: /^(Gate|Dune|Bakery)$/ });
+  expect(tiles.map((tile) => tile.textContent)).toEqual(['Gate', 'Dune', 'Bakery']);
   expect(tiles[1]).toHaveAttribute('aria-current', 'true');
   expect(tiles.filter((tile) => tile.hasAttribute('aria-current'))).toHaveLength(1);
 });
@@ -55,7 +55,7 @@ test('another camera is picked and the sheet closes', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Dune. Choose a camera' }));
   await userEvent.click(
     within(screen.getByRole('dialog', { name: 'Cameras' })).getByRole('button', {
-      name: 'Back yard',
+      name: 'Bakery',
     }),
   );
   expect(onPick).toHaveBeenCalledWith('yard');

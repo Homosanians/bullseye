@@ -23,7 +23,7 @@ public sealed record QuerySplit(string Rest, IReadOnlyList<QueryChip> Chips);
 /// Time and place words in a sentence (such as "at the gate yesterday"): camera and zone names, and the day words "today",
 /// "yesterday" and the weekdays in English and Russian, are lifted out into chips the user sees and can remove; the rest is encoded. A
 /// name is lifted only as a whole word or words, any case, with a preposition or article just before it ("at the gate", "у калитки" is
-/// not a name and stays). A place's name right after "a", "this" and their like is an ordinary noun ("parked in an entrance"), not the
+/// not a name and stays). A place's name right after "a", "this" and their like is an ordinary noun ("parked in a dune"), not the
 /// camera, and stays: a lift narrows the search, so a wrong one hides results while a missed one only leaves a word to read. A preposition
 /// or article left right against a lifted phrase goes with it, and no other word ever does. Nothing else is parsed. Pure.
 /// </summary>

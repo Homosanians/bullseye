@@ -12,7 +12,7 @@ import { DoDont } from './DoDont';
 const CAMERAS = [
   { id: 'gate', name: 'Gate' },
   { id: 'drive', name: 'Dune' },
-  { id: 'yard', name: 'Back yard' },
+  { id: 'yard', name: 'Bakery' },
   { id: 'porch', name: 'Porch' },
 ];
 

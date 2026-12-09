@@ -1098,10 +1098,10 @@ test('a refresh keeps the edits of the open camera settings', async () => {
   const panel = await screen.findByRole('complementary', { name: 'Gate' });
   await editTalkVolume(user, panel);
   const client = createApiClient({ fetch: box.fetch });
-  await client.renameDevice('yard', { name: 'Back yard' });
+  await client.renameDevice('yard', { name: 'Bakery' });
 
   expect(
-    await within(await table()).findByRole('button', { name: 'Back yard' }),
+    await within(await table()).findByRole('button', { name: 'Bakery' }),
   ).toBeInTheDocument();
   expect(within(panel).getByRole('spinbutton', { name: 'Talk volume' })).toHaveValue(12);
   expect(within(panel).getByText('1 unsaved change')).toBeInTheDocument();
