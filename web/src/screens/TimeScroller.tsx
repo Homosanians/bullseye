@@ -1152,11 +1152,12 @@ export function TimeScroller({
     [cameraEvents, fromMs, toMs],
   );
   // Where the strip has the room (a phone held upright, the full-width scroller under the picture
-  // of an upright tablet) the pictures are bigger than the desktop column's but no wider than
-  // `--size-phone-picture`, so that
-  // three or four show at once on the short scale, as in his reference; never wider than the strip
-  // but its gutter, nor smaller than the usual size. A strip as wide as its pictures (the desktop
-  // column) keeps the usual size. The overlap merge uses that size.
+  // of an upright tablet) the pictures are bigger than the desktop column's but no wider than the
+  // style sheet's cap (`--strip-picture-cap`: `--size-phone-picture` on the tablet, a card's
+  // picture, `--size-phone-card-picture`, on a phone, its words beside it); never wider than the
+  // strip but its gutter, nor smaller than the usual size. A strip as wide as its pictures (the
+  // desktop column) keeps the usual size. The overlap merge uses that size: a card is as high as
+  // its picture.
   const [roomyThumbPx, setRoomyThumbPx] = useState(STRIP_THUMB_PX);
   // The full-width band under the picture (or over the cameras) of an upright tablet, and a phone
   // held upright; never the desktop column, nor the column over a phone held sideways.
@@ -1166,7 +1167,7 @@ export function TimeScroller({
   useEffect(() => {
     const node = strip.current;
     if (!roomy || !stripOpen || !node || typeof ResizeObserver === 'undefined') return;
-    // The style sheet's lengths (`--strip-gutter`, `--size-phone-picture`): measured on a probe as
+    // The style sheet's lengths (`--strip-gutter`, `--strip-picture-cap`): measured on a probe as
     // wide as each, so no token (or calc) there is repeated here.
     const widthOf = (length: string) => {
       const probe = document.createElement('div');
@@ -1178,7 +1179,7 @@ export function TimeScroller({
     };
     const measure = () => {
       const room = node.clientWidth - widthOf('var(--strip-gutter)');
-      const cap = widthOf('var(--size-phone-picture)') || room;
+      const cap = widthOf('var(--strip-picture-cap)') || room;
       setRoomyThumbPx(Math.round(Math.max(STRIP_THUMB_PX, Math.min(cap, room))));
     };
     measure();
@@ -2482,6 +2483,8 @@ export function TimeScroller({
               onPlay={playEvent}
               stripRef={strip}
               thumbPx={thumbPx}
+              cards={phone}
+              playheadMs={at}
               gestures={pointerHandlers}
               onClickCapture={(event) => {
                 // A drag that began on a picture is a pan: the click that ends it plays nothing.

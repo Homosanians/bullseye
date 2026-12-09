@@ -13,6 +13,8 @@ export interface ThumbGroup {
   startMs: number;
   /** The later events that would have overlapped this picture and are counted in its "+N". */
   hidden: number;
+  /** Every event the picture shows or counts (`hidden` + 1): a phone's card says how many, and their kinds. */
+  events: BoxEventModel[];
   /**
    * The picture carries its kind's badge: its events are of more than one kind (by their
    * pictogram), or some of them fold into one count pill on the scale, which shows a number, not
@@ -37,6 +39,8 @@ export interface PlacedThumb {
   markAlong: number;
   /** The later events that would have overlapped this picture and are hidden behind its "+N". */
   hidden: number;
+  /** Every event the picture shows or counts (`ThumbGroup.events`). */
+  events: BoxEventModel[];
   /** The picture shows its own event's kind (`ThumbGroup.badge`). */
   badge: boolean;
 }
@@ -65,6 +69,7 @@ export function groupThumbs(
     const last = groups[groups.length - 1];
     if (last && fold.startMs - last.startMs < apartMs) {
       last.hidden += fold.events.length;
+      last.events.push(...fold.events);
       const icon = iconOf(last.event);
       if (!last.badge)
         last.badge = fold.events.length > 1 || fold.events.some((one) => iconOf(one) !== icon);
@@ -78,6 +83,7 @@ export function groupThumbs(
       event: earliest,
       startMs: fold.startMs,
       hidden: fold.events.length - 1,
+      events: [...fold.events],
       // A count pill (a fold of several) or kinds mixed in it.
       badge: fold.events.length > 1 || fold.events.some((one) => iconOf(one) !== icon),
     });
@@ -100,10 +106,10 @@ export function placeGroups(
   if (lengthPx < thumbAlongPx) return [];
   const half = thumbAlongPx / 2;
   const placed: PlacedThumb[] = [];
-  for (const { event, startMs, hidden, badge } of groups) {
+  for (const { event, startMs, hidden, events, badge } of groups) {
     const markAlong = positionOf(startMs, view, lengthPx);
     if (markAlong + half <= -insetPx || markAlong - half >= lengthPx + insetPx) continue;
-    placed.push({ event, along: markAlong, markAlong, hidden, badge });
+    placed.push({ event, along: markAlong, markAlong, hidden, events, badge });
   }
   return placed;
 }

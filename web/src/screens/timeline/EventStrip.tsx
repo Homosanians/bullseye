@@ -1,11 +1,12 @@
 import { useMemo, type CSSProperties, type HTMLAttributes, type MouseEvent, type Ref } from 'react';
 import type { BoxEventModel } from '../../api/types';
-import { KindPictureBadge } from '../../events/EventGlyph';
+import { EventGlyph, KindPictureBadge } from '../../events/EventGlyph';
 import { kindLook } from '../../events/eventKinds';
 import { playFromMs } from '../../events/playFrom';
 import { StillImage } from '../../search/StillImage';
 import { useHoverPreview } from '../../search/useHoverPreview';
 import { useEventStill } from '../../search/useStill';
+import { durationWords } from '../search/searchWords';
 import { spanOf, type ScaleView } from '../timeScale';
 import type { ZoneClock } from '../zoneClock';
 import { nameOf, namesEach, type CameraNaming } from './cameraNaming';
@@ -67,8 +68,15 @@ interface EventStripProps {
   gestures?: HTMLAttributes<HTMLDivElement>;
   /** Swallows the click that ends a drag begun on a picture. */
   onClickCapture?: (event: MouseEvent<HTMLDivElement>) => void;
-  /** A picture's width: `STRIP_THUMB_PX`, or on a phone the strip's width. */
+  /** A picture's width: `STRIP_THUMB_PX`, or where the strip has the room, wider. */
   thumbPx?: number;
+  /**
+   * A phone held upright: each picture is an event card, the picture and its words beside it (the
+   * kind, the time, how long), one button as high as the picture.
+   */
+  cards?: boolean;
+  /** The playhead's moment: the card whose event it lies in is the current one. */
+  playheadMs?: number | null;
 }
 
 /**
@@ -91,6 +99,8 @@ export function EventStrip({
   gestures,
   onClickCapture,
   thumbPx = STRIP_THUMB_PX,
+  cards = false,
+  playheadMs = null,
 }: EventStripProps) {
   return (
     <div
@@ -102,21 +112,37 @@ export function EventStrip({
       role="group"
       aria-label="Event pictures"
     >
-      {placed.map((thumb) => (
-        <Thumb
-          key={thumb.event.id}
-          thumb={thumb}
-          thumbPx={thumbPx}
-          length={height}
-          inset={inset}
-          cameraName={nameOf(cameraName, thumb.event)}
-          named={namesEach(cameraName)}
-          clock={clock}
-          onPlay={() => {
-            onPlay(playFromMs(Date.parse(thumb.event.start), leadInMs), thumb.event);
-          }}
-        />
-      ))}
+      {placed.map((thumb) => {
+        const play = () => {
+          onPlay(playFromMs(Date.parse(thumb.event.start), leadInMs), thumb.event);
+        };
+        if (cards)
+          return (
+            <Card
+              key={thumb.event.id}
+              thumb={thumb}
+              thumbPx={thumbPx}
+              inset={inset}
+              cameraName={cameraName}
+              clock={clock}
+              playheadMs={playheadMs}
+              onPlay={play}
+            />
+          );
+        return (
+          <Thumb
+            key={thumb.event.id}
+            thumb={thumb}
+            thumbPx={thumbPx}
+            length={height}
+            inset={inset}
+            cameraName={nameOf(cameraName, thumb.event)}
+            named={namesEach(cameraName)}
+            clock={clock}
+            onPlay={play}
+          />
+        );
+      })}
     </div>
   );
 }
@@ -217,6 +243,115 @@ function Thumb({
             +{hidden}
           </span>
         )}
+      </button>
+    </>
+  );
+}
+
+/** True while `atMs` lies in the event: from its start to its end, or on while it has not ended. */
+function holds(event: BoxEventModel, atMs: number): boolean {
+  const end = event.end === null ? Number.POSITIVE_INFINITY : Date.parse(event.end);
+  return Date.parse(event.start) <= atMs && atMs <= end;
+}
+
+/**
+ * An event card of a phone's strip: the picture, and beside it its words, the kind's glyph and
+ * name, the time to the second and how long it lasted (on the grid, whose camera too); a fold of
+ * several says how many and their kinds' glyphs instead. One button, as high as its picture: a tap
+ * anywhere on it plays from the start less the pre-roll, as a picture's press does. The card the
+ * playhead lies in is the current one (`aria-current`), marked as a list marks its current item.
+ */
+function Card({
+  thumb,
+  thumbPx,
+  inset,
+  cameraName,
+  clock,
+  playheadMs,
+  onPlay,
+}: {
+  thumb: PlacedThumb;
+  thumbPx: number;
+  inset: number;
+  cameraName: CameraNaming;
+  clock: ZoneClock;
+  playheadMs: number | null;
+  onPlay: () => void;
+}) {
+  const { event, along, events } = thumb;
+  const still = useEventStill(event);
+  const preview = useHoverPreview(event);
+  const startMs = Date.parse(event.start);
+  const time = clock.clock(startMs);
+  const look = kindLook(event.source, event.kind);
+  const fold = events.length > 1;
+  // A fold's kinds, each once, by their pictogram as the scale tells them apart.
+  const looks = [
+    ...new Map(
+      events.map((one) => {
+        const each = kindLook(one.source, one.kind);
+        return [each.icon, each] as const;
+      }),
+    ).values(),
+  ];
+  const named = namesEach(cameraName);
+  const cameras = [...new Set(events.map((one) => nameOf(cameraName, one)))].join(', ');
+  const length = durationWords(startMs, event.end === null ? null : Date.parse(event.end));
+  const current = playheadMs !== null && events.some((one) => holds(one, playheadMs));
+  const what = fold ? `${String(events.length)} events` : look.label;
+  const on = named ? ` on ${cameras}` : '';
+  const label = fold
+    ? `${what}${on}, from ${time}. Play`
+    : `${what}${on} at ${time}, ${length}. Play`;
+  const style: CSSProperties = { top: along + inset - thumbAlongPx(thumbPx) / 2 };
+  return (
+    <>
+      <Connector thumb={thumb} inset={inset} />
+      <button
+        type="button"
+        className={styles.pictureCard}
+        style={style}
+        data-testid="event-thumb"
+        data-event-thumb=""
+        data-card=""
+        data-hidden={thumb.hidden > 0 ? thumb.hidden : undefined}
+        aria-current={current ? 'true' : undefined}
+        aria-label={label}
+        onClick={onPlay}
+        {...preview.handlers}
+      >
+        <span className={styles.pictureCardPicture}>
+          {/* The card writes the time beside its picture: no chip on it. */}
+          <StillImage
+            cameraName={nameOf(cameraName, event)}
+            time={time}
+            still={still}
+            words={(ms) => clock.clock(ms)}
+            minuteWords={(ms) => clock.minute(ms)}
+            preview={preview.clip}
+            timeChip={false}
+            className={styles.pictureThumbStill}
+          />
+        </span>
+        <span className={styles.pictureCardWords} data-testid="event-card-words">
+          <span className={styles.pictureCardKind}>
+            {!fold && <EventGlyph look={look} />}
+            <span className={styles.pictureCardName}>{what}</span>
+          </span>
+          {/* A fold's kinds go on a line of their own, so "3 events" is never cut short. */}
+          {fold && (
+            <span className={styles.pictureCardKinds}>
+              {looks.map((each) => (
+                <EventGlyph key={each.icon} look={each} />
+              ))}
+            </span>
+          )}
+          {named && <span className={styles.pictureCardCamera}>{cameras}</span>}
+          <time className={styles.pictureCardLine} dateTime={event.start}>
+            {time}
+          </time>
+          {!fold && <span className={styles.pictureCardLine}>{length}</span>}
+        </span>
       </button>
     </>
   );

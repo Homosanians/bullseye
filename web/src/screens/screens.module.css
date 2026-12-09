@@ -4013,10 +4013,10 @@ a.cardStorage:hover {
   }
 
   /*
-   * The chip of a gap on a phone held upright (2026-10-28): in the free column at the right edge,
-   * right of the pictures (`--size-phone-picture`), level with the moment but never past the
-   * scale's top or foot (the head row is above the scale, nothing lies over it). It covers no
-   * label, pill or picture: "next" over the time, in the room the column has.
+   * The chip of a gap on a phone held upright (2026-10-28): at the right edge, right of the cards'
+   * pictures (`--size-phone-card-picture`), level with the moment but never past the scale's top
+   * or foot (the head row is above the scale, nothing lies over it). It covers no label, pill or
+   * picture (a card's words, where one is level with it): "next" over the time.
    */
   .scroller[data-phone] .scrollerGapChip,
   .scroller[data-phone] .scrollerGapChip[data-flip] {
@@ -4033,8 +4033,8 @@ a.cardStorage:hover {
     justify-content: center;
     min-height: var(--size-control);
     max-width: calc(
-      100vw - 2 * var(--space-2) - 100% - var(--space-group) - var(--size-phone-picture) -
-        var(--space-1)
+      100vw - 2 * var(--space-2) - 100% - var(--space-group) - var(--size-phone-card-picture) -
+        var(--space-2)
     );
     margin-top: 0;
     padding: var(--space-0-5) var(--space-1);

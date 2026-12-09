@@ -171,10 +171,11 @@ async function expectStandingGrid(
     0,
   );
   await expectHeadRow(scroller, scaleBox, size);
-  // The Alerts as pictures right of the bar.
+  // The Alerts as event cards right of the bar, each naming its camera.
   if (pictures) {
     const thumb = scroller.getByTestId('event-thumb').first();
     await expect(thumb).toBeVisible();
+    await expect(thumb.getByTestId('event-card-words')).toBeVisible();
     const bar = await scroller.getByTestId('track').first().boundingBox();
     const picture = await thumb.boundingBox();
     if (!bar || !picture) throw new Error('no bar or picture');
@@ -582,19 +583,27 @@ for (const size of SIZES) {
       // Polled: the scale may still be settling on the moment.
       await expect.poll(underPill).toBe(0);
 
-      // Several pictures at once on the phone's scale (the reference shows three or four).
+      // Several event cards at once on the phone's scale.
       await expect.poll(() => pictures.count()).toBeGreaterThanOrEqual(2);
-      // Each picture keeps 16:9, right of the bar, inside the screen.
+      // Each card is its picture, 16:9 and `--size-phone-card-picture` (128 px) wide, then its
+      // words; as high as its picture (a finger's target), right of the bar, inside the screen.
       const boxes = [];
-      for (const picture of await pictures.all()) {
-        const found = await picture.boundingBox();
-        if (!found) continue;
+      for (const card of await pictures.all()) {
+        const found = await card.boundingBox();
+        const still = await card.locator('[class*="pictureCardPicture"]').boundingBox();
+        const words = await card.getByTestId('event-card-words').boundingBox();
+        if (!found || !still || !words) continue;
         boxes.push(found);
-        expect(Math.abs(found.height - (found.width * 9) / 16)).toBeLessThan(2);
+        expect(Math.abs(still.height - (still.width * 9) / 16)).toBeLessThan(2);
+        expect(Math.abs(still.width - 128)).toBeLessThan(2);
+        expect(Math.abs(found.height - still.height)).toBeLessThan(2);
+        expect(found.height).toBeGreaterThanOrEqual(44);
         expect(found.x).toBeGreaterThan(barBox.x + barBox.width);
         expect(found.x + found.width).toBeLessThanOrEqual(size.width);
-        // As wide as `--size-phone-picture` (160 px) where there is room, as at 390 and 360.
-        expect(Math.abs(found.width - 160)).toBeLessThan(2);
+        // The words beside the picture, whole: the kind, the time and how long.
+        expect(words.x).toBeGreaterThanOrEqual(still.x + still.width);
+        expect(words.x + words.width).toBeLessThanOrEqual(found.x + found.width + 1);
+        await expect(card.getByTestId('event-card-words')).toContainText(/\d:\d\d:\d\d/);
       }
       // At least two pictures apart, so the check below checks something.
       expect(boxes.length).toBeGreaterThanOrEqual(2);
