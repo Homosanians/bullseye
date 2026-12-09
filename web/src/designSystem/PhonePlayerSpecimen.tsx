@@ -18,6 +18,7 @@ import {
   Target,
   User,
   Volume2,
+  Car,
   ZoomIn,
   type LucideIcon,
 } from 'lucide-react';
@@ -140,16 +141,40 @@ function Head({ playback }: { playback: boolean }) {
   );
 }
 
+/**
+ * An event card beside the scale: the picture, and its words beside it. One button; the card the
+ * playhead lies in is marked (`aria-current`).
+ */
+function Card({
+  top,
+  current = false,
+  children,
+}: {
+  top: string;
+  current?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <span className={s.card} style={{ top }} aria-current={current ? 'true' : undefined}>
+      <span className={`${s.picture} ${s.cardPicture}`} />
+      <span className={s.cardWords}>{children}</span>
+    </span>
+  );
+}
+
 function Scroller({
   playback = false,
   capsule = false,
   floating = false,
+  bare = false,
 }: {
   playback?: boolean;
   /** The Don't: the steps, play/pause and the speed laid on the tape. */
   capsule?: boolean;
   /** The Don't: LIVE, the zoom and the calendar over the tape, and a round Live over its foot. */
   floating?: boolean;
+  /** The Don't: bare pictures, no words, too small to hit (before the cards). */
+  bare?: boolean;
 }) {
   return (
     <>
@@ -164,7 +189,34 @@ function Scroller({
         <span className={s.mark} style={{ top: '52%' }}>
           <Icon icon={User} size="sm" />
         </span>
-        <span className={`${s.picture} ${s.thumb}`} style={{ top: '52%' }} />
+        <span className={s.mark} style={{ top: '78%' }}>
+          3
+        </span>
+        {bare ? (
+          <>
+            <span className={`${s.picture} ${s.thumb}`} style={{ top: '52%' }} />
+            <span className={`${s.picture} ${s.thumb}`} style={{ top: '78%' }}>
+              <span className={s.more}>+2</span>
+            </span>
+          </>
+        ) : (
+          <>
+            <Card top="52%" current={playback}>
+              <span className={s.cardKind}>
+                <Icon icon={User} size="sm" /> Person
+              </span>
+              <span className={s.cardLine}>{playback ? '14:21:32' : '14:28:10'}</span>
+              <span className={s.cardLine}>12 s</span>
+            </Card>
+            <Card top="78%">
+              <span className={s.cardKind}>
+                <Icon icon={User} size="sm" />
+                <Icon icon={Car} size="sm" /> 3 events
+              </span>
+              <span className={s.cardLine}>{playback ? '14:12:05' : '14:19:44'}</span>
+            </Card>
+          </>
+        )}
         <span className={s.playhead} />
         <span className={s.playheadPill}>{playback ? '14:21:40' : '14:32:05'}</span>
         {capsule ? (
@@ -365,6 +417,17 @@ function FloatingOverTape() {
   );
 }
 
+/** Before the cards (2026-12-09): bare pictures beside the scale, no words, too small to hit. */
+function BarePictures() {
+  return (
+    <Phone label="Bare event pictures">
+      <Picture />
+      <Row playback />
+      <Scroller playback bare />
+    </Phone>
+  );
+}
+
 /** One camera on a phone held upright, v4. */
 export function PhonePlayerSpecimen() {
   return (
@@ -407,6 +470,16 @@ export function PhonePlayerSpecimen() {
         bad={{
           example: <FloatingOverTape />,
           why: 'two Live controls, a LIVE pill and a round Live button, and the zoom and the day floating over the tape’s pictures.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: <Playback />,
+          why: 'each event a card beside the scale: its picture, then the kind, the time and how long it lasted; one tap anywhere on it plays the event; the card the playhead is in is marked; a crowd folds into one card with its count and kinds.',
+        }}
+        bad={{
+          example: <BarePictures />,
+          why: 'bare pictures with no words, too small to hit: which kind, when and how long are left to guess, and "+2" hides the rest.',
         }}
       />
       <DoDont

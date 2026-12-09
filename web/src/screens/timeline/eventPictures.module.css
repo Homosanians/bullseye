@@ -87,6 +87,8 @@
  */
 .pictureStrip {
   --strip-gutter: calc(var(--space-6) + var(--space-4));
+  /* The widest a picture is where the strip has the room (TimeScroller reads it). */
+  --strip-picture-cap: var(--size-phone-picture);
 
   position: relative;
   z-index: 1;
@@ -102,11 +104,13 @@
 }
 
 /*
- * A phone held upright (the scroller's `data-phone`): the pictures a group's
- * gap from the scale, and the rest of the width theirs (TimeScroller reads this gutter to size them).
+ * A phone held upright (the scroller's `data-phone`): event cards a group's gap from the scale,
+ * each a picture `--size-phone-card-picture` wide and its words in the rest of the width
+ * (TimeScroller reads this gutter and cap to size the pictures).
  */
 [data-phone] .pictureStrip {
   --strip-gutter: var(--space-group);
+  --strip-picture-cap: var(--size-phone-card-picture);
 }
 
 .pictureConnector {
@@ -195,4 +199,95 @@
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-bold);
   pointer-events: none;
+}
+
+/*
+ * An event card (a phone held upright): the picture, and its words beside it in the rest of the
+ * strip's width. One button, as high as its picture (16:9, at least a finger's target), so the
+ * placement that keeps pictures apart keeps the cards apart. It never grows: a phone has no hover.
+ */
+.pictureCard {
+  position: absolute;
+  right: 0;
+  left: var(--strip-gutter);
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: calc(var(--strip-thumb-width) * 9 / 16);
+  min-height: var(--size-touch-target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The current card (the playhead lies in its event): the accent edge on the accent's tint. */
+.pictureCard[aria-current='true'] {
+  background: var(--color-accent-subtle);
+}
+
+.pictureCard[aria-current='true']::after {
+  position: absolute;
+  inset: 0;
+  border: var(--border-width) solid var(--color-accent);
+  border-radius: inherit;
+  content: '';
+  pointer-events: none;
+}
+
+.pictureCard:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: -2px;
+}
+
+.pictureCardPicture {
+  flex: none;
+  display: block;
+  width: var(--strip-thumb-width);
+  overflow: hidden;
+  border-radius: var(--radius-control);
+}
+
+.pictureCardWords {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding-right: var(--space-1);
+}
+
+.pictureCardKind {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-md);
+}
+
+.pictureCardName,
+.pictureCardCamera,
+.pictureCardLine {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pictureCardCamera {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-sm);
+}
+
+.pictureCardLine {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--line-height-sm);
 }

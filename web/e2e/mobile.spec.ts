@@ -332,8 +332,12 @@ for (const size of [
     const track = await page.getByTestId('track').first().boundingBox();
     if (!track) throw new Error('no box');
     expect(chipBox.x).toBeGreaterThan(track.x + track.width);
-    // In the free column at the right edge: it covers no picture.
-    for (const picture of await scroller.getByTestId('event-thumb').all()) {
+    // At the right edge, right of the cards' pictures: it covers no picture (a card's words, where
+    // one is level with it).
+    for (const picture of await scroller
+      .getByTestId('event-thumb')
+      .locator('[class*="pictureCardPicture"]')
+      .all()) {
       const shown = await picture.boundingBox();
       if (!shown) continue;
       const apart =

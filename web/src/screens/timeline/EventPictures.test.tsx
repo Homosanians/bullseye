@@ -433,7 +433,7 @@ test('on a phone dense events fold into one card that says how many and of which
   });
 });
 
-test("the grid's phone cards say whose camera each event is", async () => {
+test("the grid's phone cards say whose camera each event is", () => {
   phoneSizes();
   const clock = new ZoneClock('UTC');
   const events = [event('a', 20), event('b', 40, { cameraId: 'side' })];
