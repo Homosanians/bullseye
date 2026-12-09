@@ -46,8 +46,9 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # A newer push to main replaces the build in progress; a release build always finishes.
-  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+  # A build in progress always finishes, so a merge never throws away an image half built on the one runner.
+  # Only a waiting build is replaced: GitHub keeps the newest pending run in the group and cancels the older one.
+  cancel-in-progress: false
 
 permissions:
   contents: read
