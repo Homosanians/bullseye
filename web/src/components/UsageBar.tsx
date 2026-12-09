@@ -231,7 +231,11 @@ export function UsageBar({
               <div className={styles.popoverList} aria-hidden="true">
                 {segments.map((segment) => (
                   <div key={segment.key} className={styles.popoverRow}>
-                    <UsageDot {...segment} />
+                    <UsageDot
+                      color={segment.color}
+                      hatched={segment.hatched}
+                      events={segment.events}
+                    />
                     <span>{segment.label}</span>
                     <span className={styles.figure}>{format(segment.value)}</span>
                     {segment.detail && <span className={styles.detail}>{segment.detail}</span>}
@@ -252,7 +256,7 @@ export function UsageBar({
       <ul className={styles.legend} aria-hidden="true">
         {segments.map((segment) => (
           <li key={segment.key}>
-            <UsageDot {...segment} />
+            <UsageDot color={segment.color} hatched={segment.hatched} events={segment.events} />
             {segment.label}: {format(segment.value)}
           </li>
         ))}
