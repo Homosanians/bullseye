@@ -836,7 +836,7 @@
   /* The name keeps its room while the state's words give way; a long one ends in an ellipsis. */
   .tile:not(.tileStaged) .tileCaption .tileName {
     flex-shrink: 0;
-    max-width: 100%;
+    max-width: calc(100% - var(--size-dot) - var(--space-1));
   }
 
   .tile:not(.tileStaged) .tileCaption .tileLink {
@@ -2402,6 +2402,11 @@ a.cardStorage:hover {
       inset: 0 0 calc(var(--size-chip) - var(--size-touch-target))
         calc(var(--size-chip) - var(--size-touch-target));
       content: '';
+    }
+
+    /* A follow's badge under the zoom badge clears the ×'s target too. */
+    .tile:not(.tileStaged):has(.zoomBadge) [data-follow-group] {
+      top: calc(2 * var(--space-1) + var(--size-touch-target));
     }
   }
 }
