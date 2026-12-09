@@ -20,6 +20,8 @@ line_of() { grep -nF -- "$1" <<<"$code" | head -n 1 | cut -d: -f1; }
 # One image path per file, lowercase as GHCR needs, used by the tags and the signature alike.
 check "the image path is one variable" grep -qx '  IMAGE: ghcr.io/homosanians/bullseye' <<<"$code"
 check "the metadata action takes the variable" has 'images: ${{ env.IMAGE }}'
+# A merge never throws away an image half built on the one runner: the build in progress always finishes.
+check "a build in progress is never cancelled" grep -qx '  cancel-in-progress: false' <<<"$code"
 if [ "$(grep -c 'ghcr\.io/' <<<"$code")" -eq 1 ]; then pass "no other literal image path"; else fail "no other literal image path"; fi
 
 # Every action pinned to a full commit, not a tag that can move.
