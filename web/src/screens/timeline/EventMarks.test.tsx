@@ -109,6 +109,9 @@ function scroller({ answer, hold, props = {}, size = 624, entry }: Setup = {}) {
   return { ...view, onPlayAt, sockets, asked };
 }
 
+/** A box's name, and the count of its marks in view where it has one: "Person, Camera analytics (2)". */
+const counted = (name: string) => new RegExp(`^${name}( \\(\\d+\\))?$`);
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
@@ -267,7 +270,7 @@ test('The_filter_menu_hides_Bullseye_detections_on_their_own', async () => {
   const sources = () => screen.queryAllByTestId('event-mark').map((one) => one.dataset.source);
   await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
   const menu = screen.getByRole('dialog', { name: 'Event marks' });
-  const box = (name: string) => within(menu).getByRole('checkbox', { name });
+  const box = (name: string) => within(menu).getByRole('checkbox', { name: counted(name) });
   // The group's own box is its Show all.
   await userEvent.click(box('Bullseye detections'));
   expect(sources()).toEqual(['onvif_profile_m']);
@@ -404,7 +407,7 @@ test('The_filter_menu_hides_a_source_and_shows_it_again', async () => {
 
   await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
   const menu = screen.getByRole('dialog', { name: 'Event marks' });
-  const box = (name: string) => within(menu).getByRole('checkbox', { name });
+  const box = (name: string) => within(menu).getByRole('checkbox', { name: counted(name) });
   await userEvent.click(box('Person, Camera analytics'));
   expect(person()).toHaveLength(0);
   // The button says in a number that something is hidden.
@@ -449,7 +452,7 @@ test('After_the_group_box_clears_the_group_a_tick_on_one_kind_shows_that_kind_al
   expect(new Set(kinds())).toEqual(new Set(['motion', 'tamper']));
   await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
   const menu = screen.getByRole('dialog', { name: 'Event marks' });
-  const box = (name: string) => within(menu).getByRole('checkbox', { name });
+  const box = (name: string) => within(menu).getByRole('checkbox', { name: counted(name) });
   const all = box('Camera alarms');
   const motion = () => box('Motion, Camera alarms');
   const tamper = () => box('Tamper, Camera alarms');
@@ -528,12 +531,20 @@ test('The_marks_menu_counts_the_marks_in_view_of_each_kind', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
   const menu = screen.getByRole('dialog', { name: 'Event marks' });
   const row = (name: string) =>
-    within(menu).getByRole('checkbox', { name }).closest('[data-mark-kind]') as HTMLElement;
+    within(menu)
+      .getByRole('checkbox', { name: counted(name) })
+      .closest('[data-mark-kind]') as HTMLElement;
   expect(row('Person, Camera analytics')).toHaveTextContent(/2$/);
   expect(row('Vehicle, Bullseye detections')).toHaveTextContent(/1$/);
+  // A screen reader hears the count too.
+  expect(
+    within(menu).getByRole('checkbox', { name: 'Person, Camera analytics (2)' }),
+  ).toBeInTheDocument();
   // A kind with no marks in view says 0, and the count stays when its kind is unticked.
   expect(row('Animal, Bullseye detections')).toHaveTextContent(/0$/);
-  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Person, Camera analytics' }));
+  await userEvent.click(
+    within(menu).getByRole('checkbox', { name: counted('Person, Camera analytics') }),
+  );
   expect(row('Person, Camera analytics')).toHaveTextContent(/2$/);
 });
 
@@ -543,11 +554,13 @@ test('The_marks_menu_has_one_Show_all_while_something_is_hidden', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Event marks' }));
   const menu = screen.getByRole('dialog', { name: 'Event marks' });
   expect(within(menu).queryByRole('button', { name: 'Show all' })).toBeNull();
-  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Camera alarms' }));
-  await userEvent.click(within(menu).getByRole('checkbox', { name: 'Person, Camera analytics' }));
+  await userEvent.click(within(menu).getByRole('checkbox', { name: counted('Camera alarms') }));
+  await userEvent.click(
+    within(menu).getByRole('checkbox', { name: counted('Person, Camera analytics') }),
+  );
   await userEvent.click(within(menu).getByRole('button', { name: 'Show all' }));
-  expect(within(menu).getByRole('checkbox', { name: 'Camera alarms' })).toBeChecked();
-  expect(within(menu).getByRole('checkbox', { name: 'Camera analytics' })).toBeChecked();
+  expect(within(menu).getByRole('checkbox', { name: counted('Camera alarms') })).toBeChecked();
+  expect(within(menu).getByRole('checkbox', { name: counted('Camera analytics') })).toBeChecked();
   expect(screen.getByRole('button', { name: 'Event marks' })).toBeInTheDocument();
 });
 

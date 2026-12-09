@@ -12,6 +12,9 @@ import { TimeScroller, type TimeScrollerProps } from '../TimeScroller';
 
 const NAMES: Record<string, string> = { gate: 'Gate', yard: 'Yard' };
 
+/** A box's name, and the count of its marks in view where it has one. */
+const counted = (name: string) => new RegExp(`^${name}( \\(\\d+\\))?$`);
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(FAKE_NOW);
@@ -168,7 +171,7 @@ test("the feed's list keeps to the kinds the timeline's event filter shows", asy
   await userEvent.click(await screen.findByRole('button', { name: 'Event marks' }));
   const dialog = screen.getByRole('dialog', { name: 'Event marks' });
   await userEvent.click(
-    within(dialog).getByRole('checkbox', { name: 'Person, Bullseye detections' }),
+    within(dialog).getByRole('checkbox', { name: counted('Person, Bullseye detections') }),
   );
   await userEvent.keyboard('{Escape}');
   await userEvent.click(screen.getByRole('tab', { name: 'Feed' }));
