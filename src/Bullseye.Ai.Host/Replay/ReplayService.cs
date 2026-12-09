@@ -159,7 +159,7 @@ public sealed class ReplayService
             ReplayJob job;
             try
             {
-                job = new ReplayJob(request, settings, _reader, _decoders(request.HwDecode), _worker, width, role, _time, _logger, Watch) { Detector = detector };
+                job = new ReplayJob(request, settings, _reader, _decoders(request.HwDecode), _worker, width, role, _time, _logger, Watch) { Detector = detector, Picture = _liveFormat(request.Camera.CameraId)?.Picture };
             }
             catch
             {

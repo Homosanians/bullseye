@@ -137,6 +137,16 @@ public sealed class MediaControl
     }
 
     /// <summary>
+    /// The picture size of a camera's main stream as its running pipeline last saw it, null when it runs no main stream or
+    /// has shown no keyframe yet: the shape the analysis gives the camera's sub stream. Reads only; subscribes to nothing.
+    /// </summary>
+    internal PictureSize? MainPictureOf(string cameraId)
+    {
+        StreamPipeline? pipeline = _core.Streams.FirstOrDefault(candidate => string.Equals(candidate.CameraId, cameraId, StringComparison.Ordinal) && candidate.Role == StreamRole.Main);
+        return pipeline?.Picture is { } picture ? new PictureSize(picture.Width, picture.Height) : null;
+    }
+
+    /// <summary>
     /// Applies <paramref name="desired"/> and, when it was applied, saves what runs. A configuration whose shared part
     /// cannot be run is refused whole (<see cref="ArgumentException"/>); a camera that cannot be run is refused alone, in
     /// the reply. A save that fails is logged and does not undo the apply: the configuration runs.

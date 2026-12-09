@@ -23,4 +23,21 @@ public sealed record StreamFormat(string Codec, int Width, int Height, ReadOnlyM
     public const string H264 = "h264";
 
     public const string H265 = "h265";
+
+    /// <summary>
+    /// The picture as the camera frames it, when known: the main stream's size. A sub stream may squeeze it into other pixels
+    /// (704 x 576 for a 16:9 picture, with no aspect said in the stream); the analysis frame takes this shape, not the pixels'.
+    /// Null: the stream's own pixels are the shape.
+    /// </summary>
+    public PictureShape? Picture { get; init; }
+
+    /// <summary>Height over width of the frame the analysis decodes to: the picture's when known, else the pixels'.</summary>
+    public double Aspect => Picture is { Width: > 0, Height: > 0 } picture ? picture.Aspect : (double)Height / Width;
+}
+
+/// <summary>A picture's shape: its width and height, in pixels or any unit with square pixels.</summary>
+public readonly record struct PictureShape(int Width, int Height)
+{
+    /// <summary>Height over width.</summary>
+    public double Aspect => (double)Height / Width;
 }

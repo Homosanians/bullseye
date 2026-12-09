@@ -235,7 +235,10 @@ public sealed class FeedClient : IAsyncDisposable, IFeedSource
         codec.Width,
         codec.Height,
         codec.ConfigurationRecord.ToByteArray(),
-        [.. codec.AnnexbParameterSets.Select(set => (ReadOnlyMemory<byte>)set.ToByteArray())]);
+        [.. codec.AnnexbParameterSets.Select(set => (ReadOnlyMemory<byte>)set.ToByteArray())])
+    {
+        Picture = codec.PictureWidth > 0 && codec.PictureHeight > 0 ? new PictureShape(codec.PictureWidth, codec.PictureHeight) : null,
+    };
 
     private void Finish(CameraFeed feed, string reason)
     {
