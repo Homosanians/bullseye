@@ -109,6 +109,27 @@ raise_marker() { mkdir -p "$sandbox/data/ai" && : > "$(marker)"; }
 both_hosts_run() { has_lines "$sandbox/logs/media.starts" 1 && has_lines "$sandbox/logs/control.starts" 1; }
 alive() { kill -0 "$1" 2>/dev/null; }
 
+# The supervisor's own log file, and the shape of each of its lines: t, l, c, m, p, as the hosts' files have them.
+supervisor_file() { echo "$sandbox/data/logs/supervisor.jsonl"; }
+line_shape='^\{"t":"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}Z","l":"(INFO|WARN)","c":"Bullseye\.Supervisor","m":"([^"\\]|\\.)*","p":\{.*\}\}$'
+
+# json_lines <file>: every line has the shape above and, where jq or python3 is at hand, parses as JSON.
+json_lines() {
+  [ -s "$1" ] || { echo "     $1 is missing or empty" >&2; return 1; }
+  if grep -Evq "$line_shape" "$1"; then
+    echo "     not the shape: $(grep -Ev "$line_shape" "$1" | head -1)" >&2
+    return 1
+  fi
+  if command -v jq >/dev/null 2>&1; then
+    jq -e . "$1" >/dev/null || return 1
+  elif command -v python3 >/dev/null 2>&1 && python3 -c '' 2>/dev/null; then
+    python3 -c 'import sys, json; [json.loads(l) for l in sys.stdin]' < "$1" || return 1
+  fi
+}
+
+# checksums <dir>: one line per file below the directory, its path and its checksum, sorted.
+checksums() { (cd "$1" && find . -type f -exec cksum {} + | sort -k3); }
+
 The_ai_host_does_not_start_while_the_marker_is_absent() {
   start_supervisor
   wait_for 10 both_hosts_run || fail "the media core and the control plane did not start"
@@ -143,6 +164,7 @@ Removing_the_marker_stops_the_ai_host_by_its_pid() {
   grep -q 'stopped because its marker' "$sandbox/supervisor.log" || fail "the supervisor did not say why"
   ! grep -q 'starting it again' "$sandbox/supervisor.log" || fail "a stop for the marker was treated as a crash"
   [ ! -s "$sandbox/state/bullseye-ai.pid" ] || fail "the pid file still names a process that is gone"
+  grep -q '"Host":"ai","Event":"end","ExitCode":0,"Meaning":"stopped in order"' "$(supervisor_file)" || fail "the end for the marker is not in the file"
   # It comes back with the marker.
   raise_marker
   wait_for 6 has_lines "$sandbox/logs/ai.starts" 2 || fail "the AI host did not start again"
@@ -254,6 +276,77 @@ The_media_core_failing_still_decides_the_exit_code() {
   [ "$stop_code" = 1 ] || fail "the supervisor exited $stop_code, not the media core's 1"
 }
 
+The_supervisor_writes_its_lines_as_json() {
+  start_supervisor
+  wait_for 10 both_hosts_run || fail "the hosts did not start"
+  stop_supervisor
+  [ -d "$sandbox/data/logs/crash" ] || fail "no crash folder for the crash reports"
+  json_lines "$(supervisor_file)" || fail "a line is not JSON of the hosts' shape"
+  grep -q '"m":"starting the media core and the control plane; the AI host runs while [^"]*/data/ai/run exists","p":{}' "$(supervisor_file)" \
+    || fail "the first line is not there with an empty p"
+  grep -q '"l":"INFO","c":"Bullseye.Supervisor","m":"stopping","p":{}' "$(supervisor_file)" || fail "the stop is not there"
+  [ "$(grep -c 'Bullseye.Supervisor: ' "$sandbox/supervisor.log")" = "$(wc -l < "$(supervisor_file)")" ] \
+    || fail "the console and the file do not have the same lines"
+}
+
+The_supervisor_records_each_start_and_end() {
+  echo 'mode=exit; code=3' > "$sandbox/logs/ai.mode"
+  raise_marker
+  start_supervisor
+  wait_for 12 has_lines "$sandbox/logs/ai.starts" 2 || fail "the AI host was not started again"
+  wait_for 10 both_hosts_run || fail "the hosts did not start"
+  stop_supervisor
+  file="$(supervisor_file)"
+  json_lines "$file" || fail "a line is not JSON of the hosts' shape"
+  ai_pid="$(head -1 "$sandbox/logs/ai.starts")"
+  grep -q "\"m\":\"the AI host started (pid $ai_pid)\",\"p\":{\"Host\":\"ai\",\"Event\":\"start\",\"Pid\":$ai_pid}" "$file" \
+    || fail "the AI host's first start is not there with its pid"
+  [ "$(grep -c '"Host":"ai","Event":"start"' "$file")" -ge 2 ] || fail "not every start of the AI host is there"
+  grep -q '"l":"WARN",.*"p":{"Host":"ai","Event":"end","ExitCode":3,"Meaning":"ended abnormally"}' "$file" || fail "the AI host's end is not there"
+  for host in media control; do
+    [ "$(grep -c "\"Host\":\"$host\",\"Event\":\"start\"" "$file")" = 1 ] || fail "$host did not start exactly once"
+    grep -q "\"l\":\"INFO\",.*\"p\":{\"Host\":\"$host\",\"Event\":\"end\",\"ExitCode\":0,\"Meaning\":\"stopped in order\"}" "$file" \
+      || fail "$host's end at the stop is not there"
+  done
+}
+
+Past_ten_mib_the_supervisor_file_moves_to_supervisor_1_and_nothing_else_is_touched() {
+  logs="$sandbox/data/logs"
+  mkdir -p "$logs/crash" "$sandbox/before"
+  truncate -s 10485761 "$logs/supervisor.jsonl"
+  echo older > "$logs/supervisor.1.jsonl"
+  echo oldest > "$logs/supervisor.2.jsonl"
+  echo media > "$logs/media.jsonl"
+  echo media-old > "$logs/media.1.jsonl"
+  echo notes > "$logs/notes.txt"
+  echo dump > "$logs/crash/media.1.1.dmp"
+  echo report > "$logs/crash/media.1.1.dmp.crash.json"
+  live="$(cksum < "$logs/supervisor.jsonl")"
+  checksums "$logs" | grep -v '/supervisor\.' > "$sandbox/before/others"
+  start_supervisor
+  wait_for 10 both_hosts_run || fail "the hosts did not start"
+  stop_supervisor
+  [ "$(cksum < "$logs/supervisor.1.jsonl")" = "$live" ] || fail "supervisor.1.jsonl is not the file that passed the limit"
+  [ "$(wc -c < "$logs/supervisor.jsonl")" -lt 10485760 ] || fail "the live file was not started again"
+  json_lines "$logs/supervisor.jsonl" || fail "the new live file is not JSON lines"
+  [ "$(cat "$logs/supervisor.2.jsonl")" = oldest ] || fail "supervisor.2.jsonl was touched"
+  [ "$(checksums "$logs" | grep -v '/supervisor\.')" = "$(cat "$sandbox/before/others")" ] || fail "another file was touched"
+  [ "$(find "$logs" -type f | wc -l)" = 9 ] || fail "files came or went: $(find "$logs" -type f)"
+}
+
+A_folder_named_supervisor_1_is_left_alone_and_the_live_file_grows() {
+  logs="$sandbox/data/logs"
+  mkdir -p "$logs/supervisor.1.jsonl"
+  echo kept > "$logs/supervisor.1.jsonl/inside"
+  truncate -s 10485761 "$logs/supervisor.jsonl"
+  start_supervisor
+  wait_for 10 both_hosts_run || fail "the hosts did not start"
+  stop_supervisor
+  [ "$(ls -A "$logs/supervisor.1.jsonl")" = inside ] || fail "something was moved into the folder"
+  [ "$(cat "$logs/supervisor.1.jsonl/inside")" = kept ] || fail "the folder's file was touched"
+  [ "$(wc -c < "$logs/supervisor.jsonl")" -gt 10485761 ] || fail "the lines did not go on to the live file"
+}
+
 tests=(
   The_ai_host_does_not_start_while_the_marker_is_absent
   The_ai_host_starts_within_two_seconds_of_the_marker_with_a_one_second_poll
@@ -267,6 +360,10 @@ tests=(
   The_run_directory_is_made_for_its_owner_only_before_any_host_starts
   The_stop_ends_the_ai_host_first_and_its_exit_code_is_not_the_supervisors
   The_media_core_failing_still_decides_the_exit_code
+  The_supervisor_writes_its_lines_as_json
+  The_supervisor_records_each_start_and_end
+  Past_ten_mib_the_supervisor_file_moves_to_supervisor_1_and_nothing_else_is_touched
+  A_folder_named_supervisor_1_is_left_alone_and_the_live_file_grows
 )
 
 for test in "${tests[@]}"; do
