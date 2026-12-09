@@ -185,3 +185,19 @@ test('a picture partly past an end is still drawn, to be cut by the scroller’s
 test('a scale shorter than one picture shows none', () => {
   expect(placeThumbs(busy, VIEW, 50, 96)).toEqual([]);
 });
+
+test('a group carries every event it shows or counts, so a card can say how many and of which kinds', () => {
+  // Ten pixels a minute; a phone's card is 72 px high: 20, 21 and 22 minutes ago share one card.
+  const vehicle = { ...event('v', 21), kind: 'vehicle' };
+  const placed = placeThumbs(
+    [event('a', 22), vehicle, event('c', 20), event('d', 40)],
+    VIEW,
+    600,
+    72,
+  );
+  expect(placed.map((one) => [one.event.id, one.events.map((each) => each.id).sort()])).toEqual([
+    ['d', ['d']],
+    ['a', ['a', 'c', 'v']],
+  ]);
+  for (const one of placed) expect(one.events).toHaveLength(one.hidden + 1);
+});
