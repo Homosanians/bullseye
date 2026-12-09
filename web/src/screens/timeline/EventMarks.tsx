@@ -548,7 +548,8 @@ export function EventMarksMenu({ hidden, onToggle, events, inView, scale }: Even
             </InfoTip>
           }
           actions={
-            hidden.size > 0 ? (
+            // As the badge: only while a box is unticked (a key of a kind no longer offered is not).
+            unticked > 0 ? (
               <Button
                 variant="link"
                 onClick={() => {

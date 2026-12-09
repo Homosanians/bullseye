@@ -1143,12 +1143,13 @@ export function TimeScroller({
   const toMs = view.topMs;
   const eventsInView = useMemo(
     () =>
+      // An event still going on runs to now, which is never before the view's start.
       cameraEvents.filter(
         (event) =>
           Date.parse(event.start) <= toMs &&
-          (event.end === null ? now : Date.parse(event.end)) >= fromMs,
+          (event.end === null || Date.parse(event.end) >= fromMs),
       ),
-    [cameraEvents, fromMs, toMs, now],
+    [cameraEvents, fromMs, toMs],
   );
   // Where the strip has the room (a phone held upright, the full-width scroller under the picture
   // of an upright tablet) the pictures are bigger than the desktop column's but no wider than

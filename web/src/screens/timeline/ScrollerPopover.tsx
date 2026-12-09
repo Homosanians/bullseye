@@ -76,7 +76,7 @@ function Panel({ title, anchor, fallback, onClose, children, wide }: ScrollerPop
    * Set by a press that React passes up the panel's tree, before the page's own listener hears it:
    * a portal of the panel (an (i)'s tip, drawn in `<body>`) is outside it in the page, not here.
    */
-  const pressedInside = useRef(false);
+  const pressedInside = useRef<Event | null>(null);
   const [place, setPlace] = useState<{ top: number; left: number } | null>(null);
 
   /** The focus goes back to what opened the panel, or to the scale when that is gone. */
@@ -97,10 +97,7 @@ function Panel({ title, anchor, fallback, onClose, children, wide }: ScrollerPop
     };
     const onPointer = (event: PointerEvent) => {
       // A press inside the panel's own tree, a portal of it included (an (i)'s open tip).
-      if (pressedInside.current) {
-        pressedInside.current = false;
-        return;
-      }
+      if (pressedInside.current === event) return;
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (panel.current?.contains(target) || anchor.current?.contains(target)) return;
@@ -142,8 +139,8 @@ function Panel({ title, anchor, fallback, onClose, children, wide }: ScrollerPop
       className={styles.popover}
       data-wide={wide === true ? '' : undefined}
       style={place ?? { top: 0, left: 0, opacity: 0 }}
-      onPointerDown={() => {
-        pressedInside.current = true;
+      onPointerDown={(event) => {
+        pressedInside.current = event.nativeEvent;
       }}
       // Tab does not wander off into the page behind: past either end of the panel it closes
       // it, and the focus goes back to where it came from.
