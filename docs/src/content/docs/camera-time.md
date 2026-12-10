@@ -87,9 +87,11 @@ Two warnings may show above it:
   behind their own timestamps, often only in daylight when the picture is busy: their video runs
   0.2 to 1 % slow. Within a second of the server's clock, the recorder takes such a difference
   back very gently, so a short pause or burst of the camera's never shows. Past a second, it
-  follows the clock faster, the further off it is, by up to 10 %. A stream stays within a
-  second or two of the clock, and a camera's high- and low-quality streams show the same moment
-  at the same time even when each is off by its own amount. The log line "Video time has moved
+  follows the clock faster, the further off it is, by up to 10 %. A stream up to 1 % off stays
+  within about two seconds of the clock (one 5 to 10 % off, within a few seconds), and a camera's
+  high- and low-quality streams show the same moment at the same time even when each is off by
+  its own amount. A camera that only sends its frames late, in bursts, is not followed: the
+  frames that arrive on time show its clock keeps time. The log line "Video time has moved
   … ms from the clock" tells of such a camera. A camera set to trust its own timestamps
   (`cameras.timestamps` = `camera`) is only ever followed gently. Footage recorded before this
   was in place keeps the times it was recorded with.

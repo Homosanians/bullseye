@@ -37,6 +37,31 @@ public class TimelineFollowTests
     }
 
     [Fact]
+    public void A_camera_on_time_whose_frames_arrive_up_to_three_seconds_late_is_slewed_no_faster_than_500_ppm()
+    {
+        // On average its frames are 1.5 s late, but the least late of them is on time: its clock keeps time.
+        var camera = new DriftingCamera(jitter: 3 * TimeSpan.TicksPerSecond);
+
+        camera.Run(5 * 60 * FramesPerSecond);
+
+        long fiveMinutesAt500Ppm = 5L * 60 * 90_000 * 500 / 1_000_000;
+        Assert.Equal(0, camera.Jumps);
+        Assert.InRange(camera.TotalSlew, 0, fiveMinutesAt500Ppm + 1);
+    }
+
+    [Fact]
+    public void A_camera_slow_by_day_whose_frames_arrive_up_to_three_seconds_late_is_still_followed()
+    {
+        var camera = new DriftingCamera(jitter: 3 * TimeSpan.TicksPerSecond);
+
+        camera.Run(4 * FramesPerHour, DriftingCamera.FrameOfCameraFastBy(-9_000));
+
+        // The bound of the steady camera, and the three seconds a frame may be late on top.
+        Assert.Equal(0, camera.Jumps);
+        Assert.True(camera.Last.Drift > TimeSpan.FromSeconds(-(1.3 + 0.45 + 0.18 + 3)), $"{camera.Last.Drift} from the clock.");
+    }
+
+    [Fact]
     public void The_two_streams_of_a_camera_whose_clock_runs_slow_by_day_show_the_same_moment_at_the_same_time()
     {
         // The same camera's main and sub streams, each slow at its own rate, through a working day.
