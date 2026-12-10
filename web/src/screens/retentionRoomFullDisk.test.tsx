@@ -1,3 +1,4 @@
+import { render } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import type { SettingData, StorageHealth, StreamEstimate } from '../api/types';
 import { gridOf } from './settings/retentionGrid';
@@ -9,6 +10,7 @@ import {
   limitOf,
   type CellNumbers,
 } from './settings/retentionNumbers';
+import { RetentionTimeline } from './settings/RetentionTimeline';
 
 /*
  * The owner's case (Retention, Keep footage By space, preset Standard, no age limit): nine cameras recording since
@@ -155,4 +157,61 @@ test('with an age limit the event log days do not bound the share: the age limit
   const { rows } = globalRows({ 'retention.max_days': 365 });
   expect(rows.eventLow.detail).toBe('37 of 11 to 365 d');
   expect(rows.eventHigh.detail).toBe('37 of 3 to 180 d');
+});
+
+/*
+ * The owner's storage bar reads Free 0 B, and the timeline's faint part said "Faint: room left" (2026-12-10). Nothing is
+ * free: the faint part is what a camera's share fits but its footage has not reached yet. A camera recording since
+ * Dec 7 on this full disk fits 11 d of low quality footage and keeps 1 d: its other 10 d are held now by footage over
+ * other cameras' shares, which goes first as its own grows. The words say what fits, never room that is left.
+ */
+const NEW_CAMERA: StreamEstimate[] = [
+  ...STREAMS.filter((each) => each.cameraId !== 'cam4'),
+  stream('cam4', 'main', 2000, 1000, 20, 1, 0.5),
+  stream('cam4', 'sub', 440, 40, 0, 1, null),
+];
+
+test('on a full disk the faint run says what more fits, never room left', () => {
+  const storage = { ...STORAGE, streams: NEW_CAMERA };
+  expect(storage.limitBytes - storage.usedBytes).toBe(0);
+  const camera = cameraNumbers({
+    id: 'cam4',
+    read: readOf(),
+    storage,
+    streams: NEW_CAMERA,
+    today: at,
+  });
+  if (camera === null) throw new Error('no numbers');
+  expect(camera.regularLow.now).toBeCloseTo(1, 6);
+  expect(camera.regularLow.fits).toBeCloseTo(11, 0);
+  const tips = laneTips(
+    'low',
+    ['regularLow', 'eventLow'],
+    camera.regularLow,
+    camera.eventLow,
+    null,
+    at,
+  );
+  expect(tips['low:run:regular-fits']).toEqual({
+    heading: 'Continuous, low quality',
+    line: 'Fits 10 d more',
+  });
+  expect(Object.values(tips).some((tip) => /room/i.test(tip.line))).toBe(false);
+});
+
+test('the legend calls the faint part what fits and is not kept yet', () => {
+  const camera = cameraNumbers({
+    id: 'cam4',
+    read: readOf(),
+    storage: { ...STORAGE, streams: NEW_CAMERA },
+    streams: NEW_CAMERA,
+    today: at,
+  });
+  if (camera === null) throw new Error('no numbers');
+  const { container } = render(<RetentionTimeline numbers={camera} today={at} />);
+  const keys = [...container.querySelectorAll('[data-legend] [data-key]')].map(
+    (key) => key.textContent,
+  );
+  expect(keys).toContain('Faint: fits, not kept yet');
+  expect(keys.join(' ')).not.toMatch(/room/i);
 });
