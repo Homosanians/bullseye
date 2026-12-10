@@ -495,7 +495,7 @@ export function laneTips(
       line = t('retentionTimeline.tip.span', {
         length: formatKeptLength(run.far - run.near),
         from: dateAt(run.far, today),
-        to: dateBack(run.near, today),
+        to: dateAt(run.near, today),
       });
     } else if (run.shade === 'now') {
       const length = formatKeptLength(run.far);

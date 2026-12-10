@@ -491,8 +491,8 @@ export function ageLimitEffect(
 }
 
 /**
- * The camera's age-limit line in the one format: "Room for 12 d, capped at 7 d", "Room for 7 d, the same as the limit",
- * "Room for 5 d, less than the limit"; under 48 h in hours. Null with no room or a limit the field refuses.
+ * The camera's age-limit line in the one format: "Fits 12 d, capped at 7 d", "Fits 7 d, the same as the limit",
+ * "Fits 5 d, less than the limit"; under 48 h in hours. Null with no room or a limit the field refuses.
  */
 export function ageLimitLine(room: number | null, cap: number | null): string | null {
   const effect = ageLimitEffect(room, cap);

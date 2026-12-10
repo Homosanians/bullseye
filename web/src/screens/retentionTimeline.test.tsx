@@ -240,7 +240,7 @@ test('no string of the app says "≈"', () => {
 /* ---------- Gate 4 reviews of PR 533 ---------- */
 
 test('the age limit decides with the one format: a room shown as the limit is not cut by it', () => {
-  // 7.4 d is shown "7 d": "Room for 7 d, capped at 7 d" would contradict itself.
+  // 7.4 d is shown "7 d": "Fits 7 d, capped at 7 d" would contradict itself.
   expect(ageLimitEffect(7.4, 7)).toEqual({ days: 7.4, capped: false, same: true });
   expect(ageLimitEffect(7.6, 7)).toEqual({ days: 7.6, capped: true, same: false });
   // Under 48 h the one format is hours: 1.4 d is 34 h, past a 1 d limit.
@@ -376,12 +376,12 @@ test('the rows and the lanes round alike: "12 of 29 d" reads from the date 12 da
 });
 
 test('the age-limit line: the same as the limit, capped, less, in days and in hours', () => {
-  expect(ageLimitLine(7.4, 7)).toBe('Room for 7 d, the same as the limit');
-  expect(ageLimitLine(12, 7)).toBe('Room for 12 d, capped at 7 d');
-  expect(ageLimitLine(5, 7)).toBe('Room for 5 d, less than the limit');
-  expect(ageLimitLine(1.4, 1)).toBe('Room for 34 h, capped at 1 d');
-  expect(ageLimitLine(1, 1)).toBe('Room for 24 h, the same as the limit');
-  expect(ageLimitLine(0.9, 1)).toBe('Room for 22 h, less than the limit');
+  expect(ageLimitLine(7.4, 7)).toBe('Fits 7 d, the same as the limit');
+  expect(ageLimitLine(12, 7)).toBe('Fits 12 d, capped at 7 d');
+  expect(ageLimitLine(5, 7)).toBe('Fits 5 d, less than the limit');
+  expect(ageLimitLine(1.4, 1)).toBe('Fits 34 h, capped at 1 d');
+  expect(ageLimitLine(1, 1)).toBe('Fits 24 h, the same as the limit');
+  expect(ageLimitLine(0.9, 1)).toBe('Fits 22 h, less than the limit');
   expect(ageLimitLine(null, 7)).toBeNull();
 });
 

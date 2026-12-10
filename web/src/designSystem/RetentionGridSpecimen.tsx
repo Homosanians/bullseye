@@ -87,7 +87,7 @@ function Demo({ start, presets = true }: { start: GridState; presets?: boolean }
  */
 function OutlinedBoxes() {
   const boxes = [
-    ['Continuous, high quality', 'Up to 12 h', 'Room for about 4 days'],
+    ['Continuous, high quality', 'Up to 12 h', 'Fits about 4 days'],
     ['Continuous, low quality', 'Max allocated', '≈ 38 days'],
     ['Events, high quality', 'Max allocated', '≈ 27 days'],
     ['Events, low quality', 'Max allocated', '≈ 27 days'],
