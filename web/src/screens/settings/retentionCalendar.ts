@@ -181,6 +181,15 @@ export function dateBack(
   return labelOf(addDays(now, -roundedDays(days)), now, zone);
 }
 
+/**
+ * The day footage `days` old began, in the zone: the calendar day of that moment, for what is kept now ("since Dec 8").
+ * Never its age rounded and stepped back from today (`dateBack`), which names the next day for footage from late
+ * evening read in the morning: 1.42 d rounds to 1.
+ */
+export function dateAt(days: number, today: number, zone: string | undefined = zoneNow()): string {
+  return labelOf(dayOf(today - days * 86_400_000, zone), dayOf(today, zone), zone);
+}
+
 /* ---------- Ticks ---------- */
 
 /** A tick on the calendar axis: how far back it stands, its date, and how its label is anchored. */
@@ -397,7 +406,7 @@ export function datedReach(numbers: KeptNumbers, today: number): string {
     says =
       numbers.now === null
         ? t('retentionTimeline.dated.notEstimated')
-        : t('retentionTimeline.dated.from', { now: date(numbers.now) });
+        : t('retentionTimeline.dated.from', { now: dateAt(numbers.now, today) });
   } else if (numbers.cap !== null) {
     says = t('retentionTimeline.dated.upTo', { cap: formatKeptLength(numbers.cap) });
   } else if (numbers.now === null) {
@@ -405,7 +414,10 @@ export function datedReach(numbers: KeptNumbers, today: number): string {
   } else if (roundedDays(numbers.now) >= roundedDays(limit)) {
     says = t('retentionTimeline.dated.back', { limit: date(limit) });
   } else {
-    says = t('retentionTimeline.dated.span', { now: date(numbers.now), limit: date(limit) });
+    says = t('retentionTimeline.dated.span', {
+      now: dateAt(numbers.now, today),
+      limit: date(limit),
+    });
   }
   return numbers.spaceShort === true ? t('retentionTimeline.spaceShort', { text: says }) : says;
 }
@@ -438,7 +450,7 @@ export function laneNote(regular: KeptNumbers, events: KeptNumbers, today: numbe
   const farthest = Math.max(...nows);
   // Under a day back a date would be today's: say the hours instead.
   if (farthest < 1) return last(farthest);
-  return t('retentionTimeline.lane.since', { date: dateBack(farthest, today) });
+  return t('retentionTimeline.lane.since', { date: dateAt(farthest, today) });
 }
 
 /** A drawn thing's tip (owner's copy budget: a short heading, one line of a figure, no sentences). */
@@ -482,7 +494,7 @@ export function laneTips(
       // Events beyond the regular footage: their own span, both ends dated.
       line = t('retentionTimeline.tip.span', {
         length: formatKeptLength(run.far - run.near),
-        from: dateBack(run.far, today),
+        from: dateAt(run.far, today),
         to: dateBack(run.near, today),
       });
     } else if (run.shade === 'now') {
@@ -491,7 +503,7 @@ export function laneTips(
       line =
         run.far < 1
           ? length
-          : t('retentionTimeline.tip.kept', { length, date: dateBack(run.far, today) });
+          : t('retentionTimeline.tip.kept', { length, date: dateAt(run.far, today) });
     } else {
       // How much more fits beyond what is kept now; "more" only after footage already kept.
       const length = formatKeptLength(run.far - run.near);
