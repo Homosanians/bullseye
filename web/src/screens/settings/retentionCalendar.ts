@@ -471,7 +471,7 @@ export function laneTipId(quality: 'high' | 'low', part: TipPart): string {
 
 /**
  * The tips of a lane's drawn things, by `laneTipId`: a solid regular run "4 d, since Nov 25"; a solid events run its
- * own span, "7 d, Nov 9 to Nov 16"; a faint run "Room for 9 d more"; a cap "Up to 12 h"; the shortest camera's line
+ * own span, "7 d, Nov 9 to Nov 16"; a faint run "Fits 9 d more"; a cap "Up to 12 h"; the shortest camera's line
  * its reach. The hatched older days and the Fixed-days target (its label says it) have none. Where Max allocated
  * events gain no days, the continuous runs add why ("4 d, since Nov 25. Share full at this camera's event rate").
  */
