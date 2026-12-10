@@ -844,9 +844,7 @@ test("a camera under a global Custom keeps four choices and says Global is the R
       .map((radio) => radio.closest('label')?.textContent),
   ).toEqual(['Global', 'Standard', 'Events only', 'Saver']);
   expect(presetRadio(grid(form), 'Global')).toBeChecked();
-  expect(
-    within(grid(form)).getByText('Global is the rows set on the Retention page'),
-  ).toBeVisible();
+  expect(within(grid(form)).getByText('Global is Custom, set on the Retention page')).toBeVisible();
 });
 
 test('a row set back to its global rule by hand leaves Global chosen: no override', async () => {

@@ -85,7 +85,7 @@ export interface RetentionGridProps {
    * cells then show what it inherits). Pressing it hands `onSelect` the return of them all to inheriting, never `onChange`.
    * A muted line under the track names the preset it inherits (`inherits`), "Global is Standard, set on the Retention
    * page.", and that preset is not offered again: picking it is following the global rows. Custom always stays, for the
-   * camera's own rows, but under a global Custom, which is Global itself then ("Global is the rows set on the Retention
+   * camera's own rows, but under a global Custom, which is Global itself then ("Global is Custom, set on the Retention
    * page"; a camera's own rows then choose no preset, their marks say them). The track keeps four short words, so it fits a phone whatever the Retention page has.
    */
   global?: { selected: boolean; onSelect: () => void; inherits: PresetName };
@@ -241,9 +241,7 @@ export function RetentionGrid({
       />
       {global && (
         <SettingNote className={styles.presetNote}>
-          {global.inherits === 'custom'
-            ? t('retentionGrid.preset.globalIsCustom')
-            : t('retentionGrid.preset.globalIs', { preset: presetName(global.inherits) })}
+          {t('retentionGrid.preset.globalIs', { preset: presetName(global.inherits) })}
         </SettingNote>
       )}
     </div>

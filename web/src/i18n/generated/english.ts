@@ -729,7 +729,6 @@ export const english = {
       preset: {
         global: 'Global',
         globalIs: 'Global is {preset}, set on the Retention page',
-        globalIsCustom: 'Global is the rows set on the Retention page',
         standard: 'Standard',
         eventsOnly: 'Events only',
         saver: 'Saver',
