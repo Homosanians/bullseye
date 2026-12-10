@@ -564,7 +564,7 @@ export function RetentionTimelineSpecimen() {
             </div>
           </>
         ),
-        why: 'a second estimate beside the timeline, worked out without the event share and said with "≈": two numbers for one thing that disagree. The timeline and the rows say "now of fits" once. And a camera just added left at "Not estimated yet" for its first hour while its streams arrive: the room left is known from what it records now.',
+        why: 'a second estimate beside the timeline, worked out without the event share and said with "≈": two numbers for one thing that disagree. The timeline and the rows say "now of fits" once. And a camera just added left at "Not estimated yet" for its first hour while its streams arrive: what fits is known from what it records now.',
       }}
     />
   );

@@ -614,7 +614,7 @@ test('the legend is three short keys at most, the marks one word each and only w
   const { container, unmount } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
   const keys = () =>
     [...container.querySelectorAll('[data-legend] [data-key]')].map((key) => key.textContent);
-  expect(keys()).toEqual(['Continuous', 'Events', 'Faint: room left', 'Cap']);
+  expect(keys()).toEqual(['Continuous', 'Events', 'Faint: fits, not kept yet', 'Cap']);
   unmount();
   const faintOnly: CellNumbers = {
     regularHigh: kept(null, 13),
@@ -849,11 +849,11 @@ test('a faint run tips how much more fits', async () => {
   const user = userEvent.setup();
   const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
   await user.hover(drawn(container, '[data-lane="high"] [data-run="regular-fits"]'));
-  expect(screen.getByText('Room for 9 d more')).toBeInTheDocument();
+  expect(screen.getByText('Fits 9 d more')).toBeInTheDocument();
   await user.hover(drawn(container, '[data-lane="high"] [data-run="events-fits"]'));
   expect(screen.getByText('Events, high quality')).toBeInTheDocument();
-  expect(screen.getByText('Room for 16 d more')).toBeInTheDocument();
-  expect(screen.queryByText('Room for 9 d more')).toBeNull();
+  expect(screen.getByText('Fits 16 d more')).toBeInTheDocument();
+  expect(screen.queryByText('Fits 9 d more')).toBeNull();
 });
 
 test('a cap tips "Up to" its length', async () => {
@@ -1014,7 +1014,7 @@ test('a provisional estimate draws its projection and says once, quietly, that i
   expect(screen.queryByText(/^Not estimated yet/)).toBeNull();
   expect(container.querySelectorAll('[aria-live="polite"]').length).toBe(1);
   expect(EARLY).not.toMatch(/·|…/);
-  // The room left is drawn as for any camera: a faint part of the lane.
+  // What more fits is drawn as for any camera: a faint part of the lane.
   expect(container.querySelector('[data-shade="fits"]')).not.toBeNull();
 });
 

@@ -17,7 +17,7 @@ import { RetentionTimeline } from './settings/RetentionTimeline';
  * Nov 1 on a full disk, events kept in a 25% share. A camera that records almost no events would take years to fill
  * its share, but under Automatic with no age limit a share's event footage lives only as long as the event log keeps
  * its event (`logs.event_days`, 90 d by default: EventFootage.Protection, EventLogPurge). Past that the footage is
- * continuous footage again and goes with it. The rows and the lane's "Room for" must stop at the event log's days.
+ * continuous footage again and goes with it. The rows and the lane's "Fits" must stop at the event log's days.
  */
 
 const DAY = 86_400_000;
@@ -132,7 +132,7 @@ test("the low quality lane's faint run offers the room up to the event log days,
   );
   expect(tips['low:run:events-fits']).toEqual({
     heading: 'Events, low quality',
-    line: 'Room for 53 d more',
+    line: 'Fits 53 d more',
   });
 });
 
@@ -194,7 +194,8 @@ test('on a full disk the faint run says what more fits, never room left', () => 
   );
   expect(tips['low:run:regular-fits']).toEqual({
     heading: 'Continuous, low quality',
-    line: 'Fits 10 d more',
+    // Its low quality records no events yet: the continuous run says why no events run follows it.
+    line: 'Fits 10 d more. No event rate measured yet',
   });
   expect(Object.values(tips).some((tip) => /room/i.test(tip.line))).toBe(false);
 });

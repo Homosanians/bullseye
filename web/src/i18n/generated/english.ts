@@ -763,7 +763,7 @@ export const english = {
       problemOf: '{cell}: {problem}',
       reset: 'Use the global value',
       resetName: 'Use the global value for {cell}',
-      info: 'How long each kind of footage is kept, continuous and event footage in high and low quality. A row reads now of fits, such as 5 of 23 d: the age of the oldest footage, then how long the space holds it; one number means full, a dash means the age is not known yet. On the Retention page each camera is worked out on its own and a row gives the shortest to the longest camera, such as 4 to 14 d. The timeline shows it back from today: solid is kept now, faint is the room left, and on the Retention page a lane gives the range across cameras.',
+      info: 'How long each kind of footage is kept, continuous and event footage in high and low quality. A row reads now of fits, such as 5 of 23 d: the age of the oldest footage, then how long the space holds it; one number means full, a dash means the age is not known yet. On the Retention page each camera is worked out on its own and a row gives the shortest to the longest camera, such as 4 to 14 d. The timeline shows it back from today: solid is kept now, faint is what fits but is not kept yet. Faint is not free space: on a full disk that space holds older footage now, of cameras over their share or continuous footage under the events share, and it goes first as this footage grows; and on the Retention page a lane gives the range across cameras.',
       noGain: {
         full: "Share full at this camera's event rate",
         fullCameras: "Share full at every camera's event rate",
@@ -796,7 +796,7 @@ export const english = {
       legend: {
         regular: 'Continuous',
         events: 'Events',
-        shades: 'Faint: room left',
+        shades: 'Faint: fits, not kept yet',
         cap: 'Cap',
         target: 'Set',
         compressed: 'Older',
@@ -836,8 +836,8 @@ export const english = {
       tip: {
         kept: '{length}, since {date}',
         span: '{length}, {from} to {to}',
-        room: 'Room for {length}',
-        roomMore: 'Room for {length} more',
+        room: 'Fits {length}',
+        roomMore: 'Fits {length} more',
         upTo: 'Up to {value}',
         withNote: '{line}. {note}',
       },
