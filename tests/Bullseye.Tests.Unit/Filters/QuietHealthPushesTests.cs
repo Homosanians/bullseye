@@ -86,6 +86,46 @@ public sealed class QuietHealthPushesTests
     }
 
     [Fact]
+    public async Task A_row_set_by_an_admin_following_its_level_paused_or_with_quiet_hours_is_kept()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        string admin = AdminId(host);
+        AsMade(host, admin, NotificationTriggers.RecordingDegraded);
+        AsMade(host, admin, NotificationTriggers.RecordingDegradedEnded);
+        AsMade(host, admin, NotificationTriggers.CameraStreamDownEnded);
+        AsMade(host, admin, NotificationTriggers.CameraStreamFlappingEnded);
+        Execute(host, $"UPDATE subscriptions SET set_by = 'admin' WHERE filter_id = '{SystemFilters.IdOf(NotificationTriggers.RecordingDegraded)}';");
+        Execute(host, $"UPDATE subscriptions SET follows_level = 1 WHERE filter_id = '{SystemFilters.IdOf(NotificationTriggers.RecordingDegradedEnded)}';");
+        Execute(host, $"UPDATE subscriptions SET paused_until_ms = 9000000000000 WHERE filter_id = '{SystemFilters.IdOf(NotificationTriggers.CameraStreamDownEnded)}';");
+        Execute(host, $"UPDATE subscriptions SET quiet_hours = '22:00-07:00' WHERE filter_id = '{SystemFilters.IdOf(NotificationTriggers.CameraStreamFlappingEnded)}';");
+        NotDone(host);
+
+        Assert.Equal(0, Run(host).Run());
+
+        Assert.Equal("push", Channels(host, admin, NotificationTriggers.RecordingDegraded));
+        Assert.Equal("push", Channels(host, admin, NotificationTriggers.RecordingDegradedEnded));
+        Assert.Equal("push", Channels(host, admin, NotificationTriggers.CameraStreamDownEnded));
+        Assert.Equal("push", Channels(host, admin, NotificationTriggers.CameraStreamFlappingEnded));
+    }
+
+    [Fact]
+    public async Task Before_the_health_filters_were_made_it_waits_and_takes_nothing()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        string admin = AdminId(host);
+        AsMade(host, admin, NotificationTriggers.RecordingDegraded);
+        NotDone(host);
+        Execute(host, $"DELETE FROM meta WHERE key = '{HealthSystemFilters.DoneKey}';");
+
+        Assert.Null(Run(host).Run());
+        Assert.Equal("push", Channels(host, admin, NotificationTriggers.RecordingDegraded));
+
+        // Once they were, the next start takes it.
+        Execute(host, $"INSERT INTO meta (key, value) VALUES ('{HealthSystemFilters.DoneKey}', '1');");
+        Assert.Equal(1, Run(host).Run());
+    }
+
+    [Fact]
     public async Task It_runs_once_so_a_row_the_admin_turns_back_on_stays()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

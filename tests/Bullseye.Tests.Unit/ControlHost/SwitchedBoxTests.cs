@@ -94,9 +94,9 @@ public sealed class SwitchedBoxTests
         // A viewer's defaults: camera offline by push, among others.
         Assert.Equal(["push"], subscriptions.Of(vic.Id, SystemFilters.IdOf(NotificationTriggers.CameraOffline))!.Channels);
 
-        // The admin's matrix through the old route: storage off, the recorder by push only. With the quieter health defaults most of a fresh
-        // admin's subscriptions mail too, so their normal level is push and e-mail and the recorder follows it: the route never sets a level's
-        // channels, so the recorder keeps going by them.
+        // The admin's matrix through the old route: storage off, the recorder by push only. Known limitation, not a wish: with the quieter
+        // health defaults most of a fresh admin's subscriptions mail too, so their normal level is push and e-mail and the recorder follows
+        // it, and this old route (no screen calls it) never sets a level's channels, so the recorder keeps going by them.
         JsonElement rows = JsonDocument.Parse(await host.Client.GetStringAsync("api/v1/notifications/rules")).RootElement.GetProperty("rules");
         object[] changed =
         [

@@ -148,6 +148,47 @@ public sealed class CameraGroupsTests : IDisposable
     }
 
     [Fact]
+    public void AFoldedStreamProblemStillHoldingAsTheGroupClearsIsToldThen()
+    {
+        _rig.Camera("a", withSub: true);
+        _rig.Camera("b", withSub: true);
+        _rig.Camera("c", withSub: true);
+        _rig.For(SystemEventWatch.PlannedStartLimit, [StreamRole.Main, StreamRole.Sub]);
+
+        _rig.Dead.UnionWith(["a", "b"]);
+        _rig.For(TimeSpan.FromMinutes(3), [StreamRole.Sub]);
+        string group = Assert.Single(Groups()).Id;
+        Assert.Equal(group, Assert.Single(_rig.Logged(), e => e.Kind == SystemEventKinds.RecordingDegraded && e.CameraId == "c").Data[HealthData.Group]);
+
+        // The two come back, the third's main stream stays down: the group clears, and the third is told then, once.
+        _rig.Dead.Clear();
+        _rig.For(TimeSpan.FromMinutes(2), [StreamRole.Sub]);
+
+        BoxEvent degraded = Assert.Single(_rig.Logged(), e => e.Kind == SystemEventKinds.RecordingDegraded && e.CameraId == "c" && e.EndUtc is null);
+        Assert.Equal(HealthData.AfterGroup, degraded.Data[HealthData.Told]);
+        Assert.Single(_rig.Bus.Changes, change => change.Event.CameraId == "c" && NotificationRules.TriggerOf(change) == NotificationTriggers.RecordingDegraded);
+    }
+
+    [Fact]
+    public void AStreamProblemLongAfterTheGroupBeganIsItsOwn()
+    {
+        _rig.Camera("a");
+        _rig.Camera("b");
+        _rig.Camera("c", withSub: true);
+        _rig.For(SystemEventWatch.PlannedStartLimit, [StreamRole.Main, StreamRole.Sub]);
+
+        // A dead switch holds a group for 10 minutes; then an unrelated camera loses its main stream.
+        _rig.Dead.UnionWith(["a", "b"]);
+        _rig.For(TimeSpan.FromMinutes(10), [StreamRole.Main, StreamRole.Sub]);
+        _rig.For(TimeSpan.FromMinutes(3), [StreamRole.Sub]);
+
+        Assert.Null(Assert.Single(Groups()).EndUtc);
+        BoxEvent degraded = Assert.Single(_rig.Logged(), e => e.Kind == SystemEventKinds.RecordingDegraded && e.CameraId == "c");
+        Assert.False(degraded.Data.ContainsKey(HealthData.Group));
+        Assert.Equal(HealthData.Yes, degraded.Data[HealthData.Told]);
+    }
+
+    [Fact]
     public void StragglerIsToldWhenGroupEnds()
     {
         Cameras("a", "b", "c", "d");

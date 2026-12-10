@@ -10,7 +10,7 @@ namespace Bullseye.Control.Host.Notifications;
 /// recovery is no news but from offline, so neither is pushed to an admin by default any more. A box made before them has its admins
 /// subscribed by push to those filters (<see cref="HealthSystemFilters"/> or the move to subscriptions made the rows). Once, in one transaction
 /// with the <c>meta</c> key <see cref="DoneKey"/>, each admin's subscription to one of them is removed when it is still exactly as the old
-/// defaults made it: set by its user, its own channels push only, never changed since it was made. Anything else is the user's choice and
+/// defaults made it: set by its user, its own channels push only, not paused, no quiet hours, never changed since it was made. Anything else is the user's choice and
 /// stays; so does anyone else's. It waits for <see cref="HealthSystemFilters.DoneKey"/>, and a failure writes nothing and is tried again at the
 /// next start.
 /// </summary>
@@ -66,6 +66,7 @@ public sealed class QuietHealthPushes(ControlDatabase database, ILogger logger) 
             DELETE FROM subscriptions
             WHERE filter_id IN ({string.Join(", ", names)})
               AND set_by = 'self' AND channels = '["push"]' AND COALESCE(follows_level, 0) = 0 AND created_ms = updated_ms
+              AND paused_until_ms IS NULL AND quiet_hours IS NULL
               AND user_id IN (SELECT id FROM users WHERE lower(role) = 'admin');
             """;
         for (int index = 0; index < names.Length; index++)

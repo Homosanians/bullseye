@@ -217,8 +217,9 @@ still open and are kept, but none of them is told on its own:
 
 - A camera that goes down while the group is open joins it.
 - A camera that stays online but loses a stream in the same blip (its main stream down, recording low
-  quality only, or a stream that keeps dropping) is folded into the group too, when its problem comes
-  due while the group is open. It is told on its own only if it still holds when the group ends.
+  quality only, or a stream that keeps dropping) is folded into the group too, when its problem began
+  within 60 seconds of the group's start. It is told on its own only if it still holds when the group
+  clears. A stream problem that begins later in a long outage is its own, and told as usual.
 - The group clears once fewer than 2 of its cameras are still down. A camera of it still down then
   is not the network any more: it is told on its own at once, as **Camera offline**.
 - The group ends where it cleared once it has stayed clear for **5 minutes**, like a camera's
