@@ -64,7 +64,8 @@ public sealed class HealthSystemFiltersTests
         Assert.Equal(("Camera stream down", "system:camera_stream_down"), (down.Name, down.BuiltIn));
         SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
         Assert.Equal(["push", "email"], subscriptions.Of(AdminId(host), SystemFilters.IdOf(NotificationTriggers.CameraStreamDown))!.Channels);
-        Assert.Equal(["push"], subscriptions.Of(AdminId(host), SystemFilters.IdOf(NotificationTriggers.RecordingDegradedEnded))!.Channels);
+        Assert.Equal(["push"], subscriptions.Of(AdminId(host), SystemFilters.IdOf(NotificationTriggers.RecordingGaps))!.Channels);
+        Assert.Null(subscriptions.Of(AdminId(host), SystemFilters.IdOf(NotificationTriggers.RecordingDegradedEnded)));
         Assert.Equal(0, Count(host, $"SELECT COUNT(*) FROM subscriptions WHERE user_id = '{viewer}' AND filter_id IN ({InHealth});"));
     }
 
@@ -114,13 +115,20 @@ public sealed class HealthSystemFiltersTests
         string ada = AddUser(host, "ada", Role.Admin);
 
         SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
-        Assert.Equal(["push"], subscriptions.Of(ada, SystemFilters.IdOf(NotificationTriggers.RecordingDegraded))!.Channels);
+        Assert.Equal(["push"], subscriptions.Of(ada, SystemFilters.IdOf(NotificationTriggers.RecordingGaps))!.Channels);
+        Assert.Null(subscriptions.Of(ada, SystemFilters.IdOf(NotificationTriggers.RecordingDegraded)));
 
         // A migrated admin's rows are the rows a new admin gets.
         foreach (string trigger in HealthSystemFilters.Triggers)
         {
-            Subscription migrated = subscriptions.Of(AdminId(host), SystemFilters.IdOf(trigger))!;
-            Subscription fresh = subscriptions.Of(ada, SystemFilters.IdOf(trigger))!;
+            Subscription? migrated = subscriptions.Of(AdminId(host), SystemFilters.IdOf(trigger));
+            Subscription? fresh = subscriptions.Of(ada, SystemFilters.IdOf(trigger));
+            Assert.Equal(migrated is null, fresh is null);
+            if (migrated is null || fresh is null)
+            {
+                continue;
+            }
+
             Assert.Equal(
                 (string.Join(",", migrated.Channels), migrated.FollowsLevel, migrated.Level, migrated.Nudge, migrated.Break, migrated.SetBy, migrated.PausedUntil),
                 (string.Join(",", fresh.Channels), fresh.FollowsLevel, fresh.Level, fresh.Nudge, fresh.Break, fresh.SetBy, fresh.PausedUntil));

@@ -117,6 +117,37 @@ public sealed class CameraGroupsTests : IDisposable
     }
 
     [Fact]
+    public void AStreamProblemOpenedWhileAGroupHoldsFoldsIntoIt()
+    {
+        // Two cameras without a sub stream go offline together; two with one lose only their main stream at the same moment: one network blip.
+        _rig.Camera("a");
+        _rig.Camera("b");
+        _rig.Camera("c", withSub: true);
+        _rig.Camera("d", withSub: true);
+        _rig.For(SystemEventWatch.PlannedStartLimit, [StreamRole.Main, StreamRole.Sub]);
+
+        _rig.Dead.UnionWith(["a", "b"]);
+        _rig.For(TimeSpan.FromMinutes(3), [StreamRole.Sub]);
+
+        BoxEvent group = Assert.Single(Groups());
+        foreach (string camera in (string[])["c", "d"])
+        {
+            BoxEvent degraded = Assert.Single(_rig.Logged(), e => e.Kind == SystemEventKinds.RecordingDegraded && e.CameraId == camera);
+            Assert.Equal(group.Id, degraded.Data[HealthData.Group]);
+            Assert.False(degraded.Data.ContainsKey(HealthData.Told));
+        }
+
+        // All back: the group's end is the one word of it; no camera is told on its own, opening or ending.
+        _rig.Dead.Clear();
+        _rig.For(TimeSpan.FromMinutes(7), [StreamRole.Main, StreamRole.Sub]);
+
+        Assert.NotNull(Assert.Single(Groups()).EndUtc);
+        Assert.Equal(
+            [NotificationTriggers.CamerasDownTogether, NotificationTriggers.CamerasDownTogetherEnded],
+            _rig.Bus.Changes.Select(NotificationRules.TriggerOf).OfType<string>());
+    }
+
+    [Fact]
     public void StragglerIsToldWhenGroupEnds()
     {
         Cameras("a", "b", "c", "d");
