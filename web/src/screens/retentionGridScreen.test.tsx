@@ -829,6 +829,37 @@ test('Global on a camera with its own rows returns them to inheriting: Save send
   expect(cameraPatches(patches)[0]?.body.values).toBeUndefined();
 });
 
+test("a camera under a global Custom keeps four choices and says Global is the Retention page's rows", async () => {
+  const user = userEvent.setup();
+  const box = createMockControlPlane();
+  await createApiClient({ fetch: box.fetch }).updateSettings({
+    values: { 'retention.cap_regular_hq': 6 },
+  });
+  renderSettings(box);
+  const { form } = await openGate(user);
+  const radios = within(grid(form)).getByRole('radiogroup', { name: 'Preset' });
+  expect(
+    within(radios)
+      .getAllByRole('radio')
+      .map((radio) => radio.closest('label')?.textContent),
+  ).toEqual(['Global', 'Standard', 'Events only', 'Saver']);
+  expect(presetRadio(grid(form), 'Global')).toBeChecked();
+  expect(
+    within(grid(form)).getByText('Global is the rows set on the Retention page'),
+  ).toBeVisible();
+});
+
+test('a row set back to its global rule by hand leaves Global chosen: no override', async () => {
+  const user = sheetUser();
+  renderSettings();
+  const { panel, form } = await openGate(user);
+  await upToHours(user, grid(form), /^Continuous, high quality/, '6');
+  expect(presetRadio(grid(form), 'Global')).not.toBeChecked();
+  await setRule(user, grid(form), /^Continuous, high quality/, 'Max allocated');
+  expect(presetRadio(grid(form), 'Global')).toBeChecked();
+  expect(within(panel).getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
 test('a preset gives the camera its own rows; Global takes them back', async () => {
   const user = userEvent.setup();
   renderSettings();

@@ -85,7 +85,8 @@ export interface RetentionGridProps {
    * cells then show what it inherits). Pressing it hands `onSelect` the return of them all to inheriting, never `onChange`.
    * A muted line under the track names the preset it inherits (`inherits`), "Global is Standard, set on the Retention
    * page.", and that preset is not offered again: picking it is following the global rows. Custom always stays, for the
-   * camera's own rows. The track keeps four short words, so it fits a phone whatever the Retention page has.
+   * camera's own rows, but under a global Custom, which is Global itself then ("Global is the rows set on the Retention
+   * page"; a camera's own rows then choose no preset, their marks say them). The track keeps four short words, so it fits a phone whatever the Retention page has.
    */
   global?: { selected: boolean; onSelect: () => void; inherits: PresetName };
 }
@@ -224,14 +225,12 @@ export function RetentionGrid({
                 },
               ]
             : []),
-          ...PRESET_NAMES.filter((name) => name === 'custom' || name !== global?.inherits).map(
-            (name) => ({
-              value: name,
-              label: presetName(name),
-              // Custom puts the person's own grid back; off while there is none.
-              disabled: name === 'custom' && custom === null,
-            }),
-          ),
+          ...PRESET_NAMES.filter((name) => name !== global?.inherits).map((name) => ({
+            value: name,
+            label: presetName(name),
+            // Custom puts the person's own grid back; off while there is none.
+            disabled: name === 'custom' && custom === null,
+          })),
         ]}
         value={shownPreset}
         onChange={(name) => {
@@ -242,7 +241,9 @@ export function RetentionGrid({
       />
       {global && (
         <SettingNote className={styles.presetNote}>
-          {t('retentionGrid.preset.globalIs', { preset: presetName(global.inherits) })}
+          {global.inherits === 'custom'
+            ? t('retentionGrid.preset.globalIsCustom')
+            : t('retentionGrid.preset.globalIs', { preset: presetName(global.inherits) })}
         </SettingNote>
       )}
     </div>
