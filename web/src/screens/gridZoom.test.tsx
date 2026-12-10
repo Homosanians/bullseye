@@ -502,6 +502,51 @@ test('a tile that goes to a thumbnail and comes back is on sub again: main is no
 
 // ---------- Overlays, and the grid in Playback ----------
 
+test('two fingers on two tiles zoom only the tile the first finger touched', async () => {
+  await renderGrid();
+  region('Gate');
+  region('Yard');
+  ctrlWheel('Yard', -60);
+  const yardBefore = transform('Yard');
+  const finger = (type: 'Down' | 'Move' | 'Up', name: string, id: number, clientX = 400) => {
+    fireEvent[`pointer${type}` as 'pointerDown'](openButton(name), {
+      pointerId: id,
+      pointerType: 'touch',
+      isPrimary: id === 1,
+      clientX,
+      clientY: 225,
+    });
+  };
+  // Safari says a pinch with gesture events, sent to the tile under each finger.
+  const gesture = (type: string, name: string, scale: number) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(event, { scale, clientX: 400, clientY: 225 });
+    act(() => {
+      openButton(name).dispatchEvent(event);
+    });
+  };
+
+  finger('Down', 'Gate', 1);
+  finger('Down', 'Yard', 2);
+  for (const name of ['Gate', 'Yard']) gesture('gesturestart', name, 1);
+  for (const name of ['Gate', 'Yard']) gesture('gesturechange', name, 2);
+  // The second finger moving over the zoomed Yard does not pan it either.
+  finger('Move', 'Yard', 2, 300);
+  finger('Move', 'Yard', 2, 200);
+
+  expect(scaleOf('Gate')).toBeCloseTo(2, 3);
+  expect(transform('Yard')).toBe(yardBefore);
+
+  finger('Up', 'Gate', 1);
+  finger('Up', 'Yard', 2);
+  // Once both fingers are up, the next gesture belongs to the tile it starts on.
+  const yardScale = scaleOf('Yard');
+  finger('Down', 'Yard', 1);
+  gesture('gesturestart', 'Yard', 1);
+  gesture('gesturechange', 'Yard', 1.5);
+  expect(scaleOf('Yard')).toBeCloseTo(yardScale * 1.5, 3);
+});
+
 test('Ctrl+wheel over the badge, the label or the stream switch zooms the tile and not the page', async () => {
   await renderGrid();
   region('Gate');
