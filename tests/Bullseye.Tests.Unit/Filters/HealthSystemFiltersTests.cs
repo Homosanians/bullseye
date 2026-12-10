@@ -49,6 +49,25 @@ public sealed class HealthSystemFiltersTests
     });
 
     [Fact]
+    public async Task A_new_boxs_admin_is_told_each_health_notice_by_exactly_the_default_channels()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        string admin = AdminId(host);
+        SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
+        DeliverySettings delivery = host.Services.GetRequiredService<DeliverySettingsStore>().Of(admin);
+
+        // Whatever the level's channels came out as, each notice goes by what the defaults say: nothing that was push only starts e-mailing.
+        foreach (RuleSetting row in NotificationRules.Defaults(isAdmin: true).Where(row => HealthSystemFilters.Triggers.Contains(row.Trigger)))
+        {
+            Subscription? had = subscriptions.Of(admin, SystemFilters.IdOf(row.Trigger));
+            (bool Push, bool Email) told = had is null ? (false, false) : had.FollowsLevel
+                ? (delivery.Delivers(had.Level, "push"), delivery.Delivers(had.Level, "email"))
+                : (had.Channels.Contains("push"), had.Channels.Contains("email"));
+            Assert.True((row.Push, row.Email) == told, $"{row.Trigger}: defaults {(row.Push, row.Email)}, told {told}");
+        }
+    }
+
+    [Fact]
     public async Task MigratedBoxGetsHealthFilters()
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();

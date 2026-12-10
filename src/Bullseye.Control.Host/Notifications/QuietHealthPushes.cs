@@ -6,7 +6,7 @@ using Microsoft.Data.Sqlite;
 namespace Bullseye.Control.Host.Notifications;
 
 /// <summary>
-/// The quieter health defaults (<see cref="NotificationRules.Defaults"/>): a camera recording its sub stream only loses nothing, and a camera's own
+/// The quieter health defaults (<see cref="NotificationRules.Defaults"/>): a camera recording its sub stream only keeps recording, at less detail, and a camera's own
 /// recovery is no news but from offline, so neither is pushed to an admin by default any more. A box made before them has its admins
 /// subscribed by push to those filters (<see cref="HealthSystemFilters"/> or the move to subscriptions made the rows). Once, in one transaction
 /// with the <c>meta</c> key <see cref="DoneKey"/>, each admin's subscription to one of them is removed when it is still exactly as the old

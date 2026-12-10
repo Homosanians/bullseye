@@ -302,7 +302,7 @@ much of its recording was lost and, if it dropped more than once, how many times
 | Camera stream down | push and e-mail | off |
 | Cameras down together, and when they are back | push and e-mail, and push | through Camera offline |
 | Camera stream keeps dropping, Recording has gaps | push | off |
-| Recording low quality only (nothing is lost: the sub stream is recorded) | off | off |
+| Recording low quality only (the sub stream is still recorded, without the main stream's detail) | off | off |
 | A camera's own "over" notice for a stream down, keeps dropping, low quality only or gaps | off | off |
 
 A server made before these defaults had its admins pushed low quality only and every "over" notice.
