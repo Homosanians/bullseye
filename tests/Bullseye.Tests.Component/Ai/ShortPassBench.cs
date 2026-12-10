@@ -46,13 +46,19 @@ public class ShortPassBench(ITestOutputHelper output)
                 List<TrackReport> events = [.. Run(detector, folder, set, fps, picture).Where(report => set.Labels.Count == 0 || set.Labels.Contains(report.Label))];
                 Pass[] missed = [.. set.Passes.Where(pass => !events.Any(report => Matches(report, pass)))];
                 int caught = set.Passes.Count - missed.Length;
-                int empty = events.Count(report => !set.Passes.Any(pass => Matches(report, pass)));
+                TrackReport[] unmatched = [.. events.Where(report => !set.Passes.Any(pass => Matches(report, pass)))];
+                int empty = unmatched.Length;
                 string variant = $"{fps} fps, {(picture is { } shape ? $"in the picture's shape {shape.Width} x {shape.Height}" : "in the clips' own pixels")}";
                 double share = set.Passes.Count == 0 ? 0 : (double)caught / set.Passes.Count;
                 output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{variant}: {caught} of {set.Passes.Count} passes became events ({share:P0}), {empty} events matched no pass"));
                 if (missed.Length > 0)
                 {
                     output.WriteLine($"  missed: {string.Join(", ", missed.Select(pass => string.Create(CultureInfo.InvariantCulture, $"{pass.Label} at {pass.From:0.#} s")))}");
+                }
+
+                if (unmatched.Length > 0)
+                {
+                    output.WriteLine($"  matched no pass: {string.Join(", ", unmatched.Select(report => string.Create(CultureInfo.InvariantCulture, $"{report.Label} at {(report.Start - DateTimeOffset.UnixEpoch).TotalSeconds:0.#} s")))}");
                 }
 
                 if (set.Floor is { } floor && set.Passes.Count > 0 && share < floor)
