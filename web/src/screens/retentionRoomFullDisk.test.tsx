@@ -2,7 +2,8 @@ import { render } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import type { SettingData, StorageHealth, StreamEstimate } from '../api/types';
 import { gridOf } from './settings/retentionGrid';
-import { laneRange, laneTips } from './settings/retentionCalendar';
+import { laneNote, laneRange, laneTips } from './settings/retentionCalendar';
+import { formatDateWords } from '../time/boxTime';
 import {
   acrossCameras,
   cameraNumbers,
@@ -215,4 +216,37 @@ test('the legend calls the faint part what fits and is not kept yet', () => {
   );
   expect(keys).toContain('Faint: fits, not kept yet');
   expect(keys.join(' ')).not.toMatch(/room/i);
+});
+
+/*
+ * The owner's camera added on Dec 8 read "since 9 Dec" on both lanes (2026-12-10). A lane's date is the day its oldest
+ * footage began, in the server's zone: never its age rounded to whole days and stepped back from today, which names
+ * the next day for footage from late evening read in the morning (1.42 d rounds to 1).
+ */
+test('a camera added late on Dec 8 reads since Dec 8 in the morning of Dec 10, the day its footage began', () => {
+  const morning = Date.parse('2026-12-10T08:00:00Z');
+  const added = '2026-12-08T22:00:00Z';
+  const streams: StreamEstimate[] = [
+    { ...stream('cam4', 'main', 2000, 1000, 0, 0, null), oldest: added },
+    { ...stream('cam4', 'sub', 440, 40, 0, 0, null), oldest: added },
+  ];
+  const camera = cameraNumbers({
+    id: 'cam4',
+    read: readOf(),
+    storage: { ...STORAGE, streams },
+    streams,
+    today: morning,
+  });
+  if (camera === null) throw new Error('no numbers');
+  const dec8 = formatDateWords(Date.parse('2026-12-08T12:00:00Z'), { year: false });
+  expect(laneNote(camera.regularLow, camera.eventLow, morning)).toBe(`since ${dec8}`);
+  const tips = laneTips(
+    'low',
+    ['regularLow', 'eventLow'],
+    camera.regularLow,
+    camera.eventLow,
+    null,
+    morning,
+  );
+  expect(tips['low:run:regular-now']?.line).toMatch(new RegExp(`since ${dec8}`));
 });
