@@ -155,7 +155,8 @@ public class ClockRateCorrectionTests
         Assert.True(keyframe);
         Assert.InRange(camera.Timeline.Correction.MediaRate, 1.96, 2.04);
         Assert.True(step > TimeSpan.Zero && step < TimeSpan.FromMilliseconds(100), $"The step was {step.TotalSeconds} s.");
-        Assert.InRange(sample.Drift.TotalSeconds, 120, 170);
+        // Ahead of the clock by more than a second the slew grew to 10 %: it gains 0.8 s a second, not 1, until the retime.
+        Assert.InRange(sample.Drift.TotalSeconds, 90, 140);
 
         // Meanwhile the footage runs at the corrected rate, a little slower than real time (the catch-up is 10 %).
         MediaTime from = camera.Last.Time;

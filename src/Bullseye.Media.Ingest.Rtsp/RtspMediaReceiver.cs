@@ -446,8 +446,8 @@ public sealed class RtspMediaReceiver : IDisposable
         }
 
         // A camera that sends faster or slower than its own timestamps say pulls the timeline away from
-        // the clock. The timeline follows the clock by StreamTimeline.MaxSlew at most, so a camera further
-        // off than that, or one that fell far behind at once, still drifts; it is logged when it starts and when it is over.
+        // the clock. The timeline follows the clock by StreamTimeline.MaxSlew within StreamTimeline.FollowFrom, faster past it,
+        // so such a camera, or one that fell far behind at once, drifts for a while; it is logged when it starts and when it is over.
         // A frame that arrives long after its time (a camera that sends in bursts) is not a clock that has moved;
         // the bounds differ so that a drift hovering at the first does not flap, a drift that doubles is told of
         // again, and the lines are limited in time.

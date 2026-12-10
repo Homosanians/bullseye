@@ -93,7 +93,9 @@ public class LiveBurstReplayTests
         foreach (Fragment fragment in scan.Fragments)
         {
             Assert.Equal(next, fragment.BaseDecodeTime);
-            Assert.InRange(fragment.Duration, F - 2, F + 2);
+            // Set from a late arrival, the timeline stands seconds ahead of the camera and gives it back: past a second of drift a
+            // frame may be shortened by up to 10 %. A step would be seconds.
+            Assert.InRange(fragment.Duration, F - (F / 10) - 1, F + 2);
             next += fragment.Duration;
         }
 

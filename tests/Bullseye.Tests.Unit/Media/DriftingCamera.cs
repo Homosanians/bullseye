@@ -34,6 +34,9 @@ internal sealed class SteppedTime(DateTimeOffset start) : TimeProvider
 /// <item>over every run of frames since the last jump, however long, the steps together differ from the
 /// camera's own by less than the slew rate of that stretch plus one tick. That is what "never steps" means.</item>
 /// </list>
+/// The slew rate is <see cref="StreamTimeline.MaxSlew"/> while every drift since the last jump stayed under
+/// <see cref="StreamTimeline.FollowFrom"/>; from the first frame past it, the timeline may follow the clock faster, and a step
+/// may differ by <see cref="StreamTimeline.CatchUpPartsPerMillion"/> of it at most.
 /// </summary>
 internal sealed class DriftingCamera
 {
@@ -59,6 +62,12 @@ internal sealed class DriftingCamera
     private long _corrected;
     private long _lowestAhead;
     private long _lowestBehind;
+
+    // Since the last jump: whether a drift reached FollowFrom, so the slew may be faster than 500 ppm.
+    private bool _following;
+
+    /// <summary>Whether a drift since the last jump reached <see cref="StreamTimeline.FollowFrom"/>.</summary>
+    public bool Following => _following;
 
     /// <param name="jitter">Each frame arrives late by a pseudo-random time up to this, in 100 ns ticks.</param>
     /// <param name="firstRtp">The first RTP timestamp; the default crosses the 32-bit wrap within the first hours.</param>
@@ -153,11 +162,16 @@ internal sealed class DriftingCamera
             _corrected = 0;
             _lowestAhead = 0;
             _lowestBehind = 0;
+            _following = false;
             return;
         }
 
+        // The smoothed drift is an average of the drifts seen, each before its frame's correction (a few milliseconds at most),
+        // so it reaches FollowFrom only after one of them came within that of it.
+        _following |= sample.Drift.Duration() + TimeSpan.FromMilliseconds(5) >= StreamTimeline.FollowFrom;
+        long ppm = _following ? StreamTimeline.CatchUpPartsPerMillion : SlewPpm;
         long change = step - rtpStep;
-        if (Math.Abs(change) > (rtpStep * SlewPpm / Million) + 1)
+        if (Math.Abs(change) > (rtpStep * ppm / Million) + 1)
         {
             Assert.Fail($"A step of {rtpStep} ticks became {step}: more than the slew rate allows.");
         }
@@ -174,7 +188,7 @@ internal sealed class DriftingCamera
         _corrected += change;
         long ahead = (_corrected * Million) - (_streamTicks * SlewPpm);
         long behind = (-_corrected * Million) - (_streamTicks * SlewPpm);
-        if (ahead - _lowestAhead >= Million || behind - _lowestBehind >= Million)
+        if (!_following && (ahead - _lowestAhead >= Million || behind - _lowestBehind >= Million))
         {
             Assert.Fail($"After {_streamTicks} ticks of stream the timeline was moved faster than 500 ppm over some stretch.");
         }

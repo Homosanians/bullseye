@@ -18,11 +18,23 @@ public readonly record struct TimelineSample(MediaTime Time, bool Jumped, TimeSp
 /// Drift: a camera's clock is never exactly the server's. When the drift, smoothed over about
 /// sixty frames so that network jitter does not count, passes <see cref="DriftDeadband"/>, the
 /// anchor is moved toward the clock by at most <see cref="MaxSlew"/> of the stream time that
-/// passes, and never further than back to the deadband. The timeline never steps: over any
-/// stretch of frames, the time handed out differs from the camera's own by less than 0.05 % of
-/// that stretch plus one tick. A frame that is newer than every frame before it still gets a
-/// later time than every frame before it. A clock further off than the slew can follow keeps
-/// drifting; the caller sees it in <see cref="TimelineSample.Drift"/>.
+/// passes, and never further than back to the deadband. While the drift stays under
+/// <see cref="FollowFrom"/>, over any stretch of frames the time handed out differs from the camera's
+/// own by less than 0.05 % of that stretch plus one tick: a pause, a burst or a step of the server's
+/// clock is given back slowly.
+/// </para>
+/// <para>
+/// A clock off by more than the slew can follow (an encoder that falls behind its own timestamps in
+/// daylight runs 0.2 to 1 % slow) would drift without end, and the streams of one camera, each off at
+/// its own rate, would sit minutes apart. Past <see cref="FollowFrom"/> (behind the clock, judged by the
+/// least late frame of the last ten to twenty seconds, since a frame is never early: a camera that sends
+/// in bursts looks seconds behind on average while its clock keeps time) the slew grows by
+/// <see cref="FollowPartsPerMillionPerSecond"/> for each second of drift beyond it, up to
+/// <see cref="CatchUpPartsPerMillion"/>, where the rate correction takes over: the drift settles a
+/// second plus a second for each 2 % the clock is off (plus what the clock loses in the twenty seconds
+/// the least late frame may be old), and no step is changed by more than 10 %.
+/// The timeline never steps, and a frame that is newer than every frame before it still gets a later
+/// time than every frame before it. The caller sees the drift in <see cref="TimelineSample.Drift"/>.
 /// </para>
 /// <para>
 /// Jumps are told from the RTP timestamps alone, so a slew is never taken for a jump and a jump
@@ -62,8 +74,19 @@ public sealed class StreamTimeline
 
     private const long SlewPartsPerMillion = 500;
 
-    /// <summary>The slew while a correction that began more than five seconds ahead of the clock catches up with it: 10 %.</summary>
+    /// <summary>
+    /// The slew while a correction that began more than five seconds ahead of the clock catches up with it, and the most
+    /// the slew grows to past <see cref="FollowFrom"/>: 10 %.
+    /// </summary>
     public const long CatchUpPartsPerMillion = 100_000;
+
+    /// <summary>The smoothed drift past which the slew grows beyond <see cref="MaxSlew"/>, so that a clock further off is still followed.</summary>
+    public static readonly TimeSpan FollowFrom = TimeSpan.FromSeconds(1);
+
+    /// <summary>How much the slew grows for each second of smoothed drift past <see cref="FollowFrom"/>: 2 %.</summary>
+    public const long FollowPartsPerMillionPerSecond = 20_000;
+
+    private static readonly long FollowFromTicks = FollowFrom.Ticks * 9 / 1000;
 
     private const long CatchUpAheadTicks = 5L * MediaTime.ClockRate;
     private const long CatchUpEndTicks = MediaTime.ClockRate;
@@ -93,6 +116,15 @@ public sealed class StreamTimeline
 
     // The slew that the stream time passed so far has paid for and that is not applied yet, in millionths of a tick.
     private long _slewOwed;
+
+    // The least late frame's drift in this window of stream time and in the one before, in ticks (long.MinValue: no frame yet),
+    // and where this window began on the timeline. See NoteLeastLate.
+    private long _leastLate = long.MinValue;
+    private long _leastLateBefore = long.MinValue;
+    private long _leastLateSince;
+
+    /// <summary>How much stream time one window of the least late frame spans: ten seconds, so two of them reach past a camera's bursts.</summary>
+    private const long LeastLateWindowTicks = 10L * MediaTime.ClockRate;
 
     // True from the keyframe at which a correction started with the timeline more than five seconds ahead of the clock,
     // until it is within a second of it: the slew is then 10 % and not 500 ppm.
@@ -259,6 +291,7 @@ public sealed class StreamTimeline
     /// </summary>
     private MediaTime Slew(MediaTime mapped, MediaTime now)
     {
+        NoteLeastLate(mapped, now);
         _smoothedDrift += mapped.Ticks - now.Ticks - (_smoothedDrift / SmoothingFrames);
         long excess = (Math.Abs(_smoothedDrift) / SmoothingFrames) - DeadbandTicks;
         if (excess <= 0)
@@ -276,7 +309,10 @@ public sealed class StreamTimeline
             _catchingUp = false;
         }
 
-        long ppm = _catchingUp ? CatchUpPartsPerMillion : SlewPartsPerMillion;
+        // Told to trust the camera's timestamps (cameras.timestamps = camera): the gentle slew only, never the follow past FollowFrom.
+        long ppm = _catchingUp ? CatchUpPartsPerMillion
+            : _tracker.Policy == TimestampPolicy.Camera ? SlewPartsPerMillion
+            : SlewRate(FollowDrift());
         long owed = _slewOwed + (advance * ppm);
         long whole = Math.Min(owed / Million, Math.Min(excess, advance - 1));
         _slewOwed = Math.Min(owed - (whole * Million), Million - 1);
@@ -289,7 +325,61 @@ public sealed class StreamTimeline
         long correction = _smoothedDrift > 0 ? -whole : whole;
         _anchorTime = new MediaTime(_anchorTime.Ticks + correction);
         _smoothedDrift += correction * SmoothingFrames;
+        _leastLate = Shifted(_leastLate, correction);
+        _leastLateBefore = Shifted(_leastLateBefore, correction);
         return new MediaTime(mapped.Ticks + correction);
+    }
+
+    /// <summary>
+    /// Takes a frame's drift into the least late of the last <see cref="LeastLateWindowTicks"/> to two of them of stream time. A
+    /// frame can arrive late and never early, so the least late frame tells the camera's clock: a camera that sends in bursts makes
+    /// the smoothed drift seconds behind while its clock keeps time, and that is no reason to follow faster.
+    /// </summary>
+    private void NoteLeastLate(MediaTime mapped, MediaTime now)
+    {
+        long drift = mapped.Ticks - now.Ticks;
+        if (mapped.Ticks - _leastLateSince >= LeastLateWindowTicks)
+        {
+            _leastLateBefore = _leastLate;
+            _leastLate = long.MinValue;
+            _leastLateSince = mapped.Ticks;
+        }
+
+        _leastLate = Math.Max(_leastLate, drift);
+    }
+
+    // A drift noted before the anchor moved, as it is after: none stays none.
+    private static long Shifted(long drift, long correction) => drift == long.MinValue ? drift : drift + correction;
+
+    /// <summary>
+    /// The drift the follow past <see cref="FollowFrom"/> is judged on: the smoothed drift, but never further from the clock than
+    /// the least late frame of the window says, and none at all when that frame is on the other side of the clock.
+    /// </summary>
+    private long FollowDrift()
+    {
+        long smoothed = _smoothedDrift / SmoothingFrames;
+        long leastLate = Math.Max(_leastLate, _leastLateBefore);
+        if (leastLate == long.MinValue)
+        {
+            return Math.Abs(smoothed);
+        }
+
+        // Behind the clock (negative): the least late frame is the least behind. Ahead (positive): the smoothed drift, pulled
+        // down by late frames, is the least ahead, and is kept.
+        return smoothed < 0 ? Math.Max(0, -leastLate) : Math.Abs(smoothed);
+    }
+
+    /// <summary>
+    /// The slew, in parts per million of the stream time that passes, for a smoothed drift of <paramref name="driftTicks"/> either
+    /// way: <see cref="MaxSlew"/> up to <see cref="FollowFrom"/>, then <see cref="FollowPartsPerMillionPerSecond"/> more for each
+    /// second past it, at most <see cref="CatchUpPartsPerMillion"/>.
+    /// </summary>
+    private static long SlewRate(long driftTicks)
+    {
+        long past = driftTicks - FollowFromTicks;
+        return past <= 0
+            ? SlewPartsPerMillion
+            : Math.Min(CatchUpPartsPerMillion, SlewPartsPerMillion + (past * FollowPartsPerMillionPerSecond / MediaTime.ClockRate));
     }
 
     /// <summary>
@@ -460,5 +550,8 @@ public sealed class StreamTimeline
         _smoothedDrift = 0;
         _slewOwed = 0;
         _catchingUp = false;
+        _leastLate = long.MinValue;
+        _leastLateBefore = long.MinValue;
+        _leastLateSince = time.Ticks;
     }
 }
