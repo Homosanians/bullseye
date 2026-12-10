@@ -216,6 +216,9 @@ error, with one notice: "3 cameras lost their streams at once". The cameras' own
 still open and are kept, but none of them is told on its own:
 
 - A camera that goes down while the group is open joins it.
+- A camera that stays online but loses a stream in the same blip (its main stream down, recording low
+  quality only, or a stream that keeps dropping) is folded into the group too, when its problem comes
+  due while the group is open. It is told on its own only if it still holds when the group ends.
 - The group clears once fewer than 2 of its cameras are still down. A camera of it still down then
   is not the network any more: it is told on its own at once, as **Camera offline**.
 - The group ends where it cleared once it has stayed clear for **5 minutes**, like a camera's
@@ -286,8 +289,9 @@ recording all along.
 A problem is told **once**, when it has lasted a full minute more (the group window) and no group
 of cameras formed around it. With the defaults, a camera offline notice goes out about 90 seconds
 after its last frame. It comes back and goes again within 5 minutes as often as it likes: that is
-the same problem, and nobody is told again. Its recovery is told when it is over, so it arrives 5
-minutes after the camera came back: "Depot is recording again", with how long it lasted, how
+the same problem, and nobody is told again. A recovery is pushed by default only for a camera back
+from offline and for cameras back together; the others are in Events and the health panel. A
+recovery that is told arrives 5 minutes after the camera came back: "Depot is recording again", with how long it lasted, how
 much of its recording was lost and, if it dropped more than once, how many times.
 
 | Notice | Admins | Everyone else |
@@ -296,8 +300,14 @@ much of its recording was lost and, if it dropped more than once, how many times
 | Camera back online | push | off |
 | Camera stream down | push and e-mail | off |
 | Cameras down together, and when they are back | push and e-mail, and push | through Camera offline |
-| Camera stream keeps dropping, Recording low quality only, Recording has gaps | push | off |
-| Each problem's "over" notice | push | off |
+| Camera stream keeps dropping, Recording has gaps | push | off |
+| Recording low quality only (nothing is lost: the sub stream is recorded) | off | off |
+| A camera's own "over" notice for a stream down, keeps dropping, low quality only or gaps | off | off |
+
+A server made before these defaults had its admins pushed low quality only and every "over" notice.
+Once, at the first start of this version, an admin's subscription to one of those is removed when it is
+still exactly as it was made (push only, never changed); one you changed is yours and stays. Turn any
+of them back on under **Events › Notifications**.
 
 Each of them is a row you can switch on or off for yourself under **Events › Notifications**.
 Everyone else can turn on the notices about the cameras they may watch. The Cameras down together

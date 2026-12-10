@@ -1123,6 +1123,12 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: the health system filters were made, but writing its audit entry failed ({ErrorType})")]
     public static partial void HealthFiltersAuditFailed(ILogger logger, string errorType);
 
+    [LoggerMessage(Level = LogLevel.Information, Message = "Notifications: took back {Subscriptions} admin push subscriptions the quieter health defaults no longer make")]
+    public static partial void QuietHealthPushesTaken(ILogger logger, int subscriptions);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: taking back the old health push subscriptions failed ({ErrorType}); nothing was changed, and the next start tries again")]
+    public static partial void QuietHealthPushesFailed(ILogger logger, string errorType);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Lists: {Count} lists made before their filters were given one, every admin subscribed")]
     public static partial void ListFiltersMade(ILogger logger, int count);
 

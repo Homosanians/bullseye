@@ -85,6 +85,10 @@ public sealed class CameraGroups
         return wasGrouped || _downs.Any(other => other.Key != cameraId && Math.Abs(other.Value.At - down.At) <= span);
     }
 
+    /// <summary>The id of the group that holds now (open and not clear); null when none does.</summary>
+    public string? HoldingId() => _events.Find(EventSources.System, SystemEventKinds.CamerasDownTogether, null, Key) is { } open
+        && open.Data.GetValueOrDefault(HealthData.ClearedAt, string.Empty).Length == 0 ? open.Id : null;
+
     /// <summary>True while the group of this id holds: open and not clear. A member down while it is clear is not the network any more, and is told on its own.</summary>
     public bool IsOpen(string groupId) => _events.Find(EventSources.System, SystemEventKinds.CamerasDownTogether, null, Key) is { } open && open.Id == groupId
         && open.Data.GetValueOrDefault(HealthData.ClearedAt, string.Empty).Length == 0;
