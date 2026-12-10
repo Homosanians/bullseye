@@ -291,7 +291,7 @@ of cameras formed around it. With the defaults, a camera offline notice goes out
 after its last frame. It comes back and goes again within 5 minutes as often as it likes: that is
 the same problem, and nobody is told again. A recovery is pushed by default only for a camera back
 from offline and for cameras back together; the others are in Events and the health panel. A
-recovery that is told arrives 5 minutes after the camera came back: "Depot is recording again", with how long it lasted, how
+recovery that is told arrives 5 minutes after the camera came back: "Gate is recording again", with how long it lasted, how
 much of its recording was lost and, if it dropped more than once, how many times.
 
 | Notice | Admins | Everyone else |
