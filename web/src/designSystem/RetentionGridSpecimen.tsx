@@ -619,7 +619,7 @@ export function RetentionGlobalChoiceSpecimen() {
             </SettingGroup>
           </div>
         ),
-        why: "a new camera reads Global (Standard): its rows are the Retention page's, named by the preset set there, and a change there reaches it. Standard is not offered again beside it. Saver gives it its own rows; Global takes them back.",
+        why: "a new camera reads Global, and the line under it names the preset the Retention page has: its rows are the Retention page's, and a change there reaches it. Standard is not offered again beside it. Saver gives it its own rows; Global takes them back.",
       }}
       bad={{
         example: (

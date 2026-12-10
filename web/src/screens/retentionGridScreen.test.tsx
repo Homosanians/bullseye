@@ -745,11 +745,11 @@ test('Discard after Custom puts the saved grid back', async () => {
 /*
  * Global on a camera's preset row: chosen while the camera holds none of the grid's paths, the cells showing what it
  * inherits. Pressing it takes every path the grid writes back to inheriting, as the cells' resets do, a draft the Save
- * bar counts. The global page has no Global. Global names the preset it inherits, "Global (Standard)", and that preset
- * is not offered again beside it: picking it is following the global rows (Standard and Global read
+ * bar counts. The global page has no Global. A line under it names the preset it inherits, "Global is Standard, set on
+ * the Retention page", and that preset is not offered again beside it: picking it is following the global rows (Standard and Global read
  * as two choices on a camera, one of which could not be picked).
  */
-test('a camera that inherits every row has Global (Standard) chosen, Standard not offered twice; the global page has no Global', async () => {
+test('a camera that inherits every row has Global chosen, names Standard under it and does not offer it twice; the global page has no Global', async () => {
   const user = userEvent.setup();
   renderSettings();
   const { form } = await openGate(user);
@@ -758,8 +758,11 @@ test('a camera that inherits every row has Global (Standard) chosen, Standard no
     within(radios)
       .getAllByRole('radio')
       .map((radio) => radio.closest('label')?.textContent),
-  ).toEqual(['Global (Standard)', 'Events only', 'Saver', 'Custom']);
-  expect(presetRadio(grid(form), 'Global (Standard)')).toBeChecked();
+  ).toEqual(['Global', 'Events only', 'Saver', 'Custom']);
+  expect(presetRadio(grid(form), 'Global')).toBeChecked();
+  expect(
+    within(grid(form)).getByText('Global is Standard, set on the Retention page'),
+  ).toBeVisible();
 
   window.location.hash = '#/settings/storage/retention';
   const page = grid(await retention());
@@ -774,9 +777,10 @@ test('a camera that inherits every row has Global (Standard) chosen, Standard no
       .map((radio) => radio.closest('label')?.textContent),
   ).toEqual(['Standard', 'Events only', 'Saver', 'Custom']);
   expect(presetRadio(page, 'Standard')).toBeChecked();
+  expect(within(page).queryByText(/^Global is /)).toBeNull();
 });
 
-test('a camera under a global Saver reads Global (Saver), and Standard is its own choice', async () => {
+test('a camera under a global Saver names Saver under Global, and Standard is its own choice', async () => {
   const user = userEvent.setup();
   const box = createMockControlPlane();
   await createApiClient({ fetch: box.fetch }).updateSettings({
@@ -790,8 +794,9 @@ test('a camera under a global Saver reads Global (Saver), and Standard is its ow
     within(radios)
       .getAllByRole('radio')
       .map((radio) => radio.closest('label')?.textContent),
-  ).toEqual(['Global (Saver)', 'Standard', 'Events only', 'Custom']);
-  expect(presetRadio(grid(form), 'Global (Saver)')).toBeChecked();
+  ).toEqual(['Global', 'Standard', 'Events only', 'Custom']);
+  expect(presetRadio(grid(form), 'Global')).toBeChecked();
+  expect(within(grid(form)).getByText('Global is Saver, set on the Retention page')).toBeVisible();
   await user.click(presetRadio(grid(form), 'Standard'));
   expect(presetRadio(grid(form), 'Standard')).toBeChecked();
 });
@@ -805,10 +810,10 @@ test('Global on a camera with its own rows returns them to inheriting: Save send
   const { patches } = renderSettings(box);
   const { panel, form } = await openGate(user);
   expect(presetRadio(grid(form), 'Custom')).toBeChecked();
-  expect(presetRadio(grid(form), 'Global (Standard)')).not.toBeChecked();
+  expect(presetRadio(grid(form), 'Global')).not.toBeChecked();
 
-  await user.click(presetRadio(grid(form), 'Global (Standard)'));
-  expect(presetRadio(grid(form), 'Global (Standard)')).toBeChecked();
+  await user.click(presetRadio(grid(form), 'Global'));
+  expect(presetRadio(grid(form), 'Global')).toBeChecked();
   expect(cell(grid(form), /^Continuous, high quality: Max allocated/)).toBeInTheDocument();
   expect(
     within(grid(form)).queryByRole('button', { name: /^Use the global value for/ }),
@@ -824,18 +829,18 @@ test('Global on a camera with its own rows returns them to inheriting: Save send
   expect(cameraPatches(patches)[0]?.body.values).toBeUndefined();
 });
 
-test('a preset gives the camera its own rows; Global (Standard) takes them back', async () => {
+test('a preset gives the camera its own rows; Global takes them back', async () => {
   const user = userEvent.setup();
   renderSettings();
   const { panel, form } = await openGate(user);
   await user.click(presetRadio(grid(form), 'Saver'));
   expect(presetRadio(grid(form), 'Saver')).toBeChecked();
-  expect(presetRadio(grid(form), 'Global (Standard)')).not.toBeChecked();
+  expect(presetRadio(grid(form), 'Global')).not.toBeChecked();
 
   // Standard is what the global layer has: it is Global's own choice, never a second one.
   expect(within(grid(form)).queryByRole('radio', { name: 'Standard' })).toBeNull();
-  await user.click(presetRadio(grid(form), 'Global (Standard)'));
-  expect(presetRadio(grid(form), 'Global (Standard)')).toBeChecked();
+  await user.click(presetRadio(grid(form), 'Global'));
+  expect(presetRadio(grid(form), 'Global')).toBeChecked();
   expect(within(panel).getByRole('button', { name: 'Save' })).toBeDisabled();
 });
 
@@ -847,7 +852,7 @@ test("Global leaves a camera's own never alone: the grid never makes a camera re
   });
   const { patches } = renderSettings(box);
   const { panel, form } = await openGate(user);
-  await user.click(presetRadio(grid(form), 'Global (Standard)'));
+  await user.click(presetRadio(grid(form), 'Global'));
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
   await waitFor(() => {
     expect(cameraPatches(patches)).toHaveLength(1);

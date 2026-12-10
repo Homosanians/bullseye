@@ -24,6 +24,11 @@
   color: var(--color-text-secondary);
 }
 
+/* A camera's "Global is Standard, set on the Retention page": its own line under the track. */
+.presetNote {
+  flex-basis: 100%;
+}
+
 /*
  * Custom with nothing to put back keeps SegmentedControl's disabled look, in place (an off Custom
  * must not read as pressable). Selected, it reads as any selected option: never greyed as a disabled one.
