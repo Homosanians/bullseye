@@ -711,8 +711,9 @@ test("Custom on a camera puts back the camera's edit and leaves its other rows i
   const { panel, form } = await openGate(user);
   await upToHours(user, grid(form), /^Continuous, high quality/, '6');
   expect(presetRadio(grid(form), 'Custom')).toBeChecked();
-  await user.click(presetRadio(grid(form), 'Standard'));
-  expect(cell(grid(form), /^Continuous, high quality: Max allocated/)).toBeInTheDocument();
+  // Standard is the camera's Global here: another preset stands in for it.
+  await user.click(presetRadio(grid(form), 'Saver'));
+  expect(cell(grid(form), /^Continuous, high quality: Up to 12 h/)).toBeInTheDocument();
 
   await user.click(presetRadio(grid(form), 'Custom'));
   expect(cell(grid(form), /^Continuous, high quality: Up to 6 h/)).toBeInTheDocument();

@@ -83,8 +83,10 @@ export interface RetentionGridProps {
   /**
    * The camera layer only: Global first on the preset row, chosen while the camera holds none of the grid's paths (the
    * cells then show what it inherits). Pressing it hands `onSelect` the return of them all to inheriting, never `onChange`.
+   * It names the preset the camera inherits (`inherits`), "Global (Standard)", and that preset is not offered again:
+   * picking it is following the global rows. Custom always stays, for the camera's own rows.
    */
-  global?: { selected: boolean; onSelect: () => void };
+  global?: { selected: boolean; onSelect: () => void; inherits: PresetName };
 }
 
 type RuleKind = CellRule['kind'];
@@ -185,6 +187,14 @@ export function RetentionGrid({
   };
 
   const presetId = `${base}-preset`;
+  // A camera's own rows that read as the preset it inherits (values kept from before) are its own: Custom, as Global
+  // is not chosen and that preset is Global's.
+  const own = presetOf(grid);
+  const shownPreset: PresetChoice = global?.selected
+    ? 'global'
+    : global !== undefined && own === global.inherits
+      ? 'custom'
+      : own;
   const presetRow = presets && (
     <div className={styles.presets}>
       <span className={styles.presetHead}>
@@ -206,16 +216,23 @@ export function RetentionGrid({
         label={t('retentionGrid.presetLabel')}
         options={[
           ...(global
-            ? [{ value: 'global' as const, label: t('retentionGrid.preset.global') }]
+            ? [
+                {
+                  value: 'global' as const,
+                  label: t('retentionGrid.preset.global', { preset: presetName(global.inherits) }),
+                },
+              ]
             : []),
-          ...PRESET_NAMES.map((name) => ({
-            value: name,
-            label: presetName(name),
-            // Custom puts the person's own grid back; off while there is none.
-            disabled: name === 'custom' && custom === null,
-          })),
+          ...PRESET_NAMES.filter((name) => name === 'custom' || name !== global?.inherits).map(
+            (name) => ({
+              value: name,
+              label: presetName(name),
+              // Custom puts the person's own grid back; off while there is none.
+              disabled: name === 'custom' && custom === null,
+            }),
+          ),
         ]}
-        value={global?.selected ? 'global' : presetOf(grid)}
+        value={shownPreset}
         onChange={(name) => {
           if (name === 'global') global?.onSelect();
           else if (name !== 'custom') onChange(presetGrid(name));

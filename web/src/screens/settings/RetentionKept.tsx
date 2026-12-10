@@ -13,6 +13,7 @@ import {
   draftsFor,
   gridOf,
   gridOwnPaths,
+  presetOf,
   resetCell,
   type CellKey,
   type CellRule,
@@ -357,6 +358,7 @@ export function KeptFootage({
     layer === 'camera'
       ? {
           selected: held === null && ownPaths.length === 0,
+          inherits: presetOf(inherited),
           onSelect: () => {
             scope.forget(GRID_HOLD_PATH);
             discard();

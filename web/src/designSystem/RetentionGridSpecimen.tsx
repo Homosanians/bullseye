@@ -593,6 +593,7 @@ function CameraDemo() {
       }}
       global={{
         selected: own === null,
+        inherits: 'standard',
         onSelect: () => {
           setOwn(null);
         },
@@ -602,7 +603,10 @@ function CameraDemo() {
   );
 }
 
-/** A camera's preset row: Global first, chosen while it inherits; the Don't, the global layer's preset read as its own. */
+/**
+ * A camera's preset row: Global first, named by the preset it inherits, chosen while it inherits; the Don't, the global
+ * layer's preset read as its own.
+ */
 export function RetentionGlobalChoiceSpecimen() {
   return (
     <DoDont
@@ -615,7 +619,7 @@ export function RetentionGlobalChoiceSpecimen() {
             </SettingGroup>
           </div>
         ),
-        why: "a new camera reads Global: its rows are the Retention page's, and a change there reaches it. Saver gives it its own rows; Global takes them back.",
+        why: "a new camera reads Global (Standard): its rows are the Retention page's, named by the preset set there, and a change there reaches it. Standard is not offered again beside it. Saver gives it its own rows; Global takes them back.",
       }}
       bad={{
         example: (
@@ -631,7 +635,7 @@ export function RetentionGlobalChoiceSpecimen() {
             </SettingGroup>
           </div>
         ),
-        why: 'a camera that inherits every row shows Standard chosen, as if Standard were set on it: nothing says it follows the Retention page, and there is no one press back to it.',
+        why: 'a camera that inherits every row shows Standard chosen, as if Standard were set on it: nothing says it follows the Retention page, and there is no one press back to it. Nor Global beside Standard: two choices for one thing, and pressing Standard lights Global.',
       }}
     />
   );
