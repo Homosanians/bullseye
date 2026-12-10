@@ -57,7 +57,7 @@ set asks for, in the clips' own pixels and, when the set names the camera's pict
 
 A set is a folder outside git: the clips and a `passes.json` that lists, on one timeline in seconds, where each clip starts and
 every crossing of the labels it covers. The format is in the summary of `PassSet` in `ShortPassBench.cs`. Footage that shows
-people stays out of git, so CI runs the bench only on a set of public clips; with no set it is skipped.
+people stays out of git, so only public clips may ever be given to CI; with no set, or no ffmpeg, it is skipped.
 
 ```powershell
 $env:BULLSEYE_TEST_MODELS = "<folder with the model files>"; $env:BULLSEYE_SHORT_PASSES = "<set folder>"; dotnet test tests/Bullseye.Tests.Component --filter "FullyQualifiedName~ShortPassBench" --logger "console;verbosity=detailed"

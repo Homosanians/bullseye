@@ -168,6 +168,7 @@ internal sealed class ShortPassFactAttribute : FactAttribute
     public ShortPassFactAttribute()
     {
         Skip = new ModelsTheoryAttribute().Skip
+            ?? (DetectorRig.Ffmpeg is null ? "ffmpeg is not on the PATH; the bench decodes its clips with it." : null)
             ?? (Environment.GetEnvironmentVariable(ShortPassBench.Variable) is not { Length: > 0 } folder || !File.Exists(Path.Combine(folder, "passes.json"))
                 ? $"No short-pass set: {ShortPassBench.Variable} names a folder outside git holding passes.json and its clips."
                 : null);
