@@ -513,7 +513,8 @@ public static class ServeHost
                 services.GetRequiredService<TimeProvider>(),
                 services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host"),
                 services.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None,
-                options.FeedWriteDeadline);
+                options.FeedWriteDeadline,
+                control.MainPictureOf);
         });
         builder.Services.AddSingleton(services => new RecordedReads(
             new IndexedRecordings(services.GetRequiredService<SegmentIndex>(), services.GetRequiredService<ISegmentStore>()),

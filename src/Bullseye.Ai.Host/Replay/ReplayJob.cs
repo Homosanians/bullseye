@@ -146,6 +146,12 @@ public sealed class ReplayJob : IDisposable
     /// </summary>
     public bool StopOnModelSwitch { get; init; }
 
+    /// <summary>
+    /// The camera's picture shape (its main stream's size), for a replay of its sub stream: the recorded sub is decoded in it, as
+    /// live is, not in a squeezed stream's pixels. Null: the recording's own pixels.
+    /// </summary>
+    public PictureShape? Picture { get; init; }
+
     /// <summary>The model the replay's first frame ran on; null before one did. Read once the replay has ended.</summary>
     public DetectorIdentity? RanOn => _model;
 
@@ -177,7 +183,7 @@ public sealed class ReplayJob : IDisposable
         var window = new RecordedWindow(
             _request.Camera.CameraId, _prerollFrom, _to, ahead <= TimeSpan.Zero ? TimeSpan.Zero : ahead > MaxWait ? MaxWait : ahead, _request.Grant, _role,
             Background: _priority == DetectionPriority.Recheck);
-        _feed = new RecordedFeed(_reader, window, buffer, _recorder, _to, stop.Token);
+        _feed = new RecordedFeed(_reader, window, buffer, _recorder, _to, stop.Token, _role == RecordedRole.Sub ? Picture : null);
         _ = _feed.Completed.ContinueWith(_ => _batches.Writer.TryComplete(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         // An analysis replay has its share of the detector while live cameras keep it busy, and says once that it waits for it; a second
         // look at skipped frames keeps to its own pace (BackgroundPacing) below everything.
@@ -532,7 +538,7 @@ public sealed class ReplayJob : IDisposable
         return batch;
     }
 
-    // Before any frame: the size the decoder opens at (its rule: even, the stream's aspect, never past its width).
+    // Before any frame: the size the decoder opens at (its rule: even, the picture's aspect, never past the stream's width).
     private (int Width, int Height) FormatSize()
     {
         if (_decoding?.Format is not { Width: > 0, Height: > 0 } format)
@@ -541,7 +547,7 @@ public sealed class ReplayJob : IDisposable
         }
 
         int width = Even(Math.Min(_width, format.Width));
-        return (width, Math.Max(2, Even((int)Math.Round((double)width * format.Height / format.Width))));
+        return (width, Math.Max(2, Even((int)Math.Round(width * format.Aspect))));
     }
 
     private static int Even(int value) => value & ~1;

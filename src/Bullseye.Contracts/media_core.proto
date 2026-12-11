@@ -1146,9 +1146,9 @@ message FeedCodec {
   string camera_id = 1;
   // "h264" or "h265".
   string codec = 2;
-  // The picture's width.
+  // The stream's width in pixels.
   int32 width = 3;
-  // The picture's height.
+  // The stream's height in pixels.
   int32 height = 4;
   // The avcC (H.264) or hvcC (H.265) record, as the media core holds it.
   bytes configuration_record = 5;
@@ -1156,6 +1156,11 @@ message FeedCodec {
   uint64 from_sequence = 6;
   // VPS (H.265), SPS, PPS as Annex-B NAL units, start codes included: the decoder's extradata.
   repeated bytes annexb_parameter_sets = 7;
+  // The picture as the camera frames it: the main stream's size, which a sub stream may squeeze into other pixels (704 x 576 for
+  // a 16:9 picture). 0 when the main stream has not shown a keyframe yet; a new codec says it once it has.
+  int32 picture_width = 8;
+  // The picture's height, as picture_width.
+  int32 picture_height = 9;
 }
 
 // Why a camera's feed ended.

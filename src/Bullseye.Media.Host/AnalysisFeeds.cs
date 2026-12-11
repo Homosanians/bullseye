@@ -30,6 +30,9 @@ internal enum FeedStreamState
 /// <summary>A stream of a camera as the feed finds it: its state, and its hub when it runs.</summary>
 internal readonly record struct FeedStream(FeedStreamState State, LiveHub? Hub = null);
 
+/// <summary>A picture's size in pixels.</summary>
+internal readonly record struct PictureSize(int Width, int Height);
+
 /// <summary>
 /// The analysis feed: the encoded sub streams of a set of cameras, sent to the AI host on one multiplexed
 /// call. The AI host adds and removes cameras at any time, at most <see cref="MaxCameras"/>; one call runs at a time, and
@@ -79,6 +82,7 @@ public sealed class AnalysisFeeds
     internal static readonly TimeSpan RetrySubscribe = TimeSpan.FromMilliseconds(100);
 
     private readonly Func<string, StreamRole, FeedStream> _streams;
+    private readonly Func<string, PictureSize?>? _mainPicture;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly CancellationToken _stopping;
@@ -96,13 +100,16 @@ public sealed class AnalysisFeeds
     /// <param name="logger">Lines per call and per camera, never per packet.</param>
     /// <param name="stopping">Fires when the host stops: every camera is told <c>stopping</c> and the call ends.</param>
     /// <param name="writeDeadline">How long one batch may take to be written before the call is ended; <see cref="DefaultWriteDeadline"/> when null.</param>
-    internal AnalysisFeeds(Func<string, StreamRole, FeedStream> streams, Meter meter, TimeProvider time, ILogger logger, CancellationToken stopping, TimeSpan? writeDeadline = null)
+    /// <param name="mainPicture">A camera's main stream picture size, null before its first keyframe: the shape its sub stream is analysed in.
+    /// Never subscribes to the main stream.</param>
+    internal AnalysisFeeds(Func<string, StreamRole, FeedStream> streams, Meter meter, TimeProvider time, ILogger logger, CancellationToken stopping, TimeSpan? writeDeadline = null, Func<string, PictureSize?>? mainPicture = null)
     {
         ArgumentNullException.ThrowIfNull(streams);
         ArgumentNullException.ThrowIfNull(meter);
         ArgumentNullException.ThrowIfNull(time);
         ArgumentNullException.ThrowIfNull(logger);
         _streams = streams;
+        _mainPicture = mainPicture;
         _time = time;
         _logger = logger;
         _stopping = stopping;
@@ -454,6 +461,8 @@ public sealed class AnalysisFeeds
 
         public FeedStream Find(string camera) => feeds._streams(camera, StreamRole.Sub);
 
+        public PictureSize? MainPicture(string camera) => feeds._mainPicture?.Invoke(camera);
+
         /// <summary>
         /// Applies the AI host's control messages, as far as the batch has room for the ends they cause: a message of very many
         /// ids is applied over several batches, each bounded, and what is left of it waits here. Refusals are said once per
@@ -570,6 +579,8 @@ public sealed class AnalysisFeeds
         private IReadOnlyList<AccessUnit> _backlog = [];
         private int _backlogAt;
         private bool _codecDue;
+        private bool _pictureMissing;
+        private AccessUnit? _held;
         private bool _breakNext = call.FedBefore(camera);
         private bool _subscribedOnce;
         private string? _endReason;
@@ -628,6 +639,7 @@ public sealed class AnalysisFeeds
                 call.Drop(subscription);
             }
 
+            _held = null;
             _head = null;
             Done = true;
         }
@@ -664,6 +676,12 @@ public sealed class AnalysisFeeds
                     return new FeedItem { Packet = PacketOf(unit), Unit = unit, LastOfBacklog = _backlogAt == _backlog.Count - 1 ? subscription : null };
                 }
 
+                if (_held is { } held)
+                {
+                    _held = null;
+                    return new FeedItem { Packet = PacketOf(held), Unit = held, From = subscription };
+                }
+
                 if (subscription.End == LiveEnd.TooSlow)
                 {
                     // Cut by the hub's rule or the live budget: what it had not read is dropped, and the camera is told.
@@ -676,6 +694,14 @@ public sealed class AnalysisFeeds
 
                 if (subscription.Frames.TryRead(out AccessUnit? live))
                 {
+                    // The main stream showed its picture after the codec went: a new codec says it, just before a keyframe, so
+                    // the analysis opens again with the right shape without losing a group of pictures.
+                    if (_pictureMissing && live.IsKeyframe && call.MainPicture(camera) is not null)
+                    {
+                        _held = live;
+                        return new FeedItem { Codec = CodecOf(subscription.Configuration) };
+                    }
+
                     return new FeedItem { Packet = PacketOf(live), Unit = live, From = subscription };
                 }
 
@@ -753,6 +779,15 @@ public sealed class AnalysisFeeds
             foreach (ReadOnlyMemory<byte> set in configuration.AnnexBParameterSets)
             {
                 codec.AnnexbParameterSets.Add(UnsafeByteOperations.UnsafeWrap(set));
+            }
+
+            // The shape the camera frames: the main stream's, read from its pipeline, never subscribed to.
+            PictureSize? picture = call.MainPicture(camera);
+            _pictureMissing = picture is null;
+            if (picture is { } size)
+            {
+                codec.PictureWidth = size.Width;
+                codec.PictureHeight = size.Height;
             }
 
             return codec;

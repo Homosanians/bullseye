@@ -257,6 +257,7 @@ public partial class MediaCoreContractShapeTests
           10 event_daily_bytes optional double
           11 event_used_bytes optional int64
           12 event_oldest_unix_ms optional int64
+          13 provisional bool
         message CameraState
           1 camera_id string
           2 runs_version optional int64
@@ -396,6 +397,8 @@ public partial class MediaCoreContractShapeTests
           5 configuration_record bytes
           6 from_sequence uint64
           7 annexb_parameter_sets repeated bytes
+          8 picture_width int32
+          9 picture_height int32
         message FeedEnded
           1 camera_id string
           2 reason string
@@ -516,7 +519,7 @@ public partial class MediaCoreContractShapeTests
         string[] counts =
         [
             "version", "applied_version", "runs_version", "streams_started", "streams_stopped", "streams_restarted", "contract_revision", "fragments_skipped",
-            "reconnects", "frames_dropped", "frames_dropped_slow_disk", "frames_dropped_too_large", "frames_dropped_writer_stopped", "frames_received", "frames_written", "disk_writes", "live_viewers", "live_viewers_too_slow", "storage_failures", "segments", "kept_segments", "left_segments", "width", "height", "delete_failures", "count", "holes",
+            "reconnects", "frames_dropped", "frames_dropped_slow_disk", "frames_dropped_too_large", "frames_dropped_writer_stopped", "frames_received", "frames_written", "disk_writes", "live_viewers", "live_viewers_too_slow", "storage_failures", "segments", "kept_segments", "left_segments", "width", "height", "picture_width", "picture_height", "delete_failures", "count", "holes",
             "audio_channels", "audio_frames_dropped", "audio_frames_received", "audio_frames_filled", "audio_listeners", "listeners",
         ];
         // The analysis feed's packet times are microseconds (the file's UNITS rule): "unix_us" and "*_unix_us".
