@@ -48,18 +48,20 @@ public sealed class HealthSystemFiltersTests
         return command.ExecuteNonQuery();
     });
 
-    [Fact]
-    public async Task A_new_boxs_admin_is_told_each_health_notice_by_exactly_the_default_channels()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_new_box_tells_each_user_every_system_notice_by_exactly_the_default_channels(bool isAdmin)
     {
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
-        string admin = AdminId(host);
+        string user = isAdmin ? AdminId(host) : AddUser(host, "vic", Role.Viewer);
         SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
-        DeliverySettings delivery = host.Services.GetRequiredService<DeliverySettingsStore>().Of(admin);
+        DeliverySettings delivery = host.Services.GetRequiredService<DeliverySettingsStore>().Of(user);
 
-        // Whatever the level's channels came out as, each notice goes by what the defaults say: nothing that was push only starts e-mailing.
-        foreach (RuleSetting row in NotificationRules.Defaults(isAdmin: true).Where(row => HealthSystemFilters.Triggers.Contains(row.Trigger)))
+        // Whatever a level's channels came out as, each notice goes by what the defaults say: nothing that was push only starts e-mailing.
+        foreach (RuleSetting row in NotificationRules.Defaults(isAdmin).Where(row => !NotificationTriggers.IsCameraEvent(row.Trigger)))
         {
-            Subscription? had = subscriptions.Of(admin, SystemFilters.IdOf(row.Trigger));
+            Subscription? had = subscriptions.Of(user, SystemFilters.IdOf(row.Trigger));
             (bool Push, bool Email) told = had is null ? (false, false) : had.FollowsLevel
                 ? (delivery.Delivers(had.Level, "push"), delivery.Delivers(had.Level, "email"))
                 : (had.Channels.Contains("push"), had.Channels.Contains("email"));
