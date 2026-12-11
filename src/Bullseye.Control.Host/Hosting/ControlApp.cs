@@ -610,6 +610,12 @@ public static class ControlApp
             services.GetRequiredService<IAuditLog>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<HealthSystemFilters>());
 
+        // The quieter health defaults: an admin subscribed by the older ones to a sub-stream-only recording or to a camera's own recovery,
+        // and never since changed, is unsubscribed, once, after the health filters were made.
+        builder.Services.AddHostedService(services => new QuietHealthPushes(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
+
         // Home and Away: the Mode changed row's system filter on a box that moved to subscriptions before it existed.
         builder.Services.AddHostedService(services => new HomeAway.ModeSystemFilter(
             services.GetRequiredService<ControlDatabase>(),
