@@ -947,7 +947,7 @@ public sealed class ControlDatabase : IDisposable
         CREATE UNIQUE INDEX mode_layers_key ON mode_layers (mode_id, ifnull(camera_id, ''));
         """,
 
-        // 34: Home Assistant mode tokens: a named secret that may only read and switch the mode. Only the secret's
+        // 34: mode tokens, for any outside automation: a named secret that may only read and switch the mode. Only the secret's
         // SHA-256 is kept (lower-case hex); the secret itself is shown once, when the token is made. created_by is the admin's user id,
         // created_by_name their name then. A revoked token (by an admin, or with the admin who made it) keeps its row, for the audit.
         """

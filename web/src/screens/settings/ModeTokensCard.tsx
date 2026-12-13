@@ -28,8 +28,8 @@ const revokeFailure = (id: string) => `modes.tokenRevoke.${id}`;
 const SWITCH_BODY = JSON.stringify({ mode: 'away', hold: 'indefinite' });
 
 /**
- * New token: the name the "Mode changed" log will name the token by, Home Assistant to start
- * with. Create is busy while Bullseye answers; a refused name is said under the field, any other
+ * New token: the name the "Mode changed" log will name the token by, empty to start: the admin
+ * names it. Create is busy while Bullseye answers; a refused name is said under the field, any other
  * refusal on the button (README rule 23). On success the dialog closes and the secret is shown.
  */
 function NewTokenDialog({
@@ -179,7 +179,7 @@ export function TokenShownDialog({
 }
 
 /**
- * Settings › Modes, "Switch from Home Assistant" (2026-11-23, card 4): the
+ * Settings › Modes, "Automation tokens" (card 4): the
  * admins' mode tokens, a `Table` of Name (with when it was made) and Last used, each with Revoke (asks first), and
  * New token. A token may only read the mode and switch it; its secret is shown once, at creation.
  */

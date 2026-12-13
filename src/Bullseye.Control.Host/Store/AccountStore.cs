@@ -923,7 +923,7 @@ public sealed class AccountStore
     public UserRecord UpdateUser(string userId, UserChange change) => UpdateUser(userId, change, out _);
 
     /// <summary>
-    /// <see cref="UpdateUser(string, UserChange)"/>; a user who stops being an admin loses the Home Assistant mode tokens they made, revoked in
+    /// <see cref="UpdateUser(string, UserChange)"/>; a user who stops being an admin loses the mode tokens they made, revoked in
     /// the same transaction, whose names <paramref name="revokedModeTokens"/> gives.
     /// </summary>
     public UserRecord UpdateUser(string userId, UserChange change, out IReadOnlyList<string> revokedModeTokens)
@@ -1033,7 +1033,7 @@ public sealed class AccountStore
     public bool DeleteUser(string userId) => DeleteUser(userId, out _);
 
     /// <summary>
-    /// <see cref="DeleteUser(string)"/>, revoking the Home Assistant mode tokens the user made in the same transaction (their rows stay, for
+    /// <see cref="DeleteUser(string)"/>, revoking the mode tokens the user made in the same transaction (their rows stay, for
     /// the audit); <paramref name="revokedModeTokens"/> gives their names.
     /// </summary>
     public bool DeleteUser(string userId, out IReadOnlyList<string> revokedModeTokens)
