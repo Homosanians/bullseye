@@ -23,7 +23,7 @@ function setup(
   const created: ModeTokenCreated = {
     token: {
       id: 't2',
-      name: 'Home Assistant',
+      name: 'Door keypad',
       createdBy: 'admin',
       created: '2026-11-24T09:00:00Z',
       lastUsed: null,
@@ -50,11 +50,14 @@ test('new token shows secret once', async () => {
 
   await userEvent.click(screen.getByRole('button', { name: 'New token' }));
   const dialog = screen.getByRole('dialog', { name: 'New token' });
-  expect(within(dialog).getByLabelText('Name')).toHaveValue('Home Assistant');
+  // No vendor default: the admin names the token, and Create waits for a name.
+  expect(within(dialog).getByLabelText('Name')).toHaveValue('');
+  expect(within(dialog).getByRole('button', { name: 'Create' })).toBeDisabled();
+  await userEvent.type(within(dialog).getByLabelText('Name'), 'Door keypad');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
 
-  expect(api.createModeToken).toHaveBeenCalledWith('Home Assistant');
-  const shown = await screen.findByRole('dialog', { name: 'Token for Home Assistant' });
+  expect(api.createModeToken).toHaveBeenCalledWith('Door keypad');
+  const shown = await screen.findByRole('dialog', { name: 'Token for Door keypad' });
   expect(screen.queryByRole('dialog', { name: 'New token' })).not.toBeInTheDocument();
   expect(within(shown).getByLabelText('Token')).toHaveValue(SECRET);
   expect(within(shown).getByRole('button', { name: 'Copy token' })).toBeInTheDocument();
@@ -64,8 +67,8 @@ test('new token shows secret once', async () => {
   expect(shown.textContent).not.toContain('·');
 
   // The table lists the token, never its secret.
-  const table = screen.getByRole('table', { name: 'Switch from Home Assistant' });
-  expect(within(table).getByText('Home Assistant')).toBeInTheDocument();
+  const table = screen.getByRole('table', { name: 'Automation tokens' });
+  expect(within(table).getByText('Door keypad')).toBeInTheDocument();
   expect(within(table).getByText('Never')).toBeInTheDocument();
 
   await userEvent.click(within(shown).getByRole('button', { name: 'Done' }));
@@ -90,6 +93,7 @@ test('a taken name is said under the field and the dialog stays', async () => {
   });
   await userEvent.click(await screen.findByRole('button', { name: 'New token' }));
   const dialog = screen.getByRole('dialog', { name: 'New token' });
+  await userEvent.type(within(dialog).getByLabelText('Name'), 'Door keypad');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
 
   expect(api.createModeToken).toHaveBeenCalledTimes(1);
@@ -101,7 +105,7 @@ test('a taken name is said under the field and the dialog stays', async () => {
 
 test('Revoke asks first, then removes the row', async () => {
   const api = setup([used]);
-  const table = await screen.findByRole('table', { name: 'Switch from Home Assistant' });
+  const table = await screen.findByRole('table', { name: 'Automation tokens' });
   expect(within(table).getByText('Gantry tablet')).toBeInTheDocument();
   expect(within(table).getByText(/^Made .* by Usera$/)).toBeInTheDocument();
 
