@@ -377,7 +377,7 @@ public sealed class ModeTokensTests
 
         (_, JsonElement before) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Tokens));
         Assert.Equal(
-            [("Gantry tablet", "Ada"), ("Door keypad", "admin")],
+            [("Door keypad", "admin"), ("Gantry tablet", "Ada")],
             before.GetProperty("items").EnumerateArray().Select(item => (item.GetProperty("name").GetString(), item.GetProperty("createdBy").GetString())).Order());
         Assert.Equal(HttpStatusCode.OK, (await Bearer(host, adas, "192.0.2.41").GetAsync(Modes)).StatusCode);
 
