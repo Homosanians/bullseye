@@ -8,14 +8,14 @@ import { ModeTokensCard } from '../screens/settings/ModeTokensCard';
 import { DoDont } from './DoDont';
 
 /*
- * Home and Away on the design-system page: Settings › Modes' Switch from Home
- * Assistant card, drawn from a made-up token with no server. The secret is never in a list.
+ * Home and Away on the design-system page: Settings › Modes' Automation tokens
+ * card, drawn from a made-up token with no server. The secret is never in a list.
  */
 
 const DS_TOKENS: ModeToken[] = [
   {
     id: 'ds-token',
-    name: 'Home Assistant',
+    name: 'Door keypad',
     createdBy: 'Usera',
     created: '2026-11-20T10:00:00Z',
     lastUsed: '2026-11-23T18:00:00Z',
@@ -55,7 +55,7 @@ const BAD_COLUMNS: TableColumn<ShownAgain>[] = [
   },
 ];
 
-/** Settings › Modes: Switch from Home Assistant, a table of tokens with Revoke, and New token. */
+/** Settings › Modes: Automation tokens, a table of tokens with Revoke, and New token. */
 export function ModeTokensSpecimen() {
   return (
     <DoDont
@@ -70,11 +70,11 @@ export function ModeTokensSpecimen() {
       }}
       bad={{
         example: (
-          <SettingGroup title="Switch from Home Assistant">
+          <SettingGroup title="Automation tokens">
             <Table
               label="Tokens"
               columns={BAD_COLUMNS}
-              rows={[{ name: 'Home Assistant', secret: 'q9Zx3lV0w2Rk7bTn4s…' }]}
+              rows={[{ name: 'Door keypad', secret: 'q9Zx3lV0w2Rk7bTn4s…' }]}
               rowKey={(row) => row.name}
             />
           </SettingGroup>

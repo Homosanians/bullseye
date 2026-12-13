@@ -122,7 +122,7 @@ export function createMockModes({
 }): { handlers: ModesHandlers } {
   let schedule: string[] | null = null;
   let manual: ModesView['manual'] = null;
-  /** The Home Assistant mode tokens (`modes/tokens`), oldest first: none on the first run. */
+  /** The mode tokens (`modes/tokens`), oldest first: none on the first run. */
   const tokens: ModeToken[] = [];
   /** Each mode's own values (`settings/modes/{modeId}`): none on the first run. */
   const modeValues = new Map<string, ModeSettingValues>();
@@ -266,7 +266,7 @@ export function createMockModes({
         return invalid([
           {
             path: 'name',
-            message: `Give the token a name of 1 to ${String(MODE_TOKEN_NAME_MAX)} characters, such as Home Assistant.`,
+            message: `Give the token a name of 1 to ${String(MODE_TOKEN_NAME_MAX)} characters.`,
           },
         ]);
       }

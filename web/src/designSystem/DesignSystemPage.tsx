@@ -4286,8 +4286,8 @@ function ModeTokensPattern() {
   return (
     <Block
       id="mode-tokens"
-      title="Settings, Modes: switch from Home Assistant"
-      rule="Settings › Modes, Switch from Home Assistant (patterns/settings.md, Modes): for admins, a Table of the mode tokens in three columns that fit a phone (Name with Made and by whom under it, Last used or Never, Revoke), each with Revoke, a red ConfirmAction that names the token and asks first, Cancel focused; New token in the card's footer opens a Modal with the name (Home Assistant to start with) and Create, busy while Bullseye answers, a taken name said under the field. On success it closes and the secret is shown once, in a Modal of its own with Copy and the three addresses; closing it drops the secret, and Bullseye keeps only its hash. A token reads and switches the mode and nothing else. Don't: the secret shown again, in the list or anywhere after that dialog."
+      title="Settings, Modes: automation tokens"
+      rule="Settings › Modes, Automation tokens (patterns/settings.md, Modes): for admins, a Table of the mode tokens in three columns that fit a phone (Name with Made and by whom under it, Last used or Never, Revoke), each with Revoke, a red ConfirmAction that names the token and asks first, Cancel focused; New token in the card's footer opens a Modal with the name (empty to start with, the admin names it) and Create, busy while Bullseye answers, a taken name said under the field. On success it closes and the secret is shown once, in a Modal of its own with Copy and the three addresses; closing it drops the secret, and Bullseye keeps only its hash. A token reads and switches the mode and nothing else. Don't: the secret shown again, in the list or anywhere after that dialog."
     >
       <ModeTokensSpecimen />
     </Block>

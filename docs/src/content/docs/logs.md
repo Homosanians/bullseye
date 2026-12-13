@@ -54,7 +54,7 @@ What is recorded:
 | Share links | Created, Revoked, Opened (once an hour per device), Refused |
 | Users | Created, Changed (which fields, never the values), Deleted, Sent an invitation, Accepted an invitation |
 | Settings and cameras | Changed settings, Added a camera, Changed a camera, Removed a camera, Replaced recorder settings, Changed the mail server |
-| Access | Access refused (also a Home Assistant mode token sent anywhere but the mode, or one that is wrong or revoked) |
+| Access | Access refused (also a mode token sent anywhere but the mode, or one that is wrong or revoked) |
 | Modes | Switched the mode (to Home or Away, or back to the schedule; by a user or a mode token, by its name), Changed settings (a mode token made or revoked) |
 | People (Face recognition) | Enrolled, Renamed, Added or removed a sample, Put on or taken off a list, Named a group of unknown faces, Merged two people, Started deleting, Deleted |
 

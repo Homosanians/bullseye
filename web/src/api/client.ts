@@ -806,7 +806,7 @@ export interface ApiClient {
   getModeSettings(modeId: string): Promise<ModeSettingsView>;
   /** Admins: replaces a mode's own values; a path left out is no longer set in the mode. */
   saveModeSettings(modeId: string, values: ModeSettingValues): Promise<ModeSettingsView>;
-  /** Admins: the Home Assistant mode tokens, without their secrets. */
+  /** Admins: the mode tokens, without their secrets. */
   listModeTokens(): Promise<ModeToken[]>;
   /** Admins: makes a mode token; the answer holds its secret, the one time it is shown. */
   createModeToken(name: string): Promise<ModeTokenCreated>;

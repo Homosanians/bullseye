@@ -15,7 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bullseye.Tests.Unit.ControlHost;
 
 /// <summary>
-/// Home Assistant mode tokens: an admin makes a named token, shown once and stored as a hash; the token reads the mode
+/// Mode tokens: an admin makes a named token, shown once and stored as a hash; the token reads the mode
 /// and switches it, and every other route refuses it with 401. A revoked token stops at once; failed tokens are throttled per source.
 /// </summary>
 public sealed class ModeTokensTests
@@ -29,7 +29,7 @@ public sealed class ModeTokensTests
 
     private static readonly string[] SwitchOnly = ["live", "switchMode"];
 
-    private static async Task<(string Id, string Secret)> CreateAsync(ControlHostFixture host, string name = "Home Assistant")
+    private static async Task<(string Id, string Secret)> CreateAsync(ControlHostFixture host, string name = "Door keypad")
     {
         (HttpStatusCode status, JsonElement body) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync(Tokens, new { name }));
         Assert.Equal(HttpStatusCode.Created, status);
@@ -50,23 +50,23 @@ public sealed class ModeTokensTests
         await AuditHooksTests.StartAuditAsync(host);
         await UsersApiTests.SignInAdminAsync(host);
         (_, string secret) = await CreateAsync(host);
-        HttpClient ha = Bearer(host, secret);
+        HttpClient keypad = Bearer(host, secret);
 
-        (HttpStatusCode read, JsonElement modes) = await UsersApiTests.ReadAsync(await ha.GetAsync(Modes));
-        (HttpStatusCode switched, JsonElement after) = await UsersApiTests.ReadAsync(await ha.PutAsJsonAsync(Active, new { mode = "away", hold = "indefinite" }));
+        (HttpStatusCode read, JsonElement modes) = await UsersApiTests.ReadAsync(await keypad.GetAsync(Modes));
+        (HttpStatusCode switched, JsonElement after) = await UsersApiTests.ReadAsync(await keypad.PutAsJsonAsync(Active, new { mode = "away", hold = "indefinite" }));
 
         Assert.Equal(HttpStatusCode.OK, read);
         Assert.Equal("home", modes.GetProperty("active").GetProperty("mode").GetString());
         Assert.Equal(HttpStatusCode.OK, switched);
         Assert.Equal("away", after.GetProperty("active").GetProperty("mode").GetString());
         JsonElement by = after.GetProperty("manual").GetProperty("by");
-        Assert.Equal(("token", "Home Assistant"), (by.GetProperty("kind").GetString(), by.GetProperty("name").GetString()));
+        Assert.Equal(("token", "Door keypad"), (by.GetProperty("kind").GetString(), by.GetProperty("name").GetString()));
 
         IReadOnlyList<BoxEvent> logged = host.Events.List(new EventQuery(null, null, EventSources.System, SystemEventKinds.ModeChanged, null, null, 10));
-        Assert.Equal(["Away, switched by Home Assistant, until changed."], logged.Select(e => e.Message));
+        Assert.Equal(["Away, switched by Door keypad, until changed."], logged.Select(e => e.Message));
         Assert.Equal("token", logged[0].Data["by_kind"]);
 
-        (HttpStatusCode back, _) = await UsersApiTests.ReadAsync(await ha.DeleteAsync(Active));
+        (HttpStatusCode back, _) = await UsersApiTests.ReadAsync(await keypad.DeleteAsync(Active));
         Assert.Equal(HttpStatusCode.OK, back);
 
         (_, JsonElement list) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Tokens));
@@ -75,7 +75,7 @@ public sealed class ModeTokensTests
         IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
         StoredAudit[] switches = [.. rows.Where(row => row.Action == AuditActions.SwitchedMode)];
         Assert.Equal(2, switches.Length);
-        Assert.All(switches, row => Assert.Equal("Home Assistant", row.ActorName));
+        Assert.All(switches, row => Assert.Equal("Door keypad", row.ActorName));
         Assert.All(switches, row => Assert.Equal("192.0.2.30", row.SourceAddress));
     }
 
@@ -102,7 +102,7 @@ public sealed class ModeTokensTests
         await UsersApiTests.SignInAdminAsync(host);
         MediaLinkTests.AddCamera(host, "gate");
         (_, string secret) = await CreateAsync(host);
-        HttpClient ha = Bearer(host, secret);
+        HttpClient keypad = Bearer(host, secret);
 
         // The same walk with an admin's session beside the token: the session would let every route in, so a 401 there is the token
         // gate's, not the session gate's.
@@ -113,7 +113,7 @@ public sealed class ModeTokensTests
         // Every route of the host, open ones and the token routes themselves included: only the three answer the token.
         RouteEndpoint[] routes = [.. RouteRequests.ApiRoutes(host)];
         Assert.Contains(routes, route => RouteRequests.KeyOf(route) == "GET api/v1/modes/tokens");
-        foreach (HttpClient client in new[] { ha, both })
+        foreach (HttpClient client in new[] { keypad, both })
         {
             int allowed = 0;
             foreach (RouteEndpoint route in routes)
@@ -152,8 +152,8 @@ public sealed class ModeTokensTests
         }
 
         // GET devices twice more from the same source: one audit row for it, counted.
-        await ha.GetAsync("api/v1/devices");
-        await ha.GetAsync("api/v1/devices");
+        await keypad.GetAsync("api/v1/devices");
+        await keypad.GetAsync("api/v1/devices");
         IReadOnlyList<StoredAudit> rows = await AuditHooksTests.FlushAuditAsync(host);
         StoredAudit[] devices = [.. rows.Where(row => row.Action == AuditActions.AccessRefused && row.SourceAddress == "192.0.2.30" && row.Description.Contains("GET api/v1/devices.", StringComparison.Ordinal))];
         Assert.Single(devices);
@@ -202,13 +202,13 @@ public sealed class ModeTokensTests
         await UsersApiTests.SignInAdminAsync(host);
         (string id, string secret) = await CreateAsync(host);
         (_, string other) = await CreateAsync(host, "Second");
-        HttpClient ha = Bearer(host, secret);
-        Assert.Equal(HttpStatusCode.OK, (await ha.GetAsync(Modes)).StatusCode);
+        HttpClient keypad = Bearer(host, secret);
+        Assert.Equal(HttpStatusCode.OK, (await keypad.GetAsync(Modes)).StatusCode);
 
         Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"{Tokens}/{id}")).StatusCode);
 
-        Assert.Equal(HttpStatusCode.Unauthorized, (await ha.GetAsync(Modes)).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await ha.PutAsJsonAsync(Active, new { mode = "away", hold = "schedule" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await keypad.GetAsync(Modes)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await keypad.PutAsJsonAsync(Active, new { mode = "away", hold = "schedule" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Bearer(host, other, "192.0.2.32").GetAsync(Modes)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await host.Client.DeleteAsync($"{Tokens}/{id}")).StatusCode);
         Assert.Equal("home", host.Services.GetRequiredService<Bullseye.Control.Host.HomeAway.ModeClock>().Current.Mode);
@@ -220,7 +220,7 @@ public sealed class ModeTokensTests
         await using ControlHostFixture host = await ControlHostFixture.StartAsync();
         await AuditHooksTests.StartAuditAsync(host);
         await UsersApiTests.SignInAdminAsync(host);
-        (HttpStatusCode status, JsonElement made) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync(Tokens, new { name = "Home Assistant" }));
+        (HttpStatusCode status, JsonElement made) = await UsersApiTests.ReadAsync(await host.Client.PostAsJsonAsync(Tokens, new { name = "Door keypad" }));
         Assert.Equal(HttpStatusCode.Created, status);
         string secret = made.GetProperty("secret").GetString()!;
 
@@ -234,7 +234,7 @@ public sealed class ModeTokensTests
         (_, JsonElement list) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Tokens));
         string listed = list.GetRawText();
         JsonElement item = list.GetProperty("items")[0];
-        Assert.Equal("Home Assistant", item.GetProperty("name").GetString());
+        Assert.Equal("Door keypad", item.GetProperty("name").GetString());
         Assert.False(item.TryGetProperty("secret", out _));
         Assert.False(item.TryGetProperty("hash", out _));
 
@@ -259,7 +259,7 @@ public sealed class ModeTokensTests
         ]);
         Assert.DoesNotContain(secret, everything, StringComparison.Ordinal);
         Assert.DoesNotContain(hash, everything, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains(rows, row => row.Action == AuditActions.SettingsChanged && row.Description == "admin made the mode token Home Assistant.");
+        Assert.Contains(rows, row => row.Action == AuditActions.SettingsChanged && row.Description == "admin made the mode token Door keypad.");
     }
 
     [Fact]
@@ -295,7 +295,7 @@ public sealed class ModeTokensTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Tokens, new { name = "  " })).StatusCode);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Tokens, new { name = new string('a', 61) })).StatusCode);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Tokens, new { name = "home assistant" })).StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await host.Client.PostAsJsonAsync(Tokens, new { name = "door keypad" })).StatusCode);
     }
 
     [Fact]
@@ -332,10 +332,10 @@ public sealed class ModeTokensTests
 
         Assert.Equal(HttpStatusCode.TooManyRequests, (await guesser.GetAsync(Modes)).StatusCode);
 
-        // Someone who shares Home Assistant's source cannot keep the switch blocked: the right token is checked first.
-        HttpClient ha = Bearer(host, secret, "192.0.2.35");
-        Assert.Equal(HttpStatusCode.OK, (await ha.GetAsync(Modes)).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await ha.PutAsJsonAsync(Active, new { mode = "away", hold = "indefinite" })).StatusCode);
+        // Someone who shares the automation's source cannot keep the switch blocked: the right token is checked first.
+        HttpClient keypad = Bearer(host, secret, "192.0.2.35");
+        Assert.Equal(HttpStatusCode.OK, (await keypad.GetAsync(Modes)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await keypad.PutAsJsonAsync(Active, new { mode = "away", hold = "indefinite" })).StatusCode);
         Assert.Equal("away", host.Services.GetRequiredService<Bullseye.Control.Host.HomeAway.ModeClock>().Current.Mode);
     }
 
@@ -377,7 +377,7 @@ public sealed class ModeTokensTests
 
         (_, JsonElement before) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Tokens));
         Assert.Equal(
-            [("Gantry tablet", "Ada"), ("Home Assistant", "admin")],
+            [("Door keypad", "admin"), ("Gantry tablet", "Ada")],
             before.GetProperty("items").EnumerateArray().Select(item => (item.GetProperty("name").GetString(), item.GetProperty("createdBy").GetString())).Order());
         Assert.Equal(HttpStatusCode.OK, (await Bearer(host, adas, "192.0.2.41").GetAsync(Modes)).StatusCode);
 
@@ -387,7 +387,7 @@ public sealed class ModeTokensTests
         Assert.Equal(HttpStatusCode.Unauthorized, (await Bearer(host, adas, "192.0.2.41").GetAsync(Modes)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Bearer(host, mine, "192.0.2.42").GetAsync(Modes)).StatusCode);
         (_, JsonElement after) = await UsersApiTests.ReadAsync(await host.Client.GetAsync(Tokens));
-        Assert.Equal(["Home Assistant"], after.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("name").GetString()));
+        Assert.Equal(["Door keypad"], after.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("name").GetString()));
 
         // The row stays, marked revoked, for the audit; its name may be used again.
         Assert.Equal(1, Count(host, "SELECT count(*) FROM mode_tokens WHERE name = 'Gantry tablet' AND revoked IS NOT NULL;"));
