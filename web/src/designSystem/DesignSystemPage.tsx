@@ -4457,8 +4457,8 @@ function StillFallbackPattern() {
   return (
     <Block
       id="still-small-empty"
-      title="A small picture slot with no picture"
-      rule="StillImage with no picture (PR 467): at 96 px and wider the slot says the camera and the time, and a moment with no recording says so. Narrower (a face at 56 or 72 px, a list member's 40 px), the words would be cut to a letter or two, so the slot shows one muted glyph, centred (ImageOff, or VideoOff for no recording); its words stay its accessible name. The slot measures itself (a container query), so every caller gets this at any size. Don't: the words squeezed into a small slot."
+      title="A picture slot with no picture"
+      rule="StillImage with no picture (PR 467): at 96 px and wider the slot says the camera and the time, and a moment with no recording says so. Narrower (a face at 56 or 72 px, a list member's 40 px), the words would be cut to a letter or two, so the slot shows one muted glyph, centred (ImageOff, or VideoOff for no recording); its words stay its accessible name. The slot measures itself (a container query), so every caller gets this at any size. A caller with its own chips on the picture's corners (the timeline strip: kind badge, +N) or its words beside it passes overlaid: the slot is drawn as a picture, on the thumbnail's dark base with a muted glyph and the time chip at the bottom right, and writes no words. Don't: the words squeezed into a small slot, or run under the kind badge and +N."
     >
       <StillFallbackSpecimen />
     </Block>

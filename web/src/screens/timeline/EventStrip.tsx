@@ -231,6 +231,7 @@ function Thumb({
           words={(ms) => clock.clock(ms)}
           minuteWords={(ms) => clock.minute(ms)}
           preview={preview.clip}
+          overlaid
           className={styles.pictureThumbStill}
         />
         {/*
@@ -330,6 +331,7 @@ function Card({
             minuteWords={(ms) => clock.minute(ms)}
             preview={preview.clip}
             timeChip={false}
+            overlaid
             className={styles.pictureThumbStill}
           />
         </span>
