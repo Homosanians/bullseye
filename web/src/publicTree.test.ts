@@ -119,6 +119,13 @@ const KNOWN_PUBLIC: ReadonlySet<string> = new Set(['8.8.8.8', '8.8.0.0', '93.184
  * installer's private-address check.
  */
 const ADDRESS_RULE_FILES: ReadonlySet<string> = new Set([
+  // The diagnostics redactor and its tests: made-up private addresses and home paths it must hide.
+  'src/Bullseye.Diagnostics/Redaction/TextPatterns.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/FakeSite.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/LeakScanTests.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/RedactorEdgeTests.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/RedactorReviewTests.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/RedactorTests.cs',
   'src/Bullseye.Control.Host/Hosting/LocalAuthority.cs',
   'src/Bullseye.Security/CameraAddresses.cs',
   'src/Bullseye.Control.Host/Adoption/CameraNetwork.cs',
@@ -208,7 +215,16 @@ const USER_PATH = new RegExp(
 );
 
 /** The SSH deploy script's test: its stub prints a remote home so the test can see the script hide it. */
-const USER_PATH_FILES: ReadonlySet<string> = new Set(['deploy/lan.test.sh']);
+// The installer's tests, and the diagnostics redactor with its tests: made-up home paths it must hide.
+const USER_PATH_FILES: ReadonlySet<string> = new Set([
+  'deploy/lan.test.sh',
+  'src/Bullseye.Diagnostics/Redaction/TextPatterns.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/FakeSite.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/LeakScanTests.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/RedactorEdgeTests.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/RedactorReviewTests.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/RedactorTests.cs',
+]);
 
 /* ---------- Cyrillic in comments and docs ---------- */
 
