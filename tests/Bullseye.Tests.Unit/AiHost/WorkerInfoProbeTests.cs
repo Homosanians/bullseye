@@ -79,6 +79,36 @@ public class WorkerInfoProbeTests
     }
 
     [Fact]
+    public void Under_wsl_2_the_dxg_device_with_the_nvidia_driver_library_counts_as_one_nvidia_gpu()
+    {
+        using var root = new TempDirectory();
+        string dev = Path.Combine(root.Path, "dev");
+        string wslLib = Path.Combine(root.Path, "usr", "lib", "wsl", "lib");
+        Directory.CreateDirectory(dev);
+        File.WriteAllText(Path.Combine(dev, "dxg"), "");
+
+        // dxg alone is any GPU vendor's (or none passed in for NVIDIA): not counted.
+        Assert.Empty(WorkerInfoProbe.NvidiaGpus(root.Path));
+
+        Directory.CreateDirectory(wslLib);
+        File.WriteAllText(Path.Combine(wslLib, "libcuda.so.1"), "");
+        Assert.Equal([WorkerInfoProbe.WslGpu], WorkerInfoProbe.NvidiaGpus(root.Path));
+
+        // The driver library without dxg is not a GPU passed in.
+        File.Delete(Path.Combine(dev, "dxg"));
+        Assert.Empty(WorkerInfoProbe.NvidiaGpus(root.Path));
+    }
+
+    [Fact]
+    public void Under_wsl_2_with_the_cuda_library_the_worker_offers_cuda()
+    {
+        WorkerInfo info = WorkerInfoProbe.From("local", new WorkerInfoProbe.Inputs(8, 16L << 30, [], OpenVinoLibrary: false, NvidiaGpus: [WorkerInfoProbe.WslGpu], CudaLibrary: true));
+
+        Assert.Contains("cuda", info.Runtimes);
+        Assert.Equal([WorkerInfoProbe.WslGpu], info.Accelerators.Where(a => a.Vendor == "nvidia").Select(a => a.Model));
+    }
+
+    [Fact]
     public void A_render_node_counts_only_when_its_dev_node_is_there_as_sysfs_shows_host_nodes_in_a_container()
     {
         using var root = new TempDirectory();

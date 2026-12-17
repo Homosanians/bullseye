@@ -469,6 +469,9 @@ intel_render_node() { # the first Intel render node with its /dev node, or nothi
 }
 nvidia_gpu() { command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; }
 nvidia_runtime() { docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"nvidia"'; }
+# The toolkit installed but Docker not told about it (nvidia-ctk runtime configure was never run): the commands that fix it.
+toolkit_installed() { command -v nvidia-ctk >/dev/null 2>&1 || command -v nvidia-container-runtime >/dev/null 2>&1; }
+toolkit_fix="sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker"
 
 choose_gpu() {
   local node="" answer want="" digest
@@ -481,6 +484,11 @@ choose_gpu() {
     nvidia_gpu || die "--gpu nvidia: nvidia-smi lists no NVIDIA GPU (is the NVIDIA driver installed?); nothing was written"
     if nvidia_runtime; then
       want=cuda
+    elif toolkit_installed; then
+      # Installed but not configured: Docker restarts when it is, which stops every container, so it is the user's to run.
+      [ "$gpu" != nvidia ] || die "--gpu nvidia: the NVIDIA Container Toolkit is installed, but Docker does not use it yet. Run: $toolkit_fix, then run this again; nothing was written"
+      say "NVIDIA GPU found and the NVIDIA Container Toolkit installed, but Docker does not use it yet, so the GPU cannot be passed in."
+      say "To use the GPU, run: $toolkit_fix, then run this script again. Installing the CPU image for now."
     elif [ "$gpu" = nvidia ]; then
       die "--gpu nvidia: Docker has no NVIDIA runtime. Install the NVIDIA Container Toolkit (https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) and run this again; nothing was written"
     else

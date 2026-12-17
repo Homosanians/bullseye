@@ -125,11 +125,18 @@ public static class WorkerInfoProbe
         return made;
     }
 
+    /// <summary>The model of an NVIDIA GPU seen through WSL 2, where the driver does not say which it is.</summary>
+    public const string WslGpu = "NVIDIA GPU (through WSL 2)";
+
     /// <summary>
     /// The GPUs the NVIDIA driver lists under <paramref name="root"/> (<c>/</c> on the machine; a fake tree in tests): one
     /// <c>proc/driver/nvidia/gpus/&lt;bus id&gt;/information</c> per GPU, by its <c>Model:</c> line. A container sees the host's
     /// <c>/proc/driver/nvidia</c> whether or not a GPU is passed in, so they count only with a <c>dev/nvidia&lt;n&gt;</c> node, which
-    /// the NVIDIA Container Toolkit adds for each GPU it passes in. Empty without the driver or without a node.
+    /// the NVIDIA Container Toolkit adds for each GPU it passes in.
+    /// <para>Docker Desktop on Windows (WSL 2) has neither: a GPU passed in there comes through <c>dev/dxg</c>, which every GPU
+    /// vendor uses, with the Windows NVIDIA driver's <c>usr/lib/wsl/lib/libcuda.so.1</c> mounted beside it only when an NVIDIA GPU
+    /// is requested. Both together count as one NVIDIA GPU, <see cref="WslGpu"/>; the model is not readable there.</para>
+    /// Empty without the driver or without a GPU passed in.
     /// </summary>
     public static IReadOnlyList<string> NvidiaGpus(string root)
     {
@@ -137,6 +144,11 @@ public static class WorkerInfoProbe
         var gpus = new List<string>();
         if (!HasNvidiaDeviceNode(root))
         {
+            if (File.Exists(Path.Combine(root, "dev", "dxg")) && File.Exists(Path.Combine(root, "usr", "lib", "wsl", "lib", "libcuda.so.1")))
+            {
+                gpus.Add(WslGpu);
+            }
+
             return gpus;
         }
 

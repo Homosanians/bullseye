@@ -115,6 +115,10 @@ case "${1:-}" in
   verify) [ ! -f "$STUB/image_bad" ] || { echo "Error: no matching signatures" >&2; exit 1; } ;;
 esac
 EOF
+# nvidia-ctk, the NVIDIA Container Toolkit's tool, only on the PATH when a case adds $work/ctk-bin; never run by the script.
+mkdir -p "$work/ctk-bin"
+printf '#!/usr/bin/env bash\necho "nvidia-ctk $*" >>"$STUB/log"\n' >"$work/ctk-bin/nvidia-ctk"
+chmod +x "$work/ctk-bin/nvidia-ctk"
 # nvidia-smi, only on the PATH when a case adds $work/nvidia-bin.
 printf '#!/usr/bin/env bash\necho "GPU 0: NVIDIA Example (UUID: GPU-00000000)"\n' >"$work/nvidia-bin/nvidia-smi"
 chmod +x "$work"/bin/* "$work"/cosign-bin/* "$work"/nvidia-bin/*
@@ -487,6 +491,24 @@ if [ "$rc" -eq 0 ] && grep -q "^docker pull ghcr.io/homosanians/bullseye:0.1.0$"
   && grep -q "NVIDIA Container Toolkit" "$STUB/out" && cmp -s "$dir/docker-compose.yml" "$STUB/release/docker-compose.yml"; then
   pass "an NVIDIA GPU without the container toolkit stays on the CPU image and says why"
 else fail "gpu nvidia no toolkit" "rc=$rc $(cat "$STUB/out")"; fi
+
+# test_nvidia_toolkit_installed_but_not_configured_says_the_command
+box gpu-nvidia-unconfigured
+gpu_release
+PATH_EXTRA="$work/nvidia-bin:$work/ctk-bin:"
+run --yes --version 0.1.0
+if [ "$rc" -eq 0 ] && [ -z "$(env_value BULLSEYE_VARIANT)" ] && grep -q "Docker does not use it yet" "$STUB/out" \
+  && grep -qF "sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker" "$STUB/out" \
+  && ! grep -q "^nvidia-ctk" "$STUB/log"; then
+  pass "a toolkit installed but not configured installs the CPU image and prints the command that configures it"
+else fail "gpu nvidia unconfigured" "rc=$rc $(cat "$STUB/out")"; fi
+box gpu-nvidia-unconfigured-forced
+gpu_release
+PATH_EXTRA="$work/nvidia-bin:$work/ctk-bin:"
+run --yes --version 0.1.0 --gpu nvidia
+if [ "$rc" -ne 0 ] && nothing_written && grep -qF "nvidia-ctk runtime configure" "$STUB/out"; then
+  pass "--gpu nvidia with the toolkit not configured stops before writing and prints the command"
+else fail "gpu nvidia unconfigured forced" "rc=$rc $(cat "$STUB/out")"; fi
 
 # test_explicit_nvidia_without_the_toolkit_writes_nothing
 box gpu-nvidia-forced
