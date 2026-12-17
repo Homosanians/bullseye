@@ -85,8 +85,12 @@ What it does, in order:
    holds the Docker socket, which gives it full control of Docker on the server, so the default
    is no. It asks only for a release that has the updater, and then pulls the updater's image too,
    checked as the image is. [Updating](./updating.md#the-updater) says what the updater does.
-9. It reports an Intel, AMD or NVIDIA GPU when it finds one, and configures none: this version
-   runs detection on the CPU.
+9. On an x86-64 server with a GPU, it offers the release's GPU image (chosen before the image is
+   pulled): the `-cuda` image for an NVIDIA GPU when Docker has the NVIDIA Container Toolkit, the
+   `-openvino` image for an Intel GPU. It then writes `BULLSEYE_VARIANT` into `.env` and turns on
+   the GPU's block in the compose file (for Intel, with the render node's group). Without the
+   toolkit, with another GPU, or with a release that has no image for it, it says why and installs
+   the CPU image. [Hardware](./hardware.md#gpu-images) has the details.
 10. It starts Bullseye with `docker compose up --detach` and prints the address to open and the
     command that shows the setup code.
 
@@ -110,6 +114,7 @@ only on a server where you cannot install cosign. The script prints a warning sa
 | `--dir <folder>` | The install folder, `/opt/bullseye` unless set: an absolute path without `.` or `..` parts. It must be empty or not exist yet |
 | `--version <X.Y.Z>` | The release to install. `latest`, the default, is the newest stable release. A beta is installed only by its name, such as `--version 0.2.0-beta.1` |
 | `--updater yes` or `no` | Answers the updater question |
+| `--gpu auto`, `intel`, `nvidia` or `none` | Which GPU image to install. `auto`, the default, offers the one for the GPU it finds; `intel` or `nvidia` insists, and stops before writing anything when that GPU, its toolkit or its image is missing; `none` installs the CPU image. With `--yes` and `auto`, the GPU image is taken without asking (the NVIDIA one is about 3 GB larger) |
 | `--address <IPv4>` | The server's address for its certificate, in place of the one it finds |
 | `--skip-signature-check` | Turns tamper protection off: neither the files nor the image are verified. Only for a server where cosign cannot be installed |
 | `--yes` | Asks nothing and takes the defaults. Needed where the script has no terminal to ask on |

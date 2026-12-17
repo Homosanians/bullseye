@@ -26,11 +26,41 @@ The plan is one build for every machine. Features switch on according to what th
 
 ## What you can use today
 
-The image holds the recorder, the control plane and the AI host. The recorder copies the cameras' video into files and does not decode it. The AI host decodes the streams it analyses and runs detection on the CPU; no image uses a GPU yet. Memory use has not been published; the recorder writes its own memory use into the log once a minute, so you can watch it on your machine (see [Logging](./troubleshooting/logging.md)).
+The image holds the recorder, the control plane and the AI host. The recorder copies the cameras' video into files and does not decode it. The AI host decodes the streams it analyses and runs detection on the CPU, or on a GPU with one of the GPU images below. Memory use has not been published; the recorder writes its own memory use into the log once a minute, so you can watch it on your machine (see [Logging](./troubleshooting/logging.md)).
+
+## GPU images
+
+Detection, faces, plates and smart search run on the CPU in the plain image. Two more images run them on a GPU. Each is the plain image with one GPU runtime added, under the same name with a suffix on the tag:
+
+| Image | Tag | Runs detection on | Size | Architecture |
+| --- | --- | --- | --- | --- |
+| Plain | `X.Y.Z` | The CPU | The base | x86-64 and 64-bit ARM |
+| Intel | `X.Y.Z-openvino` | An Intel integrated or Arc GPU, through OpenVINO; then OpenVINO on the CPU | About 0.4 GB more (estimated) | x86-64 |
+| NVIDIA | `X.Y.Z-cuda` | An NVIDIA GPU, through CUDA 12 | About 3.3 GB more (estimated): the CUDA and cuDNN libraries | x86-64 |
+
+The moving tags have the same suffix: `latest-openvino`, `X.Y-cuda`, `beta-openvino`, and `edge-cuda` for builds from `main` when they are made. Set `BULLSEYE_VARIANT=openvino` or `cuda` in `.env` to run one; the compose file adds the suffix to `BULLSEYE_VERSION`. The [install script](./installation.md#install-with-the-script) does this for you.
+
+### What the GPU image needs
+
+- **Intel:** the container sees the GPU through `/dev/dri`, and its user must be in the group that owns the render node (`renderD128`). The compose file has the block for it, commented out between `# >>> Intel GPU` and `# <<< Intel GPU`: uncomment it and put the node's group number in place of `RENDER_GID` (`stat -c %g /dev/dri/renderD128`). The image carries Intel's GPU compute runtime in two builds: the current one for recent graphics, and its legacy build for older generations (from about the 6th-generation Core processors). Which generations work has not been tested on real hardware yet.
+- **NVIDIA:** the NVIDIA driver on the server, version 525 or later, and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), which passes the GPU into the container. Uncomment the block between `# >>> NVIDIA GPU` and `# <<< NVIDIA GPU` in the compose file. The image carries CUDA 12.8 and cuDNN 9. Which GPU generations it runs on has not been measured yet.
+
+The updater changes only `.env`, so the uncommented block stays through updates. A release published without one of the GPU images is refused by the updater on a server that runs that image, rather than moved to the CPU image.
+
+### When the GPU is not used
+
+The AI host tries the devices in order, and a device it cannot use is passed over with the reason in its log:
+
+```
+The model yolo26n cannot run on cuda, so the next device is tried: No NVIDIA driver reached this container: pass the GPU in through the NVIDIA Container Toolkit. ...
+The model yolo26n runs on cpu, not on the first device of the order, cuda
+```
+
+Detection carries on on the CPU, so a missing driver or device never stops it. **Settings, Intelligence** says what detection runs on ("Detection runs on"), so a GPU image running on the CPU is easy to spot; the reason is in the log (see [Logging](./troubleshooting/logging.md)). The order is `openvino-gpu`, `openvino-cpu`, `cpu` in the Intel image and `cuda`, `cpu` in the NVIDIA image. The image's `BULLSEYE_AI_DEVICES` sets it; to change it, add that variable to the `bullseye` service's `environment:` in the compose file, for example `BULLSEYE_AI_DEVICES: cpu` to keep a GPU image on the CPU.
 
 ## Not decided or not tested
 
-- The oldest Intel GPU generation that will be supported.
+- The GPU images on real hardware: they are built and their fallback tested, but not yet measured on a GPU.
 - AMD integrated GPUs. They are a later target.
 - Dedicated GPUs other than NVIDIA.
 - Disk sizes. How much disk a camera needs depends on the bitrate of its streams.
