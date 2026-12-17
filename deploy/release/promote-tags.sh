@@ -68,7 +68,7 @@ done
 for move in ${moves[@]+"${moves[@]}"}; do
   ref="${move% *}" digest="${move#* }"
   docker buildx imagetools create --tag "$ref" "$IMAGE@$digest" >/dev/null || error "$ref could not be moved to $digest"
-  got="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')"
+  got="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')" || error "$ref could not be read back"
   [ "$got" = "$digest" ] || error "$ref names $got, not $digest"
   echo "$ref -> $digest"
 done

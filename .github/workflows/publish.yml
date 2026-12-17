@@ -82,6 +82,8 @@ jobs:
       updater_digest: ${{ steps.updater-build.outputs.digest }}
       version: ${{ steps.version.outputs.version }}
       tags: ${{ steps.meta.outputs.tags }}
+      # The OCI labels, which the GPU images carry too.
+      labels: ${{ steps.meta.outputs.labels }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -246,12 +248,11 @@ jobs:
           context: .
           target: ${{ matrix.variant }}
           platforms: linux/amd64
-          push: true
-          tags: ${{ steps.gpu-tags.outputs.tags }}
-          # The version the promote job reads, as on the plain image.
-          labels: |
-            org.opencontainers.image.version=${{ needs.image.outputs.version }}
-            org.opencontainers.image.revision=${{ github.sha }}
+          # Pushed by digest alone, with no tag: the tag is added only once the image has started (below), so an image that
+          # fails its start check is never published under a version or edge tag.
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          # The plain image's labels, the version the promote job reads among them.
+          labels: ${{ needs.image.outputs.labels }}
           build-args: |
             BULLSEYE_VERSION=${{ needs.image.outputs.version }}
             BULLSEYE_COMMIT=${{ github.sha }}
@@ -275,6 +276,16 @@ jobs:
           [ "$rc" -eq 0 ] && [[ "$self_test" == *"on device cpu"* ]] || { echo "$self_test"; echo "::error::the AI host's self-test failed on the CPU"; exit 1; }
           echo "$VARIANT: version $printed; $(tail -n 1 <<<"$self_test")"
           mkdir -p "$RUNNER_TEMP/gpu-digest" && echo "$DIGEST" >"$RUNNER_TEMP/gpu-digest/$VARIANT"
+      # Only now does the image get its tag ("<version>-<variant>", or "edge-<variant>" on main), read back to be that digest.
+      - name: Tag the started GPU image
+        env:
+          DIGEST: ${{ steps.gpu-build.outputs.digest }}
+          TAG: ${{ steps.gpu-tags.outputs.tags }}
+        run: |
+          docker buildx imagetools create --tag "$TAG" "$IMAGE@$DIGEST"
+          got="$(docker buildx imagetools inspect "$TAG" --format '{{.Manifest.Digest}}')" || { echo "::error::$TAG cannot be read back"; exit 1; }
+          [ "$got" = "$DIGEST" ] || { echo "::error::$TAG names $got, not $DIGEST"; exit 1; }
+          echo "$TAG -> $DIGEST"
       - name: Hand the digest on
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

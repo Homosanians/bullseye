@@ -370,6 +370,16 @@ check "each leg builds its own target" grep -qxF '          target: ${{ matrix.v
 check "the GPU images are amd64 only" grep -qxF '          platforms: linux/amd64' <<<"$gpu_job"
 check "a GPU image's tag is the version or edge with its suffix" grep -qF 'if [ "$REF_TYPE" = tag ]; then tag="$VERSION"; else tag=edge; fi' <<<"$gpu_job"
 check "the GPU tag carries the variant" grep -qF 'echo "tags=$IMAGE:$tag-$VARIANT"' <<<"$gpu_job"
+# A GPU image is pushed by digest alone and tagged only after it started, so a failed one never has a version or edge tag.
+gpu_build="$(awk '/^      - id: gpu-build$/ { on = 1; print; next } on && /^      - / { exit } on' <<<"$gpu_job")"
+check "the GPU image is pushed by digest, with no tag" grep -qxF '          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true' <<<"$gpu_build"
+if grep -qE '^ +(tags|push):' <<<"$gpu_build"; then fail "the GPU build step sets no tag and no push"; else pass "the GPU build step sets no tag and no push"; fi
+check "the GPU image carries the plain image's labels" grep -qxF '          labels: ${{ needs.image.outputs.labels }}' <<<"$gpu_build"
+check "the image job hands its labels on" grep -qxF '      labels: ${{ steps.meta.outputs.labels }}' <<<"$image_job"
+start_line="$(line_of 'name: Start the GPU image once')"; tag_line="$(line_of 'name: Tag the started GPU image')"
+if [ -n "$start_line" ] && [ -n "$tag_line" ] && [ "$start_line" -lt "$tag_line" ]; then pass "a GPU image is tagged only after it started"
+else fail "a GPU image is tagged only after it started"; fi
+check "the GPU tag is checked to be the started digest" grep -qF '[ "$got" = "$DIGEST" ]' <<<"$gpu_job"
 check "the GPU image says this build" grep -qF '[ "$printed" = "$VERSION+$GITHUB_SHA" ]' <<<"$gpu_job"
 check "the GPU image's AI host passes its self-test on the CPU" grep -qF '*"on device cpu"*' <<<"$gpu_job"
 check "the GPU image says its own variant" grep -qF '[ "$kind" = "$VARIANT" ]' <<<"$gpu_job"

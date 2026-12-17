@@ -457,8 +457,9 @@ write_install() {
 
 # The GPU that runs detection, chosen before anything is pulled: the release's image of its kind (BULLSEYE_VARIANT), by that
 # image's own digest in release.json (openvinoDigest, cudaDigest). An Intel GPU is a render node whose PCI vendor is Intel (sysfs);
-# its node's group is passed in with it. An NVIDIA GPU is one nvidia-smi lists, offered only when Docker has the NVIDIA runtime
-# (the NVIDIA Container Toolkit): without it compose cannot pass the GPU in. Anything else stays on the CPU.
+# its node's group is passed in with it. An NVIDIA GPU is one nvidia-smi lists (or, under WSL 2, /dev/dxg with the NVIDIA
+# driver's libcuda), offered only when Docker can pass it in: the NVIDIA runtime (the NVIDIA Container Toolkit), or Docker
+# Desktop under WSL 2. Anything else stays on the CPU.
 intel_render_node() { # the first Intel render node with its /dev node, or nothing
   local node
   for node in "$root"/sys/class/drm/renderD*; do
@@ -467,8 +468,15 @@ intel_render_node() { # the first Intel render node with its /dev node, or nothi
   done
   return 1
 }
-nvidia_gpu() { command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; }
-nvidia_runtime() { docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"nvidia"'; }
+# Under WSL 2 (Docker Desktop on Windows) the GPU is /dev/dxg, any vendor's, with the Windows NVIDIA driver's libraries in
+# /usr/lib/wsl/lib when it is NVIDIA's; nvidia-smi is there too but often not on the PATH.
+wsl_nvidia() { [ -e "$root/dev/dxg" ] && [ -e "$root/usr/lib/wsl/lib/libcuda.so.1" ]; }
+nvidia_gpu() { { command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; } || wsl_nvidia; }
+# Docker Desktop passes an NVIDIA GPU in under WSL 2 itself, with or without an "nvidia" runtime listed.
+nvidia_runtime() {
+  docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"nvidia"' \
+    || { wsl_nvidia && docker info --format '{{.OperatingSystem}}' 2>/dev/null | grep -q 'Docker Desktop'; }
+}
 # The toolkit installed but Docker not told about it (nvidia-ctk runtime configure was never run): the commands that fix it.
 toolkit_installed() { command -v nvidia-ctk >/dev/null 2>&1 || command -v nvidia-container-runtime >/dev/null 2>&1; }
 toolkit_fix="sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker"

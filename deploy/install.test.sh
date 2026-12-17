@@ -86,7 +86,7 @@ case "$url" in
 esac
 EOF
 # docker: logs each call to $STUB/log; never runs anything. info fails with $STUB/no_daemon; volume inspect finds
-# bullseye_data with $STUB/volume; info --format .Runtimes lists nvidia with $STUB/nvidia_runtime; ps lists $STUB/containers; image inspect answers $STUB/repo_digest (the release's digest
+# bullseye_data with $STUB/volume; info --format .Runtimes lists nvidia with $STUB/nvidia_runtime, .OperatingSystem is Docker Desktop with $STUB/docker_desktop; ps lists $STUB/containers; image inspect answers $STUB/repo_digest (the release's digest
 # unless set; for the updater image $STUB/updater_repo_digest, the release's updaterDigest unless set). compose up logs the BULLSEYE_IMAGE and COMPOSE_PROFILES it was given.
 cat >"$work/bin/docker" <<'EOF'
 #!/usr/bin/env bash
@@ -94,7 +94,10 @@ echo "docker $*" >>"$STUB/log"
 case "$1" in
   info)
     [ ! -f "$STUB/no_daemon" ] || exit 1
-    case "$*" in *Runtimes*) if [ -f "$STUB/nvidia_runtime" ]; then echo '{"nvidia":{"path":"nvidia-container-runtime"},"runc":{"path":"runc"}}'; else echo '{"runc":{"path":"runc"}}'; fi ;; esac ;;
+    case "$*" in
+      *Runtimes*) if [ -f "$STUB/nvidia_runtime" ]; then echo '{"nvidia":{"path":"nvidia-container-runtime"},"runc":{"path":"runc"}}'; else echo '{"runc":{"path":"runc"}}'; fi ;;
+      *OperatingSystem*) if [ -f "$STUB/docker_desktop" ]; then echo "Docker Desktop"; else echo "Ubuntu 24.04 LTS"; fi ;;
+    esac ;;
   volume) [ -f "$STUB/volume" ] ;;
   ps) cat "$STUB/containers" 2>/dev/null; exit 0 ;;
   image) case "$*" in *-updater*) cat "$STUB/updater_repo_digest" ;; *) cat "$STUB/repo_digest" ;; esac ;;
@@ -509,6 +512,29 @@ run --yes --version 0.1.0 --gpu nvidia
 if [ "$rc" -ne 0 ] && nothing_written && grep -qF "nvidia-ctk runtime configure" "$STUB/out"; then
   pass "--gpu nvidia with the toolkit not configured stops before writing and prints the command"
 else fail "gpu nvidia unconfigured forced" "rc=$rc $(cat "$STUB/out")"; fi
+
+# test_nvidia_gpu_under_wsl_2_with_docker_desktop_installs_the_cuda_image
+wsl_gpu() { mkdir -p "$root/usr/lib/wsl/lib"; : >"$root/dev/dxg"; : >"$root/usr/lib/wsl/lib/libcuda.so.1"; }
+box gpu-wsl
+gpu_release; wsl_gpu; : >"$STUB/docker_desktop"
+echo "ghcr.io/homosanians/bullseye@$cuda_digest" >"$STUB/repo_digest"
+run --yes --version 0.1.0
+if [ "$rc" -eq 0 ] && grep -q "^docker pull ghcr.io/homosanians/bullseye:0.1.0-cuda$" "$STUB/log" \
+  && [ "$(env_value BULLSEYE_VARIANT)" = cuda ] && uncommented "    deploy:" && started; then
+  pass "an NVIDIA GPU under WSL 2 with Docker Desktop installs the -cuda image, with no nvidia-smi on the PATH"
+else fail "gpu wsl" "rc=$rc $(cat "$STUB/out")"; fi
+
+# test_wsl_2_without_the_nvidia_driver_or_docker_desktop_stays_on_the_cpu
+box gpu-wsl-no-driver
+gpu_release; wsl_gpu; rm "$root/usr/lib/wsl/lib/libcuda.so.1"; : >"$STUB/docker_desktop"
+run --yes --version 0.1.0
+first="$rc/$(env_value BULLSEYE_VARIANT)"
+box gpu-wsl-docker-engine
+gpu_release; wsl_gpu
+run --yes --version 0.1.0
+if [ "$first" = "0/" ] && [ "$rc" -eq 0 ] && [ -z "$(env_value BULLSEYE_VARIANT)" ] && grep -q "no NVIDIA runtime" "$STUB/out"; then
+  pass "under WSL 2, dxg without the NVIDIA driver, or Docker Engine without the toolkit, stays on the CPU image"
+else fail "gpu wsl cpu" "first=$first rc=$rc $(cat "$STUB/out")"; fi
 
 # test_explicit_nvidia_without_the_toolkit_writes_nothing
 box gpu-nvidia-forced
