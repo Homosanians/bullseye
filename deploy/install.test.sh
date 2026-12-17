@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Tests of deploy/install.sh that need no machine, no network and no Docker: uname, id, ip, timedatectl, curl and docker are
-# stubs on the PATH, and BULLSEYE_INSTALL_ROOT is a fake root for /etc/timezone, /dev/dri and /dev/tty (a file of answers).
+# stubs on the PATH, and BULLSEYE_INSTALL_ROOT is a fake root for /etc/timezone, /sys/class/drm, /dev/dri and /dev/tty (a file of answers).
 # curl serves a fake release from a folder; sha256sum is the real one, so the checksums are really checked. docker logs what
 # it is asked and never starts anything. They cover: an existing install left alone (rerun exits cleanly), the checks before
 # anything is written (checksums, the release's own version and compose contract), the .env written (pinned version, mode 600,
-# no admin password, the time zone, the certificate address), the updater question, the accelerator reported and never
-# configured, the platform and user checks, the image's signature and digest, and that nothing printed names the machine or
+# no admin password, the time zone, the certificate address), the updater question, the GPU image chosen and its compose block
+# turned on, the platform and user checks, the image's signature and digest, and that nothing printed names the machine or
 # its user.
 # Run: bash deploy/install.test.sh
 set -uo pipefail
@@ -20,6 +20,8 @@ fail() { echo "FAIL $1: $2"; failed=1; }
 status_before="$(git -C "$repo" status --porcelain 2>/dev/null || true)"
 digest="sha256:$(printf '%064d' 0 | tr 0 a)"
 updater_digest="sha256:$(printf '%064d' 0 | tr 0 c)"
+openvino_digest="sha256:$(printf '%064d' 0 | tr 0 d)"
+cuda_digest="sha256:$(printf '%064d' 0 | tr 0 e)"
 
 mkdir -p "$work/bin" "$work/cosign-bin" "$work/nvidia-bin"
 # uname: Linux, and the architecture in $STUB/arch (x86_64 unless set); $STUB/kernel replaces Linux.
@@ -84,13 +86,15 @@ case "$url" in
 esac
 EOF
 # docker: logs each call to $STUB/log; never runs anything. info fails with $STUB/no_daemon; volume inspect finds
-# bullseye_data with $STUB/volume; ps lists $STUB/containers; image inspect answers $STUB/repo_digest (the release's digest
+# bullseye_data with $STUB/volume; info --format .Runtimes lists nvidia with $STUB/nvidia_runtime; ps lists $STUB/containers; image inspect answers $STUB/repo_digest (the release's digest
 # unless set; for the updater image $STUB/updater_repo_digest, the release's updaterDigest unless set). compose up logs the BULLSEYE_IMAGE and COMPOSE_PROFILES it was given.
 cat >"$work/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 echo "docker $*" >>"$STUB/log"
 case "$1" in
-  info) [ ! -f "$STUB/no_daemon" ] ;;
+  info)
+    [ ! -f "$STUB/no_daemon" ] || exit 1
+    case "$*" in *Runtimes*) if [ -f "$STUB/nvidia_runtime" ]; then echo '{"nvidia":{"path":"nvidia-container-runtime"},"runc":{"path":"runc"}}'; else echo '{"runc":{"path":"runc"}}'; fi ;; esac ;;
   volume) [ -f "$STUB/volume" ] ;;
   ps) cat "$STUB/containers" 2>/dev/null; exit 0 ;;
   image) case "$*" in *-updater*) cat "$STUB/updater_repo_digest" ;; *) cat "$STUB/repo_digest" ;; esac ;;
@@ -129,7 +133,7 @@ box() {
   echo 0.1.0 >"$STUB/served_version"
   echo "ghcr.io/homosanians/bullseye@$digest" >"$STUB/repo_digest"
   echo "ghcr.io/homosanians/bullseye-updater@$updater_digest" >"$STUB/updater_repo_digest"
-  UPDATER_JSON=null
+  UPDATER_JSON=null OPENVINO_JSON=null CUDA_JSON=null
   cp "$repo/deploy/docker-compose.yml" "$STUB/release/docker-compose.yml"
   sed "s/^BULLSEYE_VERSION=.*/BULLSEYE_VERSION=0.1.0/" "$repo/deploy/.env.example" >"$STUB/release/env.example"
   release_json 0.1.0 1
@@ -147,6 +151,8 @@ release_json() {
   "image": "ghcr.io/homosanians/bullseye",
   "digest": "$digest",
   "updaterDigest": $UPDATER_JSON,
+  "openvinoDigest": $OPENVINO_JSON,
+  "cudaDigest": $CUDA_JSON,
   "minUpgradeFrom": "0.1.0",
   "compose": $2,
   "schemas": { "control": 31, "index": 1 },
@@ -434,15 +440,109 @@ run --version 0.1.0
 if [ "$rc" -eq 2 ] && nothing_written && grep -q -- "--yes" "$STUB/out"; then pass "no terminal and no --yes: says to use --yes"
 else fail "no tty" "rc=$rc $(cat "$STUB/out")"; fi
 
-# test_gpu_found_is_reported_not_configured
-box gpu
-mkdir -p "$root/dev/dri"; : >"$root/dev/dri/renderD128"
+# GPU: the release's image of the GPU's kind, by its own digest, with its compose block turned on in the installed copy.
+intel_gpu() { # an Intel render node: its PCI vendor in sysfs and its /dev node
+  mkdir -p "$root/sys/class/drm/renderD128/device" "$root/dev/dri"
+  echo 0x8086 >"$root/sys/class/drm/renderD128/device/vendor"
+  : >"$root/dev/dri/renderD128"
+}
+gpu_release() { # the release with both GPU images, served signed
+  OPENVINO_JSON="\"$openvino_digest\"" CUDA_JSON="\"$cuda_digest\""
+  release_json 0.1.0 1
+  sums
+}
+uncommented() { grep -qx "$1" "$dir/docker-compose.yml"; }
+
+# test_intel_gpu_installs_the_openvino_image_with_the_render_node_passed_in
+box gpu-intel
+intel_gpu; gpu_release
+echo "ghcr.io/homosanians/bullseye@$openvino_digest" >"$STUB/repo_digest"
+gid="$(stat -c %g "$root/dev/dri/renderD128")"
+run --yes --version 0.1.0
+if [ "$rc" -eq 0 ] && grep -q "^docker pull ghcr.io/homosanians/bullseye:0.1.0-openvino$" "$STUB/log" \
+  && [ "$(env_value BULLSEYE_VARIANT)" = openvino ] && uncommented "    devices:" && uncommented "      - /dev/dri:/dev/dri" \
+  && uncommented "    group_add:" && uncommented "      - \"$gid\"" && grep -q "^    # deploy:" "$dir/docker-compose.yml" \
+  && grep -q "Intel GPU" "$STUB/out" && started; then
+  pass "an Intel GPU installs the -openvino image by its digest, with /dev/dri and the render group turned on"
+else fail "gpu intel" "rc=$rc $(cat "$STUB/out") $(grep -n 'dri\|group_add' "$dir/docker-compose.yml" 2>/dev/null)"; fi
+
+# test_nvidia_gpu_with_the_toolkit_installs_the_cuda_image
+box gpu-nvidia
+gpu_release; : >"$STUB/nvidia_runtime"
+echo "ghcr.io/homosanians/bullseye@$cuda_digest" >"$STUB/repo_digest"
 PATH_EXTRA="$work/nvidia-bin:"
 run --yes --version 0.1.0
-if [ "$rc" -eq 0 ] && grep -q "Intel/AMD GPU found" "$STUB/out" && grep -q "NVIDIA GPU found" "$STUB/out" \
-  && ! grep -qiE "dri|devices|group_add|nvidia|gpu" "$dir/.env" && cmp -s "$dir/docker-compose.yml" "$STUB/release/docker-compose.yml"; then
-  pass "GPUs reported, nothing configured"
-else fail "gpu" "rc=$rc $(cat "$STUB/out")"; fi
+if [ "$rc" -eq 0 ] && grep -q "^docker pull ghcr.io/homosanians/bullseye:0.1.0-cuda$" "$STUB/log" \
+  && [ "$(env_value BULLSEYE_VARIANT)" = cuda ] && uncommented "    deploy:" && uncommented "            - driver: nvidia" \
+  && grep -q "^    # devices:" "$dir/docker-compose.yml" && started; then
+  pass "an NVIDIA GPU with the container toolkit installs the -cuda image with the GPU reserved"
+else fail "gpu nvidia" "rc=$rc $(cat "$STUB/out")"; fi
+
+# test_nvidia_gpu_without_the_toolkit_stays_on_the_cpu_and_says_why
+box gpu-nvidia-no-toolkit
+gpu_release
+PATH_EXTRA="$work/nvidia-bin:"
+run --yes --version 0.1.0
+if [ "$rc" -eq 0 ] && grep -q "^docker pull ghcr.io/homosanians/bullseye:0.1.0$" "$STUB/log" && [ -z "$(env_value BULLSEYE_VARIANT)" ] \
+  && grep -q "NVIDIA Container Toolkit" "$STUB/out" && cmp -s "$dir/docker-compose.yml" "$STUB/release/docker-compose.yml"; then
+  pass "an NVIDIA GPU without the container toolkit stays on the CPU image and says why"
+else fail "gpu nvidia no toolkit" "rc=$rc $(cat "$STUB/out")"; fi
+
+# test_explicit_nvidia_without_the_toolkit_writes_nothing
+box gpu-nvidia-forced
+gpu_release
+PATH_EXTRA="$work/nvidia-bin:"
+run --yes --version 0.1.0 --gpu nvidia
+if [ "$rc" -ne 0 ] && nothing_written && grep -q "NVIDIA Container Toolkit" "$STUB/out"; then
+  pass "--gpu nvidia without the container toolkit stops before anything is written"
+else fail "gpu nvidia forced" "rc=$rc $(cat "$STUB/out")"; fi
+
+# test_release_without_the_gpu_image_stays_on_the_cpu
+box gpu-old-release
+intel_gpu
+run --yes --version 0.1.0
+if [ "$rc" -eq 0 ] && grep -q "^docker pull ghcr.io/homosanians/bullseye:0.1.0$" "$STUB/log" && [ -z "$(env_value BULLSEYE_VARIANT)" ] \
+  && grep -q "has no -openvino image" "$STUB/out" && cmp -s "$dir/docker-compose.yml" "$STUB/release/docker-compose.yml"; then
+  pass "a release without the GPU's image installs the CPU image and says so"
+else fail "gpu old release" "rc=$rc $(cat "$STUB/out")"; fi
+
+# test_gpu_none_keeps_the_cpu_image
+box gpu-none
+intel_gpu; gpu_release
+run --yes --version 0.1.0 --gpu none
+if [ "$rc" -eq 0 ] && grep -q "^docker pull ghcr.io/homosanians/bullseye:0.1.0$" "$STUB/log" && [ -z "$(env_value BULLSEYE_VARIANT)" ] \
+  && cmp -s "$dir/docker-compose.yml" "$STUB/release/docker-compose.yml"; then
+  pass "--gpu none installs the CPU image on a machine with a GPU"
+else fail "gpu none" "rc=$rc $(cat "$STUB/out")"; fi
+
+# test_declined_gpu_keeps_the_cpu_image
+box gpu-declined
+intel_gpu; gpu_release
+printf 'n\ny\n\n\n' >"$root/dev/tty"  # the GPU question comes before the install's
+run --version 0.1.0
+if [ "$rc" -eq 0 ] && grep -q "^docker pull ghcr.io/homosanians/bullseye:0.1.0$" "$STUB/log" && [ -z "$(env_value BULLSEYE_VARIANT)" ]; then
+  pass "answering no to the GPU question installs the CPU image"
+else fail "gpu declined" "rc=$rc $(cat "$STUB/out")"; fi
+
+# test_other_gpu_is_reported_and_left_alone
+box gpu-other
+gpu_release
+mkdir -p "$root/sys/class/drm/renderD128/device" "$root/dev/dri"; echo 0x1002 >"$root/sys/class/drm/renderD128/device/vendor"
+: >"$root/dev/dri/renderD128"
+run --yes --version 0.1.0
+if [ "$rc" -eq 0 ] && [ -z "$(env_value BULLSEYE_VARIANT)" ] && grep -q "neither Intel's nor NVIDIA's" "$STUB/out" \
+  && cmp -s "$dir/docker-compose.yml" "$STUB/release/docker-compose.yml"; then
+  pass "a GPU that is neither Intel's nor NVIDIA's is reported and the CPU image installed"
+else fail "gpu other" "rc=$rc $(cat "$STUB/out")"; fi
+
+# test_gpu_on_arm64_is_refused_when_asked_for
+box gpu-arm
+echo aarch64 >"$STUB/arch"
+intel_gpu; gpu_release
+run --yes --version 0.1.0 --gpu intel
+if [ "$rc" -ne 0 ] && nothing_written && grep -q "amd64 only" "$STUB/out"; then
+  pass "--gpu on arm64 stops before anything is written: the GPU images are amd64 only"
+else fail "gpu arm" "rc=$rc $(cat "$STUB/out")"; fi
 
 # test_unsupported_arch_exits_2
 box arch
