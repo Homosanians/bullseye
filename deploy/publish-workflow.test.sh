@@ -56,7 +56,7 @@ image_job="$(job image)"; sign_job="$(job sign)"; smoke_job="$(job arm64-smoke)"
 check "the build step has an id" grep -q 'id: build' <<<"$image_job"
 check "the image job hands its digest on" grep -qxF '      digest: ${{ steps.build.outputs.digest }}' <<<"$image_job"
 check "the sign job asks for an OIDC token" grep -qx '      id-token: write' <<<"$sign_job"
-check "the sign job follows the image job" grep -qx '    needs: image' <<<"$sign_job"
+check "the sign job follows the image job and the GPU digests" grep -qx '    needs: \[image, gpu-digests\]' <<<"$sign_job"
 check "the digest reaches cosign through env" grep -qxF '      DIGEST: ${{ needs.image.outputs.digest }}' <<<"$sign_job"
 check "cosign is installed by a pinned action" grep -qE 'uses: sigstore/cosign-installer@[0-9a-f]{40}' <<<"$sign_job"
 check "the cosign release is pinned" grep -qE 'cosign-release: v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$sign_job"
@@ -64,7 +64,7 @@ check "cosign signs the pushed digest" grep -qF 'refs=("$IMAGE@$DIGEST"' <<<"$si
 if [ "$(grep -c 'cosign sign ' <<<"$code")" -eq 1 ]; then pass "cosign signs images in that one step"; else fail "cosign signs images in that one step"; fi
 if [ "$(grep -c 'cosign sign-blob' <<<"$code")" -eq 1 ]; then pass "cosign signs one file, SHA256SUMS"; else fail "cosign signs one file, SHA256SUMS"; fi
 # Nothing goes to Sigstore's public log while the repository is private: the whole sign job waits for public.
-check "the signature is made only when public" grep -qx '    if: github.event.repository.private == false' <<<"$sign_job"
+check "the signature is made only when public" grep -qF "needs.image.result == 'success' && needs.gpu-digests.result == 'success' && github.event.repository.private == false" <<<"$(grep -m1 '^    if:' <<<"$sign_job")"
 check "the attestation is commented in the sign job" grep -qE '^[[:space:]]*#.*actions/attest-build-provenance@[0-9a-f]{40}' <<<"$(raw_job sign)"
 
 # The updater image, built and pushed in the image job beside Bullseye's, from deploy/, for both architectures, under
@@ -195,7 +195,7 @@ inline_of() {
 
 assets_job="$(job release-assets)"
 if [ -n "$assets_job" ]; then pass "there is a release-assets job"; else fail "there is a release-assets job"; fi
-check "the assets follow the image job and the arm64 smoke" grep -qx '    needs: \[image, arm64-smoke\]' <<<"$assets_job"
+check "the assets follow the image job, the arm64 smoke and the GPU digests" grep -qx '    needs: \[image, arm64-smoke, gpu-digests\]' <<<"$assets_job"
 assets_if="$(grep -m1 '^    if:' <<<"$assets_job")"
 check "the assets are made on a version tag only" grep -qF "startsWith(github.ref, 'refs/tags/v')" <<<"$assets_if"
 check "the assets are never made in a fork" grep -qF 'github.event.repository.fork == false' <<<"$assets_if"
@@ -235,7 +235,7 @@ else pass "the assets job neither drafts nor signs"; fi
 sumsign_job="$(job release-sign)"
 if [ -n "$sumsign_job" ]; then pass "there is a release-sign job"; else fail "there is a release-sign job"; fi
 check "the checksums are signed after the assets" grep -qx '    needs: release-assets' <<<"$sumsign_job"
-check "the checksums are signed only when public" grep -qx '    if: github.event.repository.private == false' <<<"$sumsign_job"
+check "the checksums are signed only when public" grep -qF "needs.release-assets.result == 'success' && github.event.repository.private == false" <<<"$(grep -m1 '^    if:' <<<"$sumsign_job")"
 if [ "$(perms "$sumsign_job")" = "contents: read id-token: write " ]; then pass "the release-sign job asks for an OIDC token, nothing else"
 else fail "the release-sign job asks for an OIDC token, nothing else" "$(perms "$sumsign_job")"; fi
 check "the release-sign job takes the assets' artifact by a pinned action" grep -qE "$pinned_download" <<<"$sumsign_job"
@@ -356,26 +356,42 @@ check "a version tag pushes only its own version at build time" grep -qF 'tags="
 check "main pushes every tag it computes" grep -qF 'tags="$ALL_TAGS"' <<<"$push_step"
 check "the image job hands the computed tags on" grep -qxF '      tags: ${{ steps.meta.outputs.tags }}' <<<"$image_job"
 
-# The GPU images: the Dockerfile's openvino and cuda targets, amd64 only, on a version tag always and on main only when the
-# repository variable says so; the version's tag with a suffix, edge on main; signed, named in release.json, promoted.
+# The GPU images: the Dockerfile's openvino and cuda targets, amd64 only, in a job of their own after the plain image, on a version
+# tag always and on main only when the repository variable says so; started once before their digest is handed on; one place
+# (gpu-digests) for the digests the signature, release.json and the moving tags use. A failed leg never stops the release.
+gpu_job="$(job gpu-image)"; digests_job="$(job gpu-digests)"
+if [ -n "$gpu_job" ] && [ -n "$digests_job" ]; then pass "there are gpu-image and gpu-digests jobs"; else fail "there are gpu-image and gpu-digests jobs"; fi
+check "the GPU images follow the plain image" grep -qx '    needs: image' <<<"$gpu_job"
+check "the GPU images are built on a tag, or on main when asked" \
+  grep -qF "needs.image.result == 'success' && (github.ref_type == 'tag' || vars.BULLSEYE_GPU_IMAGES_ON_MAIN == 'on')" <<<"$(grep -m1 '^    if:' <<<"$gpu_job")"
+check "one leg per GPU image, none cancelling the other" grep -qx '      fail-fast: false' <<<"$gpu_job"
+check "the legs are openvino and cuda" grep -qx '        variant: \[openvino, cuda\]' <<<"$gpu_job"
+check "each leg builds its own target" grep -qxF '          target: ${{ matrix.variant }}' <<<"$gpu_job"
+check "the GPU images are amd64 only" grep -qxF '          platforms: linux/amd64' <<<"$gpu_job"
+check "a GPU image's tag is the version or edge with its suffix" grep -qF 'if [ "$REF_TYPE" = tag ]; then tag="$VERSION"; else tag=edge; fi' <<<"$gpu_job"
+check "the GPU tag carries the variant" grep -qF 'echo "tags=$IMAGE:$tag-$VARIANT"' <<<"$gpu_job"
+check "the GPU image says this build" grep -qF '[ "$printed" = "$VERSION+$GITHUB_SHA" ]' <<<"$gpu_job"
+check "the GPU image's AI host passes its self-test on the CPU" grep -qF '*"on device cpu"*' <<<"$gpu_job"
+check "the GPU image says its own variant" grep -qF '[ "$kind" = "$VARIANT" ]' <<<"$gpu_job"
+start_line="$(line_of 'name: Start the GPU image once')"; hand_line="$(line_of 'name: Hand the digest on')"
+if [ -n "$start_line" ] && [ -n "$hand_line" ] && [ "$start_line" -lt "$hand_line" ]; then pass "a GPU digest is handed on only after its image started"
+else fail "a GPU digest is handed on only after its image started"; fi
+check "the GPU digests are read whatever the legs did" grep -qF "if: \${{ !cancelled() && needs.image.result == 'success' }}" <<<"$digests_job"
+check "the GPU digests follow the legs" grep -qx '    needs: \[image, gpu-image\]' <<<"$digests_job"
+check "a GPU digest that is not sha256 fails the digests job" grep -qF '^sha256:[0-9a-f]{64}$' <<<"$digests_job"
 for v in openvino cuda; do
-  step="$(awk -v id="      - id: $v-build" '$0 == id { on = 1; print; next } on && /^      - / { exit } on' <<<"$image_job")"
-  check "the image job builds the $v target" grep -qxF "          target: $v" <<<"$step"
-  check "the $v image is amd64 only" grep -qxF '          platforms: linux/amd64' <<<"$step"
-  check "the $v image is built on a tag, or on main when asked" \
-    grep -qxF "        if: github.ref_type == 'tag' || vars.BULLSEYE_GPU_IMAGES_ON_MAIN == 'on'" <<<"$step"
-  check "the $v image pushes its own tags" grep -qxF "          tags: \${{ steps.push-tags.outputs.${v}_tags }}" <<<"$step"
-  check "the $v tag is the version or edge with its suffix" grep -qF "echo \"${v}_tags=\$IMAGE:\$gpu_tag-$v\"" <<<"$push_step"
-  check "the image job hands the $v digest on" grep -qxF "      ${v}_digest: \${{ steps.$v-build.outputs.digest }}" <<<"$image_job"
   up="$(tr '[:lower:]' '[:upper:]' <<<"$v")"
-  check "the sign job signs the $v digest when built" grep -qF "refs+=(\"\$IMAGE@\$${up}_DIGEST\")" <<<"$sign_job"
-  check "release.json names the $v digest" grep -qF -- "--$v-digest \"\$${up}_DIGEST\"" <<<"$(job release-assets)"
-  check "the promote job moves the $v tags to its digest" grep -qF "move \"\$ref-$v\" \"\$${up}_DIGEST\" -$v" <<<"$(job promote)"
+  check "the digests job hands the $v digest on" grep -qxF "      ${v}_digest: \${{ steps.read.outputs.${v}_digest }}" <<<"$digests_job"
+  check "the sign job signs the $v digest when it passed" grep -qF "refs+=(\"\$IMAGE@\$${up}_DIGEST\")" <<<"$sign_job"
+  for j in sign release-assets promote; do
+    check "the $j job takes the $v digest from gpu-digests" grep -qxF "      ${up}_DIGEST: \${{ needs.gpu-digests.outputs.${v}_digest }}" <<<"$(job "$j")"
+  done
+  check "release.json names the $v digest, or none" grep -qF -- "--$v-digest \"\${${up}_DIGEST:-none}\"" <<<"$(job release-assets)"
 done
-check "the GPU images are tagged edge on main, with no sha- tags" grep -qF 'if [ "$REF_TYPE" = tag ]; then gpu_tag="$VERSION"; else gpu_tag=edge; fi' <<<"$push_step"
+if grep -qE 'openvino|cuda' <<<"$image_job"; then fail "the plain image job builds no GPU image"; else pass "the plain image job builds no GPU image"; fi
 promote_job="$(job promote)"
 if [ -n "$promote_job" ]; then pass "there is a promote job"; else fail "there is a promote job"; fi
-check "the moving tags wait for the release job and the signature" grep -qx '    needs: \[image, release, sign\]' <<<"$promote_job"
+check "the moving tags wait for the release job, the signature and the GPU digests" grep -qx '    needs: \[image, release, sign, gpu-digests\]' <<<"$promote_job"
 promote_if="$(grep -m1 '^    if:' <<<"$promote_job")"
 # Once public, latest never names an unsigned digest: a skipped signature is fine only while the repository is private.
 check "the moving tags need the signature, or a private repository" \
@@ -383,9 +399,6 @@ check "the moving tags need the signature, or a private repository" \
 # Two version tags never race: one promote at a time, none cancelled, and no moving tag goes back to an older version.
 check "one promote at a time" grep -qx '      group: publish-promote' <<<"$promote_job"
 check "a waiting promote is never cancelled" grep -qx '      cancel-in-progress: false' <<<"$promote_job"
-check "each moving tag's current version is read" grep -qF 'org\.opencontainers\.image\.version' <<<"$promote_job"
-check "a moving tag never goes back to an older version" grep -qF 'bash deploy/release/semver-newer.sh "$VERSION" "$current"' <<<"$promote_job"
-check "the version's own tag is not compared" grep -qF '[ "$ref" = "$IMAGE:$VERSION$suffix" ]' <<<"$promote_job"
 check "the promote job checks out the comparison script" grep -qE 'uses: actions/checkout@[0-9a-f]{40}' <<<"$promote_job"
 check "the moving tags need the release checks passed" grep -qF "needs.release.result == 'success'" <<<"$promote_if"
 check "the moving tags move on a version tag only" grep -qF "startsWith(github.ref, 'refs/tags/v')" <<<"$promote_if"
@@ -395,10 +408,10 @@ if [ "$(sort <<<"$promote_perms" | tr '\n' ' ')" = "contents: read packages: wri
 else fail "the promote job may write packages, nothing else" "$(tr '\n' ' ' <<<"$promote_perms")"; fi
 check "the tags reach the shell through env" grep -qxF '      TAGS: ${{ needs.image.outputs.tags }}' <<<"$promote_job"
 check "the version reaches the promote shell through env" grep -qxF '      VERSION: ${{ needs.image.outputs.version }}' <<<"$promote_job"
-check "each moving tag is pointed at the checked digest" grep -qF 'docker buildx imagetools create --tag "$ref" "$IMAGE@$digest"' <<<"$promote_job"
-check "the plain tags move to the plain image's digest" grep -qF 'move "$ref" "$DIGEST" ""' <<<"$promote_job"
-check "each moved tag is checked to be that digest" grep -qF '[ "$got" = "$digest" ]' <<<"$promote_job"
-check "only this image's tags are moved" grep -qF '"$IMAGE":*)' <<<"$promote_job"
+# What the moves do (never back to an older version, every digest checked first, the GPU tags to their own digests, safe to
+# run again) is tested on the script itself, in deploy/release/promote-tags.test.sh.
+check "the moving tags are moved by the tested script" grep -qxF '        run: bash deploy/release/promote-tags.sh' <<<"$promote_job"
+check "the promote job reads the plain digest" grep -qxF '      DIGEST: ${{ needs.image.outputs.digest }}' <<<"$promote_job"
 inline="$(grep -F '${{' <<<"$promote_job" | grep -vE '^ +[A-Z_]+: \$\{\{ [^}]+ \}\}$' | grep -vE '^    if: ' \
   | grep -vE '^ +(username|password): \$\{\{ (github\.actor|secrets\.GITHUB_TOKEN) \}\}$' || true)"
 if [ -z "$inline" ]; then pass "the promote job's expressions reach the shell through env"; else fail "the promote job's expressions reach the shell through env" "$inline"; fi
