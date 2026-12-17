@@ -4,12 +4,15 @@
 # check and the updater read the result from the release's assets.
 #
 #   make-release-json.sh --version 1.2.3 --channel stable|beta --image ghcr.io/<owner>/bullseye --image-digest sha256:<64 hex>
-#     --updater-digest sha256:<64 hex>|none --control-facts <file> --media-facts <file> --compose-file <docker-compose.yml>
+#     --updater-digest sha256:<64 hex>|none --openvino-digest sha256:<64 hex>|none --cuda-digest sha256:<64 hex>|none
+#     --control-facts <file> --media-facts <file> --compose-file <docker-compose.yml>
 #     --min-upgrade-from 1.0.0 --breaking true|false [--notes-file <upgrade notes>] --notes https://github.com/...
 #     --published 2026-12-01T00:00:00Z
 #
 # - Every value is checked before anything is written, so nothing reaches the JSON unchecked and no JSON tool is needed.
 # - --updater-digest none: no updater image is published yet; the manifest says null.
+# - --openvino-digest and --cuda-digest: the GPU images (tags <version>-openvino, <version>-cuda), amd64 only; none for a
+#   release built without one, which the manifest says as null, so an install on that GPU stays on the CPU image.
 # - compose is the compose file's x-bullseye-compose contract, never given by hand.
 # - The facts files are the hosts' one-line output, {"control":N,"contracts":{"api":"vN","mediaControl":N,"aiHost":N}} and
 #   {"index":N} (ReleaseFacts, MediaReleaseFacts); any other shape is refused, so a new fact needs this script changed too.
@@ -24,7 +27,7 @@ refuse() { echo "make-release-json.sh: $1" >&2; exit 1; }
 semver='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?'
 sha='sha256:[0-9a-f]{64}'
 
-version="" channel="" image="" digest="" updater="" control_facts="" media_facts="" compose_file=""
+version="" channel="" image="" digest="" updater="" openvino="" cuda="" control_facts="" media_facts="" compose_file=""
 min_from="" breaking="" notes_file="" notes="" published=""
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || usage "$1 needs a value"
@@ -34,6 +37,8 @@ while [ $# -gt 0 ]; do
     --image) image="$2" ;;
     --image-digest) digest="$2" ;;
     --updater-digest) updater="$2" ;;
+    --openvino-digest) openvino="$2" ;;
+    --cuda-digest) cuda="$2" ;;
     --control-facts) control_facts="$2" ;;
     --media-facts) media_facts="$2" ;;
     --compose-file) compose_file="$2" ;;
@@ -48,6 +53,7 @@ while [ $# -gt 0 ]; do
 done
 
 for pair in "version:$version" "channel:$channel" "image:$image" "image-digest:$digest" "updater-digest:$updater" \
+  "openvino-digest:$openvino" "cuda-digest:$cuda" \
   "control-facts:$control_facts" "media-facts:$media_facts" "compose-file:$compose_file" "min-upgrade-from:$min_from" \
   "breaking:$breaking" "notes:$notes" "published:$published"; do
   [ -n "${pair#*:}" ] || usage "--${pair%%:*} is required"
@@ -59,6 +65,8 @@ done
 [[ "$image" =~ ^[a-z0-9.-]+(/[a-z0-9._-]+)+$ ]] || usage "--image '$image' is not a lowercase image path without a tag"
 [[ "$digest" =~ ^${sha}$ ]] || usage "--image-digest '$digest' is not sha256:<64 hex>"
 [[ "$updater" =~ ^(${sha}|none)$ ]] || usage "--updater-digest '$updater' is not sha256:<64 hex> or none"
+[[ "$openvino" =~ ^(${sha}|none)$ ]] || usage "--openvino-digest '$openvino' is not sha256:<64 hex> or none"
+[[ "$cuda" =~ ^(${sha}|none)$ ]] || usage "--cuda-digest '$cuda' is not sha256:<64 hex> or none"
 [[ "$breaking" =~ ^(true|false)$ ]] || usage "--breaking '$breaking' is not true or false"
 [[ "$notes" =~ ^https://github\.com/[A-Za-z0-9._/-]+$ ]] || usage "--notes '$notes' is not a github.com link"
 [[ "$published" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || usage "--published '$published' is not UTC, YYYY-MM-DDTHH:MM:SSZ"
@@ -96,7 +104,8 @@ media_shape="^[{]\"index\":$n[}]$"
 [[ "$media_line" =~ $media_shape ]] || refuse "$media_facts is not what the media core's --release-facts prints: $media_line"
 index="${BASH_REMATCH[1]}"
 
-if [ "$updater" = none ]; then updater_json=null; else updater_json="\"$updater\""; fi
+as_json() { if [ "$1" = none ]; then echo null; else echo "\"$1\""; fi; }
+updater_json="$(as_json "$updater")" openvino_json="$(as_json "$openvino")" cuda_json="$(as_json "$cuda")"
 
 cat <<EOF
 {
@@ -106,6 +115,8 @@ cat <<EOF
   "image": "$image",
   "digest": "$digest",
   "updaterDigest": $updater_json,
+  "openvinoDigest": $openvino_json,
+  "cudaDigest": $cuda_json,
   "minUpgradeFrom": "$min_from",
   "compose": $compose,
   "schemas": { "control": $control, "index": $index },

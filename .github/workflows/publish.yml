@@ -23,6 +23,12 @@ name: Publish image
 # The same job builds the updater sidecar (deploy/updater) as $IMAGE-updater, under the same tags, and the sign job signs both
 # digests; release.json names the updater's (updaterDigest).
 #
+# The GPU images, linux/amd64 only, are the same image with the AI host's GPU runtime added (the Dockerfile's openvino and cuda
+# targets), under the same repository with a suffix: a release tag v1.2.3 pushes "1.2.3-openvino" and "1.2.3-cuda", and the
+# promote job moves "latest-openvino", "1.2-openvino" and so on with the plain tags; release.json names their digests
+# (openvinoDigest, cudaDigest). A push to main builds them only when the repository variable BULLSEYE_GPU_IMAGES_ON_MAIN is
+# "on", and then pushes "edge-openvino" and "edge-cuda" alone: the CUDA image is about 3 GB more, too much for every merge.
+#
 # Once the repository is public, every pushed digest is signed with cosign, keyless: the job's
 # OIDC token gets a short-lived Sigstore certificate naming this workflow and its ref, so no key is
 # kept anywhere. The updater verifies a release against .github/workflows/publish.yml@refs/tags/v*.
@@ -61,8 +67,9 @@ jobs:
   image:
     name: Image - Build and push
     runs-on: ${{ github.ref_type == 'tag' && 'ubuntu-24.04' || 'self-hosted' }}
-    # Two architectures, then the cache export: the build alone took about 40 minutes on the self-hosted runner.
-    timeout-minutes: 75
+    # Two architectures, then the cache export: the build alone took about 40 minutes on the self-hosted runner. A release adds
+    # the two GPU images (amd64, built on the stages the first build left in the builder).
+    timeout-minutes: 120
     # A job's permissions replace the workflow's.
     permissions:
       contents: read
@@ -71,12 +78,22 @@ jobs:
     outputs:
       digest: ${{ steps.build.outputs.digest }}
       updater_digest: ${{ steps.updater-build.outputs.digest }}
+      # Empty when the GPU images were not built (main without BULLSEYE_GPU_IMAGES_ON_MAIN).
+      openvino_digest: ${{ steps.openvino-build.outputs.digest }}
+      cuda_digest: ${{ steps.cuda-build.outputs.digest }}
       version: ${{ steps.version.outputs.version }}
       tags: ${{ steps.meta.outputs.tags }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # A hosted runner starts with about 20 GB free; the CUDA image's libraries alone are about 3 GB, in the builder and again in
+      # the export. Toolchains the build never uses (it builds inside Docker) are removed first. Never on the self-hosted runner.
+      - name: Free disk space for the GPU images
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
       # The detector model files: the assets of this repository's private models release, into the git-ignored models/,
       # each checked against its SHA-256 in models.json. The build checks them again.
       - name: Fetch the detector models
@@ -140,6 +157,11 @@ jobs:
           # The updater image goes under the same tags with its own name; compose runs it as <image>-updater:<version>.
           updater_tags="$(sed "s|^$IMAGE:|$IMAGE-updater:|" <<<"$tags")"
           { echo 'updater_tags<<END_OF_TAGS'; echo "$updater_tags"; echo END_OF_TAGS; } >>"$GITHUB_OUTPUT"
+          # The GPU images: a version tag pushes its version with the suffix, main edge with it, and nothing else (no sha- or main
+          # tags, so the 3 GB images do not pile up in the registry).
+          if [ "$REF_TYPE" = tag ]; then gpu_tag="$VERSION"; else gpu_tag=edge; fi
+          echo "openvino_tags=$IMAGE:$gpu_tag-openvino" >>"$GITHUB_OUTPUT"
+          echo "cuda_tags=$IMAGE:$gpu_tag-cuda" >>"$GITHUB_OUTPUT"
       - id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -178,6 +200,44 @@ jobs:
           cache-to: ${{ github.ref_type == 'tag' && '' || 'type=gha,mode=max,scope=updater' }}
           provenance: mode=max
           sbom: true
+      # The GPU images: the Dockerfile's openvino target (OpenVINO's ONNX Runtime plugin and Intel's GPU compute runtime) and its
+      # cuda target (ONNX Runtime's CUDA build, the CUDA 12 and cuDNN 9 libraries), linux/amd64 only. Both build on the stages
+      # the first build left in this job's builder, so a release reuses only what it built itself a moment ago (no-cache stays
+      # off here; there is still no cache-from); main reads and writes GitHub's cache under scopes of their own.
+      - id: openvino-build
+        if: github.ref_type == 'tag' || vars.BULLSEYE_GPU_IMAGES_ON_MAIN == 'on'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: openvino
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.push-tags.outputs.openvino_tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            BULLSEYE_VERSION=${{ steps.version.outputs.version }}
+            BULLSEYE_COMMIT=${{ github.sha }}
+          cache-from: ${{ github.ref_type == 'tag' && '' || 'type=gha,scope=openvino' }}
+          cache-to: ${{ github.ref_type == 'tag' && '' || 'type=gha,mode=min,scope=openvino' }}
+          provenance: mode=max
+          sbom: true
+      - id: cuda-build
+        if: github.ref_type == 'tag' || vars.BULLSEYE_GPU_IMAGES_ON_MAIN == 'on'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: cuda
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.push-tags.outputs.cuda_tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            BULLSEYE_VERSION=${{ steps.version.outputs.version }}
+            BULLSEYE_COMMIT=${{ github.sha }}
+          cache-from: ${{ github.ref_type == 'tag' && '' || 'type=gha,scope=cuda' }}
+          cache-to: ${{ github.ref_type == 'tag' && '' || 'type=gha,mode=min,scope=cuda' }}
+          provenance: mode=max
+          sbom: true
 
   # The signature of the pushed digest, so that every digest a tag points at is signed. A job of its own, one of the two that may
   # ask for an OIDC token (id-token: write; the release job signs its SHA256SUMS), the token cosign trades for its certificate. Only while the repository is public:
@@ -197,6 +257,8 @@ jobs:
     env:
       DIGEST: ${{ needs.image.outputs.digest }}
       UPDATER_DIGEST: ${{ needs.image.outputs.updater_digest }}
+      OPENVINO_DIGEST: ${{ needs.image.outputs.openvino_digest }}
+      CUDA_DIGEST: ${{ needs.image.outputs.cuda_digest }}
     steps:
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -206,9 +268,13 @@ jobs:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.5
-      # Bullseye's image and the updater's, which the updater verifies before it starts either.
+      # Bullseye's image and the updater's, which the updater verifies before it starts either, and the GPU images when built.
       - name: Sign the pushed digests
-        run: cosign sign --yes "$IMAGE@$DIGEST" "$IMAGE-updater@$UPDATER_DIGEST"
+        run: |
+          refs=("$IMAGE@$DIGEST" "$IMAGE-updater@$UPDATER_DIGEST")
+          if [ -n "$OPENVINO_DIGEST" ]; then refs+=("$IMAGE@$OPENVINO_DIGEST"); fi
+          if [ -n "$CUDA_DIGEST" ]; then refs+=("$IMAGE@$CUDA_DIGEST"); fi
+          cosign sign --yes "${refs[@]}"
       # GitHub's own provenance attestation, public too: uncomment with "attestations: write" above. Whether a private
       # repository on this plan supports it is not verified; this job runs only when public anyway.
       # - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -300,6 +366,8 @@ jobs:
       TAG: ${{ github.ref_name }}
       DIGEST: ${{ needs.image.outputs.digest }}
       UPDATER_DIGEST: ${{ needs.image.outputs.updater_digest }}
+      OPENVINO_DIGEST: ${{ needs.image.outputs.openvino_digest }}
+      CUDA_DIGEST: ${{ needs.image.outputs.cuda_digest }}
       VERSION: ${{ needs.image.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -323,9 +391,11 @@ jobs:
           min_from="$(sed -n 's/^min-upgrade-from=//p' deploy/release/release.conf)"
           notes_file=()
           if [ -f deploy/release/upgrade-notes.md ]; then notes_file=(--notes-file deploy/release/upgrade-notes.md); fi
-          # The updater image the image job pushed beside Bullseye's (updaterDigest).
+          # The updater image the image job pushed beside Bullseye's (updaterDigest), and the GPU images (a tag always builds
+          # them; an empty digest would be refused, never written as null).
           bash deploy/release/make-release-json.sh --version "$VERSION" --channel "$channel" --image "$IMAGE" --image-digest "$DIGEST" \
-            --updater-digest "$UPDATER_DIGEST" --control-facts "$facts/control.json" --media-facts "$facts/media.json" \
+            --updater-digest "$UPDATER_DIGEST" --openvino-digest "$OPENVINO_DIGEST" --cuda-digest "$CUDA_DIGEST" \
+            --control-facts "$facts/control.json" --media-facts "$facts/media.json" \
             --compose-file deploy/docker-compose.yml --min-upgrade-from "$min_from" --breaking "$breaking" "${notes_file[@]}" \
             --notes "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" --published "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             >"$assets/release.json"
@@ -450,7 +520,8 @@ jobs:
   # has passed: a release never becomes latest before its checks. Each is pointed at the digest the image job pushed and checked,
   # then read back: a tag that does not name that digest fails the job. The registry copies the index; nothing is rebuilt.
   # Once the repository is public it also waits for the signature, so latest never names an unsigned digest; while private the
-  # sign job is skipped, and only then is a skipped signature taken as fine.
+  # sign job is skipped, and only then is a skipped signature taken as fine. The GPU images' moving tags are the same with their
+# suffix (latest-openvino, 1.2-cuda, beta-openvino), each pointed at that image's own digest.
   # Two version tags never race: one promote runs at a time across refs (a waiting one is never cancelled), and a moving tag that
   # already names a newer version than this one stays where it is (deploy/release/semver-newer.sh), so a late run of an older tag
   # never takes latest back.
@@ -468,6 +539,8 @@ jobs:
       packages: write
     env:
       DIGEST: ${{ needs.image.outputs.digest }}
+      OPENVINO_DIGEST: ${{ needs.image.outputs.openvino_digest }}
+      CUDA_DIGEST: ${{ needs.image.outputs.cuda_digest }}
       VERSION: ${{ needs.image.outputs.version }}
       TAGS: ${{ needs.image.outputs.tags }}
     steps:
@@ -482,26 +555,33 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Point the moving tags at the checked digest
         run: |
+          # move <tag> <digest> <suffix>: the version's own tag is that digest already; a moving tag moves only forward. A tag
+          # that does not exist yet has no version and moves.
+          move() {
+            local ref="$1" digest="$2" suffix="$3" current got rc
+            if [ "$ref" = "$IMAGE:$VERSION$suffix" ]; then :
+            else
+              current="$(docker buildx imagetools inspect "$ref" --format '{{json .Image}}' 2>/dev/null \
+                | grep -oE '"org\.opencontainers\.image\.version":"[^"]+"' | head -n 1 | cut -d'"' -f4 || true)"
+              if [ -n "$current" ]; then
+                rc=0; bash deploy/release/semver-newer.sh "$VERSION" "$current" || rc=$?
+                if [ "$rc" -eq 1 ]; then echo "::notice::$ref stays at $current, newer than $VERSION"; return 0; fi
+                if [ "$rc" -ne 0 ]; then echo "::error::$ref names version '$current', which cannot be compared"; exit 1; fi
+              fi
+            fi
+            docker buildx imagetools create --tag "$ref" "$IMAGE@$digest"
+            got="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')"
+            [ "$got" = "$digest" ] || { echo "::error::$ref names $got, not $digest"; exit 1; }
+            echo "$ref -> $digest"
+          }
           while IFS= read -r ref; do
             [ -n "$ref" ] || continue
             case "$ref" in
               "$IMAGE":*) ;;
               *) echo "::error::$ref is not a tag of $IMAGE"; exit 1 ;;
             esac
-            # The version's own tag is this digest already; a moving tag moves only forward. A tag that does not exist yet has no
-            # version and moves.
-            if [ "$ref" = "$IMAGE:$VERSION" ]; then :
-            else
-              current="$(docker buildx imagetools inspect "$ref" --format '{{json .Image}}' 2>/dev/null \
-                | grep -oE '"org\.opencontainers\.image\.version":"[^"]+"' | head -n 1 | cut -d'"' -f4 || true)"
-              if [ -n "$current" ]; then
-                rc=0; bash deploy/release/semver-newer.sh "$VERSION" "$current" || rc=$?
-                if [ "$rc" -eq 1 ]; then echo "::notice::$ref stays at $current, newer than $VERSION"; continue; fi
-                if [ "$rc" -ne 0 ]; then echo "::error::$ref names version '$current', which cannot be compared"; exit 1; fi
-              fi
-            fi
-            docker buildx imagetools create --tag "$ref" "$IMAGE@$DIGEST"
-            got="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')"
-            [ "$got" = "$DIGEST" ] || { echo "::error::$ref names $got, not $DIGEST"; exit 1; }
-            echo "$ref -> $DIGEST"
+            move "$ref" "$DIGEST" ""
+            # The GPU images under the same tag with their suffix; a tag always builds both.
+            if [ -n "$OPENVINO_DIGEST" ]; then move "$ref-openvino" "$OPENVINO_DIGEST" -openvino; fi
+            if [ -n "$CUDA_DIGEST" ]; then move "$ref-cuda" "$CUDA_DIGEST" -cuda; fi
           done <<<"$TAGS"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Static tests of .github/workflows/publish.yml, with no Docker and no network: the tags each ref publishes, both
-# architectures, the keyless signature of every pushed digest, the draft release a version tag makes, the actions pinned
+# architectures, the GPU images (amd64), the keyless signature of every pushed digest, the draft release a version tag makes, the actions pinned
 # by commit, where each job runs (a release on GitHub-hosted runners), and that no pull request job runs a fork's code. The real run is CI's after a merge, and the release rehearsal's. Run: bash deploy/publish-workflow.test.sh
 set -uo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -60,7 +60,7 @@ check "the sign job follows the image job" grep -qx '    needs: image' <<<"$sign
 check "the digest reaches cosign through env" grep -qxF '      DIGEST: ${{ needs.image.outputs.digest }}' <<<"$sign_job"
 check "cosign is installed by a pinned action" grep -qE 'uses: sigstore/cosign-installer@[0-9a-f]{40}' <<<"$sign_job"
 check "the cosign release is pinned" grep -qE 'cosign-release: v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$sign_job"
-check "cosign signs the pushed digest" grep -qF 'cosign sign --yes "$IMAGE@$DIGEST"' <<<"$sign_job"
+check "cosign signs the pushed digest" grep -qF 'refs=("$IMAGE@$DIGEST"' <<<"$sign_job"
 if [ "$(grep -c 'cosign sign ' <<<"$code")" -eq 1 ]; then pass "cosign signs images in that one step"; else fail "cosign signs images in that one step"; fi
 if [ "$(grep -c 'cosign sign-blob' <<<"$code")" -eq 1 ]; then pass "cosign signs one file, SHA256SUMS"; else fail "cosign signs one file, SHA256SUMS"; fi
 # Nothing goes to Sigstore's public log while the repository is private: the whole sign job waits for public.
@@ -77,7 +77,8 @@ check "the updater's tags are Bullseye's, renamed" grep -qF 'sed "s|^$IMAGE:|$IM
 check "the updater build pushes those tags" grep -qxF '          tags: ${{ steps.push-tags.outputs.updater_tags }}' <<<"$image_job"
 check "the image job hands the updater's digest on" grep -qxF '      updater_digest: ${{ steps.updater-build.outputs.digest }}' <<<"$image_job"
 check "the updater digest reaches cosign through env" grep -qxF '      UPDATER_DIGEST: ${{ needs.image.outputs.updater_digest }}' <<<"$sign_job"
-check "cosign signs both digests in its one step" grep -qF 'cosign sign --yes "$IMAGE@$DIGEST" "$IMAGE-updater@$UPDATER_DIGEST"' <<<"$sign_job"
+check "cosign signs both digests in its one step" grep -qF 'refs=("$IMAGE@$DIGEST" "$IMAGE-updater@$UPDATER_DIGEST")' <<<"$sign_job"
+check "cosign signs every listed digest" grep -qF 'cosign sign --yes "${refs[@]}"' <<<"$sign_job"
 
 # The arm64 smoke on a native arm64 runner: a job of its own after the push, on by default, switched off by the repository variable BULLSEYE_ARM64_SMOKE=off with no commit.
 check "the arm64 smoke follows the image job" grep -qx '    needs: image' <<<"$smoke_job"
@@ -292,12 +293,15 @@ if [ "$(grep -c '^x-bullseye-compose:' "$compose_file")" -eq 1 ] && grep -qx 'x-
 check "the container is told its compose contract, the same number" grep -qx '      BULLSEYE_COMPOSE_CONTRACT: "1"' <<<"$compose_code"
 image_line="$(grep -m1 '^    image: ' <<<"$compose_code")"
 check "the image is pinned by BULLSEYE_VERSION, and BULLSEYE_IMAGE still names it whole" \
-  grep -qxF '    image: ${BULLSEYE_IMAGE:-ghcr.io/homosanians/bullseye:${BULLSEYE_VERSION:?Set BULLSEYE_VERSION in .env}}' <<<"$image_line"
+  grep -qxF '    image: ${BULLSEYE_IMAGE:-ghcr.io/homosanians/bullseye:${BULLSEYE_VERSION:?Set BULLSEYE_VERSION in .env}${BULLSEYE_VARIANT:+-${BULLSEYE_VARIANT}}}' <<<"$image_line"
 # The image line read the way Compose reads it (the same syntax as the shell's): a version, an image, or neither.
 image_expr="${image_line#    image: }"
-image_with() { env -u BULLSEYE_IMAGE -u BULLSEYE_VERSION "$@" bash -c "printf '%s' \"$image_expr\"" 2>&1; }
+image_with() { env -u BULLSEYE_IMAGE -u BULLSEYE_VERSION -u BULLSEYE_VARIANT "$@" bash -c "printf '%s' \"$image_expr\"" 2>&1; }
 check "a version in .env picks that release" test "$(image_with BULLSEYE_VERSION=0.1.0)" = "ghcr.io/homosanians/bullseye:0.1.0"
 check "BULLSEYE_IMAGE wins, with no version needed" test "$(image_with BULLSEYE_IMAGE=bullseye:pr)" = "bullseye:pr"
+check "BULLSEYE_VARIANT picks that release's GPU image" \
+  test "$(image_with BULLSEYE_VERSION=0.1.0 BULLSEYE_VARIANT=openvino)" = "ghcr.io/homosanians/bullseye:0.1.0-openvino"
+check "BULLSEYE_IMAGE wins over the variant too" test "$(image_with BULLSEYE_IMAGE=bullseye:pr BULLSEYE_VARIANT=cuda)" = "bullseye:pr"
 if out="$(image_with)"; then fail "no version and no image stops with the reason" "got '$out'"
 elif grep -qF 'Set BULLSEYE_VERSION in .env' <<<"$out"; then pass "no version and no image stops with the reason"
 else fail "no version and no image stops with the reason" "$out"; fi
@@ -351,6 +355,24 @@ push_step="$(awk '/^      - id: push-tags$/ { on = 1; print; next } on && /^    
 check "a version tag pushes only its own version at build time" grep -qF 'tags="$IMAGE:$VERSION"' <<<"$push_step"
 check "main pushes every tag it computes" grep -qF 'tags="$ALL_TAGS"' <<<"$push_step"
 check "the image job hands the computed tags on" grep -qxF '      tags: ${{ steps.meta.outputs.tags }}' <<<"$image_job"
+
+# The GPU images: the Dockerfile's openvino and cuda targets, amd64 only, on a version tag always and on main only when the
+# repository variable says so; the version's tag with a suffix, edge on main; signed, named in release.json, promoted.
+for v in openvino cuda; do
+  step="$(awk -v id="      - id: $v-build" '$0 == id { on = 1; print; next } on && /^      - / { exit } on' <<<"$image_job")"
+  check "the image job builds the $v target" grep -qxF "          target: $v" <<<"$step"
+  check "the $v image is amd64 only" grep -qxF '          platforms: linux/amd64' <<<"$step"
+  check "the $v image is built on a tag, or on main when asked" \
+    grep -qxF "        if: github.ref_type == 'tag' || vars.BULLSEYE_GPU_IMAGES_ON_MAIN == 'on'" <<<"$step"
+  check "the $v image pushes its own tags" grep -qxF "          tags: \${{ steps.push-tags.outputs.${v}_tags }}" <<<"$step"
+  check "the $v tag is the version or edge with its suffix" grep -qF "echo \"${v}_tags=\$IMAGE:\$gpu_tag-$v\"" <<<"$push_step"
+  check "the image job hands the $v digest on" grep -qxF "      ${v}_digest: \${{ steps.$v-build.outputs.digest }}" <<<"$image_job"
+  up="$(tr '[:lower:]' '[:upper:]' <<<"$v")"
+  check "the sign job signs the $v digest when built" grep -qF "refs+=(\"\$IMAGE@\$${up}_DIGEST\")" <<<"$sign_job"
+  check "release.json names the $v digest" grep -qF -- "--$v-digest \"\$${up}_DIGEST\"" <<<"$(job release-assets)"
+  check "the promote job moves the $v tags to its digest" grep -qF "move \"\$ref-$v\" \"\$${up}_DIGEST\" -$v" <<<"$(job promote)"
+done
+check "the GPU images are tagged edge on main, with no sha- tags" grep -qF 'if [ "$REF_TYPE" = tag ]; then gpu_tag="$VERSION"; else gpu_tag=edge; fi' <<<"$push_step"
 promote_job="$(job promote)"
 if [ -n "$promote_job" ]; then pass "there is a promote job"; else fail "there is a promote job"; fi
 check "the moving tags wait for the release job and the signature" grep -qx '    needs: \[image, release, sign\]' <<<"$promote_job"
@@ -363,7 +385,7 @@ check "one promote at a time" grep -qx '      group: publish-promote' <<<"$promo
 check "a waiting promote is never cancelled" grep -qx '      cancel-in-progress: false' <<<"$promote_job"
 check "each moving tag's current version is read" grep -qF 'org\.opencontainers\.image\.version' <<<"$promote_job"
 check "a moving tag never goes back to an older version" grep -qF 'bash deploy/release/semver-newer.sh "$VERSION" "$current"' <<<"$promote_job"
-check "the version's own tag is not compared" grep -qF '[ "$ref" = "$IMAGE:$VERSION" ]' <<<"$promote_job"
+check "the version's own tag is not compared" grep -qF '[ "$ref" = "$IMAGE:$VERSION$suffix" ]' <<<"$promote_job"
 check "the promote job checks out the comparison script" grep -qE 'uses: actions/checkout@[0-9a-f]{40}' <<<"$promote_job"
 check "the moving tags need the release checks passed" grep -qF "needs.release.result == 'success'" <<<"$promote_if"
 check "the moving tags move on a version tag only" grep -qF "startsWith(github.ref, 'refs/tags/v')" <<<"$promote_if"
@@ -373,8 +395,9 @@ if [ "$(sort <<<"$promote_perms" | tr '\n' ' ')" = "contents: read packages: wri
 else fail "the promote job may write packages, nothing else" "$(tr '\n' ' ' <<<"$promote_perms")"; fi
 check "the tags reach the shell through env" grep -qxF '      TAGS: ${{ needs.image.outputs.tags }}' <<<"$promote_job"
 check "the version reaches the promote shell through env" grep -qxF '      VERSION: ${{ needs.image.outputs.version }}' <<<"$promote_job"
-check "each moving tag is pointed at the checked digest" grep -qF 'docker buildx imagetools create --tag "$ref" "$IMAGE@$DIGEST"' <<<"$promote_job"
-check "each moved tag is checked to be that digest" grep -qF '[ "$got" = "$DIGEST" ]' <<<"$promote_job"
+check "each moving tag is pointed at the checked digest" grep -qF 'docker buildx imagetools create --tag "$ref" "$IMAGE@$digest"' <<<"$promote_job"
+check "the plain tags move to the plain image's digest" grep -qF 'move "$ref" "$DIGEST" ""' <<<"$promote_job"
+check "each moved tag is checked to be that digest" grep -qF '[ "$got" = "$digest" ]' <<<"$promote_job"
 check "only this image's tags are moved" grep -qF '"$IMAGE":*)' <<<"$promote_job"
 inline="$(grep -F '${{' <<<"$promote_job" | grep -vE '^ +[A-Z_]+: \$\{\{ [^}]+ \}\}$' | grep -vE '^    if: ' \
   | grep -vE '^ +(username|password): \$\{\{ (github\.actor|secrets\.GITHUB_TOKEN) \}\}$' || true)"
