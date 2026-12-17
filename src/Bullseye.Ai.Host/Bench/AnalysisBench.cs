@@ -187,11 +187,8 @@ public static class AnalysisBench
         }
 
         // No cache directory: the OpenVINO cache lives in the data directory, which the bench never touches (a first load compiles).
-        var devices = new DetectorOptions
-        {
-            DeviceOrder = options.Devices ?? DetectorOptions.FromEnvironment(".", Environment.GetEnvironmentVariable).DeviceOrder,
-            OpenVinoLibrary = Environment.GetEnvironmentVariable("BULLSEYE_OPENVINO_EP_LIBRARY") is { Length: > 0 } library ? library : null,
-        };
+        DetectorOptions configured = DetectorOptions.FromEnvironment(".", Environment.GetEnvironmentVariable);
+        DetectorOptions devices = configured with { DeviceOrder = options.Devices ?? configured.DeviceOrder, CacheDirectory = null };
         string models = options.Models;
         var family = new Bullseye.Ai.Domain.Plates.PlateTier2Family(token => Bullseye.Ai.Inference.Plates.PlateModelFiles.Load(models, devices, token));
         var rig = new AnalysisBenchRig(

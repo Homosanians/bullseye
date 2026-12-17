@@ -232,7 +232,7 @@ public static class Verdicts
         return StallEvidence(box);
     }
 
-    // The AI host reports "cpu" or "openvino-cpu" for the CPU, "openvino-gpu" for the GPU.
+    // The AI host reports "cpu" or "openvino-cpu" for the CPU, "openvino-gpu" or "cuda" for a GPU.
     private static bool RunsOnCpu(string? device) =>
         device is not null && device.EndsWith("cpu", StringComparison.OrdinalIgnoreCase);
 

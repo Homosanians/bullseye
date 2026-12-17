@@ -3851,7 +3851,7 @@ export interface ModelTest {
 export interface IntelligenceStatus {
   running: boolean;
   siteId: string;
-  device: 'openvino-gpu' | 'openvino-cpu' | 'cpu' | 'fake' | null;
+  device: 'cuda' | 'openvino-gpu' | 'openvino-cpu' | 'cpu' | 'fake' | null;
   model: string | null;
   modelVersion: string | null;
   modelLoaded: boolean;

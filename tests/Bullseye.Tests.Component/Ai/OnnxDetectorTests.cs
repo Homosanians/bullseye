@@ -67,6 +67,34 @@ public sealed class OnnxDetectorTests : IDisposable
         Assert.Equal(3, log.Lines.Count(line => line.Level == LogLevel.Warning));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("no-such-dir/libonnxruntime_providers_cuda.so")]
+    public void Without_the_cuda_provider_library_the_cuda_device_is_refused_naming_the_image_that_has_it(string? library)
+    {
+        IInferenceRuntime cuda = InferenceRuntimes.For(InferenceRuntimes.Cuda, new DetectorOptions { CudaLibrary = library })!;
+        using var session = new Microsoft.ML.OnnxRuntime.SessionOptions();
+
+        var refused = Assert.Throws<InferenceRuntimeUnavailableException>(() => cuda.Configure(session, DetectorRig.ShippedEntries[0]));
+
+        Assert.Equal("This image has no CUDA runtime; the -cuda image has it.", refused.Message);
+    }
+
+    [ModelsTheory]
+    [MemberData(nameof(ShippedModels))]
+    public void The_cuda_order_without_the_cuda_provider_runs_on_the_cpu_and_says_why(string model)
+    {
+        var log = new ListLogger();
+        var family = new OnnxDetectorFamily(new DetectorOptions { DeviceOrder = [InferenceRuntimes.Cuda, InferenceRuntimes.Cpu], CudaLibrary = null }, log);
+
+        // The cuda image's order where the provider is not there: the AI host still detects, on the CPU, and the reason is reported.
+        using IDetector detector = DetectorRig.Load(model, family);
+
+        Assert.Equal("cpu", detector.Device);
+        Assert.Equal(["cuda: This image has no CUDA runtime; the -cuda image has it."], ((IDeviceReport)detector).RefusedDevices);
+        Assert.Contains(log.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains("runs on cpu", StringComparison.Ordinal));
+    }
+
     [ModelsTheory(needsClips: true)]
     [MemberData(nameof(ShippedModels))]
     public void Two_runs_on_one_frame_give_the_same_boxes(string model)

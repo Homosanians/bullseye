@@ -12,8 +12,9 @@ namespace Bullseye.Ai.Host.Tier2;
 /// </summary>
 /// <remarks>
 /// The runtimes are what the configuration makes usable, not a load: <c>cpu</c> always; <c>openvino-cpu</c> when the OpenVINO plugin
-/// library is there; <c>openvino-gpu</c> when it is there and an Intel render node is too. Whether a load on them succeeds is the
-/// detector's own report (<see cref="AiStatusReply.Device"/>). NVIDIA runtimes (CUDA, TensorRT) are not in this build.
+/// library is there; <c>openvino-gpu</c> when it is there and an Intel render node is too; <c>cuda</c> when the CUDA provider library
+/// is there (the cuda image) and the NVIDIA driver lists a GPU. Whether a load on them succeeds is the detector's own report
+/// (<see cref="AiStatusReply.Device"/>).
 /// </remarks>
 public static class WorkerInfoProbe
 {
@@ -26,16 +27,27 @@ public static class WorkerInfoProbe
     /// <summary>The files and figures the probe reads: the seam the tests fill.</summary>
     /// <param name="RenderNodes">Each DRM render node's PCI vendor and device ids as their sysfs files hold them (<c>0x8086</c>).</param>
     /// <param name="OpenVinoLibrary">Whether the OpenVINO plugin library named in the configuration is there.</param>
-    public sealed record Inputs(int CpuCores, long RamBytes, IReadOnlyList<(string Vendor, string Device)> RenderNodes, bool OpenVinoLibrary);
+    /// <param name="NvidiaGpus">The GPUs the NVIDIA driver lists to this container, by model name (<see cref="NvidiaGpus(string)"/>).</param>
+    /// <param name="CudaLibrary">Whether ONNX Runtime's CUDA provider library is there.</param>
+    public sealed record Inputs(
+        int CpuCores,
+        long RamBytes,
+        IReadOnlyList<(string Vendor, string Device)> RenderNodes,
+        bool OpenVinoLibrary,
+        IReadOnlyList<string>? NvidiaGpus = null,
+        bool CudaLibrary = false);
 
     /// <summary>Probes this machine.</summary>
     /// <param name="workerId"><see cref="LocalWorker"/> on the box's socket; <see cref="RemoteWorkerId"/> for a remote AI host.</param>
     /// <param name="openVinoLibrary">The plugin library's path from the configuration, or null.</param>
-    public static WorkerInfo ForThisMachine(string workerId, string? openVinoLibrary) => From(workerId, new Inputs(
+    /// <param name="cudaLibrary">The CUDA provider library's path when the image has it, or null.</param>
+    public static WorkerInfo ForThisMachine(string workerId, string? openVinoLibrary, string? cudaLibrary) => From(workerId, new Inputs(
         Environment.ProcessorCount,
         GC.GetGCMemoryInfo().TotalAvailableMemoryBytes,
         OperatingSystem.IsLinux() ? RenderNodes("/") : [],
-        openVinoLibrary is { Length: > 0 } && File.Exists(openVinoLibrary)));
+        openVinoLibrary is { Length: > 0 } && File.Exists(openVinoLibrary),
+        OperatingSystem.IsLinux() ? NvidiaGpus("/") : [],
+        cudaLibrary is { Length: > 0 } && File.Exists(cudaLibrary)));
 
     /// <summary>The worker info of these inputs.</summary>
     public static WorkerInfo From(string workerId, Inputs inputs)
@@ -51,6 +63,16 @@ public static class WorkerInfoProbe
             info.Accelerators.Add(new Accelerator { Vendor = name, Model = device.Trim(), MemoryBytes = 0 });
         }
 
+        // An NVIDIA GPU passed in through the NVIDIA Container Toolkit often has no render node here: the driver's list counts it.
+        IReadOnlyList<string> nvidia = inputs.NvidiaGpus ?? [];
+        if (!info.Accelerators.Any(a => a.Vendor == "nvidia"))
+        {
+            foreach (string model in nvidia)
+            {
+                info.Accelerators.Add(new Accelerator { Vendor = "nvidia", Model = model, MemoryBytes = 0 });
+            }
+        }
+
         info.Runtimes.Add("cpu");
         if (inputs.OpenVinoLibrary)
         {
@@ -59,6 +81,11 @@ public static class WorkerInfoProbe
             {
                 info.Runtimes.Add("openvino-gpu");
             }
+        }
+
+        if (inputs.CudaLibrary && nvidia.Count > 0)
+        {
+            info.Runtimes.Add("cuda");
         }
 
         return info;
@@ -96,6 +123,58 @@ public static class WorkerInfoProbe
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, made + "\n");
         return made;
+    }
+
+    /// <summary>
+    /// The GPUs the NVIDIA driver lists under <paramref name="root"/> (<c>/</c> on the machine; a fake tree in tests): one
+    /// <c>proc/driver/nvidia/gpus/&lt;bus id&gt;/information</c> per GPU, by its <c>Model:</c> line. A container sees the host's
+    /// <c>/proc/driver/nvidia</c> whether or not a GPU is passed in, so they count only with a <c>dev/nvidia&lt;n&gt;</c> node, which
+    /// the NVIDIA Container Toolkit adds for each GPU it passes in. Empty without the driver or without a node.
+    /// </summary>
+    public static IReadOnlyList<string> NvidiaGpus(string root)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(root);
+        var gpus = new List<string>();
+        if (!HasNvidiaDeviceNode(root))
+        {
+            return gpus;
+        }
+
+        try
+        {
+            foreach (string gpu in Directory.EnumerateDirectories(Path.Combine(root, "proc", "driver", "nvidia", "gpus")).Order(StringComparer.Ordinal))
+            {
+                try
+                {
+                    string? model = File.ReadLines(Path.Combine(gpu, "information"))
+                        .FirstOrDefault(line => line.StartsWith("Model:", StringComparison.Ordinal))?["Model:".Length..].Trim();
+                    gpus.Add(model is { Length: > 0 } ? model : Path.GetFileName(gpu));
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    // Listed but not readable here: not counted.
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // No NVIDIA driver: no NVIDIA GPU.
+        }
+
+        return gpus;
+    }
+
+    private static bool HasNvidiaDeviceNode(string root)
+    {
+        try
+        {
+            return Directory.EnumerateFileSystemEntries(Path.Combine(root, "dev"), "nvidia*")
+                .Any(path => Path.GetFileName(path)["nvidia".Length..] is { Length: > 0 } number && number.All(char.IsAsciiDigit));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>

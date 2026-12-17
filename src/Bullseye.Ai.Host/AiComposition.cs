@@ -255,9 +255,11 @@ public static class AiComposition
     /// <summary>What this worker has, with the modules whose families it holds.</summary>
     private static WorkerInfo Worker(AiHostOptions options, Tier2.Tier2ModelPool pool)
     {
+        DetectorOptions devices = DetectorOptions.FromEnvironment(options.DataDirectory, Environment.GetEnvironmentVariable);
         WorkerInfo worker = Tier2.WorkerInfoProbe.ForThisMachine(
             options.TcpListen is null ? Tier2.WorkerInfoProbe.LocalWorker : Tier2.WorkerInfoProbe.RemoteWorkerId(options.DataDirectory, options.WorkerName),
-            DetectorOptions.FromEnvironment(options.DataDirectory, Environment.GetEnvironmentVariable).OpenVinoLibrary);
+            devices.OpenVinoLibrary,
+            devices.CudaLibrary);
         worker.Modules.AddRange(pool.Modules);
         return worker;
     }

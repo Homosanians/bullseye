@@ -125,6 +125,7 @@ export function cameraEventsWake(wake: readonly string[]): string[] {
 }
 
 const DEVICE_WORDS: Readonly<Record<NonNullable<IntelligenceStatus['device']>, string>> = {
+  cuda: 'NVIDIA GPU (CUDA)',
   'openvino-gpu': 'Intel GPU (OpenVINO)',
   'openvino-cpu': 'CPU (OpenVINO)',
   cpu: 'CPU',
