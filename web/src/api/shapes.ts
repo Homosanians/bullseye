@@ -2158,7 +2158,7 @@ export const isRuleSummary = (value: unknown): value is RuleSummary =>
 export const isRuleMute = (value: unknown): value is { mutedUntil: string } =>
   isRecord(value) && isIso(value.mutedUntil);
 
-const INTELLIGENCE_DEVICES = ['openvino-gpu', 'openvino-cpu', 'cpu', 'fake'] as const;
+const INTELLIGENCE_DEVICES = ['cuda', 'openvino-gpu', 'openvino-cpu', 'cpu', 'fake'] as const;
 const WAKE_VALUES = ['always', 'motion', 'camera_events', 'sound'] as const;
 
 export function isModelCard(value: unknown): value is ModelCard {

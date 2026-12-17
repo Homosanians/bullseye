@@ -4,7 +4,8 @@
 # show_help below says what it does and takes (install.sh --help; piped, bash -s -- --help). Nothing in the release's files
 # is run; values are read from them with strict patterns.
 #
-# BULLSEYE_INSTALL_ROOT is for its tests (deploy/install.test.sh): a fake root for /etc/timezone, /dev/dri and /dev/tty.
+# BULLSEYE_INSTALL_ROOT is for its tests (deploy/install.test.sh): a fake root for /etc/timezone, /dev/dri, /sys/class/drm and
+# /dev/tty.
 set -euo pipefail
 
 # The help is text of its own, not this file's header: under curl | bash there is no file to read.
@@ -13,7 +14,7 @@ show_help() {
 Installs Bullseye: one release's compose file and .env, checked, in a folder of their own; then starts it.
 
   install.sh [--dir /opt/bullseye] [--version X.Y.Z|latest] [--updater yes|no] [--address A]
-             [--skip-signature-check] [--yes]
+             [--gpu auto|intel|nvidia|none] [--skip-signature-check] [--yes]
   Piped:  curl -fsSL https://github.com/Homosanians/bullseye/releases/latest/download/install.sh | sudo bash -s -- [options]
 
   --dir        The install folder, /opt/bullseye unless set: absolute, empty or new, without . or .. parts.
@@ -24,6 +25,9 @@ Installs Bullseye: one release's compose file and .env, checked, in a folder of 
   --updater    Turn on the updater, which holds the Docker socket (full control of Docker). Asked; default no.
                Only for a release that has it.
   --address    This server's LAN address for its HTTPS certificate. By default the private IPv4 of the default route.
+  --gpu        The GPU that runs detection. auto (the default) offers the one it finds: an NVIDIA GPU when Docker has the
+               NVIDIA Container Toolkit (the -cuda image), else an Intel GPU (the -openvino image). intel or nvidia
+               insists on it; none keeps the default image, which detects on the CPU. GPU images are amd64 only.
   --skip-signature-check
                Turns tamper protection OFF: neither the files nor the image are verified. Only for a server
                where cosign cannot be installed; every signed release otherwise needs cosign.
@@ -54,8 +58,10 @@ updater_profile='^[[:space:]]+profiles:[[:space:]]*\[[[:space:]]*["'\'']?updater
 semver='(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?'
 
 root="${BULLSEYE_INSTALL_ROOT:-}"
-dir="/opt/bullseye" version="latest" channel="stable" updater="" address="" assume_yes=0 skip_signature=0
-tmp="" image_digest="" updater_digest="" tz="UTC" updater_supported=0 signed=0
+dir="/opt/bullseye" version="latest" channel="stable" updater="" address="" assume_yes=0 skip_signature=0 gpu=auto
+tmp="" image_digest="" updater_digest="" tz="UTC" updater_supported=0 signed=0 arch=""
+# The GPU image chosen (openvino or cuda; empty for the default image), and the render node's group for an Intel GPU.
+variant="" render_gid=""
 
 # "sudo " when run through sudo: .env is then root's alone (mode 600), and every compose command reads it.
 as_user() { if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then printf 'sudo '; fi; }
@@ -78,6 +84,7 @@ parse_args() {
       --channel) channel="$2" ;;
       --updater) updater="$2" ;;
       --address) address="$2" ;;
+      --gpu) gpu="$2" ;;
       *) usage "unknown argument $1" ;;
     esac
     shift 2
@@ -89,6 +96,7 @@ parse_args() {
   [[ "$channel" =~ ^(stable|beta)$ ]] || usage "--channel is stable or beta"
   local channel_given="$channel"
   [[ "$updater" =~ ^(|yes|no)$ ]] || usage "--updater is yes or no"
+  [[ "$gpu" =~ ^(auto|intel|nvidia|none)$ ]] || usage "--gpu is auto, intel, nvidia or none"
   if [ "$version" = latest ]; then
     [ "$channel" = stable ] || usage "a beta is never latest: name it with --version X.Y.Z-beta.N"
   else
@@ -120,8 +128,8 @@ check_platform() {
   [ "$kernel" = Linux ] || { echo "install.sh: Bullseye runs on Linux; this is $kernel" >&2; exit 2; }
   machine="$(uname -m)"
   case "$machine" in
-    x86_64 | amd64) ;;
-    aarch64 | arm64) say "Note: each release's arm64 image is checked to start on an arm64 machine, but Bullseye is not tested on ARM servers yet." ;;
+    x86_64 | amd64) arch=amd64 ;;
+    aarch64 | arm64) arch=arm64; say "Note: each release's arm64 image is checked to start on an arm64 machine, but Bullseye is not tested on ARM servers yet." ;;
     *) echo "install.sh: Bullseye's image is for amd64 (x86_64) and arm64; this machine is $machine" >&2; exit 2 ;;
   esac
   local tool
@@ -334,10 +342,11 @@ check_signature() {
 
 # The image, pulled by the release's tag, must be the release's digest; compose then starts this one and pulls nothing.
 pull_image() {
-  say "Pulling $image_repo:$version ..."
-  docker pull "$image_repo:$version" >/dev/null || die "could not pull $image_repo:$version; nothing was written"
-  docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image_repo:$version" | grep -qx "$image_repo@$image_digest" \
-    || die "the image pulled for $version is not the release's digest $image_digest; nothing was written or started"
+  local tag="$version${variant:+-$variant}"
+  say "Pulling $image_repo:$tag ..."
+  docker pull "$image_repo:$tag" >/dev/null || die "could not pull $image_repo:$tag; nothing was written"
+  docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image_repo:$tag" | grep -qx "$image_repo@$image_digest" \
+    || die "the image pulled for $tag is not the release's digest $image_digest; nothing was written or started"
   say "The image is the release's ($image_digest)."
 }
 
@@ -437,23 +446,115 @@ write_install() {
   if [ "$updater" = yes ]; then
     printf '%s\n' "# The updater (it holds the Docker socket). Remove this line to turn it off." "COMPOSE_PROFILES=updater" >>"$dir/.env"
   fi
+  if [ -n "$variant" ]; then
+    printf '%s\n' "# The GPU image (its block in docker-compose.yml is turned on). Remove this line and that block for the CPU image." \
+      "BULLSEYE_VARIANT=$variant" >>"$dir/.env"
+    enable_gpu_block
+  fi
   chmod 600 "$dir/.env"
-  say "Wrote $dir/docker-compose.yml and $dir/.env (BULLSEYE_VERSION=$version)."
+  say "Wrote $dir/docker-compose.yml and $dir/.env (BULLSEYE_VERSION=$version${variant:+, BULLSEYE_VARIANT=$variant})."
 }
 
-# What the server has, written nowhere: this version runs detection on the CPU.
-report_accelerators() {
-  if compgen -G "$root/dev/dri/renderD*" >/dev/null; then
-    say "Intel/AMD GPU found (/dev/dri); this version uses the CPU, and the GPU is left alone."
+# The GPU that runs detection, chosen before anything is pulled: the release's image of its kind (BULLSEYE_VARIANT), by that
+# image's own digest in release.json (openvinoDigest, cudaDigest). An Intel GPU is a render node whose PCI vendor is Intel (sysfs);
+# its node's group is passed in with it. An NVIDIA GPU is one nvidia-smi lists (or, under WSL 2, /dev/dxg with the NVIDIA
+# driver's libcuda), offered only when Docker can pass it in: the NVIDIA runtime (the NVIDIA Container Toolkit), or Docker
+# Desktop under WSL 2. Anything else stays on the CPU.
+intel_render_node() { # the first Intel render node with its /dev node, or nothing
+  local node
+  for node in "$root"/sys/class/drm/renderD*; do
+    [ -f "$node/device/vendor" ] && [ -e "$root/dev/dri/${node##*/}" ] || continue
+    [ "$(tr -d '[:space:]' <"$node/device/vendor" | tr '[:upper:]' '[:lower:]')" = 0x8086 ] && { printf '%s' "$root/dev/dri/${node##*/}"; return 0; }
+  done
+  return 1
+}
+# Under WSL 2 (Docker Desktop on Windows) the GPU is /dev/dxg, any vendor's, with the Windows NVIDIA driver's libraries in
+# /usr/lib/wsl/lib when it is NVIDIA's; nvidia-smi is there too but often not on the PATH.
+wsl_nvidia() { [ -e "$root/dev/dxg" ] && [ -e "$root/usr/lib/wsl/lib/libcuda.so.1" ]; }
+nvidia_gpu() { { command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; } || wsl_nvidia; }
+# Docker Desktop passes an NVIDIA GPU in under WSL 2 itself, with or without an "nvidia" runtime listed.
+nvidia_runtime() {
+  docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"nvidia"' \
+    || { wsl_nvidia && docker info --format '{{.OperatingSystem}}' 2>/dev/null | grep -q 'Docker Desktop'; }
+}
+# The toolkit installed but Docker not told about it (nvidia-ctk runtime configure was never run): the commands that fix it.
+toolkit_installed() { command -v nvidia-ctk >/dev/null 2>&1 || command -v nvidia-container-runtime >/dev/null 2>&1; }
+toolkit_fix="sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker"
+
+choose_gpu() {
+  local node="" answer want="" digest
+  [ "$gpu" != none ] || return 0
+  if [ "$arch" != amd64 ]; then
+    [ "$gpu" = auto ] || die "the GPU images are for amd64 only; this machine is $arch. Run without --gpu; nothing was written"
+    return 0
   fi
-  if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
-    say "NVIDIA GPU found; this version uses the CPU, and the GPU is left alone."
+  if [ "$gpu" = nvidia ] || { [ "$gpu" = auto ] && nvidia_gpu; }; then
+    nvidia_gpu || die "--gpu nvidia: nvidia-smi lists no NVIDIA GPU (is the NVIDIA driver installed?); nothing was written"
+    if nvidia_runtime; then
+      want=cuda
+    elif toolkit_installed; then
+      # Installed but not configured: Docker restarts when it is, which stops every container, so it is the user's to run.
+      [ "$gpu" != nvidia ] || die "--gpu nvidia: the NVIDIA Container Toolkit is installed, but Docker does not use it yet. Run: $toolkit_fix, then run this again; nothing was written"
+      say "NVIDIA GPU found and the NVIDIA Container Toolkit installed, but Docker does not use it yet, so the GPU cannot be passed in."
+      say "To use the GPU, run: $toolkit_fix, then run this script again. Installing the CPU image for now."
+    elif [ "$gpu" = nvidia ]; then
+      die "--gpu nvidia: Docker has no NVIDIA runtime. Install the NVIDIA Container Toolkit (https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) and run this again; nothing was written"
+    else
+      say "NVIDIA GPU found, but Docker has no NVIDIA runtime (the NVIDIA Container Toolkit), so it cannot be passed in. The Hardware page says how to add it later."
+    fi
   fi
+  if [ -z "$want" ] && [ "$gpu" != nvidia ]; then
+    if node="$(intel_render_node)"; then want=openvino
+    elif [ "$gpu" = intel ]; then die "--gpu intel: no Intel GPU render node (/dev/dri/renderD*) on this server; nothing was written"
+    elif compgen -G "$root/dev/dri/renderD*" >/dev/null; then
+      say "A GPU that is neither Intel's nor NVIDIA's was found (/dev/dri); Bullseye has no image for it, so detection runs on the CPU."
+    fi
+  fi
+  [ -n "$want" ] || return 0
+  digest="$(json_field "${want}Digest" "$tmp/release.json")" || digest=""
+  if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+    [ "$gpu" = auto ] || die "release $version has no -$want image; install without --gpu; nothing was written"
+    say "Release $version has no -$want image: detection runs on the CPU."
+    return 0
+  fi
+  if [ "$gpu" = auto ]; then
+    if [ "$want" = cuda ]; then
+      answer="$(ask "NVIDIA GPU found. Run detection on it (the -cuda image, about 3 GB larger)? [Y/n]")"
+    else
+      answer="$(ask "Intel GPU found. Run detection on it (the -openvino image)? [Y/n]")"
+    fi
+    [[ "$answer" =~ ^([Yy]([Ee][Ss])?)?$ ]] || return 0
+  fi
+  variant="$want" image_digest="$digest"
+  if [ "$want" = openvino ]; then
+    render_gid="$(stat -c %g "$node")" && [[ "$render_gid" =~ ^[0-9]+$ ]] || die "could not read the group of $node; nothing was written"
+    say "Detection will run on the Intel GPU, with the -openvino image."
+  else
+    say "Detection will run on the NVIDIA GPU, with the -cuda image."
+  fi
+}
+
+# The compose file's block for the chosen GPU, turned on in the installed copy: the lines between "# >>> <name>" and
+# "# <<< <name>" lose their "# ", and an Intel GPU's RENDER_GID becomes its node's group. The updater changes only .env, so the
+# block stays on through updates.
+enable_gpu_block() {
+  local name tmpfile
+  case "$variant" in openvino) name="Intel GPU" ;; cuda) name="NVIDIA GPU" ;; *) return 0 ;; esac
+  tmpfile="$(mktemp "$dir/.compose.XXXXXX")" || die "could not write $dir"
+  awk -v name="$name" -v gid="$render_gid" '
+    index($0, "# >>> " name) { inside = 1; found = 1; print; next }
+    index($0, "# <<< " name) { inside = 0; print; next }
+    inside && /^[[:space:]]*# / { sub(/# /, ""); gsub(/RENDER_GID/, gid) }
+    { print }
+    END { if (!found) exit 3 }' "$dir/docker-compose.yml" >"$tmpfile" \
+    || { rm -f -- "$tmpfile"; die "the release's compose file has no block for the $name; nothing was started. The files are in $dir"; }
+  # Written over in place, so the file keeps its mode.
+  cat -- "$tmpfile" >"$dir/docker-compose.yml" && rm -f -- "$tmpfile" || die "could not write $dir/docker-compose.yml"
 }
 
 # Started from the folder alone: variables of this shell never change which image or profile runs.
 start() {
-  env -u BULLSEYE_IMAGE -u BULLSEYE_VERSION -u COMPOSE_PROFILES -u COMPOSE_FILE -u COMPOSE_PROJECT_NAME -u COMPOSE_ENV_FILES \
+  env -u BULLSEYE_IMAGE -u BULLSEYE_VERSION -u BULLSEYE_VARIANT -u COMPOSE_PROFILES -u COMPOSE_FILE -u COMPOSE_PROJECT_NAME -u COMPOSE_ENV_FILES \
     docker compose --project-directory "$dir" --file "$dir/docker-compose.yml" up --detach --pull never \
     || die "docker compose up failed. The files are in $dir: fix the error above, then run $(as_user)docker compose up --detach there"
   say ""
@@ -475,6 +576,7 @@ main() {
   resolve_version
   download_release
   check_release
+  choose_gpu
   confirm_version
   check_signature
   pull_image
@@ -483,7 +585,6 @@ main() {
   choose_updater
   pull_updater
   write_install
-  report_accelerators
   start
 }
 

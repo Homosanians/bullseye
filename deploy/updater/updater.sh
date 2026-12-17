@@ -76,7 +76,7 @@ self_version="${BULLSEYE_UPDATER_VERSION:-0.0.0-dev}"
 once=0
 
 # The update in hand: the journal's fields.
-id="" state="" from="" to="" digest="" updater_digest="null" index_from="null" index_to="null" from_image="" requested_by=""
+variant="" id="" state="" from="" to="" digest="" updater_digest="null" index_from="null" index_to="null" from_image="" requested_by=""
 verdict="" work=""
 # Old update backups kept (BULLSEYE_UPDATE_KEEP, 1 to 10); the updater's own records of what ended and of the backups it made.
 keep=3
@@ -192,7 +192,7 @@ mark_handled() {
 
 # Compose on the install's own file and .env, as this project: variables of this container never pick the image or profile.
 compose() {
-  (cd -- "$install" && env -u BULLSEYE_IMAGE -u BULLSEYE_VERSION -u COMPOSE_FILE -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME \
+  (cd -- "$install" && env -u BULLSEYE_IMAGE -u BULLSEYE_VERSION -u BULLSEYE_VARIANT -u COMPOSE_FILE -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME \
     -u COMPOSE_ENV_FILES -u COMPOSE_PATH_SEPARATOR \
     docker compose --project-directory "$install" --file "$install/docker-compose.yml" --project-name "$project" "$@")
 }
@@ -270,6 +270,11 @@ check_release() { # release.json is the target, of this repository, and one the 
   [ "$got" = "$image_repo" ] || { refuse "release.json names the image '$got', not $image_repo: the updater installs only its own repository's"; return 1; }
   digest="$(json_field digest "$f")" || digest=""
   [[ "$digest" =~ ^$sha$ ]] || { digest=""; refuse "release.json has no image digest"; return 1; }
+  # A GPU install takes the release's image of its kind, never the CPU image in its place.
+  if [ -n "$variant" ]; then
+    digest="$(json_field "${variant}Digest" "$f")" || digest=""
+    [[ "$digest" =~ ^$sha$ ]] || { digest=""; refuse "release $to has no -$variant image (BULLSEYE_VARIANT=$variant in .env): update by hand"; return 1; }
+  fi
   updater_digest="$(json_field updaterDigest "$f")" || updater_digest=""
   [[ "$updater_digest" =~ ^($sha|null)$ ]] || { updater_digest=null; refuse "release.json's updaterDigest is neither a digest nor null"; return 1; }
   got="$(json_field breaking "$f")" || got=""
@@ -280,7 +285,7 @@ check_release() { # release.json is the target, of this repository, and one the 
 
 # --- The install --------------------------------------------------------------------------------------------------------------
 
-read_env() { # from: the one BULLSEYE_VERSION line of .env; an image of the user's own (BULLSEYE_IMAGE) is not the updater's
+read_env() { # from: the one BULLSEYE_VERSION line of .env, and the GPU image (BULLSEYE_VARIANT) if any; an image of the user's own (BULLSEYE_IMAGE) is not the updater's
   local f="$install/.env" lines
   lines="$(tr -d '\r' <"$f" | grep -E '^BULLSEYE_VERSION=' || true)"
   [ "$(printf '%s' "$lines" | grep -c '')" -eq 1 ] || { refuse ".env must have one BULLSEYE_VERSION line"; return 1; }
@@ -289,6 +294,10 @@ read_env() { # from: the one BULLSEYE_VERSION line of .env; an image of the user
   if tr -d '\r' <"$f" | grep -qE '^BULLSEYE_IMAGE=.+'; then
     refuse ".env sets BULLSEYE_IMAGE, an image of your own: the updater changes only BULLSEYE_VERSION; update by hand"; return 1
   fi
+  lines="$(tr -d '\r' <"$f" | grep -E '^BULLSEYE_VARIANT=' || true)"
+  [ "$(printf '%s' "$lines" | grep -c '')" -le 1 ] || { refuse ".env has more than one BULLSEYE_VARIANT line"; return 1; }
+  variant="${lines#BULLSEYE_VARIANT=}"
+  [[ "$variant" =~ ^(|openvino|cuda)$ ]] || { local v="$variant"; variant=""; refuse ".env's BULLSEYE_VARIANT '$v' is not openvino or cuda"; return 1; }
 }
 
 set_env_version() { # set_env_version <version> <why>: the earlier line kept as a comment, written whole, owner and mode kept
@@ -564,7 +573,7 @@ update() {
     fi
   fi
   current_step=pull; step verifying pull || return 1
-  pull_digest "$image_repo" "$digest" "$to" || { refuse "could not pull $image_repo@$digest, or it is not the release's digest"; return 1; }
+  pull_digest "$image_repo" "$digest" "$to${variant:+-$variant}" || { refuse "could not pull $image_repo@$digest, or it is not the release's digest"; return 1; }
   if [ "$updater_digest" != null ]; then
     pull_digest "$updater_repo" "$updater_digest" "$to" || { refuse "could not pull $updater_repo@$updater_digest, or it is not the release's digest"; return 1; }
   fi
@@ -647,8 +656,8 @@ remove_old_image() {
   local tags refs=() d
   [ -n "$from_image" ] || return 0
   tags="$(docker image inspect --format '{{range .RepoTags}}{{println .}}{{end}}' "$from_image" 2>/dev/null | tr -d '\r' | sed '/^$/d')" || return 0
-  [ "$tags" = "$image_repo:$from" ] || { say "the earlier image is kept: it has other tags"; return 0; }
-  refs+=("$image_repo:$from")
+  [ "$tags" = "$image_repo:$from${variant:+-$variant}" ] || { say "the earlier image is kept: it has other tags"; return 0; }
+  refs+=("$image_repo:$from${variant:+-$variant}")
   while IFS= read -r d; do
     if [[ "$d" =~ ^${image_repo//./\\.}@$sha$ ]]; then refs+=("$d"); fi
   done < <(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$from_image" 2>/dev/null | tr -d '\r')
@@ -671,6 +680,9 @@ resume() {
   read_journal || return 0
   case "$state" in done | rolled-back | interrupted | failed | refused) return 0 ;; esac
   say "resuming the update $id ($from to $to), stopped while $state"
+  # The GPU image's suffix, for the earlier image's tag once the update passes; anything unexpected keeps that image.
+  variant="$(tr -d '\r' <"$install/.env" 2>/dev/null | sed -n 's/^BULLSEYE_VARIANT=//p' | head -n 1)" || variant=""
+  [[ "$variant" =~ ^(|openvino|cuda)$ ]] || variant=""
   case "$state" in
     resolving | verifying) current_step=resume; finish interrupted resume "the updater was stopped before anything stopped; nothing was changed, and $to may be asked for again" ;;
     stopping | backing-up) start_unchanged "the updater was stopped before the switch; nothing was changed" ;;

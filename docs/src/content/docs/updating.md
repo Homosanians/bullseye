@@ -107,6 +107,12 @@ end-to-end test runs on arm64, and it is not tested on ARM servers.
   - They never move back to an older version.
 - `latest` moves to each release, never to a prerelease.
 - `main` is the old name of `edge`, kept until version 0.2 and then dropped. Use `edge` instead.
+- The GPU images take the same tags with a suffix, `-openvino` or `-cuda` (`X.Y.Z-cuda`,
+  `latest-openvino`), for x86-64 only. `BULLSEYE_VARIANT` in `.env` adds the suffix, so
+  `BULLSEYE_VERSION` stays the plain version. Builds from `main` push only `edge-openvino` and
+  `edge-cuda`, and only when they are made. Each GPU image is started once before it is published; one that fails to
+  build or start is left out of that release (`release.json` names no digest for it, and its tags do not move), and the
+  plain release ships without it. See [GPU images](./hardware.md#gpu-images).
 - Each `main` image also carries a `sha-<commit>` tag of the commit it was built from; a release is
   known by its version tag instead.
 

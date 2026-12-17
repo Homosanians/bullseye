@@ -442,7 +442,7 @@ public static class SystemMetricsApi
             device,
 
             // Whether a GPU sits unused needs the GPU's name, which the AI host does not report yet; on the GPU it is in use.
-            string.Equals(device, "openvino-gpu", StringComparison.Ordinal) ? false : null,
+            device is "openvino-gpu" or "cuda" ? false : null,
             GpuName: null,
             GpuBusy(ai),
             ai is { GpuMemoryBytes: > 0 } ? ai.GpuMemoryBytes : null,

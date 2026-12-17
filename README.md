@@ -88,10 +88,11 @@ under **Devices › Add camera**.
 | You want | You need |
 | --- | --- |
 | Recording only: live view, playback, the cameras' own events | A small Intel mini PC with 4 GB of memory |
-| Detection, faces, plates and smart search | 8 GB of memory or more with an Intel GPU, or a separate machine (both planned) |
+| Detection, faces, plates and smart search | 8 GB of memory or more; an Intel or NVIDIA GPU with the `-openvino` or `-cuda` image (a separate machine is planned) |
 
 These are planned targets, not measurements: nothing has been benchmarked yet. Today detection and
-the modules run on the CPU; images that use an Intel or NVIDIA GPU are planned. The image is built
+the modules run on the CPU in the plain image, and on an Intel or NVIDIA GPU in the `-openvino` and
+`-cuda` images (x86-64; not yet measured on real GPUs). The plain image is built
 for x86-64 and 64-bit ARM Linux. Each release's ARM image is checked to start and answer its health
 check on an ARM machine; no end-to-end test runs on ARM, and it has not been tested on ARM servers.
 See
@@ -123,7 +124,8 @@ Bullseye is pre-1.0 and has one maintainer. It records, plays back, detects and 
 the [Introduction](https://homosanians.github.io/bullseye/) lists what works and what does not.
 Not there yet:
 
-- images that use a GPU (planned);
+- GPU images measured on real hardware (they are built and fall back to the CPU, but are not
+  benchmarked);
 - analysis and search on a separate machine (planned; today everything runs on one machine);
 - measured hardware tiers, and testing on many camera models and on ARM hardware.
 
