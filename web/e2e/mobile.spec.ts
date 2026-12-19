@@ -288,13 +288,15 @@ test('the one-camera view is stacked: the picture and its rows, the scroller sta
   await expect(scale).toHaveAttribute('aria-valuetext', /^Playback, /);
   await expectNoSidewaysScroll(page, 'one camera, playback');
 
-  // Drag to scrub: the tape follows the finger, so down brings what is later (later is up), and the
-  // picture seeks on release.
-  await page.mouse.move(box.x + box.width * 0.15, box.y + box.height * 0.6);
+  // Drag the playhead to scrub: down is into the past, and the picture seeks on release.
+  const playhead = await page.getByTestId('playhead').boundingBox();
+  if (!playhead) throw new Error('no playhead');
+  const line = playhead.y + playhead.height / 2;
+  await page.mouse.move(box.x + box.width * 0.15, line);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.15, box.y + box.height * 0.8, { steps: 4 });
+  await page.mouse.move(box.x + box.width * 0.15, line + box.height * 0.15, { steps: 4 });
   const scrubbed = Number(await scale.getAttribute('aria-valuenow'));
-  expect(scrubbed).toBeGreaterThan(picked);
+  expect(scrubbed).toBeLessThan(picked);
   await page.mouse.up();
   await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
   const landed = Number(new URL(page.url()).hash.split('at=')[1]);
