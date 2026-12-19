@@ -7,8 +7,8 @@ const root = resolve(import.meta.dirname, '..');
 
 // A string that survives minification, and the source file it is taken from.
 const markers = [
-  { text: 'sim-camera-1', source: 'src/api/mock.ts', what: 'the API mock' },
-  { text: 'sim-admin-1', source: 'src/api/mock.ts', what: 'the API mock' },
+  { text: 'sim-camera-1', source: 'src/api/mockConstants.ts', what: 'the API mock' },
+  { text: 'sim-admin-1', source: 'src/api/mockConstants.ts', what: 'the API mock' },
   { text: 'found-barn', source: 'src/api/mock.ts', what: 'the API mock' },
   { text: 'sim-live-socket-1', source: 'src/video/mockLive.ts', what: 'the mocked live socket' },
   { text: 'Match confidence', source: 'src/screens/Gallery.tsx', what: 'the component gallery' },
