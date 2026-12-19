@@ -9,7 +9,7 @@ import { onUpdates } from '../api/updatesFeed';
 import { areaHref } from '../screens/areas';
 import { Button } from './Button';
 import { Icon } from './Icon';
-import { ShellStrip, shellStripAction, shellStripText } from './ShellStrip';
+import { ShellStrip, shellStripAction, ShellStripText } from './ShellStrip';
 import { PHONE_QUERY, useMediaQuery } from './useMediaQuery';
 
 /** How often the shell reads `GET updates` again: the server itself checks about once a day. */
@@ -123,11 +123,11 @@ export function UpdateNotice({
     const hide = t('updateNotice.dismissFailed');
     return (
       <ShellStrip placement={placement} testId="update-notice">
-        <span className={shellStripText}>
+        <ShellStripText>
           {phone
             ? t('updateNotice.failedShort', { version })
             : t('updateNotice.failed', { version })}
-        </span>
+        </ShellStripText>
         {details}
         <Button
           variant="text"
@@ -151,11 +151,11 @@ export function UpdateNotice({
   if (offered === null || updates.auto === 'off' || dismissed === offered.version) return null;
   return (
     <ShellStrip placement={placement} testId="update-notice">
-      <span className={shellStripText}>
+      <ShellStripText>
         {phone
           ? t('updateNotice.availableShort', { version: offered.version })
           : t('updateNotice.available', { version: offered.version })}
-      </span>
+      </ShellStripText>
       <span className={shellStripAction}>
         <a href={offered.notes} target="_blank" rel="noreferrer">
           {t('updates.releaseNotes')}

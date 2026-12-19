@@ -23,6 +23,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Words on several lines keep off the row's hairlines. */
+.cellStack:has(> .cellStackWhole) {
+  padding-block: var(--space-1);
+}
+
 .cellStackDetail {
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);

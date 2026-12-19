@@ -47,6 +47,13 @@ export const SWEEP_ALLOW: readonly {
     maxPx: MARK_TARGET_PX / 2,
     why: 'A timeline mark at the scale’s end is centred on the edge on purpose (EventMarks.tsx).',
   },
+  {
+    // The pseudo-locale only: its two brackets on "Live" are wider than any language's word there.
+    check: 'outside parent',
+    match: /^button\.\S*menuButton\S* in div\.\S*scrollerPhoneKinds\S* "\[/,
+    maxPx: 6,
+    why: 'The brackets of the pseudo-locale, not a word of any language (pseudo.ts).',
+  },
 ];
 
 /**
@@ -74,7 +81,8 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
     // Hidden from a screen reader is decoration, and not looked at, unless it says data-sweep: text
     // that shows and that the screen reader has in another form (a tile's short message).
     const skipped = (element: Element) =>
-      element.closest('.sr-only, [hidden], svg, script, style') !== null ||
+      // A design-system counter-example is wrong on purpose.
+      element.closest('.sr-only, [hidden], svg, script, style, [data-verdict="dont"]') !== null ||
       (element.closest('[aria-hidden="true"]') !== null &&
         element.closest('[data-sweep]') === null);
     const overlayOf = (element: Element) => element.closest('[data-overlay]');
@@ -189,7 +197,13 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
         (ownText && style.overflowX !== 'visible' && style.textOverflow !== 'ellipsis') ||
         (textBelow && element.querySelector('[class*="sortButton"], button, a'))
       ) {
-        if (element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0) {
+        // An ellipsis does reach a link drawn inline in the text.
+        const reached =
+          style.textOverflow === 'ellipsis' &&
+          [...element.querySelectorAll('[class*="sortButton"], button, a')].every(
+            (inner) => getComputedStyle(inner).display === 'inline',
+          );
+        if (!reached && element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0) {
           flaws.push({
             check: 'clipped',
             where: describe(element),

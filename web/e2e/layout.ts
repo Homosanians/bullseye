@@ -45,7 +45,8 @@ export const SCREENS: readonly Screen[] = [
   // A saved filter with its editor, Notify me and Rules; the old Rules tab opens it.
   {
     hash: '#/events/rules/rule-gate',
-    ready: (page) => page.getByRole('region', { name: 'Events' }).getByText(/^[\d,]+\+? results?$/),
+    ready: (page) =>
+      page.getByRole('region', { name: 'Events' }).getByText('Results', { exact: true }).first(),
   },
   {
     hash: '#/cases/shed-break-in',

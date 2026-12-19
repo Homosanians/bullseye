@@ -28,6 +28,12 @@ export interface SegmentedControlProps<Value extends string> {
   onReselect?: (value: Value) => void;
   /** Fills the container's width: each option starts from its own width and shares the rest. */
   fill?: boolean;
+  /**
+   * Short of room even for its words, the choices take a second line inside the track: for a set that
+   * a narrow column cannot hold (the retention presets with Global on a phone). A setting row needs no
+   * `wrap`: its choice opens a sheet instead.
+   */
+  wrap?: boolean;
   /** Marks the group as refused (a setting row's error). */
   invalid?: boolean;
   /** Ids of the texts that describe the group: a row's note and error. */
@@ -51,6 +57,7 @@ export function SegmentedControl<Value extends string>({
   onChange,
   onReselect,
   fill = false,
+  wrap = false,
   invalid = false,
   describedBy,
   saveFailure = null,
@@ -71,6 +78,7 @@ export function SegmentedControl<Value extends string>({
         // One look everywhere: a grey track, the chosen option a raised pill.
         styles.track,
         fill && styles.fill,
+        wrap && styles.wrap,
         marked && styles.invalid,
         saveFailure && SAVE_FAILED_CLASS,
         className,

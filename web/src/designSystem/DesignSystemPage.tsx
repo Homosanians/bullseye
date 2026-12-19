@@ -151,6 +151,7 @@ import { InfoBesideSpecimen } from './InfoBesideSpecimen';
 import { LiveGridFillSpecimen } from './LiveGridFillSpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { CameraPickerSpecimen } from './CameraPickerSpecimen';
+import { FitSpecimen } from './FitSpecimen';
 import { ModalActionsSpecimen } from './ModalActionsSpecimen';
 import { ThemeMenuSpecimen } from './ThemeMenuSpecimen';
 import { TopBarOrderSpecimen } from './TopBarOrderSpecimen';
@@ -557,6 +558,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['case-clips', "A case's clips"],
       ['case-clip-head', "A case clip's head"],
       ['case-player', "A case's player"],
+      ['content-fits', 'Content fits its container'],
       ['info-beside', 'An (i) beside what it explains'],
       ['picture-swap', 'Picture swap'],
       ['trick-play', 'Drag preview'],
@@ -910,6 +912,7 @@ export function DesignSystemPage() {
         <LabelBudgetPattern />
         <TitleCountPattern />
         <SurfaceRadiusPattern />
+        <ContentFitsPattern />
         <ModalActionsPattern />
         <ModeSchedulePattern />
         <ModeAutotrackPattern />
@@ -4218,6 +4221,18 @@ function SurfaceRadiusPattern() {
       rule="What groups or floats (setting group, System card, side panel, modal, toast, menu, popover, callout, sheet) takes --radius-card, 8 px; a control, tile, thumbnail or chip takes --radius-control, 4 px (foundations.md, Radii). designSystem.test.ts lists the surface classes."
     >
       <SurfaceRadiusSpecimen />
+    </Block>
+  );
+}
+
+function ContentFitsPattern() {
+  return (
+    <Block
+      id="content-fits"
+      title="Content fits its container"
+      rule="Nothing is drawn past its container, nothing is cut without a way to read it, and words keep at least 4 px from a drawn edge (layout.md, Words and their containers). Checked with long names and with every text a third longer, as another language makes it."
+    >
+      <FitSpecimen />
     </Block>
   );
 }

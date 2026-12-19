@@ -3,7 +3,8 @@
 .phone {
   display: flex;
   flex-direction: column;
-  width: 300px;
+  /* The narrowest phone the app is drawn for: its head row and its control row are whole. */
+  width: 360px;
   max-width: 100%;
   overflow: hidden;
   border: var(--border-width) solid var(--color-border);

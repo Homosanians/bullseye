@@ -203,6 +203,7 @@ export function RetentionGrid({
         </InfoTip>
       </span>
       <SegmentedControl<PresetChoice>
+        wrap
         label={t('retentionGrid.presetLabel')}
         options={[
           ...(global
