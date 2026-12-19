@@ -55,7 +55,7 @@ test('resting the mouse on a step button opens its menu above it; a pick steps a
 
   await page.reload();
   await expect(bar(page).getByRole('button', { name: 'Forward 1 minute' })).toHaveText('+1m');
-  await expect(bar(page).getByRole('button', { name: 'Back 10 seconds' })).toHaveText('−10s');
+  await expect(bar(page).getByRole('button', { name: 'Back 1 minute' })).toHaveText('−1m');
 });
 
 test('the step menu by keyboard: Up opens it, the arrows move, Enter picks, Escape closes it and stays in the view', async ({
@@ -142,10 +142,11 @@ test('at 64× the clock runs about 64 s a second over keyframes that change, and
 
   const scale = page.getByRole('slider', { name: 'Time on the scale' });
   const clock = async () => Number(await scale.getAttribute('aria-valuenow'));
-  const firstPicture = await keyframe.getAttribute('src');
+  await expect(keyframe).toHaveAttribute('data-picture', /^blob:/);
+  const firstPicture = await keyframe.getAttribute('data-picture');
   const from = await clock();
   const began = Date.now();
-  await expect.poll(() => keyframe.getAttribute('src')).not.toBe(firstPicture);
+  await expect.poll(() => keyframe.getAttribute('data-picture')).not.toBe(firstPicture);
   await page.waitForTimeout(2000);
   const rate = ((await clock()) - from) / (Date.now() - began);
   // About 64 s of footage a second (the mocked box records without a gap here).

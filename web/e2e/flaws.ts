@@ -85,7 +85,7 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
       element.closest('.sr-only, [hidden], svg, script, style, [data-verdict="dont"]') !== null ||
       (element.closest('[aria-hidden="true"]') !== null &&
         element.closest('[data-sweep]') === null);
-    const overlayOf = (element: Element) => element.closest('[data-overlay]');
+    const overlayOf = (element: Element) => element.closest('[data-overlay], [data-popover]');
 
     /** The rectangle the element is cut to by the boxes around it that hide their overflow. */
     const visibleRect = (element: Element, rect: DOMRect) => {
@@ -213,7 +213,7 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
       }
 
       // An overlay's own box may leave its parent; what is inside it may not.
-      if (element.hasAttribute('data-overlay')) continue;
+      if (element.matches('[data-overlay], [data-popover]')) continue;
       const parent = element.parentElement;
       if (!parent || parent === document.body || parent === document.documentElement) continue;
       const parentStyle = getComputedStyle(parent);

@@ -98,20 +98,20 @@ test('the switch is in the View options, off at first, and the choice survives a
   await page.goto('./#/live');
   await page.getByRole('button', { name: 'View options' }).click();
   const dialog = page.getByRole('dialog', { name: 'View options' });
-  const keep = dialog.getByRole('switch', { name: 'Keep sub streams of all cameras open' });
-  await expect(keep).toHaveAttribute('aria-checked', 'false');
+  const keep = dialog.getByRole('switch', { name: 'Keep streams open' });
+  await expect(keep).not.toBeChecked();
   await expect(dialog).toContainText('Shows every camera at once when you scroll back.');
 
   await keep.click();
-  await expect(keep).toHaveAttribute('aria-checked', 'true');
+  await expect(keep).toBeChecked();
 
   await page.reload();
   await page.getByRole('button', { name: 'View options' }).click();
   await expect(
     page
       .getByRole('dialog', { name: 'View options' })
-      .getByRole('switch', { name: 'Keep sub streams of all cameras open' }),
-  ).toHaveAttribute('aria-checked', 'true');
+      .getByRole('switch', { name: 'Keep streams open' }),
+  ).toBeChecked();
 });
 
 test('the name and the status of a tile are one block: no gap between them, the same height in every state', async ({

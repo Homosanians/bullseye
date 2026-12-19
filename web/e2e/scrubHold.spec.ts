@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { resultsTitle } from './layout';
 
 /*
  * A fast drag of the event player's handle never shows the picture's grey background.
@@ -30,7 +31,7 @@ async function openPlayer(page: Page) {
   await page.clock.setFixedTime(NOW);
   await page.goto('./#/search?camera=gate');
   const region = page.getByRole('region', { name: 'Events' });
-  await expect(region.getByText(/^[\d,]+\+? results?$/)).toBeVisible();
+  await expect(resultsTitle(region)).toBeVisible();
   const rows = region.locator('section[aria-label] > ul > li');
   const playable = rows.filter({ hasNotText: /Footage expired|Live view only/ });
   await playable.first().getByRole('button').first().click();

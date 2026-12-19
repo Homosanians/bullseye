@@ -1,4 +1,4 @@
-import { MOCK_ADMIN_PASSWORD, MOCK_ADMIN_USERNAME } from '../src/api/mock';
+import { MOCK_ADMIN_PASSWORD, MOCK_ADMIN_USERNAME } from '../src/api/mockConstants';
 import { expect, openDevices, test } from './fixtures';
 
 test('signing out and in again through the top bar, by keyboard, returns to the same place', async ({
@@ -7,8 +7,10 @@ test('signing out and in again through the top bar, by keyboard, returns to the 
   await openDevices(page);
 
   await page.getByRole('button', { name: 'Signed in as Admin' }).click();
-  await expect(page.getByRole('menuitem', { name: 'Change password' })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: 'Preferences' })).toBeFocused();
   await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeFocused();
   await page.keyboard.press('Enter');
 
   const form = page.getByRole('form', { name: 'Sign in' });

@@ -227,7 +227,7 @@ for (const size of SIZES) {
       await expect(
         page
           .getByRole('region', { name: 'Time' })
-          .getByRole('button', { name: /^(Back |Forward |Play$|Pause$|Playback speed)/ }),
+          .getByRole('button', { name: /^(Back \d|Forward |Play$|Pause$|Playback speed)/ }),
       ).toHaveCount(0);
       // Full screen is a row of "⋯": nothing over the picture's corner.
       await expect(page.getByRole('button', { name: 'Full screen' })).toHaveCount(0);
@@ -416,11 +416,11 @@ for (const size of SIZES) {
         page.getByRole('button', { name: /^(Back |Forward |Play$|Pause$|Playback speed)/ }),
       ).toHaveCount(0);
       for (const each of order) expect(each.width).toBeGreaterThanOrEqual(44);
-      // "⋯" holds Talk settings first.
+      // "⋯" holds the step back into the recordings first, then Talk settings.
       await controls.getByRole('button', { name: 'More controls' }).tap();
-      await expect(
-        page.getByRole('dialog', { name: 'Gate' }).getByRole('menuitem').first(),
-      ).toHaveText('Talk settings');
+      const commands = page.getByRole('dialog', { name: 'Gate' }).getByRole('menuitem');
+      await expect(commands.first()).toHaveText('Back 10 seconds');
+      await expect(commands.nth(1)).toHaveText('Talk settings');
       await page.keyboard.press('Escape');
       const bar = await controls.boundingBox();
       expect((bar?.x ?? 0) + (bar?.width ?? 0)).toBeLessThanOrEqual(size.width);
@@ -432,11 +432,13 @@ for (const size of SIZES) {
         await page.screenshot({ path: `${SHOTS}/one-camera-talk-${String(size.width)}.png` });
       }
       // In Playback the row is its own, with no empty place: talk and LQ/HQ are not in it.
-      await page.goto(`./#/live/gate?at=${String(Date.now() - 2 * 3_600_000)}`);
+      await page.goto(`./#/live/gate?at=${String(Date.now() - 3 * 3_600_000)}`);
       await expect(page.locator('figure[data-device="gate"]')).toHaveAttribute(
         'data-mode',
         'playback',
       );
+      // The speaker comes once the footage is known to have sound (two hours ago is in a gap).
+      await expect(controls.getByRole('button', { name: 'Turn sound on' })).toBeVisible();
       const played = await rowNames(page, 'Gate');
       expect(played.map((each) => each.name)).toEqual([
         'Turn sound on',
@@ -665,15 +667,15 @@ for (const size of SIZES) {
       await head.getByRole('button', { name: /^Event marks/ }).tap();
       const menu = page.getByRole('dialog', { name: 'Event marks' });
       await expect(menu).toBeVisible();
-      // Each source is a group of its own with its "Show all" (camera events and Bullseye's
-      // detections are never one category): both unticked take every mark off the scale; ticked,
-      // they come back.
-      const all = menu.getByRole('checkbox', { name: 'Show all' });
-      await expect(all).toHaveCount(2);
-      for (const group of await all.all()) await group.tap();
+      // Each source is a group of its own with its own tick (they are never one category): all
+      // unticked take every mark off the scale; ticked, they come back.
+      const sources = ['Camera alarms', 'Camera analytics', 'Bullseye detections'].map((name) =>
+        menu.getByRole('checkbox', { name, exact: true }),
+      );
+      for (const source of sources) await source.uncheck();
       await expect(menu).toBeVisible();
       await expect(marks).toHaveCount(0);
-      for (const group of await all.all()) await group.tap();
+      for (const source of sources) await source.check();
       await expect.poll(() => marks.count()).toBe(before);
     });
 
@@ -761,6 +763,13 @@ for (const size of SIZES) {
       // The strip opens on the app's own default, Detections (Alerts is no fixed list
       // any more), not the older specs' All events.
       test.use({ feedChoice: null });
+
+      // At noon: just after midnight today has no events yet.
+      test.beforeEach(async ({ page }) => {
+        const noon = new Date();
+        noon.setHours(12, 0, 0, 0);
+        await page.clock.install({ time: noon });
+      });
 
       test("the Live grid is the strip of today's detections, the camera count and one column, with no timeline", async ({
         page,
@@ -874,8 +883,10 @@ for (const size of SIZES) {
       expect(playbackCaption.words).toMatch(/^Playback, /);
       expect(playbackCaption.wordsWidth).toBeLessThanOrEqual(1);
       await expect(tiles.first().getByText('No picture', { exact: true })).toBeHidden();
-      // The bar between the block and the scale, on one row.
-      const grid = await box(page, 'ul[aria-label="Cameras"]');
+      // The bar between the block (with the deleted cameras' names under its tiles) and the scale, on
+      // one row.
+      await expect(page.getByRole('region', { name: 'Deleted cameras' })).toBeVisible();
+      const grid = await box(page, 'section:has(> ul a[href*="#/live/bakery"])');
       const placed = await bar.boundingBox();
       const time = await scroller.boundingBox();
       if (!placed || !time) throw new Error('no boxes');
@@ -907,7 +918,7 @@ for (const size of SIZES) {
       await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
     });
 
-    test('“Timeline in multi-view” stands the grid’s timeline under a block of the cameras, always open', async ({
+    test('“Grid timeline” stands the grid’s timeline under a block of the cameras, always open', async ({
       page,
     }) => {
       // An Alert at Gate twenty minutes ago, in the scale's first hour: its picture shows.
@@ -941,9 +952,9 @@ for (const size of SIZES) {
         .getByRole('button', { name: 'View options' })
         .tap();
       const options = page.getByRole('dialog', { name: 'View options' });
-      const option = options.getByRole('switch', { name: 'Timeline in multi-view' });
+      const option = options.getByRole('switch', { name: 'Grid timeline' });
       await expect(option).not.toBeChecked();
-      await expect(options.getByRole('switch', { name: 'Other cameras strip' })).not.toBeChecked();
+      await expect(options.getByRole('switch', { name: 'Camera strip' })).not.toBeChecked();
       await option.tap();
       await expect(option).toBeChecked();
       await options.getByRole('button', { name: 'Close' }).tap();
@@ -1169,7 +1180,7 @@ async function windowOf(page: Page) {
   return { top, span };
 }
 
-test('on the standing scale a finger pans, a flick carries on and two fingers zoom', async ({
+test('on the standing scale a finger pulls the past in and the picture seeks where it is let go, and two fingers zoom', async ({
   page,
 }) => {
   await page.goto('./#/live/gate');
@@ -1184,29 +1195,20 @@ test('on the standing scale a finger pans, a flick carries on and two fingers zo
   const fingers = await fingersOn(page);
   const before = await windowOf(page);
 
-  // Up pulls the past in: the window moves under the finger.
+  // Up pulls the past in under the playhead, which stands still: the moment there is played.
   await fingers.send('touchStart', [{ x, y: start }]);
   for (let step = 1; step <= 10; step++) {
     await fingers.send('touchMove', [{ x, y: start - step * 14 }]);
     await page.waitForTimeout(12);
   }
-  await expect(page.getByTestId('pan-tip')).toBeVisible();
+  await expect(scale).toHaveAttribute('aria-valuetext', /^Playback, /);
   const panned = await windowOf(page);
   expect(panned.span).toBe(before.span);
   expect(panned.top).toBeLessThan(before.top);
   await fingers.send('touchEnd', []);
 
-  // A flick: moving as it lifts, it carries the window on.
-  await fingers.send('touchStart', [{ x, y: start }]);
-  for (let step = 1; step < 10; step++) {
-    await fingers.send('touchMove', [{ x, y: start - step * 14 }]);
-  }
-  await Promise.all([
-    fingers.send('touchMove', [{ x, y: start - 140 }]),
-    fingers.send('touchEnd', []),
-  ]);
-  const released = await windowOf(page);
-  await expect.poll(async () => (await windowOf(page)).top).toBeLessThan(released.top - 60_000);
+  // Let go, it plays there.
+  await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
 
   // Two fingers drawn apart along the scale zoom in.
   await page.waitForTimeout(1500);
@@ -1224,9 +1226,9 @@ test('on the standing scale a finger pans, a flick carries on and two fingers zo
   }
   await fingers.send('touchEnd', []);
   await expect.poll(async () => (await windowOf(page)).span).toBeLessThan(before.span);
-  // Nothing was picked.
-  await expect(scale).toHaveAttribute('aria-valuetext', /^Live, /);
-  await expect(page).toHaveURL(/#\/live\/gate$/);
+  // The fingers apart only zoom: it is still the recording.
+  await expect(scale).toHaveAttribute('aria-valuetext', /^Playback, /);
+  await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
 });
 
 test('one camera on a phone held upright has no zoom button: two fingers on the picture zoom it', async ({

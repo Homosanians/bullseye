@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { openMoreControls } from './layout';
+import { pressOnBar } from './layout';
 
 /*
  * A switch between HQ and LQ never leaves the tile without a picture element showing (the
@@ -36,19 +36,30 @@ function showing(tile: Locator) {
   });
 }
 
+/** Picks a quality in the sheet of one camera's phone row: its own button live, a command of "⋯" in Playback. */
+async function pickOnSheet(page: Page, bar: Locator, quality: RegExp) {
+  const button = bar.getByRole('button', { name: /^Picture quality/ });
+  if (await button.isVisible()) await button.click();
+  else await pressOnBar(bar, 'Quality');
+  const sheet = page.getByRole('dialog', { name: 'Quality' });
+  await sheet.getByRole('menuitemradio', { name: quality }).click();
+}
+
 /**
  * Presses a quality in the tile's bar, then samples the tile for `steps` steps of 20 ms of the
- * page's clock. Where LQ/HQ is behind a bar's "More controls" the tray is opened first, each time,
- * as a person would; one camera's phone row has it in the row.
+ * page's clock. On one camera's phone row the quality is a sheet, opened by its button in the row
+ * live and by "⋯" in Playback.
  */
 async function switchAndSample(page: Page, tile: Locator, quality: RegExp, steps = 15) {
   const seen: boolean[] = [];
-  await openMoreControls(page.getByRole('toolbar', { name: 'Controls of Gate' }));
+  const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
   // The radio is visually hidden inside its segment: the segment is what a person presses.
-  await tile.locator('label', { has: page.getByRole('radio', { name: quality }) }).click();
-  // The choice took: a press on a segment in the phone's tray once shut the tray before it chose
-  // (the focus went to the grid around it; the tray now takes it, StageOverflow).
-  await expect(tile.getByRole('radio', { name: quality })).toBeChecked();
+  const segment = tile.locator('label', { has: page.getByRole('radio', { name: quality }) });
+  const phone = (page.viewportSize()?.width ?? 0) < 600;
+  if (phone) await pickOnSheet(page, bar, quality);
+  else await segment.click();
+  // The choice took. (A sheet is gone once it did, and with it what says which is on.)
+  if (!phone) await expect(tile.getByRole('radio', { name: quality })).toBeChecked();
   seen.push(await showing(tile));
   for (let step = 0; step < steps; step++) {
     await page.clock.runFor(20);
