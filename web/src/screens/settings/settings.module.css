@@ -400,6 +400,13 @@
   min-width: 0;
 }
 
+/* The reset's place, held while there is none. */
+.hqShareReset {
+  display: inline-flex;
+  flex: none;
+  width: var(--size-icon);
+}
+
 .cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -522,6 +529,14 @@
   text-align: left;
   text-overflow: ellipsis;
   color: var(--color-text-secondary);
+}
+
+/* A phone: the five columns closer together, so that the table keeps to the popover's padding. */
+@media (max-width: 599px) {
+  .usageHoverTable th,
+  .usageHoverTable td {
+    padding-left: var(--space-2);
+  }
 }
 
 .usageHoverCamera {

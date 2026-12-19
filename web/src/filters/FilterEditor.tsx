@@ -1006,7 +1006,8 @@ export function FilterEditor({
           role="group"
           aria-label="Save"
           // Save beside Discard: a phone has no room for Save as copy too until the edit is settled.
-          data-saving={dirty || undefined}
+          // Where the conditions cannot be saved (a built-in), Save as copy is the way to keep them.
+          data-saving={(writable && dirty) || undefined}
         >
           {/* Only where I may delete it (a built-in never; a public filter an administrator's). */}
           {writable &&

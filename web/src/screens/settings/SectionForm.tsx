@@ -559,6 +559,8 @@ export function SectionForm({
     <form aria-label={name} className={styles.form} noValidate onSubmit={submit}>
       {warnUnreadable && <UnreadableWarning scope={scope} />}
       {children}
+      {/* Without a submit button a browser sends a form on Enter only where it has one field. */}
+      <button type="submit" hidden />
     </form>
   );
 }

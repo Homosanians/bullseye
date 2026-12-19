@@ -160,7 +160,10 @@ function HqSplitRow({ scope, layer }: { scope: SettingsScope; layer: Layer }) {
                   scope.setDraft(SHARE_PATH, { text: String(next), wire: next, complete: true });
                 }}
               />
-              {shareCaption.reset && <SettingResetButton reset={shareCaption.reset} />}
+              {/* Its place is held: a bar that shrank as the reset came would move under the drag. */}
+              <span className={styles.hqShareReset}>
+                {shareCaption.reset && <SettingResetButton reset={shareCaption.reset} />}
+              </span>
             </div>
           )}
         </div>
