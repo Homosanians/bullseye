@@ -3683,7 +3683,7 @@ a.cardStorage:hover {
 
   .liveGridPage .tile:not(.tileStaged) .tileCaption .tileLink {
     display: inline;
-    min-height: auto;
+    line-height: inherit;
   }
 
   /*
@@ -3706,7 +3706,7 @@ a.cardStorage:hover {
 
   .liveGridPage[data-phone-grid] .tile:not(.tileStaged) .tileCaption .tileLink {
     display: inline;
-    min-height: auto;
+    line-height: inherit;
   }
 
   .liveGridPage[data-phone-grid] .tile:not(.tileStaged) .tileCaption .tileState {
