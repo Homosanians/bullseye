@@ -86,6 +86,9 @@ check "the arm64 smoke can be switched off" grep -qxF "    if: vars.BULLSEYE_ARM
 if grep -q 'setup-qemu-action@' <<<"$smoke_job"; then fail "the smoke needs no emulator"; else pass "the smoke needs no emulator"; fi
 if grep -q 'setup-qemu-action@' <<<"$sign_job"; then fail "the sign job sets up no QEMU"; else pass "the sign job sets up no QEMU"; fi
 check "the smoke runs the arm64 image" grep -qF -- '--platform linux/arm64' <<<"$smoke_job"
+# A hosted runner's Docker may not know that flag, and the job then failed before it had started the image.
+if grep -v '^ *#' <<<"$smoke_job" | grep -qE 'image inspect .*--platform'; then fail "the smoke asks docker image inspect for a platform, a flag an older Docker lacks"
+else pass "the smoke needs no docker image inspect --platform"; fi
 check "the smoke asks --version" grep -qF 'Bullseye.Control.Host.dll --version' <<<"$smoke_job"
 check "the smoke asks --health" grep -qF 'Bullseye.Control.Host.dll --health' <<<"$smoke_job"
 # The health wait is a deadline in seconds that fits in the job's timeout, with room for the pull and --version.
