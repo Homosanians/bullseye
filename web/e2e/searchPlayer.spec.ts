@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { expectNoSidewaysScroll } from './layout';
+import { expectNoSidewaysScroll, resultsTitle } from './layout';
 
 /*
  * The event player of Search over the mocked box: the scrub bar seeks, previous and next go
@@ -13,7 +13,7 @@ async function openPlayer(page: Page, query = '') {
   await page.clock.setFixedTime(NOW);
   await page.goto(`./${query}#/search?camera=gate`);
   const region = page.getByRole('region', { name: 'Events' });
-  await expect(region.getByText(/^[\d,]+\+? results?$/)).toBeVisible();
+  await expect(resultsTitle(region)).toBeVisible();
   const rows = region.locator('section[aria-label] > ul > li');
   const playable = rows.filter({ hasNotText: /Footage expired|Live view only/ });
   await playable.first().getByRole('button').first().click();
@@ -37,8 +37,8 @@ for (const width of [1280, 360]) {
       const before = Number(await slider.getAttribute('aria-valuenow'));
       const min = Number(await slider.getAttribute('aria-valuemin'));
       const max = Number(await slider.getAttribute('aria-valuemax'));
-      // It plays from the lead-in (3 s) before the event, inside the camera's pre-roll (5 s).
-      expect(before).toBe(min + 2000);
+      // It plays from the lead-in (2 s) before the event, inside the camera's pre-roll (5 s).
+      expect(before).toBe(min + 3000);
 
       const box = await slider.boundingBox();
       if (!box) throw new Error('the scrub bar has no box');

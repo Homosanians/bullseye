@@ -61,7 +61,7 @@ test.describe('at 1280 px', () => {
     await expectNoSidewaysScroll(page, '#/events');
     await shoot(page, 'events-column-1280-dark');
 
-    await goTo(page, '#/live/yard');
+    await goTo(page, '#/live/orchard');
     const time = page.getByRole('region', { name: 'Time' });
     await time.getByRole('tab', { name: 'Feed' }).click();
     await expect(time.getByRole('button', { name: /^Filter/ })).toHaveCount(0);
@@ -77,16 +77,21 @@ test.describe('at 1280 px', () => {
     expect(await groupHairlines(page)).toBe(2);
     await shoot(page, 'live-feed-picker-1280-dark');
 
-    // "Gate" keeps to the gate camera: nothing on the yard's.
-    await menu.getByRole('menuitemradio', { name: 'Gate', exact: true }).click();
+    // "Gate" keeps to the gate camera: it is not offered on another one.
+    await expect(menu.getByRole('menuitemradio', { name: 'Gate', exact: true })).toHaveCount(0);
+    // A filter that covers this camera, with no events on it yet.
+    await menu.getByRole('menuitemradio', { name: 'Camera alarms', exact: true }).click();
     const empty = time.getByTestId('empty-state');
-    await expect(empty).toContainText('Nothing from Gate yet');
+    await expect(empty).toContainText('Nothing from Camera alarms yet');
     await expect(empty).not.toContainText(/Loading|·|›/);
     await shoot(page, 'live-feed-empty-1280-dark');
     await empty.getByRole('button', { name: 'Show all events' }).click();
     await expect(
       time.getByRole('radiogroup', { name: 'Show' }).getByRole('radio', { name: 'All' }),
     ).toBeChecked();
+    // The choice goes along to a camera that has events.
+    await goTo(page, '#/live/yard');
+    await time.getByRole('tab', { name: 'Feed' }).click();
     await expect(time.getByTestId('feed-row').first()).toBeVisible();
   });
 });

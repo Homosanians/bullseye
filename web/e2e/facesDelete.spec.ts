@@ -15,11 +15,13 @@ test('deleting a person says what goes and what stays, and leaves no trace of th
   page,
 }) => {
   await page.goto('./?modules=faces#/faces');
-  const person = page.getByRole('heading', { name: 'Person A' });
+  const people = page.getByRole('list', { name: 'People' });
+  const person = people.getByRole('button', { name: /^Person A/ });
   await expect(person).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Person B' })).toBeVisible();
+  await expect(people.getByRole('button', { name: /^Person B/ })).toBeVisible();
 
-  const card = page.locator('section, article').filter({ has: person });
+  await person.click();
+  const card = page.getByRole('region', { name: 'Person A', exact: true });
   await card.getByRole('button', { name: 'Delete' }).click();
   const dialog = page.getByRole('dialog', { name: 'Delete Person A' });
   await expect(dialog).toContainText('every sighting that named or suggested them');
@@ -30,7 +32,8 @@ test('deleting a person says what goes and what stays, and leaves no trace of th
 
   await expect(dialog).toBeHidden();
   await expect(person).toBeHidden();
-  await expect(page.getByRole('heading', { name: 'Person B' })).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await expect(people.getByRole('button', { name: /^Person B/ })).toBeVisible();
 
   // Off their list: Staff had Person A alone. (Tabs, not a reload: the mock lives in the page.)
   await page.getByRole('tab', { name: 'Lists' }).click();

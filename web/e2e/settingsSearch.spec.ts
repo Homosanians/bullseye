@@ -89,7 +89,7 @@ test('Ctrl+K works with the Russian layout on, and a query typed in it is read a
 test('Escape clears the search and the page comes back', async ({ page }) => {
   await page.goto('./#/settings/recording?q=audio');
   const field = page.getByRole('searchbox', { name: 'Search settings' });
-  await expect(page.getByRole('list', { name: 'Settings found' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Settings found', exact: true })).toBeVisible();
   await field.focus();
   await page.keyboard.press('Escape');
   await expect(field).toHaveValue('');

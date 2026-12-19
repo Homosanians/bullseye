@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { openMoreControls } from './layout';
+import { pressOnBar } from './layout';
 
 /*
  * The stats overlay in a real browser on the mocked box: Shift+D and the Stats button turn it on and
@@ -102,8 +102,7 @@ test.describe('on a phone', () => {
   }) => {
     await openGate(page);
     // On a phone held upright Debug is behind "⋯".
-    await openMoreControls(page.getByRole('toolbar', { name: 'Controls of Gate' }));
-    await page.getByRole('button', { name: 'Debug' }).click();
+    await pressOnBar(page.getByRole('toolbar', { name: 'Controls of Gate' }), 'Debug');
     const sheet = page.getByRole('dialog', { name: 'Debug' });
     await expect(sheet).toBeVisible();
     await expect(sheet.getByText('Received fps')).toBeVisible();

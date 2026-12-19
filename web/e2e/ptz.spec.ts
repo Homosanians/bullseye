@@ -16,11 +16,7 @@ const moves = async (page: Page) =>
 async function showPtz(page: Page) {
   await page.goto('./#/live/yard');
   const ptz = page.getByRole('button', { name: 'PTZ', exact: true });
-  await expect(page.getByRole('button', { name: 'Full screen' })).toBeVisible();
-  // On a phone held upright PTZ is in the row that scrolls sideways; a "⋯" is opened if any.
-  if (!(await ptz.isVisible())) {
-    await page.locator('button[aria-label="More controls"]:visible').first().click();
-  }
+  await expect(ptz).toBeVisible();
   await ptz.click();
   await expect(page.getByRole('application', { name: 'PTZ pad' })).toBeVisible();
 }
@@ -75,14 +71,18 @@ test('the arrow keys move the camera while held and stop it on release', async (
   await expect.poll(async () => (await sent(page)).at(-1)).toMatch(/^POST stop([?]letGo=true)?$/);
 });
 
-test('going to a preset says where the camera is', async ({ page }) => {
+test('going to a preset sends the camera there, and says nothing when it arrived', async ({
+  page,
+}) => {
   await showPtz(page);
   const panel = page.getByTestId('ptz-panel');
   await panel.getByRole('button', { name: /^Door/ }).click();
-  await expect(panel.getByRole('status')).not.toBeEmpty();
   await expect
     .poll(async () => (await sent(page)).some((line) => /^POST presets\/.*\/go$/.test(line)))
     .toBe(true);
+  // Only a move that failed has words (PtzPanel).
+  await page.waitForTimeout(500);
+  await expect(panel.getByRole('status')).toBeEmpty();
 });
 
 test('a double-click on the picture centres the camera instead of zooming it', async ({ page }) => {
@@ -136,7 +136,6 @@ test('the self-test from Settings, then save, rename and delete a preset, with t
 
   // Go to it.
   await panel.getByRole('button', { name: /^Front gate/ }).click();
-  await expect(panel.getByRole('status')).not.toBeEmpty();
   await expect
     .poll(async () => (await sent(page)).some((line) => /^POST presets\/.*\/go$/.test(line)))
     .toBe(true);

@@ -163,6 +163,21 @@ export async function openMoreControls(toolbar: Locator): Promise<void> {
 }
 
 /**
+ * Presses a control of a bar by its name, wherever the bar keeps it: in the row, in the tray of
+ * "⋯", or, on one camera's phone row, as a command of the sheet "⋯" opens.
+ */
+export async function pressOnBar(toolbar: Locator, name: string): Promise<void> {
+  await openMoreControls(toolbar);
+  const button = toolbar.getByRole('button', { name, exact: true });
+  if (await button.isVisible()) {
+    await button.click();
+    return;
+  }
+  await toolbar.getByRole('button', { name: 'More controls' }).click();
+  await toolbar.page().getByRole('menuitem', { name, exact: true }).click();
+}
+
+/**
  * Presses the bar's PTZ button: in the row on a phone held upright; a tray of
  * "⋯", if any, is opened for it, then shut again.
  */
@@ -177,4 +192,20 @@ export async function pressPtz(toolbar: Locator): Promise<void> {
   ) {
     await more.click();
   }
+}
+
+/**
+ * The results' title with their count on the Events page ("Results 50+"): there once the first
+ * page of results is.
+ */
+export function resultsTitle(region: Locator): Locator {
+  return region.getByText(/^Results [\d,]+\+?$/);
+}
+
+/** Presses `button` until it is disabled, as a zoom button is at the last level. */
+export async function pressToTheEnd(button: Locator) {
+  await expect(async () => {
+    if (await button.isEnabled()) await button.click({ timeout: 500 });
+    await expect(button).toBeDisabled({ timeout: 100 });
+  }).toPass({ intervals: [0] });
 }

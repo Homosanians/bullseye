@@ -61,3 +61,47 @@ test("when a dialog's step replaces the focused control, the focus moves into th
   });
   expect(document.activeElement).not.toBe(document.body);
 });
+
+test('a focus on its way to another control is not lost: an (i) that closes as Tab leaves it keeps the Tab', async () => {
+  render(
+    <Modal title="Add" onClose={() => {}}>
+      <InfoTip about="Address">A port may be given</InfoTip>
+      <TextInput label="Address" />
+    </Modal>,
+  );
+  const tip = screen.getByRole('button', { name: 'More about Address' });
+  const field = screen.getByRole('textbox', { name: 'Address' });
+  tip.focus();
+  await screen.findByRole('tooltip');
+
+  // As a browser does it: the old control is left first, saying where the focus goes, and what
+  // watches the page is told of the closed tip before the new control has the focus.
+  tip.blur();
+  tip.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: field }));
+  const dialog = screen.getByRole('dialog');
+  dialog.append(document.createElement('i'));
+  await Promise.resolve();
+  expect(document.body).toHaveFocus();
+
+  field.focus();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(field).toHaveFocus();
+});
+
+test('a focus that never reaches the control it was on its way to comes back into the dialog', async () => {
+  render(
+    <Modal title="Add" onClose={() => {}}>
+      <TextInput label="Address" />
+      <Button>Find</Button>
+    </Modal>,
+  );
+  const find = screen.getByRole('button', { name: 'Find' });
+  const field = screen.getByRole('textbox', { name: 'Address' });
+  find.focus();
+  find.blur();
+  find.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: find }));
+  screen.getByRole('dialog').append(document.createElement('i'));
+  await waitFor(() => {
+    expect(field).toHaveFocus();
+  });
+});

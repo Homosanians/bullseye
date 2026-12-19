@@ -128,17 +128,37 @@ export function useFocusTrap(
     };
     focusIn();
 
+    // Where a focus that has left a control is going. The browser leaves the old control, then runs
+    // what that changed (an (i) tip closes), and only then focuses the new one: in between the
+    // focus is on <body>, and is not lost.
+    let goingTo: EventTarget | null = null;
+    let recheck: ReturnType<typeof setTimeout> | undefined;
+    const onFocusOut = (event: globalThis.FocusEvent) => {
+      goingTo = event.relatedTarget;
+    };
+    const onFocusIn = () => {
+      goingTo = null;
+    };
+    element.addEventListener('focusout', onFocusOut);
+    document.addEventListener('focusin', onFocusIn);
+
     // A step that replaces the focused control (a dialog's next page) drops the focus to <body>: it
     // comes back in, never left behind the dialog.
-    const watch =
-      typeof MutationObserver === 'function'
-        ? new MutationObserver(() => {
-            if (open[open.length - 1] !== self) return;
-            // Only a lost focus: one in a list the layer opened (a select's, portalled) stays where it is.
-            const active = document.activeElement;
-            if (active === null || active === document.body) focusIn();
-          })
-        : null;
+    const bringBack = () => {
+      if (open[open.length - 1] !== self) return;
+      // Only a lost focus: one in a list the layer opened (a select's, portalled) stays where it is.
+      const active = document.activeElement;
+      if (active !== null && active !== document.body) return;
+      if (goingTo !== null) {
+        // Looked at again once it has had the time to arrive.
+        goingTo = null;
+        clearTimeout(recheck);
+        recheck = setTimeout(bringBack, 0);
+        return;
+      }
+      focusIn();
+    };
+    const watch = typeof MutationObserver === 'function' ? new MutationObserver(bringBack) : null;
     watch?.observe(element, { childList: true, subtree: true });
 
     function onKeyDown(event: KeyboardEvent) {
@@ -181,6 +201,9 @@ export function useFocusTrap(
       document.removeEventListener('keydown', onKeyDownFirst, true);
       document.removeEventListener('keydown', onKeyDown);
       watch?.disconnect();
+      clearTimeout(recheck);
+      element.removeEventListener('focusout', onFocusOut);
+      document.removeEventListener('focusin', onFocusIn);
       open.splice(open.indexOf(self), 1);
       for (const sibling of behind) sibling.removeAttribute('inert');
       document.body.style.overflow = overflow;

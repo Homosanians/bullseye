@@ -102,9 +102,7 @@ test('the options and Settings show the same value', async ({ page }) => {
   await expect(
     form.getByRole('radiogroup', { name: 'Picture' }).getByRole('radio', { name: 'Fill (crop)' }),
   ).toBeChecked();
-  await expect(
-    form.getByRole('switch', { name: 'Dim the picture while catching up' }),
-  ).toHaveAttribute('aria-checked', 'true');
+  await expect(form.getByRole('switch', { name: 'Dim while catching up' })).toBeChecked();
 });
 
 test('a picture keeps its brightness by default, and dims when dimming is turned on', async ({
@@ -138,8 +136,8 @@ test('the picture fit sets object-fit on every layer, in the grid and in the lar
       .evaluateAll((layers) => layers.map((layer) => getComputedStyle(layer).objectFit));
   const gate = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Gate' });
   await expect(gate.locator('video')).toHaveCount(2);
-  // Fit by default: the whole picture.
-  expect(new Set(await objectFits(gate))).toEqual(new Set(['contain']));
+  // Stretch by default: the tile is filled, nothing of the picture cut.
+  expect(new Set(await objectFits(gate))).toEqual(new Set(['fill']));
 
   const dialog = await openOptions(page);
   await dialog.getByRole('radio', { name: 'Fill (crop)' }).check({ force: true });
@@ -173,8 +171,8 @@ test('a camera’s own fit beats the global one', async ({ page }) => {
   const gate = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Gate' });
   const yard = page.getByRole('list', { name: 'Cameras' }).getByRole('figure', { name: 'Yard' });
   await expect(gate).toHaveAttribute('data-fit', 'cover');
-  // Yard keeps the global default, Fit.
-  await expect(yard).toHaveAttribute('data-fit', 'contain');
+  // Yard keeps the global default, Stretch.
+  await expect(yard).toHaveAttribute('data-fit', 'stretch');
 });
 
 /**
@@ -236,7 +234,7 @@ test('every setting sits one gap from the next, the groups apart under their hea
   const tip = page.getByRole('tooltip').filter({ hasText: 'Costs one low-quality stream' });
   await expect(tip).toBeHidden();
   const info = dialog.getByRole('button', {
-    name: 'More about Keep sub streams of all cameras open',
+    name: 'More about Keep streams open',
   });
   await info.focus();
   await expect(tip).toBeVisible();
