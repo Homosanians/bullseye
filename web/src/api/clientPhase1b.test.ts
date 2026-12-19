@@ -180,6 +180,7 @@ const NETWORK = {
   dnsServers: [],
   httpsPort: null,
   httpPort: 8080,
+  plainHttp: false,
   proxyMode: false,
   basePath: '/',
   trustedProxies: [],

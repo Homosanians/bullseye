@@ -80,6 +80,8 @@ test('the network page shows the facts and the env variable of each start settin
   expect(rowOf(form, 'HTTPS port').tip).toContain('BULLSEYE_HTTPS_PORT');
   expect(rowOf(form, 'HTTPS port').tip).toContain('BULLSEYE_PUBLIC_HTTPS_PORT');
   expect(rowOf(form, 'HTTP port').tip).toContain('BULLSEYE_HTTP_PORT');
+  expect(rowOf(form, 'Plain HTTP').text).toContain('Off');
+  expect(rowOf(form, 'Plain HTTP').tip).toContain('BULLSEYE_PLAIN_HTTP');
   expect(rowOf(form, 'Proxy mode').tip).toContain('BULLSEYE_PROXY');
   expect(rowOf(form, 'Base path').tip).toContain('BULLSEYE_BASE_PATH');
   expect(rowOf(form, 'Trusted proxies').tip).toContain('BULLSEYE_TRUSTED_PROXIES');
@@ -182,6 +184,7 @@ function factsWith(change: Partial<NetworkFacts>): NetworkFacts {
     dnsServers: [],
     httpsPort: 8443,
     httpPort: 8080,
+    plainHttp: false,
     proxyMode: false,
     basePath: '/',
     trustedProxies: [],
@@ -193,6 +196,15 @@ function factsWith(change: Partial<NetworkFacts>): NetworkFacts {
     ...change,
   };
 }
+
+test('with plain HTTP on, the page says whom it is for', () => {
+  render(
+    <ApiContext value={createApiClient()}>
+      <NetworkFactsView facts={factsWith({ plainHttp: true })} failed={false} retry={() => {}} />
+    </ApiContext>,
+  );
+  expect(screen.getByText('On, for the local network only')).toBeInTheDocument();
+});
 
 test('with the user’s own certificate or behind a proxy there is nothing for phones to download', () => {
   const { rerender } = render(
