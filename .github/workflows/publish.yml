@@ -1,16 +1,17 @@
 name: Publish image
 
 # The tags each ref publishes (docs/src/content/docs/installation.md has the same table for users):
-# - a push to main: "edge", "sha-<short sha>", and "main", an alias of edge kept until 0.2;
+# - main, started by hand only: "edge", "sha-<short sha>", and "main", an alias of edge kept until 0.2;
 # - a release tag v1.2.3: "1.2.3", "1.2" and "latest"; "1" as well from 1.0 on;
 # - a prerelease tag v1.2.3-rc.1 or v1.2.3-beta.1: that version and "beta". The metadata action's
 #   flavor "latest=auto" gives "latest" to non-prerelease semver tags alone, and its {{major}} and
 #   {{major}}.{{minor}} patterns give a prerelease its full version, never "1.2".
-# Other "v*" tags do not trigger a build. The repository is private, so the package is private
+# Other "v*" tags do not trigger a build, and a merge to main does not either: the build would load the self-hosted runner's
+# machine for an hour each time. To build main: Actions, Publish image, Run workflow, or `gh workflow run publish.yml`. The repository is private, so the package is private
 # until the owner changes its visibility on GitHub.
 #
 # Where the jobs run: a version tag (a release) runs every job on a GitHub-hosted runner, so a release is built, signed and
-# drafted on a clean machine that holds nothing of the homelab; a push to main keeps the self-hosted runner. The jobs both run
+# drafted on a clean machine that holds nothing of the homelab; a build of main keeps the self-hosted runner. The jobs both run
 # (image, sign, arm64-smoke) choose by github.ref_type; the jobs only a tag runs name ubuntu-24.04. Nothing here reads a
 # folder only the self-hosted runner has. Main builds with GitHub's cache (type=gha); a tag builds with no cache at all, so a
 # release takes nothing from what the self-hosted runner wrote.
@@ -28,9 +29,9 @@ name: Publish image
 # promote job moves "latest-openvino", "1.2-openvino" and so on with the plain tags; release.json names their digests
 # (openvinoDigest, cudaDigest). They build in a job of their own (gpu-image) after the plain image, and each is started once
 # before anything uses it. A GPU image that fails to build or start never fails the release: the plain release ships, that
-# image's digest is null in release.json and its tags do not move. A push to main builds them only when the repository
+# image's digest is null in release.json and its tags do not move. A build of main makes them only when the repository
 # variable BULLSEYE_GPU_IMAGES_ON_MAIN is "on", and then pushes "edge-openvino" and "edge-cuda" alone: the CUDA image is
-# about 3 GB more, too much for every merge.
+# about 3 GB more, too much for every build.
 #
 # Once the repository is public, every pushed digest is signed with cosign, keyless: the job's
 # OIDC token gets a short-lived Sigstore certificate naming this workflow and its ref, so no key is
@@ -47,15 +48,15 @@ name: Publish image
 # manifests BuildKit stores next to each image, which have no tag of their own, so the image
 # would lose its attestations. Until then, remove old tags by hand in the package settings.
 on:
+  workflow_dispatch:
   push:
-    branches: [main]
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-*"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # A build in progress always finishes, so a merge never throws away an image half built on the one runner.
+  # A build in progress always finishes, so a second start never throws away an image half built on the one runner.
   # Only a waiting build is replaced: GitHub keeps the newest pending run in the group and cancels the older one.
   cancel-in-progress: false
 
@@ -69,6 +70,8 @@ env:
 jobs:
   image:
     name: Image - Build and push
+    # By hand from any other branch: nothing to publish, and every other job needs this one.
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
     runs-on: ${{ github.ref_type == 'tag' && 'ubuntu-24.04' || 'self-hosted' }}
     # Two architectures, then the cache export: the build alone took about 40 minutes on the self-hosted runner.
     timeout-minutes: 75

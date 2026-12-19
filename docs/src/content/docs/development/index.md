@@ -137,7 +137,7 @@ Every pull request runs the checks below on GitHub Actions. They are defined in 
 | --- | --- | --- |
 | A pull request from a branch of this repository (`pull_request.yml`, `docs.yml`) | The project's self-hosted runner | It has Docker, the simulated cameras and warm caches, and costs nothing per minute. |
 | A pull request from a fork (`pull_request_fork.yml`) | GitHub-hosted, `ubuntu-24.04` | A fork's code never runs on the self-hosted runner. |
-| A push to `main` (`publish.yml`) | The self-hosted runner, and `ubuntu-24.04-arm` for the arm64 smoke | The same reasons. The `edge` image is built there. The arm64 smoke needs a real arm64 machine: in the self-hosted runner's container, QEMU cannot start arm64 programs. |
+| A build of `main` started by hand (`publish.yml`) | The self-hosted runner, and `ubuntu-24.04-arm` for the arm64 smoke | The same reasons. The `edge` image is built there. The arm64 smoke needs a real arm64 machine: in the self-hosted runner's container, QEMU cannot start arm64 programs. |
 | A version tag, a release (`publish.yml`) | GitHub-hosted runners: `ubuntu-24.04`, and `ubuntu-24.04-arm` for the arm64 smoke | A release is built, signed and drafted on a clean machine that holds nothing of the self-hosted one. |
 
 Every job of `pull_request.yml` and `docs.yml` checks that the pull request's branch is in this repository, so the self-hosted runner never runs a fork's code. A fork's pull request gets the light checks of `pull_request_fork.yml` instead. No workflow uses `pull_request_target`.
@@ -180,7 +180,7 @@ There is no simulator, image or end-to-end test for a fork. A maintainer who wan
 
 ### `publish.yml`
 
-Runs for a push to `main` and for a version tag (`v1.2.3`, or `v1.2.3-rc.1` for a prerelease). [Updating](../updating.md) says which image tags each one publishes.
+Runs for a version tag (`v1.2.3`, or `v1.2.3-rc.1` for a prerelease). A merge to `main` publishes nothing. A maintainer can build `main` by hand: **Actions**, **Publish image**, **Run workflow**, or `gh workflow run publish.yml`. Started from any other branch, it does nothing. [Updating](../updating.md) says which image tags each one publishes.
 
 | Job | Runs for | Runner | What it does |
 | --- | --- | --- | --- |

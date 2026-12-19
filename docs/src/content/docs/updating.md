@@ -84,7 +84,7 @@ Releases come on two channels:
 - **beta:** prereleases, `vX.Y.Z-rc.N` or `vX.Y.Z-beta.N`, for trying the next release before it
   is out.
 
-Images built from every change to `main` are for development, not for a server you rely on.
+Images built from `main` are for development, not for a server you rely on.
 
 Every image is published for `linux/amd64` and `linux/arm64` under one name; Docker picks the
 server's architecture. The arm64 image is started to check that it reports its version and answers
@@ -95,7 +95,7 @@ end-to-end test runs on arm64, and it is not tested on ARM servers.
 | --- | --- | --- |
 | A release, tag `vX.Y.Z` | `X.Y.Z`, `X.Y`, `latest` (and `X` from 1.0 on) | `X.Y.Z` pins one release; `X.Y` follows its fixes |
 | A prerelease, tag `vX.Y.Z-rc.N` or `vX.Y.Z-beta.N` | `X.Y.Z-rc.N` or `X.Y.Z-beta.N`, and `beta` | Trying the next release before it is out |
-| Every change to `main` | `edge`, `sha-<commit>`, and `main` until 0.2 | Development builds, not for a server you rely on |
+| `main`, now and then, when a maintainer starts the build | `edge`, `sha-<commit>`, and `main` until 0.2 | Development builds, not for a server you rely on |
 
 - `BULLSEYE_VERSION` takes any of these tags, since the compose file puts it after
   `ghcr.io/homosanians/bullseye:`. Prefer a full `X.Y.Z`: then an update is a change you make, not
