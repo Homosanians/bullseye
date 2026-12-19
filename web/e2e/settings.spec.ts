@@ -370,6 +370,7 @@ test('the theme menu in the top bar turns the page dark, and the choice is remem
   await expect
     .poll(() => page.evaluate(() => window.localStorage.getItem('bullseye.theme.user.you')))
     .toBe('dark');
+  expect(await page.evaluate(() => window.localStorage.getItem('bullseye.theme.last'))).toBe('you');
 });
 
 test('at phone width the network page shows the facts, saves the public address and runs the check without scrolling sideways', async ({

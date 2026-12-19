@@ -32,6 +32,7 @@ test('deleting a person says what goes and what stays, and leaves no trace of th
 
   await expect(dialog).toBeHidden();
   await expect(person).toBeHidden();
+  await expect(card).toHaveCount(0);
   await expect(people.getByRole('button', { name: /^Person B/ })).toBeVisible();
 
   // Off their list: Staff had Person A alone. (Tabs, not a reload: the mock lives in the page.)

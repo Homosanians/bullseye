@@ -1205,10 +1205,13 @@ test('on the standing scale a finger pulls the past in and the picture seeks whe
   const panned = await windowOf(page);
   expect(panned.span).toBe(before.span);
   expect(panned.top).toBeLessThan(before.top);
+  const letGo = Number(await scale.getAttribute('aria-valuenow'));
   await fingers.send('touchEnd', []);
 
   // Let go, it plays there.
-  await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
+  await expect
+    .poll(() => Math.abs(Number(new URL(page.url()).hash.split('at=')[1]) - letGo))
+    .toBeLessThan(2000);
 
   // Two fingers drawn apart along the scale zoom in.
   await page.waitForTimeout(1500);

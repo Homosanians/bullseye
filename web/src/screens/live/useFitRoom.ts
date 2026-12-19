@@ -9,6 +9,12 @@ export interface FitRoom {
   scrollbar?: number;
 }
 
+/**
+ * The measures after the first: the rows it gives may take or free a scroll bar's width. Two, as
+ * a grid shown again runs the first of them on the room it had before; a count, so never a loop.
+ */
+const REMEASURES = 2;
+
 /** The room measured now, as a state update: the same object where nothing changed. */
 function roomOf(target: HTMLElement) {
   const box = measureFitBox(target);
@@ -34,14 +40,15 @@ export function useFitRoom(
   layout: string,
 ): FitRoom | null {
   const [room, setRoom] = useState<FitRoom | null>(null);
-  const settled = useRef(false);
+  /** Measures left to take of the room as the rows change it. */
+  const again = useRef(0);
   useLayoutEffect(() => {
     const target = list.current;
     if (!enabled || !target) return undefined;
     const measure = () => {
       setRoom(roomOf(target));
     };
-    settled.current = false;
+    again.current = REMEASURES;
     measure();
     window.addEventListener('resize', measure);
     if (typeof ResizeObserver === 'undefined') {
@@ -65,8 +72,8 @@ export function useFitRoom(
   }, [list, enabled, layout]);
   useLayoutEffect(() => {
     const target = list.current;
-    if (!enabled || !target || room === null || settled.current) return;
-    settled.current = true;
+    if (!enabled || !target || room === null || again.current === 0) return;
+    again.current -= 1;
     setRoom(roomOf(target));
   }, [list, enabled, room]);
   return enabled ? room : null;

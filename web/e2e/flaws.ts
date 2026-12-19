@@ -63,7 +63,7 @@ export const SWEEP_ALLOW: readonly {
  *  - outside parent: a box in the flow reaches past the padding box of a parent that does not scroll;
  *  - escape: an absolutely positioned box sits partly outside the box it is positioned against;
  *  - alignment: controls in one row of a toolbar do not share a vertical centre (1 px).
- * `[data-overlay]` marks an intended overlay: it is exempt from escape and outside-parent as a box,
+ * `[data-overlay]` (and a popover) marks an intended overlay: it is exempt from escape and outside-parent as a box,
  * and its text from overlap against what is outside it (never inside it); sr-only, hidden and
  * aria-hidden things are never looked at.
  */

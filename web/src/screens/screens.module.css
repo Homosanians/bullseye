@@ -4161,7 +4161,7 @@ a.cardStorage:hover {
    * One row, which must fit the width less the rail: with PTZ on (its button, Click to move and
    * Presets) the bar's 8 px gaps ran it 3 px past the screen's right edge at 844 px. The buttons
    * sit 4 px apart here, as on a phone held upright (mobile.spec, the PTZ overlay at 844 px),
-   * and the time's capsule is as tight as there.
+   * and the time's capsule is tighter still.
    */
   .liveStagedPage .stageBar,
   .liveStagedPage .stageBarEnd {

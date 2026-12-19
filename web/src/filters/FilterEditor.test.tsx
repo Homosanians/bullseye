@@ -1367,6 +1367,9 @@ test('a filter I may not change: an edited condition does not turn Save on, my n
   const notify = await card('Notify me');
   await user.click(await within(notify).findByRole('switch', { name: 'Notify me' }));
   expect(save).toBeEnabled();
+  // With the conditions put back, everything edited can be saved.
+  await user.click(within(objects).getByRole('button', { name: /Person/ }));
+  expect(screen.getByRole('group', { name: 'Save' })).toHaveAttribute('data-saving');
   await user.click(save);
   await waitFor(() => {
     expect(posted(box, 'PUT', /^filters\/[^/]+\/subscription$/)).toHaveLength(1);

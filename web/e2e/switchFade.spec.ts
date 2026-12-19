@@ -43,6 +43,25 @@ async function pickOnSheet(page: Page, bar: Locator, quality: RegExp) {
   else await pressOnBar(bar, 'Quality');
   const sheet = page.getByRole('dialog', { name: 'Quality' });
   await sheet.getByRole('menuitemradio', { name: quality }).click();
+  await expect(sheet).toHaveCount(0);
+}
+
+/** The choice on the phone's row: in the live button's name, or the one checked in Playback's sheet. */
+async function expectPicked(page: Page, bar: Locator, quality: RegExp) {
+  const button = bar.getByRole('button', { name: /^Picture quality/ });
+  if (await button.isVisible()) {
+    const short = quality.test('Low quality') ? 'LQ' : 'HQ';
+    await expect(button).toHaveAccessibleName(new RegExp(`^Picture quality, ${short}`));
+    return;
+  }
+  await pressOnBar(bar, 'Quality');
+  const sheet = page.getByRole('dialog', { name: 'Quality' });
+  await expect(sheet.getByRole('menuitemradio', { name: quality })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toHaveCount(0);
 }
 
 /**
@@ -58,13 +77,14 @@ async function switchAndSample(page: Page, tile: Locator, quality: RegExp, steps
   const phone = (page.viewportSize()?.width ?? 0) < 600;
   if (phone) await pickOnSheet(page, bar, quality);
   else await segment.click();
-  // The choice took. (A sheet is gone once it did, and with it what says which is on.)
+  // The choice took. (The phone's is looked at after the samples: its sheet would be in their way.)
   if (!phone) await expect(tile.getByRole('radio', { name: quality })).toBeChecked();
   seen.push(await showing(tile));
   for (let step = 0; step < steps; step++) {
     await page.clock.runFor(20);
     seen.push(await showing(tile));
   }
+  if (phone) await expectPicked(page, bar, quality);
   return seen;
 }
 

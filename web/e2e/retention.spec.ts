@@ -142,12 +142,18 @@ test('the handle is moved by keyboard in steps of five, Home and End, and its wo
   await expect(handle).toHaveAttribute('aria-valuenow', '30');
   await expect(form.getByText('HQ keeps 30% of time')).toBeVisible();
 
+  const estimate = form.getByRole('img', { name: /^Kept footage over time/ });
+  const before = (await estimate.getAttribute('aria-label')) ?? '';
+  expect(before).not.toBe('');
+
   await handle.focus();
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await expect(handle).toHaveAttribute('aria-valuenow', '40');
   await expect(handle).toHaveAttribute('aria-valuetext', '40% high quality');
   await expect(form.getByText('HQ keeps 40% of time')).toBeVisible();
+  // What is kept, over the form, is worked out again for it.
+  await expect(estimate).not.toHaveAttribute('aria-label', before);
 
   await page.keyboard.press('Home');
   await expect(handle).toHaveAttribute('aria-valuenow', '10');

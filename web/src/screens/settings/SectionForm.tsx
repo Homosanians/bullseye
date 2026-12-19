@@ -549,6 +549,9 @@ export function SectionForm({
 }: SectionFormProps) {
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+    // A search in the form (a table's filter) is no setting: Enter there saves nothing.
+    const { activeElement } = document;
+    if (activeElement instanceof HTMLInputElement && activeElement.type === 'search') return;
     const layer = event.currentTarget.closest('[data-scope]');
     const bar = savesWithBar ? layer?.querySelector<HTMLElement>('[data-save-bar]') : null;
     if (bar) bar.click();
