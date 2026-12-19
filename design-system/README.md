@@ -1,6 +1,6 @@
 # Bullseye design system
 
-Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, with our own tokens, components and icons. Light matches dark.
+Sleek, dense, quiet: a dark-first NVR interface with its own tokens, components and icons. Light matches dark.
 
 **To look at it: open `index.html` in this folder** (a double click; no server). It shows every token and component, drawn by the app's own code, in light and dark. Rebuild it after changing a token or a component: `npm run ds:build` in `web/`.
 

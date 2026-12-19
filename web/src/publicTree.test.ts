@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 
 /*
  * The repository is public: nothing tracked carries a private network of ours, a local user's path,
- * a chat quoted in Russian, or the names of the instruction files coding tools read. Other products' names are
+ * a chat quoted in Russian, or a person's own instructions to a coding tool. Other products' names are
  * noOtherProducts.test.ts's. Each scan lists what it found as path:line, so a failure says where.
  *
  * Literals the private-term commit hook refuses are kept here in rot13 or as escapes, so this file adds none.
@@ -85,8 +85,8 @@ function scan(
 
 const IPV4 = /(?<![\w.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\w]|\.\d)/g;
 
-/** A dotted quad after one of these is a version (a package, a browser in a user agent), not an address. */
-const VERSION_BEFORE = /(?:version\W{0,3}|==|[A-Za-z]\/)$/i;
+/** A dotted quad after one of these is a version (a package, an apt library, a browser in a user agent), not an address. */
+const VERSION_BEFORE = /(?:version\W{0,3}|==|[A-Za-z]\/|\blib[\w.+-]+=)$/i;
 
 /**
  * Four-part numbers that are not addresses, wherever they stand: an X.509 object id, standard section numbers, and the
@@ -316,7 +316,14 @@ function ruling(line: string): string | null {
 
 /* ---------- Instruction files ---------- */
 
-const INSTRUCTION_FILES = new RegExp(`\\b(?:${rot13('NTRAGF')}|${rot13('PYNHQR')})\\.md\\b`, 'i');
+/** The one public guide for coding agents is AGENTS.md, in the root. Another tool's file of its own is private. */
+const INSTRUCTION_FILES = new RegExp(`\\b${rot13('PYNHQR')}\\.md\\b`, 'i');
+
+/** A person's own instructions and notes: never tracked, in any folder. */
+const PERSONAL_FILES = new RegExp(
+  `(?:^|/)(?:${rot13('PYNHQR')}(?:\\.local)?\\.md|agents\\.(?:local|override)\\.md)$`,
+  'i',
+);
 
 /* ---------- The scans ---------- */
 
@@ -345,8 +352,17 @@ describe('the public tree', () => {
     expect(scan(ruling)).toBe('');
   }, 300_000);
 
-  test('names no instruction file of a coding tool', () => {
+  test('names no instruction file of one coding tool', () => {
     expect(scan((line) => line.match(INSTRUCTION_FILES)?.[0] ?? null)).toBe('');
+  }, 300_000);
+
+  test("holds nobody's own instructions to a coding tool", () => {
+    const personal = allTexts()
+      .map(({ path }) => path)
+      .filter((path) => PERSONAL_FILES.test(path));
+    expect(personal).toEqual([]);
+    expect(PERSONAL_FILES.test('AGENTS.local.md')).toBe(true);
+    expect(PERSONAL_FILES.test('AGENTS.md')).toBe(false);
   }, 300_000);
 });
 
