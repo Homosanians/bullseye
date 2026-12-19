@@ -708,10 +708,12 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
       {measuredLine && <SettingNote>Measured now: {measuredLine}.</SettingNote>}
       {wanted && tuner.byHand !== null ? (
         <SettingRow
-          label="Wanted video codecs"
+          label={t('streamTune.wantedCodecs')}
           labelFor="group"
-          info="A codec set by hand on this stream stays. Follow the wanted codecs to let the next refresh set this stream from the wanted list again."
-          note={tuner.followFailure ?? `Set by hand to ${codecLabel(tuner.byHand)}.`}
+          info={t('streamTune.wantedCodecsInfo')}
+          note={
+            tuner.followFailure ?? t('streamTune.setByHand', { codec: codecLabel(tuner.byHand) })
+          }
         >
           <Button
             waiting={tuner.following}
@@ -719,7 +721,7 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
               void tuner.followWanted();
             }}
           >
-            Follow the wanted codecs
+            {t('streamTune.followWanted')}
           </Button>
         </SettingRow>
       ) : wanted ? (

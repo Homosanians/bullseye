@@ -2115,7 +2115,7 @@ export function TimeScroller({
   // kinds as chips and the whole filter after them, then the calendar, the one Live and the zoom:
   // a tap zooms, as a pinch does.
   const phoneHead = phone && (
-    <div className={styles.scrollerPhoneTop} role="toolbar" aria-label="Timeline">
+    <div className={styles.scrollerPhoneTop} role="toolbar" aria-label={t('timeScroller.toolbar')}>
       <div className={styles.scrollerPhoneKinds}>
         {filterMenu && (
           <KindChips hidden={markFilter.hidden} onToggle={markFilter.toggle} events={menuEvents} />
@@ -2143,7 +2143,7 @@ export function TimeScroller({
         {!liveless && (
           <ToggleChip
             pressed={live}
-            aria-label={live ? undefined : 'Back to live'}
+            aria-label={live ? undefined : t('timeScroller.backToLive')}
             onPress={goLive}
           >
             Live
@@ -2152,8 +2152,8 @@ export function TimeScroller({
         <button
           type="button"
           className={styles.scrollerZoomButton}
-          aria-label="Zoom out"
-          title="Zoom out (or pinch the scale)"
+          aria-label={t('timeScroller.zoomOut')}
+          title={t('timeScroller.zoomOutTitle')}
           disabled={level >= ZOOM_SPANS_MS.length - 1}
           onClick={() => {
             zoomTo(1);
@@ -2164,8 +2164,8 @@ export function TimeScroller({
         <button
           type="button"
           className={styles.scrollerZoomButton}
-          aria-label="Zoom in"
-          title="Zoom in (or pinch the scale)"
+          aria-label={t('timeScroller.zoomIn')}
+          title={t('timeScroller.zoomInTitle')}
           disabled={level <= 0}
           onClick={() => {
             zoomTo(-1);
@@ -2251,7 +2251,7 @@ export function TimeScroller({
               className={styles.scrollerLive}
               hidden={liveless}
               aria-pressed={live}
-              aria-label={playing ? 'Back to live' : undefined}
+              aria-label={playing ? t('timeScroller.backToLive') : undefined}
               title={playing ? 'Back to live (L)' : undefined}
               data-away={playing ? '' : undefined}
               onClick={goLive}

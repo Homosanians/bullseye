@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import type { BoxEventModel } from '../../api/types';
 import { ToggleChip } from '../../components/ToggleChip';
 import { EventGlyph } from '../../events/EventGlyph';
@@ -45,6 +46,7 @@ export function KindChips({
   onToggle: (key: string) => void;
   events: readonly BoxEventModel[];
 }) {
+  const { t } = useTranslation('core');
   const drawn = events.filter((event) => isDrawnSource(event.source));
   const counts = new Map<string, number>();
   for (const event of drawn) counts.set(event.kind, (counts.get(event.kind) ?? 0) + 1);
@@ -94,7 +96,7 @@ export function KindChips({
           become(new Set());
         }}
       >
-        All
+        {t('eventMarks.allKinds')}
       </ToggleChip>
       {kinds.map((kind, rank) => {
         const look = lookOf(kind);

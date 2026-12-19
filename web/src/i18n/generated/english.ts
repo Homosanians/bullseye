@@ -1213,6 +1213,7 @@ export const english = {
       stepBackSaid: 'Step back {step}.',
       controlsOf: 'Controls of {name}',
       qualityMarked: 'Picture quality, {why}',
+      more: 'More controls',
     },
     playerWheel: {
       speed: '{name}: speed {speed}.',
@@ -1910,6 +1911,25 @@ export const english = {
       marksFailed: 'Event marks could not be loaded.',
       marksTooMany: 'Too many events to mark; narrow the time.',
       footageFailed: 'The footage could not be loaded. Trying again.',
+      toolbar: 'Timeline',
+      backToLive: 'Back to live',
+      zoomOut: 'Zoom out',
+      zoomOutTitle: 'Zoom out (or pinch the scale)',
+      zoomIn: 'Zoom in',
+      zoomInTitle: 'Zoom in (or pinch the scale)',
+    },
+    eventMarks: {
+      title: 'Event marks',
+      titleHidden: 'Event marks, {count} hidden',
+      showAll: 'Show all',
+      allKinds: 'All',
+    },
+    streamTune: {
+      wantedCodecs: 'Wanted video codecs',
+      wantedCodecsInfo:
+        'A codec set by hand on this stream stays. Follow the wanted codecs to let the next refresh set this stream from the wanted list again.',
+      setByHand: 'Set by hand to {codec}.',
+      followWanted: 'Follow the wanted codecs',
     },
     healthLabels: {
       cameraStreamDown: 'A camera stream is down',
