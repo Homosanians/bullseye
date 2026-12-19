@@ -20,7 +20,13 @@ line_of() { grep -nF -- "$1" <<<"$code" | head -n 1 | cut -d: -f1; }
 # One image path per file, lowercase as GHCR needs, used by the tags and the signature alike.
 check "the image path is one variable" grep -qx '  IMAGE: ghcr.io/homosanians/bullseye' <<<"$code"
 check "the metadata action takes the variable" has 'images: ${{ env.IMAGE }}'
-# A merge never throws away an image half built on the one runner: the build in progress always finishes.
+# What starts it: a version tag, or a person by hand. A merge publishes nothing: the build loads the machine it runs on for an hour.
+triggers="$(awk '/^on:/ { on = 1; next } on && /^[a-z]/ { exit } on && NF' <<<"$code")"
+check "a person can start a build by hand" grep -qx '  workflow_dispatch:' <<<"$triggers"
+check "a version tag starts a build" grep -qF -- '- "v[0-9]+.[0-9]+.[0-9]+"' <<<"$triggers"
+if grep -qE 'branches|pull_request|schedule' <<<"$triggers"; then fail "a merge publishes nothing"; else pass "a merge publishes nothing"; fi
+check "by hand, only main is built" grep -qxF "    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'" <<<"$(awk '/^  image:/ { on = 1; next } on && /^  [a-z]/ { exit } on' <<<"$code")"
+# A build by hand is not thrown away by the next one: the build in progress always finishes.
 check "a build in progress is never cancelled" grep -qx '  cancel-in-progress: false' <<<"$code"
 if [ "$(grep -c 'ghcr\.io/' <<<"$code")" -eq 1 ]; then pass "no other literal image path"; else fail "no other literal image path"; fi
 
