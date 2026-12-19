@@ -69,6 +69,7 @@ export function StageRow({
  * comes and goes.
  */
 function StageMore({ name, rows }: { name: string; rows: readonly StageMoreRow[] }) {
+  const { t } = useTranslation();
   const holder = useRef<HTMLSpanElement>(null);
   const present = useHeldButtons(holder);
   const button = (id: string) =>
@@ -77,7 +78,7 @@ function StageMore({ name, rows }: { name: string; rows: readonly StageMoreRow[]
   return (
     <span className={styles.stageMoreSlot} data-slot="more">
       <MenuButton
-        label="More controls"
+        label={t('liveBar.more')}
         menuLabel={name}
         sheet
         className={styles.stageMore}
