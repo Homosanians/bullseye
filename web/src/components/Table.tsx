@@ -186,12 +186,15 @@ function BodyRowView<Row>({
   stickyFirst = false,
 }: BodyRowProps<Row>) {
   const selectable = selectColumn !== null;
+  // A cell of words alone carries them whole as its title: a narrow column cuts them.
+  const wordsOf = (content: ReactNode) => (typeof content === 'string' ? content : undefined);
   const selectButton = (content: ReactNode) => (
     <button
       type="button"
       data-row-select=""
       aria-pressed={selected}
       className={styles.rowButton}
+      title={wordsOf(content)}
       onClick={() => {
         onSelect(rowId);
       }}
@@ -211,7 +214,9 @@ function BodyRowView<Row>({
         selectButton(column.render(row))
       )
     ) : column.wrap ? (
-      <span className={styles.clamp}>{column.render(row)}</span>
+      <span className={styles.clamp} title={wordsOf(column.render(row))}>
+        {column.render(row)}
+      </span>
     ) : (
       column.render(row)
     );
@@ -238,6 +243,9 @@ function BodyRowView<Row>({
               expandable && index === 0 && styles.expandTd,
               stickyFirst && index === 0 && styles.stickyCell,
             )}
+            title={
+              column.wrap || selectColumn === column.key ? undefined : wordsOf(column.render(row))
+            }
           >
             {expandable && index === 0 ? (
               <div className={styles.expandCell}>
@@ -447,6 +455,7 @@ export function Table<Row>({
                   scope="col"
                   aria-sort={column.sortable ? (direction ?? 'none') : undefined}
                   aria-label={column.fullHeader}
+                  title={column.hideHeader ? undefined : (column.fullHeader ?? column.header)}
                   className={cx(
                     column.kind === 'dot' && styles.dotCell,
                     stickyFirstColumn && index === 0 && styles.stickyCell,

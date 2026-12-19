@@ -38,7 +38,9 @@ export function TopBar({
     <header className={cx(styles.topbar, replaceTitle && styles.replaceTitle, className)}>
       <div className={styles.site}>
         <Icon icon={Globe} size="sm" className={styles.siteIcon} />
-        <span className={styles.siteName}>{siteName}</span>
+        <span className={styles.siteName} title={siteName}>
+          {siteName}
+        </span>
       </div>
       <div ref={startSlotRef} className={styles.startSlot} />
       <div className={styles.end}>

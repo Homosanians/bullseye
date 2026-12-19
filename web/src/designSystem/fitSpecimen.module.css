@@ -1,0 +1,33 @@
+/* A card as narrow as a phone's column (FitSpecimen.tsx). */
+.box {
+  width: 260px;
+  max-width: 100%;
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+}
+
+/* What the Don't lets out of its card scrolls here: it never widens the page. */
+.spill {
+  overflow-x: auto;
+}
+
+/* The Don'ts: a name cut with no ellipsis, and a field whose unit has no room from its edge. */
+.cut {
+  overflow: hidden;
+  width: 120px;
+  white-space: nowrap;
+}
+
+.flush {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 136px;
+  height: var(--size-control);
+  padding-left: var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+}

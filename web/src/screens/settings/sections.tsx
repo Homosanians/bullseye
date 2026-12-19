@@ -7,6 +7,7 @@ import inputStyles from '../../components/TextInput.module.css';
 import type { Health, HealthAlert, RetentionStrategy } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
+import { CellStack } from '../../components/CellStack';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { Collapsible } from '../../components/Collapsible';
 import { InfoTip } from '../../components/InfoTip';
@@ -1574,7 +1575,13 @@ export function SystemSection({
         width: 96,
         render: (alert) => <Severity level={SEVERITY[alert.severity]} />,
       },
-      { key: 'message', header: 'Alert', render: (alert) => alert.message },
+      {
+        key: 'message',
+        header: 'Alert',
+        // A sentence to act on: read whole, on as many lines as it takes, beside its severity on a phone.
+        minWidth: 180,
+        render: (alert) => <CellStack value={alert.message} whole />,
+      },
       {
         key: 'camera',
         header: 'Camera',

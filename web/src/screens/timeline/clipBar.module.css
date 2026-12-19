@@ -145,8 +145,30 @@
  */
 @media (max-width: 599px) and (orientation: portrait) {
   .bar {
+    flex-flow: row wrap;
+    justify-content: space-between;
     height: auto;
     min-height: var(--stage-bar);
+  }
+
+  /* At 360 px the actions fill their row: the length stands beside the times, and is read whole. */
+  .row {
+    display: contents;
+  }
+
+  .times {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .length {
+    flex: none;
+  }
+
+  .actions {
+    flex: 1 0 100%;
   }
 }
 

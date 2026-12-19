@@ -1093,9 +1093,11 @@
 /* Touch: the camera's name is a link as tall as a finger. */
 @media (pointer: coarse) {
   .tileLink {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--size-control);
+    display: block;
+    overflow: hidden;
+    /* A block, not a flex box, which cuts its words with no ellipsis: one line, finger high. */
+    line-height: var(--size-control);
+    text-overflow: ellipsis;
   }
 }
 

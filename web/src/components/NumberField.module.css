@@ -1,6 +1,7 @@
 /* 160 px wide by default: a number, its unit and the steppers. A caller may set --number-field-width. */
 .number {
   width: var(--number-field-width, 160px);
+  max-width: 100%;
   padding-right: 0;
 }
 
@@ -69,6 +70,8 @@
 @media (pointer: coarse) {
   .number {
     width: calc(var(--number-field-width, 160px) - var(--space-6) - var(--border-width));
+    /* No steppers at its end: the unit keeps the field's own room from the edge. */
+    padding-right: var(--space-2);
   }
 
   .steppers {
