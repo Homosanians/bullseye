@@ -43,6 +43,9 @@ services:
       # The machine's LAN address(es), put in Bullseye's own certificate so that it can be trusted
       # when Bullseye is opened by its address. The container cannot see them itself.
       BULLSEYE_CERT_ADDRESSES: ${BULLSEYE_CERT_ADDRESSES:-}
+      # 1: the app opens over plain HTTP too, from private addresses only. Passwords and video then cross the
+      # network in clear; HTTPS stays as it is.
+      BULLSEYE_PLAIN_HTTP: ${BULLSEYE_PLAIN_HTTP:-}
       # Behind a reverse proxy that ends TLS (nginx, Caddy, Traefik): set BULLSEYE_PROXY=1 and
       # BULLSEYE_TRUSTED_PROXIES to the proxy's own address, remove `ports` below and put Bullseye on
       # the proxy's network instead. Never publish the plain port to the LAN in that mode.

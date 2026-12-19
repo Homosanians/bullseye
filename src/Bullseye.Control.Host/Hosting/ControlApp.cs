@@ -284,6 +284,9 @@ public static class ControlApp
             services.GetRequiredService<OpenEvents>(),
             services.GetRequiredService<LogDatabase>()));
 
+        // Made at the first request over plain HTTP, so a server that never serves it has no such key.
+        builder.Services.AddSingleton(_ => new PlainHttpCookies(new SecretBox(KeyFile.LoadOrCreate(Path.Combine(options.Keys, PlainHttpCookies.KeyFileName)), SecretPurposes.PlainHttpCookie)));
+
         // Cases: the cases and clips, and the reader that copies their segments into the archive.
         builder.Services.AddSingleton(services => new CaseStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new SegmentReader(services.GetRequiredService<IMediaCore>(), services.GetRequiredService<MediaTickets>()));
@@ -2043,7 +2046,14 @@ public static class ControlApp
             ControlLog.CertificateEndsSoon(logger, thumbprint, notAfter);
         }
 
-        ControlLog.ListeningDirect(logger, options.HttpsPort, options.HttpPort, options.PublicHttpsPort);
+        if (options.PlainHttp)
+        {
+            ControlLog.ListeningWithPlainHttp(logger, options.HttpsPort, options.HttpPort, options.PublicHttpsPort);
+        }
+        else
+        {
+            ControlLog.ListeningDirect(logger, options.HttpsPort, options.HttpPort, options.PublicHttpsPort);
+        }
     }
 
     /// <summary>

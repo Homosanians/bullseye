@@ -55,7 +55,8 @@ public static class SecurityHeaders
             headers[options.EnforceContentSecurityPolicy ? EnforcedHeader : ReportOnlyHeader] = Policy(socket);
             if (SendsHsts(request, options))
             {
-                headers.StrictTransportSecurity = Hsts;
+                // With plain HTTP served beside it, a browser that was told to use HTTPS alone is told to forget that.
+                headers.StrictTransportSecurity = options.PlainHttp ? "max-age=0" : Hsts;
             }
 
             return Task.CompletedTask;

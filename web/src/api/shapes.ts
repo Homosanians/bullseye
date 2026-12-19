@@ -1770,6 +1770,7 @@ export function isNetworkFacts(value: unknown): value is NetworkFacts {
     isStringArray(value.dnsServers) &&
     isNullable(isNumber)(value.httpsPort) &&
     isNullable(isNumber)(value.httpPort) &&
+    isBoolean(value.plainHttp) &&
     isBoolean(value.proxyMode) &&
     isString(value.basePath) &&
     isStringArray(value.trustedProxies) &&

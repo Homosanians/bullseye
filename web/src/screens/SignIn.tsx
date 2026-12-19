@@ -18,6 +18,7 @@ import { TextInput } from '../components/TextInput';
 import { describeError } from './errors';
 import { ErrorAlert } from './ErrorAlert';
 import styles from './screens.module.css';
+import { UnprotectedNote } from './UnprotectedNote';
 
 export interface SignInProps {
   /** A box without an account: the form makes the first one, an admin. */
@@ -179,6 +180,7 @@ export function SignIn({ firstRun, notice, onSignedIn, onSetupDone }: SignInProp
           {firstRun ? t('signIn.createTitle') : t('signIn.title')}
         </h1>
         {firstRun && <p className={styles.signInHelp}>{t('signIn.createHelp')}</p>}
+        <UnprotectedNote />
         <Status className={styles.signInNotice}>{notice}</Status>
         <fieldset className={styles.signInFields} disabled={pending}>
           {firstRun && (

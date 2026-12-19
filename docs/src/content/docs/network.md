@@ -23,7 +23,8 @@ restart Bullseye with `docker compose up --detach`.
 | On the page | Variable | What it is |
 | --- | --- | --- |
 | HTTPS port | `BULLSEYE_HTTPS_PORT` | The container port Bullseye serves HTTPS on (8443). When Docker maps it to another port on the host, `BULLSEYE_PUBLIC_HTTPS_PORT` names the port people use; the compose file sets it from `BULLSEYE_HTTPS_PUBLISH`. Not used behind a proxy. |
-| HTTP port | `BULLSEYE_HTTP_PORT` | The plain HTTP port (8080). Reached directly, it only sends people to HTTPS, except for [camera event notifications](./camera-events.md#how-events-reach-the-server). Behind a proxy it is the one port served. |
+| HTTP port | `BULLSEYE_HTTP_PORT` | The plain HTTP port (8080). Reached directly, it only sends people to HTTPS, unless Plain HTTP is on, except for [camera event notifications](./camera-events.md#how-events-reach-the-server). Behind a proxy it is the one port served. |
+| Plain HTTP | `BULLSEYE_PLAIN_HTTP` | On when the app opens over plain HTTP too, from private addresses only. See [Plain HTTP on the local network](./installation.md#plain-http-on-the-local-network). |
 | Proxy mode | `BULLSEYE_PROXY` | On when a reverse proxy in front of Bullseye ends HTTPS. |
 | Base path | `BULLSEYE_BASE_PATH` | The path a proxy serves Bullseye under, such as `/bullseye`. |
 | Trusted proxies | `BULLSEYE_TRUSTED_PROXIES` | The proxies whose forwarded headers Bullseye believes. |
