@@ -1180,7 +1180,7 @@ async function windowOf(page: Page) {
   return { top, span };
 }
 
-test('on the standing scale a finger pulls the past in and the picture seeks where it is let go, and two fingers zoom', async ({
+test('on the standing scale a finger only scrolls, the pill brings the playhead back, a tap plays, and two fingers zoom', async ({
   page,
 }) => {
   await page.goto('./#/live/gate');
@@ -1195,23 +1195,35 @@ test('on the standing scale a finger pulls the past in and the picture seeks whe
   const fingers = await fingersOn(page);
   const before = await windowOf(page);
 
-  // Up pulls the past in under the playhead, which stands still: the moment there is played.
+  // Up pulls the past in, again and again, until now is out of view: the picture stays live.
   await fingers.send('touchStart', [{ x, y: start }]);
   for (let step = 1; step <= 10; step++) {
-    await fingers.send('touchMove', [{ x, y: start - step * 14 }]);
+    await fingers.send('touchMove', [{ x, y: start - step * ((area.height - 40) / 10) }]);
     await page.waitForTimeout(12);
   }
-  await expect(scale).toHaveAttribute('aria-valuetext', /^Playback, /);
   const panned = await windowOf(page);
   expect(panned.span).toBe(before.span);
-  expect(panned.top).toBeLessThan(before.top);
-  const letGo = Number(await scale.getAttribute('aria-valuenow'));
+  expect(panned.top).toBeLessThan(before.top - before.span / 2);
   await fingers.send('touchEnd', []);
+  await expect(scale).toHaveAttribute('data-live');
+  await expect(page).toHaveURL(/#\/live\/gate$/);
+  await expect(page.getByTestId('playhead')).toHaveCount(0);
 
-  // Let go, it plays there.
+  // The pill at the edge brings now back to its place.
+  const pill = page.getByTestId('playhead-away');
+  await expect(pill).toBeVisible();
+  await pill.tap();
+  await expect(pill).toHaveCount(0);
   await expect
-    .poll(() => Math.abs(Number(new URL(page.url()).hash.split('at=')[1]) - letGo))
-    .toBeLessThan(2000);
+    .poll(async () => Math.abs((await windowOf(page)).top - before.top))
+    .toBeLessThan(60_000);
+
+  // A tap plays the time under the finger, and the scale stays where it is.
+  const rested = await windowOf(page);
+  await page.touchscreen.tap(x, area.y + area.height * 0.6);
+  await expect(page).toHaveURL(/#\/live\/gate\?at=\d+$/);
+  await expect(scale).toHaveAttribute('aria-valuetext', /^Playback, /);
+  expect(Math.abs((await windowOf(page)).top - rested.top)).toBeLessThan(60_000);
 
   // Two fingers drawn apart along the scale zoom in.
   await page.waitForTimeout(1500);

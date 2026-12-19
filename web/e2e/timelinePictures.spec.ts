@@ -163,11 +163,13 @@ for (const [label, size] of [
       const scale = page.getByRole('slider', { name: 'Time on the scale' });
       const box = await scale.boundingBox();
       if (box === null) throw new Error('no scale');
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       for (const delta of [60, 60, -200]) {
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await page.mouse.wheel(0, delta);
         await settled(page);
-        expect(await coveredPoints(page)).toEqual([]);
+        // The pointer leaves: a gap's words that slid under it tell what happened, in a tip of theirs.
+        await page.mouse.move(1, 1);
+        await expect.poll(() => coveredPoints(page)).toEqual([]);
       }
     });
 
