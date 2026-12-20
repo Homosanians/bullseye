@@ -66,9 +66,7 @@ test('The_plates_tab_lists_places_by_camera_with_Forget', async () => {
   const { api, plates } = await box();
   renderPanel(api, plates);
 
-  expect(
-    await screen.findByText('Ignored as on-screen text: 2 places, Dune'),
-  ).toBeInTheDocument();
+  expect(await screen.findByText('Ignored as on-screen text: 2 places, Dune')).toBeInTheDocument();
   expect(forgetButtons()).toHaveLength(2);
   // Each place says where it is in words.
   expect(screen.getByText('Top right, about 20% wide')).toBeInTheDocument();
@@ -99,9 +97,7 @@ test('Forget_shows_a_busy_button_then_drops_the_row', async () => {
 
   release();
 
-  expect(
-    await screen.findByText('Ignored as on-screen text: 1 place, Dune'),
-  ).toBeInTheDocument();
+  expect(await screen.findByText('Ignored as on-screen text: 1 place, Dune')).toBeInTheDocument();
   expect(forgetButtons()).toHaveLength(1);
   expect(screen.queryByText('Top right, about 20% wide')).toBeNull();
   expect((await api.listStaticPlaces()).filter((one) => one.state === 'learned')).toHaveLength(1);

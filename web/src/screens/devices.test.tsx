@@ -1100,9 +1100,7 @@ test('a refresh keeps the edits of the open camera settings', async () => {
   const client = createApiClient({ fetch: box.fetch });
   await client.renameDevice('yard', { name: 'Bakery' });
 
-  expect(
-    await within(await table()).findByRole('button', { name: 'Bakery' }),
-  ).toBeInTheDocument();
+  expect(await within(await table()).findByRole('button', { name: 'Bakery' })).toBeInTheDocument();
   expect(within(panel).getByRole('spinbutton', { name: 'Talk volume' })).toHaveValue(12);
   expect(within(panel).getByText('1 unsaved change')).toBeInTheDocument();
 });
