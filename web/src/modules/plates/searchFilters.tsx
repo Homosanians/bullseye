@@ -10,7 +10,7 @@ import { Switch } from '../../components/Switch';
 import { Truncate } from '../../components/Truncate';
 import searchStyles from '../../screens/search/search.module.css';
 import type { ModuleSearch, SearchFilterProps, SearchFiltersModule } from '../searchFilters';
-import styles from './plates.module.css';
+import readStyles from './plateReads.module.css';
 
 /** The longest plate text the box searches (its `text_match`'s 32): the field takes no more. */
 const TEXT_MAX_LENGTH = 32;
@@ -49,7 +49,7 @@ function PlateText({ value, onChange }: SearchFilterProps) {
     <Collapsible title={t('plates.plate')} defaultOpen className={searchStyles.filterGroup}>
       <form
         role="search"
-        className={styles.toolbar}
+        className={readStyles.toolbar}
         onSubmit={(event) => {
           event.preventDefault();
           ask(typed);
@@ -58,7 +58,7 @@ function PlateText({ value, onChange }: SearchFilterProps) {
         <SearchField
           label={t('plates.plate')}
           placeholder={t('plates.searchHint')}
-          className={styles.search}
+          className={readStyles.search}
           maxLength={TEXT_MAX_LENGTH}
           value={typed}
           onChange={(event) => {

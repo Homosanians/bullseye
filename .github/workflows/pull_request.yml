@@ -248,8 +248,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          # The runner keeps npm's cache on its own disk; GitHub's copy is hundreds of megabytes to download.
+          package-manager-cache: false
       - name: Install the web app's test tools
         working-directory: web
         run: npm ci --ignore-scripts
@@ -287,8 +287,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          # The runner keeps npm's cache on its own disk; GitHub's copy is hundreds of megabytes to download.
+          package-manager-cache: false
       - name: Install
         run: npm ci --ignore-scripts
       # ESLint, then the Prettier check. The type-aware rules hold the whole TypeScript program: tsc alone takes about
@@ -302,7 +302,8 @@ jobs:
     name: Web - Test
     if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
-    timeout-minutes: 30
+    # The unit tests take more than 20 minutes on the runner.
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: web
@@ -313,8 +314,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          # The runner keeps npm's cache on its own disk; GitHub's copy is hundreds of megabytes to download.
+          package-manager-cache: false
       - name: Install
         run: npm ci --ignore-scripts
       # Includes the check that web/src/styles/tokens.css still equals design-system/tokens.css.
@@ -350,8 +351,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          # The runner keeps npm's cache on its own disk; GitHub's copy is hundreds of megabytes to download.
+          package-manager-cache: false
       - name: Install
         run: npm ci --ignore-scripts
       - name: Install the Playwright browser

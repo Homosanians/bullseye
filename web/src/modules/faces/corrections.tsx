@@ -18,7 +18,7 @@ import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { useDismiss } from '../../screens/useDismiss';
 import { FacePicture, reasonOf } from './parts';
 import { WhoIsThisPanel } from './WhoIsThis';
-import styles from './faces.module.css';
+import pageStyles from './facesPage.module.css';
 
 /**
  * A track's sighting as Recent sightings lists it now, or null when it lists none the user may
@@ -174,7 +174,7 @@ export function FaceActions({
         root.current = element;
         setAnchor(element);
       }}
-      className={styles.faceActions}
+      className={pageStyles.faceActions}
     >
       <MenuButton
         rowAction
@@ -263,7 +263,7 @@ function NotPersonDialog({
   return (
     <Modal title={title} onClose={onClose} compact>
       <form
-        className={styles.notForm}
+        className={pageStyles.notForm}
         aria-label={title}
         onSubmit={(event) => {
           event.preventDefault();
@@ -272,14 +272,14 @@ function NotPersonDialog({
       >
         {matched !== null && (
           <span
-            className={styles.notMatched}
+            className={pageStyles.notMatched}
             role="img"
             aria-label={t('faces.matchedSampleOf', { name: person.name })}
           >
             <FacePicture url={matched.cropUrl} who={person.name} when="" />
           </span>
         )}
-        <p className={styles.hint}>{t('faces.notPersonWhat', { name: person.name })}</p>
+        <p className={pageStyles.hint}>{t('faces.notPersonWhat', { name: person.name })}</p>
         {matched !== null && (
           <Checkbox
             label={t('faces.removeMatchedToo')}

@@ -693,10 +693,7 @@ test('an admin sees the camera Follow automatically without opening PTZ: off, ev
   const cases: [Partial<CameraFollowRule>, string][] = [
     [{}, 'Auto-follow: off'],
     [{ everything: true }, 'Auto-follow: everything'],
-    [
-      { filterId: 'f-drive', filterName: 'Dune people', on: true },
-      'Auto-follow: Dune people',
-    ],
+    [{ filterId: 'f-drive', filterName: 'Dune people', on: true }, 'Auto-follow: Dune people'],
     // A rule switched off, or one whose filter no longer covers the camera, starts nothing: off.
     [{ filterId: 'f-drive', filterName: 'Dune people', on: false }, 'Auto-follow: off'],
     [

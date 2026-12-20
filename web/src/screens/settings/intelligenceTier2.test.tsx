@@ -397,9 +397,7 @@ test('a start that some cameras took before one was refused says which, and asks
     read: (target, body) =>
       target === 'modules'
         ? (body as { id: string; onCameras: string[] }[]).map((module) =>
-            module.id === 'plates'
-              ? { ...module, onCameras: ['gate', 'dune', 'yard'] }
-              : module,
+            module.id === 'plates' ? { ...module, onCameras: ['gate', 'dune', 'yard'] } : module,
           )
         : undefined,
   });
