@@ -8,8 +8,8 @@
 #
 #   deploy/fetch-models.sh                  puts the default model's file in models/ (git-ignored) at its pinned hash,
 #                                           downloading it only when it is missing or differs. Running it again changes nothing.
-#                                           The token is GH_TOKEN or GITHUB_TOKEN (the release is private); gh's own sign-in
-#                                           does when neither is set and gh is installed.
+#                                           It downloads through gh when gh is installed, else with GH_TOKEN or GITHUB_TOKEN,
+#                                           else without a sign-in, which works for a public repository.
 #   deploy/fetch-models.sh --list <file|->  prints "<name> <file> <sha256>" for each entry of a models.json with a file
 #   deploy/fetch-models.sh --default <file|->  the same for the default entry only: the one the image ships
 #   deploy/fetch-models.sh --stage <context> <out>
@@ -79,14 +79,19 @@ shipped() {
 
 hash_of() { sha256sum "$1" | cut -d' ' -f1 | tr -d '\\*'; }
 
-# download <file> <to>: the release asset, through gh when it is installed, else through the API with curl and the token.
+# download <file> <to>: the release asset, through gh when it is installed, else through the API with curl and the token,
+# else from the public download address.
 download() {
   if command -v gh >/dev/null 2>&1; then
     gh release download "$release" --repo "$repository" --pattern "$1" --output "$2" --clobber
     return
   fi
   local token="${GH_TOKEN:-${GITHUB_TOKEN:-}}" api="https://api.github.com/repos/$repository" url
-  [ -n "$token" ] || fail "neither gh nor GH_TOKEN/GITHUB_TOKEN: cannot download $1 from the private release $release"
+  # With no sign-in, the public download address: a public repository's release assets need none.
+  if [ -z "$token" ]; then
+    curl --silent --show-error --fail --location --output "$2" "https://github.com/$repository/releases/download/$release/$1"
+    return
+  fi
   # The token goes to curl on its standard input (-H @-), never on its command line, where other users could read it.
   # The release's assets as "<api url> <name>" pairs: in the API's answer each asset's "url" comes before its "name".
   url="$(printf 'Authorization: Bearer %s\n' "$token" |
