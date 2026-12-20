@@ -9,7 +9,7 @@ import { StatusDot, type StatusTone } from '../components/StatusDot';
 import { useModules } from '../modules/useModules';
 import styles from './screens.module.css';
 import { healthLabel } from './healthLabels';
-import { formatBytes } from './settings/sections';
+import { formatBytes } from './settings/storageSize';
 import { useDismiss } from './useDismiss';
 
 const TONE: Record<Health['status'], StatusTone> = {

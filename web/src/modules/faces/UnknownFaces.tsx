@@ -36,6 +36,7 @@ import { useFacesAccess } from './access';
 import { FacePicture, reasonOf } from './parts';
 import { FaceActions } from './corrections';
 import { WhoIsThisButton } from './WhoIsThis';
+import pageStyles from './facesPage.module.css';
 import styles from './faces.module.css';
 
 type Order = 'seen' | 'recent';
@@ -161,7 +162,7 @@ function SightingRow({
     <li className={cx(styles.openedSighting, picked && styles.openedSightingPicked)}>
       {canSplit && (
         <Checkbox
-          className={styles.openedTick}
+          className={pageStyles.openedTick}
           label={<span className="sr-only">{t('faces.sightingTick', { camera, time })}</span>}
           checked={picked}
           onChange={(event) => {
@@ -175,7 +176,7 @@ function SightingRow({
         aria-label={t('faces.playSighting', { camera, time })}
       >
         <FacePicture
-          className={styles.openedSightingFace}
+          className={pageStyles.openedSightingFace}
           url={sighting.cropUrl}
           who={t('faces.faceOn', { camera })}
           when={time}
@@ -184,7 +185,7 @@ function SightingRow({
           <span className={styles.who}>{formatClock(atMs)}</span>
           <span className={styles.meta}>{camera}</span>
         </span>
-        <Icon icon={Play} size="sm" className={styles.openedPlayIcon} />
+        <Icon icon={Play} size="sm" className={pageStyles.openedPlayIcon} />
       </a>
       {canSplit && (
         <FaceActions
@@ -329,7 +330,7 @@ function GroupPanel({
         />
       )}
       {canManage && items !== null && (
-        <div className={styles.openedTools}>
+        <div className={pageStyles.openedTools}>
           <span className={styles.meta}>{t('faces.splitHint')}</span>
           <Button
             variant="link"
@@ -393,7 +394,7 @@ function GroupPanel({
         </section>
       ))}
       {next !== null && (
-        <Button variant="text" className={styles.more} onClick={() => void more()}>
+        <Button variant="text" className={pageStyles.more} onClick={() => void more()}>
           {t('faces.showMore')}
         </Button>
       )}
@@ -403,7 +404,7 @@ function GroupPanel({
   // Every sighting of the group ticked: nothing would be left, so Split off waits and says why.
   const whole = picked.size > 0 && picked.size >= group.count;
   const footer = canManage ? (
-    <div className={cx(styles.openedFoot, phone && styles.openedSheetFoot)}>
+    <div className={cx(styles.openedFoot, phone && pageStyles.openedSheetFoot)}>
       <span className={styles.meta}>
         {whole
           ? t('faces.leaveOne')
@@ -425,7 +426,7 @@ function GroupPanel({
   if (phone) {
     return (
       <BottomSheet title={title} onClose={onClose}>
-        <div className={styles.openedSheet}>{body}</div>
+        <div className={pageStyles.openedSheet}>{body}</div>
         {footer}
       </BottomSheet>
     );
@@ -506,11 +507,11 @@ export function UnknownFaces() {
   return (
     <div
       className={cx(
-        styles.unknownView,
-        open !== null && docks && !phone && styles.unknownViewDocked,
+        pageStyles.unknownView,
+        open !== null && docks && !phone && pageStyles.unknownViewDocked,
       )}
     >
-      <div className={styles.unknownTools}>
+      <div className={pageStyles.unknownTools}>
         <SegmentedControl<Order>
           label={t('faces.groupOrder')}
           value={order}
@@ -579,7 +580,9 @@ export function UnknownFaces() {
           ))}
         </ul>
       )}
-      {groups !== null && truncated && <p className={styles.hint}>{t('faces.unknownNewest')}</p>}
+      {groups !== null && truncated && (
+        <p className={pageStyles.hint}>{t('faces.unknownNewest')}</p>
+      )}
       {open !== null && (
         <GroupPanel
           key={open.id}

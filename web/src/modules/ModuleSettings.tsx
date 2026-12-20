@@ -4,7 +4,7 @@ import type { ModuleInfo, ModuleSettingsContribution } from '../api/types';
 import { ActionLinks } from '../components/ActionLinks';
 import { SettingGroup, SettingSubheading } from '../components/SettingRow';
 import { areaHref } from '../screens/areas';
-import { intelligenceTabHref } from '../screens/settings/intelligenceTabs';
+import { intelligenceTabHref } from '../screens/settings/intelligenceHrefs';
 import {
   ChoiceSetting,
   current,

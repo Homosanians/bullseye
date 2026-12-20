@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { describeError } from '../errors';
+import addToCaseStyles from './addToCase.module.css';
 import styles from './cases.module.css';
 
 export interface SavedTextProps {
@@ -92,7 +93,7 @@ export function SavedText({
         />
       )}
       {failure && (
-        <p role="alert" className={styles.fieldError}>
+        <p role="alert" className={addToCaseStyles.fieldError}>
           {failure}
         </p>
       )}

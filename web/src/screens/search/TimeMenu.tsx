@@ -16,7 +16,7 @@ import { rangeOf, type EventRange, type RangePreset } from './searchAddress';
 import { wallInstant } from './searchZone';
 import { timeOfDayOf, type TimeOfDay } from './timeOfDay';
 import { clockText, daysOfRange, parseClockText, rangeOfDays, type DaysPick } from './timeRange';
-import styles from './search.module.css';
+import menuStyles from './searchMenus.module.css';
 
 /** The presets, in the order the menu lists them. */
 const PRESETS: readonly (RangePreset | 'any')[] = [
@@ -170,7 +170,7 @@ export function TimeMenu({
             placement="bottom-start"
             role="dialog"
             aria-label={t('searchTime.label')}
-            className={styles.timeMenu}
+            className={menuStyles.timeMenu}
             onTabOut={() => {
               close(true);
             }}
@@ -276,9 +276,9 @@ function TimeForm({
   };
 
   return (
-    <div className={styles.timeMenuBody}>
-      <section className={styles.timeMenuSection} aria-labelledby={headingId}>
-        <h3 id={headingId} className={styles.timeMenuHeading}>
+    <div className={menuStyles.timeMenuBody}>
+      <section className={menuStyles.timeMenuSection} aria-labelledby={headingId}>
+        <h3 id={headingId} className={menuStyles.timeMenuHeading}>
           {t('searchTime.days')}
         </h3>
         <SegmentedControl
@@ -308,7 +308,7 @@ function TimeForm({
             setDaysTouched(true);
           }}
         />
-        <div className={styles.timeMenuTimes}>
+        <div className={menuStyles.timeMenuTimes}>
           <TextInput
             label={t('searchTime.startTime')}
             placeholder={example}
@@ -332,11 +332,11 @@ function TimeForm({
         </div>
       </section>
       {hoursEachDay && (
-        <section className={styles.timeMenuSection} aria-labelledby={hoursId}>
-          <h3 id={hoursId} className={styles.timeMenuHeading}>
+        <section className={menuStyles.timeMenuSection} aria-labelledby={hoursId}>
+          <h3 id={hoursId} className={menuStyles.timeMenuHeading}>
             {t('searchTime.hoursEachDay')}
           </h3>
-          <div className={styles.timeMenuTimes}>
+          <div className={menuStyles.timeMenuTimes}>
             <TextInput
               label={t('searchTime.hoursFrom')}
               placeholder={example}

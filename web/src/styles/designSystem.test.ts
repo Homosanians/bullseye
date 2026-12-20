@@ -220,7 +220,7 @@ const COUNT_KNOWN = [
   // The bold figure inside an alert chip.
   'screens/screens.module.css: .alertChipCount',
   // How many filters are set, on the Logs filter button.
-  'screens/screens.module.css: .logFilterCount',
+  'screens/logs.module.css: .logFilterCount',
   // The figure in a timeline pill that folds several events.
   'screens/timeline/eventMarks.module.css: .foldCount',
   // The skeleton in the place of the count over the results.
