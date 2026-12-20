@@ -133,9 +133,16 @@ export const english = {
       licence: 'Licensed under AGPL-3.0-or-later',
       label: 'Open source',
     },
+    networkFacts: {
+      plainHttp: 'Plain HTTP',
+      plainHttpOn: 'On, for the local network only',
+      plainHttpOff: 'Off',
+    },
     signIn: {
       title: 'Sign in',
       createTitle: 'Create the admin account',
+      notProtected:
+        'This connection is not protected: others on your network could read your password and see the video. Open Bullseye over HTTPS to avoid it.',
       createHelp: 'This server has no account yet. The one you make now can do everything on it.',
       setupCode: 'Setup code',
       setupCodeHelp:

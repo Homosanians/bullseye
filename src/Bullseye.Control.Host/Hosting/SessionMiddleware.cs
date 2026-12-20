@@ -296,14 +296,14 @@ public static class SessionMiddleware
     public static string? SessionToken(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return context.Request.Cookies.TryGetValue(CookieName, out string? token) && token.Length > 0 ? token : null;
+        return PlainHttpCookies.Read(context, CookieName);
     }
 
     /// <summary>The known-browser cookie's value as the request carried it, or null. Only the session route receives it.</summary>
     public static string? BrowserToken(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return context.Request.Cookies.TryGetValue(BrowserCookieName, out string? token) && token.Length > 0 ? token : null;
+        return PlainHttpCookies.Read(context, BrowserCookieName);
     }
 
     /// <summary>Sets both cookies: the session, and the known browser (which renews its life even when the token is the one that came).</summary>
@@ -315,8 +315,8 @@ public static class SessionMiddleware
         context.Items[CookieWrittenKey] = true;
         // The cookie lives as long as the session can: the longest session the settings allow now.
         TimeSpan longest = context.RequestServices.GetRequiredService<AccountStore>().Limits.Lifetime;
-        context.Response.Cookies.Append(CookieName, sessionToken, Options(context, "/", longest));
-        context.Response.Cookies.Append(BrowserCookieName, browserToken, Options(context, BrowserCookiePath, AccountStore.KnownBrowserLifetime));
+        PlainHttpCookies.Append(context, CookieName, sessionToken, Options(context, "/", longest));
+        PlainHttpCookies.Append(context, BrowserCookieName, browserToken, Options(context, BrowserCookiePath, AccountStore.KnownBrowserLifetime));
     }
 
     /// <summary>Tells the browser to drop the session cookie. The known-browser cookie is never deleted by the server.</summary>
@@ -324,7 +324,7 @@ public static class SessionMiddleware
     {
         ArgumentNullException.ThrowIfNull(context);
         context.Items[CookieWrittenKey] = true;
-        context.Response.Cookies.Delete(CookieName, Options(context, "/", null));
+        PlainHttpCookies.Delete(context, CookieName, Options(context, "/", null));
     }
 
     /// <summary>An address as it may be logged; "unknown" when there is none.</summary>

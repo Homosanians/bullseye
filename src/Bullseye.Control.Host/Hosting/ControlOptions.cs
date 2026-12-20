@@ -71,8 +71,14 @@ public sealed record ControlOptions
     /// <summary><c>BULLSEYE_HTTPS_PORT</c>: where HTTPS is served when the box is reached directly. Default 8443.</summary>
     public int HttpsPort { get; init; } = 8443;
 
-    /// <summary><c>BULLSEYE_HTTP_PORT</c>: plain HTTP. Directly reached it only redirects to HTTPS; behind a proxy it is the one port served. Default 8080.</summary>
+    /// <summary><c>BULLSEYE_HTTP_PORT</c>: plain HTTP. Directly reached it only redirects to HTTPS, unless <see cref="PlainHttp"/>; behind a proxy it is the one port served. Default 8080.</summary>
     public int HttpPort { get; init; } = 8080;
+
+    /// <summary>
+    /// <c>BULLSEYE_PLAIN_HTTP=1</c>: the app is served over plain HTTP too, on <see cref="HttpPort"/> and beside HTTPS, to the local network
+    /// alone (<see cref="ListenSetup.IsLocalNetwork"/>); anyone else is still sent to HTTPS. Off by default, and refused in proxy mode.
+    /// </summary>
+    public bool PlainHttp { get; init; }
 
     /// <summary><c>BULLSEYE_PUBLIC_HTTPS_PORT</c>: the HTTPS port the redirect names, which behind Docker's port mapping is not the one listened on. Default 443.</summary>
     public int PublicHttpsPort { get; init; } = 443;
@@ -262,6 +268,24 @@ public sealed record ControlOptions
                 break;
         }
 
+        bool plainHttp = false;
+        switch (Value("BULLSEYE_PLAIN_HTTP"))
+        {
+            case null or "0":
+                break;
+            case "1":
+                plainHttp = true;
+                break;
+            default:
+                problems.Add("BULLSEYE_PLAIN_HTTP must be 1 or 0.");
+                break;
+        }
+
+        if (proxy && plainHttp)
+        {
+            problems.Add("BULLSEYE_PLAIN_HTTP is for a server reached directly: behind a reverse proxy (BULLSEYE_PROXY=1) the proxy decides what it serves. Remove one or the other.");
+        }
+
         string[] proxies = Value("BULLSEYE_TRUSTED_PROXIES") is { } proxyList ? proxyList.Split(',', StringSplitOptions.TrimEntries) : [];
         if (proxies.Any(entry => !ListenSetup.TryParseProxy(entry, out _)))
         {
@@ -358,6 +382,7 @@ public sealed record ControlOptions
             HttpsPort = httpsPort,
             HttpPort = httpPort,
             PublicHttpsPort = publicHttpsPort,
+            PlainHttp = plainHttp,
             TlsCertificateFile = certificate,
             TlsKeyFile = key,
             CertificateAddresses = certificateAddresses,

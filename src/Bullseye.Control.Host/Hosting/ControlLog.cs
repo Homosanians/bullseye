@@ -111,6 +111,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Serving HTTPS on port {HttpsPort}, and on port {HttpPort} a redirect to HTTPS on port {PublicHttpsPort}")]
     public static partial void ListeningDirect(ILogger logger, int httpsPort, int httpPort, int publicHttpsPort);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Serving HTTPS on port {HttpsPort}, and to the local network plain HTTP on port {HttpPort} (BULLSEYE_PLAIN_HTTP=1): passwords and video cross the network in clear there. Anyone else on that port is sent to HTTPS on port {PublicHttpsPort}")]
+    public static partial void ListeningWithPlainHttp(ILogger logger, int httpsPort, int httpPort, int publicHttpsPort);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Serving plain HTTP on port {HttpPort} behind a reverse proxy; forwarded headers are believed from {TrustedProxies} only; base path {BasePath}")]
     public static partial void ListeningBehindProxy(ILogger logger, int httpPort, string trustedProxies, string basePath);
 

@@ -19,7 +19,12 @@ export const HTTPS_PORT_INFO =
 
 export const HTTP_PORT_INFO = startTip(
   'BULLSEYE_HTTP_PORT',
-  'The plain HTTP port. Reached directly it only sends people to HTTPS; behind a proxy it is the one port served.',
+  'The plain HTTP port. Reached directly it only sends people to HTTPS, unless Plain HTTP is on; behind a proxy it is the one port served.',
+);
+
+export const PLAIN_HTTP_INFO = startTip(
+  'BULLSEYE_PLAIN_HTTP',
+  'On, the app also opens over plain HTTP, from private addresses only. Passwords and video then cross your network unprotected, and push notifications and Talk work only over HTTPS.',
 );
 
 export const PROXY_INFO = startTip(

@@ -10,6 +10,7 @@ import { navigate, replaceAddress } from '../navigation';
 import { describeError } from './errors';
 import { ErrorAlert } from './ErrorAlert';
 import styles from './screens.module.css';
+import { UnprotectedNote } from './UnprotectedNote';
 
 const NOT_VALID = 'This invite has expired or was already used. Ask your admin for a new one.';
 
@@ -144,6 +145,7 @@ export function InviteAccept() {
           {inspected.state === 'valid' && (
             <form aria-label="Choose a password" onSubmit={submit} noValidate>
               <p>Welcome, {inspected.name}. Choose a password for Bullseye.</p>
+              <UnprotectedNote />
               <fieldset className={styles.signInFields} disabled={pending}>
                 <TextInput
                   ref={password}

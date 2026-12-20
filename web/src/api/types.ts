@@ -2477,6 +2477,8 @@ export interface NetworkFacts {
   dnsServers: string[];
   httpsPort: number | null;
   httpPort: number | null;
+  /** The app is served over plain HTTP too, to the local network alone (`BULLSEYE_PLAIN_HTTP`). */
+  plainHttp: boolean;
   proxyMode: boolean;
   basePath: string;
   trustedProxies: string[];

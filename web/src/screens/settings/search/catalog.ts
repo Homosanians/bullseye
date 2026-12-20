@@ -34,6 +34,7 @@ import {
   HTTP_PORT_INFO,
   HTTPS_PORT_INFO,
   PHONE_CERTIFICATE_INFO,
+  PLAIN_HTTP_INFO,
   PROXY_INFO,
   PUBLIC_ADDRESS_INFO,
   TRUSTED_PROXIES_INFO,
@@ -1286,6 +1287,13 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: 'HTTP port',
     help: HTTP_PORT_INFO,
     keywords: ['port', 'plain', 'redirect', 'BULLSEYE_HTTP_PORT'],
+  },
+  {
+    key: 'label:Plain HTTP',
+    card: 'network.facts',
+    label: 'Plain HTTP',
+    help: PLAIN_HTTP_INFO,
+    keywords: ['http', 'without https', 'unprotected', 'certificate', 'BULLSEYE_PLAIN_HTTP'],
   },
   {
     key: 'label:Proxy mode',

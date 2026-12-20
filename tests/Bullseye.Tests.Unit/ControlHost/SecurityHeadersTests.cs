@@ -148,6 +148,16 @@ public class SecurityHeadersTests
         Assert.Null(Hsts(overPlain));
     }
 
+    [Fact]
+    public async Task With_plain_http_served_too_a_browser_is_told_to_forget_https_alone()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(null, withAdmin: true, https: true, options: options => WithWebApp(OwnCertificate)(options) with { PlainHttp = true });
+
+        using HttpResponseMessage page = await host.Client.GetAsync("");
+
+        Assert.Equal("max-age=0", Hsts(page));
+    }
+
     [Theory]
     [InlineData("https", "max-age=31536000")]
     [InlineData("http", null)]
