@@ -2,7 +2,7 @@ import type { ModuleInfo } from '../../api/types';
 import { contributedPlaces, sectionContributedPaths } from '../../modules/contributions';
 import { SETTINGS_TARGETS } from '../../modules/targets';
 import { areaHref } from '../areas';
-import { intelligenceTabHref } from './intelligenceTabs';
+import { intelligenceTabHref } from './intelligenceHrefs';
 import type { SettingPlace } from './SectionForm';
 import { SECTION_PATHS, SETTING_PLACES } from './sections';
 

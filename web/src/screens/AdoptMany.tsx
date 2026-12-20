@@ -19,6 +19,7 @@ import { CertificateFacts } from './CertificateFacts';
 import { MACHINE_TEXT } from './CameraLoginFields';
 import { chooseNames } from './cameraName';
 import { describeError, type ErrorMessage } from './errors';
+import adoptStyles from './adopt.module.css';
 import styles from './screens.module.css';
 
 /** The most cameras adopted at the same time: the media core tests four at once at most. */
@@ -394,21 +395,24 @@ export function ManyStep({
       >
         <form onSubmit={start}>
           {/* Four groups: the cameras, the username, the password, how they record. */}
-          <Groups className={styles.wizardBody}>
+          <Groups className={adoptStyles.wizardBody}>
             <Group>
-              <p className={`${styles.wizardText} ${styles.textSm}`}>
+              <p className={`${adoptStyles.wizardText} ${adoptStyles.textSm}`}>
                 One ONVIF login for all of them. It is used for this batch only and is not kept.
               </p>
-              <ul className={`${styles.wizardList} ${styles.textSm}`} aria-label="Cameras to adopt">
+              <ul
+                className={`${adoptStyles.wizardList} ${adoptStyles.textSm}`}
+                aria-label="Cameras to adopt"
+              >
                 {names.map((row) => (
-                  <li key={row.camera.id} className={styles.batchRow}>
+                  <li key={row.camera.id} className={adoptStyles.batchRow}>
                     <Icon icon={Cctv} />
-                    <span className={styles.batchText}>
-                      <span className={styles.batchName} title={row.camera.name}>
+                    <span className={adoptStyles.batchText}>
+                      <span className={adoptStyles.batchName} title={row.camera.name}>
                         {row.camera.name}
                       </span>
                     </span>
-                    <span className={styles.cameraRowEnd}>{address(row.camera)}</span>
+                    <span className={adoptStyles.cameraRowEnd}>{address(row.camera)}</span>
                   </li>
                 ))}
               </ul>
@@ -490,28 +494,28 @@ export function ManyStep({
 
   return (
     <Modal title="Adopting cameras" onClose={close} initialFocus="title">
-      <Status className={`${styles.message} ${styles.batchSummary}`}>{summary}</Status>
+      <Status className={`${styles.message} ${adoptStyles.batchSummary}`}>{summary}</Status>
       {trusting.length > 0 && (
-        <section className={styles.batchSection} aria-label="Trust these certificates">
-          <h3 className={styles.certificateHeading}>Trust these certificates</h3>
-          <p className={`${styles.wizardHint} ${styles.textSm}`}>
+        <section className={adoptStyles.batchSection} aria-label="Trust these certificates">
+          <h3 className={adoptStyles.certificateHeading}>Trust these certificates</h3>
+          <p className={`${adoptStyles.wizardHint} ${adoptStyles.textSm}`}>
             These cameras answer over HTTPS with a certificate this server does not know. Compare
             each fingerprint with the one on the camera’s own web page or label. Once trusted,
             Bullseye accepts only that certificate from the camera.
           </p>
-          <ul className={styles.batchList}>
+          <ul className={adoptStyles.batchList}>
             {trusting.map((row) =>
               row.certificate ? (
-                <li key={row.camera.id} className={styles.batchTrustItem}>
+                <li key={row.camera.id} className={adoptStyles.batchTrustItem}>
                   <Checkbox
                     label={
-                      <span className={styles.batchRow}>
+                      <span className={adoptStyles.batchRow}>
                         <Icon icon={Cctv} />
-                        <span className={styles.batchText}>
-                          <span className={styles.batchName} title={row.camera.name}>
+                        <span className={adoptStyles.batchText}>
+                          <span className={adoptStyles.batchName} title={row.camera.name}>
                             {row.camera.name}
                           </span>
-                          <span className={styles.batchDetail}>{address(row.camera)}</span>
+                          <span className={adoptStyles.batchDetail}>{address(row.camera)}</span>
                         </span>
                       </span>
                     }
@@ -521,7 +525,7 @@ export function ManyStep({
                     }}
                   />
                   {row.changed && (
-                    <p className={`${styles.wizardHint} ${styles.textSm}`}>
+                    <p className={`${adoptStyles.wizardHint} ${adoptStyles.textSm}`}>
                       This camera now presents another certificate than before.
                     </p>
                   )}
@@ -530,33 +534,35 @@ export function ManyStep({
               ) : null,
             )}
           </ul>
-          <div className={styles.batchSection}>
+          <div className={adoptStyles.batchSection}>
             <Button variant="primary" block onClick={trustListed}>
               Trust all listed
             </Button>
           </div>
         </section>
       )}
-      <ul className={styles.batchList} aria-label="Cameras">
+      <ul className={adoptStyles.batchList} aria-label="Cameras">
         {rows
           .filter((row) => targets.has(row.camera.id) || row.status === 'adopted')
           .map((row) => {
             const name = row.device?.name ?? row.camera.name;
             const reason = row.status === 'failed' ? row.failure : null;
             return (
-              <li key={row.camera.id} className={styles.batchRow} data-status={row.status}>
+              <li key={row.camera.id} className={adoptStyles.batchRow} data-status={row.status}>
                 <Icon icon={Cctv} />
-                <div className={styles.batchText}>
-                  <span className={styles.batchName} title={name}>
+                <div className={adoptStyles.batchText}>
+                  <span className={adoptStyles.batchName} title={name}>
                     {name}
                   </span>
                   {/* The reason, then its detail on a line of its own: both wrap inside the row. */}
-                  {reason && <span className={styles.batchDetail}>{reason.title}</span>}
-                  {reason?.detail && <span className={styles.batchDetail}>{reason.detail}</span>}
+                  {reason && <span className={adoptStyles.batchDetail}>{reason.title}</span>}
+                  {reason?.detail && (
+                    <span className={adoptStyles.batchDetail}>{reason.detail}</span>
+                  )}
                   {/* The causes the detail leads to, as the single flow's ErrorBlock lists them. */}
                   {reason?.hints && reason.hints.length > 0 && (
                     <ul
-                      className={`${styles.batchDetail} ${styles.batchHints}`}
+                      className={`${adoptStyles.batchDetail} ${adoptStyles.batchHints}`}
                       aria-label={t('adoptMany.causes')}
                     >
                       {reason.hints.map((hint, index) => (
@@ -565,7 +571,7 @@ export function ManyStep({
                     </ul>
                   )}
                 </div>
-                <StatusText tone={TONES[row.status]} className={styles.batchStatus}>
+                <StatusText tone={TONES[row.status]} className={adoptStyles.batchStatus}>
                   {WORDS[row.status]}
                 </StatusText>
               </li>

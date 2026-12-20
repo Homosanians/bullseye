@@ -10,6 +10,7 @@ import { formatDateTime } from '../../time/boxTime';
 import { regionNames } from './regionNames';
 import { matchWords, MatchedPlate } from './matchedPlate';
 import { formatWords } from './readWords';
+import readStyles from './plateReads.module.css';
 import styles from './plates.module.css';
 
 /** A plate's crop is a cut-out four times as wide as it is high: its slot keeps that shape. */
@@ -60,28 +61,28 @@ export function PlateReadRow({ read, cameraName, me, onAddToList }: PlateReadRow
           <span className={styles.plateText}>
             <MatchedPlate read={read} />
           </span>
-          <span className={styles.meta}>{t('plates.where', { camera: cameraName, time })}</span>
-          {format !== null && <span className={styles.meta}>{format}</span>}
-          {match !== null && <span className={styles.meta}>{match}</span>}
+          <span className={readStyles.meta}>{t('plates.where', { camera: cameraName, time })}</span>
+          {format !== null && <span className={readStyles.meta}>{format}</span>}
+          {match !== null && <span className={readStyles.meta}>{match}</span>}
         </span>
         <span className={styles.sure}>
           {read.low === true ? (
             <Badge tone="warning">{t('plates.unsure')}</Badge>
           ) : (
-            <span className={styles.meta}>{t('plates.sure')}</span>
+            <span className={readStyles.meta}>{t('plates.sure')}</span>
           )}
         </span>
       </a>
       {(read.lists.length > 0 || vehicle !== null || onAddToList) && (
-        <span className={styles.on}>
-          {vehicle !== null && <span className={styles.meta}>{vehicle.name}</span>}
+        <span className={readStyles.on}>
+          {vehicle !== null && <span className={readStyles.meta}>{vehicle.name}</span>}
           {read.lists.map((list) => (
             <Badge key={list.id} tone="neutral">
               {list.name}
             </Badge>
           ))}
           {onAddToList && (
-            <Button variant="link" className={styles.addToList} onClick={onAddToList}>
+            <Button variant="link" className={readStyles.addToList} onClick={onAddToList}>
               {t('plates.addToList')}
             </Button>
           )}

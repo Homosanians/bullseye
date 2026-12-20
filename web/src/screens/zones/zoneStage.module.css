@@ -1,0 +1,15 @@
+/*
+ * The zones on the big picture of the one-camera view: a box in the place of
+ * the picture region, and in it the frame where the video is drawn. The canvas fills that frame;
+ * the video shows through it, or the home still is drawn in it.
+ */
+.zoneStage {
+  z-index: 2;
+  pointer-events: none;
+}
+
+.zoneStageFrame {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+}

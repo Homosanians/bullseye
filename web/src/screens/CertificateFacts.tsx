@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import type { CameraCertificate } from '../api/types';
 import { CopyButton } from '../components/CopyButton';
 import { formatDay } from './format';
-import styles from './screens.module.css';
+import adoptStyles from './adopt.module.css';
 
 /** "3F:1A:9C:…", in lines of eight pairs, as browsers show a fingerprint. */
 export function fingerprintLines(sha256: string): string[] {
@@ -32,17 +32,17 @@ export function CertificateFacts({
   const text = useRef<HTMLSpanElement>(null);
 
   return (
-    <dl className={`${styles.certificate} ${styles.textSm}`}>
-      <dt className={styles.certificateWide}>{label}</dt>
-      <dd className={`${styles.certificateWide} ${styles.fingerprintRow}`}>
+    <dl className={`${adoptStyles.certificate} ${adoptStyles.textSm}`}>
+      <dt className={adoptStyles.certificateWide}>{label}</dt>
+      <dd className={`${adoptStyles.certificateWide} ${adoptStyles.fingerprintRow}`}>
         <span
           ref={text}
-          className={styles.fingerprint}
+          className={adoptStyles.fingerprint}
           role="img"
           aria-label={`${label}: ${whole}`}
         >
           {lines.map((line) => (
-            <span key={line} className={styles.fingerprintLine} aria-hidden="true">
+            <span key={line} className={adoptStyles.fingerprintLine} aria-hidden="true">
               {line}
             </span>
           ))}
@@ -53,13 +53,13 @@ export function CertificateFacts({
           text={whole}
           target={text}
           aria-label={`Copy ${label}`}
-          className={styles.fingerprintCopy}
+          className={adoptStyles.fingerprintCopy}
         />
       </dd>
       <dt>Subject</dt>
       <dd>{certificate.subject === '' ? 'None given' : certificate.subject}</dd>
       <dt>Valid</dt>
-      <dd className={styles.certificateDays}>
+      <dd className={adoptStyles.certificateDays}>
         {day(certificate.notBefore)} – {day(certificate.notAfter)}
       </dd>
     </dl>

@@ -338,9 +338,9 @@ test("an admin gets Delete footage on a deleted camera's row only", async () => 
   expect(
     within(bakery as HTMLElement).getByRole('button', { name: 'Delete footage of Bakery' }),
   ).toBeInTheDocument();
-  expect(
-    within(table()).getAllByRole('button', { name: 'Delete footage of Bakery' }),
-  ).toHaveLength(1);
+  expect(within(table()).getAllByRole('button', { name: 'Delete footage of Bakery' })).toHaveLength(
+    1,
+  );
 });
 
 test("a deleted camera's whole name and its Delete footage share the first cell, with no column past the edge", async () => {

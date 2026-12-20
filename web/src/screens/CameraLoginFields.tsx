@@ -1,6 +1,6 @@
 import { useId, type ChangeEvent, type RefObject } from 'react';
 import { TextInput } from '../components/TextInput';
-import styles from './screens.module.css';
+import adoptStyles from './adopt.module.css';
 
 /*
  * Free text typed for a machine, not prose and not a login for this site: the browser
@@ -15,7 +15,7 @@ export const MACHINE_TEXT = {
 /** Said under a password field that was emptied: nothing keeps the password for another try. */
 export function PasswordGone({ id }: { id: string }) {
   return (
-    <p id={id} className={`${styles.wizardHint} ${styles.textSm}`}>
+    <p id={id} className={`${adoptStyles.wizardHint} ${adoptStyles.textSm}`}>
       The password is not kept. Type it again.
     </p>
   );

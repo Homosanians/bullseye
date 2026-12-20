@@ -16,6 +16,7 @@ import { ErrorAlert } from '../../screens/ErrorAlert';
 import { useCameraNames } from '../../screens/settings/useCameraNames';
 import { PlateReadRow } from './PlateReadRow';
 import { useAddToList } from './useAddToList';
+import readStyles from './plateReads.module.css';
 import styles from './plates.module.css';
 
 /** Whether a search has any letter or digit: `?` and `*` alone are no search. */
@@ -80,10 +81,10 @@ export function PlateReads() {
 
   return (
     <>
-      <div className={styles.toolbar}>
+      <div className={readStyles.toolbar}>
         <form
           role="search"
-          className={styles.search}
+          className={readStyles.search}
           onSubmit={(event) => {
             event.preventDefault();
             setText(searches(typed) ? typed.trim() : '');

@@ -13,8 +13,7 @@ import { Callout } from '../../components/Callout';
 import { searchModuleOff, searchRefusalOf, type SearchRefusal } from './searchRefusal';
 import { ActionLinks } from '../../components/ActionLinks';
 import { useModules } from '../../modules/useModules';
-import { intelligenceTabHref } from '../settings/intelligenceTabs';
-import settingsStyles from '../settings/settings.module.css';
+import { intelligenceTabHref } from '../settings/intelligenceHrefs';
 import { LoadFailure, Unreachable } from '../../components/LoadFailure';
 import { useConnectionState } from '../../api/connection';
 import { ResultCard } from './ResultCard';
@@ -298,7 +297,7 @@ export function EventResults({
             tone="danger"
             action={
               <ActionLinks divided={false}>
-                <a href={intelligenceTabHref(off)} className={settingsStyles.link}>
+                <a href={intelligenceTabHref(off)} className={styles.moduleLink}>
                   {t('search.switchModuleOn', { module: offName })}
                 </a>
               </ActionLinks>

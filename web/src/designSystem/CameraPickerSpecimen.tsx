@@ -51,11 +51,7 @@ function NameRow() {
       >
         Dune
       </p>
-      <figure
-        className={tile.tile}
-        aria-label="Dune, the wrong name row"
-        style={{ margin: 0 }}
-      />
+      <figure className={tile.tile} aria-label="Dune, the wrong name row" style={{ margin: 0 }} />
     </div>
   );
 }

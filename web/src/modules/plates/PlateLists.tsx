@@ -17,6 +17,7 @@ import { filterHref } from '../../screens/events/eventsAddress';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { fieldRefusal, reasonOf } from './refusals';
 import { usePlatesAccess } from './access';
+import readStyles from './plateReads.module.css';
 import styles from './plates.module.css';
 
 /** The names "New list" suggests, the ones not taken yet. */
@@ -88,7 +89,7 @@ function NameDialog({
         />
         {suggestions.length > 0 && (
           <div className={styles.suggestions} role="group" aria-label={t('plates.suggestions')}>
-            <span className={styles.meta}>{t('plates.suggestions')}</span>
+            <span className={readStyles.meta}>{t('plates.suggestions')}</span>
             {suggestions.map((suggestion) => (
               <Button
                 key={suggestion}

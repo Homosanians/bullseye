@@ -10,7 +10,7 @@ import { matchWords, MatchedPlate } from './matchedPlate';
 import { formatWords } from './readWords';
 import { useReadOf } from './readsOf';
 import { useAddToList } from './useAddToList';
-import styles from './plates.module.css';
+import readStyles from './plateReads.module.css';
 
 /** The module's read events (`server_analytics.plate`), and the labels whose tracks it reads. */
 const OWN_EVENTS: ReadonlySet<string> = new Set(manifest.eventKinds);
@@ -40,19 +40,19 @@ function PlateOfObject({ objectId, label, source, kind, place, searched }: ReadP
     read.low === true ? (
       <Badge tone="warning">{t('plates.unsure')}</Badge>
     ) : (
-      <span className={styles.meta}>{t('plates.sure')}</span>
+      <span className={readStyles.meta}>{t('plates.sure')}</span>
     );
 
   if (place !== 'details') {
     return (
-      <span className={styles.resultRead} data-place={place} data-testid="module-read">
-        <span className={styles.resultPlate}>
+      <span className={readStyles.resultRead} data-place={place} data-testid="module-read">
+        <span className={readStyles.resultPlate}>
           <span className="sr-only">{t('plates.plate')} </span>
           <MatchedPlate read={read} />
         </span>
-        <span className={styles.resultFacts}>
-          {match !== null && <span className={styles.meta}>{match}</span>}
-          {format !== null && <span className={styles.meta}>{format}</span>}
+        <span className={readStyles.resultFacts}>
+          {match !== null && <span className={readStyles.meta}>{match}</span>}
+          {format !== null && <span className={readStyles.meta}>{format}</span>}
           {sure}
         </span>
       </span>
@@ -60,14 +60,14 @@ function PlateOfObject({ objectId, label, source, kind, place, searched }: ReadP
   }
 
   return (
-    <div className={styles.detailsRead} data-testid="module-read">
+    <div className={readStyles.detailsRead} data-testid="module-read">
       <KeyValueList
         items={[
           {
             key: 'plate',
             label: t('plates.plate'),
             value: (
-              <span className={styles.resultPlate}>
+              <span className={readStyles.resultPlate}>
                 <MatchedPlate read={read} />
               </span>
             ),
@@ -82,7 +82,7 @@ function PlateOfObject({ objectId, label, source, kind, place, searched }: ReadP
                   key: 'lists',
                   label: t('plates.lists'),
                   value: (
-                    <span className={styles.on}>
+                    <span className={readStyles.on}>
                       {read.lists.map((list) => (
                         <Badge key={list.id} tone="neutral">
                           {list.name}
@@ -97,7 +97,7 @@ function PlateOfObject({ objectId, label, source, kind, place, searched }: ReadP
       {adding.may && (
         <Button
           variant="link"
-          className={styles.addToList}
+          className={readStyles.addToList}
           onClick={() => {
             adding.open(read);
           }}

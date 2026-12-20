@@ -6,7 +6,7 @@ import { FaceLists } from './FaceLists';
 import { FacePeople } from './FacePeople';
 import { FaceSightings } from './FaceSightings';
 import { UnknownFaces } from './UnknownFaces';
-import styles from './faces.module.css';
+import pageStyles from './facesPage.module.css';
 
 const TABS = ['people', 'lists', 'sightings', 'unknown'] as const;
 type Tab = (typeof TABS)[number];
@@ -28,7 +28,7 @@ export function Faces({ path }: ScreenProps) {
   const { t } = useTranslation('core');
   const tab = tabOf(path);
   return (
-    <div className={styles.page}>
+    <div className={pageStyles.page}>
       <Tabs
         label={t('faces.tabs')}
         idBase={ID_BASE}
@@ -43,7 +43,7 @@ export function Faces({ path }: ScreenProps) {
           navigate(next === 'people' ? '#/faces' : `#/faces/${next}`);
         }}
       />
-      <TabPanel idBase={ID_BASE} value={tab} className={styles.panel}>
+      <TabPanel idBase={ID_BASE} value={tab} className={pageStyles.panel}>
         {tab === 'people' && <FacePeople />}
         {tab === 'lists' && <FaceLists />}
         {tab === 'sightings' && <FaceSightings />}

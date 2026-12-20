@@ -51,11 +51,8 @@ import { BacklogCard, useTier2 } from './ModulesBudget';
 import { ReindexCard } from './Reindex';
 import { usePermissions } from '../../api/permissions';
 import { SectionForm } from './SectionForm';
-import {
-  intelligenceTabHref,
-  intelligenceTabPaths,
-  type IntelligenceTabId,
-} from './intelligenceTabs';
+import { intelligenceTabHref } from './intelligenceHrefs';
+import { intelligenceTabPaths, type IntelligenceTabId } from './intelligenceTabs';
 import { navigate } from '../../navigation';
 import { TabPanel } from '../../components/Tabs';
 import { moduleSwitches, settingPlaces } from './sectionPaths';
