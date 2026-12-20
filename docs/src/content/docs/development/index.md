@@ -36,7 +36,7 @@ The projects under `src/`:
 - Docker, for the simulated cameras and the component tests.
 - Node 24, for the web app and this site.
 - `ffprobe`, only for some component tests.
-- To build the image: the GitHub CLI (`gh`) signed in, or a GitHub token in `GH_TOKEN`. The detector model files are assets of a release that is private for now, and `bash deploy/fetch-models.sh` downloads them into `models/` with that sign-in. Every image build needs them there first.
+- To build the image: the detector model files, which are assets of a release of this repository. `bash deploy/fetch-models.sh` downloads them into `models/`, with no sign-in. Every image build needs them there first.
 
 ## Build and test the server
 

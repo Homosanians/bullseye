@@ -57,8 +57,8 @@ You need:
 - Docker with Compose, for the simulated cameras, the image and the end-to-end test;
 - Node 24, for the web app and the documentation site;
 - `ffprobe`, for some component tests only;
-- to build the image: the GitHub CLI (`gh`) signed in, or a GitHub token in `GH_TOKEN`. The detector model files are
-  assets of a release that is private for now, and `deploy/fetch-models.sh` downloads them with that sign-in.
+- to build the image: the detector model files, which are assets of a release of this repository.
+  `deploy/fetch-models.sh` downloads them; it needs no sign-in.
 
 [Building and testing](docs/src/content/docs/development/index.md) has the full guide. The short form follows.
 
