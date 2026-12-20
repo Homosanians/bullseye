@@ -15,6 +15,9 @@
 # set in the image): the control plane reaches the media core on 127.0.0.1:7443 over mutual TLS with
 # the identity both find there, and the AI host on a Unix socket in <data>/run (mode 0700).
 #
+# Every line of the supervisor goes to standard output and, as JSON, to <data>/logs/supervisor.jsonl, with a line for each
+# start and each end of a host (its exit code and what it means). It makes <data>/logs/crash for the runtime's crash reports.
+#
 # The locations below can be moved by environment variables, for the supervisor's own test
 # (deploy/supervisor.test.sh), which runs fake hosts. The image sets none of them.
 set -u
@@ -34,11 +37,54 @@ CONTROL_EXIT_FILE="$STATE_DIR/bullseye-control.exit"
 AI_EXIT_FILE="$STATE_DIR/bullseye-ai.exit"
 # Each keeper below is a subshell with its own variables, so the stop is a file all of them see.
 STOPPING_FILE="$STATE_DIR/bullseye-stopping"
+# The supervisor's own log file, beside the hosts' (Bullseye.Diagnostics.HostLogFolder: <data>/logs, crash reports in crash/).
+# Past LOG_LIMIT bytes (10 MiB, as the hosts' files) it is moved to supervisor.1.jsonl, the one name the move replaces.
+LOG_DIR="$DATA_DIR/logs"
+LOG_FILE="$LOG_DIR/supervisor.jsonl"
+LOG_ROTATED="$LOG_DIR/supervisor.1.jsonl"
+LOG_LIMIT=10485760
+# The keepers log at once: whichever makes this lock (a directory: made or not in one step) moves the file.
+LOG_LOCK="$STATE_DIR/bullseye-supervisor-log.lock"
+rmdir "$LOG_LOCK" 2>/dev/null
 rm -f "$STOPPING_FILE" "$MEDIA_PID_FILE" "$CONTROL_PID_FILE" "$AI_PID_FILE" "$MEDIA_EXIT_FILE" "$CONTROL_EXIT_FILE" "$AI_EXIT_FILE" "$AI_EXIT_FILE.markergone"
 
-# One line in the hosts' own format: time of day in UTC, level, category, message.
-# log <INFO|WARN> <message>
-log() { printf '%s %s Bullseye.Supervisor: %s\n' "$(date -u +%H:%M:%S.%3N)" "$1" "$2"; }
+# One line in the hosts' own format on standard output (time of day in UTC, level, category, message), and the same line in
+# $LOG_FILE as JSON with the keys of the hosts' files: t, l, c, m, p. <properties> is the inside of p, already JSON; none
+# gives an empty p. A file that cannot be written loses the line there and nowhere else.
+# The variables are log_*: a keeper's own (name, code, ...) live in the same subshell.
+# log <INFO|WARN> <message> [<properties>]
+log() {
+  log_now="$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)"
+  log_clock="${log_now#*T}"
+  printf '%s %s Bullseye.Supervisor: %s\n' "${log_clock%Z}" "$1" "$2"
+  log_line="{\"t\":\"$log_now\",\"l\":\"$1\",\"c\":\"Bullseye.Supervisor\",\"m\":\"$(json_text "$2")\",\"p\":{${3:-}}}"
+  rotate_log
+  # One write of the whole line, so that the keepers' lines do not mix.
+  { printf '%s\n' "$log_line" >> "$LOG_FILE"; } 2>/dev/null
+}
+
+# json_text <text>: the text inside a JSON string: control characters as spaces, backslashes and quotes escaped.
+json_text() { printf '%s' "$1" | tr '\000-\037' ' ' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+
+# rotate_log: when $LOG_FILE has reached $LOG_LIMIT bytes, moves it to $LOG_ROTATED, which the move replaces. Nothing else is
+# ever deleted, and a folder by that name is left alone (the lines then go on to the live file).
+rotate_log() {
+  [ -f "$LOG_FILE" ] || return 0
+  [ "$(log_bytes)" -ge "$LOG_LIMIT" ] || return 0
+  mkdir "$LOG_LOCK" 2>/dev/null || return 0
+  # Again under the lock: another keeper may have moved it just now.
+  if [ "$(log_bytes)" -ge "$LOG_LIMIT" ] && [ ! -d "$LOG_ROTATED" ]; then
+    mv -f "$LOG_FILE" "$LOG_ROTATED" 2>/dev/null
+  fi
+  rmdir "$LOG_LOCK" 2>/dev/null
+}
+
+# log_bytes: the size of $LOG_FILE, 0 when it cannot be read.
+log_bytes() { log_size="$(wc -c < "$LOG_FILE" 2>/dev/null)"; echo $(( ${log_size:-0} + 0 )); }
+
+# ended <host> <exit code>: the p of a host's end: its id, the code and what the code means.
+ended() { printf '"Host":"%s","Event":"end","ExitCode":%s,"Meaning":"%s"' "$1" "$2" "$(meaning "$2")"; }
+
 level() { if [ "$1" = 0 ]; then echo INFO; else echo WARN; fi; }
 
 # What an exit code of the hosts means (Program.cs of each).
@@ -100,12 +146,13 @@ watch_marker() {
   done
 }
 
-# keep <name> <pid file> <exit file> <niceness> <command...>: runs the command again whenever it
-# ends, until the stop; then writes the last exit code to the exit file.
+# keep <host> <name> <pid file> <exit file> <niceness> <command...>: runs the command again whenever it
+# ends, until the stop; then writes the last exit code to the exit file. <host> is its id in the log file's lines (the name
+# of its own log file: media, control, ai), with each start and each end.
 # Set in a keeper's own subshell before the call (keep_when does): KEEP_MARKER, a file that must exist for the command
 # to run, and KEEP_POLL, the seconds between two looks at it; KEEP_OOM_SCORE, written to the command's oom_score_adj.
 keep() {
-  name="$1"; pid_file="$2"; exit_file="$3"; niceness="$4"; shift 4
+  host="$1"; name="$2"; pid_file="$3"; exit_file="$4"; niceness="$5"; shift 5
   # The signal is the parent's to handle; a keeper only waits for its child. The trap runs a
   # no-op instead of ignoring the signal: an ignored signal stays ignored in the child, a caught one does not.
   trap ':' TERM
@@ -123,6 +170,7 @@ keep() {
     nice -n "$niceness" "$@" &
     child=$!
     echo "$child" > "$pid_file"
+    log INFO "$name started (pid $child)" "\"Host\":\"$host\",\"Event\":\"start\",\"Pid\":$child"
     # The score is inherited through the exec, so it is set at once and holds for the process that comes out of it.
     if [ -n "${KEEP_OOM_SCORE:-}" ] && ! { printf '%s' "$KEEP_OOM_SCORE" > "$PROC_DIR/$child/oom_score_adj"; } 2>/dev/null; then
       if [ "$oom_refused_told" = 0 ]; then
@@ -162,19 +210,19 @@ keep() {
       # was cut short): that is a stop in order too. .NET itself answers a TERM with its own code.
       [ "$code" != 143 ] || code=0
       echo "$code" > "$exit_file"
-      log "$(level "$code")" "$name $(meaning "$code") (exit code $code)"
+      log "$(level "$code")" "$name $(meaning "$code") (exit code $code)" "$(ended "$host" "$code")"
       exit 0
     fi
     if [ -n "${KEEP_MARKER:-}" ] && [ -e "$exit_file.markergone" ]; then
       # Asked to stop because its marker went: no crash, no backoff. It starts again when the marker comes back.
       rm -f "$exit_file.markergone"
-      log INFO "$name stopped because its marker $KEEP_MARKER is gone (exit code $code)"
+      log INFO "$name stopped because its marker $KEEP_MARKER is gone (exit code $code)" "$(ended "$host" "$code")"
       delay=1
       continue
     fi
     # A process that ran for a minute is restarted at once; one that ends at once is slowed down, up to 30 s.
     if [ $(( $(date +%s) - started )) -ge 60 ]; then delay=1; fi
-    log WARN "$name $(meaning "$code") (exit code $code); starting it again in $delay s"
+    log WARN "$name $(meaning "$code") (exit code $code); starting it again in $delay s" "$(ended "$host" "$code")"
     # In steps of a second, so that a stop is not kept waiting for the whole delay.
     pause "$delay"
     delay=$(( delay * 2 )); [ "$delay" -le 30 ] || delay=30
@@ -184,7 +232,7 @@ keep() {
   echo "$code" > "$exit_file"
 }
 
-# keep_when <marker> <name> <pid file> <exit file> <niceness> <command...>: keep, but the command runs only while the
+# keep_when <marker> <host> <name> <pid file> <exit file> <niceness> <command...>: keep, but the command runs only while the
 # marker file exists. While it is absent the keeper looks every BULLSEYE_AI_MARKER_POLL_SECONDS (5 by default). When the
 # marker goes, the keeper sends the command TERM by its pid and waits for it. Run it in the background: it is a keeper.
 keep_when() {
@@ -217,6 +265,12 @@ stop() {
 }
 trap stop TERM INT
 
+# The log files' folder with the crash reports' folder in it, before the first line: the runtime writes a crash report only
+# into a folder that is there (the image's DOTNET_DbgMiniDumpName). The hosts make their own logs folder too.
+if ! mkdir -p "$LOG_DIR/crash"; then
+  log WARN "could not make $LOG_DIR/crash; the crash reports and the supervisor's own log file are not kept"
+fi
+
 # The directory of the sockets the hosts talk over: for its owner only, before any host starts.
 if ! mkdir -p "$RUN_DIR" || ! chmod 700 "$RUN_DIR"; then
   log WARN "could not make $RUN_DIR for its owner only; the AI host will refuse to start without it"
@@ -240,16 +294,16 @@ BULLSEYE_AI_PID_FILE="$AI_PID_FILE"
 export BULLSEYE_AI_PID_FILE
 
 log INFO "starting the media core and the control plane; the AI host runs while $AI_MARKER exists"
-keep "the media core" "$MEDIA_PID_FILE" "$MEDIA_EXIT_FILE" 0 dotnet "$APP_DIR/media/Bullseye.Media.Host.dll" --serve &
+keep media "the media core" "$MEDIA_PID_FILE" "$MEDIA_EXIT_FILE" 0 dotnet "$APP_DIR/media/Bullseye.Media.Host.dll" --serve &
 media_keeper=$!
-keep "the control plane" "$CONTROL_PID_FILE" "$CONTROL_EXIT_FILE" 5 dotnet "$APP_DIR/control/Bullseye.Control.Host.dll" &
+keep control "the control plane" "$CONTROL_PID_FILE" "$CONTROL_EXIT_FILE" 5 dotnet "$APP_DIR/control/Bullseye.Control.Host.dll" &
 control_keeper=$!
 # The limit and the score are the AI host's alone: they are set in its keeper's own subshell.
 (
   DOTNET_GCHeapHardLimit="$ai_limit_hex"
   export DOTNET_GCHeapHardLimit
   KEEP_OOM_SCORE=1000
-  keep_when "$AI_MARKER" "the AI host" "$AI_PID_FILE" "$AI_EXIT_FILE" 10 dotnet "$APP_DIR/ai/Bullseye.Ai.Host.dll" --serve
+  keep_when "$AI_MARKER" ai "the AI host" "$AI_PID_FILE" "$AI_EXIT_FILE" 10 dotnet "$APP_DIR/ai/Bullseye.Ai.Host.dll" --serve
 ) &
 ai_keeper=$!
 

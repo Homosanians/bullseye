@@ -621,8 +621,8 @@ test('each scope lists only what may be set there, and a camera inherits until i
   const camera = await client.getCameraSettings('gate');
   const paths = (settings: Settings) => settings.values.map((value) => value.path);
 
-  // The catalog's 114 box-wide settings (with the two session limits, smart search's seven, the detection group with its motion lookback and second look, the plates module's five, the analysis replay's three, the event lead-in, face recognition's six with its global high margin, the version check's three, automatic updates' three, the three weaker-detection settings and autotrack's eight that are not per camera only, the four retention caps, less the decoder the mock does not list, and less the retired `events.counted` and the retired analysis budget's four), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
-  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(128);
+  // The catalog's 115 box-wide settings (with the server log days, the two session limits, smart search's seven, the detection group with its motion lookback and second look, the plates module's five, the analysis replay's three, the event lead-in, face recognition's six with its global high margin, the version check's three, automatic updates' three, the three weaker-detection settings and autotrack's eight that are not per camera only, the four retention caps, less the decoder the mock does not list, and less the retired `events.counted` and the retired analysis budget's four), then a row per camera event type the server's cameras have sent (`events.record.<source>.<kind>`).
+  expect(paths(global).filter((path) => !path.startsWith('events.record.'))).toHaveLength(129);
   expect(paths(global)).not.toContain('events.counted');
   // Face calibration's high margin is box-wide only, as in the server's catalogue.
   expect(paths(global)).toContain('faces.high_margin');
@@ -688,6 +688,7 @@ test('each scope lists only what may be set there, and a camera inherits until i
     'network.public_url',
     'logs.audit_days',
     'logs.event_days',
+    'logs.host_days',
     'sessions.idle_limit',
     'sessions.longest',
     'clock.ntp_server',
@@ -1039,6 +1040,7 @@ test('the health, network, log and time settings keep the server levels and refu
       'network.public_url',
       'logs.audit_days',
       'logs.event_days',
+      'logs.host_days',
       'clock.sync',
       'clock.ntp_server',
       'time.zone',
@@ -1051,6 +1053,8 @@ test('the health, network, log and time settings keep the server levels and refu
     ['health.stream_down_after', 9],
     ['logs.audit_days', 29],
     ['logs.event_days', 6],
+    ['logs.host_days', 0],
+    ['logs.host_days', 31],
     ['sessions.idle_limit', 3599],
     ['sessions.longest', 31_536_001],
     ['network.public_url', 'http://x.example'],

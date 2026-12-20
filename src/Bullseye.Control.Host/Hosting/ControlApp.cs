@@ -73,6 +73,9 @@ public static class ControlApp
     /// <summary>The file in the key directory that holds the box's VAPID key for Web Push.</summary>
     public const string VapidKeyFileName = "push-vapid.key";
 
+    /// <summary>The name of the control plane's log file in the logs folder: control.jsonl.</summary>
+    public const string LogSource = "control";
+
     private const string FromEnvironment = $"from {FirstAdminFromEnvironment.UserVariable} and {FirstAdminFromEnvironment.PasswordVariable}";
 
     /// <param name="options">What the process was started with.</param>
@@ -96,6 +99,9 @@ public static class ControlApp
         builder.Logging.SetMinimumLevel(LogLevel.Trace);
         TextWriter output = console ?? Console.Out;
         builder.Services.AddSingleton<ILoggerProvider>(services => new RuleConsoleLoggerProvider(rules, output, services.GetRequiredService<TimeProvider>()));
+        // The same lines, by the same rules, as JSON lines in <data>/logs/control.jsonl; the container disposes the writer last.
+        builder.Services.AddSingleton(services => new JsonLinesFileWriter(HostLogFolder.In(options.DataDirectory), LogSource, services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton<ILoggerProvider>(services => new JsonLinesFileLoggerProvider(rules, services.GetRequiredService<JsonLinesFileWriter>(), services.GetRequiredService<TimeProvider>()));
 
         builder.Services.AddSingleton(options);
 
@@ -204,6 +210,12 @@ public static class ControlApp
         // A camera event's notice asks whether its still can be made before it carries the picture's address.
         builder.Services.AddSingleton<IStillReadiness>(services => services.GetRequiredService<StillService>());
         builder.Services.AddHostedService<StillSweeper>();
+        // The host log files in <data>/logs: old rotated files and crash reports go by the server log days, one crash dump stays.
+        builder.Services.AddHostedService(services => new HostLogRetention(
+            HostLogFolder.In(options.DataDirectory),
+            services.GetRequiredService<SettingsStore>(),
+            services.GetRequiredService<TimeProvider>(),
+            services.GetRequiredService<ILoggerFactory>()));
         // What the open live sockets have done, and the box's own CPU, for the stats overlay.
         builder.Services.AddSingleton(services => new RelayRegistry(services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new CpuMeter(services.GetRequiredService<TimeProvider>()));

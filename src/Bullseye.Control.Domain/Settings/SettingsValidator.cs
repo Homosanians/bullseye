@@ -49,6 +49,10 @@ public static class SettingLimits
 
     public const int MaxLogDays = 3650;
 
+    public const int MinHostLogDays = 1;
+
+    public const int MaxHostLogDays = 30;
+
     /// <summary><c>sessions.idle_limit</c> and <c>sessions.longest</c>: 1 hour to 365 days.</summary>
     public static TimeSpan MinSessionLimit { get; } = TimeSpan.FromHours(1);
 
@@ -536,6 +540,9 @@ public static class SettingsValidator
 
         check.Level(SettingCatalog.LogsEventDays, layer.LogsEventDays is not null);
         check.LogDays(SettingPaths.LogsEventDays, layer.LogsEventDays, SettingLimits.MinEventLogDays);
+
+        check.Level(SettingCatalog.LogsHostDays, layer.LogsHostDays is not null);
+        check.HostLogDays(layer.LogsHostDays);
 
         check.Level(SettingCatalog.SessionIdleLimit, layer.SessionIdleLimit is not null);
         check.SessionLimit(SettingPaths.SessionIdleLimit, layer.SessionIdleLimit);
@@ -1445,6 +1452,14 @@ public static class SettingsValidator
             if (value is int given && (given < min || given > SettingLimits.MaxLogDays))
             {
                 Add(path, string.Create(CultureInfo.InvariantCulture, $"Must be between {min} and {SettingLimits.MaxLogDays} days."));
+            }
+        }
+
+        public void HostLogDays(int? value)
+        {
+            if (value is int given && (given < SettingLimits.MinHostLogDays || given > SettingLimits.MaxHostLogDays))
+            {
+                Add(SettingPaths.LogsHostDays, string.Create(CultureInfo.InvariantCulture, $"Must be between {SettingLimits.MinHostLogDays} and {SettingLimits.MaxHostLogDays} days."));
             }
         }
 

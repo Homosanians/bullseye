@@ -19,6 +19,7 @@ import {
   AUDIT_LOG_DAYS_INFO,
   BALANCE_INFO,
   EVENT_HQ_SHARE_INFO,
+  HOST_LOG_DAYS_INFO,
   EVENT_SPACE_INFO,
   EVENT_SPLIT_INFO,
   EVENT_LOG_DAYS_INFO,
@@ -1421,6 +1422,13 @@ export const CATALOG: readonly CatalogEntry[] = [
     label: 'Keep the audit log for',
     help: AUDIT_LOG_DAYS_INFO,
     keywords: ['audit retention', 'ttl', 'delete after', 'who did what', 'purge'],
+  },
+  {
+    key: 'logs.host_days',
+    card: 'system.logs',
+    label: 'Server log days',
+    help: HOST_LOG_DAYS_INFO,
+    keywords: ['log files', 'server logs', 'diagnostics', 'delete after', 'purge'],
   },
   {
     key: 'sessions.idle_limit',

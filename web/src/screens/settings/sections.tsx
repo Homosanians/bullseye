@@ -54,6 +54,9 @@ import {
   AUDIT_LOG_MIN_DAYS,
   EVENT_LOG_DAYS_INFO,
   EVENT_LOG_MIN_DAYS,
+  HOST_LOG_DAYS_INFO,
+  HOST_LOG_MAX_DAYS,
+  HOST_LOG_MIN_DAYS,
   LOG_MAX_DAYS,
   STRATEGY_INFO,
 } from './retentionText';
@@ -1639,7 +1642,7 @@ export function SystemSection({
 }
 
 /** The settings the System page edits: how long the logs keep their entries. Global only. */
-export const SYSTEM_PATHS = ['logs.event_days', 'logs.audit_days'] as const;
+export const SYSTEM_PATHS = ['logs.event_days', 'logs.audit_days', 'logs.host_days'] as const;
 
 export function LogsCard({ scope }: SectionProps) {
   // No log level row: it is set at start (BULLSEYE_LOG_LEVEL), not a setting of this page.
@@ -1665,6 +1668,16 @@ export function LogsCard({ scope }: SectionProps) {
         unit="days"
         min={AUDIT_LOG_MIN_DAYS}
         max={LOG_MAX_DAYS}
+      />
+      <NumberSetting
+        scope={scope}
+        layer="global"
+        path="logs.host_days"
+        label="Server log days"
+        info={HOST_LOG_DAYS_INFO}
+        unit="days"
+        min={HOST_LOG_MIN_DAYS}
+        max={HOST_LOG_MAX_DAYS}
       />
     </SettingGroup>
   );
@@ -1815,6 +1828,7 @@ export const SETTING_PLACES: Readonly<Record<string, SettingPlace>> = {
   'network.public_url': { label: 'Public address', ...NETWORK_WHERE },
   'logs.event_days': { label: 'Keep events for', ...SYSTEM_WHERE },
   'logs.audit_days': { label: 'Keep the audit log for', ...SYSTEM_WHERE },
+  'logs.host_days': { label: 'Server log days', ...SYSTEM_WHERE },
   'updates.check': { label: english.core.updates.check, ...SYSTEM_WHERE },
   'updates.channel': { label: english.core.updates.channel, ...SYSTEM_WHERE },
   'updates.check_interval': { label: english.core.updates.interval, ...SYSTEM_WHERE },

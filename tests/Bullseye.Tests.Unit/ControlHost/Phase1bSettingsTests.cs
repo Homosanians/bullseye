@@ -58,6 +58,7 @@ public sealed class Phase1bSettingsTests : IDisposable
         Assert.Null(d.PublicUrl);
         Assert.Equal(365, d.LogsAuditDays);
         Assert.Equal(90, d.LogsEventDays);
+        Assert.Equal(7, d.LogsHostDays);
         Assert.Equal(ClockSyncMode.Box, d.ClockSync);
         Assert.Null(d.ClockNtpServer);
         Assert.NotNull(d.TimeZone);
@@ -81,6 +82,8 @@ public sealed class Phase1bSettingsTests : IDisposable
     [InlineData(SettingPaths.LogsAuditDays, "3651")]
     [InlineData(SettingPaths.LogsEventDays, "6")]
     [InlineData(SettingPaths.LogsEventDays, "3651")]
+    [InlineData(SettingPaths.LogsHostDays, "0")]
+    [InlineData(SettingPaths.LogsHostDays, "31")]
     [InlineData(SettingPaths.PublicUrl, "\"http://x.example\"")]
     [InlineData(SettingPaths.PublicUrl, "\"https://user:pw@x.example\"")]
     [InlineData(SettingPaths.PublicUrl, "\"https://x.example/?a=1\"")]
@@ -100,12 +103,25 @@ public sealed class Phase1bSettingsTests : IDisposable
     }
 
     [Theory]
+    [InlineData("0")]
+    [InlineData("31")]
+    [InlineData("3650")]
+    public void The_server_log_days_say_their_own_range_not_the_shared_one(string jsonValue)
+    {
+        SettingsSaveResult result = SaveGlobal(SettingPaths.LogsHostDays, jsonValue);
+
+        Assert.Equal("Must be between 1 and 30 days.", Assert.Single(result.Problems).Problem.Message);
+    }
+
+    [Theory]
     [InlineData(SettingPaths.HealthStreamDownAfter, "10")]
     [InlineData(SettingPaths.HealthStreamDownAfter, "3600")]
     [InlineData(SettingPaths.LogsAuditDays, "30")]
     [InlineData(SettingPaths.LogsAuditDays, "3650")]
     [InlineData(SettingPaths.LogsEventDays, "7")]
     [InlineData(SettingPaths.LogsEventDays, "3650")]
+    [InlineData(SettingPaths.LogsHostDays, "1")]
+    [InlineData(SettingPaths.LogsHostDays, "30")]
     [InlineData(SettingPaths.PublicUrl, "\"https://nvr.example\"")]
     [InlineData(SettingPaths.PublicUrl, "\"https://nvr.example:8443/bullseye\"")]
     public void Each_phase_1b_setting_takes_the_ends_of_its_range(string path, string jsonValue)
@@ -134,6 +150,7 @@ public sealed class Phase1bSettingsTests : IDisposable
     [InlineData("""{ "network.public_url": "https://nvr.example" }""", SettingPaths.PublicUrl)]
     [InlineData("""{ "logs.audit_days": 90 }""", SettingPaths.LogsAuditDays)]
     [InlineData("""{ "logs.event_days": 30 }""", SettingPaths.LogsEventDays)]
+    [InlineData("""{ "logs.host_days": 7 }""", SettingPaths.LogsHostDays)]
     [InlineData("""{ "clock.ntp_server": "ntp.example" }""", SettingPaths.ClockNtpServer)]
     [InlineData("""{ "time.zone": "UTC" }""", SettingPaths.TimeZone)]
     [InlineData("""{ "time.clock_format": "12h" }""", SettingPaths.TimeClockFormat)]
@@ -159,7 +176,7 @@ public sealed class Phase1bSettingsTests : IDisposable
     {
         string[] paths =
         [
-            SettingPaths.HealthStreamDownAfter, SettingPaths.PublicUrl, SettingPaths.LogsAuditDays, SettingPaths.LogsEventDays,
+            SettingPaths.HealthStreamDownAfter, SettingPaths.PublicUrl, SettingPaths.LogsAuditDays, SettingPaths.LogsEventDays, SettingPaths.LogsHostDays,
             SettingPaths.ClockSync, SettingPaths.ClockNtpServer, SettingPaths.TimeZone, SettingPaths.TimeClockFormat, SettingPaths.TimeDateFormat,
         ];
 
@@ -304,13 +321,13 @@ public sealed class Phase1bSettingsTests : IDisposable
         long version = _database.ConfigVersion;
 
         SettingsSaveResult result = _store.UpdateGlobal(Changes("""
-            { "health.stream_down_after": 45, "network.public_url": "https://nvr.example", "logs.audit_days": 90, "logs.event_days": 30,
+            { "health.stream_down_after": 45, "network.public_url": "https://nvr.example", "logs.audit_days": 90, "logs.event_days": 30, "logs.host_days": 14,
               "clock.sync": "ntp", "clock.ntp_server": "ntp.example", "time.zone": "Asia/Tokyo", "time.clock_format": "12h", "time.date_format": "mdy" }
             """));
 
         Assert.True(result.IsSaved, string.Join("; ", result.Problems.Select(problem => problem.Problem.Message)));
         Assert.Null(result.ConfigVersion);
         Assert.Equal(version, _database.ConfigVersion);
-        Assert.Equal(9, result.Changes.Count);
+        Assert.Equal(10, result.Changes.Count);
     }
 }

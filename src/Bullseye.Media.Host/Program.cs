@@ -150,6 +150,8 @@ static async Task<int> ServeAsync()
     }
 
     ILogger startLog = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host");
+    // An exception nothing caught ends the process; its last line reaches media.jsonl first.
+    UnhandledExceptionLog.Attach(startLog, app.Services.GetRequiredService<JsonLinesFileWriter>());
     long took = Milliseconds(began);
     HostLog.StartPhase(startLog, "the host built (identity, endpoints, keys)", took);
     await using (app.ConfigureAwait(false))

@@ -112,6 +112,7 @@ public static class SettingsCodec
         new Reference<string>(SettingPaths.PublicUrl, layer => layer.PublicUrl, (layer, value) => layer with { PublicUrl = value }, Kinds.PublicUrl, settings => settings.PublicUrl is null ? null : PublicUrlText(settings.PublicUrl)),
         new Plain<int>(SettingPaths.LogsAuditDays, layer => layer.LogsAuditDays, (layer, value) => layer with { LogsAuditDays = value }, Kinds.Int, settings => settings.LogsAuditDays),
         new Plain<int>(SettingPaths.LogsEventDays, layer => layer.LogsEventDays, (layer, value) => layer with { LogsEventDays = value }, Kinds.Int, settings => settings.LogsEventDays),
+        new Plain<int>(SettingPaths.LogsHostDays, layer => layer.LogsHostDays, (layer, value) => layer with { LogsHostDays = value }, Kinds.Int, settings => settings.LogsHostDays),
         new Plain<TimeSpan>(SettingPaths.SessionIdleLimit, layer => layer.SessionIdleLimit, (layer, value) => layer with { SessionIdleLimit = value }, Kinds.Seconds, settings => settings.SessionIdleLimit),
         new Plain<TimeSpan>(SettingPaths.SessionLongest, layer => layer.SessionLongest, (layer, value) => layer with { SessionLongest = value }, Kinds.Seconds, settings => settings.SessionLongest),
         new Plain<ClockSyncMode>(SettingPaths.ClockSync, layer => layer.ClockSync, (layer, value) => layer with { ClockSync = value }, Kinds.ClockSync, settings => settings.ClockSync),

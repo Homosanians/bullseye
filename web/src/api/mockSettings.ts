@@ -966,6 +966,15 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     check: logDays(7),
   },
   {
+    path: 'logs.host_days',
+    levels: GLOBAL,
+    fallback: SETTING_DEFAULTS['logs.host_days'] ?? null,
+    unit: 'days',
+    description: 'How long each part of Bullseye keeps its own log files; older files are deleted.',
+    check: (value) =>
+      isInteger(value) && value >= 1 && value <= 30 ? null : 'Must be between 1 and 30 days.',
+  },
+  {
     path: 'sessions.idle_limit',
     levels: GLOBAL,
     fallback: SETTING_DEFAULTS['sessions.idle_limit'] ?? null,

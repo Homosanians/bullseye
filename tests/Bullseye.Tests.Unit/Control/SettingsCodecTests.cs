@@ -86,6 +86,7 @@ public class SettingsCodecTests
         [SettingPaths.PublicUrl] = "\"https://nvr.example/bullseye\"",
         [SettingPaths.LogsAuditDays] = "730",
         [SettingPaths.LogsEventDays] = "30",
+        [SettingPaths.LogsHostDays] = "14",
         [SettingPaths.SessionIdleLimit] = "43200",
         [SettingPaths.SessionLongest] = "15552000",
         [SettingPaths.ClockSync] = "\"ntp\"",

@@ -83,6 +83,7 @@ export const SETTING_DEFAULTS: Readonly<Record<string, SettingData | null>> = {
   'network.public_url': null,
   'logs.audit_days': 365,
   'logs.event_days': 90,
+  'logs.host_days': 7,
   // Sign out after 30 days without use, and after 90 days in all.
   'sessions.idle_limit': 2_592_000,
   'sessions.longest': 7_776_000,

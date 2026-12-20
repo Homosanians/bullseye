@@ -82,6 +82,7 @@ public class SettingsComparisonTests
         [SettingPaths.PublicUrl] = s => s with { PublicUrl = new Uri("https://nvr.example") },
         [SettingPaths.LogsAuditDays] = s => s with { LogsAuditDays = 730 },
         [SettingPaths.LogsEventDays] = s => s with { LogsEventDays = 30 },
+        [SettingPaths.LogsHostDays] = s => s with { LogsHostDays = 14 },
         [SettingPaths.SessionIdleLimit] = s => s with { SessionIdleLimit = TimeSpan.FromHours(12) },
         [SettingPaths.SessionLongest] = s => s with { SessionLongest = TimeSpan.FromDays(14) },
         [SettingPaths.ClockSync] = s => s with { ClockSync = ClockSyncMode.Off },

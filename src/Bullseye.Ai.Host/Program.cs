@@ -2,6 +2,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using Bullseye.Ai.Host;
 using Bullseye.Ai.Host.Bench;
+using Bullseye.Diagnostics;
 
 // The AI host: the third process of the box. It analyses the sub streams the media core feeds it and answers the control
 // host over a local socket. It runs only while the supervisor's marker exists (a camera uses our detector).
@@ -76,6 +77,9 @@ catch (Exception error) when (error is IOException or UnauthorizedAccessExceptio
     Console.Error.WriteLine($"The AI host cannot start: {error.Message}");
     return 2;
 }
+
+// An exception nothing caught ends the process; its last line reaches ai.jsonl first.
+UnhandledExceptionLog.Attach(app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host"), app.Services.GetRequiredService<JsonLinesFileWriter>());
 
 await using (app.ConfigureAwait(false))
 {
