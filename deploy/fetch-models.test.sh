@@ -102,4 +102,28 @@ if [ "$code" = 0 ] && [ "$built" = "./licenses/models/a/LICENSE ./licenses/model
   pass The_build_takes_only_the_default_model_and_its_licence_and_needs_no_other_file
 else fail The_build_takes_only_the_default_model_and_its_licence_and_needs_no_other_file "exit $code, built: $built $out"; fi
 
+# A_build_with_neither_gh_nor_a_token_downloads_the_public_release_asset_without_a_sign_in
+# A copy of the script in a tree of its own, a PATH with the tools it needs but no gh, and a curl that records its
+# arguments and writes an empty file (the fixture's hash is the empty file's).
+tree="$work/public"
+mkdir -p "$tree/deploy" "$tree/src/Bullseye.Ai.Inference" "$tree/bin"
+cp "$script" "$tree/deploy/fetch-models.sh"
+registry "$(entry a a.onnx $empty)" > "$tree/src/Bullseye.Ai.Inference/models.json"
+for tool in awk sha256sum cut tr mkdir rm mv cat dirname grep head sed; do
+  printf '#!%s\nexec %s "$@"\n' "$(command -v bash)" "$(command -v "$tool")" > "$tree/bin/$tool"
+done
+cat > "$tree/bin/curl" <<CURL
+#!$(command -v bash)
+printf '%s\n' "\$@" > "$tree/curl.args"
+while [ \$# -gt 0 ]; do if [ "\$1" = --output ]; then : > "\$2"; fi; shift; done
+CURL
+chmod +x "$tree/bin/"*
+out="$(cd "$tree" && env -u GH_TOKEN -u GITHUB_TOKEN PATH="$tree/bin" "$(command -v bash)" deploy/fetch-models.sh 2>&1)"
+code=$?
+args="$(cat "$tree/curl.args" 2>/dev/null)"
+if [ "$code" = 0 ] && [ -f "$tree/models/a.onnx" ] &&
+  [[ "$args" == *"https://github.com/Homosanians/bullseye/releases/download/"*"/a.onnx"* ]] && [[ "$args" != *Authorization* ]]; then
+  pass A_build_with_neither_gh_nor_a_token_downloads_the_public_release_asset_without_a_sign_in
+else fail A_build_with_neither_gh_nor_a_token_downloads_the_public_release_asset_without_a_sign_in "exit $code: $out $args"; fi
+
 exit $failed
