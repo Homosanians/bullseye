@@ -847,13 +847,15 @@ public sealed class ReplayApiTests
     public async Task A_cancel_that_meets_an_end_still_waiting_for_room_in_the_queue_leaves_the_replay_one_end()
     {
         await using ControlHostFixture host = await StartAsync();
-        var endTaken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Ai(host).RunReplay = (request, _) => FullQueueThenEnd(request, endTaken);
+        var queueFull = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var sendTheEnd = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Ai(host).RunReplay = (request, _) => FullQueueThenEnd(request, queueFull, sendTheEnd.Task);
         string replayId = (await StartedAsync(host, Span(host))).GetProperty("replayId").GetString()!;
+        await queueFull.Task.WaitAsync(TimeSpan.FromSeconds(30));
         ReplaySessions.Replay replay = Sessions(host).Current!;
 
-        // No socket reads the queue: the AI host's end is taken and waits for room when the user cancels.
-        await endTaken.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        // No socket reads the queue: the AI host's end comes when there is no room for it, and then the user cancels.
+        sendTheEnd.SetResult();
         await Task.Delay(200);
         Assert.True(Sessions(host).Cancel(replayId, "gate"));
 
@@ -1079,8 +1081,8 @@ public sealed class ReplayApiTests
         await Task.Delay(Timeout.Infinite, cancellation);
     }
 
-    // As many batches as the queue holds, then the end, which waits for room.
-    private static async IAsyncEnumerable<ReplayBatch> FullQueueThenEnd(ReplayRequest request, TaskCompletionSource endTaken)
+    // As many batches as the queue holds, then, once <paramref name="sendTheEnd"/> is done, the end.
+    private static async IAsyncEnumerable<ReplayBatch> FullQueueThenEnd(ReplayRequest request, TaskCompletionSource queueFull, Task sendTheEnd)
     {
         await Task.Yield();
         yield return new ReplayBatch { Start = new ReplayStart { Stream = request.Stream }, ReachedUnixMs = request.FromUnixMs };
@@ -1089,7 +1091,8 @@ public sealed class ReplayApiTests
             yield return new ReplayBatch { ReachedUnixMs = request.FromUnixMs + batch };
         }
 
-        endTaken.TrySetResult();
+        queueFull.TrySetResult();
+        await sendTheEnd;
         yield return new ReplayBatch { End = new ReplayEnd { State = ReplayEndStates.Done } };
     }
 
