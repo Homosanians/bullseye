@@ -16,7 +16,7 @@ import { cx } from '../../components/cx';
 import { InfoTip } from '../../components/InfoTip';
 import { Popover } from '../../components/Popover';
 import { SegmentedControl, type SegmentedOption } from '../../components/SegmentedControl';
-import { SettingMark, SettingResetButton } from '../../components/SettingRow';
+import { SettingMark, SettingNote, SettingResetButton } from '../../components/SettingRow';
 import { Switch } from '../../components/Switch';
 import { useFits, useRemeasure } from '../../components/useFits';
 import { useMediaQuery } from '../../components/useMediaQuery';
@@ -83,8 +83,12 @@ export interface RetentionGridProps {
   /**
    * The camera layer only: Global first on the preset row, chosen while the camera holds none of the grid's paths (the
    * cells then show what it inherits). Pressing it hands `onSelect` the return of them all to inheriting, never `onChange`.
+   * A muted line under the track names the preset it inherits (`inherits`), "Global is Standard, set on the Retention
+   * page.", and that preset is not offered again: picking it is following the global rows. Custom always stays, for the
+   * camera's own rows, but under a global Custom, which is Global itself then ("Global is Custom, set on the Retention
+   * page"; a camera's own rows then choose no preset, their marks say them). The track keeps four short words, so it fits a phone whatever the Retention page has.
    */
-  global?: { selected: boolean; onSelect: () => void };
+  global?: { selected: boolean; onSelect: () => void; inherits: PresetName };
 }
 
 type RuleKind = CellRule['kind'];
@@ -185,6 +189,14 @@ export function RetentionGrid({
   };
 
   const presetId = `${base}-preset`;
+  // A camera's own rows that read as the preset it inherits (values kept from before) are its own: Custom, as Global
+  // is not chosen and that preset is Global's.
+  const own = presetOf(grid);
+  const shownPreset: PresetChoice = global?.selected
+    ? 'global'
+    : global !== undefined && own === global.inherits
+      ? 'custom'
+      : own;
   const presetRow = presets && (
     <div className={styles.presets}>
       <span className={styles.presetHead}>
@@ -207,22 +219,32 @@ export function RetentionGrid({
         label={t('retentionGrid.presetLabel')}
         options={[
           ...(global
-            ? [{ value: 'global' as const, label: t('retentionGrid.preset.global') }]
+            ? [
+                {
+                  value: 'global' as const,
+                  label: t('retentionGrid.preset.global'),
+                },
+              ]
             : []),
-          ...PRESET_NAMES.map((name) => ({
+          ...PRESET_NAMES.filter((name) => name !== global?.inherits).map((name) => ({
             value: name,
             label: presetName(name),
             // Custom puts the person's own grid back; off while there is none.
             disabled: name === 'custom' && custom === null,
           })),
         ]}
-        value={global?.selected ? 'global' : presetOf(grid)}
+        value={shownPreset}
         onChange={(name) => {
           if (name === 'global') global?.onSelect();
           else if (name !== 'custom') onChange(presetGrid(name));
           else if (custom !== null) onChange(custom);
         }}
       />
+      {global && (
+        <SettingNote className={styles.presetNote}>
+          {t('retentionGrid.preset.globalIs', { preset: presetName(global.inherits) })}
+        </SettingNote>
+      )}
     </div>
   );
 
