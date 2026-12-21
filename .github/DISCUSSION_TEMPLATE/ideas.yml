@@ -1,12 +1,11 @@
-name: Feature request
-description: Something you want Bullseye to do that it does not do yet.
+title: ""
 labels: [feature]
 body:
   - type: markdown
     attributes:
       value: |
         Check the roadmap first (https://homosanians.github.io/bullseye/roadmap/): it may be planned already.
-        Describe the problem before the solution.
+        Describe the problem before the solution. When a maintainer agrees on what to build, the idea gets an issue.
   - type: textarea
     id: want
     attributes:

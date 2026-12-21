@@ -1,7 +1,10 @@
 # Contributing to Bullseye
 
-Thank you for helping. This page says how to report a bug, how to ask for a feature, how to build and test Bullseye, and
-what a pull request must follow.
+Thank you for helping. This page says where to ask a question, how to report a bug, how to propose a feature, how to
+build and test Bullseye, and what a pull request must follow.
+
+Questions and ideas go to [Discussions](https://github.com/Homosanians/bullseye/discussions). Issues are for bugs,
+camera reports and the work a maintainer has agreed to.
 
 The documentation is at https://homosanians.github.io/bullseye/. Read it before you open an issue: many questions are
 answered under Troubleshooting.
@@ -38,16 +41,23 @@ Clean the log before you post it:
 Bullseye masks secrets in its log, but the masking is not a guarantee. It also keeps your cameras' addresses. Read every
 line you paste. [Logging](docs/src/content/docs/troubleshooting/logging.md) says what the log holds.
 
-## Ask for a feature
+## Ask a question
 
-Open an issue that says:
+Ask in the [Q&A category](https://github.com/Homosanians/bullseye/discussions/categories/q-a) of Discussions: how to set
+something up, or whether Bullseye can do something. Something that worked and broke is a bug: open an issue for it.
+
+## Propose a feature
+
+Start a discussion in the [Ideas category](https://github.com/Homosanians/bullseye/discussions/categories/ideas) that
+says:
 
 - what you want to do, in your own words;
 - why the current behaviour does not do it;
 - how you do it today, if you have a workaround.
 
 Describe the problem before the solution. A feature that is planned may already be on the
-[roadmap](docs/src/content/docs/roadmap.md).
+[roadmap](docs/src/content/docs/roadmap.md). When a maintainer agrees on what to build, the idea gets an issue, and the
+work starts from there.
 
 ## Set up a development environment
 
@@ -152,8 +162,9 @@ Translating through Weblate, for the app's text and the documentation, is planne
 
 ### Before you start
 
-For anything larger than a small fix, open an issue first and say what you plan. That saves you work on a change that
-does not fit.
+**An issue or a discussion comes first.** Link it in the pull request, and wait until a maintainer has agreed there on
+the change and how to make it. A pull request without one may be closed without a review. That saves you work on a
+change that does not fit. Only a small fix needs none: a typo, a broken link, an obvious one-line bug.
 
 Bullseye is under the GNU AGPL, version 3 or later ([LICENSE](LICENSE)); your contribution is under the same licence.
 
@@ -191,7 +202,8 @@ licence may gain an exception for app-store distribution. Nothing of this is dec
 - **One branch per pull request**, cut from the latest `main`. Merge `main` into it when it falls behind; do not rebase
   a branch that is under review.
 - **Open it as a draft** while you are still pushing. Mark it ready for review when it is done: the checks run then.
-- **Describe it**: what changed and why, how you tested it, which checks you ran, and, for a change in the UI,
+- **Describe it**, as the pull request's template asks: the issue or discussion it comes from, what changed and why,
+  how you tested it, which checks you ran, and, for a change in the UI,
   screenshots of both themes. Use the simulated cameras for screenshots, never your own cameras.
 - **Labels** group the release notes, as [.github/release.yml](.github/release.yml) lists them. A maintainer sets them.
 
