@@ -288,7 +288,7 @@ function MarkedPtz() {
 }
 
 /**
- * The one-camera view of a camera whose position is unknown (far too much UI): one small warning dot on the
+ * The one-camera view of a camera whose position is unknown, kept small because a rare internal state should not take screen space: one small warning dot on the
  * PTZ button, on the wide bar and in the phone's row alike, named "PTZ, zones paused", the time to resume in its tooltip only.
  */
 function StuckRight() {
@@ -310,7 +310,7 @@ function StuckRight() {
 }
 
 /**
- * The counter-examples: the zones' status drawn over the picture, a chip under the
+ * The counter-examples, each of which took space for a rare state: the zones' status drawn over the picture, a chip under the
  * camera's name over its own clock; and words and an action for it on the bar.
  */
 function StuckWrong() {

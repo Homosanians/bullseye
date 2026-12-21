@@ -1,3 +1,4 @@
+import { DEVICES_CAMERA_DOCK_MIN_PX } from '../src/breakpoints';
 import { expect, openDevices, test } from './fixtures';
 
 /*
@@ -52,10 +53,10 @@ test('the dashboard count leads to the list of the cameras with alerts, which is
   await expect(page).toHaveURL(/#\/devices$/);
 });
 
-test('at 1280 px with the panel open the badge is the glyph alone and the name stays readable', async ({
+test('at the narrowest window with the panel beside the list the badge is the glyph alone and the name stays readable', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.setViewportSize({ width: DEVICES_CAMERA_DOCK_MIN_PX, height: 800 });
   const table = await openDevices(page);
   await table
     .getByRole('row', { name: /Workshop/ })

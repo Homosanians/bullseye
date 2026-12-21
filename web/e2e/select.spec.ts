@@ -65,15 +65,15 @@ test('the open list stays inside a phone screen', async ({ page }) => {
 });
 
 test('a settings row opens with the keyboard, and Escape closes it again', async ({ page }) => {
-  await page.goto('./#/settings/general');
-  const preset = page.getByRole('combobox', { name: 'Jurisdiction preset' });
+  await page.goto('./#/preferences');
+  const pause = page.getByRole('combobox', { name: 'Pause until' });
 
-  await preset.focus();
+  await pause.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('listbox', { name: 'Jurisdiction preset' })).toBeVisible();
+  await expect(page.getByRole('listbox', { name: 'Pause until' })).toBeVisible();
   await page.keyboard.press('Escape');
 
-  await expect(page.getByRole('listbox', { name: 'Jurisdiction preset' })).toHaveCount(0);
-  await expect(preset).toBeFocused();
-  await expect(preset).toHaveText('No preset');
+  await expect(page.getByRole('listbox', { name: 'Pause until' })).toHaveCount(0);
+  await expect(pause).toBeFocused();
+  await expect(pause).toHaveText('Not paused');
 });

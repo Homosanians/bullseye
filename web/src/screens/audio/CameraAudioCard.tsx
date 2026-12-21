@@ -7,7 +7,7 @@ import { useCameraAudio } from '../../audio/useCameraAudio';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
-import { Problem } from '../AdoptModal';
+import { Problem } from '../Problem';
 import { describeError, type ErrorMessage } from '../errors';
 import styles from './CameraAudioCard.module.css';
 

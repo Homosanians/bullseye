@@ -6,7 +6,7 @@ namespace Bullseye.Ai.Inference;
 
 /// <summary>
 /// One device a model can run on (the seam that keeps the engine out of the callers): it prepares a session's options for its execution provider, or
-/// says why it cannot. ONNX Runtime's CPU execution provider and the OpenVINO plugin are the two today; TensorRT, CUDA,
+/// says why it cannot. ONNX Runtime's CPU execution provider, the OpenVINO plugin and CUDA are the ones today; TensorRT,
 /// MIGraphX or DirectML are one more class each, named in the device order. Tensors in and out, and the decoders, do not
 /// change with the device.
 /// </summary>
@@ -44,6 +44,7 @@ public static class InferenceRuntimes
     public const string Cpu = "cpu";
     public const string OpenVinoCpu = "openvino-cpu";
     public const string OpenVinoGpu = "openvino-gpu";
+    public const string Cuda = "cuda";
 
     /// <summary>The runtime of a device name; null for a name this build does not know.</summary>
     public static IInferenceRuntime? For(string device, DetectorOptions options)
@@ -54,6 +55,7 @@ public static class InferenceRuntimes
             Cpu => new OrtCpuRuntime(),
             OpenVinoCpu => new OpenVinoRuntime(OpenVinoCpu, OrtHardwareDeviceType.CPU, "CPU", options),
             OpenVinoGpu => new OpenVinoRuntime(OpenVinoGpu, OrtHardwareDeviceType.GPU, "GPU", options),
+            Cuda => new CudaRuntime(options),
             _ => null,
         };
     }
@@ -77,6 +79,44 @@ internal sealed class OrtCpuRuntime : IInferenceRuntime
     public string Device => InferenceRuntimes.Cpu;
 
     public void Configure(SessionOptions options, ModelEntry entry) => InferenceRuntimes.Base(options);
+}
+
+/// <summary>
+/// ONNX Runtime's CUDA execution provider on the first GPU the container sees (<c>NVIDIA_VISIBLE_DEVICES</c> picks which). Only the
+/// cuda image carries its library, beside an ONNX Runtime built with CUDA; elsewhere it is refused before anything is loaded. A
+/// container that has the library but no GPU or driver is refused when the provider or the session cannot start, with ONNX
+/// Runtime's reason. cuDNN picks its convolution algorithms by heuristic, not by timing each one: the detector's input size
+/// changes with the camera's shape, and a timed search would run again at each new size.
+/// </summary>
+internal sealed class CudaRuntime(DetectorOptions options) : IInferenceRuntime
+{
+    public string Device => InferenceRuntimes.Cuda;
+
+    public void Configure(SessionOptions sessionOptions, ModelEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(sessionOptions);
+        if (options.CudaLibrary is not { } library || !File.Exists(library))
+        {
+            throw new InferenceRuntimeUnavailableException("This image has no CUDA runtime; the -cuda image has it.");
+        }
+
+        InferenceRuntimes.Base(sessionOptions);
+        try
+        {
+            using var cuda = new OrtCUDAProviderOptions();
+            cuda.UpdateOptions(new Dictionary<string, string> { ["device_id"] = "0", ["cudnn_conv_algo_search"] = "HEURISTIC" });
+            sessionOptions.AppendExecutionProvider_CUDA(cuda);
+        }
+        catch (Exception error) when (error is OnnxRuntimeException or DllNotFoundException or EntryPointNotFoundException)
+        {
+            throw new InferenceRuntimeUnavailableException(Reason(error.Message), error);
+        }
+    }
+
+    /// <summary>ONNX Runtime's message, led by what to do when the reason is the usual one: no NVIDIA driver in the container.</summary>
+    internal static string Reason(string message) => message.Contains("libcuda.so", StringComparison.Ordinal)
+        ? $"No NVIDIA driver reached this container: pass the GPU in through the NVIDIA Container Toolkit. {message}"
+        : message;
 }
 
 /// <summary>

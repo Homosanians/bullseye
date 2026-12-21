@@ -1,0 +1,187 @@
+/* The Faces screen's tabs: the People tab's own are people.module.css. */
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+}
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.head {
+  display: flex;
+  justify-content: flex-end;
+} /* People and lists: cards in a column on a phone, side by side where there is room. */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: var(--space-3);
+}
+.actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+.hint {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+.members {
+  display: flex;
+  flex-direction: column;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.member {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-1) 0;
+}
+.member + .member {
+  border-top: var(--border-width) solid var(--color-border);
+}
+.memberFace {
+  flex: 0 0 auto;
+  width: 40px;
+}
+.memberName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A part of a row's correction that did not take (a matched sample not removed): said on the row, in the danger colour. */
+.failed {
+  color: var(--color-text-danger);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.sightingFace {
+  flex: 0 0 auto;
+  width: 56px;
+}
+
+.bone {
+  margin-bottom: var(--space-2);
+}
+
+.more {
+  align-self: center;
+}
+
+/* Unknown faces: Most seen or Most recent and the time over a grid of
+   square faces, two columns on a phone; the grid leaves the docked panel its room. */
+.unknownView {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.unknownViewDocked {
+  padding-inline-end: var(--size-side-panel);
+}
+
+.unknownTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.openedSheet {
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.openedTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+}
+
+.openedTick {
+  flex: 0 0 auto;
+}
+
+.openedSightingFace {
+  flex: 0 0 auto;
+  width: 48px;
+}
+
+.openedPlayIcon {
+  flex: 0 0 auto;
+  color: var(--color-text-tertiary);
+}
+
+/* On a phone the sheet has no footer of its own: the line and the room are this one's. */
+.openedSheetFoot {
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.photoFace {
+  flex: 0 0 auto;
+  width: 96px;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: var(--radius-control);
+  background: var(--color-surface-chip);
+}
+
+.photoRefused {
+  color: var(--color-text-danger);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+/* A named row's claim and, beside it, the person's sample the name matched. */
+.claimLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.matched {
+  flex: 0 0 auto;
+  width: 24px;
+  border-radius: var(--radius-control);
+}
+
+/* A face's "⋯" with Not <name> and Move to…, and the picker Move opens under it. */
+.faceActions {
+  position: relative;
+  display: inline-flex;
+}
+
+.notForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* The sample the name matched, as large as a sample on a person's card. */
+.notMatched {
+  width: 96px;
+}

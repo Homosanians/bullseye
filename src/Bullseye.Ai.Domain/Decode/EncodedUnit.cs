@@ -23,4 +23,43 @@ public sealed record StreamFormat(string Codec, int Width, int Height, ReadOnlyM
     public const string H264 = "h264";
 
     public const string H265 = "h265";
+
+    // How much wider the picture must be than the stream's pixels to be taken as squeezed into them: below it the two are the
+    // same shape; past the most (a 16:9 picture over 9:16 pixels and the like) it is a turned picture, not a squeeze.
+    private const double MinSqueeze = 1.15;
+    private const double MaxSqueeze = 2.0;
+
+    /// <summary>
+    /// The picture as the camera frames it, when known: the main stream's size. A sub stream may squeeze it into other pixels
+    /// (704 x 576 for a 16:9 picture, with no aspect said in the stream); the analysis frame takes this shape, not the pixels'.
+    /// Null: the stream's own pixels are the shape.
+    /// </summary>
+    public PictureShape? Picture { get; init; }
+
+    /// <summary>
+    /// Height over width of the frame the analysis decodes to. The picture's when it looks like the stream squeezed it: the
+    /// picture is 1.15 to 2 times as wide for its height as the pixels are (a 16:9 picture in 704 x 576 or 640 x 480). Otherwise
+    /// the pixels': the same shape, a narrower picture than the stream (a crop or bars, not a squeeze), or a turned one.
+    /// </summary>
+    public double Aspect
+    {
+        get
+        {
+            double pixels = (double)Height / Width;
+            if (Picture is not { Width: > 0, Height: > 0 } picture)
+            {
+                return pixels;
+            }
+
+            double wider = pixels / picture.Aspect;
+            return wider is >= MinSqueeze and <= MaxSqueeze ? picture.Aspect : pixels;
+        }
+    }
+}
+
+/// <summary>A picture's shape: its width and height, in pixels or any unit with square pixels.</summary>
+public readonly record struct PictureShape(int Width, int Height)
+{
+    /// <summary>Height over width.</summary>
+    public double Aspect => (double)Height / Width;
 }

@@ -2,7 +2,7 @@ import type { Locator, Page } from '@playwright/test';
 import { fontsReady } from './boxes';
 import { expect, test } from './fixtures';
 import { findFlaws } from './flaws';
-import { expectNoSidewaysScroll } from './layout';
+import { expectNoSidewaysScroll, resultsTitle } from './layout';
 
 /*
  * Nothing on the Search screen runs past its box, on a phone and on a desktop: the header row
@@ -110,7 +110,7 @@ for (const size of [
 
       await page.goto('./#/search?tab=events&range=24h&camera=gate');
       const region = page.getByRole('region', { name: 'Events' });
-      await expect(region.getByText(/^[\d,]+\+? results?$/)).toBeVisible();
+      await expect(resultsTitle(region)).toBeVisible();
       await expectFits(page, region, 'the header and the results');
 
       if (size.phone) {
@@ -135,15 +135,16 @@ for (const size of [
         await expectFits(page, region, 'the results as rows');
       }
 
-      // A custom range: its words and Change in the header, then the dialog.
+      // A custom range: its words on the Time button, then its dialog.
       await page.goto(
         `./#/search?tab=events&range=custom&from=${String(NOW.getTime() - 26 * 3_600_000)}&to=${String(NOW.getTime())}&camera=gate`,
       );
-      await expect(region.getByRole('button', { name: 'Change' })).toBeVisible();
+      const time = region.getByRole('button', { name: /^Time: / });
+      await expect(time).toBeVisible();
       await expectFits(page, region, 'the custom range words');
-      await region.getByRole('button', { name: 'Change' }).click();
-      const dialog = page.getByRole('dialog', { name: 'Custom time' });
-      await expect(dialog.getByRole('button', { name: 'Apply' })).toBeVisible();
+      await time.click();
+      const dialog = page.getByRole('dialog', { name: 'Time' });
+      await expect(dialog.getByRole('button', { name: 'Show' })).toBeVisible();
       await expectFits(page, dialog, 'the custom range dialog');
     });
   });

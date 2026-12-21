@@ -467,7 +467,15 @@
 
 .rowKindsPanel {
   width: 100%;
+  /* Holds its controls' hidden inputs too, which are placed against it. */
+  position: relative;
   max-width: var(--size-camera-panel);
+  overflow-x: auto;
+}
+
+/* The panel's rows are drawn as a panel draws them: on a phone they scroll in their own box. */
+.rowKindsPanel > * {
+  min-width: 420px;
 }
 
 .rowKindsPhone {
@@ -532,6 +540,8 @@
   min-height: var(--size-setting-row);
   padding: var(--space-1) var(--space-2);
   border-top: var(--border-width) solid var(--color-border);
+  /* Drawn as on a wide window: on a phone it scrolls in its own box, not the page. */
+  overflow-x: auto;
 }
 
 .choiceInlineControl {
@@ -712,6 +722,7 @@
 
 /* A Don't drawn as it was: plain, never a working control. */
 .doDontSpecimen {
+  overflow-x: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);

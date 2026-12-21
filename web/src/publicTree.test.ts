@@ -1,12 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 
 /*
  * The repository is public: nothing tracked carries a private network of ours, a local user's path,
- * a chat quoted in Russian, or the names of the instruction files coding tools read. Other products' names are
+ * a chat quoted in Russian, or a person's own instructions to a coding tool. Other products' names are
  * noOtherProducts.test.ts's. Each scan lists what it found as path:line, so a failure says where.
  *
  * Literals the private-term commit hook refuses are kept here in rot13 or as escapes, so this file adds none.
@@ -86,8 +85,8 @@ function scan(
 
 const IPV4 = /(?<![\w.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\w]|\.\d)/g;
 
-/** A dotted quad after one of these is a version (a package, a browser in a user agent), not an address. */
-const VERSION_BEFORE = /(?:version\W{0,3}|==|[A-Za-z]\/)$/i;
+/** A dotted quad after one of these is a version (a package, an apt library, a browser in a user agent), not an address. */
+const VERSION_BEFORE = /(?:version\W{0,3}|==|[A-Za-z]\/|\blib[\w.+-]+=)$/i;
 
 /**
  * Four-part numbers that are not addresses, wherever they stand: an X.509 object id, standard section numbers, and the
@@ -119,6 +118,13 @@ const KNOWN_PUBLIC: ReadonlySet<string> = new Set(['8.8.8.8', '8.8.0.0', '93.184
  * installer's private-address check.
  */
 const ADDRESS_RULE_FILES: ReadonlySet<string> = new Set([
+  // The diagnostics redactor and its tests: made-up private addresses and home paths it must hide.
+  'src/Bullseye.Diagnostics/Redaction/TextPatterns.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/FakeSite.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/LeakScanTests.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/RedactorEdgeTests.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/RedactorReviewTests.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/RedactorTests.cs',
   'src/Bullseye.Control.Host/Hosting/LocalAuthority.cs',
   'src/Bullseye.Security/CameraAddresses.cs',
   'src/Bullseye.Control.Host/Adoption/CameraNetwork.cs',
@@ -144,25 +150,6 @@ const ADDRESS_RULE_FILES: ReadonlySet<string> = new Set([
   'web/src/api/mock.ts',
 ]);
 
-/**
- * The SHA-256 of the owner's /24, its first three octets as "a.b.c": the network itself is written nowhere in the
- * tree, this file included, so only its hash can stand here.
- */
-const OWNER_NETWORK_HASH = '0000000000000000000000000000000000000000000000000000000000000000';
-
-/** Three dotted numbers: the /24 part of an address, whole or written as a network ("a.b.c/24"). */
-const PREFIX = /(?<![\w.])(\d{1,3}\.\d{1,3}\.\d{1,3})(?!\d)/g;
-
-/** The /24 prefix on this line that hashes to `hash`, or null. */
-function ownerNetwork(line: string, hash = OWNER_NETWORK_HASH): string | null {
-  if (!/\d\.\d+\.\d/.test(line)) return null;
-  for (const match of line.matchAll(PREFIX)) {
-    const prefix = match[1] ?? '';
-    if (createHash('sha256').update(prefix).digest('hex') === hash) return `${prefix}.`;
-  }
-  return null;
-}
-
 type AddressKind = 'fine' | 'private' | 'public';
 
 function kind(octets: readonly [number, number, number, number]): AddressKind {
@@ -184,7 +171,6 @@ function badAddress(line: string, path: string): string | null {
     const text = match[0];
     if (VERSION_BEFORE.test(line.slice(0, match.index))) continue;
     if (NOT_ADDRESSES.has(text) || KNOWN_PUBLIC.has(text)) continue;
-    if (ownerNetwork(text) !== null) return text; // never, not even in a file about private ranges
     if (ADDRESS_RULE_FILES.has(path)) continue;
     if (kind(match.slice(1, 5).map(Number) as [number, number, number, number]) !== 'fine')
       return text;
@@ -208,7 +194,16 @@ const USER_PATH = new RegExp(
 );
 
 /** The SSH deploy script's test: its stub prints a remote home so the test can see the script hide it. */
-const USER_PATH_FILES: ReadonlySet<string> = new Set(['deploy/lan.test.sh']);
+// The installer's tests, and the diagnostics redactor with its tests: made-up home paths it must hide.
+const USER_PATH_FILES: ReadonlySet<string> = new Set([
+  'deploy/lan.test.sh',
+  'src/Bullseye.Diagnostics/Redaction/TextPatterns.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/FakeSite.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/LeakScanTests.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/RedactorEdgeTests.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/RedactorReviewTests.cs',
+  'tests/Bullseye.Tests.Unit/Diagnostics/Redaction/RedactorTests.cs',
+]);
 
 /* ---------- Cyrillic in comments and docs ---------- */
 
@@ -321,7 +316,14 @@ function ruling(line: string): string | null {
 
 /* ---------- Instruction files ---------- */
 
-const INSTRUCTION_FILES = new RegExp(`\\b(?:${rot13('NTRAGF')}|${rot13('PYNHQR')})\\.md\\b`, 'i');
+/** The one public guide for coding agents is AGENTS.md, in the root. Another tool's file of its own is private. */
+const INSTRUCTION_FILES = new RegExp(`\\b${rot13('PYNHQR')}\\.md\\b`, 'i');
+
+/** A person's own instructions and notes: never tracked, in any folder. */
+const PERSONAL_FILES = new RegExp(
+  `(?:^|/)(?:${rot13('PYNHQR')}(?:\\.local)?\\.md|agents\\.(?:local|override)\\.md)$`,
+  'i',
+);
 
 /* ---------- The scans ---------- */
 
@@ -350,12 +352,17 @@ describe('the public tree', () => {
     expect(scan(ruling)).toBe('');
   }, 300_000);
 
-  test('has our private network in no tracked file, this one and the exempt ones included', () => {
-    expect(scan((line) => ownerNetwork(line), allTexts())).toBe('');
+  test('names no instruction file of one coding tool', () => {
+    expect(scan((line) => line.match(INSTRUCTION_FILES)?.[0] ?? null)).toBe('');
   }, 300_000);
 
-  test('names no instruction file of a coding tool', () => {
-    expect(scan((line) => line.match(INSTRUCTION_FILES)?.[0] ?? null)).toBe('');
+  test("holds nobody's own instructions to a coding tool", () => {
+    const personal = allTexts()
+      .map(({ path }) => path)
+      .filter((path) => PERSONAL_FILES.test(path));
+    expect(personal).toEqual([]);
+    expect(PERSONAL_FILES.test('AGENTS.local.md')).toBe(true);
+    expect(PERSONAL_FILES.test('AGENTS.md')).toBe(false);
   }, 300_000);
 });
 
@@ -372,16 +379,6 @@ describe('the scans', () => {
     expect(hit("fill('10.0.8.20')")).toBe('10.0.8.20');
     expect(hit('host 51.15.0.1')).toBe('51.15.0.1');
     expect(hit('192.168.1.5', 'web/src/screens/adoptScan.test.tsx')).toBeNull();
-  });
-
-  test("find a network by its /24's hash, with or without its last octet", () => {
-    const hash = createHash('sha256').update('10.0.8').digest('hex');
-    expect(ownerNetwork("fill('10.0.8.20')", hash)).toBe('10.0.8.');
-    expect(ownerNetwork('route 10.0.8.0/24', hash)).toBe('10.0.8.');
-    expect(ownerNetwork('route 10.0.8/24', hash)).toBe('10.0.8.');
-    expect(ownerNetwork("const net = '10.0.8.';", hash)).toBe('10.0.8.');
-    expect(ownerNetwork('10.0.80.1 and 110.0.8.1', hash)).toBeNull();
-    expect(ownerNetwork('version 1.2.3.4')).toBeNull();
   });
 
   test('tell a user folder from a route', () => {

@@ -1,16 +1,17 @@
 name: Publish image
 
 # The tags each ref publishes (docs/src/content/docs/installation.md has the same table for users):
-# - a push to main: "edge", "sha-<short sha>", and "main", an alias of edge kept until 0.2;
+# - main, started by hand only: "edge", "sha-<short sha>", and "main", an alias of edge kept until 0.2;
 # - a release tag v1.2.3: "1.2.3", "1.2" and "latest"; "1" as well from 1.0 on;
 # - a prerelease tag v1.2.3-rc.1 or v1.2.3-beta.1: that version and "beta". The metadata action's
 #   flavor "latest=auto" gives "latest" to non-prerelease semver tags alone, and its {{major}} and
 #   {{major}}.{{minor}} patterns give a prerelease its full version, never "1.2".
-# Other "v*" tags do not trigger a build. The repository is private, so the package is private
+# Other "v*" tags do not trigger a build, and a merge to main does not either: the build would load the self-hosted runner's
+# machine for an hour each time. To build main: Actions, Publish image, Run workflow, or `gh workflow run publish.yml`. The repository is private, so the package is private
 # until the owner changes its visibility on GitHub.
 #
 # Where the jobs run: a version tag (a release) runs every job on a GitHub-hosted runner, so a release is built, signed and
-# drafted on a clean machine that holds nothing of the homelab; a push to main keeps the self-hosted runner. The jobs both run
+# drafted on a clean machine that holds nothing of the homelab; a build of main keeps the self-hosted runner. The jobs both run
 # (image, sign, arm64-smoke) choose by github.ref_type; the jobs only a tag runs name ubuntu-24.04. Nothing here reads a
 # folder only the self-hosted runner has. Main builds with GitHub's cache (type=gha); a tag builds with no cache at all, so a
 # release takes nothing from what the self-hosted runner wrote.
@@ -22,6 +23,15 @@ name: Publish image
 #
 # The same job builds the updater sidecar (deploy/updater) as $IMAGE-updater, under the same tags, and the sign job signs both
 # digests; release.json names the updater's (updaterDigest).
+#
+# The GPU images, linux/amd64 only, are the same image with the AI host's GPU runtime added (the Dockerfile's openvino and cuda
+# targets), under the same repository with a suffix: a release tag v1.2.3 pushes "1.2.3-openvino" and "1.2.3-cuda", and the
+# promote job moves "latest-openvino", "1.2-openvino" and so on with the plain tags; release.json names their digests
+# (openvinoDigest, cudaDigest). They build in a job of their own (gpu-image) after the plain image, and each is started once
+# before anything uses it. A GPU image that fails to build or start never fails the release: the plain release ships, that
+# image's digest is null in release.json and its tags do not move. A build of main makes them only when the repository
+# variable BULLSEYE_GPU_IMAGES_ON_MAIN is "on", and then pushes "edge-openvino" and "edge-cuda" alone: the CUDA image is
+# about 3 GB more, too much for every build.
 #
 # Once the repository is public, every pushed digest is signed with cosign, keyless: the job's
 # OIDC token gets a short-lived Sigstore certificate naming this workflow and its ref, so no key is
@@ -38,15 +48,15 @@ name: Publish image
 # manifests BuildKit stores next to each image, which have no tag of their own, so the image
 # would lose its attestations. Until then, remove old tags by hand in the package settings.
 on:
+  workflow_dispatch:
   push:
-    branches: [main]
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-*"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # A build in progress always finishes, so a merge never throws away an image half built on the one runner.
+  # A build in progress always finishes, so a second start never throws away an image half built on the one runner.
   # Only a waiting build is replaced: GitHub keeps the newest pending run in the group and cancels the older one.
   cancel-in-progress: false
 
@@ -60,6 +70,8 @@ env:
 jobs:
   image:
     name: Image - Build and push
+    # By hand from any other branch: nothing to publish, and every other job needs this one.
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
     runs-on: ${{ github.ref_type == 'tag' && 'ubuntu-24.04' || 'self-hosted' }}
     # Two architectures, then the cache export: the build alone took about 40 minutes on the self-hosted runner.
     timeout-minutes: 75
@@ -73,6 +85,8 @@ jobs:
       updater_digest: ${{ steps.updater-build.outputs.digest }}
       version: ${{ steps.version.outputs.version }}
       tags: ${{ steps.meta.outputs.tags }}
+      # The OCI labels, which the GPU images carry too.
+      labels: ${{ steps.meta.outputs.labels }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -179,14 +193,162 @@ jobs:
           provenance: mode=max
           sbom: true
 
+  # The GPU images: the Dockerfile's openvino target (OpenVINO's ONNX Runtime plugin and Intel's GPU compute runtime) and its
+  # cuda target (ONNX Runtime's CUDA build, the CUDA 12 and cuDNN 9 libraries), linux/amd64 only, one leg each, after the plain
+  # image. A version tag pushes "<version>-<variant>", main "edge-<variant>" and nothing else (no sha- or main tags, so the 3 GB
+  # images do not pile up in the registry). Each is then started once, with no GPU: --version must say this build, and the AI
+  # host's self-test must run the default model on the CPU, which also loads the ONNX Runtime library the variant replaced. Only
+  # a leg that passes hands its digest on (an artifact, gpu-digests reads it); a leg that fails stays red, and the release goes on
+  # without that image. A release builds from nothing cached, as the image job does; main keeps a cache scope per variant.
+  gpu-image:
+    name: Image - GPU ${{ matrix.variant }}
+    needs: image
+    if: ${{ !cancelled() && needs.image.result == 'success' && (github.ref_type == 'tag' || vars.BULLSEYE_GPU_IMAGES_ON_MAIN == 'on') }}
+    runs-on: ${{ github.ref_type == 'tag' && 'ubuntu-24.04' || 'self-hosted' }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [openvino, cuda]
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VARIANT: ${{ matrix.variant }}
+      VERSION: ${{ needs.image.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A hosted runner starts with about 20 GB free; the CUDA image's libraries alone are about 3 GB, in the builder and again in
+      # the export. Toolchains the build never uses (it builds inside Docker) are removed first. Never on the self-hosted runner.
+      - name: Free disk space
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      # The same model files as the plain image's, checked the same way.
+      - name: Fetch the detector models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash deploy/fetch-models.sh
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: gpu-tags
+        name: Choose the GPU image's tag
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          if [ "$REF_TYPE" = tag ]; then tag="$VERSION"; else tag=edge; fi
+          echo "tags=$IMAGE:$tag-$VARIANT" >>"$GITHUB_OUTPUT"
+      - id: gpu-build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: ${{ matrix.variant }}
+          platforms: linux/amd64
+          # Pushed by digest alone, with no tag: the tag is added only once the image has started (below), so an image that
+          # fails its start check is never published under a version or edge tag.
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          # The plain image's labels, the version the promote job reads among them.
+          labels: ${{ needs.image.outputs.labels }}
+          build-args: |
+            BULLSEYE_VERSION=${{ needs.image.outputs.version }}
+            BULLSEYE_COMMIT=${{ github.sha }}
+          no-cache: ${{ github.ref_type == 'tag' }}
+          cache-from: ${{ github.ref_type == 'tag' && '' || format('type=gha,scope={0}', matrix.variant) }}
+          cache-to: ${{ github.ref_type == 'tag' && '' || format('type=gha,mode=min,scope={0}', matrix.variant) }}
+          provenance: mode=max
+          sbom: true
+      - name: Start the GPU image once
+        env:
+          DIGEST: ${{ steps.gpu-build.outputs.digest }}
+        run: |
+          ref="$IMAGE@$DIGEST"
+          docker pull --quiet --platform linux/amd64 "$ref" >/dev/null
+          printed="$(docker run --rm --platform linux/amd64 --entrypoint dotnet "$ref" /app/control/Bullseye.Control.Host.dll --version)"
+          [ "$printed" = "$VERSION+$GITHUB_SHA" ] || { echo "::error::--version printed '$printed', not '$VERSION+$GITHUB_SHA'"; exit 1; }
+          kind="$(docker run --rm --platform linux/amd64 --entrypoint printenv "$ref" BULLSEYE_IMAGE_VARIANT)"
+          [ "$kind" = "$VARIANT" ] || { echo "::error::the image says it is '$kind', not $VARIANT"; exit 1; }
+          rc=0
+          self_test="$(docker run --rm --platform linux/amd64 --entrypoint dotnet "$ref" /app/ai/Bullseye.Ai.Host.dll --self-test 2>&1)" || rc=$?
+          [ "$rc" -eq 0 ] && [[ "$self_test" == *"on device cpu"* ]] || { echo "$self_test"; echo "::error::the AI host's self-test failed on the CPU"; exit 1; }
+          echo "$VARIANT: version $printed; $(tail -n 1 <<<"$self_test")"
+          mkdir -p "$RUNNER_TEMP/gpu-digest" && echo "$DIGEST" >"$RUNNER_TEMP/gpu-digest/$VARIANT"
+      # Only now does the image get its tag ("<version>-<variant>", or "edge-<variant>" on main), read back to be that digest.
+      - name: Tag the started GPU image
+        env:
+          DIGEST: ${{ steps.gpu-build.outputs.digest }}
+          TAG: ${{ steps.gpu-tags.outputs.tags }}
+        run: |
+          docker buildx imagetools create --tag "$TAG" "$IMAGE@$DIGEST"
+          got="$(docker buildx imagetools inspect "$TAG" --format '{{.Manifest.Digest}}')" || { echo "::error::$TAG cannot be read back"; exit 1; }
+          [ "$got" = "$DIGEST" ] || { echo "::error::$TAG names $got, not $DIGEST"; exit 1; }
+          echo "$TAG -> $DIGEST"
+      - name: Hand the digest on
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gpu-digest-${{ matrix.variant }}
+          path: ${{ runner.temp }}/gpu-digest/${{ matrix.variant }}
+          if-no-files-found: error
+          retention-days: 1
+      - name: Remove the started image
+        if: always()
+        env:
+          DIGEST: ${{ steps.gpu-build.outputs.digest }}
+        run: |
+          if [ -n "$DIGEST" ]; then docker image rm "$IMAGE@$DIGEST" >/dev/null 2>&1 || true; fi
+          rm -rf "$RUNNER_TEMP/gpu-digest"
+
+  # The GPU images' digests, in one place, so that the signature, release.json and the moving tags all name the same ones: a
+  # digest is here only when its image built and started. Empty for an image not built (main without
+  # BULLSEYE_GPU_IMAGES_ON_MAIN) or one that failed. It runs whatever the GPU legs did, as long as the plain image passed.
+  gpu-digests:
+    name: Image - GPU digests
+    needs: [image, gpu-image]
+    if: ${{ !cancelled() && needs.image.result == 'success' }}
+    runs-on: ${{ github.ref_type == 'tag' && 'ubuntu-24.04' || 'self-hosted' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      openvino_digest: ${{ steps.read.outputs.openvino_digest }}
+      cuda_digest: ${{ steps.read.outputs.cuda_digest }}
+    steps:
+      - name: Start from an empty folder
+        run: rm -rf "$GITHUB_WORKSPACE/gpu-digest"
+      # No artifact at all when no GPU image passed; that is not an error.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: gpu-digest-*
+          path: gpu-digest
+          merge-multiple: true
+      - id: read
+        name: Read the digests
+        run: |
+          for v in openvino cuda; do
+            digest=""
+            if [ -f "$GITHUB_WORKSPACE/gpu-digest/$v" ]; then digest="$(tr -d '[:space:]' <"$GITHUB_WORKSPACE/gpu-digest/$v")"; fi
+            if [ -n "$digest" ] && ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then echo "::error::the $v digest '$digest' is not sha256"; exit 1; fi
+            echo "${v}_digest=$digest" >>"$GITHUB_OUTPUT"
+            echo "$v: ${digest:-not built or not passed}"
+          done
+          rm -rf "$GITHUB_WORKSPACE/gpu-digest"
+
   # The signature of the pushed digest, so that every digest a tag points at is signed. A job of its own, one of the two that may
   # ask for an OIDC token (id-token: write; the release job signs its SHA256SUMS), the token cosign trades for its certificate. Only while the repository is public:
   # keyless signing writes the repository, the ref and the commit to Sigstore's public transparency log (Rekor), so a private
   # repository signs nothing. The cosign release is pinned: the updater verifies with the same major version.
   sign:
     name: Image - Sign
-    needs: image
-    if: github.event.repository.private == false
+    needs: [image, gpu-digests]
+    # !cancelled(): a failed GPU leg upstream must not skip the plain image's signature.
+    if: ${{ !cancelled() && needs.image.result == 'success' && needs.gpu-digests.result == 'success' && github.event.repository.private == false }}
     runs-on: ${{ github.ref_type == 'tag' && 'ubuntu-24.04' || 'self-hosted' }}
     timeout-minutes: 10
     permissions:
@@ -197,6 +359,8 @@ jobs:
     env:
       DIGEST: ${{ needs.image.outputs.digest }}
       UPDATER_DIGEST: ${{ needs.image.outputs.updater_digest }}
+      OPENVINO_DIGEST: ${{ needs.gpu-digests.outputs.openvino_digest }}
+      CUDA_DIGEST: ${{ needs.gpu-digests.outputs.cuda_digest }}
     steps:
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -206,9 +370,13 @@ jobs:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.5
-      # Bullseye's image and the updater's, which the updater verifies before it starts either.
+      # Bullseye's image and the updater's, which the updater verifies before it starts either, and the GPU images that passed.
       - name: Sign the pushed digests
-        run: cosign sign --yes "$IMAGE@$DIGEST" "$IMAGE-updater@$UPDATER_DIGEST"
+        run: |
+          refs=("$IMAGE@$DIGEST" "$IMAGE-updater@$UPDATER_DIGEST")
+          if [ -n "$OPENVINO_DIGEST" ]; then refs+=("$IMAGE@$OPENVINO_DIGEST"); fi
+          if [ -n "$CUDA_DIGEST" ]; then refs+=("$IMAGE@$CUDA_DIGEST"); fi
+          cosign sign --yes "${refs[@]}"
       # GitHub's own provenance attestation, public too: uncomment with "attestations: write" above. Whether a private
       # repository on this plan supports it is not verified; this job runs only when public anyway.
       # - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -249,9 +417,10 @@ jobs:
         run: |
           ref="$IMAGE@$DIGEST"
           docker pull --quiet --platform linux/arm64 "$ref" >/dev/null
-          # The digest names the two-architecture index, which has no architecture of its own in the containerd image store.
-          arch="$(docker image inspect --platform linux/arm64 --format '{{.Architecture}}' "$ref")"
-          [ "$arch" = arm64 ] || { echo "::error::pulled a $arch image, not arm64"; exit 1; }
+          # Asked of a program in the image: the digest names the two-architecture index, which has no architecture of its own,
+          # and the Docker of a hosted runner may be too old for `docker image inspect --platform`.
+          arch="$(docker run --rm --platform linux/arm64 --entrypoint uname "$ref" -m)"
+          [ "$arch" = aarch64 ] || { echo "::error::the image runs as $arch, not aarch64"; exit 1; }
           printed="$(docker run --rm --platform linux/arm64 --entrypoint dotnet "$ref" /app/control/Bullseye.Control.Host.dll --version)"
           [ "$printed" = "$VERSION+$GITHUB_SHA" ] || { echo "::error::--version printed '$printed', not '$VERSION+$GITHUB_SHA'"; exit 1; }
           echo "arm64: version $printed"
@@ -289,8 +458,8 @@ jobs:
   # starts with a dot. While the repository is private, the draft and its assets are private too.
   release-assets:
     name: Release - Assets
-    needs: [image, arm64-smoke]
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && github.event.repository.fork == false && needs.image.result == 'success' && (needs.arm64-smoke.result == 'success' || needs.arm64-smoke.result == 'skipped') }}
+    needs: [image, arm64-smoke, gpu-digests]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && github.event.repository.fork == false && needs.image.result == 'success' && needs.gpu-digests.result == 'success' && (needs.arm64-smoke.result == 'success' || needs.arm64-smoke.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -300,6 +469,8 @@ jobs:
       TAG: ${{ github.ref_name }}
       DIGEST: ${{ needs.image.outputs.digest }}
       UPDATER_DIGEST: ${{ needs.image.outputs.updater_digest }}
+      OPENVINO_DIGEST: ${{ needs.gpu-digests.outputs.openvino_digest }}
+      CUDA_DIGEST: ${{ needs.gpu-digests.outputs.cuda_digest }}
       VERSION: ${{ needs.image.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -323,9 +494,11 @@ jobs:
           min_from="$(sed -n 's/^min-upgrade-from=//p' deploy/release/release.conf)"
           notes_file=()
           if [ -f deploy/release/upgrade-notes.md ]; then notes_file=(--notes-file deploy/release/upgrade-notes.md); fi
-          # The updater image the image job pushed beside Bullseye's (updaterDigest).
+          # The updater image the image job pushed beside Bullseye's (updaterDigest), and the GPU images that built and started
+          # (null for one that did not, so an install on that GPU stays on the CPU image).
           bash deploy/release/make-release-json.sh --version "$VERSION" --channel "$channel" --image "$IMAGE" --image-digest "$DIGEST" \
-            --updater-digest "$UPDATER_DIGEST" --control-facts "$facts/control.json" --media-facts "$facts/media.json" \
+            --updater-digest "$UPDATER_DIGEST" --openvino-digest "${OPENVINO_DIGEST:-none}" --cuda-digest "${CUDA_DIGEST:-none}" \
+            --control-facts "$facts/control.json" --media-facts "$facts/media.json" \
             --compose-file deploy/docker-compose.yml --min-upgrade-from "$min_from" --breaking "$breaking" "${notes_file[@]}" \
             --notes "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" --published "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             >"$assets/release.json"
@@ -366,7 +539,8 @@ jobs:
   release-sign:
     name: Release - Sign the checksums
     needs: release-assets
-    if: github.event.repository.private == false
+    # !cancelled(): a failed GPU leg further up must not skip the checksums' signature.
+    if: ${{ !cancelled() && needs.release-assets.result == 'success' && github.event.repository.private == false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -450,14 +624,16 @@ jobs:
   # has passed: a release never becomes latest before its checks. Each is pointed at the digest the image job pushed and checked,
   # then read back: a tag that does not name that digest fails the job. The registry copies the index; nothing is rebuilt.
   # Once the repository is public it also waits for the signature, so latest never names an unsigned digest; while private the
-  # sign job is skipped, and only then is a skipped signature taken as fine.
+  # sign job is skipped, and only then is a skipped signature taken as fine. The GPU images' moving tags are the same with their
+# suffix (latest-openvino, 1.2-cuda, beta-openvino), each pointed at that image's own digest; an image that did not pass moves
+# none. Every digest is checked before any tag moves; a run stopped half-way is safe to run again.
   # Two version tags never race: one promote runs at a time across refs (a waiting one is never cancelled), and a moving tag that
   # already names a newer version than this one stays where it is (deploy/release/semver-newer.sh), so a late run of an older tag
   # never takes latest back.
   promote:
     name: Release - Move the version's tags
-    needs: [image, release, sign]
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && github.event.repository.fork == false && needs.release.result == 'success' && (needs.sign.result == 'success' || (needs.sign.result == 'skipped' && github.event.repository.private == true)) }}
+    needs: [image, release, sign, gpu-digests]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && github.event.repository.fork == false && needs.release.result == 'success' && needs.gpu-digests.result == 'success' && (needs.sign.result == 'success' || (needs.sign.result == 'skipped' && github.event.repository.private == true)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
@@ -468,6 +644,8 @@ jobs:
       packages: write
     env:
       DIGEST: ${{ needs.image.outputs.digest }}
+      OPENVINO_DIGEST: ${{ needs.gpu-digests.outputs.openvino_digest }}
+      CUDA_DIGEST: ${{ needs.gpu-digests.outputs.cuda_digest }}
       VERSION: ${{ needs.image.outputs.version }}
       TAGS: ${{ needs.image.outputs.tags }}
     steps:
@@ -480,28 +658,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Point the moving tags at the checked digest
-        run: |
-          while IFS= read -r ref; do
-            [ -n "$ref" ] || continue
-            case "$ref" in
-              "$IMAGE":*) ;;
-              *) echo "::error::$ref is not a tag of $IMAGE"; exit 1 ;;
-            esac
-            # The version's own tag is this digest already; a moving tag moves only forward. A tag that does not exist yet has no
-            # version and moves.
-            if [ "$ref" = "$IMAGE:$VERSION" ]; then :
-            else
-              current="$(docker buildx imagetools inspect "$ref" --format '{{json .Image}}' 2>/dev/null \
-                | grep -oE '"org\.opencontainers\.image\.version":"[^"]+"' | head -n 1 | cut -d'"' -f4 || true)"
-              if [ -n "$current" ]; then
-                rc=0; bash deploy/release/semver-newer.sh "$VERSION" "$current" || rc=$?
-                if [ "$rc" -eq 1 ]; then echo "::notice::$ref stays at $current, newer than $VERSION"; continue; fi
-                if [ "$rc" -ne 0 ]; then echo "::error::$ref names version '$current', which cannot be compared"; exit 1; fi
-              fi
-            fi
-            docker buildx imagetools create --tag "$ref" "$IMAGE@$DIGEST"
-            got="$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')"
-            [ "$got" = "$DIGEST" ] || { echo "::error::$ref names $got, not $DIGEST"; exit 1; }
-            echo "$ref -> $DIGEST"
-          done <<<"$TAGS"
+      # deploy/release/promote-tags.sh checks every digest and decides every move before it moves any tag, then moves and reads each
+      # back; a run that stops half-way is safe to run again (re-run the job).
+      - name: Point the moving tags at the checked digests
+        run: bash deploy/release/promote-tags.sh

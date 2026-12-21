@@ -57,11 +57,13 @@ internal static class DetectorRig
 
     /// <summary>
     /// A clip's frames at <paramref name="fps"/>, 640 px wide, as BGR24, decoded by the <c>ffmpeg</c> binary (test only: the
-    /// AI host itself decodes with <c>FfmpegDecoder</c>). Frame <c>i</c> is at <c>i / fps</c> seconds.
+    /// AI host itself decodes with <c>FfmpegDecoder</c>). Frame <c>i</c> is at <c>i / fps</c> seconds after <paramref name="from"/> (the
+    /// Unix epoch when null). With <paramref name="picture"/>
+    /// (the camera's main stream size), the height follows its shape, not the clip's pixels, as a squeezed sub stream is analysed.
     /// </summary>
-    public static IEnumerable<DecodedFrame> Frames(string clip, int fps)
+    public static IEnumerable<DecodedFrame> Frames(string clip, int fps, (int Width, int Height)? picture = null, DateTimeOffset? from = null)
     {
-        (int width, int height) = AnalysisSize(clip);
+        (int width, int height) = picture is { Width: > 0, Height: > 0 } shape ? (640, Even(640.0 * shape.Height / shape.Width)) : AnalysisSize(clip);
         var start = new ProcessStartInfo(Ffmpeg ?? "ffmpeg")
         {
             RedirectStandardOutput = true,
@@ -100,7 +102,7 @@ internal static class DetectorRig
                     break;
                 }
 
-                yield return new DecodedFrame(DateTimeOffset.UnixEpoch.AddMilliseconds(index * 1000.0 / fps), width, height, bgr, new GreyPlane(0, 0, ReadOnlyMemory<byte>.Empty));
+                yield return new DecodedFrame((from ?? DateTimeOffset.UnixEpoch).AddMilliseconds(index * 1000.0 / fps), width, height, bgr, new GreyPlane(0, 0, ReadOnlyMemory<byte>.Empty));
             }
 
             process.WaitForExit();
@@ -133,9 +135,10 @@ internal static class DetectorRig
         process.WaitForExit();
         int width = int.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture);
         int height = int.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
-        int scaled = (int)Math.Round(640.0 * height / width / 2) * 2;
-        return (640, scaled);
+        return (640, Even(640.0 * height / width));
     }
+
+    private static int Even(double height) => (int)Math.Round(height / 2) * 2;
 
     private static string? FindFfmpeg()
     {

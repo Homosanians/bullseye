@@ -156,6 +156,7 @@ import { InfoBesideSpecimen } from './InfoBesideSpecimen';
 import { LiveGridFillSpecimen } from './LiveGridFillSpecimen';
 import { LiveStepSpecimen } from './LiveStepSpecimen';
 import { CameraPickerSpecimen } from './CameraPickerSpecimen';
+import { FitSpecimen } from './FitSpecimen';
 import { ModalActionsSpecimen } from './ModalActionsSpecimen';
 import { ThemeMenuSpecimen } from './ThemeMenuSpecimen';
 import { TopBarOrderSpecimen } from './TopBarOrderSpecimen';
@@ -562,6 +563,7 @@ const NAV: readonly { group: string; items: readonly [string, string][] }[] = [
       ['case-clips', "A case's clips"],
       ['case-clip-head', "A case clip's head"],
       ['case-player', "A case's player"],
+      ['content-fits', 'Content fits its container'],
       ['info-beside', 'An (i) beside what it explains'],
       ['picture-swap', 'Picture swap'],
       ['trick-play', 'Drag preview'],
@@ -915,6 +917,7 @@ export function DesignSystemPage() {
         <LabelBudgetPattern />
         <TitleCountPattern />
         <SurfaceRadiusPattern />
+        <ContentFitsPattern />
         <ModalActionsPattern />
         <ModeSchedulePattern />
         <ModeAutotrackPattern />
@@ -4227,6 +4230,18 @@ function SurfaceRadiusPattern() {
   );
 }
 
+function ContentFitsPattern() {
+  return (
+    <Block
+      id="content-fits"
+      title="Content fits its container"
+      rule="Nothing is drawn past its container, nothing is cut without a way to read it, and words keep at least 4 px from a drawn edge (layout.md, Words and their containers). Checked with long names and with every text a third longer, as another language makes it."
+    >
+      <FitSpecimen />
+    </Block>
+  );
+}
+
 function ModalActionsPattern() {
   return (
     <Block
@@ -4291,8 +4306,8 @@ function ModeTokensPattern() {
   return (
     <Block
       id="mode-tokens"
-      title="Settings, Modes: switch from Home Assistant"
-      rule="Settings › Modes, Switch from Home Assistant (patterns/settings.md, Modes): for admins, a Table of the mode tokens in three columns that fit a phone (Name with Made and by whom under it, Last used or Never, Revoke), each with Revoke, a red ConfirmAction that names the token and asks first, Cancel focused; New token in the card's footer opens a Modal with the name (Home Assistant to start with) and Create, busy while Bullseye answers, a taken name said under the field. On success it closes and the secret is shown once, in a Modal of its own with Copy and the three addresses; closing it drops the secret, and Bullseye keeps only its hash. A token reads and switches the mode and nothing else. Don't: the secret shown again, in the list or anywhere after that dialog."
+      title="Settings, Modes: automation tokens"
+      rule="Settings › Modes, Automation tokens (patterns/settings.md, Modes): for admins, a Table of the mode tokens in three columns that fit a phone (Name with Made and by whom under it, Last used or Never, Revoke), each with Revoke, a red ConfirmAction that names the token and asks first, Cancel focused; New token in the card's footer opens a Modal with the name (empty to start with, the admin names it) and Create, busy while Bullseye answers, a taken name said under the field. On success it closes and the secret is shown once, in a Modal of its own with Copy and the three addresses; closing it drops the secret, and Bullseye keeps only its hash. A token reads and switches the mode and nothing else. Don't: the secret shown again, in the list or anywhere after that dialog."
     >
       <ModeTokensSpecimen />
     </Block>
@@ -4378,7 +4393,7 @@ function PhoneRowPattern() {
     <Block
       id="phone-row"
       title="One camera on a phone"
-      rule="On a phone held upright one camera is the picture at the full width with nothing over it, one fixed row (live: the speaker, Hold to talk, PTZ, LQ/HQ and “⋯”; Playback: the speaker, −10s, play/pause, +10s, the speed and “⋯”, with no empty slot), then the time scroller standing up in the rest of the height. The scroller's playhead stands still a fifth from its top and the tape moves under the finger; its pill shows the time, and nothing lies on the tape over its event cards. Each event beside the scale is a card, one button as high as its picture (16:9, --size-phone-card-picture wide): the picture, then the kind's glyph and name in bold, the time to the second and how long it lasted (on the grid, the camera too); a tap plays from the start less the pre-roll; the card the playhead is in is marked with the accent edge on its tint; events that would overlap fold into one card that says how many and their kinds. One head row stands above the tape: All and a chip for each kind with events (at most three, the most frequent, fewer where the row is narrow), the event filter last, then the calendar, one Live (pressed while live, Back to live in Playback) and zoom out and in. PTZ puts a panel in the scroller's place: Click to move and Pick a target as chips, the notice line, the round pad with zoom beside it and the presets as chips. Full screen, Talk settings, clip, case, camera settings, debug and help are rows of the “⋯” sheet, and in Playback Quality and PTZ too. Don't: two Live controls. Don't: buttons floating over the tape. Don't: a bare picture with no words, too small to hit. 2026-12-08 and 2026-12-09; patterns/live-timeline.md, One camera is, top to bottom, and The standing scroller."
+      rule="On a phone held upright one camera is the picture at the full width with nothing over it, one fixed row (live: the speaker, Hold to talk, PTZ, LQ/HQ and “⋯”; Playback: the speaker, −10s, play/pause, +10s, the speed and “⋯”, with no empty slot), then the time scroller standing up in the rest of the height. A finger on the scroller or its event cards only scrolls it, the picture plays on, and a tap plays. The playhead rests a fifth from the top, its pill with the time; scrolled out of view it leaves a pill at the edge that brings it back, and dragged itself it takes the picture along. Nothing lies over the event cards. Each event beside the scale is a card, one button as high as its picture (16:9, --size-phone-card-picture wide): the picture, then the kind's glyph and name in bold, the time to the second and how long it lasted (on the grid, the camera too); a tap plays from the start less the pre-roll; the card the playhead is in is marked with the accent edge on its tint; events that would overlap fold into one card that says how many and their kinds. One head row stands above the tape: All and a chip for each kind with events (at most three, the most frequent, fewer where the row is narrow), the event filter last, then the calendar, one Live (pressed while live, Back to live in Playback) and zoom out and in. PTZ puts a panel in the scroller's place: Click to move and Pick a target as chips, the notice line, the round pad with zoom beside it and the presets as chips. Full screen, Talk settings, clip, case, camera settings, debug and help are rows of the “⋯” sheet, and in Playback Quality and PTZ too. Don't: a scroll that takes the picture along. Don't: two Live controls. Don't: buttons floating over the tape. Don't: a bare picture with no words, too small to hit. See patterns/live-timeline.md, One camera is, top to bottom, and The standing scroller."
     >
       <PhonePlayerSpecimen />
     </Block>
@@ -4462,8 +4477,8 @@ function StillFallbackPattern() {
   return (
     <Block
       id="still-small-empty"
-      title="A small picture slot with no picture"
-      rule="StillImage with no picture (PR 467): at 96 px and wider the slot says the camera and the time, and a moment with no recording says so. Narrower (a face at 56 or 72 px, a list member's 40 px), the words would be cut to a letter or two, so the slot shows one muted glyph, centred (ImageOff, or VideoOff for no recording); its words stay its accessible name. The slot measures itself (a container query), so every caller gets this at any size. Don't: the words squeezed into a small slot."
+      title="A picture slot with no picture"
+      rule="StillImage with no picture (PR 467): at 96 px and wider the slot says the camera and the time, and a moment with no recording says so. Narrower (a face at 56 or 72 px, a list member's 40 px), the words would be cut to a letter or two, so the slot shows one muted glyph, centred (ImageOff, or VideoOff for no recording); its words stay its accessible name. The slot measures itself (a container query), so every caller gets this at any size. A caller with its own chips on the picture's corners (the timeline strip: kind badge, +N) or its words beside it passes overlaid: the slot is drawn as a picture, on the thumbnail's dark base with a muted glyph and the time chip at the bottom right, and writes no words. Don't: the words squeezed into a small slot, or run under the kind badge and +N."
     >
       <StillFallbackSpecimen />
     </Block>

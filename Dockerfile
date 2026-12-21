@@ -2,7 +2,8 @@
 # The one Bullseye image: the media core, the control plane, the AI host with its models and the web app, under a small
 # supervisor (deploy/supervisor.sh). The build stages run on the build machine's own architecture
 # and cross-publish, so a second architecture needs no emulation; the final stage has no RUN for
-# the same reason. Only linux/amd64 is built and published until the repository is public.
+# the same reason. The default target (final) is that image, for linux/amd64 and linux/arm64. Two more targets add a GPU runtime
+# for the AI host, linux/amd64 only: openvino (Intel GPUs) and cuda (NVIDIA GPUs); see the end of this file.
 #
 # The base images are pinned by exact tag and digest (the digest is of the multi-architecture
 # index). Dependabot (.github/dependabot.yml) proposes new ones; to update by hand, read the
@@ -179,9 +180,102 @@ EOF
 FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.401@sha256:e70cdb7f80b0348f5cb85f19a8f670fca061f033d57eed12fa003d58b0e06317 AS models
 RUN --mount=type=bind,target=/context bash /context/deploy/fetch-models.sh --stage /context /out
 
+# The GPU images' parts, built only for the openvino and cuda targets (docker build --target openvino|cuda; publish.yml builds
+# them for linux/amd64 alone). The default image never reads these stages, so it neither waits for nor holds any of them.
+#
+# The OpenVINO plugin execution provider: the package Intel.ML.OnnxRuntime.EP.OpenVINO at the version Directory.Packages.props
+# pins (the one the AI host's plugin registration is tested with; NuGet checks the package's signature), restored on its own
+# and copied whole: the plugin, the OpenVINO runtime with its CPU, GPU and NPU plugins, and TBB. It has no linux-arm64 build.
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.403@sha256:de4fe90a98845d75910b9769662465c84de1a934665c431279d1382b2bddc02b AS openvino-ep
+WORKDIR /p
+COPY Directory.Packages.props ./
+RUN <<'EOF'
+set -eu
+cat >ep.csproj <<'XML'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+  <ItemGroup><PackageReference Include="Intel.ML.OnnxRuntime.EP.OpenVINO" /></ItemGroup>
+</Project>
+XML
+NUGET_PACKAGES=/nuget dotnet restore ep.csproj --runtime linux-x64
+test "$(ls /nuget/intel.ml.onnxruntime.ep.openvino | wc -l)" = 1
+native="$(echo /nuget/intel.ml.onnxruntime.ep.openvino/*/runtimes/linux-x64/native)"
+mkdir -p /out/openvino /out/licenses/openvino
+cp -a "$native"/. /out/openvino/
+test -s /out/openvino/libonnxruntime_providers_openvino_plugin.so
+mv /out/openvino/third-party-programs.txt /out/licenses/openvino/
+cat >/out/licenses/openvino/SOURCE.txt <<TXT
+The OpenVINO execution provider plugin for ONNX Runtime and the OpenVINO runtime it bundles, from the NuGet package
+Intel.ML.OnnxRuntime.EP.OpenVINO $(basename "$(dirname "$(dirname "$(dirname "$native")")")") (MIT; https://www.nuget.org/packages/Intel.ML.OnnxRuntime.EP.OpenVINO).
+OpenVINO is under the Apache License 2.0 (https://github.com/openvinotoolkit/openvino); the third-party notices it ships are in
+third-party-programs.txt beside this file. The files are used as published; nothing was changed.
+TXT
+EOF
+
+# Intel's GPU compute runtime (OpenCL and Level Zero), which OpenVINO's GPU plugin needs to see an Intel GPU: two lines of it,
+# so that every Intel GPU OpenVINO supports is covered.
+# - The current one, for Xe graphics on: 11th-generation Core (Tiger Lake) and later, N100 and the other Alder Lake-N, Arc.
+# - The legacy1 one (24.35), Intel's frozen line for the older graphics (Skylake to Ice Lake);
+#   its packages are named apart (-legacy1, IGC 1.x) so the two install side by side.
+# Each .deb is Intel's GitHub release asset, checked against its SHA-256 (the release pages list them). To update: take the
+# newest compute-runtime release and the IGC release its notes name, copy their .deb names and SHA-256, build the openvino
+# image and start it on an Intel machine: the AI host's log must name openvino-gpu as the detector's device.
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.403@sha256:de4fe90a98845d75910b9769662465c84de1a934665c431279d1382b2bddc02b AS intel-gpu
+RUN <<'EOF'
+set -eu
+mkdir /debs
+while read -r url sha; do
+  [ -n "$url" ] || continue
+  file="/debs/$(basename "$url")"
+  curl -fsSL -o "$file" "$url"
+  echo "$sha  $file" | sha256sum -c -
+done <<'LIST'
+https://github.com/intel/compute-runtime/releases/download/26.44.40734.8/intel-opencl-icd_26.44.40734.8-0_amd64.deb 9d54a23957cb695a9602d389e70d124b3734331a732e7e20074bb6894e221d22
+https://github.com/intel/compute-runtime/releases/download/26.44.40734.8/libze-intel-gpu1_26.44.40734.8-0_amd64.deb 9e0a335ffeee6d38974b275d074ef2a95c48ddddbd507af810418857278e8142
+https://github.com/intel/compute-runtime/releases/download/26.44.40734.8/libigdgmm12_22.10.2_amd64.deb 053fceadb84a1d2f9a30a0d1bc9b16424b3f1a90cc49900fcd80aadcf25c8a4d
+https://github.com/intel/intel-graphics-compiler/releases/download/v2.43.9/intel-igc-core-2_2.43.9+23453_amd64.deb 552916f771d8ec69a04e88f7c5a760f29c9cb2302dbf721ebde2144eae94817f
+https://github.com/intel/intel-graphics-compiler/releases/download/v2.43.9/intel-igc-opencl-2_2.43.9+23453_amd64.deb aec09bf2e1f30f6bfb79597a42b3f7d9935c5835c5cfbf863f28ceff48fc88d6
+https://github.com/intel/compute-runtime/releases/download/24.35.30872.36/intel-opencl-icd-legacy1_24.35.30872.36_amd64.deb bbe71e4f414259e06a10cde72c29a2bd78d41b2bb2f6f8463b1806797fe66e85
+https://github.com/intel/compute-runtime/releases/download/24.35.30872.36/intel-level-zero-gpu-legacy1_1.5.30872.36_amd64.deb 40dfbd15ab62de036a00824b304a2aa1fa2d81ad60ef83da09cfe3c5a80c429f
+https://github.com/intel/intel-graphics-compiler/releases/download/igc-1.0.17537.24/intel-igc-core_1.0.17537.24_amd64.deb c1e1ecdfe2064c047c552651cfdcdafc504f2033afafba65654338b880048b67
+https://github.com/intel/intel-graphics-compiler/releases/download/igc-1.0.17537.24/intel-igc-opencl_1.0.17537.24_amd64.deb dd016400f87fa2b6a9fa9fbcca7eb4a2629174a29de679709f9bec5cede88b0e
+LIST
+EOF
+
+# ONNX Runtime built with CUDA 12.8, at the same version as the Microsoft.ML.OnnxRuntime package the AI host is built with:
+# the GitHub release's linux-x64-gpu_cuda12 tarball, checked against its SHA-256. CUDA 12, not the NuGet GPU package's CUDA 13:
+# CUDA 12.8 runs on NVIDIA drivers from 525 on (CUDA's minor-version compatibility) and on Maxwell and Pascal cards, which
+# CUDA 13 drops. The cuda image replaces the AI host's CPU-only libonnxruntime.so with this one (the same C API, so the
+# managed package is unchanged) and adds the CUDA provider beside it. TensorRT's provider is left out: it needs TensorRT.
+# To update: change ORT_CUDA_VERSION with the Microsoft.ML.OnnxRuntime version in Directory.Packages.props (the build checks
+# they match) and copy the tarball's SHA-256 from the release's asset list.
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0.403@sha256:de4fe90a98845d75910b9769662465c84de1a934665c431279d1382b2bddc02b AS ort-cuda
+ARG ORT_CUDA_VERSION=1.30.0
+ARG ORT_CUDA_SHA256=f9886932ee7bb0b4d3fcab736a392d4ff5efaa0672b47f19f0cec03437cf64f1
+# NVIDIA's apt keyring package for Ubuntu 24.04, checked against the SHA-256 its repository lists; apt then checks the packages.
+ARG CUDA_KEYRING_SHA256=d2a6b11c096396d868758b86dab1823b25e14d70333f1dfa74da5ddaf6a06dba
+COPY Directory.Packages.props /p/
+RUN <<'EOF'
+set -eu
+grep -qF "<PackageVersion Include=\"Microsoft.ML.OnnxRuntime\" Version=\"$ORT_CUDA_VERSION\" />" /p/Directory.Packages.props \
+  || { echo "ORT_CUDA_VERSION $ORT_CUDA_VERSION is not the Microsoft.ML.OnnxRuntime version of Directory.Packages.props" >&2; exit 1; }
+name="onnxruntime-linux-x64-gpu_cuda12-$ORT_CUDA_VERSION"
+curl -fsSL -o /tmp/ort.tgz "https://github.com/microsoft/onnxruntime/releases/download/v$ORT_CUDA_VERSION/$name.tgz"
+echo "$ORT_CUDA_SHA256  /tmp/ort.tgz" | sha256sum -c -
+mkdir /x /out /out/ort /out/licenses /out/licenses/onnxruntime-cuda
+tar -xzf /tmp/ort.tgz -C /x --strip-components=1
+cp /x/lib/libonnxruntime.so."$ORT_CUDA_VERSION" /out/ort/libonnxruntime.so
+cp /x/lib/libonnxruntime_providers_shared.so /x/lib/libonnxruntime_providers_cuda.so /out/ort/
+cp /x/LICENSE /x/ThirdPartyNotices.txt /out/licenses/onnxruntime-cuda/
+echo "ONNX Runtime $ORT_CUDA_VERSION built with CUDA 12: https://github.com/microsoft/onnxruntime/releases/download/v$ORT_CUDA_VERSION/$name.tgz" \
+  >/out/licenses/onnxruntime-cuda/SOURCE.txt
+curl -fsSL -o /out/cuda-keyring.deb https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb
+echo "$CUDA_KEYRING_SHA256  /out/cuda-keyring.deb" | sha256sum -c -
+EOF
+
 # The ASP.NET runtime image, not a chiseled or globalization-invariant one: the account store
 # normalises user names with ICU and refuses to start without it, so ICU stays in the image.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.14@sha256:de0ee358cdd672f7017a003bed21e9ac9ed48a27c922a59b18175b6e82fa7fee AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.14@sha256:de0ee358cdd672f7017a003bed21e9ac9ed48a27c922a59b18175b6e82fa7fee AS app
 # The .NET images ship the unprivileged user "app" with this id.
 ARG APP_UID=1654
 # The build stage's version, as the image's OCI label too (publish.yml sets the same through its metadata labels).
@@ -233,3 +327,54 @@ HEALTHCHECK --interval=120s --timeout=10s --start-period=40s --start-interval=5s
   CMD ["dotnet", "/app/control/Bullseye.Control.Host.dll", "--health"]
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/app/supervisor.sh"]
+
+# The GPU images, linux/amd64 only (the parts above have no arm64 build): the default image with the detector's GPU runtime
+# added, built with --target openvino or --target cuda and published as the version's tag with -openvino or -cuda after it.
+# Unlike the default image they have a RUN (apt): they are built only for the build machine's own architecture, so it runs
+# natively. Without the GPU they start and detect on the CPU like the default image; the AI host logs each device it passed
+# over, with the reason (no GPU passed in, no driver), at its first load of a model.
+#
+# OpenVINO, for Intel GPUs (and Intel CPUs, where it is faster than ONNX Runtime's own CPU provider): the plugin and its runtime
+# in /app/openvino, and Intel's compute runtime with the OpenCL loader through apt. The device order tries the GPU, then
+# OpenVINO on the CPU, then ONNX Runtime's CPU provider. The GPU is passed in with /dev/dri and its render group
+# (deploy/docker-compose.yml).
+FROM app AS openvino
+ARG APP_UID=1654
+USER root
+RUN --mount=type=bind,from=intel-gpu,source=/debs,target=/debs \
+    apt-get update \
+ && apt-get install --no-install-recommends --yes ocl-icd-libopencl1 /debs/*.deb \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=openvino-ep --chown=0:0 /out/openvino /app/openvino
+COPY --from=openvino-ep --chown=0:0 /out/licenses /app/licenses
+ENV BULLSEYE_IMAGE_VARIANT=openvino \
+    BULLSEYE_OPENVINO_EP_LIBRARY=/app/openvino/libonnxruntime_providers_openvino_plugin.so \
+    BULLSEYE_AI_DEVICES=openvino-gpu,openvino-cpu,cpu
+USER ${APP_UID}
+
+# CUDA, for NVIDIA GPUs: ONNX Runtime's CUDA 12 build in place of the CPU-only one, with the CUDA runtime, cuBLAS, cuRAND and
+# cuDNN 9 from NVIDIA's apt repository, pinned. The driver (libcuda) is the host's: the NVIDIA Container Toolkit mounts it when
+# the GPU is passed in (deploy/docker-compose.yml), and the variables below ask it for the compute libraries only. The device
+# order tries CUDA, then the CPU. The build checks that the CUDA provider finds every library it links but the driver's.
+FROM app AS cuda
+ARG APP_UID=1654
+USER root
+RUN --mount=type=bind,from=ort-cuda,source=/out/cuda-keyring.deb,target=/tmp/cuda-keyring.deb \
+    dpkg -i /tmp/cuda-keyring.deb \
+ && apt-get update \
+ && apt-get install --no-install-recommends --yes \
+      cuda-cudart-12-8=12.8.90-1 libcublas-12-8=12.8.5.5-1 libcurand-12-8=10.3.9.90-1 libcudnn9-cuda-12=9.29.0.40-1 \
+ && rm -rf /var/lib/apt/lists/*
+COPY --from=ort-cuda --chown=0:0 /out/ort/ /app/ai/
+COPY --from=ort-cuda --chown=0:0 /out/licenses /app/licenses
+RUN missing="$(ldd /app/ai/libonnxruntime_providers_cuda.so | awk '/not found/ { print $1 }' | grep -vx 'libcuda.so.1' || true)" \
+ && { [ -z "$missing" ] || { echo "the CUDA provider does not find: $missing" >&2; exit 1; }; } \
+ && ldconfig -p | grep -q 'libcudnn.so.9 ' || { echo "cuDNN 9 is not on the library path" >&2; exit 1; }
+ENV BULLSEYE_IMAGE_VARIANT=cuda \
+    BULLSEYE_AI_DEVICES=cuda,cpu \
+    NVIDIA_VISIBLE_DEVICES=all \
+    NVIDIA_DRIVER_CAPABILITIES=compute,utility
+USER ${APP_UID}
+
+# The default image, last so that a plain `docker build .` builds it: CPU only, linux/amd64 and linux/arm64.
+FROM app AS final

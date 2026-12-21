@@ -1,6 +1,6 @@
 # Bullseye design system
 
-Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, with our own tokens, components and icons. Light matches dark.
+Sleek, dense, quiet: a dark-first NVR interface with its own tokens, components and icons. Light matches dark.
 
 **To look at it: open `index.html` in this folder** (a double click; no server). It shows every token and component, drawn by the app's own code, in light and dark. Rebuild it after changing a token or a component: `npm run ds:build` in `web/`.
 
@@ -52,11 +52,13 @@ Sleek, dense, quiet: a dark-first NVR interface in the manner of the reference, 
 25. **A text link ends with its words**: no "›" or ">" after a link's text; the words say where it goes ("Module settings", "Detection settings"). A breadcrumb's "›" between places stays ("Intelligence › Detection"). **Do:** "Module settings". **Don't:** "Module settings ›".
 26. **A component only for what its components.md row says**. Check the "Use for" column before using one; a value that does not fit it gets the component that does, or a new one proposed. **Do:** "Woken by" as Always or "When woken by" with the sources ticked under it (`AloneOrSome`). **Don't:** an exclusive option ("Always") inside a multi-select (`Select` `multiple`) among values that combine.
 27. **A shortcut is the keycap's character first, the key's place only for a non-Latin layout** (the Playback keys did nothing on the Russian layout). Match a letter or sign with `shortcutKey(event)`: `event.key` when it is one ASCII character (a German "+", a French ",", a Dvorak letter mean what the keycap shows); only a non-ASCII character (Russian "д") falls back to `event.code`, read as on a US keyboard. A named key (Insert, a dead key) is no shortcut. Space, Enter, Escape and the arrows stay on `event.key`; a text field still keeps its keys. **Do:** `shortcutKey(event) === ','`: the French "," (on the M key) and the Russian "б" both step a frame. **Don't:** `event.code === 'Comma'`: on French AZERTY the "," key does nothing and the ";" key steps a frame.
+28. **Content fits its container**: nothing past its edge, nothing cut without a way to read it, words at least 4 px from a drawn edge, with the longest name and a language a third longer ([layout.md](layout.md#words-and-their-containers)). **Do:** five choices on two lines on a phone. **Don't:** "Custom" hanging over the card's edge.
 
 ## Checks before a UI change is done
 
 - `npx vitest run src/styles` (tokens in sync, the guard, contrast) and the touched components' tests.
 - A token or a component changed: `npm run ds:build`, and look at `index.html`.
+- `npm run e2e:build`, then `npx playwright test flawSweep designSystemPage --project=desktop`: no flaw on any screen; a new screen is added to its list.
 - Look at it in both themes at 360, 768, 1280 and 1920 px wide (layout.md); nothing scrolls sideways but strips and tables.
 - Keyboard: every control reachable, a visible focus ring, Escape closes the innermost layer.
 - Review against the list in [components.md](components.md#review-checklist).

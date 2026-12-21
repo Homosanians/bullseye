@@ -30,7 +30,7 @@ import s from './phonePlayerSpecimen.module.css';
 
 /*
  * One camera on a phone held upright, v4 (live-timeline.md, "One camera is, top to bottom", the
- * fixed rows of live and Playback, the playhead that stands still and the PTZ panel; owner,
+ * fixed rows of live and Playback, the scale a finger scrolls and the PTZ panel; owner,
  * 2026-12-07 and 2026-12-08). A drawing at a phone's width of the layout and of the patterns it
  * removed. Sample picture, no camera's footage.
  */

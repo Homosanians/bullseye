@@ -33,6 +33,8 @@ import { TileTabs } from '../components/TileTabs';
 import { Toast, ToastRow } from '../components/Toast';
 import { areaHref } from './areas';
 import { SettingsGallery } from './SettingsGallery';
+import adoptStyles from './adopt.module.css';
+import logStyles from './logs.module.css';
 import styles from './screens.module.css';
 
 /**
@@ -254,7 +256,7 @@ function BaseGallery() {
             <div className={styles.stack}>
               <div className={cx(styles.row, styles.stretch)}>
                 <Skeleton shape="block" width={96} height={54} />
-                <span className={styles.logSkeletonText}>
+                <span className={logStyles.logSkeletonText}>
                   <Skeleton width="60%" />
                   <Skeleton width="40%" />
                 </span>
@@ -279,7 +281,7 @@ function BaseGallery() {
             setWideOpen(false);
           }}
         >
-          <p className={styles.intro}>
+          <p className={adoptStyles.intro}>
             A modal for a picture: --size-modal-wide, 720 px at most and never wider than the
             screen.
           </p>
@@ -293,7 +295,7 @@ function BaseGallery() {
             setModalOpen(false);
           }}
         >
-          <p className={styles.intro}>A modal with the scrim over the whole viewport.</p>
+          <p className={adoptStyles.intro}>A modal with the scrim over the whole viewport.</p>
           <ModalActions>
             <Button
               block

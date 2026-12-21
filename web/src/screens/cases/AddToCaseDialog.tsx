@@ -18,7 +18,7 @@ import { fromZoneInput, KEPT_LINE, refusalOf, toZoneInput, type FieldName } from
 import { useZoneClock } from '../useZoneClock';
 import { browserZone } from '../zoneClock';
 import { AROUND_MS, type ClipRange } from '../timeline/rangeSelect';
-import styles from './cases.module.css';
+import addToCaseStyles from './addToCase.module.css';
 import { chooseQuality, qualityWords, readKept, type Kept } from './clipQualities';
 
 const NEW_CASE = 'new';
@@ -198,20 +198,20 @@ export function AddToCaseDialog({
   return (
     <Modal title="Add to case" onClose={onClose}>
       <form
-        className={styles.addForm}
+        className={addToCaseStyles.addForm}
         aria-label="Add to case"
         onSubmit={(event) => {
           event.preventDefault();
           void add();
         }}
       >
-        <p className={styles.hint}>
+        <p className={addToCaseStyles.hint}>
           {cameraName}, {shownStream === 'main' ? 'HQ' : 'LQ'}.{' '}
           {shown.reason !== 'own' &&
             `${qualityWords(t, shownStream, shown.reason === 'partial' ? 'spanWhole' : 'spanOnly')} `}
           {KEPT_LINE}
         </p>
-        <div className={styles.timesRow}>
+        <div className={addToCaseStyles.timesRow}>
           <TextInput
             label="Start"
             type="datetime-local"
@@ -235,11 +235,11 @@ export function AddToCaseDialog({
         </div>
         {/* Said only where it is not this browser's own zone, which needs no saying. */}
         {clock.timeZone !== browserZone() && (
-          <p className={styles.hint} data-testid="clip-zone">
+          <p className={addToCaseStyles.hint} data-testid="clip-zone">
             {`Times are the server’s: ${clock.timeZone} (${clock.zoneName(range?.startMs ?? playheadMs)}).`}
           </p>
         )}
-        <div className={styles.field}>
+        <div className={addToCaseStyles.field}>
           <Select
             label="Case"
             options={options}
@@ -250,7 +250,7 @@ export function AddToCaseDialog({
               setCaseId(event.target.value);
             }}
           />
-          {errors.case && <p className={styles.fieldError}>{errors.case}</p>}
+          {errors.case && <p className={addToCaseStyles.fieldError}>{errors.case}</p>}
         </div>
         {caseId === NEW_CASE && (
           <TextInput
@@ -272,8 +272,8 @@ export function AddToCaseDialog({
             setNote(event.target.value);
           }}
         />
-        {loadFailure && <p className={styles.fieldError}>{loadFailure}</p>}
-        <ErrorAlert className={styles.alert}>{failure}</ErrorAlert>
+        {loadFailure && <p className={addToCaseStyles.fieldError}>{loadFailure}</p>}
+        <ErrorAlert className={addToCaseStyles.alert}>{failure}</ErrorAlert>
         <ModalActions>
           <Button block onClick={onClose}>
             Cancel
@@ -316,7 +316,7 @@ export function AddedToast({
 }) {
   return createPortal(
     // Not a ToastRegion: that is role "status", and the page already has its one status region.
-    <div aria-live="polite" data-toasts="" className={styles.toastCorner}>
+    <div aria-live="polite" data-toasts="" className={addToCaseStyles.toastCorner}>
       {added && (
         <Toast title={`Added to ${added.title}`} dismissAfterMs={TOAST_MS} onDismiss={onDismiss}>
           <ToastRow done>

@@ -519,7 +519,9 @@ export function SelectField({
     >
       {leadingIcon && <Icon icon={leadingIcon} size="sm" className={styles.leading} />}
       <button ref={ref} type="button" className={cx(styles.trigger, className)} {...button}>
-        <span className={styles.value}>{shown}</span>
+        <span className={styles.value} title={typeof shown === 'string' ? shown : undefined}>
+          {shown}
+        </span>
       </button>
       <Icon icon={ChevronDown} size="sm" className={styles.chevron} />
       {children}

@@ -89,7 +89,13 @@ test('every item of the bottom bar goes where it says, and More holds the rest',
   for (const area of ['Cases', 'Settings', 'Logs', 'System']) {
     await bar(page).getByRole('button', { name: 'More' }).tap();
     const sheet = page.getByRole('dialog', { name: 'More' });
-    await expect(sheet.getByRole('link')).toHaveText(['Cases', 'Settings', 'Logs', 'System']);
+    await expect(sheet.getByRole('link')).toHaveText([
+      'Cases',
+      'Settings',
+      'Logs',
+      'System',
+      'Preferences',
+    ]);
     // The sheet covers the bar while it is open.
     const covered = await page.evaluate(() => {
       const nav = document.querySelector('nav')?.getBoundingClientRect();
@@ -112,7 +118,7 @@ test('More has the account: the theme, and Sign out', async ({ page }) => {
   await bar(page).getByRole('button', { name: 'More' }).tap();
   const sheet = page.getByRole('dialog', { name: 'More' });
 
-  await expect(sheet.getByText('Signed in as Admin')).toBeVisible();
+  await expect(sheet.getByText('Administrator')).toBeVisible();
   const before = await page.evaluate(() => document.documentElement.dataset.theme ?? '');
   // The theme is a menu of System, Light and Dark: open it, then pick the one not in force.
   await sheet.getByRole('button', { name: /^Theme: / }).tap();
@@ -282,10 +288,13 @@ test('the one-camera view is stacked: the picture and its rows, the scroller sta
   await expect(scale).toHaveAttribute('aria-valuetext', /^Playback, /);
   await expectNoSidewaysScroll(page, 'one camera, playback');
 
-  // Drag to scrub: the marker follows the finger, and the picture seeks on release.
-  await page.mouse.move(box.x + box.width * 0.15, box.y + box.height * 0.6);
+  // Drag the playhead to scrub: down is into the past, and the picture seeks on release.
+  const playhead = await page.getByTestId('playhead').boundingBox();
+  if (!playhead) throw new Error('no playhead');
+  const line = playhead.y + playhead.height / 2;
+  await page.mouse.move(box.x + box.width * 0.15, line);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.15, box.y + box.height * 0.8, { steps: 4 });
+  await page.mouse.move(box.x + box.width * 0.15, line + box.height * 0.15, { steps: 4 });
   const scrubbed = Number(await scale.getAttribute('aria-valuenow'));
   expect(scrubbed).toBeLessThan(picked);
   await page.mouse.up();

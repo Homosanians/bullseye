@@ -24,7 +24,7 @@ import { Readings, SoftLink, type Reading } from '../../components/Readings';
 import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { TextInput } from '../../components/TextInput';
 import { codecWords } from '../../video/codecs';
-import { Problem } from '../AdoptModal';
+import { Problem } from '../Problem';
 import { CameraAudioCard } from '../audio/CameraAudioCard';
 import { CameraClockCard, CameraSettingsContext } from './CameraClockCard';
 import { CameraEventsCard } from './CameraEventsCard';
@@ -41,7 +41,7 @@ import { takeLinkLogin } from '../streamLogin';
 import { describeError, type ErrorMessage } from '../errors';
 import { RECORDING_MODE_LABEL, statusLabel } from '../format';
 import { LiveTile } from '../LiveTile';
-import screenStyles from '../screens.module.css';
+import adoptStyles from '../adopt.module.css';
 import { RelativeTime } from './RelativeTime';
 import type { CameraHealth } from './deviceFilters';
 import styles from './devices.module.css';
@@ -498,7 +498,7 @@ function TrustNewCertificateDialog({
 
   return (
     <Modal title="Trust the new certificate?" onClose={onClose}>
-      <p className={`${screenStyles.intro} ${screenStyles.textSm}`}>
+      <p className={`${adoptStyles.intro} ${adoptStyles.textSm}`}>
         {changedAgain
           ? 'The camera changed its certificate again since this window opened. Check this one.'
           : `${device.name} presents another HTTPS certificate than the one you trusted.`}{' '}
@@ -507,15 +507,15 @@ function TrustNewCertificateDialog({
         shows.
       </p>
       {trusted !== null && (
-        <section aria-label="Trusted certificate" className={screenStyles.certificateSide}>
-          <h3 className={`${screenStyles.certificateHeading} ${screenStyles.textSm}`}>
+        <section aria-label="Trusted certificate" className={adoptStyles.certificateSide}>
+          <h3 className={`${adoptStyles.certificateHeading} ${adoptStyles.textSm}`}>
             Trusted certificate
           </h3>
           <CertificateFacts certificate={trusted} label="Old SHA-256 fingerprint" />
         </section>
       )}
-      <section aria-label="New certificate" className={screenStyles.certificateSide}>
-        <h3 className={`${screenStyles.certificateHeading} ${screenStyles.textSm}`}>
+      <section aria-label="New certificate" className={adoptStyles.certificateSide}>
+        <h3 className={`${adoptStyles.certificateHeading} ${adoptStyles.textSm}`}>
           New certificate
         </h3>
         <CertificateFacts certificate={shown} label="New SHA-256 fingerprint" />
@@ -581,8 +581,8 @@ function RenameDialog({
 
   return (
     <Modal title="Rename camera" onClose={onClose}>
-      <form onSubmit={submit} noValidate className={screenStyles.fields}>
-        <p className={`${screenStyles.intro} ${screenStyles.textSm}`}>
+      <form onSubmit={submit} noValidate className={adoptStyles.fields}>
+        <p className={`${adoptStyles.intro} ${adoptStyles.textSm}`}>
           The name is how this camera is shown everywhere. Its recordings and settings stay.
         </p>
         <TextInput
@@ -727,8 +727,8 @@ function ReplaceLoginDialog({
 
   return (
     <Modal title={`Replace the login of ${device.name}`} onClose={onClose}>
-      <form onSubmit={submit} noValidate className={screenStyles.fields} aria-describedby={introId}>
-        <p id={introId} className={`${screenStyles.intro} ${screenStyles.textSm}`}>
+      <form onSubmit={submit} noValidate className={adoptStyles.fields} aria-describedby={introId}>
+        <p id={introId} className={`${adoptStyles.intro} ${adoptStyles.textSm}`}>
           Give the camera&apos;s stream addresses and its login. A login typed into a link is taken
           out of it and kept apart. The recorder keeps them sealed and never shows them again.
         </p>
@@ -751,7 +751,7 @@ function ReplaceLoginDialog({
             takeLoginOut(field, form);
           }}
         />
-        <Status className={`${screenStyles.wizardNote} ${screenStyles.textSm}`}>{loginNote}</Status>
+        <Status className={`${adoptStyles.wizardNote} ${adoptStyles.textSm}`}>{loginNote}</Status>
         {failure && <Problem ref={alert} message={failure} />}
         <ModalActions>
           <Button block onClick={onClose}>

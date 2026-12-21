@@ -204,6 +204,7 @@ public sealed class RecheckRunner
         {
             Away = away,
             StopOnModelSwitch = true,
+            Picture = _liveFormat(job.CameraId)?.Picture,
         };
         ReplayEnd? end = null;
         _worker.RecheckStarted();

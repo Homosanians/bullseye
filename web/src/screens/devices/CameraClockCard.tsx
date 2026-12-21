@@ -8,7 +8,7 @@ import { CompactRows } from '../../components/SettingRow';
 import { Status } from '../../components/Status';
 import { KeyValueList, type KeyValueItem } from '../../components/SidePanel';
 import { formatDateTime } from '../../time/boxTime';
-import { Problem } from '../AdoptModal';
+import { Problem } from '../Problem';
 import { describeError, type ErrorMessage } from '../errors';
 import { ChoiceSetting } from '../settings/fields';
 import timeStyles from '../settings/time.module.css';

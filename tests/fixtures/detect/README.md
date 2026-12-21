@@ -48,3 +48,20 @@ BULLSEYE_TEST_MODELS=<folder with the shipped .onnx files> dotnet test tests/Bul
 Without the model files, the clips or `ffmpeg` (on the PATH, or `BULLSEYE_FFMPEG`), the test is skipped with the reason.
 After a deliberate change of model, decoder or tracker, record again with `BULLSEYE_GOLDEN_RECORD=1` and have the owner check
 the new tracks by eye against the clips in the PR.
+
+## The short-pass bench
+
+`ShortPassBench` measures how many short crossings (a person in view for a second or two) become events, and how many events
+match nothing that crossed. It runs one camera's footage through the real pipeline under each variant: every detector rate the
+set asks for, in the clips' own pixels and, when the set names the camera's picture, in that shape (a squeezed sub stream).
+
+A set is a folder outside git: the clips and a `passes.json` that lists, on one timeline in seconds, where each clip starts and
+every crossing of the labels it covers. The format is in the summary of `PassSet` in `ShortPassBench.cs`. Footage that shows
+people stays out of git, so only public clips may ever be given to CI; with no set, or no ffmpeg, it is skipped.
+
+```powershell
+$env:BULLSEYE_TEST_MODELS = "<folder with the model files>"; $env:BULLSEYE_SHORT_PASSES = "<set folder>"; dotnet test tests/Bullseye.Tests.Component --filter "FullyQualifiedName~ShortPassBench" --logger "console;verbosity=detailed"
+```
+
+It prints, per variant, the passes caught, the events that matched none, and the times of the passes missed. A set's optional
+`floor` (a share, 0 to 1) fails the run when a variant catches less.

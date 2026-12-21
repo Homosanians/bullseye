@@ -85,8 +85,12 @@ What it does, in order:
    holds the Docker socket, which gives it full control of Docker on the server, so the default
    is no. It asks only for a release that has the updater, and then pulls the updater's image too,
    checked as the image is. [Updating](./updating.md#the-updater) says what the updater does.
-9. It reports an Intel, AMD or NVIDIA GPU when it finds one, and configures none: this version
-   runs detection on the CPU.
+9. On an x86-64 server with a GPU, it offers the release's GPU image (chosen before the image is
+   pulled): the `-cuda` image for an NVIDIA GPU when Docker has the NVIDIA Container Toolkit, the
+   `-openvino` image for an Intel GPU. It then writes `BULLSEYE_VARIANT` into `.env` and turns on
+   the GPU's block in the compose file (for Intel, with the render node's group). Without the
+   toolkit, with another GPU, or with a release that has no image for it, it says why and installs
+   the CPU image. [Hardware](./hardware.md#gpu-images) has the details.
 10. It starts Bullseye with `docker compose up --detach` and prints the address to open and the
     command that shows the setup code.
 
@@ -110,6 +114,7 @@ only on a server where you cannot install cosign. The script prints a warning sa
 | `--dir <folder>` | The install folder, `/opt/bullseye` unless set: an absolute path without `.` or `..` parts. It must be empty or not exist yet |
 | `--version <X.Y.Z>` | The release to install. `latest`, the default, is the newest stable release. A beta is installed only by its name, such as `--version 0.2.0-beta.1` |
 | `--updater yes` or `no` | Answers the updater question |
+| `--gpu auto`, `intel`, `nvidia` or `none` | Which GPU image to install. `auto`, the default, offers the one for the GPU it finds; `intel` or `nvidia` insists, and stops before writing anything when that GPU, its toolkit or its image is missing; `none` installs the CPU image. With `--yes` and `auto`, the GPU image is taken without asking (the NVIDIA one is about 3 GB larger) |
 | `--address <IPv4>` | The server's address for its certificate, in place of the one it finds |
 | `--skip-signature-check` | Turns tamper protection off: neither the files nor the image are verified. Only for a server where cosign cannot be installed |
 | `--yes` | Asks nothing and takes the defaults. Needed where the script has no terminal to ask on |
@@ -194,6 +199,9 @@ Then add your cameras under **Devices › Add camera**.
   user has to turn push on again on each device.
 - `share-link.key` signs the share links of cases. **Losing it breaks every share link**; new links
   work again.
+- `plain-http.key` seals the cookies of browsers signed in over
+  [plain HTTP](#plain-http-on-the-local-network), and is there only once that was used. Losing it
+  signs those browsers out.
 
 `logs.sqlite` in `/data` holds the [event log and the audit log](./logs.md), and the faces Bullseye
 has seen. Losing it breaks no feature: the server makes a new, empty one. The event history, the
@@ -244,9 +252,9 @@ that limit.
 
 ## HTTPS and the certificate
 
-Bullseye serves HTTPS on container port 8443 and redirects plain HTTP from 8080 to it. The one
-exception is the address cameras send their events to by Basic Notification, which the server
-answers over plain HTTP; see [Camera events](./camera-events.md#how-events-reach-the-server).
+Bullseye serves HTTPS on container port 8443 and redirects plain HTTP from 8080 to it, unless you
+turn on [plain HTTP](#plain-http-on-the-local-network). The one exception is the address cameras
+send their events to by Basic Notification, which the server answers over plain HTTP; see [Camera events](./camera-events.md#how-events-reach-the-server).
 
 - **Ports.** The compose file maps 443 to 8443 and 80 to 8080. To publish other ports, set
   `BULLSEYE_HTTPS_PUBLISH` and `BULLSEYE_HTTP_PUBLISH` in `.env`; the compose file passes the HTTPS
@@ -278,7 +286,8 @@ answers over plain HTTP; see [Camera events](./camera-events.md#how-events-reach
   `BULLSEYE_TLS_KEY=/certs/privkey.pem` (or put the key in the first file). The paths are inside
   the container, and the files must be readable by user id 1654. They are read at start: restart
   the server after renewing them. The log warns within 30 days of the end.
-- The server sends no HSTS header.
+- With its own certificate the server sends no HSTS header. With yours (`BULLSEYE_TLS_CERT`) it does,
+  so a browser that opened it by HTTPS once uses nothing else for a year, unless plain HTTP is on.
 - `BULLSEYE_HTTPS_PORT` and `BULLSEYE_HTTP_PORT` (in `.env`) move the container's own ports;
   change the right-hand side of `ports:` in `docker-compose.yml` with them. A port that is taken
   stops the start with exit code 2, and the message says which.
@@ -291,6 +300,35 @@ answers over plain HTTP; see [Camera events](./camera-events.md#how-events-reach
   installation sets it, and the compose file does not pass it on.
 - **Push notifications** need a certificate that each phone and browser trusts. See
   [Notifications › Push notifications](./notifications.md#push-notifications).
+
+### Plain HTTP on the local network
+
+For a device that cannot use the server's certificate, such as a wall tablet or a TV, the app can
+open over plain HTTP too. It is off by default. Set `BULLSEYE_PLAIN_HTTP=1` in `.env`, run
+`docker compose up --detach`, and open `http://<address of the machine>/` (with the port, when
+`BULLSEYE_HTTP_PUBLISH` is not 80). HTTPS stays as it is, on its own port.
+
+- **Nothing is protected on the way.** Anyone who can read the traffic on your network sees the
+  password and the video. The sign-in page says so. To be rid of the browser's warning alone, trust
+  the server's certificate instead (above).
+- **Only private addresses are served:** `10.x`, `172.16.x` to `172.31.x`, `192.168.x`, `169.254.x`,
+  the machine itself, and IPv6 `fc00::/7` and `fe80::/10`. Anyone else is sent to HTTPS. Do not
+  forward the port from the internet all the same: where Docker or a router replaces the visitor's
+  address with its own, a stranger looks like your network. On Docker's own (bridge) network that can
+  happen to IPv6 visitors without any forwarding: there, block the port from the internet in the
+  machine's firewall.
+- **What needs HTTPS:** push notifications, Talk (the browser gives no microphone), and keeping a
+  wall screen awake (set the device itself never to sleep). Fast
+  playback and scrubbing show fewer pictures a second, as the browser's own decoder needs HTTPS too.
+- **The two sign-ins are separate:** signed in over HTTPS, you sign in once more over HTTP, and the
+  one over HTTP, if somebody copies it, does not open HTTPS. A copied password does, so use a user
+  with few permissions on such a device. Losing `plain-http.key` in the key directory signs out the
+  browsers signed in over HTTP, and nothing else.
+- **Links made there are plain too:** an invite or a share link made while you use Bullseye over HTTP
+  starts with `http://`, unless the [public address](./network.md#public-address) is set.
+- **With your own certificate** (`BULLSEYE_TLS_CERT`), a browser that opened the server by its name
+  over HTTPS goes on using HTTPS until it opens it over HTTPS once more with plain HTTP on.
+- It cannot be used with `BULLSEYE_PROXY=1`.
 
 ## Names
 

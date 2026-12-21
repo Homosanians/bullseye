@@ -90,8 +90,12 @@ export function SwitchRow({
     const words = (
       <>
         <span className={list.text}>
-          <span className={list.name}>{label}</span>
-          <span className={list.detail}>{detail}</span>
+          <span className={list.name} title={label}>
+            {label}
+          </span>
+          <span className={list.detail} title={detail}>
+            {detail}
+          </span>
         </span>
         {meta !== undefined && meta !== '' && <span className={list.meta}>{meta}</span>}
       </>

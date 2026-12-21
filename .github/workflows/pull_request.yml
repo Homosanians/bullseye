@@ -156,7 +156,7 @@ jobs:
       # shellcheck: installed here when the self-hosted runner lacks it. Warnings and errors fail; notes such as "no expansion in
       # single quotes" (the commands smoke.sh runs inside the container) do not.
       - name: Check the shell scripts
-        run: command -v shellcheck >/dev/null || (sudo -n true 2>/dev/null && sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck) || { echo "::error::Install shellcheck on the self-hosted runner (sudo needs a password here)"; exit 1; }; shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh deploy/e2e.sh deploy/fetch-models.sh deploy/fetch-models.test.sh deploy/lan.sh deploy/lan.test.sh deploy/version-check.test.sh deploy/publish-workflow.test.sh deploy/release/make-release-json.sh deploy/release/make-release-json.test.sh deploy/release/semver-newer.sh deploy/release/semver-newer.test.sh deploy/install.sh deploy/install.test.sh deploy/updater/updater.sh deploy/updater/updater.test.sh tools/gate/measure-1f.sh tools/gate/measure-1f.test.sh tools/gate/gate-common.sh tools/gate/measure-1g.sh tools/gate/measure-1g.test.sh tools/gate/measure-1h.sh tools/gate/measure-1h.test.sh tools/gate/check-1h.sh tools/gate/check-1h.test.sh
+        run: command -v shellcheck >/dev/null || (sudo -n true 2>/dev/null && sudo apt-get update && sudo apt-get install --yes --no-install-recommends shellcheck) || { echo "::error::Install shellcheck on the self-hosted runner (sudo needs a password here)"; exit 1; }; shellcheck --severity=warning deploy/supervisor.sh deploy/smoke.sh deploy/e2e.sh deploy/fetch-models.sh deploy/fetch-models.test.sh deploy/lan.sh deploy/lan.test.sh deploy/version-check.test.sh deploy/publish-workflow.test.sh deploy/release/make-release-json.sh deploy/release/make-release-json.test.sh deploy/release/semver-newer.sh deploy/release/semver-newer.test.sh deploy/release/promote-tags.sh deploy/release/promote-tags.test.sh deploy/install.sh deploy/install.test.sh deploy/updater/updater.sh deploy/updater/updater.test.sh tools/gate/measure-1f.sh tools/gate/measure-1f.test.sh tools/gate/gate-common.sh tools/gate/measure-1g.sh tools/gate/measure-1g.test.sh tools/gate/measure-1h.sh tools/gate/measure-1h.test.sh tools/gate/check-1h.sh tools/gate/check-1h.test.sh
       # How fetch-models.sh reads models.json and which model the build takes: no network, no Docker.
       - name: Test the model fetch script
         run: bash deploy/fetch-models.test.sh
@@ -176,6 +176,9 @@ jobs:
       # The SemVer comparison that keeps latest, X.Y, X and beta from going back to an older version.
       - name: Test the release version comparison
         run: bash deploy/release/semver-newer.test.sh
+      # How the promote job moves the moving tags of a release and its GPU images: docker stubbed with a fake registry.
+      - name: Test the tag promotion
+        run: bash deploy/release/promote-tags.test.sh
       # How install.sh checks a release and writes .env: curl, docker, uname, id and ip stubbed, a fake root. No network, no Docker.
       - name: Test the install script
         run: bash deploy/install.test.sh
@@ -245,8 +248,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          # The runner keeps npm's cache on its own disk; GitHub's copy is hundreds of megabytes to download.
+          package-manager-cache: false
       - name: Install the web app's test tools
         working-directory: web
         run: npm ci --ignore-scripts
@@ -284,8 +287,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          # The runner keeps npm's cache on its own disk; GitHub's copy is hundreds of megabytes to download.
+          package-manager-cache: false
       - name: Install
         run: npm ci --ignore-scripts
       # ESLint, then the Prettier check. The type-aware rules hold the whole TypeScript program: tsc alone takes about
@@ -299,7 +302,8 @@ jobs:
     name: Web - Test
     if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
-    timeout-minutes: 30
+    # The unit tests take more than 20 minutes on the runner.
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: web
@@ -310,8 +314,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          # The runner keeps npm's cache on its own disk; GitHub's copy is hundreds of megabytes to download.
+          package-manager-cache: false
       - name: Install
         run: npm ci --ignore-scripts
       # Includes the check that web/src/styles/tokens.css still equals design-system/tokens.css.
@@ -347,8 +351,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: web/package-lock.json
+          # The runner keeps npm's cache on its own disk; GitHub's copy is hundreds of megabytes to download.
+          package-manager-cache: false
       - name: Install
         run: npm ci --ignore-scripts
       - name: Install the Playwright browser

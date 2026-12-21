@@ -49,8 +49,13 @@ for (const { width, height, cameras } of [
       });
     }
 
+    // A row of a camera known by name: newer rows may still come in over the first one.
     const camera = names[0] ?? '';
-    await rows.first().getByRole('button', { name: /Play$/ }).click();
+    await rows
+      .filter({ has: page.getByTestId('feed-camera').getByText(camera, { exact: true }) })
+      .first()
+      .getByRole('button', { name: /Play$/ })
+      .click();
     await expect(page).toHaveURL(/#\/live\/[\w-]+\?at=\d+$/);
     await expect(page.getByRole('heading', { level: 2, name: camera })).toBeVisible();
   });

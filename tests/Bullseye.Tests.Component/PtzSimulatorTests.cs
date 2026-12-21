@@ -157,8 +157,10 @@ public sealed class PtzSimulatorTests : IDisposable
 
         await TestAsync(rig);
 
+        // No position and no picture to compare: nothing confirmed the turn, so it is not counted as moving, and said so.
         PtzCapabilities caps = rig.Store.Capabilities(CameraId)!;
-        Assert.True(caps.CanMove);
+        Assert.False(caps.CanMove);
+        Assert.True(caps.NotSeenToMove);
         Assert.False(caps.CanReportPosition);
         Assert.False(caps.CanAbsolute);
         Assert.True(caps.CanSavePreset);

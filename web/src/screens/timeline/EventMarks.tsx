@@ -475,6 +475,7 @@ export function EventMarksMenu({ hidden, onToggle, events, inView, scale }: Even
   const [open, setOpen] = useState(false);
   const groups = useMemo(() => markGroups(events), [events]);
   const checked = useMemo(() => markChecked(groups, hidden), [groups, hidden]);
+  const { t } = useTranslation('core');
   const counts = useMemo(() => {
     if (inView === undefined) return null;
     const found = new Map<string, number>();
@@ -511,7 +512,8 @@ export function EventMarksMenu({ hidden, onToggle, events, inView, scale }: Even
     }
   };
   const unticked = hiddenKindCount(groups, hidden);
-  const name = unticked > 0 ? `Event marks, ${String(unticked)} hidden` : 'Event marks';
+  const name =
+    unticked > 0 ? t('eventMarks.titleHidden', { count: unticked }) : t('eventMarks.title');
   return (
     <>
       <button
@@ -536,14 +538,14 @@ export function EventMarksMenu({ hidden, onToggle, events, inView, scale }: Even
       </button>
       {open && (
         <ScrollerPopover
-          title="Event marks"
+          title={t('eventMarks.title')}
           anchor={button}
           fallback={scale}
           onClose={() => {
             setOpen(false);
           }}
           titleAfter={
-            <InfoTip about="Event marks" placement="bottom">
+            <InfoTip about={t('eventMarks.title')} placement="bottom">
               <DrawnKey />
             </InfoTip>
           }
@@ -556,13 +558,13 @@ export function EventMarksMenu({ hidden, onToggle, events, inView, scale }: Even
                   apply(new Set());
                 }}
               >
-                Show all
+                {t('eventMarks.showAll')}
               </Button>
             ) : undefined
           }
         >
           <CheckboxTree
-            label="Event marks"
+            label={t('eventMarks.title')}
             items={items}
             checked={checked}
             tickParents

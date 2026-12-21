@@ -23,8 +23,8 @@ export function DeletedCamerasSpecimen() {
       bad={{
         example: (
           <p className={styles.caption}>
-            Gate, Dune, nvt-3 (offline), Bakery (offline): live tiles of cameras that no
-            longer exist.
+            Gate, Dune, nvt-3 (offline), Bakery (offline): live tiles of cameras that no longer
+            exist.
           </p>
         ),
         why: 'deleted cameras as more tiles of the live grid, offline for ever, with a LIVE that leads nowhere.',

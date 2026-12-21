@@ -46,6 +46,8 @@ export function takesHandle(
 /** What the window can show: nothing later than now, and not much before the oldest footage. */
 export interface Bounds {
   nowMs: number;
+  /** The share of the window that may lie above now: a phone's scale has now a little way down. */
+  leadShare?: number;
   /** The start of the oldest footage, or null while it is not known. */
   oldestMs: number | null;
   /** The furthest back when the oldest footage is not known. */
@@ -59,7 +61,7 @@ export interface Bounds {
 export function clampWindow(topMs: number, spanMs: number, bounds: Bounds): number {
   const oldest = bounds.oldestMs ?? bounds.nowMs - bounds.horizonMs;
   const lowest = oldest - spanMs / 10 + spanMs;
-  return clampTop(Math.max(topMs, lowest), bounds.nowMs);
+  return clampTop(Math.max(topMs, lowest), bounds.nowMs + (bounds.leadShare ?? 0) * spanMs);
 }
 
 /**

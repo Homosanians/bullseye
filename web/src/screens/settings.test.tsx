@@ -362,6 +362,21 @@ test('Save is on while something is unsaved; it sends only what changed, with th
   expect(calls.filter((call) => call === 'GET api/v1/health')).toHaveLength(2);
 });
 
+test('Enter in a field saves, on a page with several fields too', async () => {
+  window.location.hash = '#/settings/system';
+  const user = userEvent.setup();
+  const { calls } = renderSettings();
+  const form = await system();
+  await type(user, form, DAYS, '14');
+
+  await user.keyboard('{Enter}');
+
+  expect(await screen.findByText('Settings saved')).toBeInTheDocument();
+  expect(patches(calls)).toEqual([
+    'PATCH api/v1/settings {"values":{"logs.event_days":14},"revision":1}',
+  ]);
+});
+
 test('edits in several sections are one save: the bar counts them all and sends them together', async () => {
   window.location.hash = '#/settings/system';
   const user = userEvent.setup();

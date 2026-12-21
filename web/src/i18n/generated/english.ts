@@ -133,9 +133,16 @@ export const english = {
       licence: 'Licensed under AGPL-3.0-or-later',
       label: 'Open source',
     },
+    networkFacts: {
+      plainHttp: 'Plain HTTP',
+      plainHttpOn: 'On, for the local network only',
+      plainHttpOff: 'Off',
+    },
     signIn: {
       title: 'Sign in',
       createTitle: 'Create the admin account',
+      notProtected:
+        'This connection is not protected: others on your network could read your password and see the video. Open Bullseye over HTTPS to avoid it.',
       createHelp: 'This server has no account yet. The one you make now can do everything on it.',
       setupCode: 'Setup code',
       setupCodeHelp:
@@ -1213,6 +1220,7 @@ export const english = {
       stepBackSaid: 'Step back {step}.',
       controlsOf: 'Controls of {name}',
       qualityMarked: 'Picture quality, {why}',
+      more: 'More controls',
     },
     playerWheel: {
       speed: '{name}: speed {speed}.',
@@ -1910,6 +1918,25 @@ export const english = {
       marksFailed: 'Event marks could not be loaded.',
       marksTooMany: 'Too many events to mark; narrow the time.',
       footageFailed: 'The footage could not be loaded. Trying again.',
+      toolbar: 'Timeline',
+      backToLive: 'Back to live',
+      zoomOut: 'Zoom out',
+      zoomOutTitle: 'Zoom out (or pinch the scale)',
+      zoomIn: 'Zoom in',
+      zoomInTitle: 'Zoom in (or pinch the scale)',
+    },
+    eventMarks: {
+      title: 'Event marks',
+      titleHidden: 'Event marks, {count} hidden',
+      showAll: 'Show all',
+      allKinds: 'All',
+    },
+    streamTune: {
+      wantedCodecs: 'Wanted video codecs',
+      wantedCodecsInfo:
+        'A codec set by hand on this stream stays. Follow the wanted codecs to let the next refresh set this stream from the wanted list again.',
+      setByHand: 'Set by hand to {codec}.',
+      followWanted: 'Follow the wanted codecs',
     },
     healthLabels: {
       cameraStreamDown: 'A camera stream is down',
@@ -2107,15 +2134,15 @@ export const english = {
       captionHome: 'Home: {home, select, on {on} other {off}}.',
       captionAway: 'Away: {away, select, on {on} other {off}}.',
       captionLink: 'Set in Modes',
-      tokensTitle: 'Switch from Home Assistant',
+      tokensTitle: 'Automation tokens',
       tokensInfo:
-        'A token lets Home Assistant, or another home automation, read the mode and switch it, and nothing else: it cannot see cameras, footage, events or settings. Its secret is shown once, when it is made. The Mode changed log names the token.',
+        'A token lets a home automation, or any other outside system, read the mode and switch it, and nothing else: it cannot see cameras, footage, events or settings. Its secret is shown once, when it is made. The Mode changed log names the token.',
       tokensNone: 'No token yet',
-      tokensNoneDetail: 'Make one so Home Assistant can switch to Away when everyone has left.',
+      tokensNoneDetail: 'Make one so an automation can switch to Away when everyone has left.',
       tokensUnread: 'The tokens could not be read',
       newToken: 'New token',
       tokenName: 'Name',
-      tokenNameDefault: 'Home Assistant',
+      tokenNameDefault: '',
       tokenNameHint: 'The Mode changed log names each switch by this name.',
       cancel: 'Cancel',
       create: 'Create',
@@ -2131,12 +2158,12 @@ export const english = {
         'Copy the token now: it is shown only this once, and Bullseye cannot show it again. If it is lost, revoke it and make a new one.',
       tokenField: 'Token',
       copyToken: 'Copy token',
-      tokenCalls: 'Home Assistant calls Bullseye at these addresses:',
+      tokenCalls: 'The automation calls Bullseye at these addresses:',
       callRead: 'Read the mode',
       callSwitch: 'Switch',
       callBack: 'Back to the schedule',
       tokenHeader:
-        'Send the token in the Authorization header, as Bearer and the token. Modes in the docs has a Home Assistant example.',
+        'Send the token in the Authorization header, as Bearer and the token. Modes in the docs has an example.',
       done: 'Done',
     },
     feedList: {

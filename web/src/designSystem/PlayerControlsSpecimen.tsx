@@ -59,7 +59,9 @@ function RightControls() {
   return (
     <div className={player.player}>
       <div className={player.playerPaneHead}>
-        <h3 className={player.playerPaneTitle}>Gantry</h3>
+        <h3 className={player.playerPaneTitle} title="Gantry">
+          Gantry
+        </h3>
         <div className={player.playerHeader}>
           <IconButton label="Previous event ([)" icon={ChevronLeft} />
           <IconButton label="Next event (])" icon={ChevronRight} />
@@ -103,7 +105,9 @@ function RightControls() {
 function WrongControls() {
   return (
     <div className={player.player}>
-      <h3 className={player.playerPaneTitle}>Gantry</h3>
+      <h3 className={player.playerPaneTitle} title="Gantry">
+        Gantry
+      </h3>
       <div className={player.playerVideo} />
       <div className={player.playerScrubRow}>
         <Bar />

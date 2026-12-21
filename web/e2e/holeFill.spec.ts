@@ -1,4 +1,4 @@
-import { MOCK_STALL_AGO_MS } from '../src/api/mock';
+import { MOCK_STALL_AGO_MS } from '../src/api/mockConstants';
 import { expect, test } from './fixtures';
 
 /*

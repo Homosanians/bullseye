@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { cx } from '../../components/cx';
 import type { ZoomStore } from '../../video/zoomStore';
-import styles from './zones.module.css';
+import stageStyles from './zoneStage.module.css';
 
 /**
  * The big picture of the one-camera view as a second host of the zone editor.
@@ -117,8 +117,8 @@ export function ZoneStageHost({
       ? undefined
       : { left: frame.left, top: frame.top, width: frame.width, height: frame.height };
   return (
-    <div ref={box} className={cx(className, styles.zoneStage)} data-testid="zone-stage">
-      <div ref={onHost} className={styles.zoneStageFrame} style={style} />
+    <div ref={box} className={cx(className, stageStyles.zoneStage)} data-testid="zone-stage">
+      <div ref={onHost} className={stageStyles.zoneStageFrame} style={style} />
     </div>
   );
 }

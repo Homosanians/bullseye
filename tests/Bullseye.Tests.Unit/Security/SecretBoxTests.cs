@@ -113,6 +113,7 @@ public class SecretBoxTests
     {
         Assert.Equal("camera-credential", SecretPurposes.CameraCredential);
         Assert.Equal("applied-configuration", SecretPurposes.AppliedConfiguration);
+        Assert.Equal("plain-http-cookie", SecretPurposes.PlainHttpCookie);
 
         Assert.Equal(Secret, new SecretBox(Key, SecretPurposes.CameraCredential).Open(
             Convert.FromHexString("01a0a1a2a3a4a5a6a7a8a9aaabb037a77b297fc8344015abb32707b5d8cab8504b8dd429770861d00f"), Camera));

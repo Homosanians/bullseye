@@ -23,5 +23,8 @@ lists the ways that exist, the ways that are planned, and why each one is where 
   [Installation](./installation.md).
 - **One compose file**, versioned by its compose contract, so a method never needs its own update
   steps. See [The compose contract](./updating.md#the-compose-contract).
-- **Detection on the CPU.** The image needs no GPU and passes none in. Images for Intel and NVIDIA
-  GPUs come later, and the methods above then get the device lines they need.
+- **Detection on the CPU, or on a GPU with a GPU image.** The plain image needs no GPU and passes
+  none in. The `-openvino` (Intel) and `-cuda` (NVIDIA) images, x86-64 only, are the same image with
+  a GPU runtime added; the compose file holds the device lines for each, commented out, and the
+  install script turns them on. A method that wraps the compose file needs no lines of its own.
+  See [GPU images](./hardware.md#gpu-images).

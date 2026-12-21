@@ -230,7 +230,9 @@ export function ClipPlayer(props: ClipPlayerProps & { playerKey: string }) {
     return (
       <section className={styles.playerPane} aria-label={title}>
         <div className={styles.playerPaneHead}>
-          <h2 className={styles.playerPaneTitle}>{title}</h2>
+          <h2 className={styles.playerPaneTitle} title={title}>
+            {title}
+          </h2>
           {actions}
         </div>
         {body}

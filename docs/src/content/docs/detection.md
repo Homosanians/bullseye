@@ -17,6 +17,22 @@ address (`#/settings/intelligence/models`); an address with no tab opens the fir
 saved on one tab is kept when you open another, and **Save** saves the changes of every tab. On a
 phone the tab bar scrolls sideways on its own.
 
+## The picture's shape
+
+Some cameras squeeze a wide picture into a narrower sub stream: a 16:9 picture sent as 704 × 576 or
+640 × 480, without saying so in the stream. Taken as it comes, everyone in it looks about a third
+thinner than they are, and the detector often misses them.
+
+So when the main stream's picture is clearly wider than the sub stream's (1.15 to 2 times as wide
+for its height), Bullseye analyses the sub stream stretched back to the main stream's shape. When
+the two have the same shape, or the sub stream is the wider one (a crop of the scene, or bars), or
+one of them is turned on its side, the sub stream is analysed as it is.
+
+After a start, the sub stream's own shape is used until the main stream has shown its first
+picture; the right shape takes over at the sub stream's next keyframe, within a few seconds.
+[Analysis replay](troubleshooting/analysis-replay.md) and looking again at skipped frames use the
+same shape. Only the analysis is affected: recordings and live view stay as the camera sends them.
+
 ## 1. Waking the detector
 
 The detector does not look at every picture all the time. **Woken by** (`detection.wake`) says what

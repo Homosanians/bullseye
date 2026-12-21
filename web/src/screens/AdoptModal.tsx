@@ -6,7 +6,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type Ref,
   type SubmitEvent,
 } from 'react';
 import { ApiError } from '../api/client';
@@ -69,6 +68,8 @@ import {
 } from './scanRanges';
 import { takeLinkLogin } from './streamLogin';
 import { AdoptProblem } from './AdoptProblem';
+import { Problem } from './Problem';
+import adoptStyles from './adopt.module.css';
 import styles from './screens.module.css';
 
 /**
@@ -104,27 +105,6 @@ export interface AdoptModalProps {
 
 /** How long the end of adding a camera waits to hear whether it has PTZ. */
 const PTZ_OFFER_WAIT_MS = 5000;
-
-export function Problem({
-  id,
-  message,
-  ref,
-}: {
-  id?: string;
-  message: ErrorMessage;
-  /** For a step that moves the focus to the explanation. */
-  ref?: Ref<HTMLDivElement>;
-}) {
-  return (
-    <ErrorBlock
-      id={id}
-      ref={ref}
-      title={message.title}
-      detail={message.detail}
-      hints={message.hints ?? []}
-    />
-  );
-}
 
 export function AdoptModal({ onClose, onAdopted, onAdoptedMany }: AdoptModalProps) {
   const api = useApi();
@@ -485,7 +465,7 @@ function TrustStep({
 
   return (
     <Modal title="Check the camera's certificate" onClose={onClose}>
-      <p className={`${styles.intro} ${styles.textSm}`}>
+      <p className={`${adoptStyles.intro} ${adoptStyles.textSm}`}>
         {changed
           ? 'The camera now presents another certificate than the one shown before. Check this one.'
           : 'The camera answers over HTTPS with a certificate this server does not know yet.'}{' '}
@@ -853,7 +833,7 @@ function FindStep({
               startScan({ kind: 'network', range: edited });
             }}
           >
-            <p className={`${styles.intro} ${styles.textSm}`}>
+            <p className={`${adoptStyles.intro} ${adoptStyles.textSm}`}>
               Give the networks the cameras are on, separated by commas.
             </p>
             <TextInput
@@ -894,7 +874,7 @@ function FindStep({
     }
     return (
       <Modal title="Scan this network?" onClose={close}>
-        <p className={`${styles.intro} ${styles.textSm}`}>
+        <p className={`${adoptStyles.intro} ${adoptStyles.textSm}`}>
           This covers {addresses.toLocaleString('en')} addresses, which takes up to{' '}
           {scanTime(addresses)}. Cameras appear as they are found, and the scan can be cancelled at
           any time.
@@ -937,7 +917,7 @@ function FindStep({
     <Modal title="Add camera" onClose={onClose} initialFocus="dialog">
       {/* Said only once there is something to choose. */}
       {cameras && cameras.length > 0 && (
-        <p className={`${styles.intro} ${styles.textSm}`}>
+        <p className={`${adoptStyles.intro} ${adoptStyles.textSm}`}>
           Choose a camera found on your network to adopt it, or tick several to adopt them together.
         </p>
       )}
@@ -950,7 +930,7 @@ function FindStep({
         {discovery.status === 'looking' && (
           <SkeletonGroup label="Cameras found">
             {Array.from({ length: LOOKING_ROWS }, (_, index) => (
-              <div key={index} className={styles.cameraBoneRow}>
+              <div key={index} className={adoptStyles.cameraBoneRow}>
                 <Skeleton width="10em" />
                 <Skeleton width="7em" />
               </div>
@@ -966,13 +946,15 @@ function FindStep({
         )}
         {cameras?.length === 0 && <EmptyState icon={Cctv}>No new cameras found</EmptyState>}
         {noneByMulticast && (
-          <p className={`${styles.wizardNote} ${styles.textSm}`}>{NO_MULTICAST}</p>
+          <p className={`${adoptStyles.wizardNote} ${adoptStyles.textSm}`}>{NO_MULTICAST}</p>
         )}
         {discovery.status === 'off' && (
-          <p className={`${styles.wizardNote} ${styles.textSm}`}>{MULTICAST_OFF}</p>
+          <p className={`${adoptStyles.wizardNote} ${adoptStyles.textSm}`}>{MULTICAST_OFF}</p>
         )}
         {networks?.networkScan === true && !networks.suggested && (
-          <p className={`${styles.wizardNote} ${styles.textSm}`}>{NETWORK_SCAN_NO_RANGE}</p>
+          <p className={`${adoptStyles.wizardNote} ${adoptStyles.textSm}`}>
+            {NETWORK_SCAN_NO_RANGE}
+          </p>
         )}
         {cameras && cameras.length > 0 && (
           <>
@@ -989,9 +971,9 @@ function FindStep({
                 }}
               />
             </div>
-            <ul ref={list} className={styles.cameraList} aria-label="Cameras found">
+            <ul ref={list} className={adoptStyles.cameraList} aria-label="Cameras found">
               {cameras.map((camera) => (
-                <li key={camera.id} className={styles.cameraItem}>
+                <li key={camera.id} className={adoptStyles.cameraItem}>
                   <Checkbox
                     label={<span className="sr-only">Select {camera.name}</span>}
                     checked={ticked.has(camera.id)}
@@ -1008,7 +990,7 @@ function FindStep({
                   {/* The wait of a certificate's check is on the row it started from (README rule 24). */}
                   <Button
                     variant="text"
-                    className={styles.cameraRow}
+                    className={adoptStyles.cameraRow}
                     disabled={checking !== null && checking !== camera.id}
                     waiting={checking === camera.id}
                     onClick={() => {
@@ -1017,14 +999,14 @@ function FindStep({
                   >
                     <Icon icon={Cctv} />
                     {camera.name}
-                    <span className={styles.cameraRowEnd}>
+                    <span className={adoptStyles.cameraRowEnd}>
                       {camera.port != null && camera.port !== 80
                         ? `${camera.address}:${String(camera.port)}`
                         : camera.address}
                     </span>
                   </Button>
                   {ticked.has(camera.id) && (
-                    <div className={styles.cameraItemName}>
+                    <div className={adoptStyles.cameraItemName}>
                       <TextInput
                         label={`Name for ${camera.name}`}
                         hideLabel
@@ -1066,7 +1048,7 @@ function FindStep({
       {/* Discovery is multicast and stops at the subnet (and at a container's bridge); an address reaches further. */}
       {/* The field's label names this part: a "By address" heading over it said it twice. */}
       <section className={styles.wizardSection}>
-        <form className={styles.addByAddress} onSubmit={probe}>
+        <form className={adoptStyles.addByAddress} onSubmit={probe}>
           <TextInput
             ref={addressField}
             label="Add by address"
@@ -1077,7 +1059,7 @@ function FindStep({
               </InfoTip>
             }
             name="camera-address"
-            className={styles.addressField}
+            className={adoptStyles.addressField}
             placeholder="IP address or host name"
             autoComplete="off"
             {...MACHINE_TEXT}
@@ -1089,7 +1071,7 @@ function FindStep({
           <TextInput
             label="Port (optional)"
             name="camera-port"
-            className={styles.portField}
+            className={adoptStyles.portField}
             inputMode="numeric"
             autoComplete="off"
             {...MACHINE_TEXT}
@@ -1102,7 +1084,7 @@ function FindStep({
           />
           <Button
             type="submit"
-            className={styles.findButton}
+            className={adoptStyles.findButton}
             disabled={address.trim() === ''}
             waiting={probing}
           >
@@ -1111,7 +1093,7 @@ function FindStep({
         </form>
         {probeError !== null && <Problem message={describeError(probeError)} />}
         {unanswered !== null && !busy && (
-          <div className={styles.scanOffer}>
+          <div className={adoptStyles.scanOffer}>
             <Button
               onClick={() => {
                 startScan({ kind: 'ports', address: unanswered });
@@ -1119,7 +1101,7 @@ function FindStep({
             >
               Scan this camera’s ports
             </Button>
-            <span className={`${styles.wizardHint} ${styles.textSm}`}>
+            <span className={`${adoptStyles.wizardHint} ${adoptStyles.textSm}`}>
               Tries every port of the camera. Takes up to about 2 minutes.
             </span>
           </div>
@@ -1127,11 +1109,11 @@ function FindStep({
       </section>
 
       {/* Two small actions, not sections: the scan's form, progress and result open under them. */}
-      <div className={styles.addOptions}>
+      <div className={adoptStyles.addOptions}>
         {!networkShown && (
           <Button
             variant="link"
-            className={styles.addOption}
+            className={adoptStyles.addOption}
             onClick={() => {
               setNetworkOpen(true);
             }}
@@ -1140,7 +1122,7 @@ function FindStep({
             Scan my network
           </Button>
         )}
-        <Button variant="link" className={styles.addOption} onClick={onManual}>
+        <Button variant="link" className={adoptStyles.addOption} onClick={onManual}>
           <Icon icon={Plus} />
           Add without ONVIF
         </Button>
@@ -1148,7 +1130,7 @@ function FindStep({
       <section className={styles.wizardSection} aria-label="Network scan">
         {networkShown && (
           <form
-            className={styles.addByAddress}
+            className={adoptStyles.addByAddress}
             onSubmit={(event) => {
               event.preventDefault();
               if (range.trim() !== '') requestScan(range.trim());
@@ -1167,7 +1149,7 @@ function FindStep({
               autoComplete="off"
               {...MACHINE_TEXT}
               value={range}
-              className={styles.addressField}
+              className={adoptStyles.addressField}
               onChange={(event) => {
                 setRange(event.target.value);
               }}
@@ -1182,7 +1164,7 @@ function FindStep({
           </form>
         )}
         {networkShown && networks?.inContainer === true && (
-          <p className={`${styles.wizardHint} ${styles.textSm}`}>{CONTAINER_HINT}</p>
+          <p className={`${adoptStyles.wizardHint} ${adoptStyles.textSm}`}>{CONTAINER_HINT}</p>
         )}
 
         <Status className={styles.message}>
@@ -1193,9 +1175,9 @@ function FindStep({
               : null}
         </Status>
         {scan.status === 'running' && (
-          <div className={styles.scanOffer}>
+          <div className={adoptStyles.scanOffer}>
             <progress
-              className={styles.scanProgress}
+              className={adoptStyles.scanProgress}
               aria-label="Scan progress"
               value={scan.scan.done}
               max={Math.max(scan.scan.total, 1)}
@@ -1275,9 +1257,9 @@ function LoginStep({
   return (
     <Modal title="New camera found" onClose={onClose}>
       <form onSubmit={submit}>
-        <div className={styles.picture} aria-hidden="true" />
-        <div className={styles.caption}>{camera.name}</div>
-        <div className={`${styles.subCaption} ${styles.textSm}`}>
+        <div className={adoptStyles.picture} aria-hidden="true" />
+        <div className={adoptStyles.caption}>{camera.name}</div>
+        <div className={`${adoptStyles.subCaption} ${adoptStyles.textSm}`}>
           {camera.model} at {camera.address}
         </div>
         {/*
@@ -1286,8 +1268,8 @@ function LoginStep({
           password, or from offering to save the camera's as the login for this address.
           They stay the same when the password is shown as text.
         */}
-        <Groups className={styles.wizardBody}>
-          <p className={`${styles.wizardText} ${styles.textSm}`}>
+        <Groups className={adoptStyles.wizardBody}>
+          <p className={`${adoptStyles.wizardText} ${adoptStyles.textSm}`}>
             Enter the ONVIF credential of the camera to complete the adoption.
           </p>
           <TextInput
@@ -1386,13 +1368,13 @@ function RolesStep({
   return (
     <Modal title="Assign streams" onClose={onClose}>
       <form onSubmit={submit}>
-        <p className={`${styles.intro} ${styles.textSm}`}>
+        <p className={`${adoptStyles.intro} ${adoptStyles.textSm}`}>
           {adoption.camera.name} offers these stream profiles. The main stream is recorded and shown
           fullscreen; the sub stream is used in the grid and for detection.
         </p>
-        <ul className={styles.profileList} aria-label="Stream profiles">
+        <ul className={adoptStyles.profileList} aria-label="Stream profiles">
           {adoption.profiles.map((profile) => (
-            <li key={profile.token} className={styles.profileRow}>
+            <li key={profile.token} className={adoptStyles.profileRow}>
               <span>{profile.name}</span>
               <span>{formatProfile(profile)}</span>
             </li>
@@ -1635,9 +1617,9 @@ function TestStep({
   return (
     <Modal title="Test streams" onClose={onClose} initialFocus="dialog">
       {/* Two groups: what the test found, then the camera's name. */}
-      <Groups className={styles.wizardBody}>
+      <Groups className={adoptStyles.wizardBody}>
         <Group>
-          <Status className={`${styles.message} ${styles.wizardStatus}`}>{status}</Status>
+          <Status className={`${styles.message} ${adoptStyles.wizardStatus}`}>{status}</Status>
           {result?.passed === true && previewable.length > 0 && (
             // The tile plays the adoption's preview socket and says in its own words what it is
             // doing, also when this browser cannot play the camera's codec: that never stops the
@@ -1655,7 +1637,7 @@ function TestStep({
             </div>
           )}
           {result && (
-            <table className={styles.factTable} aria-label="Measured streams">
+            <table className={adoptStyles.factTable} aria-label="Measured streams">
               <thead className="sr-only">
                 <tr>
                   <th scope="col">Stream</th>
@@ -1667,11 +1649,11 @@ function TestStep({
                   <tr key={stream.role}>
                     <th scope="row">{roleName(stream)}</th>
                     <td>
-                      <span className={styles.factLine}>
+                      <span className={adoptStyles.factLine}>
                         {stream.connected ? facts(stream) : 'Not connected'}
                       </span>
                       {stream.connected && (
-                        <span className={styles.factLine}>{measured(stream)}</span>
+                        <span className={adoptStyles.factLine}>{measured(stream)}</span>
                       )}
                     </td>
                   </tr>
@@ -1679,9 +1661,9 @@ function TestStep({
               </tbody>
             </table>
           )}
-          <Status className={`${styles.wizardNote} ${styles.textSm}`}>{storage}</Status>
+          <Status className={`${adoptStyles.wizardNote} ${adoptStyles.textSm}`}>{storage}</Status>
           {streams.some((stream) => stream.gopSeconds !== null && stream.gopSeconds > 4) && (
-            <p className={`${styles.wizardNote} ${styles.textSm}`}>
+            <p className={`${adoptStyles.wizardNote} ${adoptStyles.textSm}`}>
               A keyframe every few seconds makes a tile start more slowly. A shorter interval can be
               set in the camera.
             </p>
@@ -1875,8 +1857,8 @@ function ManualStep({
 
   return (
     <Modal title="Add by stream address" onClose={onClose}>
-      <form onSubmit={submit} noValidate className={styles.fields}>
-        <p className={`${styles.intro} ${styles.textSm}`}>
+      <form onSubmit={submit} noValidate className={adoptStyles.fields}>
+        <p className={`${adoptStyles.intro} ${adoptStyles.textSm}`}>
           For a camera without usable ONVIF. Give its RTSP addresses and its login. A login typed
           into a link is taken out of it and kept apart.
         </p>
@@ -1907,7 +1889,7 @@ function ManualStep({
             takeLoginOut(field, form);
           }}
         />
-        <Status className={`${styles.wizardNote} ${styles.textSm}`}>{loginNote}</Status>
+        <Status className={`${adoptStyles.wizardNote} ${adoptStyles.textSm}`}>{loginNote}</Status>
         {failure && <Problem ref={alert} message={failure} />}
         <ModalActions>
           <Button block onClick={onBack} disabled={pending}>

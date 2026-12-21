@@ -10,15 +10,19 @@
   "scripts": {
     "dev": "astro dev",
     "start": "astro dev",
-    "build": "astro build",
+    "build": "astro build && node scripts/check-build.mjs",
     "preview": "astro preview",
     "astro": "astro"
   },
   "dependencies": {
-    "@astrojs/markdown-remark": "7.3.10",
+    "@astrojs/markdown-remark": "7.4.0",
     "@astrojs/starlight": "0.43.2",
-    "astro": "7.4.14",
+    "astro": "7.5.2",
     "starlight-links-validator": "0.27.1",
     "unist-util-visit": "5.1.0"
+  },
+  "overrides": {
+    "css-what": "8.1.0",
+    "pagefind": "1.5.2"
   }
 }

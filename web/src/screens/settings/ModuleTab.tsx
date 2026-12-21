@@ -41,7 +41,7 @@ import { describeError } from '../errors';
 import { ownAtCamera, useCameraScopes } from './cameraScopes';
 import { CamerasThatDiffer } from './CamerasThatDiffer';
 import { current } from './fields';
-import { intelligenceTabHref, modelLibraryHref } from './intelligenceTabs';
+import { intelligenceTabHref, modelLibraryHref } from './intelligenceHrefs';
 import { SectionForm } from './SectionForm';
 import styles from './settings.module.css';
 import { spanWords } from './spanWords';

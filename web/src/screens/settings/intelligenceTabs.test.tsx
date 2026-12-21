@@ -15,7 +15,8 @@ import type { ModuleInfo } from '../../api/types';
 import { Tabs } from '../../components/Tabs';
 import { AsAdmin } from '../../test/asAdmin';
 import { Settings } from '../Settings';
-import { intelligenceTabHref, intelligenceTabs } from './intelligenceTabs';
+import { intelligenceTabHref } from './intelligenceHrefs';
+import { intelligenceTabs } from './intelligenceTabs';
 
 /*
  * Settings › Intelligence's section tabs: Detection, Background analysis

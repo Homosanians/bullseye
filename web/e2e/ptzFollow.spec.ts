@@ -17,7 +17,7 @@ async function followMode(page: Page) {
   await expect(page.getByRole('button', { name: 'Full screen' })).toBeVisible();
   if ((await ptz.getAttribute('aria-pressed')) !== 'true') await ptz.click();
   await expect(page.getByRole('application', { name: 'PTZ pad' })).toBeVisible();
-  const follow = page.getByRole('button', { name: 'Follow', exact: true });
+  const follow = page.getByRole('button', { name: 'Pick a target' });
   await follow.click();
   await expect(follow).toHaveAttribute('aria-pressed', 'true');
   return follow;
@@ -40,7 +40,7 @@ const endFollow = (page: Page, reason: string, by?: string) =>
     [reason, by] as const,
   );
 
-test('Follow turns Click to move off; a click on the person follows them with a bracket, and Stop ends it', async ({
+test('Pick a target turns Click to move off; a click on the person follows them with a bracket, and Stop ends it', async ({
   page,
 }) => {
   await followMode(page);
@@ -67,7 +67,7 @@ test('Follow turns Click to move off; a click on the person follows them with a 
   expect((await sent(page)).at(-1)).toBe('POST follow/stop');
 });
 
-test('nothing there shows the plain reason and keeps Follow on', async ({ page }) => {
+test('nothing there shows the plain reason and keeps Pick a target on', async ({ page }) => {
   const follow = await followMode(page);
 
   await clickAt(page, { x: 0.85, y: 0.3 });

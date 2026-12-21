@@ -142,7 +142,7 @@ test('table: header and every row are one row token high', async ({ page }) => {
   expect((tops[0] ?? 0) - (toolbar.y + toolbar.height)).toBe(await token(page, '--space-4'));
 });
 
-test('controls are one control token high and cards have the control radius', async ({ page }) => {
+test('controls are one control token high and cards have the card radius', async ({ page }) => {
   await page.goto('./#/gallery');
   await ready(page);
   const control = await token(page, '--size-control');
@@ -168,10 +168,12 @@ test('controls are one control token high and cards have the control radius', as
     expect(await px(locator, 'border-top-left-radius'), `${name} radius`).toBe(radius);
   }
 
-  // Cards: 4 px radius on every corner, a 1 px border, 16 px from the outer edge to the content.
+  // Cards: the card radius on every corner, a 1 px border, 16 px from the outer edge to the content.
+  const cardRadius = await token(page, '--radius-card');
+  expect(cardRadius).toBe(8);
   const card = page.getByRole('region', { name: 'Buttons' });
   for (const corner of ['top-left', 'top-right', 'bottom-left', 'bottom-right']) {
-    expect(await px(card, `border-${corner}-radius`), corner).toBe(radius);
+    expect(await px(card, `border-${corner}-radius`), corner).toBe(cardRadius);
   }
   expect(await px(card, 'border-top-width')).toBe(await token(page, '--border-width'));
   const cardBox = await rect(card);
@@ -273,7 +275,7 @@ test('modal: width, padding, radius and button row equal the tokens', async ({ p
   const box = await rect(dialog);
   expect(box.width).toBe(await token(page, '--size-modal'));
   expect(box.width).toBe(340);
-  expect(await px(dialog, 'border-top-left-radius')).toBe(await token(page, '--radius-control'));
+  expect(await px(dialog, 'border-top-left-radius')).toBe(await token(page, '--radius-card'));
   expect(await px(dialog, 'padding-top')).toBe(padding);
 
   const username = await rect(dialog.getByLabel('Username').locator('..'));

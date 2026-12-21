@@ -1360,11 +1360,16 @@ test('a filter I may not change: an edited condition does not turn Save on, my n
   const save = screen.getByRole('button', { name: 'Save' });
   // The draft goes only by Save as copy; Discard puts it back.
   expect(save).toBeDisabled();
+  // So a phone, which hides Save as copy while an edit can be saved, keeps it here.
+  expect(screen.getByRole('group', { name: 'Save' })).not.toHaveAttribute('data-saving');
   expect(screen.getByRole('button', { name: 'Save as copy' })).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument();
   const notify = await card('Notify me');
   await user.click(await within(notify).findByRole('switch', { name: 'Notify me' }));
   expect(save).toBeEnabled();
+  // With the conditions put back, everything edited can be saved.
+  await user.click(within(objects).getByRole('button', { name: /Person/ }));
+  expect(screen.getByRole('group', { name: 'Save' })).toHaveAttribute('data-saving');
   await user.click(save);
   await waitFor(() => {
     expect(posted(box, 'PUT', /^filters\/[^/]+\/subscription$/)).toHaveLength(1);

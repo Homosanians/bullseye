@@ -12,6 +12,7 @@ import { TextInput } from '../components/TextInput';
 import { describeError } from './errors';
 import { ErrorAlert } from './ErrorAlert';
 import styles from './screens.module.css';
+import { UnprotectedNote } from './UnprotectedNote';
 
 export interface ChangePasswordProps {
   /**
@@ -133,6 +134,7 @@ export function ChangePassword({ forced = false, onDone, onCancel }: ChangePassw
       onSubmit={submit}
       noValidate
     >
+      <UnprotectedNote />
       <fieldset className={styles.signInFields} disabled={pending}>
         <TextInput
           ref={current}
