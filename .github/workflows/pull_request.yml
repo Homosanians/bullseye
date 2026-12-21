@@ -28,8 +28,8 @@ jobs:
     name: .NET - Format, Build, Test
     if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
-    # On the runner the format check takes about 6 minutes, the build 8 and the unit tests more than 16.
-    timeout-minutes: 60
+    # On the runner (2026-12-20) the format check takes about 4 minutes, the build 6, and the tests were still running after 49.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -302,8 +302,8 @@ jobs:
     name: Web - Test
     if: github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
-    # The unit tests take more than 20 minutes on the runner.
-    timeout-minutes: 45
+    # On the runner (2026-12-20) the unit tests got through 247 of 489 files in 44 minutes: about 90 for all of them.
+    timeout-minutes: 120
     defaults:
       run:
         working-directory: web
