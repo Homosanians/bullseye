@@ -88,10 +88,7 @@ public sealed class ReplaySessions : IDisposable
             }
 
             replaced = _current;
-            if (replaced is not null && replaced.TryEnd())
-            {
-                replaced.Final = Message(replaced, end: new ReplayEnd { State = ReplayEndStates.Cancelled });
-            }
+            replaced?.TryEnd(Message(replaced, end: new ReplayEnd { State = ReplayEndStates.Cancelled }));
 
             // The new replay takes the old one's hold on the AI host in the same step, so the marker never drops in between.
             fresh.HoldsMarker = replaced?.HoldsMarker == true;
@@ -293,10 +290,7 @@ public sealed class ReplaySessions : IDisposable
             }
 
             replay = current;
-            if (replay.TryEnd())
-            {
-                replay.Final = Message(replay, end: new ReplayEnd { State = ReplayEndStates.Cancelled });
-            }
+            replay.TryEnd(Message(replay, end: new ReplayEnd { State = ReplayEndStates.Cancelled }));
         }
 
         Release(replay);
@@ -361,18 +355,15 @@ public sealed class ReplaySessions : IDisposable
             {
                 ReplayBatch batch = batches.Current;
                 replay.Reached = Math.Max(replay.Reached, batch.ReachedUnixMs);
-                bool ends = batch.End is not null;
-                if (ends && !replay.TryEnd())
+                if (batch.End is not null)
                 {
-                    // Cancelled meanwhile: that end was the first, and this one is dropped.
+                    // Not through the queue: an end waiting there for room would be dropped by a cancel that comes meanwhile. As the
+                    // replay's one end it is claimed and written in one step. Cancelled first: that end was the first, and this one is dropped.
+                    replay.TryEnd(Message(replay, batch));
                     return;
                 }
 
                 await replay.Queue.Writer.WriteAsync(Message(replay, batch), replay.Stopping).ConfigureAwait(false);
-                if (ends)
-                {
-                    return;
-                }
 
                 footage |= batch.Progress is null;
                 Task<bool> moving = batches.MoveNextAsync().AsTask();
@@ -424,10 +415,7 @@ public sealed class ReplaySessions : IDisposable
 
     private void EndWith(Replay replay, string reason)
     {
-        if (replay.TryEnd())
-        {
-            replay.Final = Message(replay, end: new ReplayEnd { State = ReplayEndStates.Failed, Reason = reason });
-        }
+        replay.TryEnd(Message(replay, end: new ReplayEnd { State = ReplayEndStates.Failed, Reason = reason }));
     }
 
     // A step of the AI host's call that was given up on: it ends once the call is cancelled, whatever it ends with.
@@ -472,7 +460,6 @@ public sealed class ReplaySessions : IDisposable
     {
         private readonly CancellationTokenSource _stop = new();
         private int _bound;
-        private int _ended;
         private ITimer? _binding;
         private ITimer? _lifetime;
         private byte[]? _final;
@@ -507,12 +494,8 @@ public sealed class ReplaySessions : IDisposable
         /// <summary>The messages for the socket, in order; completed when the replay ends.</summary>
         public ChannelReader<byte[]> Messages => Queue.Reader;
 
-        /// <summary>The message the socket sends after the queue: the end the control host wrote itself (cancelled, or a broken call).</summary>
-        public byte[]? Final
-        {
-            get => Volatile.Read(ref _final);
-            internal set => Volatile.Write(ref _final, value);
-        }
+        /// <summary>The message the socket sends after the queue: the replay's one end, the AI host's or the control host's own (cancelled, or a broken call).</summary>
+        public byte[]? Final => Volatile.Read(ref _final);
 
         internal string? SessionKey { get; }
 
@@ -526,8 +509,8 @@ public sealed class ReplaySessions : IDisposable
 
         internal long Reached { get; set; }
 
-        /// <summary>Claims the replay's one end: true for the first caller only.</summary>
-        internal bool TryEnd() => Interlocked.Exchange(ref _ended, 1) == 0;
+        /// <summary>Claims the replay's one end and makes <paramref name="final"/> its <see cref="Final"/>: true for the first caller only.</summary>
+        internal bool TryEnd(byte[] final) => Interlocked.CompareExchange(ref _final, final, null) is null;
 
         internal bool TryBind()
         {
