@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Question
+    url: https://github.com/Homosanians/bullseye/discussions/new?category=q-a
+    about: How to set something up, or whether Bullseye can do it. Ask in Discussions.
+  - name: Idea or feature request
+    url: https://github.com/Homosanians/bullseye/discussions/new?category=ideas
+    about: Something Bullseye does not do yet. Start in Discussions; an agreed idea gets an issue.
   - name: Security problem
     url: https://github.com/Homosanians/bullseye/security/advisories/new
     about: Report it privately, never in an issue. SECURITY.md says why and how.

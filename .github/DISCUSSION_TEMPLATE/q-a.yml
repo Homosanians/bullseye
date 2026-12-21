@@ -1,0 +1,25 @@
+title: ""
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Look in the documentation first: https://homosanians.github.io/bullseye/ (Troubleshooting answers many questions).
+        Something that worked and broke is a bug: open an issue instead.
+        Never post an IP address, a host name, a camera address, a user name, a password or a token.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: What you want to do, what you tried, and what happened.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "Run `docker compose exec bullseye dotnet /app/control/Bullseye.Control.Host.dll --version` in the directory of the compose file."
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+      description: How you installed it, the hardware, and the cameras involved (vendor and model), if they matter.

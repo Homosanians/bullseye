@@ -221,9 +221,10 @@ simulated cameras and the end-to-end test.
 
 ## Contributing
 
-Bug reports, camera reports and pull requests are welcome. For anything larger than a small fix,
-open an issue first. [CONTRIBUTING.md](CONTRIBUTING.md) says what to include in a report, how to
-build and test, and what a pull request must follow.
+Questions and ideas go to [Discussions](https://github.com/Homosanians/bullseye/discussions); bug
+reports and camera reports are issues. A pull request starts from an issue or a discussion where a
+maintainer agreed on the change: one without may be closed without a review. [CONTRIBUTING.md](CONTRIBUTING.md)
+says what to include in a report, how to build and test, and what a pull request must follow.
 
 ## Security
 
