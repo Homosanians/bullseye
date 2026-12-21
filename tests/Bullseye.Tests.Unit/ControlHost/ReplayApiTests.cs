@@ -844,6 +844,32 @@ public sealed class ReplayApiTests
     }
 
     [Fact]
+    public async Task A_cancel_that_meets_an_end_still_waiting_for_room_in_the_queue_leaves_the_replay_one_end()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        var endTaken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Ai(host).RunReplay = (request, _) => FullQueueThenEnd(request, endTaken);
+        string replayId = (await StartedAsync(host, Span(host))).GetProperty("replayId").GetString()!;
+        ReplaySessions.Replay replay = Sessions(host).Current!;
+
+        // No socket reads the queue: the AI host's end is taken and waits for room when the user cancels.
+        await endTaken.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        await Task.Delay(200);
+        Assert.True(Sessions(host).Cancel(replayId, "gate"));
+
+        int ends = 0;
+        while (replay.Messages.TryRead(out byte[]? message))
+        {
+            ends += IsEnd(message);
+        }
+
+        ends += replay.Final is { } last ? IsEnd(last) : 0;
+        Assert.Equal(1, ends);
+
+        static int IsEnd(byte[] message) => JsonDocument.Parse(message).RootElement.TryGetProperty("end", out _) ? 1 : 0;
+    }
+
+    [Fact]
     public async Task A_forwarding_that_breaks_still_ends_the_replay_failed()
     {
         await using ControlHostFixture host = await StartAsync();
@@ -1051,6 +1077,20 @@ public sealed class ReplayApiTests
         yield return new ReplayBatch { Progress = new ReplayProgress { Phase = "waiting_detector" } };
         yield return new ReplayBatch { Start = new ReplayStart { Stream = request.Stream, Model = request.Model }, ReachedUnixMs = request.FromUnixMs + 1000 };
         await Task.Delay(Timeout.Infinite, cancellation);
+    }
+
+    // As many batches as the queue holds, then the end, which waits for room.
+    private static async IAsyncEnumerable<ReplayBatch> FullQueueThenEnd(ReplayRequest request, TaskCompletionSource endTaken)
+    {
+        await Task.Yield();
+        yield return new ReplayBatch { Start = new ReplayStart { Stream = request.Stream }, ReachedUnixMs = request.FromUnixMs };
+        for (int batch = 1; batch < ReplaySessions.QueueLength; batch++)
+        {
+            yield return new ReplayBatch { ReachedUnixMs = request.FromUnixMs + batch };
+        }
+
+        endTaken.TrySetResult();
+        yield return new ReplayBatch { End = new ReplayEnd { State = ReplayEndStates.Done } };
     }
 
     private static async IAsyncEnumerable<ReplayBatch> BreakAfterStart(ReplayRequest request)
