@@ -16,7 +16,8 @@ namespace Bullseye.Ai.Host.Replay;
 /// a cancelled or failed read ends without it.
 /// </summary>
 internal sealed class RecordedFeed(
-    IRecordedReader reader, RecordedWindow window, PacketBuffer buffer, ReplayTraceRecorder recorder, DateTimeOffset to, CancellationToken replay) : IAnalysisFeed
+    IRecordedReader reader, RecordedWindow window, PacketBuffer buffer, ReplayTraceRecorder recorder, DateTimeOffset to, CancellationToken replay,
+    PictureShape? picture = null) : IAnalysisFeed
 {
     /// <summary>The reason the footage ended, on <see cref="FeedItem.Ended"/>: the replay ran out of footage.</summary>
     public const string Done = "replay_done";
@@ -87,7 +88,8 @@ internal sealed class RecordedFeed(
                 if (part.Format is { } format)
                 {
                     Formats++;
-                    yield return new FeedItem.Format(format);
+                    // A recorded sub stream is decoded in the camera's picture shape, as live decodes it.
+                    yield return new FeedItem.Format(picture is null ? format : format with { Picture = picture });
                 }
 
                 foreach (EncodedUnit read in part.Units)

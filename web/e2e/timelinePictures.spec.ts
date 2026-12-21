@@ -63,7 +63,8 @@ async function pictures(
 
 /**
  * The points of each picture's part in the strip (its corners and the middles of its edges, 2 px
- * in) where something other than the picture is the topmost thing, with everything taking a press
+ * in; on a phone's card the picture alone, not the words beside it, which a gap's chip may cover)
+ * where something other than the picture is the topmost thing, with everything taking a press
  * for the moment so that words and lines that take none are found too.
  */
 async function coveredPoints(page: Page): Promise<string[]> {
@@ -76,7 +77,8 @@ async function coveredPoints(page: Page): Promise<string[]> {
     const edge = strip.getBoundingClientRect();
     const found: string[] = [];
     for (const thumb of strip.querySelectorAll<HTMLElement>('[data-testid="event-thumb"]')) {
-      const rect = thumb.getBoundingClientRect();
+      const image = thumb.querySelector('img') ?? thumb;
+      const rect = image.getBoundingClientRect();
       const top = Math.max(rect.top, edge.top) + 2;
       const bottom = Math.min(rect.bottom, edge.bottom) - 2;
       if (bottom <= top) continue;
@@ -161,11 +163,13 @@ for (const [label, size] of [
       const scale = page.getByRole('slider', { name: 'Time on the scale' });
       const box = await scale.boundingBox();
       if (box === null) throw new Error('no scale');
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       for (const delta of [60, 60, -200]) {
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await page.mouse.wheel(0, delta);
         await settled(page);
-        expect(await coveredPoints(page)).toEqual([]);
+        // The pointer leaves: a gap's words that slid under it tell what happened, in a tip of theirs.
+        await page.mouse.move(1, 1);
+        await expect.poll(() => coveredPoints(page)).toEqual([]);
       }
     });
 

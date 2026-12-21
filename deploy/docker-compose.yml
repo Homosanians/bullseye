@@ -10,9 +10,9 @@ name: bullseye
 x-bullseye-compose: 1
 services:
   bullseye:
-    # The release named in .env. BULLSEYE_IMAGE, when set, names another image whole (a mirror, a
-    # build of your own) and the version is then not read.
-    image: ${BULLSEYE_IMAGE:-ghcr.io/homosanians/bullseye:${BULLSEYE_VERSION:?Set BULLSEYE_VERSION in .env}}
+    # The release named in .env, with the GPU image BULLSEYE_VARIANT names (openvino or cuda; unset, the CPU image).
+    # BULLSEYE_IMAGE, when set, names another image whole (a mirror, a build of your own) and neither is then read.
+    image: ${BULLSEYE_IMAGE:-ghcr.io/homosanians/bullseye:${BULLSEYE_VERSION:?Set BULLSEYE_VERSION in .env}${BULLSEYE_VARIANT:+-${BULLSEYE_VARIANT}}}
     restart: unless-stopped
     # Reaps processes and passes signals on to the supervisor.
     init: true
@@ -43,6 +43,9 @@ services:
       # The machine's LAN address(es), put in Bullseye's own certificate so that it can be trusted
       # when Bullseye is opened by its address. The container cannot see them itself.
       BULLSEYE_CERT_ADDRESSES: ${BULLSEYE_CERT_ADDRESSES:-}
+      # 1: the app opens over plain HTTP too, from private addresses only. Passwords and video then cross the
+      # network in clear; HTTPS stays as it is.
+      BULLSEYE_PLAIN_HTTP: ${BULLSEYE_PLAIN_HTTP:-}
       # Behind a reverse proxy that ends TLS (nginx, Caddy, Traefik): set BULLSEYE_PROXY=1 and
       # BULLSEYE_TRUSTED_PROXIES to the proxy's own address, remove `ports` below and put Bullseye on
       # the proxy's network instead. Never publish the plain port to the LAN in that mode.
@@ -82,14 +85,27 @@ services:
     # remove `ports`, and set BULLSEYE_HTTPS_PUBLISH=8443 in .env (Bullseye then listens on 8443 and
     # 8080 itself). Adding a camera by its address, and the wizard's scans of a camera or of a
     # network, work in any network mode.
-    # No devices: this image runs the detector on the CPU. An Intel GPU is for a later image tag of its own. For it, pass the
-    # GPU in, with the group that owns its render node on this machine. Find the group's number with
-    # `stat -c %g /dev/dri/renderD128` and put that number in place of <render gid>. Never leave group_add empty: Compose would
-    # pass an empty group.
+    # A GPU for detection. The CPU image needs none. A GPU image needs its GPU passed in: remove the "# " of the lines between
+    # the markers of one block below (the install script does it for the GPU it sets up). The Hardware page says more.
+    # The Intel GPU, with BULLSEYE_VARIANT=openvino: its render nodes, and the group that owns them on this machine. Find the
+    # group's number with `stat -c %g /dev/dri/renderD128` and put it in place of RENDER_GID. Never leave group_add empty:
+    # Compose would pass an empty group.
+    # >>> Intel GPU
     # devices:
     #   - /dev/dri:/dev/dri
     # group_add:
-    #   - "<render gid>"
+    #   - "RENDER_GID"
+    # <<< Intel GPU
+    # The NVIDIA GPU, with BULLSEYE_VARIANT=cuda: needs the NVIDIA Container Toolkit on this machine.
+    # >>> NVIDIA GPU
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+    # <<< NVIDIA GPU
 
   # The updater: installs a new release when an admin asks (or on a schedule), backs up first and
   # rolls back when the new release does not record again. Off unless you turn it on: it starts only

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { fontsReady } from './boxes';
 import { expect, test } from './fixtures';
-import { expectNoSidewaysScroll } from './layout';
+import { expectNoSidewaysScroll, resultsTitle } from './layout';
 
 /*
  * A `StillImage` takes the size its caller's class gives it, in the production bundle too, where a
@@ -50,7 +50,7 @@ test("a search row's picture is 96 px, with no longer selector to win over the s
   await page.clock.setFixedTime(NOW);
   await page.goto('./#/search');
   const region = page.getByRole('region', { name: 'Events' });
-  await expect(region.getByText(/^[\d,]+\+? results?$/)).toBeVisible();
+  await expect(resultsTitle(region)).toBeVisible();
   await region.getByRole('radio', { name: 'List', exact: true }).check({ force: true });
   const picture = region.locator('section[aria-label] > ul > li [data-still]').first();
   await expect.poll(async () => (await picture.boundingBox())?.width ?? 0).toBeCloseTo(96, 0);

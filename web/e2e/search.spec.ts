@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { fontsReady, settledBox } from './boxes';
 import { expect, test } from './fixtures';
-import { expectNoSidewaysScroll } from './layout';
+import { expectNoSidewaysScroll, resultsTitle } from './layout';
 
 /*
  * The Search screen over the mocked box: the filters, the results, the player and the way on to
@@ -15,7 +15,7 @@ async function open(page: Page, address = './#/search') {
   await page.clock.setFixedTime(NOW);
   await page.goto(address);
   const region = page.getByRole('region', { name: 'Events' });
-  await expect(region.getByText(/^[\d,]+\+? results?$/)).toBeVisible();
+  await expect(resultsTitle(region)).toBeVisible();
   return region;
 }
 
@@ -23,7 +23,11 @@ async function open(page: Page, address = './#/search') {
 const results = (region: Locator) => region.locator('section[aria-label] > ul > li');
 
 async function chooseTime(page: Page, option: string) {
-  await page.getByRole('combobox', { name: 'Time' }).click();
+  await page.getByRole('button', { name: /^Time: / }).click();
+  await page
+    .getByRole('dialog', { name: 'Time' })
+    .getByRole('combobox', { name: 'Quick ranges' })
+    .click();
   await page.getByRole('option', { name: option }).click();
 }
 
@@ -34,10 +38,10 @@ test.describe('on a desktop', () => {
     page,
   }) => {
     const region = await open(page);
-    await expect(page.getByRole('combobox', { name: 'Time' })).toContainText('Last 24 hours');
+    await expect(page.getByRole('button', { name: /^Time: / })).toContainText('Last 24 hours');
 
     await chooseTime(page, 'Yesterday');
-    await expect(page.getByRole('combobox', { name: 'Time' })).toContainText('Yesterday');
+    await expect(page.getByRole('button', { name: /^Time: / })).toContainText('Yesterday');
     const filters = region.getByRole('region', { name: 'Event filters' });
     // Every camera is ticked (ticked = shown): cleared, then two ticked.
     await filters.getByRole('checkbox', { name: 'All cameras', exact: true }).uncheck();
@@ -198,7 +202,7 @@ test.describe('on a desktop', () => {
         .boundingBox();
       expect((field?.x ?? 0) + (field?.width ?? Infinity)).toBeLessThanOrEqual(edges.right);
       // The results start right of the column, never under it.
-      const content = await region.getByText(/^[\d,]+\+? results?$/).boundingBox();
+      const content = await resultsTitle(region).boundingBox();
       expect(content?.x ?? 0).toBeGreaterThanOrEqual(edges.right);
       await expectNoSidewaysScroll(page, `#/search at ${String(width)} px`);
     });
@@ -206,7 +210,7 @@ test.describe('on a desktop', () => {
 
   test('the address restores a search', async ({ page }) => {
     const region = await open(page, './#/search?tab=events&range=7d&camera=gantry');
-    await expect(page.getByRole('combobox', { name: 'Time' })).toContainText('Last 7 days');
+    await expect(page.getByRole('button', { name: /^Time: / })).toContainText('Last 7 days');
     await expect(region.getByRole('button', { name: 'Remove Gantry' })).toBeVisible();
     for (const text of await results(region).allTextContents()) expect(text).toContain('Gantry');
   });
@@ -302,9 +306,7 @@ async function expectLiveInsert(page: Page, still = false) {
       { id, start: new Date(NOW.getTime() - secondsAgo * 1000).toISOString() },
     );
   const count = async () =>
-    Number(
-      ((await region.getByText(/^[\d,]+\+? results?$/).textContent()) ?? '').replace(/\D/g, ''),
-    );
+    Number(((await resultsTitle(region).textContent()) ?? '').replace(/\D/g, ''));
 
   // At the top, the new one shows first, with its arrival, and the count follows.
   const before = await count();

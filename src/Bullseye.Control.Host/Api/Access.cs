@@ -13,7 +13,7 @@ namespace Bullseye.Control.Host.Api;
 /// the container's health check, the invite and share-link routes (a token is the proof), the sign-in form's words, the local
 /// CA's public certificate and a camera's event notifications. A route that forgets to say what it does still needs a session.
 /// The OpenAPI document, the one route outside <c>/api</c>, states <see cref="AccessAction.ChangeSystemSettings"/>: admins only.</item>
-/// <item>A request with <c>Authorization: Bearer</c> is a Home Assistant mode token's: <see cref="ModeTokenGate"/> refuses it on every route
+/// <item>A request with <c>Authorization: Bearer</c> is a mode token's: <see cref="ModeTokenGate"/> refuses it on every route
 /// but the three marked <see cref="ModeTokenGate.AcceptsModeToken"/>, and on those this gate and <see cref="RequireAccess"/> let a valid one through.</item>
 /// <item>Every other route says what it does with <see cref="RequireAccess"/>; the filter asks
 /// <see cref="AccessControl.Decide"/> with the signed-in user and, for an action that concerns a

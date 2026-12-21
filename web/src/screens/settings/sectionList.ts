@@ -41,7 +41,7 @@ export const GROUPS: readonly (readonly Section[])[] = [
   ],
   [
     { id: 'notifications', label: 'Notifications', icon: Bell, adminOnly: true },
-    // Home and Away: the weekly schedule, and later the mode values and Home Assistant's tokens.
+    // Home and Away: the weekly schedule, and later the mode values and the automation tokens.
     { id: 'modes', label: 'Modes', icon: House, adminOnly: true },
     { id: 'users', label: 'Users & Access', icon: UsersRound, adminOnly: true },
     { id: 'network', label: 'Network', icon: Network, adminOnly: true },

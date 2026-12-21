@@ -36,7 +36,7 @@ public sealed record SwitchModeRequest(string? Mode, string? Hold);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ModeScheduleRequest(IReadOnlyList<string>? Hours);
 
-/// <summary>A Home Assistant mode token as it is listed: its name, who made it (their name then), when, and when it was last used. Never its secret.</summary>
+/// <summary>A mode token as it is listed: its name, who made it (their name then), when, and when it was last used. Never its secret.</summary>
 public sealed record ModeTokenModel(string Id, string Name, string CreatedBy, DateTimeOffset Created, DateTimeOffset? LastUsed);
 
 /// <summary>The mode tokens, oldest first.</summary>
@@ -45,7 +45,7 @@ public sealed record ModeTokensModel(IReadOnlyList<ModeTokenModel> Items);
 /// <summary>A token just made and its secret: the one answer that holds the secret.</summary>
 public sealed record ModeTokenCreatedModel(ModeTokenModel Token, string Secret);
 
-/// <summary>A new mode token's name: what the "Mode changed" log names it by, such as Home Assistant.</summary>
+/// <summary>A new mode token's name: what the "Mode changed" log names it by.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record CreateModeTokenRequest(string? Name);
 
@@ -282,7 +282,7 @@ public static class ModesApi
         string name = body.Value!.Name?.Trim() ?? string.Empty;
         if (name.Length == 0 || name.Length > ModeTokens.MaxNameLength || name.Any(char.IsControl))
         {
-            return Problems.Invalid(new FieldError("name", $"Give the token a name of 1 to {ModeTokens.MaxNameLength} characters, such as Home Assistant."));
+            return Problems.Invalid(new FieldError("name", $"Give the token a name of 1 to {ModeTokens.MaxNameLength} characters."));
         }
 
         UserRecord user = context.SignedInUser()!;

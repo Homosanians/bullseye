@@ -157,8 +157,10 @@
   padding: var(--space-1-5) 0;
 }
 
+/* Beside its value on one line; a label as long as a sentence wraps before it pushes the value out. */
 .kvRow dt {
   flex: none;
+  max-width: 70%;
   color: var(--color-text-tertiary-small);
 }
 

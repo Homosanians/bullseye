@@ -2,8 +2,16 @@ import type { ReactNode } from 'react';
 import { cx } from './cx';
 import styles from './ShellStrip.module.css';
 
-/** The strip's own parts, for what goes in it: its words (they truncate first) and its actions (they never shrink). */
-export const shellStripText = styles.text;
+/** The strip's words: they give way first, cut with an ellipsis, the whole their title. */
+export function ShellStripText({ children }: { children: string }) {
+  return (
+    <span className={styles.text} title={children}>
+      {children}
+    </span>
+  );
+}
+
+/** The class of the strip's actions: they never shrink. */
 export const shellStripAction = styles.action;
 
 /**

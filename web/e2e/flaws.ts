@@ -47,6 +47,13 @@ export const SWEEP_ALLOW: readonly {
     maxPx: MARK_TARGET_PX / 2,
     why: 'A timeline mark at the scale’s end is centred on the edge on purpose (EventMarks.tsx).',
   },
+  {
+    // The pseudo-locale only: its two brackets on "Live" are wider than any language's word there.
+    check: 'outside parent',
+    match: /^button\.\S*menuButton\S* in div\.\S*scrollerPhoneKinds\S* "\[/,
+    maxPx: 6,
+    why: 'The brackets of the pseudo-locale, not a word of any language (pseudo.ts).',
+  },
 ];
 
 /**
@@ -56,7 +63,7 @@ export const SWEEP_ALLOW: readonly {
  *  - outside parent: a box in the flow reaches past the padding box of a parent that does not scroll;
  *  - escape: an absolutely positioned box sits partly outside the box it is positioned against;
  *  - alignment: controls in one row of a toolbar do not share a vertical centre (1 px).
- * `[data-overlay]` marks an intended overlay: it is exempt from escape and outside-parent as a box,
+ * `[data-overlay]` (and a popover) marks an intended overlay: it is exempt from escape and outside-parent as a box,
  * and its text from overlap against what is outside it (never inside it); sr-only, hidden and
  * aria-hidden things are never looked at.
  */
@@ -74,10 +81,11 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
     // Hidden from a screen reader is decoration, and not looked at, unless it says data-sweep: text
     // that shows and that the screen reader has in another form (a tile's short message).
     const skipped = (element: Element) =>
-      element.closest('.sr-only, [hidden], svg, script, style') !== null ||
+      // A design-system counter-example is wrong on purpose.
+      element.closest('.sr-only, [hidden], svg, script, style, [data-verdict="dont"]') !== null ||
       (element.closest('[aria-hidden="true"]') !== null &&
         element.closest('[data-sweep]') === null);
-    const overlayOf = (element: Element) => element.closest('[data-overlay]');
+    const overlayOf = (element: Element) => element.closest('[data-overlay], [data-popover]');
 
     /** The rectangle the element is cut to by the boxes around it that hide their overflow. */
     const visibleRect = (element: Element, rect: DOMRect) => {
@@ -189,7 +197,13 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
         (ownText && style.overflowX !== 'visible' && style.textOverflow !== 'ellipsis') ||
         (textBelow && element.querySelector('[class*="sortButton"], button, a'))
       ) {
-        if (element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0) {
+        // An ellipsis does reach a link drawn inline in the text.
+        const reached =
+          style.textOverflow === 'ellipsis' &&
+          [...element.querySelectorAll('[class*="sortButton"], button, a')].every(
+            (inner) => getComputedStyle(inner).display === 'inline',
+          );
+        if (!reached && element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0) {
           flaws.push({
             check: 'clipped',
             where: describe(element),
@@ -199,7 +213,7 @@ export async function findFlaws(page: Page): Promise<Flaw[]> {
       }
 
       // An overlay's own box may leave its parent; what is inside it may not.
-      if (element.hasAttribute('data-overlay')) continue;
+      if (element.matches('[data-overlay], [data-popover]')) continue;
       const parent = element.parentElement;
       if (!parent || parent === document.body || parent === document.documentElement) continue;
       const parentStyle = getComputedStyle(parent);

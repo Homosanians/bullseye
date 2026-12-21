@@ -32,10 +32,8 @@ import {
   EventTypesCard,
   RecordingAdvancedCard,
   RecordingMainCard,
-  RetentionCard,
-  SpaceCard,
-  StorageAdvancedCard,
 } from '../sections';
+import { RetentionCard, SpaceCard, StorageAdvancedCard } from '../StorageSection';
 import { UpdatesCard } from '../UpdatesSection';
 import styles from '../settings.module.css';
 import type { SettingsScope } from '../useSettingsScope';

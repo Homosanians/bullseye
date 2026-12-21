@@ -302,6 +302,49 @@ public sealed class FeedClientTests(ITestOutputHelper output) : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_codec_in_the_middle_of_a_batch_applies_from_its_sequence_and_the_units_before_it_decode_with_the_old_one()
+    {
+        ScriptedFeedServer server = await ServerAsync();
+        FeedClient client = Client(server);
+        client.SetCameras(["cam1"]);
+        client.Start();
+        ScriptedCall call = await server.NextCallAsync();
+        await call.AddedAsync("cam1");
+        var decoder = new FakeDecoder();
+        var frames = new List<(ulong Sequence, int Height)>();
+        using var decoding = new CameraDecoding(client.Feed("cam1")!, decoder, 320, new DecoderMetrics(_meter), TimeProvider.System, NullLogger.Instance, frame =>
+        {
+            lock (frames)
+            {
+                frames.Add((frame.Bgr.Span[0], frame.Height));
+            }
+        });
+        decoding.Start();
+        await call.SendAsync(new Wire.FeedBatch { Codecs = { ScriptedCall.Codec("cam1") }, Packets = { ScriptedCall.Packet("cam1", 1), ScriptedCall.Packet("cam1", 2) } });
+
+        // The media core learnt the main stream's picture after its first codec: it says it again just before the next keyframe,
+        // in the batch that also carries the end of the group before it.
+        Wire.FeedCodec squeezed = ScriptedCall.Codec("cam1");
+        squeezed.FromSequence = 26;
+        squeezed.PictureWidth = 1280;
+        squeezed.PictureHeight = 480;
+        await call.SendAsync(new Wire.FeedBatch
+        {
+            Codecs = { squeezed },
+            Packets = { ScriptedCall.Packet("cam1", 24), ScriptedCall.Packet("cam1", 25), ScriptedCall.Packet("cam1", 26), ScriptedCall.Packet("cam1", 27) },
+        });
+
+        Assert.True(await UntilAsync(() => decoder.Frames == 6), $"{decoder.Frames} frames decoded");
+        lock (decoder.Calls)
+        {
+            Assert.Equal(["open h264", "decode 1", "decode 2", "decode 24", "decode 25", "flush", "open h264", "decode 26", "decode 27"], decoder.Calls);
+        }
+
+        // 640 x 360 pixels at 320 wide: 180 high; the 1280 x 480 picture they squeeze: 120 high.
+        Assert.Equal([(1ul, 180), (2ul, 180), (24ul, 180), (25ul, 180), (26ul, 120), (27ul, 120)], frames);
+    }
+
+    [Fact]
     public async Task Disposing_the_client_ends_the_call()
     {
         ScriptedFeedServer server = await ServerAsync();

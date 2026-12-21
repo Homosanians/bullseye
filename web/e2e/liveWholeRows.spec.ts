@@ -120,20 +120,22 @@ async function fillsWidth(page: Page): Promise<void> {
  * within 10% of it (1.6 to 1.96 wide for its height, `CELL_SHAPE_TOLERANCE`); never further.
  */
 async function sixteenByNine(page: Page): Promise<void> {
-  const shapes = await grid(page)
-    .getByRole('figure')
-    .evaluateAll((tiles) =>
-      tiles.map((tile) => {
+  // Polled: the rows take their size a moment after the room changes (full screen).
+  await expect(async () => {
+    const { shapes, scrolls } = await grid(page).evaluate((list) => ({
+      scrolls: list.hasAttribute('data-scrolls'),
+      shapes: [...list.querySelectorAll('figure')].map((tile) => {
         const { width, height } = tile.getBoundingClientRect();
         return { off: Math.abs((width * 9) / 16 - height), shape: width / height };
       }),
-    );
-  if (Math.max(...shapes.map((s) => s.off)) <= 1) return;
-  await expect(grid(page)).not.toHaveAttribute('data-scrolls');
-  for (const { shape } of shapes) {
-    expect(shape).toBeGreaterThanOrEqual(1.6 - 0.01);
-    expect(shape).toBeLessThanOrEqual(1.96 + 0.01);
-  }
+    }));
+    if (Math.max(...shapes.map((s) => s.off)) <= 1) return;
+    expect(scrolls).toBe(false);
+    for (const { shape } of shapes) {
+      expect(shape).toBeGreaterThanOrEqual(1.6 - 0.01);
+      expect(shape).toBeLessThanOrEqual(1.96 + 0.01);
+    }
+  }).toPass({ timeout: 5_000 });
 }
 
 /** Waits until the grid's scroll stops moving; returns where it rests and its screen's height. */
@@ -177,9 +179,13 @@ async function rowsByRule(page: Page): Promise<number> {
   });
 }
 
-/** One wheel notch over the grid, then where it rests. */
+/**
+ * One wheel notch over the grid, then where it rests: over a picture near the top, never on a tile's
+ * speaker, where the wheel turns the volume.
+ */
 async function wheelNotch(page: Page, by: number) {
-  await grid(page).hover();
+  const width = await grid(page).evaluate((list) => list.clientWidth);
+  await grid(page).hover({ position: { x: width * 0.35, y: 10 } });
   await page.mouse.wheel(0, by);
   return rest(page);
 }

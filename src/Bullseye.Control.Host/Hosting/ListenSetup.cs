@@ -14,7 +14,8 @@ namespace Bullseye.Control.Host.Hosting;
 /// <list type="bullet">
 /// <item>Direct (the default): HTTPS on <see cref="ControlOptions.HttpsPort"/> with the
 /// <see cref="ServingCertificate"/>, and on <see cref="ControlOptions.HttpPort"/> plain HTTP that
-/// only redirects to HTTPS on <see cref="ControlOptions.PublicHttpsPort"/>. No session, cookie or
+/// only redirects to HTTPS on <see cref="ControlOptions.PublicHttpsPort"/>. With <see cref="ControlOptions.PlainHttp"/> the local
+/// network is served there too, with cookies of its own (<see cref="PlainHttpCookies"/>). Without it no session, cookie or
 /// body is ever handled over plain HTTP, but for one: a camera's Basic Notification
 /// (<see cref="CameraNotifyApi"/>), taken with no session and its cookies dropped. No HSTS with the box's own certificate: one from its
 /// local CA under HSTS can no longer be clicked through, so a renewed or changed certificate would lock the owner out. With the
@@ -38,6 +39,9 @@ namespace Bullseye.Control.Host.Hosting;
 /// </summary>
 public static class ListenSetup
 {
+    /// <summary>Marks a request served over plain HTTP beside HTTPS.</summary>
+    private static readonly object PlainKey = new();
+
     /// <summary>Registers the forwarded-header rules, the certificate and the listeners. Called before the tests' changes.</summary>
     /// <exception cref="ControlStartException">A trusted proxy entry cannot be read.</exception>
     public static void Configure(WebApplicationBuilder builder, ControlOptions options)
@@ -228,6 +232,12 @@ public static class ListenSetup
                     return next(context);
                 }
 
+                if (options.PlainHttp && IsLocalNetwork(ClientAddress.Of(context)))
+                {
+                    context.Items[PlainKey] = true;
+                    return next(context);
+                }
+
                 NoStore(context);
                 HostString target = options.PublicHttpsPort == 443 ? new HostString(request.Host.Host) : new HostString(request.Host.Host, options.PublicHttpsPort);
                 context.Response.StatusCode = HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method)
@@ -237,6 +247,25 @@ public static class ListenSetup
                 return Task.CompletedTask;
             });
         }
+    }
+
+    /// <summary>Whether <paramref name="address"/> is on this machine or its local network.</summary>
+    public static bool IsLocalNetwork(IPAddress? address)
+    {
+        if (address is null)
+        {
+            return false;
+        }
+
+        IPAddress judged = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        return LocalAuthority.PermittedNetworks.Any(local => new System.Net.IPNetwork(local.Network, local.PrefixLength).Contains(judged));
+    }
+
+    /// <summary>Whether the request is served over plain HTTP beside HTTPS.</summary>
+    public static bool IsPlain(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.Items.ContainsKey(PlainKey);
     }
 
     /// <summary>An answer written here, before the routes, is never kept by a cache.</summary>

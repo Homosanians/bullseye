@@ -35,6 +35,19 @@ The rail, the bottom bar and More come from one list (`areas.ts`): Live, Events,
 
 A wall or TV shows Live in full screen (`useWallFullscreen`): no chrome but the exit. Text on a picture uses `text-on-overlay` on `thumb-overlay`. Do not scale the whole UI up; a person who sits far away sets the browser or OS zoom, which the layout follows because every size is a token and every query a width.
 
+## Words and their containers
+
+The layout must hold the longest camera name, a model number and a language a third longer than English, not only the demo's words.
+
+- **Nothing is drawn past its container.** A control short of room gives up its side room, then wraps or opens as a sheet (`SegmentedControl` `wrap`, a setting row's sheet, `ModalActions`). Only strips, tab bars, scales and wide tables scroll sideways, in their own box. **Don't:** a fixed width with no `max-width: 100%`; a row that only fits its English words.
+- **Nothing is cut without its words.** A name or a figure that may not fit ends in an ellipsis and carries the whole as its `title`: `Truncate`, and what `Table`, `CellStack`, `Select` and `ShellStrip` do by themselves with plain text. The ellipsis goes on the box that holds the text: a flex box cuts its words with none. **Don't:** `overflow: hidden` alone on text.
+- **A sentence is never cut**: an alert, a reason or a refusal takes the lines it needs (`CellStack` `whole`), since touch has no tooltip. **Don't:** "The login of this ca…".
+- **A short fact does not give way to buttons** (a clip's "1 min" was squeezed to 7 px by its actions): it moves to the line above.
+- **Words keep their container's padding at both sides**, at least `--space-1` from a drawn edge, also when a part beside them is hidden on touch (a number's unit stood against its field's edge once the steppers were gone).
+- **Do and Don't:** [index.html › Content fits its container](index.html#content-fits).
+
+`web/e2e/flawSweep.spec.ts` measures these on every screen it lists, at five widths, in both themes, and again with long names and the stretched pseudo-locale. A new screen, dialog or panel tab joins its list (`e2e/layout.ts`, or `EXTRA` in the sweep) in the change that adds it. By hand: the app in a mock build with `?varied=1&lang=qps-ploc`.
+
 ## Checks
 
-At 360 (narrowest phone), 768, 1280 and 1920 px, both themes: no sideways scroll except strips, the scale and wide tables in their own box; no text cut without its full text as a title; nothing under the bottom bar or a safe-area inset.
+At 360 (narrowest phone), 768, 1280 and 1920 px, both themes: no sideways scroll except strips, the scale and wide tables in their own box; no text cut without its full text as a title (the sweep above finds these); nothing under the bottom bar or a safe-area inset.

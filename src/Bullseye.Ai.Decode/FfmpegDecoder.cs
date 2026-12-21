@@ -133,10 +133,11 @@ public sealed unsafe class FfmpegDecoder : IDecoder
             throw new InvalidOperationException("The decoder's frames could not be allocated.");
         }
 
-        // The analysis size keeps the stream's aspect; both sides even, as the converters prefer.
+        // The analysis size keeps the picture's aspect (the camera's shape, not a squeezed sub stream's pixels); both sides even, as
+        // the converters prefer.
         _width = Even(analysisWidth);
-        _height = Math.Max(2, Even((int)Math.Round((double)_width * format.Height / format.Width)));
-        _greyHeight = Math.Max(2, Even((int)Math.Round((double)GreyWidth * format.Height / format.Width)));
+        _height = Math.Max(2, Even((int)Math.Round(_width * format.Aspect)));
+        _greyHeight = Math.Max(2, Even((int)Math.Round(GreyWidth * format.Aspect)));
         _bgr = GC.AllocateArray<byte>(_width * _height * 3, pinned: true);
         _grey = GC.AllocateArray<byte>(GreyWidth * _greyHeight, pinned: true);
         _waitingForKeyframe = true;

@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect } from './fixtures';
+import { pressOnBar } from './layout';
 
 /*
  * Camera settings opened from the one-camera view, with the zones drawn on its big picture.
@@ -18,14 +19,14 @@ export async function shareOf(handle: Locator, picture: Locator) {
 }
 
 /**
- * Opens Gate's camera view, its settings from the bar (in the row that scrolls sideways on a
- * phone), on the Zones tab.
+ * Opens Gate's camera view, its settings from the bar (a command of its "⋯" on a phone), on
+ * the Zones tab.
  */
 export async function openZonesOnTheView(page: Page) {
   await page.goto('./#/live/gate');
   const figure = page.locator('figure[data-device="gate"][data-mode="live"]');
   const bar = figure.getByRole('toolbar', { name: 'Controls of Gate' });
-  await bar.getByRole('button', { name: 'Camera settings' }).click();
+  await pressOnBar(bar, 'Camera settings');
   const panel = page.getByRole('complementary', { name: 'Gate' });
   await panel.getByRole('tab', { name: 'Zones' }).click();
   await expect(page).toHaveURL(/#\/live\/gate\?settings=zones$/);

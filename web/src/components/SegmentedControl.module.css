@@ -91,6 +91,20 @@
   flex: 1 1 auto;
 }
 
+/*
+ * Each choice starts from its words and padding and grows to its side room, so the side room gives
+ * way before a choice goes to the next line.
+ */
+.track.wrap {
+  flex-wrap: wrap;
+  height: auto;
+}
+
+.track.wrap .item {
+  flex: 1 1 min-content;
+  max-width: max-content;
+}
+
 /* A refused choice: the danger outline (the row's message says why). */
 .invalid {
   box-shadow: inset 0 0 0 var(--border-width) var(--color-status-danger);

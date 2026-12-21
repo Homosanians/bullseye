@@ -20,4 +20,7 @@ public static class SecretPurposes
 
     /// <summary>The SMTP password, sealed by the control plane into its database, with "mail-server" as associated data.</summary>
     public const string MailCredential = "mail-credential";
+
+    /// <summary>A token in a cookie that crosses the network over plain HTTP, sealed by the control plane, with the cookie's name as associated data.</summary>
+    public const string PlainHttpCookie = "plain-http-cookie";
 }

@@ -184,8 +184,16 @@ public sealed class CameraHealthPass
                     continue;
                 }
 
-                // A member of a group that ended, down again (or still down when this process started): told on its own.
+                // A stream problem of a camera still online that began within a group window of a group that holds: the same blip, folded into
+                // the group and told only if it still holds when the group clears.
                 string group = e.Data.GetValueOrDefault(HealthData.Group) ?? string.Empty;
+                if (group.Length == 0 && kind != SystemEventKinds.CameraOffline && Groups.HoldingAround(e.StartUtc) is { } holding)
+                {
+                    _events.Note(EventSources.System, kind, camera, key, HealthData.Group, holding);
+                    continue;
+                }
+
+                // A member of a group that ended, down again (or still down when this process started): told on its own.
                 if (group.Length == 0 || !Groups.IsOpen(group))
                 {
                     _events.Mark(EventSources.System, kind, camera, key, new Dictionary<string, string>(StringComparer.Ordinal)

@@ -18,6 +18,7 @@ import { filterHref } from '../../screens/events/eventsAddress';
 import { ErrorAlert } from '../../screens/ErrorAlert';
 import { useFacesAccess } from './access';
 import { FacePicture, NameDialog, fieldRefusal, reasonOf } from './parts';
+import pageStyles from './facesPage.module.css';
 import styles from './faces.module.css';
 
 /** The names "New list" suggests, the ones not taken yet (as the plate lists'). */
@@ -92,7 +93,7 @@ function AddPersonDialog({
             <Skeleton width="60%" />
           </SkeletonGroup>
         ) : people.length === 0 ? (
-          <p className={styles.hint}>{t('faces.noOneToAdd')}</p>
+          <p className={pageStyles.hint}>{t('faces.noOneToAdd')}</p>
         ) : (
           <Select
             label={t('faces.person')}
@@ -172,7 +173,7 @@ function BreakDialog({
           void save();
         }}
       >
-        <p className={styles.hint}>{t('faces.breakHint')}</p>
+        <p className={pageStyles.hint}>{t('faces.breakHint')}</p>
         <DurationField
           label={t('faces.breakField')}
           seconds={seconds}
@@ -250,7 +251,7 @@ function ListCard({ list, onChanged }: { list: FaceList; onChanged: () => void }
       title={list.name}
       action={
         canManage && (
-          <span className={styles.actions}>
+          <span className={pageStyles.actions}>
             <Button
               variant="link"
               onClick={() => {
@@ -281,11 +282,11 @@ function ListCard({ list, onChanged }: { list: FaceList; onChanged: () => void }
         )
       }
     >
-      <p className={styles.facts}>
+      <p className={pageStyles.facts}>
         <span>{t('faces.people', { count: list.memberCount })}</span>
         {list.ruleId !== null && <a href={filterHref(list.ruleId)}>{t('faces.openFilter')}</a>}
       </p>
-      <p className={styles.facts}>
+      <p className={pageStyles.facts}>
         <span>
           {list.cooldownSeconds === null
             ? t('faces.breakFollows')
@@ -310,16 +311,16 @@ function ListCard({ list, onChanged }: { list: FaceList; onChanged: () => void }
         </SkeletonGroup>
       ) : (
         members.length > 0 && (
-          <ul className={styles.members} aria-label={t('faces.onList', { list: list.name })}>
+          <ul className={pageStyles.members} aria-label={t('faces.onList', { list: list.name })}>
             {members.map((member) => (
-              <li key={member.identityId} className={styles.member}>
+              <li key={member.identityId} className={pageStyles.member}>
                 <FacePicture
-                  className={styles.memberFace}
+                  className={pageStyles.memberFace}
                   url={member.cropUrl}
                   who={t('faces.sampleOf', { name: member.name })}
                   when=""
                 />
-                <span className={styles.memberName}>{member.name}</span>
+                <span className={pageStyles.memberName}>{member.name}</span>
                 {canManage && (
                   <Button
                     variant="link"
@@ -430,7 +431,7 @@ export function FaceLists() {
   return (
     <>
       {canManage && (
-        <div className={styles.head}>
+        <div className={pageStyles.head}>
           <Button
             variant="primary"
             onClick={() => {
@@ -451,7 +452,7 @@ export function FaceLists() {
         (lists.length === 0 ? (
           <EmptyState icon={KIND_ICONS.face}>{t('faces.noLists')}</EmptyState>
         ) : (
-          <div className={styles.cards}>
+          <div className={pageStyles.cards}>
             {lists.map((list) => (
               <ListCard key={list.id} list={list} onChanged={changed} />
             ))}

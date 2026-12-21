@@ -13,6 +13,7 @@ import { PHONE_QUERY, useMediaQuery } from '../components/useMediaQuery';
 import { navigate } from '../navigation';
 import type { ScreenProps } from './areas';
 import { CasePage } from './cases/CasePage';
+import addToCaseStyles from './cases/addToCase.module.css';
 import styles from './cases/cases.module.css';
 import { describeError } from './errors';
 import { LoadFailure } from '../components/LoadFailure';
@@ -46,7 +47,7 @@ function NewCaseDialog({ onClose }: { onClose: () => void }) {
     <Modal title="New case" onClose={onClose} compact>
       <form
         aria-label="New case"
-        className={styles.addForm}
+        className={addToCaseStyles.addForm}
         onSubmit={(event) => {
           event.preventDefault();
           void make();

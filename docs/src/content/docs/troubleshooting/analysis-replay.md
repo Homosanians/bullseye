@@ -122,7 +122,7 @@ Every frame and every detection carries a reason. They follow the steps of the a
 - **A label this camera does not look for**: the detector saw it, but the label is not ticked in
   **Look for**. Person and animal are the exception: the detector mixes them up, so while either is
   ticked both go on to the tracker, and the track's own label decides what is reported (see
-  [Detection](/detection/)).
+  [Detection](../detection.md)).
 - **Smaller than Smallest object**: the box was shorter than **Smallest object**.
 - **Over a parked object it remembers**: the box lies over an object that stood still long enough
   to be remembered as parked, so it is not reported again.

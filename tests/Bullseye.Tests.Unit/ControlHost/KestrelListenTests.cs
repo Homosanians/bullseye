@@ -126,6 +126,55 @@ public sealed class KestrelListenTests : IDisposable
         Assert.Equal("https://[2001:db8::10]:9443/api/v1/session", byIpv6.Headers.Location!.OriginalString);
     }
 
+    /// <summary>
+    /// A browser never lets an answer over plain HTTP replace a <c>Secure</c> cookie of the same name, so the two sign-ins have cookies of
+    /// their own; and the one that crossed the network in clear opens nothing over HTTPS.
+    /// </summary>
+    [Fact]
+    public async Task With_plain_http_on_a_sign_in_works_over_it_with_cookies_of_its_own_and_https_is_as_before()
+    {
+        await using WebApplication app = Build(Options() with { PlainHttp = true });
+        await ListenSetup.StartAsync(app);
+        (Uri https, Uri http) = Addresses(app);
+        using HttpClient client = Trusting(app.Services.GetRequiredService<ServingCertificate>().Certificate, out _);
+
+        async Task<HttpResponseMessage> SignInAt(Uri address)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(address, "api/v1/session"))
+            {
+                Content = JsonContent.Create(new { username = ControlHostFixture.AdminUser, password = ControlHostFixture.AdminPassword }),
+            };
+            request.Headers.Add("Origin", address.GetLeftPart(UriPartial.Authority));
+            return await client.SendAsync(request);
+        }
+
+        async Task<string> SessionAt(Uri address, string cookie)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(address, "api/v1/session"));
+            request.Headers.Add("Cookie", cookie);
+            using HttpResponseMessage response = await client.SendAsync(request);
+            return await response.Content.ReadAsStringAsync();
+        }
+
+        using HttpResponseMessage plain = await SignInAt(http);
+        using HttpResponseMessage secure = await SignInAt(https);
+
+        Assert.Equal(HttpStatusCode.OK, plain.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, secure.StatusCode);
+        SetCookie[] clear = [.. SetCookie.Of(plain)];
+        Assert.Equal([SessionMiddleware.CookieName + "_http", SessionMiddleware.BrowserCookieName + "_http"], clear.Select(cookie => cookie.Name));
+        Assert.All(clear, cookie => Assert.False(cookie.Has("secure")));
+        Assert.All(clear, cookie => Assert.True(cookie.Has("httponly")));
+        SetCookie kept = SetCookie.Named(secure, SessionMiddleware.CookieName)!;
+        Assert.True(kept.Has("secure"));
+
+        Assert.Contains("\"signedIn\"", await SessionAt(http, $"{clear[0].Name}={clear[0].Value}"), StringComparison.Ordinal);
+        Assert.Contains("\"signedOut\"", await SessionAt(https, $"{clear[0].Name}={clear[0].Value}"), StringComparison.Ordinal);
+        // Whoever read it off the network may send it under the name HTTPS reads.
+        Assert.Contains("\"signedOut\"", await SessionAt(https, $"{SessionMiddleware.CookieName}={clear[0].Value}"), StringComparison.Ordinal);
+        Assert.Contains(_logs.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains("BULLSEYE_PLAIN_HTTP", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task A_phone_downloads_the_local_ca_over_https_without_a_session_and_plain_http_is_sent_to_https()
     {

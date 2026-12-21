@@ -12,6 +12,7 @@ import { SavedText } from '../screens/cases/SavedText';
 import { formatMoment, formatSpan } from '../screens/cases/caseText';
 import { mockStillFetch } from '../search/mockStills';
 import { StillLoader, StillLoaderContext } from '../search/stills';
+import addToCaseStyles from '../screens/cases/addToCase.module.css';
 import cases from '../screens/cases/cases.module.css';
 import { DoDont } from './DoDont';
 
@@ -219,7 +220,7 @@ function RepeatedQuality() {
           <div className={cases.clipBody}>
             <ClipHead clip={clip} quality={clip.id === 'ds-2' ? 'LQ' : 'HQ'} />
             {clip.id === 'ds-2' && (
-              <p className={cases.hint}>Only standard quality is kept for this clip.</p>
+              <p className={addToCaseStyles.hint}>Only standard quality is kept for this clip.</p>
             )}
             <SavedText
               label={`Note for the clip from ${clip.cameraName}`}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ApiError } from '../../api/client';
 import { useApi } from '../../api/context';
 import type { NetworkCheck, NetworkFacts } from '../../api/types';
@@ -23,6 +24,7 @@ import {
   HTTP_PORT_INFO,
   HTTPS_PORT_INFO,
   PHONE_CERTIFICATE_INFO,
+  PLAIN_HTTP_INFO,
   PROXY_INFO,
   PUBLIC_ADDRESS_INFO,
   TRUSTED_PROXIES_INFO,
@@ -145,6 +147,7 @@ export function NetworkFactsView({
   failed: boolean;
   retry: () => void;
 }) {
+  const { t } = useTranslation('core');
   const wait = '…';
   return (
     <>
@@ -180,6 +183,13 @@ export function NetworkFactsView({
         </Fact>
         <Fact label="HTTP port" info={HTTP_PORT_INFO}>
           {facts ? (facts.httpPort === null ? 'Not served' : String(facts.httpPort)) : wait}
+        </Fact>
+        <Fact label={t('networkFacts.plainHttp')} info={PLAIN_HTTP_INFO}>
+          {facts
+            ? facts.plainHttp
+              ? t('networkFacts.plainHttpOn')
+              : t('networkFacts.plainHttpOff')
+            : wait}
         </Fact>
         <Fact label="Proxy mode" info={PROXY_INFO}>
           {facts ? (facts.proxyMode ? 'On' : 'Off') : wait}

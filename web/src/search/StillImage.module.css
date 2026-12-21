@@ -62,6 +62,26 @@
   }
 }
 
+/*
+ * With its caller's chips on the corners (`overlaid`: the timeline strip's kind badge and "+N"),
+ * the empty slot draws as a picture: the thumbnail's dark base in both themes, so the chips read
+ * as they do on a picture, one muted glyph in the middle at any size, and the time chip at the
+ * bottom right. No words, which would run under the chips.
+ */
+.stillOverlaid {
+  position: relative;
+  background: var(--color-surface-inverse);
+}
+
+.stillOverlaid .glyph {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.6;
+}
+
 .camera,
 .time {
   max-width: 100%;

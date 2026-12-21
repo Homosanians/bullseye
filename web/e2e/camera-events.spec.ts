@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { fontsReady, settledBox } from './boxes';
 import { expect, test } from './fixtures';
-import { expectNoSidewaysScroll, openMoreControls } from './layout';
+import { expectNoSidewaysScroll, pressToTheEnd } from './layout';
 
 /*
  * Camera events on the mocked box: the marks on the one-camera view's scroller with
@@ -48,23 +48,24 @@ test('the scroller of Gate shows a person and a tamper mark, and the legend hide
   await dialog.getByRole('button', { name: 'Play from here' }).click();
   await expect(dialog).toHaveCount(0);
 
-  // The legend's Camera group, saying how its two sources are drawn; hide Person and its
-  // mark goes, the alarms stay.
+  // The legend keeps the camera's two sources apart; hide the analytics' Person and its mark
+  // goes, the alarms stay.
   await page.getByRole('button', { name: 'Event marks' }).click();
-  const legend = page
-    .getByRole('dialog', { name: 'Event marks' })
-    .getByRole('group', { name: 'Camera' });
-  await expect(legend.getByText('Filled: analytics')).toBeVisible();
-  await legend.getByRole('checkbox', { name: 'Person', exact: true }).uncheck();
+  const legend = page.getByRole('dialog', { name: 'Event marks' });
+  for (const source of ['Camera alarms', 'Camera analytics', 'Bullseye detections']) {
+    await expect(legend.getByRole('checkbox', { name: source, exact: true })).toBeChecked();
+  }
+  const people = legend.getByRole('checkbox', { name: /^Person, Camera analytics/ });
+  await people.uncheck();
   await expect(page.getByRole('button', { name: /^Person, Camera,/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^Tamper, Camera,/ })).toBeVisible();
   // The button says that something is hidden, in a number.
   await expect(page.getByRole('button', { name: 'Event marks, 1 hidden' })).toBeVisible();
-  await legend.getByRole('checkbox', { name: 'Person', exact: true }).check();
+  await people.check();
   await expect(page.getByRole('button', { name: /^Person, Camera,/ })).toBeVisible();
 });
 
-test('Play from here plays each event from the box lead-in, three seconds before it, wherever its popover opens', async ({
+test('Play from here plays each event from the box lead-in, two seconds before it, wherever its popover opens', async ({
   page,
 }) => {
   // A press on the popover's button reached the scale behind it through the portal, and played
@@ -78,7 +79,7 @@ test('Play from here plays each event from the box lead-in, three seconds before
     const start = Date.parse((await dialog.locator('time').getAttribute('datetime')) ?? '');
     await dialog.getByRole('button', { name: 'Play from here' }).click();
     await expect(dialog).toHaveCount(0);
-    await expect.poll(atOf).toBe(start - 3_000);
+    await expect.poll(atOf).toBe(start - 2_000);
   }
 });
 
@@ -113,9 +114,7 @@ test('the marks keep their 44 px targets and the page does not scroll sideways a
   // Zoomed out to the coarsest level, the marks crowd and fold into one with a count, which keeps
   // its 44 px target.
   const time = page.getByRole('region', { name: 'Time' });
-  await time.getByRole('button', { name: 'Zoom', exact: true }).click();
-  await time.getByRole('slider', { name: 'Zoom level' }).focus();
-  await page.keyboard.press('Home');
+  await pressToTheEnd(time.getByRole('button', { name: 'Zoom out' }));
   // (A day on the scale also brings in older events of the mock, folded on their own.)
   await expect(
     page.getByRole('button', { name: /^\d+ events: Motion, Person, Tamper/ }),
@@ -123,10 +122,8 @@ test('the marks keep their 44 px targets and the page does not scroll sideways a
   await targets();
   await expectNoSidewaysScroll(page, '#/live/gate, zoomed out');
 
-  // The legend is a sheet on the phone, inside the screen; its button is in the bar's "More
-  // controls" (9ed3b11f).
-  await openMoreControls(page.getByRole('toolbar', { name: 'Controls of Gate' }));
-  await page.getByRole('button', { name: 'Event marks' }).click();
+  // The legend is a sheet on the phone, inside the screen; its button is in the scale's head row.
+  await time.getByRole('button', { name: /^Event marks/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Event marks' });
   await expect(sheet).toBeVisible();
   const sheetBox = await settledBox(sheet);

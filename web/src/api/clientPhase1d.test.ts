@@ -94,6 +94,7 @@ test('a put that the box answers with a bad zone is a malformed response', async
 
 test('the intelligence guard accepts the status and refuses an unknown device', () => {
   expect(isIntelligenceStatus(STATUS)).toBe(true);
+  expect(isIntelligenceStatus({ ...STATUS, device: 'cuda' })).toBe(true);
   expect(isIntelligenceStatus({ ...STATUS, device: 'tpu' })).toBe(false);
   expect(isIntelligenceStatus({ ...STATUS, running: false, device: null, model: null })).toBe(true);
 });

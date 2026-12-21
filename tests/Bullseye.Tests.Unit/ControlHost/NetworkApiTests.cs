@@ -25,6 +25,7 @@ public sealed class NetworkApiTests
         {
             HttpsPort = 9443,
             HttpPort = 9080,
+            PlainHttp = true,
             Hostnames = ["bullseye.test", "bullseye.example.com"],
             CertificateAddresses = [IPAddress.Parse("192.0.2.10")],
         });
@@ -40,6 +41,7 @@ public sealed class NetworkApiTests
         Assert.Equal(9443, facts.GetProperty("httpsPort").GetInt32());
         Assert.Equal(9080, facts.GetProperty("httpPort").GetInt32());
         Assert.False(facts.GetProperty("proxyMode").GetBoolean());
+        Assert.True(facts.GetProperty("plainHttp").GetBoolean());
         Assert.Equal("bullseye.example.com", facts.GetProperty("hostnames")[1].GetString());
         Assert.Equal("192.0.2.10", facts.GetProperty("certificateAddresses")[0].GetString());
         Assert.Equal("https://nvr.example.com/box", facts.GetProperty("publicUrl").GetString());

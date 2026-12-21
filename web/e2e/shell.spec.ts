@@ -120,14 +120,14 @@ test('an unknown address falls back to the live grid', async ({ page }) => {
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeVisible();
 });
 
-test('a live-only user has a rail without Recordings, Cases and Logs, and a typed address is not found', async ({
+test('a live-only user has a rail without Recordings, Cases, Settings and Logs, and a typed address is not found', async ({
   page,
 }) => {
   await page.goto('./?as=live');
   const rail = page.getByRole('navigation', { name: 'Main' });
 
-  await expect(rail.getByRole('link')).toHaveCount(5);
-  for (const hidden of ['Recordings', 'Cases', 'Logs']) {
+  await expect(rail.getByRole('link')).toHaveCount(4);
+  for (const hidden of ['Recordings', 'Cases', 'Settings', 'Logs']) {
     await expect(rail.getByRole('link', { name: hidden })).toHaveCount(0);
   }
 

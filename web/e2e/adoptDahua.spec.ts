@@ -1,4 +1,4 @@
-import { MOCK_ONVIF_PASSWORD, MOCK_ONVIF_USERNAME } from '../src/api/mock';
+import { MOCK_ONVIF_PASSWORD, MOCK_ONVIF_USERNAME } from '../src/api/mockConstants';
 import { expect, openDevices, test } from './fixtures';
 
 /*

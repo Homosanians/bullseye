@@ -1,11 +1,30 @@
+import { KindPictureBadge } from '../events/EventGlyph';
 import { StillImage } from '../search/StillImage';
+import strip from '../screens/timeline/eventPictures.module.css';
 import { DoDont } from './DoDont';
 import styles from './designSystem.module.css';
 
 /*
- * A small picture slot with no picture (PR 467): under 96 px the slot shows its glyph, its words
- * kept as its name, beside the counter-example of the words cut to a letter or two.
+ * A picture slot with no picture. Small (PR 467): under 96 px the slot shows its glyph, its words
+ * kept as its name, beside the counter-example of the words cut to a letter or two. Under chips
+ * (the timeline strip's kind badge and "+N", `overlaid`): drawn as a picture, the time in its
+ * chip, beside the counter-example of the words run under the badge.
  */
+
+const FRAME = { position: 'relative' as const, display: 'block' };
+
+/** A strip picture's chips over a slot: the kind badge at the top left, "+N" at the top right. */
+function UnderChips({ overlaid }: { overlaid: boolean }) {
+  return (
+    <span style={FRAME} className={styles.stillFallback160}>
+      <StillImage cameraName="Camera 2" time="5:10 PM" overlaid={overlaid} />
+      <KindPictureBadge source="onvif_profile_m" kind="person" />
+      <span className={strip.pictureMore} aria-hidden="true">
+        +3
+      </span>
+    </span>
+  );
+}
 
 const SQUEEZED = {
   display: 'flex',
@@ -56,6 +75,16 @@ export function StillFallbackSpecimen() {
             </span>
           ),
           why: 'The words cut to a letter or two in a 56 px face: noise that says nothing.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: <UnderChips overlaid />,
+          why: "Under the strip's chips, drawn as a picture: the dark base, a muted glyph, the time chip at the bottom right, the badge and +N where a picture has them.",
+        }}
+        bad={{
+          example: <UnderChips overlaid={false} />,
+          why: 'The camera and the time written from the top left, run under the kind badge and +N.',
         }}
       />
     </div>

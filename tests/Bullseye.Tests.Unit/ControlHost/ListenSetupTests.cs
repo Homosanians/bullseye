@@ -53,6 +53,7 @@ public class ListenSetupTests
 
         Assert.Equal((8443, 8080, 443), (options.HttpsPort, options.HttpPort, options.PublicHttpsPort));
         Assert.False(options.ProxyMode);
+        Assert.False(options.PlainHttp);
         Assert.Empty(options.TrustedProxies);
         Assert.Equal(string.Empty, options.BasePath);
         Assert.Null(options.TlsCertificateFile);
@@ -102,6 +103,7 @@ public class ListenSetupTests
     [InlineData("BULLSEYE_HTTP_PORT", "8443")]
     [InlineData("BULLSEYE_PUBLIC_HTTPS_PORT", "-1")]
     [InlineData("BULLSEYE_PROXY", "yes")]
+    [InlineData("BULLSEYE_PLAIN_HTTP", "yes")]
     [InlineData("BULLSEYE_TRUSTED_PROXIES", "192.0.2.1")]
     [InlineData("BULLSEYE_BASE_PATH", "/bullseye")]
     [InlineData("BULLSEYE_TLS_KEY", "/certs/privkey.pem")]
@@ -152,6 +154,57 @@ public class ListenSetupTests
         ControlStartException refused = Assert.Throws<ControlStartException>(() => From(("BULLSEYE_PROXY", "1"), ("BULLSEYE_TRUSTED_PROXIES", "192.0.2.1"), ("BULLSEYE_TLS_CERT", "/certs/fullchain.pem")));
 
         Assert.Contains("BULLSEYE_TLS_CERT", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("1", true)]
+    [InlineData("0", false)]
+    [InlineData("", false)]
+    public void Plain_http_is_served_only_when_it_is_asked_for(string value, bool served) =>
+        Assert.Equal(served, From(("BULLSEYE_PLAIN_HTTP", value)).PlainHttp);
+
+    [Fact]
+    public void Plain_http_for_the_local_network_behind_a_proxy_stops_the_start()
+    {
+        ControlStartException refused = Assert.Throws<ControlStartException>(() => From(("BULLSEYE_PROXY", "1"), ("BULLSEYE_TRUSTED_PROXIES", "192.0.2.1"), ("BULLSEYE_PLAIN_HTTP", "1")));
+
+        Assert.Contains("BULLSEYE_PLAIN_HTTP", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1", true)]
+    [InlineData("::1", true)]
+    [InlineData("10.1.2.3", true)]
+    [InlineData("172.16.0.9", true)]
+    [InlineData("172.31.255.9", true)]
+    [InlineData("192.168.7.8", true)]
+    [InlineData("::ffff:192.168.7.8", true)]
+    [InlineData("169.254.3.4", true)]
+    [InlineData("fd12:3456::1", true)]
+    [InlineData("fe80::1", true)]
+    [InlineData("172.32.0.1", false)]
+    [InlineData("100.64.0.1", false)]
+    [InlineData("198.51.100.7", false)]
+    [InlineData("::ffff:198.51.100.7", false)]
+    [InlineData("2001:db8::7", false)]
+    public void The_local_network_is_the_private_and_link_local_addresses(string address, bool local) =>
+        Assert.Equal(local, ListenSetup.IsLocalNetwork(IPAddress.Parse(address)));
+
+    [Fact]
+    public void A_connection_without_an_address_is_not_the_local_network() => Assert.False(ListenSetup.IsLocalNetwork(null));
+
+    [Fact]
+    public async Task With_plain_http_on_the_local_network_is_served_and_anyone_else_is_sent_to_https()
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync(options: options => options with { Listen = true, PlainHttp = true });
+
+        using HttpResponseMessage near = await host.NewBrowser(IPAddress.Parse("10.1.2.3")).SendAsync(SignIn());
+        using HttpResponseMessage far = await host.NewBrowser(IPAddress.Parse("198.51.100.7")).SendAsync(SignIn());
+
+        Assert.Equal(HttpStatusCode.OK, near.StatusCode);
+        Assert.Equal(HttpStatusCode.TemporaryRedirect, far.StatusCode);
+        Assert.Equal("https", far.Headers.Location!.Scheme);
+        Assert.Empty(SetCookie.Of(far));
     }
 
     [Fact]

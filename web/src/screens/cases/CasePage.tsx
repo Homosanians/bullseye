@@ -43,6 +43,7 @@ import {
   type Kept,
   type QualityChoice,
 } from './clipQualities';
+import addToCaseStyles from './addToCase.module.css';
 import styles from './cases.module.css';
 import { SavedText } from './SavedText';
 import { SharePanel } from './SharePanel';
@@ -444,7 +445,7 @@ export function CasePage({ caseId }: { caseId: string }) {
           </button>
         </div>
       )}
-      <ErrorAlert className={styles.alert}>{problem}</ErrorAlert>
+      <ErrorAlert className={addToCaseStyles.alert}>{problem}</ErrorAlert>
       <div className={styles.columns}>
         <section className={styles.clips} aria-label="Clips">
           {data.clips.length === 0 ? (

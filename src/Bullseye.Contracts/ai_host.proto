@@ -194,7 +194,7 @@ message FeedState { string camera_id = 1; string state = 2; string reason = 3; }
 
 message AiStatusRequest {}
 message AiStatusReply {
-  string device = 1;                 // openvino-gpu | openvino-cpu | cpu | fake
+  string device = 1;                 // cuda | openvino-gpu | openvino-cpu | cpu | fake
   string model = 2;
   string model_version = 3;
   bool model_loaded = 4;
@@ -245,7 +245,7 @@ message WorkerInfo {
   int32 cpu_cores = 2;
   int64 ram_bytes = 3;               // what the process may use (a container's limit included)
   repeated Accelerator accelerators = 4;
-  repeated string runtimes = 5;      // inference devices this build can use: cpu | openvino-cpu | openvino-gpu
+  repeated string runtimes = 5;      // inference devices this build can use: cpu | openvino-cpu | openvino-gpu | cuda
   repeated string modules = 6;       // the modules whose code this worker carries; advisory, placement reads the hardware
 }
 // One accelerator: vendor intel | nvidia | amd | another PCI vendor id; model as the system names it; memory 0 when shared or unknown.

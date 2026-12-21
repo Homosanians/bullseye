@@ -1,6 +1,7 @@
+import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { fontsReady, settledBoxes } from './boxes';
-import { expectNoSidewaysScroll, openMoreControls } from './layout';
+import { expectNoSidewaysScroll, pressOnBar } from './layout';
 
 /*
  * The Playback bar with "Add to case" on the smallest phone, 360 x 740 (a touch screen): every
@@ -8,28 +9,17 @@ import { expectNoSidewaysScroll, openMoreControls } from './layout';
  * project with a phone's size set here, so that it is not run twice.
  */
 
-test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
-
-test('at 360 px every button of the Playback bar is 44 px and none overlaps another', async ({
-  page,
-}) => {
-  await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
-  const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
-  // On a phone held upright the rarer ones are behind "⋯": all of them are measured, the tray open.
-  await openMoreControls(bar);
-  await expect(bar.getByRole('button', { name: 'Add to case' })).toBeVisible();
-  await expect(bar.getByRole('button', { name: 'Debug' })).toBeVisible();
-  await fontsReady(page);
-
-  const boxes = await settledBoxes(() =>
-    bar.getByRole('button').evaluateAll((all) =>
-      all.map((each) => {
-        const box = each.getBoundingClientRect();
-        return [box.x, box.y, box.width, box.height];
-      }),
-    ),
+/** The boxes of every control found. */
+const boxesOf = (controls: Locator) =>
+  controls.evaluateAll((all) =>
+    all.map((each) => {
+      const box = each.getBoundingClientRect();
+      return [box.x, box.y, box.width, box.height];
+    }),
   );
-  expect(boxes.length).toBeGreaterThanOrEqual(8);
+
+/** Every box is a finger's target inside a 360 px screen, and no two overlap. */
+function expectApart(boxes: number[][]) {
   for (const [x = 0, y = 0, width = 0, height = 0] of boxes) {
     expect(width, `width of the button at ${x.toString()},${y.toString()}`).toBeGreaterThanOrEqual(
       44,
@@ -50,7 +40,31 @@ test('at 360 px every button of the Playback bar is 44 px and none overlaps anot
       ).toBe(true);
     }
   }
+}
+
+test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
+
+test('at 360 px every button of the Playback bar is 44 px and none overlaps another', async ({
+  page,
+}) => {
+  await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
+  const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
+  await expect(bar.getByRole('button', { name: 'More controls' })).toBeVisible();
+  await fontsReady(page);
+
+  // The speaker, the two steps, play, the speed and "⋯".
+  const row = await settledBoxes(() => boxesOf(bar.getByRole('button')));
+  expect(row.length).toBe(6);
+  expectApart(row);
   await expectNoSidewaysScroll(page, 'the Playback bar at 360 px');
+
+  // The rarer ones are rows of the sheet "⋯" opens: measured the same way.
+  await bar.getByRole('button', { name: 'More controls' }).click();
+  const commands = page.getByRole('dialog', { name: 'Gate' }).getByRole('menuitem');
+  await expect(commands.filter({ hasText: 'Add to case' })).toBeVisible();
+  await expect(commands.filter({ hasText: 'Debug' })).toBeVisible();
+  expectApart(await settledBoxes(() => boxesOf(commands)));
+  await expectNoSidewaysScroll(page, 'the sheet of the Playback bar at 360 px');
 });
 
 for (const width of [360, 390]) {
@@ -60,31 +74,20 @@ for (const width of [360, 390]) {
     await page.setViewportSize({ width, height: 740 });
     await page.goto(`./#/live/gate?at=${Date.now() - 3 * 3_600_000}`);
     const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
-    await openMoreControls(bar);
-    await expect(bar.getByRole('button', { name: 'Debug' })).toBeVisible();
+    await expect(bar.getByRole('button', { name: 'More controls' })).toBeVisible();
     await fontsReady(page);
-    const measure = () =>
-      settledBoxes(() =>
-        bar.getByRole('button').evaluateAll((all) =>
-          all.map((each) => {
-            const box = each.getBoundingClientRect();
-            return [box.x, box.y, box.width, box.height];
-          }),
-        ),
-      );
+    const measure = () => settledBoxes(() => boxesOf(bar.getByRole('button')));
     const before = await measure();
     for (const [x = 0, , w = 0] of before) expect(x + w).toBeLessThanOrEqual(width);
-    // The bar itself is one row (phoneLayout.spec.ts); the tray of "⋯" is over the picture.
+    // The bar is one row (phoneLayout.spec.ts); Debug is a command of its "⋯".
 
-    await bar.getByRole('button', { name: 'Debug' }).click();
+    await pressOnBar(bar, 'Debug');
     await expect(page.getByRole('dialog', { name: 'Debug' })).toBeVisible();
     await page
       .getByRole('dialog', { name: 'Debug' })
       .getByRole('button', { name: 'Close' })
       .click();
     await expect(page.getByRole('dialog', { name: 'Debug' })).toBeHidden();
-    // The sheet took the focus, which shut the tray: it is opened again to measure the same buttons.
-    await openMoreControls(bar);
     expect(await measure()).toEqual(before);
     await expectNoSidewaysScroll(page, 'the Playback bar with Stats');
   });

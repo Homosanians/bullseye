@@ -1,5 +1,6 @@
 using System.Buffers.Text;
 using System.Security.Cryptography;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Sharing;
@@ -39,7 +40,7 @@ public sealed class ShareViewers(ShareLinkStore store)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(link);
-        byte[] viewer = Read(context.Request.Cookies[CookieName]) ?? RandomNumberGenerator.GetBytes(ViewerBytes);
+        byte[] viewer = Read(PlainHttpCookies.Read(context, CookieName)) ?? RandomNumberGenerator.GetBytes(ViewerBytes);
         byte[] hash = SHA256.HashData(viewer);
         ViewerAdmission admitted = store.Admit(Convert.FromHexString(link.Id), hash, link.MaxViewers, now);
         if (admitted == ViewerAdmission.Full)
@@ -51,7 +52,7 @@ public sealed class ShareViewers(ShareLinkStore store)
         {
             // The cookie lasts as long as the longest link it opens, so a new short link never cuts an older long one short.
             DateTimeOffset until = store.LatestExpiry(hash) is { } latest && latest > link.ExpiresUtc ? latest : link.ExpiresUtc;
-            context.Response.Cookies.Append(CookieName, Base64Url.EncodeToString(viewer), new CookieOptions
+            PlainHttpCookies.Append(context, CookieName, Base64Url.EncodeToString(viewer), new CookieOptions
             {
                 HttpOnly = true,
                 SameSite = SameSiteMode.Strict,

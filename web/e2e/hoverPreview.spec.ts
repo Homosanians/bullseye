@@ -1,5 +1,6 @@
 import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { resultsTitle } from './layout';
 
 /*
  * Hovering an event's picture loops its action, on the mocked box. The box
@@ -31,7 +32,7 @@ test('hovering a Search card shows its video over the still after the dwell, one
   await page.clock.setFixedTime(NOW);
   await page.goto('./?recordings=wait#/search');
   const region = page.getByRole('region', { name: 'Events' });
-  await expect(region.getByText(/^[\d,]+\+? results?$/)).toBeVisible();
+  await expect(resultsTitle(region)).toBeVisible();
   const cards = region.locator('section[aria-label] > ul > li');
   /*
    * The two first cards whose camera recorded at the event (the mocked footage has holes, where

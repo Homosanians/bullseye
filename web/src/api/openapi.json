@@ -35030,6 +35030,7 @@
           "dnsServers",
           "httpsPort",
           "httpPort",
+          "plainHttp",
           "proxyMode",
           "basePath",
           "trustedProxies",
@@ -35082,6 +35083,9 @@
               "string"
             ],
             "format": "int32"
+          },
+          "plainHttp": {
+            "type": "boolean"
           },
           "proxyMode": {
             "type": "boolean"
@@ -35841,6 +35845,10 @@
               "string"
             ],
             "format": "int64"
+          },
+          "notSeenToMove": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -38797,6 +38805,9 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "provisional": {
+            "type": "boolean"
           }
         }
       },

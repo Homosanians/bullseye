@@ -122,11 +122,11 @@ export const HOVER_HOLD_MS = 700;
 /** After the wheel moved the scale, a playing picture does not pull it back for this long. */
 const WHEEL_HOLD_MS = 5000;
 /**
- * On a phone held upright the playhead stands still this share of the scale's height from its top,
- * and a drag moves the tape under it (live, now is there and the future above it is empty).
+ * On a phone held upright the playhead rests this share of the scale's height from its top until
+ * the scale is scrolled (live, now is there and the future above it is empty).
  */
 export const PHONE_PLAYHEAD = 0.2;
-/** A phone's tape stays at a picked moment until the picture is this close to it... */
+/** A phone's playhead stays at a picked moment until the picture is this close to it... */
 const PICKED_REACH_MS = 2000;
 /** ...or this long has passed, so that a picture that never gets there does not hold it. */
 const PICKED_HOLD_MS = 5000;
@@ -284,6 +284,8 @@ type Gesture =
       type: string;
       startAlong: number;
       startedAt: number;
+      /** The press stopped a flick: it is no tap. */
+      caught: boolean;
       /** Where the press was on the screen: a tap is judged by the distance from it. */
       x: number;
       y: number;
@@ -312,19 +314,14 @@ type Gesture =
       /** The same, from the end of the element (the edge zones are measured from it). */
       rawAlong: number;
       moved: boolean;
+      /** The press stopped a flick: without a move it is no tap. */
+      caught: boolean;
       /** The top while the window scrolls by itself. */
       top: number | null;
       /** The scale was following now (live) when the handle was taken. */
       followsNow: boolean;
-    }
-  /** On a phone held upright, the tape dragged under the playhead that stands still. */
-  | {
-      kind: 'tape';
-      id: number;
-      type: string;
-      startAlong: number;
-      /** The moment at the playhead when the drag began. */
-      startAt: number;
+      /** A phone's scale was at its rest when the handle was taken: a lost gesture puts it back. */
+      atRest: boolean;
     }
   /** Two fingers on the track: the zoom, around the middle between them. */
   | {
@@ -655,7 +652,7 @@ export interface TimeScrollerProps {
     onOpen: (cameraId: string, timeMs: number) => void;
   } | null;
   /**
-   * A phone held upright: one head row above the scale (nothing over the tape), the kinds of the
+   * A phone held upright: one head row above the scale (nothing over its pictures), the kinds of the
    * events as chips (`KindChips`) and the whole filter after them, then the calendar, the one Live
    * (on while live, the way back to live in Playback) and Zoom out and Zoom in (pinch zooms too);
    * the pictures always open.
@@ -789,8 +786,8 @@ export function TimeScroller({
   const [drag, setDrag] = useState<number | 'live' | null>(null);
   const dragging = useRef<number | 'live' | null>(null);
   /**
-   * On a phone, the moment just picked, until the picture gets there: the window is drawn around
-   * the playhead, and the tape must not jump back to the old picture while it seeks.
+   * On a phone, the moment just picked, until the picture gets there: the playhead must not jump
+   * back to the old picture while it seeks.
    */
   const [picked, setPicked] = useState<number | null>(null);
   useEffect(() => {
@@ -843,9 +840,15 @@ export function TimeScroller({
   const [wheeledAt, setWheeledAt] = useState(0);
   /** How many times the scale was moved by hand: each move closes the events window. */
   const [handMoves, setHandMoves] = useState(0);
+  /**
+   * On a phone, the scale was scrolled away from the picture: it stays there for a look through the
+   * events, however long, until a moment is picked or the playhead's pill is tapped.
+   */
+  const [browsed, setBrowsed] = useState(false);
   /** The scale moved by hand (the wheel, a pan, a flick, a pinch, the scroll bar). */
   const movedByHand = (at: number) => {
     setWheeledAt(at);
+    if (phone) setBrowsed(true);
     setHandMoves((count) => count + 1);
   };
 
@@ -857,7 +860,7 @@ export function TimeScroller({
   const [heldSeen, setHeldSeen] = useState<number | null>(heldAt);
   if (heldSeen !== heldAt) {
     setHeldSeen(heldAt);
-    if (heldAt !== null && top === null) setTop(now);
+    if (heldAt !== null && top === null && !phone) setTop(now);
     if (heldAt === null && playbackAt === null) setTop(null);
   }
 
@@ -866,37 +869,73 @@ export function TimeScroller({
   // While a clip range is selected the window holds still: a handle's preview moves the picture,
   // and the scale must not run after it.
   const rangeOn = range !== null;
+  // A phone's scale may be scrolled until now is at the playhead's resting place, not at the top.
+  const leadShare = phone && !rangeOn ? PHONE_PLAYHEAD : 0;
+  const latestTop = now + leadShare * spanAt(level);
+  // A phone turned: upright the scale rests around the playhead again; on its side, where it would
+  // follow now, it shows the moment the picture is at.
+  const [phoneSeen, setPhoneSeen] = useState(phone);
+  if (phoneSeen !== phone) {
+    setPhoneSeen(phone);
+    setBrowsed(false);
+    const shown = playbackAt ?? heldAt;
+    if (!rangeOn) {
+      setTop(
+        phone || shown === null ? null : showMoment({ topMs: now, zoom: level }, shown, now).topMs,
+      );
+    }
+  }
+  // A moment sought (a step, the calendar, a pick here) is shown, however a phone's scale was
+  // scrolled. The player tells it by `at`: a gap it skips is no such moment, and moves nothing.
+  const soughtAt = playback?.at ?? null;
+  const [soughtSeen, setSoughtSeen] = useState(soughtAt);
+  if (soughtSeen !== soughtAt) {
+    setSoughtSeen(soughtAt);
+    setBrowsed(false);
+    if (phone && soughtAt !== null && top !== null && drag === null && !rangeOn) {
+      const base = clampTop(top, latestTop);
+      setTop(showMoment({ topMs: base, zoom: level }, soughtAt, latestTop).topMs);
+    }
+  }
   const [followed, setFollowed] = useState<number | null>(null);
   if (playbackAt !== followed) {
     setFollowed(playbackAt);
-    if (playbackAt !== null) {
-      if (drag === null && !panning && !rangeOn && now - wheeledAt >= WHEEL_HOLD_MS) {
-        const base = clampTop(top ?? now, now);
-        setTop(showMoment({ topMs: base, zoom: level }, playbackAt, now).topMs);
+    // A phone's scale at its rest is drawn around the picture's moment, and needs no following.
+    const atRest = phone && top === null;
+    if (playbackAt !== null && !atRest) {
+      const follows = phone ? !browsed : now - wheeledAt >= WHEEL_HOLD_MS;
+      if (drag === null && !panning && !rangeOn && follows) {
+        const base = clampTop(top ?? now, latestTop);
+        setTop(showMoment({ topMs: base, zoom: level }, playbackAt, latestTop).topMs);
       } else if (top === null) {
         setTop(now);
       }
-    } else if (followed !== null && heldAt === null) {
+    } else if (playbackAt === null && followed !== null && heldAt === null) {
       setTop(null);
     }
   }
 
   // A range begins: the window is kept to be put back, and is held where it is (not following
   // now), with the whole span in it. The range ends: the window is where it was.
-  const [rangeFrom, setRangeFrom] = useState<{ top: number | null } | null>(null);
+  const [rangeFrom, setRangeFrom] = useState<{ top: number | null; browsed: boolean } | null>(null);
   if (range !== null && rangeFrom === null) {
-    setRangeFrom({ top });
+    setRangeFrom({ top, browsed });
     // The span in the middle of the window.
     const middle = (range.value.startMs + range.value.endMs) / 2;
     setTop(clampTop(middle + spanOf({ topMs: now, zoom: level }) / 2, now));
   } else if (range === null && rangeFrom !== null) {
     setRangeFrom(null);
+    setBrowsed(rangeFrom.browsed);
     // The window as it was, with the playhead in it: a tap during the range may have moved it
     // (with the picture paused, nothing follows it there of itself).
     setTop(
       rangeFrom.top === null || playbackAt === null
         ? rangeFrom.top
-        : showMoment({ topMs: clampTop(rangeFrom.top, now), zoom: level }, playbackAt, now).topMs,
+        : showMoment(
+            { topMs: clampTop(rangeFrom.top, latestTop), zoom: level },
+            playbackAt,
+            latestTop,
+          ).topMs,
     );
   }
 
@@ -906,14 +945,17 @@ export function TimeScroller({
     setPicked(null);
   }
   const at = dragAt ?? picked ?? shownAt ?? now;
-  // On a phone held upright the window is drawn around the playhead, which stands still: the tape
-  // moves under it. A clip range keeps the window that holds still. Elsewhere a handle held at the
-  // top end is live, at now: the scale shows now at its top with it, though the window held still
-  // when the drag put the view in Playback.
-  const still = phone && !rangeOn;
-  const view: ScaleView = still
+  // On a phone held upright the window rests around the playhead, until a finger scrolls it or a
+  // moment on it is picked: then it holds still. Elsewhere a handle held at the top end is live, at
+  // now: the scale shows now at its top with it, though the window held still when the drag put the
+  // view in Playback.
+  const resting = phone && !rangeOn && top === null;
+  const view: ScaleView = resting
     ? { topMs: at + PHONE_PLAYHEAD * spanAt(level), zoom: level }
-    : { topMs: top === null || drag === 'live' ? now : clampTop(top, now), zoom: level };
+    : {
+        topMs: top === null || (drag === 'live' && !phone) ? now : clampTop(top, latestTop),
+        zoom: level,
+      };
   const span = spanOf(view);
   const playing = playbackAt !== null;
   const live = !playing && heldAt === null && drag === null && picked === null;
@@ -936,11 +978,28 @@ export function TimeScroller({
     touched || playing,
   );
   const oldest = extent?.oldestMs ?? null;
-  const bounds: Bounds = { nowMs: now, oldestMs: oldest, horizonMs: COVERAGE_MAX_RANGE_MS };
+  const bounds: Bounds = {
+    nowMs: now,
+    leadShare,
+    oldestMs: oldest,
+    horizonMs: COVERAGE_MAX_RANGE_MS,
+  };
   /** What the loops of a gesture read: they outlive the render that started them. */
-  const latest = useRef({ view, height, inset, bounds, now, live, playing, zoom, level, top });
+  const latest = useRef({
+    view,
+    height,
+    inset,
+    bounds,
+    now,
+    live,
+    playing,
+    zoom,
+    level,
+    top,
+    resting,
+  });
   useEffect(() => {
-    latest.current = { view, height, inset, bounds, now, live, playing, zoom, level, top };
+    latest.current = { view, height, inset, bounds, now, live, playing, zoom, level, top, resting };
   });
   const callbacks = useRef({ onPreview, onPreviewCancel, setZoom });
   useEffect(() => {
@@ -1242,6 +1301,7 @@ export function TimeScroller({
     setShownFor(deviceId);
     setDrag(null);
     setTop(null);
+    setBrowsed(false);
   }
 
   /** Stops a flick that still carries the window. */
@@ -1283,6 +1343,7 @@ export function TimeScroller({
     setDrag(null);
     setPicked(null);
     setTop(null);
+    setBrowsed(false);
     onLive?.();
   };
   /** Plays from a moment in the past, and keeps the scale where the moment is. */
@@ -1292,20 +1353,24 @@ export function TimeScroller({
       return;
     }
     stopMotion();
-    setTop(clampTop(showMoment(view, timeMs, now).topMs, now));
-    if (still) setPicked(Math.round(timeMs));
+    setTop(clampTop(showMoment(view, timeMs, latestTop).topMs, latestTop));
+    setBrowsed(false);
+    if (phone && !rangeOn) setPicked(Math.round(timeMs));
     onPlayAt?.(Math.round(timeMs));
   };
   /** What the pointer is at: live near the top of a scale that follows now, else a moment. */
   const targetOf = (y: number): number | 'live' => {
-    if (y <= LIVE_SNAP_PX && top === null && !playing) return 'live';
+    // (On a phone now is a little way down: above it is live anyway.)
+    if (y <= LIVE_SNAP_PX && top === null && !playing && !phone) return 'live';
     const timeMs = timeAt(y, view, height);
     return timeMs >= now ? 'live' : timeMs;
   };
 
   /** The top to set for a window that is `next`: a live scale that reaches now follows it again. */
-  const settleTop = (next: number, followsNow: boolean) => {
-    setTop(followsNow && next >= latest.current.now ? null : next);
+  const settleTop = (next: number, followsNow: boolean, span = spanOf(latest.current.view)) => {
+    const here = latest.current;
+    const last = here.now + (here.bounds.leadShare ?? 0) * span;
+    setTop(followsNow && next >= last ? null : next);
   };
 
   /** The window's glide stops where it is drawn: a press, a drag, a pick or a zoom takes over. */
@@ -1317,11 +1382,12 @@ export function TimeScroller({
    * The window glides to `target` from where it is drawn: eased out, so it slows down after the
    * wheel stops, or there at once for a viewer who asks for reduced motion.
    */
-  const glideTo = (target: number, followsNow: boolean) => {
+  const glideTo = (target: number, followsNow: boolean, toRest = false) => {
     const duration = glideMs(prefersInstantZoom());
     if (duration === 0) {
       stopGlide();
-      settleTop(target, followsNow);
+      if (toRest) setTop(null);
+      else settleTop(target, followsNow);
       return;
     }
     const moving = (glide.current ?? new Glide()).set({
@@ -1329,7 +1395,7 @@ export function TimeScroller({
       target,
       startedAt: frameClock(),
       followsNow,
-      toNow: followsNow && target >= latest.current.now,
+      toNow: toRest || (followsNow && target >= latest.current.now),
     });
     glide.current = moving;
     if (moving.stop !== null) return;
@@ -1361,7 +1427,10 @@ export function TimeScroller({
       here.view.topMs +
       (moving.anchorAlong / Math.max(1, here.height)) * (span - spanOf(here.view));
     setShownZoom(level);
-    settleTop(clampWindow(wanted, span, here.bounds), moving.followsNow);
+    // At its rest a phone's scale is drawn around the playhead, whatever its zoom.
+    if (!here.resting) {
+      settleTop(clampWindow(wanted, span, here.bounds), moving.followsNow, span);
+    }
   };
   /** The zoom has arrived on a level: the screen around is told, and the scale draws it as its own. */
   const commitZoom = (moving: ZoomMotion) => {
@@ -1468,8 +1537,12 @@ export function TimeScroller({
       clearTimeout(moving.idle);
       moving.set({ idle: null });
     }
+    // A phone's scale scrolled away from the playhead keeps the middle of what is looked at.
     const along = positionOf(at, view, height);
-    runZoom(aimZoom(target, at, along, live && top === null));
+    const browsing = phone && playheadSide(along, height) !== null;
+    const anchor = browsing ? height / 2 : along;
+    const anchorMs = browsing ? timeAt(anchor, view, height) : at;
+    runZoom(aimZoom(target, anchorMs, anchor, live && top === null));
   };
 
   /**
@@ -1484,23 +1557,6 @@ export function TimeScroller({
     dragging.current = target;
     setDrag(target);
     if (!toLive) callbacks.current.onPreview?.(Math.round(timeMs));
-  };
-
-  /**
-   * On a phone the tape moves under the playhead with the finger: the moment the playhead is over
-   * follows it, up into the past, never past the oldest footage, and at now it is live.
-   */
-  const followTape = (g: Extract<Gesture, { kind: 'tape' }>, along: number) => {
-    const here = latest.current;
-    const { bounds: edge } = here;
-    const oldestMs = edge.oldestMs ?? edge.nowMs - edge.horizonMs;
-    const moved =
-      g.startAt + ((along - g.startAlong) / Math.max(1, here.height)) * spanOf(here.view);
-    const timeMs = Math.max(oldestMs, moved);
-    const target = timeMs >= here.now ? 'live' : timeMs;
-    dragging.current = target;
-    setDrag(target);
-    if (target !== 'live') callbacks.current.onPreview?.(Math.round(target));
   };
 
   /** Scrolls the window by itself while the handle is held near an end of the track. */
@@ -1565,8 +1621,9 @@ export function TimeScroller({
     stopEdge();
     // A pinch lost on its way still settles on a level: the scale is never left between two.
     if (g?.kind === 'pinch') settlePinch(g);
-    if (g?.kind === 'tape' || (g?.kind === 'handle' && g.moved)) {
+    if (g?.kind === 'handle' && g.moved) {
       callbacks.current.onPreviewCancel?.();
+      if (g.atRest) setTop(null);
     }
     dragging.current = null;
     setDrag(null);
@@ -1708,12 +1765,13 @@ export function TimeScroller({
   // a label it covers is hidden (its tick stays) and comes back once it moves on.
   const pillCovers = (labelY: number) =>
     phone && onScale && !rangeOn && Math.abs(labelY - playheadY) < PILL_LABEL_CLEAR_PX;
-  /** The edge the playhead lies beyond when it is scrolled out of view; a phone's never is. */
-  const away = phone ? null : playheadSide(playheadY, height);
+  /** The edge the playhead lies beyond when it is scrolled out of view. */
+  const away = playheadSide(playheadY, height);
   /** The off-screen playhead's pill: the view glides back to it, as the wheel glides. */
   const goToPlayhead = () => {
     stopMotion();
-    glideTo(clampTop(showMoment(view, at, now).topMs, now), live);
+    if (phone && !rangeOn) glideTo(at + PHONE_PLAYHEAD * span, live, true);
+    else glideTo(clampTop(showMoment(view, at, now).topMs, now), live);
     scale.current?.focus();
   };
   // The moment is in a gap of the footage: a chip on the scale says where the nearest is. While a
@@ -1770,6 +1828,8 @@ export function TimeScroller({
   const pointerHandlers = {
     onPointerDown: (event: PointerEvent<HTMLDivElement>) => {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
+      // A press on a scale that a flick still carries only stops it: let go, it plays nothing.
+      const caught = motion.current.stopFlick !== null;
       stopMotion();
       // A press on a mark is a tap until it moves: the mark opens on its click. It takes the pointer
       // for the scale only when it becomes a pan or a pinch, and then its click is not a tap.
@@ -1780,7 +1840,7 @@ export function TimeScroller({
         event.target.closest('[data-event-mark], [data-event-thumb]') !== null;
       const fromStrip = event.currentTarget === strip.current;
       if (pointers.current.size === 0) {
-        suppressClick.current = false;
+        suppressClick.current = caught;
         onMark.current = fromMark ? event.pointerId : null;
       }
       if (!fromMark) capture(event.currentTarget, event.pointerId);
@@ -1812,13 +1872,7 @@ export function TimeScroller({
       }
       const type = event.pointerType;
       // In live the handle is at now, where the newest marks are: a mark there opens, it is not the handle.
-      if (
-        !still &&
-        onScale &&
-        !fromStrip &&
-        !(fromMark && live) &&
-        takesHandle(along, playheadY, type)
-      ) {
+      if (onScale && !fromStrip && !(fromMark && live) && takesHandle(along, playheadY, type)) {
         // The handle wins over a mark under it: it follows the finger, from where it is.
         if (fromMark) {
           capture(event.currentTarget, event.pointerId);
@@ -1837,7 +1891,9 @@ export function TimeScroller({
           rawAlong: along + inset,
           moved: false,
           top: null,
-          followsNow: top === null && !playing,
+          caught,
+          followsNow: !phone && top === null && !playing,
+          atRest: resting,
         };
         return;
       }
@@ -1849,6 +1905,7 @@ export function TimeScroller({
         y: event.clientY,
         startAlong: along,
         startedAt: frameClock(),
+        caught,
       };
       if (type === 'touch') {
         // A press held on the spot shows the pill, as the mouse over the track does.
@@ -1874,7 +1931,7 @@ export function TimeScroller({
         g.middle = middle;
         const next = zoomAround(at, g.anchorMs, middle, here.height, here.bounds);
         setShownZoom(next.zoom);
-        settleTop(next.topMs, here.live);
+        if (!here.resting) settleTop(next.topMs, here.live, spanAt(next.zoom));
         movedByHand(here.now);
         return;
       }
@@ -1884,13 +1941,11 @@ export function TimeScroller({
         if (!g.moved) {
           if (isTap(pressDistance(g, event), g.type)) return;
           g.moved = true;
+          // The scale holds still under the handle, where it rested around the playhead.
+          if (resting) setTop(view.topMs);
         }
         followHandle(g, g.top === null ? view : { topMs: g.top, zoom: level });
         if (edgeScroll(g.rawAlong, height + 2 * inset) !== 0) scrollAtEdge();
-        return;
-      }
-      if (g?.kind === 'tape' && g.id === event.pointerId) {
-        followTape(g, along);
         return;
       }
       if (g?.kind === 'pan' && g.id === event.pointerId) {
@@ -1914,18 +1969,6 @@ export function TimeScroller({
         if (onMark.current === g.id) {
           capture(event.currentTarget, g.id);
           suppressClick.current = true;
-        }
-        if (still) {
-          const tape = {
-            kind: 'tape' as const,
-            id: g.id,
-            type: g.type,
-            startAlong: g.startAlong,
-            startAt: at,
-          };
-          gesture.current = tape;
-          followTape(tape, along);
-          return;
         }
         const velocity = new VelocityTracker();
         velocity.add(g.startedAt, g.startAlong);
@@ -1972,6 +2015,7 @@ export function TimeScroller({
         setDrag(null);
         // A handle that did not move was a tap: the time under the finger is picked.
         if (!g.moved) {
+          if (g.caught) return;
           const tapped = targetOf(g.startAlong);
           if (tapped === 'live') goLive();
           else pick(tapped);
@@ -1980,15 +2024,6 @@ export function TimeScroller({
         if (target === null) return;
         if (target === 'live') goLive();
         else pick(target);
-        return;
-      }
-      if (g.kind === 'tape') {
-        // Let go, the tape seeks where it stopped, as letting go of the handle does.
-        const target = dragging.current;
-        dragging.current = null;
-        setDrag(null);
-        if (target === 'live') goLive();
-        else if (target !== null) pick(target);
         return;
       }
       if (g.kind === 'pan') {
@@ -2012,6 +2047,7 @@ export function TimeScroller({
         onMark.current = null;
         return;
       }
+      if (g.caught) return;
       // A tap on the track picks the time there.
       const target = targetOf(g.startAlong);
       if (target === 'live') goLive();
@@ -2111,11 +2147,11 @@ export function TimeScroller({
       scale={scale}
     />
   );
-  // A phone held upright (2026-12-08): one head row above the scale, nothing over the tape. The
+  // A phone held upright (2026-12-08): one head row above the scale, nothing over its pictures. The
   // kinds as chips and the whole filter after them, then the calendar, the one Live and the zoom:
   // a tap zooms, as a pinch does.
   const phoneHead = phone && (
-    <div className={styles.scrollerPhoneTop} role="toolbar" aria-label="Timeline">
+    <div className={styles.scrollerPhoneTop} role="toolbar" aria-label={t('timeScroller.toolbar')}>
       <div className={styles.scrollerPhoneKinds}>
         {filterMenu && (
           <KindChips hidden={markFilter.hidden} onToggle={markFilter.toggle} events={menuEvents} />
@@ -2143,7 +2179,7 @@ export function TimeScroller({
         {!liveless && (
           <ToggleChip
             pressed={live}
-            aria-label={live ? undefined : 'Back to live'}
+            aria-label={live ? undefined : t('timeScroller.backToLive')}
             onPress={goLive}
           >
             Live
@@ -2152,8 +2188,8 @@ export function TimeScroller({
         <button
           type="button"
           className={styles.scrollerZoomButton}
-          aria-label="Zoom out"
-          title="Zoom out (or pinch the scale)"
+          aria-label={t('timeScroller.zoomOut')}
+          title={t('timeScroller.zoomOutTitle')}
           disabled={level >= ZOOM_SPANS_MS.length - 1}
           onClick={() => {
             zoomTo(1);
@@ -2164,8 +2200,8 @@ export function TimeScroller({
         <button
           type="button"
           className={styles.scrollerZoomButton}
-          aria-label="Zoom in"
-          title="Zoom in (or pinch the scale)"
+          aria-label={t('timeScroller.zoomIn')}
+          title={t('timeScroller.zoomInTitle')}
           disabled={level <= 0}
           onClick={() => {
             zoomTo(-1);
@@ -2251,7 +2287,7 @@ export function TimeScroller({
               className={styles.scrollerLive}
               hidden={liveless}
               aria-pressed={live}
-              aria-label={playing ? 'Back to live' : undefined}
+              aria-label={playing ? t('timeScroller.backToLive') : undefined}
               title={playing ? 'Back to live (L)' : undefined}
               data-away={playing ? '' : undefined}
               onClick={goLive}
@@ -2446,7 +2482,7 @@ export function TimeScroller({
                   </span>
                 </span>
               )}
-              {panning && (
+              {panning && !phone && (
                 <span
                   className={styles.scrollerPanTip}
                   data-testid="pan-tip"

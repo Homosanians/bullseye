@@ -84,7 +84,7 @@ Releases come on two channels:
 - **beta:** prereleases, `vX.Y.Z-rc.N` or `vX.Y.Z-beta.N`, for trying the next release before it
   is out.
 
-Images built from every change to `main` are for development, not for a server you rely on.
+Images built from `main` are for development, not for a server you rely on.
 
 Every image is published for `linux/amd64` and `linux/arm64` under one name; Docker picks the
 server's architecture. The arm64 image is started to check that it reports its version and answers
@@ -95,7 +95,7 @@ end-to-end test runs on arm64, and it is not tested on ARM servers.
 | --- | --- | --- |
 | A release, tag `vX.Y.Z` | `X.Y.Z`, `X.Y`, `latest` (and `X` from 1.0 on) | `X.Y.Z` pins one release; `X.Y` follows its fixes |
 | A prerelease, tag `vX.Y.Z-rc.N` or `vX.Y.Z-beta.N` | `X.Y.Z-rc.N` or `X.Y.Z-beta.N`, and `beta` | Trying the next release before it is out |
-| Every change to `main` | `edge`, `sha-<commit>`, and `main` until 0.2 | Development builds, not for a server you rely on |
+| `main`, now and then, when a maintainer starts the build | `edge`, `sha-<commit>`, and `main` until 0.2 | Development builds, not for a server you rely on |
 
 - `BULLSEYE_VERSION` takes any of these tags, since the compose file puts it after
   `ghcr.io/homosanians/bullseye:`. Prefer a full `X.Y.Z`: then an update is a change you make, not
@@ -107,6 +107,12 @@ end-to-end test runs on arm64, and it is not tested on ARM servers.
   - They never move back to an older version.
 - `latest` moves to each release, never to a prerelease.
 - `main` is the old name of `edge`, kept until version 0.2 and then dropped. Use `edge` instead.
+- The GPU images take the same tags with a suffix, `-openvino` or `-cuda` (`X.Y.Z-cuda`,
+  `latest-openvino`), for x86-64 only. `BULLSEYE_VARIANT` in `.env` adds the suffix, so
+  `BULLSEYE_VERSION` stays the plain version. Builds from `main` push only `edge-openvino` and
+  `edge-cuda`, and only when they are made. Each GPU image is started once before it is published; one that fails to
+  build or start is left out of that release (`release.json` names no digest for it, and its tags do not move), and the
+  plain release ships without it. See [GPU images](./hardware.md#gpu-images).
 - Each `main` image also carries a `sha-<commit>` tag of the commit it was built from; a release is
   known by its version tag instead.
 

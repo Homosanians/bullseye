@@ -21,6 +21,7 @@ import { PlacesPicture } from './PlacesPicture';
 import { placeWords } from './placeWords';
 import { PlateReadRow } from './PlateReadRow';
 import { SEARCH_FILTERS } from './searchFilters';
+import readStyles from './plateReads.module.css';
 import styles from './plates.module.css';
 
 /*
@@ -100,7 +101,7 @@ function ReadsSpecimen() {
               <span className={styles.plateText}>
                 XQ<HitMark>550</HitMark>7
               </span>
-              <span className={styles.meta}>Part of the plate</span>
+              <span className={readStyles.meta}>Part of the plate</span>
             </span>
           ),
           why: 'the part a search found marked in the plate, the plate in its own colour and weight, and how it matched in words.',
@@ -113,9 +114,9 @@ function ReadsSpecimen() {
       <DoDont
         good={{
           example: (
-            <span className={styles.on}>
+            <span className={readStyles.on}>
               <Badge tone="warning">Unsure</Badge>
-              <span className={styles.meta}>Sure</span>
+              <span className={readStyles.meta}>Sure</span>
             </span>
           ),
           why: 'the confidence in a word: Unsure marked for a read below the confidence setting, Sure plain.',
@@ -129,8 +130,8 @@ function ReadsSpecimen() {
         good={{
           example: (
             <span className={styles.what}>
-              <span className={styles.meta}>Russia</span>
-              <span className={styles.meta}>Unknown format</span>
+              <span className={readStyles.meta}>Russia</span>
+              <span className={readStyles.meta}>Unknown format</span>
             </span>
           ),
           why: "the plate format in words on its own muted line: the country's name in the user's language, or Unknown format; nothing for a read stored before formats.",
@@ -151,7 +152,7 @@ function ReadsSpecimen() {
       <DoDont
         good={{
           example: (
-            <span className={styles.on}>
+            <span className={readStyles.on}>
               <Badge tone="neutral">Staff</Badge>
               <Button variant="link">Add to list</Button>
             </span>
@@ -272,10 +273,10 @@ function SearchSpecimen() {
                 onChange={setLists}
               />
             </Collapsible>
-            <span className={styles.resultRead} data-place="card">
-              <span className={styles.resultPlate}>QA2002</span>
-              <span className={styles.resultFacts}>
-                <span className={styles.meta}>Unknown format</span>
+            <span className={readStyles.resultRead} data-place="card">
+              <span className={readStyles.resultPlate}>QA2002</span>
+              <span className={readStyles.resultFacts}>
+                <span className={readStyles.meta}>Unknown format</span>
                 <Badge tone="warning">Unsure</Badge>
               </span>
             </span>

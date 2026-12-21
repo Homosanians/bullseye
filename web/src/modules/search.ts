@@ -1,6 +1,6 @@
 import type { ModuleInfo } from '../api/types';
 import { areaHref } from '../screens/areas';
-import { intelligenceTabHref } from '../screens/settings/intelligenceTabs';
+import { intelligenceTabHref } from '../screens/settings/intelligenceHrefs';
 import { contributionsAt, drawnRows } from './contributions';
 import { fieldOf } from './fieldSpecs';
 import { SETTINGS_TARGETS } from './targets';

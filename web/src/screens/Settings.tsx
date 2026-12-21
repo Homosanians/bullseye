@@ -18,16 +18,16 @@ import { CamerasSection, cameraHref } from './settings/CamerasSection';
 import { NotificationsSection } from './settings/NotificationsSection';
 import { TimeSection } from './settings/TimeSection';
 import { IntelligenceSection } from './settings/Intelligence';
-import { intelligenceTabHref, intelligenceTabs } from './settings/intelligenceTabs';
+import { intelligenceTabHref } from './settings/intelligenceHrefs';
+import { intelligenceTabs } from './settings/intelligenceTabs';
 import { focusRow, SaveBar, ScopeLoading } from './settings/SectionForm';
 import {
   EventsSection,
   GeneralSection,
   RecordingSection,
-  RetentionTab,
-  StorageTab,
   SystemSection,
 } from './settings/sections';
+import { RetentionTab, StorageTab } from './settings/StorageSection';
 import styles from './settings/settings.module.css';
 import { groupsFor, SECTIONS } from './settings/sectionList';
 import { ModulesSection } from './settings/ModulesSection';

@@ -27,6 +27,7 @@ import {
   type FormatProblems,
   type OwnFormat,
 } from './formatRules';
+import readStyles from './plateReads.module.css';
 import styles from './plates.module.css';
 
 const FORMATS_PATH = 'plates.formats';
@@ -350,7 +351,7 @@ export function OwnFormatsRow({
                     <li key={format.id} className={styles.ownItem}>
                       <span className={styles.what}>
                         <span>{format.name}</span>
-                        <span className={styles.meta}>
+                        <span className={readStyles.meta}>
                           {format.region
                             ? t('plates.own.lineRegion', {
                                 mask: format.mask,

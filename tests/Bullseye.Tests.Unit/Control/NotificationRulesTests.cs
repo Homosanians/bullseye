@@ -39,6 +39,32 @@ public sealed class NotificationRulesTests
             user.Skip(1).Where(rule => rule.Push || rule.Email).Select(rule => rule.Trigger).Order(StringComparer.Ordinal));
     }
 
+    [Fact]
+    public void An_admin_is_pushed_only_what_lost_or_risks_footage_and_hears_of_a_camera_back_only_from_offline()
+    {
+        Dictionary<string, RuleSetting> admin = NotificationRules.Defaults(isAdmin: true).ToDictionary(rule => rule.Trigger, StringComparer.Ordinal);
+
+        // Nothing lost while the sub stream is recorded: in Events and the health panel, not a push.
+        Assert.False(admin[NotificationTriggers.RecordingDegraded].Push);
+
+        // A camera's recovery is not pushed, but a camera back from offline and cameras back together are.
+        foreach (string recovery in (string[])[NotificationTriggers.CameraStreamDownEnded, NotificationTriggers.CameraStreamFlappingEnded,
+            NotificationTriggers.RecordingDegradedEnded, NotificationTriggers.RecordingGapsEnded])
+        {
+            Assert.False(admin[recovery].Push, recovery);
+        }
+
+        Assert.True(admin[NotificationTriggers.CameraOnline].Push);
+        Assert.True(admin[NotificationTriggers.CamerasDownTogetherEnded].Push);
+
+        // What loses or risks footage still is.
+        foreach (string loss in (string[])[NotificationTriggers.CameraOffline, NotificationTriggers.CameraStreamDown, NotificationTriggers.CameraStreamFlapping,
+            NotificationTriggers.RecordingGaps, NotificationTriggers.CamerasDownTogether])
+        {
+            Assert.True(admin[loss].Push, loss);
+        }
+    }
+
     private static BoxEvent CameraEvent(string source, string kind, string? camera = "gate") => Event(kind, camera) with { Source = source, Severity = EventSeverity.Info };
 
     [Fact]
@@ -172,9 +198,9 @@ public sealed class NotificationRulesTests
         RuleSetting Row(string trigger) => admin.Single(rule => rule.Trigger == trigger);
         Assert.Equal(new RuleSetting("camera_stream_down", true, true), Row("camera_stream_down"));
         Assert.Equal(new RuleSetting("cameras_down_together", true, true), Row("cameras_down_together"));
-        Assert.Equal(new RuleSetting("recording_degraded", true, false), Row("recording_degraded"));
+        Assert.Equal(new RuleSetting("recording_degraded", false, false), Row("recording_degraded"));
         Assert.Equal(new RuleSetting("camera_stream_flapping", true, false), Row("camera_stream_flapping"));
-        Assert.Equal(new RuleSetting("recording_degraded_ended", true, false), Row("recording_degraded_ended"));
+        Assert.Equal(new RuleSetting("recording_degraded_ended", false, false), Row("recording_degraded_ended"));
         Assert.Equal(new RuleSetting("cameras_down_together_ended", true, false), Row("cameras_down_together_ended"));
     }
 

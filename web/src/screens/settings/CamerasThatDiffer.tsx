@@ -8,7 +8,7 @@ import { onForCamera } from '../../modules/ModuleSettings';
 import { targetOf } from '../../modules/targets';
 import { ownAtCamera, useCameraScopes } from './cameraScopes';
 import { cameraHref } from './CamerasSection';
-import { intelligenceTabHref } from './intelligenceTabs';
+import { intelligenceTabHref } from './intelligenceHrefs';
 import styles from './settings.module.css';
 import type { SettingsScope } from './useSettingsScope';
 

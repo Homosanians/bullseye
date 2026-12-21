@@ -35,10 +35,13 @@ public class TimelineLongRunTests
         })));
 
     [Fact]
-    public void The_two_numbers_of_the_slew_are_the_ones_decided()
+    public void The_numbers_of_the_slew_are_the_ones_decided()
     {
         Assert.Equal(TimeSpan.FromMilliseconds(200), StreamTimeline.DriftDeadband);
         Assert.Equal(0.0005, StreamTimeline.MaxSlew);
+        Assert.Equal(TimeSpan.FromSeconds(1), StreamTimeline.FollowFrom);
+        Assert.Equal(20_000, StreamTimeline.FollowPartsPerMillionPerSecond);
+        Assert.Equal(100_000, StreamTimeline.CatchUpPartsPerMillion);
     }
 
     [Fact]
@@ -71,27 +74,23 @@ public class TimelineLongRunTests
     }
 
     [Fact]
-    public async Task A_camera_clock_further_off_than_the_slew_rate_is_followed_at_that_rate_and_no_faster()
+    public async Task A_camera_clock_further_off_than_the_slew_rate_is_followed_a_second_from_the_clock()
     {
         foreach ((int ppmFast, DriftingCamera camera) in await ThirtyDaysOfEach(1000, -1000))
         {
-            // 1000 ppm for thirty days is 2592 s. Half of it is taken back at 500 ppm; the other half stays
-            // and shows in the drift, which is what the receiver logs. It is never taken back in a step.
+            // 1000 ppm for thirty days is 2592 s. Past a second of drift the slew grows by 2 % a second, so it matches the
+            // 1000 ppm 25 ms past that second: everything else is taken back, never in a step.
             Assert.True(camera.Jumps == 0, $"{ppmFast} ppm: {camera.Jumps} jumps.");
-            double seconds = ThirtyDays / (double)FramesPerSecond;
-            double expected = seconds * (ppmFast - (Math.Sign(ppmFast) * 500)) / 1_000_000;
+            Assert.True(camera.Following, $"{ppmFast} ppm: the drift never reached a second.");
             Assert.True(
-                Math.Abs(camera.Last.Drift.TotalSeconds - expected) <= 0.5,
-                $"{ppmFast} ppm: {camera.Last.Drift} from the clock, expected {expected} s.");
+                camera.Last.Drift.Duration() >= TimeSpan.FromSeconds(1) && camera.Last.Drift.Duration() <= TimeSpan.FromSeconds(1.1),
+                $"{ppmFast} ppm: {camera.Last.Drift} from the clock, expected a second and 25 ms.");
+            Assert.Equal(Math.Sign(ppmFast), Math.Sign(camera.Last.Drift.Ticks));
 
-            // From the first minutes on, every frame is slewed: 1.8 ticks of each 3,600.
-            long slewedFrames = ThirtyDays - (10 * 60 * FramesPerSecond);
-            long least = slewedFrames * DriftingCamera.FrameTicks * 500 / 1_000_000;
-            long most = (ThirtyDays * DriftingCamera.FrameTicks * 500 / 1_000_000) + 1;
-            Assert.True(camera.FramesSlewed >= slewedFrames, $"{ppmFast} ppm: only {camera.FramesSlewed} frames were slewed.");
+            long uncorrected = ThirtyDays * DriftingCamera.FrameTicks * ppmFast / 1_000_000;
             Assert.True(
-                -Math.Sign(ppmFast) * camera.TotalSlew >= least && -Math.Sign(ppmFast) * camera.TotalSlew <= most,
-                $"{ppmFast} ppm: slewed by {camera.TotalSlew} ticks, expected {least} to {most} against the drift.");
+                Math.Abs(-camera.TotalSlew - uncorrected) <= Ticks(TimeSpan.FromSeconds(1.1)),
+                $"{ppmFast} ppm: slewed by {camera.TotalSlew} ticks, against {uncorrected} of drift.");
         }
     }
 
@@ -376,18 +375,22 @@ public class TimelineLongRunTests
         uint rtp = 0;
         MediaTime previous = timeline.Map(rtp).Time;
         long slewed = 0;
+        TimelineSample sample = default;
         for (int i = 0; i < 60 * 60 * 50; i++)
         {
             time.Advance(199_800);
             rtp += 160;
-            TimelineSample sample = timeline.Map(rtp);
+            sample = timeline.Map(rtp);
             long change = sample.Time.Ticks - previous.Ticks - 1_800;
-            Assert.InRange(change, -1, 0);
+
+            // 500 ppm of a packet is under a tick; past a second of drift the slew may grow to 10 % of it, 180 ticks.
+            Assert.InRange(change, sample.Drift > StreamTimeline.FollowFrom - TimeSpan.FromMilliseconds(5) ? -181 : -1, 0);
             slewed -= change;
             previous = sample.Time;
         }
 
-        // An hour at 500 ppm is 1.8 s; the first 200 s pass before the deadband is reached.
-        Assert.InRange(slewed, Ticks(TimeSpan.FromMilliseconds(1_690)), Ticks(TimeSpan.FromMilliseconds(1_710)));
+        // An hour at 1000 ppm gains 3.6 s. All of it is taken back but the second and 25 ms where the grown slew matches it.
+        Assert.InRange(sample.Drift.TotalMilliseconds, 1_000, 1_100);
+        Assert.InRange(slewed, Ticks(TimeSpan.FromMilliseconds(2_500)), Ticks(TimeSpan.FromMilliseconds(2_600)));
     }
 }

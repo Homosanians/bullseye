@@ -15,6 +15,7 @@ import { TextInput } from '../../components/TextInput';
 import { describeError } from '../errors';
 import { ErrorAlert } from '../ErrorAlert';
 import { reachSentence } from './caseText';
+import addToCaseStyles from './addToCase.module.css';
 import styles from './cases.module.css';
 
 const DURATION_LABEL: Readonly<Record<ShareDuration, string>> = {
@@ -126,7 +127,7 @@ export function SharePanel({ caseId, shares, canShare, onShares }: SharePanelPro
           </Button>
         </form>
       ) : (
-        <p className={styles.hint}>
+        <p className={addToCaseStyles.hint}>
           You may share only cases whose every camera you may download from.
         </p>
       )}
@@ -158,13 +159,15 @@ export function SharePanel({ caseId, shares, canShare, onShares }: SharePanelPro
               Done
             </Button>
           </div>
-          <p className={styles.hint}>{reachSentence(made.share.maxViewers)}</p>
-          <p className={styles.hint}>This link is shown only now. A new link makes a new one.</p>
+          <p className={addToCaseStyles.hint}>{reachSentence(made.share.maxViewers)}</p>
+          <p className={addToCaseStyles.hint}>
+            This link is shown only now. A new link makes a new one.
+          </p>
         </div>
       )}
 
       <Status className={styles.say}>{said}</Status>
-      <ErrorAlert className={styles.alert}>{failure}</ErrorAlert>
+      <ErrorAlert className={addToCaseStyles.alert}>{failure}</ErrorAlert>
 
       {shares.length > 0 && (
         <ul className={styles.shareList} aria-label="Share links">

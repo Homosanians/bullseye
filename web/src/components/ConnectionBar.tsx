@@ -2,7 +2,7 @@ import { useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ConnectionContext, useConnectionState } from '../api/connection';
 import { Button } from './Button';
-import { ShellStrip, shellStripAction, shellStripText } from './ShellStrip';
+import { ShellStrip, shellStripAction, ShellStripText } from './ShellStrip';
 import { PHONE_QUERY, useMediaQuery } from './useMediaQuery';
 import styles from './ConnectionBar.module.css';
 
@@ -43,13 +43,13 @@ export function ConnectionBar({
       {!reachable ? (
         <>
           <span className={styles.spinner} aria-hidden="true" />
-          <span className={shellStripText}>{t('connection.reconnecting')}</span>
+          <ShellStripText>{t('connection.reconnecting')}</ShellStripText>
         </>
       ) : (
         <>
-          <span className={shellStripText}>
+          <ShellStripText>
             {phone ? t('connection.updatedShort') : t('connection.updated')}
-          </span>
+          </ShellStripText>
           <Button variant="link" className={shellStripAction} onClick={() => connection?.reload()}>
             {t('connection.reload')}
           </Button>

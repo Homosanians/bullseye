@@ -111,6 +111,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Serving HTTPS on port {HttpsPort}, and on port {HttpPort} a redirect to HTTPS on port {PublicHttpsPort}")]
     public static partial void ListeningDirect(ILogger logger, int httpsPort, int httpPort, int publicHttpsPort);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Serving HTTPS on port {HttpsPort}, and to the local network plain HTTP on port {HttpPort} (BULLSEYE_PLAIN_HTTP=1): passwords and video cross the network in clear there. Anyone else on that port is sent to HTTPS on port {PublicHttpsPort}")]
+    public static partial void ListeningWithPlainHttp(ILogger logger, int httpsPort, int httpPort, int publicHttpsPort);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Serving plain HTTP on port {HttpPort} behind a reverse proxy; forwarded headers are believed from {TrustedProxies} only; base path {BasePath}")]
     public static partial void ListeningBehindProxy(ILogger logger, int httpPort, string trustedProxies, string basePath);
 
@@ -1122,6 +1125,12 @@ internal static partial class ControlLog
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: the health system filters were made, but writing its audit entry failed ({ErrorType})")]
     public static partial void HealthFiltersAuditFailed(ILogger logger, string errorType);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Notifications: took back {Subscriptions} admin push subscriptions the quieter health defaults no longer make")]
+    public static partial void QuietHealthPushesTaken(ILogger logger, int subscriptions);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Notifications: taking back the old health push subscriptions failed ({ErrorType}); nothing was changed, and the next start tries again")]
+    public static partial void QuietHealthPushesFailed(ILogger logger, string errorType);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Lists: {Count} lists made before their filters were given one, every admin subscribed")]
     public static partial void ListFiltersMade(ILogger logger, int count);

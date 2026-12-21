@@ -31,7 +31,9 @@ function HeaderButton({ label, tip, icon }: { label: string; tip: string; icon: 
 function Header({ title, fromEvent }: { title: string; fromEvent: boolean }) {
   return (
     <div className={player.playerPaneHead}>
-      <h3 className={player.playerPaneTitle}>{title}</h3>
+      <h3 className={player.playerPaneTitle} title={title}>
+        {title}
+      </h3>
       <div className={player.playerHeader} role="group" aria-label="Clip actions">
         <HeaderButton label="Previous clip" tip="Previous clip ([)" icon={ChevronLeft} />
         <HeaderButton label="Next clip" tip="Next clip (])" icon={ChevronRight} />
@@ -65,7 +67,9 @@ function WrongHeader() {
   return (
     <div className={player.player}>
       <div className={player.playerPaneHead}>
-        <h3 className={player.playerPaneTitle}>Gate</h3>
+        <h3 className={player.playerPaneTitle} title="Gate">
+          Gate
+        </h3>
         <div className={player.playerHeader}>
           <HeaderButton label="Previous clip" tip="Previous clip ([)" icon={ChevronLeft} />
           <HeaderButton label="Next clip" tip="Next clip (])" icon={ChevronRight} />

@@ -40,6 +40,8 @@ print("\n".join(json.load(open(sys.argv[1]))))' "$1"; fi
 
 digest="sha256:$(printf '%064d' 0 | tr 0 a)"
 updater="sha256:$(printf '%064d' 0 | tr 0 b)"
+openvino="sha256:$(printf '%064d' 0 | tr 0 d)"
+cuda="sha256:$(printf '%064d' 0 | tr 0 e)"
 printf '%s\n' '{"control":34,"contracts":{"api":"v1","mediaControl":4,"aiHost":1}}' >"$work/control.json"
 printf '%s\n' '{"index":2}' >"$work/media.json"
 cat >"$work/compose.yml" <<'EOF'
@@ -58,7 +60,8 @@ printf '## Upgrade notes\n\nStop it, then start it.\n' >"$work/upgrade.md"
 run() {
   local name="$1"; shift
   bash "$script" --version 1.2.3 --channel stable --image ghcr.io/example/bullseye --image-digest "$digest" \
-    --updater-digest "$updater" --control-facts "$work/control.json" --media-facts "$work/media.json" \
+    --updater-digest "$updater" --openvino-digest "$openvino" --cuda-digest "$cuda" \
+    --control-facts "$work/control.json" --media-facts "$work/media.json" \
     --compose-file "$work/compose.yml" --min-upgrade-from 1.0.0 --breaking false \
     --notes https://github.com/example/bullseye/releases/tag/v1.2.3 --published 2026-12-01T00:00:00Z "$@" \
     >"$work/$name.json" 2>"$work/$name.err"
@@ -81,6 +84,8 @@ expect full published '"2026-12-01T00:00:00Z"'
 expect full image '"ghcr.io/example/bullseye"'
 expect full digest "\"$digest\""
 expect full updaterDigest "\"$updater\""
+expect full openvinoDigest "\"$openvino\""
+expect full cudaDigest "\"$cuda\""
 expect full minUpgradeFrom '"1.0.0"'
 expect full compose 3
 expect full schemas.control 34
@@ -90,16 +95,18 @@ expect full contracts.mediaControl 4
 expect full contracts.aiHost 1
 expect full breaking false
 expect full notes '"https://github.com/example/bullseye/releases/tag/v1.2.3"'
-want="version channel published image digest updaterDigest minUpgradeFrom compose schemas contracts breaking notes"
+want="version channel published image digest updaterDigest openvinoDigest cudaDigest minUpgradeFrom compose schemas contracts breaking notes"
 got="$(keys "$work/full.json" | tr -d '\r' | tr '\n' ' ' | sed 's/ $//')"
 if [ "$got" = "$want" ]; then pass "every spec key, in the spec's order, and no other"; else fail "every spec key, in the spec's order, and no other" "got '$got'"; fi
 
-# A prerelease on the beta channel; no updater image yet is written as null.
-run beta --version 1.3.0-rc.1 --channel beta --updater-digest none; rc=$?
+# A prerelease on the beta channel; no updater or GPU image is written as null.
+run beta --version 1.3.0-rc.1 --channel beta --updater-digest none --openvino-digest none --cuda-digest none; rc=$?
 exits "a prerelease on beta" 0 "$rc"
 expect beta version '"1.3.0-rc.1"'
 expect beta channel '"beta"'
 expect beta updaterDigest null
+expect beta openvinoDigest null
+expect beta cudaDigest null
 
 # A breaking release needs its upgrade notes.
 run breaking-plain --breaking true --notes-file "$work/plain.md"; rc=$?
@@ -134,10 +141,11 @@ run beta-release --channel beta; rc=$?
 exits "a release on beta is refused" 1 "$rc"
 
 # Every argument is required; each one missing exits 2 and prints nothing on standard output.
-for arg in --version --channel --image --image-digest --updater-digest --control-facts --media-facts --compose-file \
+for arg in --version --channel --image --image-digest --updater-digest --openvino-digest --cuda-digest --control-facts --media-facts --compose-file \
   --min-upgrade-from --breaking --notes --published; do
   args=(--version 1.2.3 --channel stable --image ghcr.io/example/bullseye --image-digest "$digest"
-    --updater-digest "$updater" --control-facts "$work/control.json" --media-facts "$work/media.json"
+    --updater-digest "$updater" --openvino-digest "$openvino" --cuda-digest "$cuda"
+    --control-facts "$work/control.json" --media-facts "$work/media.json"
     --compose-file "$work/compose.yml" --min-upgrade-from 1.0.0 --breaking false
     --notes https://github.com/example/bullseye/releases/tag/v1.2.3 --published 2026-12-01T00:00:00Z)
   kept=(); skip=0
@@ -162,6 +170,8 @@ bad "a version with a quote" --version '1.2.3-a"b'
 bad "another channel" --channel edge
 bad "a digest that is not sha256" --image-digest sha256:abc
 bad "an updater digest that is not sha256" --updater-digest latest
+bad "an OpenVINO digest that is not sha256" --openvino-digest latest
+bad "a CUDA digest given as a tag" --cuda-digest 1.2.3-cuda
 bad "an image path with a tag" --image ghcr.io/example/bullseye:1.2.3
 bad "an image path in capitals" --image ghcr.io/Example/bullseye
 bad "breaking that is not true or false" --breaking yes
