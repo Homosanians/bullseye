@@ -22,6 +22,7 @@ import {
   withModuleSearch,
   type EventSearchState,
 } from './searchAddress';
+import menuStyles from './searchMenus.module.css';
 import styles from './search.module.css';
 
 /** A kind's leaf: one label, under one source. Two kinds of one source with the same words are one leaf. */
@@ -307,7 +308,7 @@ export function SearchFilters({
           />
           <Collapsible title="Event type" defaultOpen className={styles.filterGroup}>
             {items.length === 0 ? (
-              <p className={styles.filterEmpty}>No events recorded yet</p>
+              <p className={menuStyles.filterEmpty}>No events recorded yet</p>
             ) : (
               <CheckboxTree
                 label="Event type"

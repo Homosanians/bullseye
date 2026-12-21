@@ -1,4 +1,4 @@
-import { MOCK_ONVIF_PASSWORD, MOCK_ONVIF_USERNAME } from '../src/api/mock';
+import { MOCK_ONVIF_PASSWORD, MOCK_ONVIF_USERNAME } from '../src/api/mockConstants';
 import type { Page } from '@playwright/test';
 import { expect, openDevices, test } from './fixtures';
 
@@ -10,9 +10,9 @@ test('adopts a camera through the modal, after a wrong password', async ({ page 
   await page.getByRole('button', { name: 'Add camera' }).click();
   const find = page.getByRole('dialog', { name: 'Add camera' });
   await expect(find.getByRole('list', { name: 'Cameras found' }).getByRole('button')).toHaveText([
-    /Barn.*192\.168\.1\.61/,
-    /Attic.*192\.168\.1\.62/,
-    /Shed.*192\.168\.1\.63/,
+    /Barn.*192\.0\.2\.61/,
+    /Attic.*192\.0\.2\.62/,
+    /Shed.*192\.0\.2\.63/,
   ]);
 
   // Log in: the credential card.

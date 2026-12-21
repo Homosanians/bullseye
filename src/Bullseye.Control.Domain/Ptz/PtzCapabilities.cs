@@ -90,7 +90,7 @@ public sealed record PtzCapabilities
     /// <summary>
     /// Bullseye has no way to bring the camera home: a tested camera that can't say where it points and whose own home did not pass the test. It gets no
     /// go home, set home, return home after idle time or home on switch-off, and no autotrack, which would leave it somewhere Bullseye can't see. It goes home
-    /// by itself, as set up in its own app; its presets and manual moves stay. A camera not seen to move is not one: it was never moved.
+    /// by itself, as set up in its own app; its presets and manual moves stay, since undoing Bullseye's own moves was only approximate. A camera not seen to move is not one: it was never moved.
     /// </summary>
     public bool NoWayHome => Tested && !NotSeenToMove && !CanReportPosition && !HomeWorks;
 

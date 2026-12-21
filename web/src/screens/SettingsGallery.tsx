@@ -36,7 +36,7 @@ import { Switch } from '../components/Switch';
 import { TabPanel, Tabs } from '../components/Tabs';
 import { UsageBar } from '../components/UsageBar';
 import { areaHref } from './areas';
-import { formatBytes } from './settings/sections';
+import { formatBytes } from './settings/storageSize';
 import { RetentionGrid } from './settings/RetentionGridView';
 import { presetGrid, presetName, type GridState } from './settings/retentionGrid';
 import { useRetentionGridEdit } from './settings/retentionGridEdit';

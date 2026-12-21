@@ -63,4 +63,5 @@ test('every way past the shared live hook is a lint error', async () => {
     }),
   );
   expect(stopped).toEqual(Object.fromEntries(files.map(({ name }) => [name, true])));
-});
+  // ESLint loads the whole configuration: seconds alone, past the default limit beside the full suite.
+}, 120_000);

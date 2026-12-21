@@ -1,12 +1,14 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { findFlaws } from './flaws';
-import { SCREENS, openMoreControls, type Screen } from './layout';
+import { SCREENS, type Screen } from './layout';
+import { findTextFlaws } from './textFlaws';
 
 /*
  * The flaw sweep: every screen, at five widths, in both themes, looked over for overlapping
  * text, clipped text, boxes past their parents, escapes from the box they are positioned
- * against, and toolbars whose items do not share a centre (flaws.ts, findFlaws). A new flaw
+ * against, toolbars whose items do not share a centre (flaws.ts, findFlaws), and words that are cut
+ * with no way to read them or touch their container's edge (textFlaws.ts). A new flaw
  * fails here. An intended overlay is marked `data-overlay` in the source, or listed with its
  * reason in SWEEP_ALLOW (flaws.ts); a check is never loosened.
  */
@@ -97,8 +99,17 @@ const EXTRA: readonly Screen[] = [
       await page.goto(`./#/live/gate?at=${String(THREE_HOURS_AGO)}`);
       // In the row on an upright phone; a "More controls" is opened if any.
       const bar = page.getByRole('toolbar', { name: 'Controls of Gate' });
-      await openMoreControls(bar);
-      await bar.getByRole('button', { name: 'Add to case' }).click();
+      const inBar = bar.getByRole('button', { name: 'Add to case' });
+      // On an upright phone it is a row of the sheet "More controls" opens, on `body`.
+      await expect(
+        inBar.or(bar.getByRole('button', { name: 'More controls' })).first(),
+      ).toBeVisible();
+      if (await inBar.isVisible()) await inBar.click();
+      else {
+        await bar.getByRole('button', { name: 'More controls' }).click();
+        const row = { name: 'Add to case' };
+        await page.getByRole('button', row).or(page.getByRole('menuitem', row)).first().click();
+      }
       await expect(page.getByRole('group', { name: 'Clip' })).toBeVisible();
       // The tray stays open after the press; Escape shuts it and keeps the clip.
       const more = bar.getByRole('button', { name: 'More controls' });
@@ -134,6 +145,25 @@ const EXTRA: readonly Screen[] = [
   },
 ];
 
+/** The fonts are in and every entrance transition has ended: the boxes can be measured. */
+async function settle(page: Page) {
+  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+        .map((animation) => animation.finished.catch(() => undefined)),
+    ),
+  );
+}
+
+async function allFlaws(page: Page) {
+  return [...(await findFlaws(page)), ...(await findTextFlaws(page))].map(
+    (flaw) => `${flaw.check}: ${flaw.where} -- ${flaw.detail}`,
+  );
+}
+
 for (const theme of ['light', 'dark'] as const) {
   for (const size of WIDTHS) {
     test.describe(`${String(size.width)} px, ${theme}`, () => {
@@ -166,22 +196,34 @@ for (const theme of ['light', 'dark'] as const) {
           }
           await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
           // Let the entrance transitions end before the boxes are measured.
-          await page.evaluate(() => document.fonts.ready);
-          await page.evaluate(() =>
-            Promise.all(
-              document
-                .getAnimations()
-                .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
-                .map((animation) => animation.finished.catch(() => undefined)),
-            ),
-          );
-
-          const flaws = (await findFlaws(page)).map(
-            (flaw) => `${flaw.check}: ${flaw.where} -- ${flaw.detail}`,
-          );
-          expect(flaws).toEqual([]);
+          await settle(page);
+          expect(await allFlaws(page)).toEqual([]);
         });
       }
     });
   }
+}
+
+/*
+ * The same screens with what a real box brings and the demo lacks: long camera names and models
+ * (`?varied=1`), and every text of the catalog a third longer, as another language makes it
+ * (`qps-ploc`, i18n/locale.ts). The names in `ready` are English, so the page itself says when it is
+ * there: its requests are done and no skeleton shows.
+ */
+for (const width of [360, 768, 1280]) {
+  test.describe(`${String(width)} px, long names and long words`, () => {
+    const touch = width < 1024;
+    test.use({ viewport: { width, height: 900 }, hasTouch: touch, isMobile: touch });
+
+    for (const { hash } of SCREENS.filter((screen) => screen.opens === undefined)) {
+      test(`${hash} holds them`, async ({ page }) => {
+        await page.goto(`./?varied=1&lang=qps-ploc${hash}`);
+        await expect(page.locator('html')).toHaveAttribute('lang', 'qps-ploc');
+        await page.waitForLoadState('networkidle');
+        await expect(page.locator('[data-testid^="skeleton"]')).toHaveCount(0, { timeout: 15_000 });
+        await settle(page);
+        expect(await allFlaws(page)).toEqual([]);
+      });
+    }
+  });
 }

@@ -32,7 +32,8 @@ test('an admin drags a zone corner on the big picture, saves, and Devices shows 
   await expect(panel.getByRole('button', { name: 'Save' })).toBeDisabled();
   await expectNoSidewaysScroll(page, '#/live/gate?settings=zones');
 
-  const inDevices = await shareInDevices(page, 'complementary');
+  // At this width the list's panel is over the page, not beside it.
+  const inDevices = await shareInDevices(page, 'dialog');
   expect(inDevices.x).toBeCloseTo(after.x, 1);
   expect(inDevices.y).toBeCloseTo(after.y, 1);
 });

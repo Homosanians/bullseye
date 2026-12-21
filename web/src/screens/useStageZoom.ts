@@ -10,6 +10,7 @@ import {
   type Size,
 } from '../video/zoom';
 import { ZoomStore } from '../video/zoomStore';
+import { ownsGesture, releaseTouches, touchDown, touchUp } from '../video/touchOwner';
 import { shortcutKey } from './shortcutKey';
 
 /** A drag shorter than this (pixels) is a click, not a pan. */
@@ -170,8 +171,19 @@ export function useStageZoom<E extends HTMLElement = HTMLDivElement>(
       if (spot) center(spot, client);
     };
 
+    // A gesture is the picture's that its first finger touched: a finger of it on another tile
+    // neither pinches nor pans that tile (touchOwner.ts).
+    const me = {};
+    const onTouchDown = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') touchDown(me, event.pointerId, event.isPrimary);
+    };
+    const onTouchUp = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') touchUp(event.pointerId);
+    };
+
     const onDown = (event: PointerEvent) => {
       if (event.pointerType === 'mouse' && event.button !== 0) return;
+      if (event.pointerType === 'touch' && !ownsGesture(me)) return;
       const at = point(event);
       pointers.set(event.pointerId, at);
       // A tile of the grid has a button over its picture whose click must stay its own: it takes
@@ -337,6 +349,8 @@ export function useStageZoom<E extends HTMLElement = HTMLDivElement>(
         ? point({ clientX, clientY })
         : undefined;
     };
+    // Safari sends them to the tile under each finger: only the gesture's own picture zooms, but
+    // none lets the page zoom.
     const onGestureStart = (event: Event) => {
       if (!mine(event)) return;
       event.preventDefault();
@@ -345,6 +359,7 @@ export function useStageZoom<E extends HTMLElement = HTMLDivElement>(
     const onGestureChange = (event: Event) => {
       if (!mine(event)) return;
       event.preventDefault();
+      if (!ownsGesture(me)) return;
       const scale = (event as Event & { scale?: number }).scale;
       if (typeof scale !== 'number') return;
       store.zoomAt(gestureFrom * scale, gesturePoint(event));
@@ -389,6 +404,11 @@ export function useStageZoom<E extends HTMLElement = HTMLDivElement>(
       event.preventDefault();
     };
 
+    // Captured on the whole tile, before the picture hears the finger: a finger on its badge or
+    // switch counts too.
+    host.addEventListener('pointerdown', onTouchDown, true);
+    host.addEventListener('pointerup', onTouchUp, true);
+    host.addEventListener('pointercancel', onTouchUp, true);
     region.addEventListener('pointerdown', onDown);
     region.addEventListener('pointermove', onMove);
     region.addEventListener('pointerup', onUp);
@@ -415,6 +435,10 @@ export function useStageZoom<E extends HTMLElement = HTMLDivElement>(
     });
 
     return () => {
+      host.removeEventListener('pointerdown', onTouchDown, true);
+      host.removeEventListener('pointerup', onTouchUp, true);
+      host.removeEventListener('pointercancel', onTouchUp, true);
+      releaseTouches(me);
       region.removeEventListener('pointerdown', onDown);
       region.removeEventListener('pointermove', onMove);
       region.removeEventListener('pointerup', onUp);

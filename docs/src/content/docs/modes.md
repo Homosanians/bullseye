@@ -222,16 +222,18 @@ it keeps holding and nothing false is logged.
   Admins have it. View only and Live only users do not, and are refused with 403.
 - **Editing the schedule** and a mode's values (Automatic autotrack) is for admins only.
 - **Reading the mode** is open to every signed-in user.
-- **A Home Assistant token** may read the mode, switch it and go back to the schedule, and nothing
-  else. Admins alone make and revoke tokens. See [Home Assistant](#home-assistant).
+- **A mode token** may read the mode, switch it and go back to the schedule, and nothing
+  else. Admins alone make and revoke tokens. See
+  [Switching from other systems](#switching-from-other-systems).
 
-## Home Assistant
+## Switching from other systems
 
-Home Assistant, or any other home automation, can switch the mode with a **mode token**: for
-example to Away when everyone has left, and back to the schedule when someone comes home.
+A home automation, a script or any other outside system can switch the mode with a **mode
+token**: for example to Away when everyone has left, and back to the schedule when someone comes
+home.
 
-**Make a token.** Under **Settings › Modes**, in **Switch from Home Assistant**, an admin presses
-**New token**, names it (Home Assistant to start with) and presses **Create**. The next dialog
+**Make a token.** Under **Settings › Modes**, in **Automation tokens**, an admin presses
+**New token**, names it after what will use it and presses **Create**. The next dialog
 shows the token once, with **Copy** and the three addresses it may call. Copy it then: Bullseye
 keeps only a hash of it (SHA-256) and cannot show it again. If it is lost, revoke it and make a
 new one. The card lists each token with when it was made, by which admin, and when it was last used.
@@ -255,33 +257,27 @@ within a minute, with a count.
 the automation switches again or goes back to the schedule. With `"schedule"` the next hour where
 the schedule changes mode ends it.
 
-**An example.** In Home Assistant's `configuration.yaml`, with the token in `secrets.yaml` as
-`bullseye_mode_token: "Bearer <the token>"`:
+**An example.** With `curl`, where `https://bullseye.example:8443` stands for your server's
+address and `<token>` for the token:
 
-```yaml
-rest_command:
-  bullseye_away:
-    url: https://bullseye.local/api/v1/modes/active
-    method: put
-    headers:
-      authorization: !secret bullseye_mode_token
-    content_type: application/json
-    payload: '{"mode": "away", "hold": "indefinite"}'
-  bullseye_back_to_schedule:
-    url: https://bullseye.local/api/v1/modes/active
-    method: delete
-    headers:
-      authorization: !secret bullseye_mode_token
+```sh
+# Switch to Away until switched again
+curl -X PUT https://bullseye.example:8443/api/v1/modes/active \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{"mode": "away", "hold": "indefinite"}'
+
+# Back to the schedule
+curl -X DELETE https://bullseye.example:8443/api/v1/modes/active \
+  -H "Authorization: Bearer <token>"
 ```
 
-Replace `bullseye.local` with your server's address. An automation then calls
-`rest_command.bullseye_away` when everyone has left (for example, when `zone.home` counts 0
-people) and `rest_command.bullseye_back_to_schedule` when someone is home again. Home Assistant
-must trust Bullseye's certificate: see
+An automation sends the first when everyone has left and the second when someone is home again.
+The caller must trust Bullseye's certificate: see
 [HTTPS and the certificate](./installation.md#https-and-the-certificate).
 
 **What is logged.** A switch by a token is logged like any other, naming the token: "Away,
-switched by Home Assistant, until changed." The audit row **Switched the mode** names the token
+switched by Door keypad, until changed." The audit row **Switched the mode** names the token
 and the address it came from. The token itself is never logged, stored or shown again.
 
 **Revoke.** **Revoke** on a token's row asks first, then revokes it. The next request with it is
@@ -309,7 +305,7 @@ says which mode, and why:
 | A switch until the schedule changes | Away, switched by Person A, until 18:00. |
 | A switch until someone changes it | Away, switched by Person A, until changed. |
 | A switch with no scheduled change ahead | Away, switched by Person A. |
-| A switch by a Home Assistant token | Away, switched by Home Assistant, until changed. |
+| A switch by a mode token | Away, switched by Door keypad, until changed. |
 | A switch ended at its hour | Home, the hold ended at 18:00. |
 | Someone went back to the schedule | Home, by the schedule, after Person A went back to it. |
 | The mode changed while the server was stopped | Away, by the schedule, while Bullseye was stopped. |
@@ -331,7 +327,7 @@ turn it on. See [Notifications](./notifications.md).
 | `GET /api/v1/settings/modes/{modeId}` | admins | A mode's own values: `{ "mode": "home", "values": { "autotrack.enabled": false } }`. A value the mode does not set is left out. An unknown mode is 404. |
 | `PUT /api/v1/settings/modes/{modeId}` | admins | `{ "values": { "autotrack.enabled": true } }` replaces the mode's values; a value left out is no longer set in the mode. Only `autotrack.enabled` varies by mode: any other setting, or a value that is not `true` or `false`, is refused (422). |
 | `GET /api/v1/modes/tokens` | admins | `{ "items": [{ "id", "name", "createdBy", "created", "lastUsed" }] }`, the live tokens, never a secret |
-| `POST /api/v1/modes/tokens` | admins | `{ "name": "Home Assistant" }` makes a token (201) and answers `{ "token", "secret" }`, the one answer that holds the secret. An empty, long (over 60 characters) or taken name is refused (422). |
+| `POST /api/v1/modes/tokens` | admins | `{ "name": "Door keypad" }` makes a token (201) and answers `{ "token", "secret" }`, the one answer that holds the secret. An empty, long (over 60 characters) or taken name is refused (422). |
 | `DELETE /api/v1/modes/tokens/{tokenId}` | admins | Revokes the token (204); 404 for none or one already revoked |
 | `POST /api/v1/modes/suggested` | admins | Set up as suggested: `{ "whole": ["yard"], "zoned": { "gate": ["zone-id"] } }`, the perimeter's cameras on their whole picture and cameras in some of their zones. Answers `{ "filterIds": [perimeter, anyPerson], "already": false }`, or `"already": true` with the filters there and nothing made. Nothing picked while Perimeter at night is to be made, an unknown camera, or a zone of another camera is refused (422). |
 

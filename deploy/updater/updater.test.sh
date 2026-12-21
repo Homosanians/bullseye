@@ -367,6 +367,39 @@ if ! grep -q curl "$STUB/log"; then pass "a downgrade is refused before anything
 box own-image
 printf 'BULLSEYE_IMAGE=registry.example/other:1\n' >>"$STUB/install/.env"; run
 refused "an install that names an image of its own (BULLSEYE_IMAGE) is refused" 'BULLSEYE_IMAGE'
+# --- A GPU install (BULLSEYE_VARIANT) ----------------------------------------------------------------------------------------
+gpu_digest="sha256:$(printf '%064d' 0 | tr 0 f)"
+variant_digest() { # variant_digest <key> <value>: one more member of release.json, its checksum made again
+  sed -i "s|^  \"updaterDigest\":|  \"$1\": $2,\n  \"updaterDigest\":|" "$STUB/release/release.json"
+  (cd "$STUB/release" && sha256sum release.json >SHA256SUMS)
+}
+# test_gpu_install_takes_its_own_image
+box gpu
+printf 'BULLSEYE_VARIANT=openvino\n' >>"$STUB/install/.env"
+variant_digest openvinoDigest "\"$gpu_digest\""
+variant_digest cudaDigest null
+echo "$image_repo:0.1.0-openvino" >"$STUB/old_tags"
+run
+if [ "$(state)" = done ] && grep -qF "docker pull --quiet $image_repo@$gpu_digest" "$STUB/log" \
+  && grep -qF "docker tag $image_repo@$gpu_digest $image_repo:0.2.0-openvino" "$STUB/log" && ! grep -qF "$new_digest" "$STUB/log" \
+  && grep -q '^BULLSEYE_VARIANT=openvino$' "$STUB/install/.env"; then
+  pass "a GPU install pulls the release's image of its kind by its digest, tagged as the version with its suffix"
+else fail "gpu install" "$(show) | $(grep -E 'pull|tag' "$STUB/log")"; fi
+if grep -qF "image rm $image_repo:0.1.0-openvino $image_repo@$old_digest" "$STUB/events"; then
+  pass "a GPU install's earlier image is removed by its suffixed tag"
+else fail "gpu old image" "$(grep 'image rm' "$STUB/events")"; fi
+# test_gpu_install_refused_when_the_release_has_no_image_of_its_kind
+box gpu-missing
+printf 'BULLSEYE_VARIANT=cuda\n' >>"$STUB/install/.env"
+variant_digest openvinoDigest "\"$gpu_digest\""
+variant_digest cudaDigest null
+run
+refused "a GPU install whose kind the release lacks is refused, never moved to the CPU image" 'no -cuda image'
+if ! grep -q 'docker pull' "$STUB/log"; then pass "nothing is pulled for a release without the install's GPU image"; else fail "gpu missing pulled" "$(grep pull "$STUB/log")"; fi
+box gpu-unknown
+printf 'BULLSEYE_VARIANT=rocm\n' >>"$STUB/install/.env"
+run
+refused "an unknown BULLSEYE_VARIANT is refused" 'BULLSEYE_VARIANT'
 # The data volume the updater backs up must be the one Bullseye runs on: the token Bullseye writes at each start, read on both.
 box other-volume
 printf OTHER >"$STUB/token"; run

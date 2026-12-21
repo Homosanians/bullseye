@@ -51,11 +51,8 @@ import { BacklogCard, useTier2 } from './ModulesBudget';
 import { ReindexCard } from './Reindex';
 import { usePermissions } from '../../api/permissions';
 import { SectionForm } from './SectionForm';
-import {
-  intelligenceTabHref,
-  intelligenceTabPaths,
-  type IntelligenceTabId,
-} from './intelligenceTabs';
+import { intelligenceTabHref } from './intelligenceHrefs';
+import { intelligenceTabPaths, type IntelligenceTabId } from './intelligenceTabs';
 import { navigate } from '../../navigation';
 import { TabPanel } from '../../components/Tabs';
 import { moduleSwitches, settingPlaces } from './sectionPaths';
@@ -125,6 +122,7 @@ export function cameraEventsWake(wake: readonly string[]): string[] {
 }
 
 const DEVICE_WORDS: Readonly<Record<NonNullable<IntelligenceStatus['device']>, string>> = {
+  cuda: 'NVIDIA GPU (CUDA)',
   'openvino-gpu': 'Intel GPU (OpenVINO)',
   'openvino-cpu': 'CPU (OpenVINO)',
   cpu: 'CPU',

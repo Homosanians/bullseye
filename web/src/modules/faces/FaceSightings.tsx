@@ -20,6 +20,7 @@ import { useFacesAccess } from './access';
 import { FaceActions, putBackRow, sightingNow } from './corrections';
 import { faceClaimWords, FacePicture, sampleRefusalWords } from './parts';
 import { WhoIsThisButton } from './WhoIsThis';
+import pageStyles from './facesPage.module.css';
 import styles from './faces.module.css';
 
 /**
@@ -65,7 +66,7 @@ function SightingRow({
     <li className={styles.sighting} data-testid={`sighting-${sighting.id}`}>
       <a className={styles.open} href={liveHref(sighting.camera, playFromMs(atMs, leadInOf(me)))}>
         <FacePicture
-          className={styles.sightingFace}
+          className={pageStyles.sightingFace}
           url={sighting.cropUrl}
           who={t('faces.faceOn', { camera: cameraName })}
           when={time}
@@ -73,11 +74,11 @@ function SightingRow({
         <span className={styles.what}>
           <span className={styles.who}>{words.who}</span>
           {words.claim !== null && (
-            <span className={styles.claimLine}>
+            <span className={pageStyles.claimLine}>
               <span className={styles.claim}>{words.claim}</span>
               {words.name !== null && sighting.matchedSample !== null && (
                 <span
-                  className={styles.matched}
+                  className={pageStyles.matched}
                   role="img"
                   aria-label={t('faces.matchedSampleOf', { name: words.name })}
                 >
@@ -91,7 +92,7 @@ function SightingRow({
         </span>
       </a>
       {failed !== null && (
-        <span className={styles.failed} role="alert">
+        <span className={pageStyles.failed} role="alert">
           {failed}
         </span>
       )}
@@ -211,7 +212,7 @@ export function FaceSightings({ query = NO_FILTER }: { query?: FaceSightingsQuer
 
   return (
     <>
-      <div className={styles.head}>
+      <div className={pageStyles.head}>
         <InfoTip about={t('faces.sightingsTab')}>{t('faces.sightingsKept')}</InfoTip>
       </div>
       {failure !== null && (
@@ -229,7 +230,7 @@ export function FaceSightings({ query = NO_FILTER }: { query?: FaceSightingsQuer
       {sightings === null && failure === null && (
         <SkeletonGroup label={t('faces.sightingsTab')}>
           {[0, 1, 2].map((bone) => (
-            <Skeleton key={bone} shape="block" height={72} className={styles.bone} />
+            <Skeleton key={bone} shape="block" height={72} className={pageStyles.bone} />
           ))}
         </SkeletonGroup>
       )}
@@ -257,7 +258,7 @@ export function FaceSightings({ query = NO_FILTER }: { query?: FaceSightingsQuer
           </ul>
         ))}
       {next !== null && sightings !== null && (
-        <Button className={styles.more} busy={more} onClick={() => void showMore()}>
+        <Button className={pageStyles.more} busy={more} onClick={() => void showMore()}>
           {t('faces.showMore')}
         </Button>
       )}

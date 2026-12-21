@@ -7,6 +7,7 @@ import { Modal, ModalActions } from '../../components/Modal';
 import { useSaveFailures } from '../../components/saveFailure';
 import { fieldRefusal, reasonOf } from './parts';
 import { photoPixels } from './photoPixels';
+import pageStyles from './facesPage.module.css';
 import styles from './faces.module.css';
 
 /**
@@ -57,14 +58,14 @@ export function FacePhotoPicker({
         }}
       />
       {checked !== null && (
-        <img className={styles.photoFace} src={checked.crop} alt={t('faces.photoFace')} />
+        <img className={pageStyles.photoFace} src={checked.crop} alt={t('faces.photoFace')} />
       )}
       <span className={styles.photoSide}>
         <Button busy={busy} onClick={() => input.current?.click()}>
           {checked === null ? t('faces.choosePhoto') : t('faces.otherPhoto')}
         </Button>
         {refusal !== null ? (
-          <span className={styles.photoRefused} role="alert">
+          <span className={pageStyles.photoRefused} role="alert">
             {refusal}
           </span>
         ) : (

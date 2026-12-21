@@ -41,6 +41,13 @@ export interface StillImageProps {
    */
   preview?: PreviewClip | null;
   /**
+   * The caller lays its own chips on the picture's corners (a kind badge at the top left, "+N" at
+   * the top right), or writes the camera and the time beside it. With no picture the slot then draws as a picture does: a quiet surface, one
+   * muted glyph in the middle and the time chip at the bottom right, and no words, which would run
+   * under the chips. The words stay its accessible name.
+   */
+  overlaid?: boolean;
+  /**
    * The slot's shape: a frame's 16:9 by default. A cut-out of a frame that is not a frame's shape
    * (a plate read's crop, `4 / 1`) gives its own, so it is never cut; a list of them still never jumps.
    */
@@ -76,6 +83,7 @@ export function StillImage({
   minuteWords,
   timeChip = true,
   preview = null,
+  overlaid = false,
   aspect = STILL_ASPECT_RATIO,
   className,
 }: StillImageProps) {
@@ -141,22 +149,48 @@ export function StillImage({
   }
 
   const none = result?.kind === 'none' && result.reason === 'no-recording';
+  // A picture's corners belong to its caller's chips: the empty slot keeps its time in the
+  // picture's chip, said as on a picture (to the minute when small), and writes nothing else.
+  const chipMs = still ? (still.eventMs ?? still.atMs) : null;
+  const minute = minuteWords ?? (words === undefined ? clockMinute : null);
   return (
     <span
       ref={slot}
-      className={cx(styles.slot, className)}
+      className={cx(styles.slot, overlaid && styles.stillOverlaid, className)}
       style={style}
       data-still={none ? 'none' : 'empty'}
+      data-still-overlaid={overlaid ? '' : undefined}
       {...(none
         ? { role: 'img', 'aria-label': `${cameraName} at ${time}. ${NO_RECORDING}` }
         : { 'aria-hidden': true })}
     >
-      <span className={styles.words} data-still-words="">
-        <span className={styles.camera}>{cameraName}</span>
-        <span className={styles.time}>{time}</span>
-        {none && <span className={styles.stillReason}>{NO_RECORDING}</span>}
-      </span>
-      {/* Under 96 px the words would be cut to a letter or two: the glyph takes their place. */}
+      {overlaid ? (
+        timeChip && (
+          <span
+            className={styles.stillCaption}
+            title={time}
+            data-still-caption=""
+            data-still-minute={minute === null || chipMs === null ? undefined : ''}
+            aria-hidden="true"
+          >
+            <span className={styles.stillTimeShown}>
+              <span className={styles.stillTimeWords}>
+                {chipMs === null ? time : (words ?? clockWords)(chipMs)}
+              </span>
+              {minute !== null && chipMs !== null && (
+                <span className={styles.stillTimeMinute}>{minute(chipMs)}</span>
+              )}
+            </span>
+          </span>
+        )
+      ) : (
+        <span className={styles.words} data-still-words="">
+          <span className={styles.camera}>{cameraName}</span>
+          <span className={styles.time}>{time}</span>
+          {none && <span className={styles.stillReason}>{NO_RECORDING}</span>}
+        </span>
+      )}
+      {/* Under 96 px (or with the caller's chips, at any size) the glyph takes the words' place. */}
       <span className={styles.glyph} data-still-glyph="" aria-hidden="true">
         <Icon icon={none ? VideoOff : ImageOff} size="sm" />
       </span>

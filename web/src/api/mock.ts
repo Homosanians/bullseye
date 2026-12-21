@@ -84,6 +84,23 @@ import {
   type PrivacyPreset,
   type PrivacyPresets,
 } from './types';
+import {
+  MOCK_ADMIN_PASSWORD,
+  MOCK_ADMIN_USERNAME,
+  MOCK_ONVIF_PASSWORD,
+  MOCK_ONVIF_USERNAME,
+  MOCK_STALL_AGO_MS,
+  MOCK_STALL_MS,
+} from './mockConstants';
+
+export {
+  MOCK_ADMIN_PASSWORD,
+  MOCK_ADMIN_USERNAME,
+  MOCK_ONVIF_PASSWORD,
+  MOCK_ONVIF_USERNAME,
+  MOCK_STALL_AGO_MS,
+  MOCK_STALL_MS,
+};
 
 /**
  * The jurisdiction presets a module's folder gives the mock (`mockPrivacy.ts`, `MOCK_PRIVACY_PRESETS`),
@@ -114,22 +131,6 @@ const countedAsConverted = (source: string, kind: string) =>
   COUNTED_AT_CONVERSION.some(
     (item) => item.source === source && (item.kind === undefined || item.kind === kind),
   );
-
-/** The only login the simulated cameras accept. Test values, not real credentials. */
-export const MOCK_ONVIF_USERNAME = 'onvif';
-export const MOCK_ONVIF_PASSWORD = 'sim-camera-1';
-
-/** The mock's only account. Test values, not real credentials. */
-/**
- * A stall of the camera's main stream, as the mocked box has it: `MOCK_STALL_AGO_MS`
- * before the box was made, for `MOCK_STALL_MS`, main has no footage and sub has. A browser test
- * opens Playback inside it.
- */
-export const MOCK_STALL_AGO_MS = 5 * 3_600_000 + 23 * 60_000;
-export const MOCK_STALL_MS = 10_000;
-
-export const MOCK_ADMIN_USERNAME = 'admin';
-export const MOCK_ADMIN_PASSWORD = 'sim-admin-1';
 
 /** What the server can send today: every device is a camera, with no link quality or event. */
 function seedDevices(): Device[] {

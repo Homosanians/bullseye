@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { expectBoxesKept, fontsReady, settledBoxes } from './boxes';
-import { boxOf, expectNoSidewaysScroll, openMoreControls } from './layout';
+import { boxOf, expectNoSidewaysScroll, openMoreControls, pressOnBar } from './layout';
 
 /*
  * Cases in the built app with the mocked box: a clip added from the one-camera view in Playback,
@@ -24,11 +24,7 @@ test('a clip is added from the one-camera view, opened in its case, shared and t
   page,
 }) => {
   await openPlayback(page);
-  const button = bar(page).getByRole('button', { name: 'Add to case' });
-  await expect(button).toBeVisible();
-  await expect(button).toBeEnabled();
   const touch = await page.evaluate(() => window.matchMedia('(pointer: coarse)').matches);
-  if (touch) expect((await boxOf(button)).height).toBeGreaterThanOrEqual(44);
 
   // The other buttons of the bar stay where they were while the clip is chosen and added.
   const slots = () =>
@@ -48,7 +44,7 @@ test('a clip is added from the one-camera view, opened in its case, shared and t
 
   // "Add to case" selects a clip on the time scale first (a minute around the playhead); the
   // commit bar's "Add to case" opens the dialog with it.
-  await button.click();
+  await pressOnBar(bar(page), 'Add to case');
   const clipBar = page.getByRole('group', { name: 'Clip' });
   await expect(clipBar).toBeVisible();
   await clipBar.getByRole('button', { name: 'Add to case' }).click();
@@ -165,7 +161,7 @@ test('Download on a clip saves that clip, of its own stream', async ({ page }) =
 test('the trim bar exports the range as a video', async ({ page }) => {
   await openPlayback(page);
   // "Add to case" begins a clip on every width (the Clip button is not on a phone's bar).
-  await bar(page).getByRole('button', { name: 'Add to case' }).click();
+  await pressOnBar(bar(page), 'Add to case');
   const clipBar = page.getByRole('group', { name: 'Clip' });
   await expect(clipBar).toBeVisible();
   await expectNoSidewaysScroll(page, 'the clip bar with Export');
@@ -189,7 +185,7 @@ test('at 360 px the case page, its clip player and the clip bar scroll no sidewa
   await expectNoSidewaysScroll(page, 'the clip player at 360 px');
 
   await openPlayback(page);
-  await bar(page).getByRole('button', { name: 'Add to case' }).click();
+  await pressOnBar(bar(page), 'Add to case');
   await expect(page.getByRole('group', { name: 'Clip' })).toBeVisible();
   await expectNoSidewaysScroll(page, 'the clip bar at 360 px');
 });

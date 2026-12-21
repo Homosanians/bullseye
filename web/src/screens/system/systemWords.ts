@@ -140,6 +140,7 @@ export function worstOf(values: readonly (number | null)[], cells: number): (num
 const DEVICE_WORDS: Readonly<Record<string, string>> = {
   'openvino-cpu': 'CPU, OpenVINO',
   'openvino-gpu': 'GPU, OpenVINO',
+  cuda: 'GPU, CUDA',
   cpu: 'CPU',
   gpu: 'GPU',
 };

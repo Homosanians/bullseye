@@ -47,8 +47,8 @@ internal sealed class FakeDecoder : IDecoder
         }
 
         _width = analysisWidth & ~1;
-        _height = Math.Max(2, (int)Math.Round((double)_width * format.Height / format.Width) & ~1);
-        _greyHeight = Math.Max(2, (int)Math.Round(160.0 * format.Height / format.Width) & ~1);
+        _height = Math.Max(2, (int)Math.Round(_width * format.Aspect) & ~1);
+        _greyHeight = Math.Max(2, (int)Math.Round(160 * format.Aspect) & ~1);
         _bgr = new byte[_width * _height * 3];
         _grey = new byte[160 * _greyHeight];
         _open = true;

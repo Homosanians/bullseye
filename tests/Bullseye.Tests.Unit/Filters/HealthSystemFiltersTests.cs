@@ -48,6 +48,27 @@ public sealed class HealthSystemFiltersTests
         return command.ExecuteNonQuery();
     });
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_new_box_tells_each_user_every_system_notice_by_exactly_the_default_channels(bool isAdmin)
+    {
+        await using ControlHostFixture host = await ControlHostFixture.StartAsync();
+        string user = isAdmin ? AdminId(host) : AddUser(host, "vic", Role.Viewer);
+        SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
+        DeliverySettings delivery = host.Services.GetRequiredService<DeliverySettingsStore>().Of(user);
+
+        // Whatever a level's channels came out as, each notice goes by what the defaults say: nothing that was push only starts e-mailing.
+        foreach (RuleSetting row in NotificationRules.Defaults(isAdmin).Where(row => !NotificationTriggers.IsCameraEvent(row.Trigger)))
+        {
+            Subscription? had = subscriptions.Of(user, SystemFilters.IdOf(row.Trigger));
+            (bool Push, bool Email) told = had is null ? (false, false) : had.FollowsLevel
+                ? (delivery.Delivers(had.Level, "push"), delivery.Delivers(had.Level, "email"))
+                : (had.Channels.Contains("push"), had.Channels.Contains("email"));
+            Assert.True((row.Push, row.Email) == told, $"{row.Trigger}: defaults {(row.Push, row.Email)}, told {told}");
+        }
+    }
+
     [Fact]
     public async Task MigratedBoxGetsHealthFilters()
     {
@@ -64,7 +85,8 @@ public sealed class HealthSystemFiltersTests
         Assert.Equal(("Camera stream down", "system:camera_stream_down"), (down.Name, down.BuiltIn));
         SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
         Assert.Equal(["push", "email"], subscriptions.Of(AdminId(host), SystemFilters.IdOf(NotificationTriggers.CameraStreamDown))!.Channels);
-        Assert.Equal(["push"], subscriptions.Of(AdminId(host), SystemFilters.IdOf(NotificationTriggers.RecordingDegradedEnded))!.Channels);
+        Assert.Equal(["push"], subscriptions.Of(AdminId(host), SystemFilters.IdOf(NotificationTriggers.RecordingGaps))!.Channels);
+        Assert.Null(subscriptions.Of(AdminId(host), SystemFilters.IdOf(NotificationTriggers.RecordingDegradedEnded)));
         Assert.Equal(0, Count(host, $"SELECT COUNT(*) FROM subscriptions WHERE user_id = '{viewer}' AND filter_id IN ({InHealth});"));
     }
 
@@ -114,13 +136,20 @@ public sealed class HealthSystemFiltersTests
         string ada = AddUser(host, "ada", Role.Admin);
 
         SubscriptionStore subscriptions = host.Services.GetRequiredService<SubscriptionStore>();
-        Assert.Equal(["push"], subscriptions.Of(ada, SystemFilters.IdOf(NotificationTriggers.RecordingDegraded))!.Channels);
+        Assert.Equal(["push"], subscriptions.Of(ada, SystemFilters.IdOf(NotificationTriggers.RecordingGaps))!.Channels);
+        Assert.Null(subscriptions.Of(ada, SystemFilters.IdOf(NotificationTriggers.RecordingDegraded)));
 
         // A migrated admin's rows are the rows a new admin gets.
         foreach (string trigger in HealthSystemFilters.Triggers)
         {
-            Subscription migrated = subscriptions.Of(AdminId(host), SystemFilters.IdOf(trigger))!;
-            Subscription fresh = subscriptions.Of(ada, SystemFilters.IdOf(trigger))!;
+            Subscription? migrated = subscriptions.Of(AdminId(host), SystemFilters.IdOf(trigger));
+            Subscription? fresh = subscriptions.Of(ada, SystemFilters.IdOf(trigger));
+            Assert.Equal(migrated is null, fresh is null);
+            if (migrated is null || fresh is null)
+            {
+                continue;
+            }
+
             Assert.Equal(
                 (string.Join(",", migrated.Channels), migrated.FollowsLevel, migrated.Level, migrated.Nudge, migrated.Break, migrated.SetBy, migrated.PausedUntil),
                 (string.Join(",", fresh.Channels), fresh.FollowsLevel, fresh.Level, fresh.Nudge, fresh.Break, fresh.SetBy, fresh.PausedUntil));

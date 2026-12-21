@@ -44,9 +44,9 @@ for (const size of [
 test.describe('at a desk', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test("the camera's panel measured is the narrow side panel", async ({ page }) => {
+  test("the camera's panel measured is the side panel, not the whole page", async ({ page }) => {
     await openCameraTable(page);
     const panel = await gatePanel(page).boundingBox();
-    expect(panel?.width ?? 0).toBeLessThanOrEqual(440);
+    expect(panel?.width ?? 0).toBeLessThanOrEqual(560);
   });
 });

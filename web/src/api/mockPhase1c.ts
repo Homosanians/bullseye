@@ -84,8 +84,8 @@ export interface MockModuleAsk {
 
 /** The modules' read events and their matching of what is asked. */
 export interface MockModuleSearch {
-  /** The modules that add search conditions and are on: plates (text, lists), faces (people, unknown faces, lists). */
-  on: { plates: boolean; faces: boolean };
+  /** The module a search needs that is off, and the condition that needs it; null when none is missing. */
+  missing(asked: MockModuleAsk): { path: string; module: string; name: string } | null;
   events: readonly { event: BoxEventModel; details: EventDetails }[];
   passes(details: EventDetails, asked: MockModuleAsk): boolean;
 }
@@ -378,27 +378,19 @@ export function createMockPhase1c(env: Phase1cEnv): {
       // A module's text and lists: its read events too, refused while it is off.
       const text = query.get('text')?.trim() ?? '';
       const lists = query.getAll('list');
-      // People and unknown faces, the faces module's.
       const people = query.getAll('person');
       const unknownFaces = query.get('unknownFaces') === 'true';
       const asksModules = text !== '' || lists.length > 0 || people.length > 0 || unknownFaces;
+      const asked: MockModuleAsk = {
+        text: text === '' ? null : text,
+        lists,
+        people,
+        unknownFaces,
+      };
       const modules = env.moduleSearch?.() ?? null;
-      // A module the search needs that is off is the box's module-off, naming it, as the server answers it:
-      // text needs plates; a list plates or faces; a person or unknown faces needs faces.
-      const on = modules?.on ?? { plates: false, faces: false };
-      const off =
-        text !== '' && !on.plates
-          ? { path: 'text', module: 'plates', name: 'Licence plates' }
-          : lists.length > 0 && !on.plates && !on.faces
-            ? { path: 'list', module: 'plates', name: 'Licence plates' }
-            : (people.length > 0 || unknownFaces) && !on.faces
-              ? {
-                  path: people.length > 0 ? 'person' : 'unknownFaces',
-                  module: 'faces',
-                  name: 'Face recognition',
-                }
-              : null;
-      if (asksModules && off !== null) {
+      // A module the search needs that is off is the box's module-off, naming it, as the server answers it.
+      const off = modules?.missing(asked) ?? null;
+      if (off !== null) {
         return problem(409, `${off.name} is off`, {
           type: PROBLEM_MODULE_OFF,
           detail: `Switch ${off.name} on for a camera to search by it.`,
@@ -427,14 +419,7 @@ export function createMockPhase1c(env: Phase1cEnv): {
               b.event.start.localeCompare(a.event.start),
             );
       const modulePasses = (details: EventDetails) =>
-        !asksModules ||
-        (modules?.passes(details, {
-          text: text === '' ? null : text,
-          lists,
-          people,
-          unknownFaces,
-        }) ??
-          false);
+        !asksModules || (modules?.passes(details, asked) ?? false);
       const zone = env.zone?.() ?? 'UTC';
       const savedPasses = (event: BoxEventModel, details: EventDetails) =>
         savedId === null ||

@@ -25,6 +25,21 @@ void i18next
     react: { useSuspense: false },
   });
 
+/*
+ * Nor a box to hear events from. Opened from the folder, the page's address makes the browser refuse
+ * the socket with an error thrown while a specimen mounts, which takes the whole page down: here a
+ * socket never opens.
+ */
+class NoSocket extends EventTarget {
+  close() {
+    /* Nothing is open. */
+  }
+  send() {
+    /* Nobody listens. */
+  }
+}
+window.WebSocket = NoSocket as unknown as typeof WebSocket;
+
 const root = document.getElementById('root');
 if (root)
   createRoot(root).render(

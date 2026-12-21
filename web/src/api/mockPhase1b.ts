@@ -2215,6 +2215,7 @@ export function createMockPhase1b(env: Phase1bEnv): Phase1b {
           dnsServers: ['192.0.2.53'],
           httpsPort: 8443,
           httpPort: 8080,
+          plainHttp: false,
           proxyMode: false,
           basePath: '/',
           trustedProxies: [],

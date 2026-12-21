@@ -83,7 +83,8 @@ Bullseye asks each camera for its events in one of two ways:
 **Basic Notification needs the camera to reach the server over plain HTTP**, on the server's HTTP
 port (`BULLSEYE_HTTP_PORT`, 8080). The server tells the camera to send to its own address on the
 way to the camera, and that port. This is the only thing the server answers over plain HTTP:
-everything else there is sent to HTTPS.
+everything else there is sent to HTTPS, unless
+[plain HTTP](./installation.md#plain-http-on-the-local-network) is on.
 
 - **With host networking** (`network_mode: host`; see
   [Installation › Cameras](./installation.md#cameras)), the server's address is the machine's, and

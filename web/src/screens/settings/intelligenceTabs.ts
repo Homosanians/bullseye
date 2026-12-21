@@ -2,7 +2,6 @@ import type { ModuleInfo } from '../../api/types';
 import { contributedPaths } from '../../modules/contributions';
 import { DETECTION } from '../../modules/detection/detection';
 import { modulesOn } from '../../modules/useModules';
-import { areaHref } from '../areas';
 import { MODEL_PATH } from './DetectionSettings';
 import { SECTION_PATHS } from './sections';
 
@@ -69,17 +68,3 @@ export function intelligenceTabPaths(
     ...contributedPaths(modules, ['module']).filter((path) => module.settings.includes(path)),
   ];
 }
-
-/** The address of a tab: `#/settings/intelligence/<tab>`. */
-export const intelligenceTabHref = (tab: string): string =>
-  `${areaHref('settings')}/intelligence/${encodeURIComponent(tab)}`;
-
-/**
- * The model library, at the group that lists a model family when one is given
- * (`#/settings/intelligence/models/<family>`): where a missing model is installed. The family is
- * the server's (`missingModels`, a search's `missingFamily`), never a literal of the core.
- */
-export const modelLibraryHref = (family?: string | null): string =>
-  family
-    ? `${intelligenceTabHref('models')}/${encodeURIComponent(family)}`
-    : intelligenceTabHref('models');

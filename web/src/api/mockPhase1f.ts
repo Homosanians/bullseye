@@ -129,8 +129,8 @@ export interface Phase1fEnv {
 
 export interface Phase1f {
   handlers: Phase1fHandlers & FacesHandlers & FaceCoverageHandlers & SmartSearchHandlers;
-  /** Search's plate text and lists: the reads as read events, and their matching; null while plates are off. */
-  moduleSearch(): MockModuleSearch | null;
+  /** Search's plate text and lists: the reads as read events, and their matching, and the module a search lacks. */
+  moduleSearch(): MockModuleSearch;
   /** The refusal of a change that switches on a module that is not available yet, as the box words it; null otherwise. */
   unavailableSwitch(path: string, value: unknown): string | null;
   /** A module's refusals of one of its own filter conditions, at paths inside it; none for another kind. */
@@ -1009,18 +1009,30 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
   /**
    * Search's plate text and lists: each read as its track's read event, as the box's
    * ingest writes it, and whether one passes the asked text (as written or with similar characters;
-   * the one-character-off match is the box's) and lists. Null while plates are off.
+   * the one-character-off match is the box's) and lists. A module that is off has no events, and is
+   * named as missing when a search asks for it.
    */
-  const moduleSearch = (): MockModuleSearch | null => {
+  const moduleSearch = (): MockModuleSearch => {
     const platesOn = moduleOf(PLATES_MODULE).on;
     // The faces module's face events, with Person and Unknown faces, while it runs.
     const facesOn = runs(moduleOf(FACES_MODULE));
-    if (!platesOn && !facesOn) return null;
     const [source = '', kind = ''] = (PLATES_MODULE.eventKinds[0] ?? '').split('.');
     const faceEvents = facesOn ? faces.searchEvents() : [];
     const faceObjects = new Set(faceEvents.map((one) => one.details.objectId));
     return {
-      on: { plates: platesOn, faces: facesOn },
+      // Text needs plates; a list plates or faces; a person or unknown faces needs faces.
+      missing: ({ text, lists: wanted, people, unknownFaces }) => {
+        const needs = (path: string, module: Pick<ModuleInfo, 'id' | 'name'>) => ({
+          path,
+          module: module.id,
+          name: module.name,
+        });
+        if (text !== null && !platesOn) return needs('text', PLATES_MODULE);
+        if (wanted.length > 0 && !platesOn && !facesOn) return needs('list', PLATES_MODULE);
+        if (facesOn) return null;
+        if (people.length > 0) return needs('person', FACES_MODULE);
+        return unknownFaces ? needs('unknownFaces', FACES_MODULE) : null;
+      },
       events: [
         ...faceEvents,
         ...(platesOn ? reads : []).map((read) => ({

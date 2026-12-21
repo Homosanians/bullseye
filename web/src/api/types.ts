@@ -142,7 +142,7 @@ export const PROBLEM_SESSION_REQUIRED = 'urn:bullseye:problem:session-required';
 export const PROBLEM_SIGN_IN_REFUSED = 'urn:bullseye:problem:sign-in-refused';
 /** 429: too many failed sign-ins; `Retry-After` says when to try again. */
 export const PROBLEM_TOO_MANY_ATTEMPTS = 'urn:bullseye:problem:too-many-attempts';
-/** A Home Assistant mode token not valid, revoked, or sent to a route other than the mode's three (401). The app never sends one. */
+/** A mode token not valid, revoked, or sent to a route other than the mode's three (401). The app never sends one. */
 export const PROBLEM_MODE_TOKEN_REFUSED = 'urn:bullseye:problem:mode-token-refused';
 /** 429: this session reads as many recording files at once as it may (eight); `Retry-After` says when to ask again. */
 export const PROBLEM_TOO_MANY_RECORDINGS = 'urn:bullseye:problem:too-many-recordings';
@@ -2477,6 +2477,8 @@ export interface NetworkFacts {
   dnsServers: string[];
   httpsPort: number | null;
   httpPort: number | null;
+  /** The app is served over plain HTTP too, to the local network alone (`BULLSEYE_PLAIN_HTTP`). */
+  plainHttp: boolean;
   proxyMode: boolean;
   basePath: string;
   trustedProxies: string[];
@@ -3851,7 +3853,7 @@ export interface ModelTest {
 export interface IntelligenceStatus {
   running: boolean;
   siteId: string;
-  device: 'openvino-gpu' | 'openvino-cpu' | 'cpu' | 'fake' | null;
+  device: 'cuda' | 'openvino-gpu' | 'openvino-cpu' | 'cpu' | 'fake' | null;
   model: string | null;
   modelVersion: string | null;
   modelLoaded: boolean;
@@ -4333,7 +4335,7 @@ export interface ModeSettingsView {
   values: ModeSettingValues;
 }
 
-/** A Home Assistant mode token as it is listed: never its secret. `lastUsed` is null before it ever read or switched the mode. */
+/** A mode token as it is listed: never its secret. `lastUsed` is null before it ever read or switched the mode. */
 export interface ModeToken {
   id: string;
   name: string;

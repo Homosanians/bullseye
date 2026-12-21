@@ -27,7 +27,11 @@ export function CellStack({
   const hasDetail = detail !== undefined && detail !== null && detail !== false && detail !== '';
   return (
     <span className={styles.cellStack}>
-      <span className={cx(styles.cellStackValue, whole && styles.cellStackWhole)} data-cell-line="">
+      <span
+        className={cx(styles.cellStackValue, whole && styles.cellStackWhole)}
+        title={!whole && typeof value === 'string' ? value : undefined}
+        data-cell-line=""
+      >
         {value}
       </span>
       {hasDetail && (
@@ -35,6 +39,7 @@ export function CellStack({
           <span className="sr-only">, </span>
           <span
             className={cx(styles.cellStackDetail, wholeDetail && styles.cellStackWhole)}
+            title={!wholeDetail && typeof detail === 'string' ? detail : undefined}
             data-cell-line=""
           >
             {detail}

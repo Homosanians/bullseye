@@ -1,0 +1,402 @@
+/* ---------- Adoption modal ---------- */
+.textSm {
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+}
+
+.intro {
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+/* Camera rows follow the settings navigation item: 32 px, radius 4, 8 px padding, 20 px icon. */
+.cameraList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A found camera: its tick box and its row on one line (the row takes what the box leaves). */
+.cameraItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+/* The name a ticked camera is adopted under: a field of its own line under the row. */
+.cameraItemName {
+  flex: 1 1 100%;
+  padding-left: var(--space-5);
+  padding-bottom: var(--space-2);
+}
+
+.cameraItem > .cameraRow {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+
+/* A found camera: the shared `Button` (text), laid out as a row; the row's look over the button's. */
+.cameraItem > .cameraRow {
+  justify-content: flex-start;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  color: var(--color-text-primary);
+  text-align: left;
+}
+
+.cameraItem > .cameraRow:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+}
+
+.cameraItem > .cameraRow svg {
+  color: var(--color-text-tertiary);
+}
+
+/* Its words kept (faded) under the spinner while its certificate is checked: still a row. */
+.cameraItem > .cameraRow > [data-busy-label] {
+  flex: 1;
+  min-width: 0;
+}
+
+.cameraRowEnd {
+  margin-left: auto;
+  color: var(--color-text-tertiary-small);
+}
+
+/* The camera picture of the reference modal, 130 x 112 px, 32 px below the title; a grey box here. */
+.picture {
+  width: 130px;
+  height: 112px;
+  margin: calc(var(--space-6) + var(--space-2)) auto 0;
+  border-radius: var(--radius-control);
+  background: var(--color-border);
+}
+
+.caption {
+  margin-top: var(--space-6);
+  text-align: center;
+}
+
+.subCaption {
+  text-align: center;
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* The address field and its button share one row; the button lines up with the input, not the label. */
+.addByAddress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+/* Labels with and without an info tip stand on one line height, so the three controls line up. */
+.addByAddress label {
+  display: flex;
+  align-items: center;
+  min-height: var(--size-icon);
+}
+
+/* The address takes a line of its own when the row is narrow; port and Find follow below it. */
+.addressField {
+  /* 14rem: more than the 340 px dialog leaves beside the port field (7rem) and Find, so it wraps. */
+  flex: 1 1 14rem;
+}
+
+.findButton {
+  flex: none;
+}
+
+.profileList {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+/* Rows with a trailing value follow the count row: 28 px pitch, value right aligned in grey. */
+.profileRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--size-list-row);
+}
+
+.profileRow span:last-child {
+  margin-left: auto;
+  color: var(--color-text-tertiary-small);
+}
+
+/*
+ * ---------- Adoption wizard: test step ----------
+ * The tile, the facts and the notes are one Group: the group sets the space between them.
+ */
+.factTable {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.factTable th,
+.factTable td {
+  height: var(--size-list-row);
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  border-bottom: var(--border-width) solid var(--color-border);
+  text-align: left;
+  font-weight: var(--font-weight-regular);
+  vertical-align: top;
+}
+
+.factTable th {
+  color: var(--color-text-tertiary-small);
+}
+
+/* One row of facts per stream, in two lines: the picture, then keyframes and bitrate. */
+.factLine {
+  display: block;
+}
+
+.factLine + .factLine {
+  color: var(--color-text-tertiary-small);
+}
+
+/* Under a field that was emptied: what the user has to do. */
+.wizardHint {
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+}
+
+/* Progress and result under the title: the darker grey, as this is small text. */
+.wizardStatus {
+  color: var(--color-text-tertiary-small);
+}
+
+/* A step's groups start as an intro does, 16 px under the dialog's title. */
+.wizardBody {
+  margin-top: var(--space-4);
+}
+
+/* A short line inside a step's group: the group sets the space around it. */
+.wizardText {
+  margin: 0;
+}
+
+/* A list inside a step's group, as the batch's list without its own margin. */
+.wizardList {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wizardNote {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-secondary);
+}
+
+/* A live region with nothing to say takes no room. */
+.wizardNote:empty {
+  display: none;
+}
+
+/*
+ * In a step built from Groups (its body is .wizardBody) a note sits in a Group, and the group's
+ * gap sets the space: it keeps no margins of its own there. The steps not yet
+ * built from Groups keep the margins above.
+ */
+.wizardBody .wizardNote {
+  margin: 0;
+}
+
+/* A camera's HTTPS certificate: what a person compares, on a filled box. */
+.certificate {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+}
+
+.certificate dt {
+  color: var(--color-text-secondary);
+}
+
+.certificate dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The trusted and the new certificate, one above the other, each under its heading. */
+.certificateSide {
+  margin-top: var(--space-4);
+}
+
+.certificateHeading {
+  margin: 0;
+  font-weight: var(--font-weight-bold);
+}
+
+/* The fingerprint in lines of eight pairs, set in the monospace token so that no pair breaks. */
+.fingerprintRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.fingerprint {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-family: var(--font-family-mono);
+  white-space: pre;
+}
+
+.fingerprintLine {
+  display: block;
+  white-space: pre;
+}
+
+/* Where the fingerprint's CopyButton sits: at the end of its first line. */
+.fingerprintCopy {
+  flex: none;
+  margin: calc(-1 * var(--space-1)) 0 0 auto;
+}
+
+/* The fingerprint takes the whole width of the box: its label sits above it. */
+.certificateWide {
+  grid-column: 1 / -1;
+}
+
+.certificateDays {
+  white-space: nowrap;
+}
+
+/* ---------- The Add camera window: small actions and a spinner ---------- */
+.addOptions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.addOption {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-height: var(--size-control);
+  font-size: var(--font-size-sm);
+}
+
+/* Discovery's first look, in the shape of the rows it brings (README rule 24): no spinner. */
+.cameraBoneRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--size-control);
+  padding: 0 var(--space-2);
+}
+
+/* ---------- The bulk adoption window ---------- */
+.batchSummary {
+  margin: var(--space-4) 0 0;
+  color: var(--color-text-secondary);
+}
+
+.batchSection {
+  margin-top: var(--space-4);
+}
+
+.batchList {
+  display: flex;
+  flex-direction: column;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.batchRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  /* 36 px with a mouse (the table's 32 px is too tight for two lines), 44 px on touch. */
+  min-height: max(var(--size-row), 36px);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-control);
+}
+
+.batchRow svg {
+  flex: none;
+  color: var(--color-text-tertiary);
+}
+
+.batchText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.batchName {
+  overflow: hidden;
+  color: var(--color-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batchDetail {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-sm);
+  overflow-wrap: anywhere;
+}
+
+/* The causes under a failed camera's reason: a short list, wrapped inside the row. */
+.batchHints {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.batchStatus {
+  flex: none;
+  /* Half the row at most: a long status word wraps before it squeezes the name away. */
+  max-width: 50%;
+  text-align: right;
+}
+
+.batchTrustItem {
+  padding: var(--space-1) 0 var(--space-3);
+}
+
+/* The optional port beside the address: wide enough for five digits. */
+.portField {
+  flex: 0 0 7rem;
+}
+
+/* A scan's offer or its progress: a button beside a line of small text or a bar. */
+.scanOffer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.scanProgress {
+  flex: 1;
+  min-width: 8rem;
+  accent-color: var(--color-accent);
+}

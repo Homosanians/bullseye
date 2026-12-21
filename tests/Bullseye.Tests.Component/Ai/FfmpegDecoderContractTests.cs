@@ -80,6 +80,20 @@ internal static class DecoderContract
         Assert.Equal(frame.Grey.Width * frame.Grey.Height, frame.Grey.Pixels.Length);
     }
 
+    public static void Frames_take_the_cameras_picture_shape_when_the_stream_squeezes_it(IDecoder decoder, string file)
+    {
+        // A 640 x 360 stream squeezing an 8:3 picture, as a 704 x 576 sub stream squeezes a 16:9 one: the frame takes the
+        // picture's shape, 320 x 120 and the grey plane 160 x 60, not the pixels' 320 x 180.
+        HubUnits units = HubUnits.Read(file);
+        decoder.Open(units.Format with { Picture = new PictureShape(8, 3) }, AnalysisWidth);
+        DecodedFrame frame = units.Units.Select(unit => decoder.Decode(unit)).First(frame => frame is not null)!;
+
+        Assert.Equal((AnalysisWidth, 120), (frame.Width, frame.Height));
+        Assert.Equal(frame.Width * frame.Height * 3, frame.Bgr.Length);
+        Assert.Equal((160, 60), (frame.Grey.Width, frame.Grey.Height));
+        Assert.Equal(frame.Grey.Width * frame.Grey.Height, frame.Grey.Pixels.Length);
+    }
+
     public static void Flush_then_a_keyframe_decodes_again(IDecoder decoder, string file)
     {
         HubUnits units = HubUnits.Read(file);
@@ -262,6 +276,13 @@ public sealed class SoftwareDecoderContractTests(ITestOutputHelper output)
     {
         using FfmpegDecoder decoder = Make();
         DecoderContract.Frames_are_the_analysis_width_with_the_stream_aspect(decoder, HubUnits.H265);
+    }
+
+    [FfmpegFact]
+    public void Frames_take_the_cameras_picture_shape_when_the_stream_squeezes_it()
+    {
+        using FfmpegDecoder decoder = Make();
+        DecoderContract.Frames_take_the_cameras_picture_shape_when_the_stream_squeezes_it(decoder, HubUnits.H265);
     }
 
     [FfmpegFact]
@@ -458,6 +479,13 @@ public sealed class VaapiDecoderContractTests(ITestOutputHelper output)
     }
 
     [VaapiFact]
+    public void Frames_take_the_cameras_picture_shape_when_the_stream_squeezes_it()
+    {
+        using FfmpegDecoder decoder = Make();
+        DecoderContract.Frames_take_the_cameras_picture_shape_when_the_stream_squeezes_it(decoder, HubUnits.H265);
+    }
+
+    [VaapiFact]
     public void Flush_then_a_keyframe_decodes_again()
     {
         using FfmpegDecoder decoder = Make();
@@ -495,6 +523,9 @@ public sealed class FakeDecoderContractTests(ITestOutputHelper output)
 
     [Fact]
     public void Frames_are_the_analysis_width_with_the_stream_aspect() => DecoderContract.Frames_are_the_analysis_width_with_the_stream_aspect(new FakeDecoder(), HubUnits.H265);
+
+    [Fact]
+    public void Frames_take_the_cameras_picture_shape_when_the_stream_squeezes_it() => DecoderContract.Frames_take_the_cameras_picture_shape_when_the_stream_squeezes_it(new FakeDecoder(), HubUnits.H265);
 
     [Fact]
     public void Flush_then_a_keyframe_decodes_again() => DecoderContract.Flush_then_a_keyframe_decodes_again(new FakeDecoder(), HubUnits.H264);

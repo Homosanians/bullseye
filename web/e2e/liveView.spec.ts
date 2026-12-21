@@ -58,13 +58,25 @@ test('the way back is the Live item of the rail and the browser’s Back, and th
   await orchard.scrollIntoViewIfNeeded();
   // Too many cameras for one screen this small: the grid scrolls itself, in whole rows.
   const main = page.getByRole('list', { name: 'Cameras' });
-  const scrolled = await main.evaluate((element) => element.scrollTop);
+  const top = () => main.evaluate((element) => element.scrollTop);
+  // The grid comes to rest on a half row by itself: measured once it has.
+  let scrolled = -1;
+  await expect
+    .poll(
+      async () => {
+        const before = scrolled;
+        scrolled = await top();
+        return scrolled === before;
+      },
+      { intervals: [300] },
+    )
+    .toBe(true);
   expect(scrolled).toBeGreaterThan(0);
 
   await page.getByRole('button', { name: 'Show Orchard large' }).click();
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Live' }).click();
   await expect(page).toHaveURL(GRID);
-  expect(await main.evaluate((element) => element.scrollTop)).toBe(scrolled);
+  await expect.poll(top).toBe(scrolled);
   // The focus goes to the grid, not left on the rail's Live item that was pressed.
   await expect(page.getByRole('list', { name: 'Cameras' })).toBeFocused();
 
@@ -73,7 +85,7 @@ test('the way back is the Live item of the rail and the browser’s Back, and th
   await page.goBack();
   await expect(page).toHaveURL(GRID);
   await expect(page.getByRole('heading', { level: 2, name: 'Orchard' })).toHaveCount(0);
-  expect(await main.evaluate((element) => element.scrollTop)).toBe(scrolled);
+  await expect.poll(top).toBe(scrolled);
 });
 
 test('the view has an address of its own that can be linked to and reloaded', async ({ page }) => {

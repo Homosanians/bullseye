@@ -284,6 +284,9 @@ public static class ControlApp
             services.GetRequiredService<OpenEvents>(),
             services.GetRequiredService<LogDatabase>()));
 
+        // Made at the first request over plain HTTP, so a server that never serves it has no such key.
+        builder.Services.AddSingleton(_ => new PlainHttpCookies(new SecretBox(KeyFile.LoadOrCreate(Path.Combine(options.Keys, PlainHttpCookies.KeyFileName)), SecretPurposes.PlainHttpCookie)));
+
         // Cases: the cases and clips, and the reader that copies their segments into the archive.
         builder.Services.AddSingleton(services => new CaseStore(services.GetRequiredService<ControlDatabase>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton(services => new SegmentReader(services.GetRequiredService<IMediaCore>(), services.GetRequiredService<MediaTickets>()));
@@ -609,6 +612,12 @@ public static class ControlApp
             services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory),
             services.GetRequiredService<IAuditLog>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<HealthSystemFilters>());
+
+        // The quieter health defaults: an admin subscribed by the older ones to a sub-stream-only recording or to a camera's own recovery,
+        // and never since changed, is unsubscribed, once, after the health filters were made.
+        builder.Services.AddHostedService(services => new QuietHealthPushes(
+            services.GetRequiredService<ControlDatabase>(),
+            services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory)));
 
         // Home and Away: the Mode changed row's system filter on a box that moved to subscriptions before it existed.
         builder.Services.AddHostedService(services => new HomeAway.ModeSystemFilter(
@@ -2037,7 +2046,14 @@ public static class ControlApp
             ControlLog.CertificateEndsSoon(logger, thumbprint, notAfter);
         }
 
-        ControlLog.ListeningDirect(logger, options.HttpsPort, options.HttpPort, options.PublicHttpsPort);
+        if (options.PlainHttp)
+        {
+            ControlLog.ListeningWithPlainHttp(logger, options.HttpsPort, options.HttpPort, options.PublicHttpsPort);
+        }
+        else
+        {
+            ControlLog.ListeningDirect(logger, options.HttpsPort, options.HttpPort, options.PublicHttpsPort);
+        }
     }
 
     /// <summary>

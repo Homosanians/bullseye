@@ -10,16 +10,25 @@
   align-items: center;
 }
 
-/* A 16 px divider, 12 px from the links either side. */
+/*
+ * A 16 px divider, 12 px from the links either side. It is drawn in the gap and takes no room of its
+ * own: one that did would change where the row wraps, and with it which links have one, without end.
+ */
 .divided {
-  column-gap: 0;
+  column-gap: calc(2 * var(--space-3) + var(--border-width));
+}
+
+.divided .item {
+  position: relative;
 }
 
 .divided .item + .item:not([data-line-start])::before {
+  position: absolute;
+  top: calc(50% - var(--space-4) / 2);
+  left: calc(-1 * (var(--space-3) + var(--border-width)));
   content: '';
   width: var(--border-width);
   height: var(--space-4);
-  margin: 0 var(--space-3);
   background: var(--color-border-control);
 }
 

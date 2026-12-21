@@ -1,0 +1,46 @@
+.filterEmpty {
+  margin: 0;
+  color: var(--color-text-tertiary-small);
+}
+/* ---------- The time menu (TimeMenu): days first, then the quick ranges ---------- */
+.timeMenu {
+  box-sizing: border-box;
+  /* As wide as the calendar opened on its own (DatePickerPopover). */
+  width: min(var(--size-modal), calc(100vw - 2 * var(--space-2)));
+  max-height: var(--popover-room);
+  overflow-y: auto;
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-popover);
+}
+
+.timeMenuBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.timeMenuBody:focus-visible {
+  outline: 0;
+}
+
+.timeMenuSection {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.timeMenuHeading {
+  margin: 0;
+  font-size: var(--font-size-label);
+  font-weight: var(--font-weight-bold);
+}
+
+.timeMenuTimes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+}

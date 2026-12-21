@@ -14,7 +14,7 @@ import {
 import { ActionLinks } from '../../components/ActionLinks';
 import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
-import { modelLibraryHref } from '../../screens/settings/intelligenceTabs';
+import { modelLibraryHref } from '../../screens/settings/intelligenceHrefs';
 import settingsStyles from '../../screens/settings/settings.module.css';
 import { activeReindex, reindexPercent, useReindexState } from '../reindexProgress';
 import { Chip } from '../../components/Chip';

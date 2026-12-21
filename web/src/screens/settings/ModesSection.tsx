@@ -145,7 +145,7 @@ function ScheduleCard() {
 
 /**
  * Settings › Modes (admins): Home and Away. The Schedule card, then `cards`: the slot later tasks
- * add their cards to (automatic autotrack, the filters that check the mode, Home Assistant).
+ * add their cards to (automatic autotrack, the filters that check the mode, automation tokens).
  */
 export function ModesSection({ cards }: { cards?: ReactNode }) {
   return (

@@ -297,6 +297,55 @@ test('the empty slot measures its whole width: under 96 px the glyph, at 96 px a
   expect(96 < threshold).toBe(false);
 });
 
+test("an empty slot under its caller's chips writes no words, only the picture's time chip and a glyph", async () => {
+  // The strip's kind badge sits at the top left and "+N" at the top right: words there ran under them.
+  withLoader(
+    () => answer(404),
+    <StillImage
+      cameraName="Camera 2"
+      time="5:10:44 PM"
+      still={{ url: '/s', atMs: 1_000, eventMs: 61_000 }}
+      words={(ms) => `${String(ms)} s`}
+      minuteWords={(ms) => `${String(ms)} m`}
+      overlaid
+    />,
+  );
+  const slot = await screen.findByRole('img', {
+    name: 'Camera 2 at 5:10:44 PM. No recording at this time',
+  });
+  expect(slot).toHaveAttribute('data-still-overlaid');
+  expect(slot.querySelector('[data-still-words]')).toBeNull();
+  expect(slot).not.toHaveTextContent('Camera 2');
+  expect(slot).not.toHaveTextContent('No recording');
+  // The time sits where a picture's does, said as a picture's: the event's moment, by the minute when small.
+  const chip = slot.querySelector('[data-still-caption]');
+  expect(chip).toHaveAttribute('data-still-minute');
+  expect(chip).toHaveTextContent('61000 s');
+  expect(chip).toHaveTextContent('61000 m');
+  expect(slot.querySelector('[data-still-glyph] svg')).not.toBeNull();
+  // Every child is a chip or the glyph: nothing else to run under the caller's corners.
+  for (const child of slot.children) {
+    expect(child.matches('[data-still-caption], [data-still-glyph]')).toBe(true);
+  }
+
+  // The glyph is centred at any size, on the picture's dark base.
+  const css = readFileSync(resolve(import.meta.dirname, 'StillImage.module.css'), 'utf8');
+  expect(css).toMatch(/\.stillOverlaid \.glyph\s*\{[^}]*position:\s*absolute[^}]*display:\s*flex/);
+  expect(css).toMatch(/\.stillOverlaid\s*\{[^}]*background:\s*var\(--color-surface-inverse\)/);
+});
+
+test('an empty slot under chips with no time chip asked shows the glyph alone', () => {
+  const { container } = withLoader(
+    () => new Promise(() => undefined),
+    <StillImage cameraName="Camera 2" time="5:10:44 PM" timeChip={false} overlaid />,
+  );
+  const slot = container.querySelector<HTMLElement>('[data-still]');
+  expect(slot).toHaveAttribute('data-still', 'empty');
+  expect(slot).toHaveTextContent('');
+  expect(slot?.querySelector('[data-still-caption]')).toBeNull();
+  expect(slot?.querySelector('[data-still-glyph]')).not.toBeNull();
+});
+
 test('a result off the screen gets its picture too, without coming into view', async () => {
   vi.stubGlobal(
     'IntersectionObserver',

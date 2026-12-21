@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { expectBoxKept, fontsReady, settledBox } from './boxes';
-import { boxOf, expectNoSidewaysScroll, openMoreControls } from './layout';
+import { boxOf, expectNoSidewaysScroll, openMoreControls, pressOnBar } from './layout';
 
 /*
  * The clip range on the time scale, in the built app with the mocked box: a span is made by
@@ -16,8 +16,7 @@ const scale = (page: Page) => page.getByRole('slider', { name: 'Time on the scal
 
 async function openPlayback(page: Page) {
   await page.goto(`./#/live/gate?at=${String(Date.now() - 3 * HOUR)}`);
-  await openMoreControls(bar(page));
-  await expect(bar(page).getByRole('button', { name: 'Add to case' })).toBeVisible();
+  await expect(bar(page)).toBeVisible();
   await fontsReady(page);
 }
 
@@ -26,7 +25,7 @@ async function enterRange(page: Page) {
   await openMoreControls(bar(page));
   const clip = bar(page).getByRole('button', { name: 'Clip' });
   if (await clip.isVisible()) await clip.click();
-  else await bar(page).getByRole('button', { name: 'Add to case' }).click();
+  else await pressOnBar(bar(page), 'Add to case');
 }
 
 async function valueOf(handle: Locator): Promise<number> {
@@ -131,8 +130,7 @@ test('Cancel and Escape put the scale back as it was', async ({ page }) => {
   await expect(host).toHaveAttribute('data-span', span ?? '');
   expect(Math.abs(Number(await host.getAttribute('data-top')) - top)).toBeLessThan(5_000);
 
-  await openMoreControls(bar(page));
-  await bar(page).getByRole('button', { name: 'Add to case' }).click();
+  await pressOnBar(bar(page), 'Add to case');
   await expect(clipBar).toBeVisible();
   // Where a tray of "⋯" is still open, the first Escape shuts it and the clip stays.
   const more = bar(page).getByRole('button', { name: 'More controls' });
@@ -196,10 +194,13 @@ test('at 360 px the clip range scrolls nothing sideways and its buttons are 44 p
   // A handle stopped at a limit says so above the bar: the bar keeps its size, and the note fits.
   const end = page.getByRole('slider', { name: 'End of the clip' });
   await end.focus();
-  await page.keyboard.press('End');
-  await page.keyboard.press('ArrowRight');
   const note = page.getByTestId('clip-note');
-  await expect(note).toHaveText('A clip can’t end in the future.');
+  // Now moves on a second while the keys are pressed: the end is taken to it again until it stops there.
+  await expect(async () => {
+    await page.keyboard.press('End');
+    await page.keyboard.press('ArrowRight');
+    await expect(note).toHaveText('A clip can’t end in the future.', { timeout: 300 });
+  }).toPass();
   const after = await boxOf(clipBar);
   expect(after.height).toBe(box.height);
   const noted = await boxOf(note);
@@ -220,8 +221,7 @@ test.describe('a clip across midnight at 360 px', () => {
     const midnight = new Date();
     midnight.setUTCHours(0, 0, 0, 0);
     await page.goto(`./#/live/gate?at=${String(midnight.getTime() - 10_000)}`);
-    await openMoreControls(bar(page));
-    await expect(bar(page).getByRole('button', { name: 'Add to case' })).toBeVisible();
+    await expect(bar(page)).toBeVisible();
     await fontsReady(page);
     await enterRange(page);
     const clipBar = page.getByRole('group', { name: 'Clip' });

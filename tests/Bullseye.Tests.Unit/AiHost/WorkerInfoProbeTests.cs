@@ -31,6 +31,84 @@ public class WorkerInfoProbeTests
     }
 
     [Fact]
+    public void An_nvidia_gpu_the_driver_lists_with_the_cuda_provider_gives_the_cuda_runtime_without_a_render_node()
+    {
+        WorkerInfo info = WorkerInfoProbe.From("local", new WorkerInfoProbe.Inputs(8, 16L << 30, [], OpenVinoLibrary: false, NvidiaGpus: ["NVIDIA GeForce RTX 3060"], CudaLibrary: true));
+
+        Accelerator gpu = Assert.Single(info.Accelerators);
+        Assert.Equal("nvidia", gpu.Vendor);
+        Assert.Equal("NVIDIA GeForce RTX 3060", gpu.Model);
+        Assert.Equal(["cpu", "cuda"], info.Runtimes);
+    }
+
+    [Fact]
+    public void The_cuda_runtime_needs_both_the_provider_and_a_gpu_and_a_gpu_is_counted_once()
+    {
+        // The cuda image on a machine with no NVIDIA GPU passed in, and a GPU with the default image.
+        Assert.Equal(["cpu"], WorkerInfoProbe.From("local", new WorkerInfoProbe.Inputs(2, 1L << 30, [], false, [], CudaLibrary: true)).Runtimes);
+        Assert.Equal(["cpu"], WorkerInfoProbe.From("local", new WorkerInfoProbe.Inputs(2, 1L << 30, [], false, ["NVIDIA T400"], CudaLibrary: false)).Runtimes);
+
+        // A GPU seen both as a render node and in the driver's list is one accelerator.
+        WorkerInfo both = WorkerInfoProbe.From("local", new WorkerInfoProbe.Inputs(2, 1L << 30, [("0x10de", "0x2504")], false, ["NVIDIA GeForce RTX 3060"], CudaLibrary: true));
+        Assert.Single(both.Accelerators);
+        Assert.Equal(["cpu", "cuda"], both.Runtimes);
+    }
+
+    [Fact]
+    public void The_nvidia_driver_lists_each_gpu_by_its_model_line_once_a_gpu_device_node_is_passed_in()
+    {
+        using var root = new TempDirectory();
+        void Gpu(string bus, string information)
+        {
+            string folder = Path.Combine(root.Path, "proc", "driver", "nvidia", "gpus", bus);
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, "information"), information);
+        }
+
+        Assert.Empty(WorkerInfoProbe.NvidiaGpus(root.Path));
+        // Named by PCI bus id on the machine (0000:01:00.0); without the colons here, which Windows refuses in a folder name.
+        Gpu("0000-01-00.0", "Model: \t\t NVIDIA GeForce GTX 1650\nIRQ:   \t\t 140\nBus Type:\t PCIe\n");
+        Gpu("0000-02-00.0", "IRQ:   \t\t 141\n");
+        // The host's driver shows through /proc in any container; with no device node passed in, no GPU counts.
+        Directory.CreateDirectory(Path.Combine(root.Path, "dev"));
+        File.WriteAllText(Path.Combine(root.Path, "dev", "nvidiactl"), "");
+        Assert.Empty(WorkerInfoProbe.NvidiaGpus(root.Path));
+
+        File.WriteAllText(Path.Combine(root.Path, "dev", "nvidia0"), "");
+        Assert.Equal(["NVIDIA GeForce GTX 1650", "0000-02-00.0"], WorkerInfoProbe.NvidiaGpus(root.Path));
+    }
+
+    [Fact]
+    public void Under_wsl_2_the_dxg_device_with_the_nvidia_driver_library_counts_as_one_nvidia_gpu()
+    {
+        using var root = new TempDirectory();
+        string dev = Path.Combine(root.Path, "dev");
+        string wslLib = Path.Combine(root.Path, "usr", "lib", "wsl", "lib");
+        Directory.CreateDirectory(dev);
+        File.WriteAllText(Path.Combine(dev, "dxg"), "");
+
+        // dxg alone is any GPU vendor's (or none passed in for NVIDIA): not counted.
+        Assert.Empty(WorkerInfoProbe.NvidiaGpus(root.Path));
+
+        Directory.CreateDirectory(wslLib);
+        File.WriteAllText(Path.Combine(wslLib, "libcuda.so.1"), "");
+        Assert.Equal([WorkerInfoProbe.WslGpu], WorkerInfoProbe.NvidiaGpus(root.Path));
+
+        // The driver library without dxg is not a GPU passed in.
+        File.Delete(Path.Combine(dev, "dxg"));
+        Assert.Empty(WorkerInfoProbe.NvidiaGpus(root.Path));
+    }
+
+    [Fact]
+    public void Under_wsl_2_with_the_cuda_library_the_worker_offers_cuda()
+    {
+        WorkerInfo info = WorkerInfoProbe.From("local", new WorkerInfoProbe.Inputs(8, 16L << 30, [], OpenVinoLibrary: false, NvidiaGpus: [WorkerInfoProbe.WslGpu], CudaLibrary: true));
+
+        Assert.Contains("cuda", info.Runtimes);
+        Assert.Equal([WorkerInfoProbe.WslGpu], info.Accelerators.Where(a => a.Vendor == "nvidia").Select(a => a.Model));
+    }
+
+    [Fact]
     public void A_render_node_counts_only_when_its_dev_node_is_there_as_sysfs_shows_host_nodes_in_a_container()
     {
         using var root = new TempDirectory();

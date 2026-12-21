@@ -228,8 +228,9 @@ public static class NotificationRules
     /// <summary>
     /// The matrix a user has until they change it. Admins: a camera offline by push and e-mail, back online by push,
     /// the recorder not answering and storage by push and e-mail. Everyone else: a camera offline by push. One row per trigger.
-    /// The other health problems are for admins only: the errors (a stream down, cameras down together) by push and e-mail, the warnings
-    /// and every recovery by push; nothing for anyone else.
+    /// The other health problems are for admins only: the errors (a stream down, cameras down together) by push and e-mail, the other
+    /// warnings that lose or risk footage by push. A camera recording its sub stream only keeps recording, at less detail, and a camera's own recovery is
+    /// no news but from offline: those stay in Events and the health panel. Cameras back together are pushed; nothing for anyone else.
     /// </summary>
     public static IReadOnlyList<RuleSetting> Defaults(bool isAdmin) =>
     [
@@ -239,13 +240,13 @@ public static class NotificationRules
         new(NotificationTriggers.BullseyeOffline, Push: isAdmin, Email: isAdmin),
         new(NotificationTriggers.StorageProblem, Push: isAdmin, Email: isAdmin),
         new(NotificationTriggers.CameraStreamDown, Push: isAdmin, Email: isAdmin),
-        new(NotificationTriggers.CameraStreamDownEnded, Push: isAdmin, Email: false),
+        new(NotificationTriggers.CameraStreamDownEnded, Push: false, Email: false),
         new(NotificationTriggers.CameraStreamFlapping, Push: isAdmin, Email: false),
-        new(NotificationTriggers.CameraStreamFlappingEnded, Push: isAdmin, Email: false),
-        new(NotificationTriggers.RecordingDegraded, Push: isAdmin, Email: false),
-        new(NotificationTriggers.RecordingDegradedEnded, Push: isAdmin, Email: false),
+        new(NotificationTriggers.CameraStreamFlappingEnded, Push: false, Email: false),
+        new(NotificationTriggers.RecordingDegraded, Push: false, Email: false),
+        new(NotificationTriggers.RecordingDegradedEnded, Push: false, Email: false),
         new(NotificationTriggers.RecordingGaps, Push: isAdmin, Email: false),
-        new(NotificationTriggers.RecordingGapsEnded, Push: isAdmin, Email: false),
+        new(NotificationTriggers.RecordingGapsEnded, Push: false, Email: false),
         new(NotificationTriggers.CamerasDownTogether, Push: isAdmin, Email: isAdmin),
         new(NotificationTriggers.CamerasDownTogetherEnded, Push: isAdmin, Email: false),
         new(NotificationTriggers.ModeChanged, Push: false, Email: false),

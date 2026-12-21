@@ -25,6 +25,7 @@ public sealed class AnalysisFeedsTests : IDisposable
     private readonly Dictionary<(string Camera, StreamRole Role), LiveHub> _hubs = [];
     private readonly HashSet<string> _configured = new(StringComparer.Ordinal);
     private readonly List<StreamRole> _asked = [];
+    private readonly Dictionary<string, PictureSize> _mainPictures = new(StringComparer.Ordinal);
     private readonly Channel<Wire.FeedControl> _controls = Channel.CreateUnbounded<Wire.FeedControl>();
     private readonly Sink _sink = new();
     private readonly CancellationTokenSource _call = new();
@@ -260,6 +261,45 @@ public sealed class AnalysisFeedsTests : IDisposable
 
         Assert.False(feeds.IsOpen);
         Assert.Equal(0, gate.Feeds);
+    }
+
+    [Fact]
+    public async Task A_sub_streams_codec_carries_the_main_streams_picture_size()
+    {
+        // A camera whose sub stream squeezes its 16:9 picture into 704 x 576 pixels: the codec says the main stream's shape.
+        LiveHub gate = Hub("gate");
+        SetMainPicture("gate", 1920, 1080);
+        Publish(gate, "gate", key: true);
+        Task run = Start(out _);
+
+        Add("gate");
+        await _sink.PacketsAsync("gate", 1);
+
+        Wire.FeedCodec codec = Assert.Single(_sink.Codecs("gate"));
+        Assert.Equal((640, 360, 1920, 1080), (codec.Width, codec.Height, codec.PictureWidth, codec.PictureHeight));
+        Assert.All(_asked, role => Assert.Equal(StreamRole.Sub, role));
+        await StopAsync(run);
+    }
+
+    [Fact]
+    public async Task A_main_picture_first_seen_after_the_codec_went_comes_in_a_new_codec_before_the_next_keyframe()
+    {
+        LiveHub gate = Hub("gate");
+        Publish(gate, "gate", key: true);
+        Task run = Start(out _);
+        Add("gate");
+        await _sink.PacketsAsync("gate", 1);
+
+        Publish(gate, "gate");
+        await _sink.PacketsAsync("gate", 2);
+        SetMainPicture("gate", 1920, 1080);
+        Publish(gate, "gate", key: true);
+        await _sink.PacketsAsync("gate", 3);
+
+        List<Wire.FeedCodec> codecs = _sink.Codecs("gate");
+        Assert.Equal([(0, 0, 1UL), (1920, 1080, 3UL)], codecs.Select(codec => (codec.PictureWidth, codec.PictureHeight, codec.FromSequence)));
+        Assert.Equal([1u, 0, 1u], _sink.Packets("gate").Select(packet => packet.Flags));
+        await StopAsync(run);
     }
 
     [Fact]
@@ -573,7 +613,22 @@ public sealed class AnalysisFeedsTests : IDisposable
         TimeProvider.System,
         NullLogger.Instance,
         CancellationToken.None,
-        writeDeadline ?? TimeSpan.FromHours(1));
+        writeDeadline ?? TimeSpan.FromHours(1),
+        camera =>
+        {
+            lock (_mainPictures)
+            {
+                return _mainPictures.TryGetValue(camera, out PictureSize picture) ? picture : null;
+            }
+        });
+
+    private void SetMainPicture(string camera, int width, int height)
+    {
+        lock (_mainPictures)
+        {
+            _mainPictures[camera] = new PictureSize(width, height);
+        }
+    }
 
     private Task Start(out AnalysisFeeds feeds)
     {

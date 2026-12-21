@@ -89,7 +89,7 @@ test('the longest event is set in minutes on Recording and a camera follows it u
   const own = panel
     .getByRole('form', { name: 'Gate settings' })
     .getByRole('spinbutton', { name: 'Longest event' });
-  await expect(own).toHaveValue('90');
+  await expect(own).toHaveValue('30');
   await expect(own).toHaveAccessibleDescription(/Follows the global setting: 30 min\./);
 });
 
@@ -355,7 +355,7 @@ test('at phone width a camera is opened from its row, in a panel over the page',
 test('the theme menu in the top bar turns the page dark, and the choice is remembered', async ({
   page,
 }) => {
-  await page.goto('./#/settings/general');
+  await page.goto('./#/preferences');
   const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const light = await background();
 
@@ -363,11 +363,14 @@ test('the theme menu in the top bar turns the page dark, and the choice is remem
   await page.getByRole('menuitemradio', { name: 'Dark' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   expect(await background()).not.toBe(light);
-  await page.reload();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(
-    page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' }),
-  ).toBeChecked();
+  const dark = page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: 'Dark' });
+  await expect(dark).toBeChecked();
+  // Kept with the account, and as this person's copy in this browser for the first paint. (The
+  // mocked account starts afresh on a reload, so the copy is what is looked at.)
+  await expect
+    .poll(() => page.evaluate(() => window.localStorage.getItem('bullseye.theme.user.you')))
+    .toBe('dark');
+  expect(await page.evaluate(() => window.localStorage.getItem('bullseye.theme.last'))).toBe('you');
 });
 
 test('at phone width the network page shows the facts, saves the public address and runs the check without scrolling sideways', async ({

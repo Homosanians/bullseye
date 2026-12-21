@@ -74,6 +74,7 @@ import {
 } from './logLabels';
 import { PAGE_SIZE, useScannedList } from './logsData';
 import { endedWords } from './search/searchWords';
+import logStyles from './logs.module.css';
 import styles from './screens.module.css';
 
 type Tab = 'events' | 'audit';
@@ -263,7 +264,7 @@ function auditKept(
 
 function Glyph({ icon, word }: { icon: LucideIcon; word: string }) {
   return (
-    <span className={styles.logGlyph}>
+    <span className={logStyles.logGlyph}>
       <Icon icon={icon} />
       <span className="sr-only">{word}</span>
     </span>
@@ -306,13 +307,13 @@ function SourceCell({
   const drawn = group !== CAMERA_STATUS_GROUP && isDrawnSource(source);
   return (
     <span
-      className={cx(styles.logName, styles.logSourceName)}
+      className={cx(logStyles.logName, logStyles.logSourceName)}
       title={drawn ? sourceDrawn(source) : undefined}
     >
       {drawn ? (
         <SourceGlyph source={source} />
       ) : (
-        column && <span className={styles.logSwatchRoom} aria-hidden="true" />
+        column && <span className={logStyles.logSwatchRoom} aria-hidden="true" />
       )}
       <span>{groupWords(group)}</span>
     </span>
@@ -322,13 +323,13 @@ function SourceCell({
 /** The kind of an event, in its own cell, with its glyph for a camera alarm. */
 function KindCell({ event, status }: { event: BoxEventModel; status: boolean }) {
   return (
-    <span className={styles.logName}>
+    <span className={logStyles.logName}>
       {isDrawnSource(event.source) && !status ? (
         <EventGlyph look={kindLook(event.source, event.kind)} />
       ) : (
-        <span className={styles.logGlyphRoom} aria-hidden="true" />
+        <span className={logStyles.logGlyphRoom} aria-hidden="true" />
       )}
-      <span className={styles.logKindText}>{eventTitle(event)}</span>
+      <span className={logStyles.logKindText}>{eventTitle(event)}</span>
       {event.end === null && <Badge variant="subtle">Ongoing</Badge>}
       {endedWords(event) !== null && <Badge variant="subtle">{endedWords(event)}</Badge>}
     </span>
@@ -337,7 +338,7 @@ function KindCell({ event, status }: { event: BoxEventModel; status: boolean }) 
 
 function SeverityCell({ severity }: { severity: EventSeverity }) {
   return (
-    <span className={styles.logSeverity}>
+    <span className={logStyles.logSeverity}>
       <Severity level={SEVERITY_LEVEL[severity]} label={SEVERITY_LABEL[severity]} />
       <span>{SEVERITY_LABEL[severity]}</span>
     </span>
@@ -354,17 +355,17 @@ function LogSkeleton({ label, phone }: { label: string; phone: boolean }) {
     <SkeletonGroup label={label}>
       {rows.map((row) =>
         phone ? (
-          <div key={row} className={styles.logSkeletonRow} data-phone="">
+          <div key={row} className={logStyles.logSkeletonRow} data-phone="">
             <Skeleton width="45%" />
             <Skeleton width={row % 2 === 0 ? '85%' : '65%'} />
             <Skeleton width="35%" />
           </div>
         ) : (
-          <div key={row} className={styles.logSkeletonRow}>
+          <div key={row} className={logStyles.logSkeletonRow}>
             <Skeleton shape="round" width={16} height={16} />
             <Skeleton width={140} />
             <Skeleton width={110} />
-            <span className={styles.logSkeletonText}>
+            <span className={logStyles.logSkeletonText}>
               <Skeleton width={row % 2 === 0 ? '80%' : '60%'} />
             </span>
             <Skeleton width={90} />
@@ -699,7 +700,7 @@ function LogsView({ path }: ScreenProps) {
         <>
           {/* The Event type tree of Search: the groups, each with its kinds (a kind stays a kind
               of its own wire source); Camera status is folded until it holds a choice. */}
-          <Collapsible title="Event type" defaultOpen className={styles.logTypes}>
+          <Collapsible title="Event type" defaultOpen className={logStyles.logTypes}>
             <Group>
               <CheckboxTree
                 label="Event type"
@@ -755,7 +756,7 @@ function LogsView({ path }: ScreenProps) {
               <div>
                 <Button
                   variant="link"
-                  className={styles.logTouch}
+                  className={logStyles.logTouch}
                   onClick={() => {
                     setFilters((last) => ({
                       ...last,
@@ -781,7 +782,7 @@ function LogsView({ path }: ScreenProps) {
             }}
           />
           {/* One user at a time: the server takes one actor. */}
-          <Collapsible title="User" defaultOpen className={styles.logTypes}>
+          <Collapsible title="User" defaultOpen className={logStyles.logTypes}>
             <Group>
               <Select
                 label="User"
@@ -796,7 +797,7 @@ function LogsView({ path }: ScreenProps) {
           </Collapsible>
         </>
       )}
-      <div className={styles.logTime}>
+      <div className={logStyles.logTime}>
         <Select
           label="Time"
           options={RANGE_OPTIONS}
@@ -870,7 +871,10 @@ function LogsView({ path }: ScreenProps) {
         header: 'Date and time',
         width: 200,
         render: (event) => (
-          <time dateTime={event.start} className={event.id === fresh ? styles.logFresh : undefined}>
+          <time
+            dateTime={event.start}
+            className={event.id === fresh ? logStyles.logFresh : undefined}
+          >
             {formatWhen(event.start, now)}
           </time>
         ),
@@ -894,7 +898,7 @@ function LogsView({ path }: ScreenProps) {
         header: 'Action',
         width: 240,
         render: (entry) => (
-          <span className={styles.logName}>
+          <span className={logStyles.logName}>
             <span>{actionLabel(entry.action)}</span>
             {entry.outcome === 'refused' && <Badge variant="subtle">Refused</Badge>}
           </span>
@@ -908,7 +912,7 @@ function LogsView({ path }: ScreenProps) {
         render: (entry) => (
           <span>
             {entry.description}
-            {entry.count > 1 && <span className={styles.logSource}> ({entry.count} times)</span>}
+            {entry.count > 1 && <span className={logStyles.logSource}> ({entry.count} times)</span>}
           </span>
         ),
       },
@@ -947,23 +951,23 @@ function LogsView({ path }: ScreenProps) {
   const label = tab === 'events' ? 'Events' : 'Audit log';
 
   const phoneList = (
-    <ul aria-label={label} className={styles.logCards}>
+    <ul aria-label={label} className={logStyles.logCards}>
       {tab === 'events'
         ? (rows as BoxEventModel[]).map((event) => (
-            <li key={event.id} className={styles.logCard}>
-              <span className={styles.logCardHead}>
+            <li key={event.id} className={logStyles.logCard}>
+              <span className={logStyles.logCardHead}>
                 {eventGlyph(event)}
                 <KindCell event={event} status={isStatus(event)} />
-                <span className={styles.logSource}>
+                <span className={logStyles.logSource}>
                   <SourceCell event={event} group={groupOfEvent(event)} />
                 </span>
               </span>
-              <span className={styles.logCardText}>{event.message}</span>
-              <span className={styles.logCardMeta}>
+              <span className={logStyles.logCardText}>{event.message}</span>
+              <span className={logStyles.logCardMeta}>
                 <SeverityCell severity={event.severity} />
                 <time
                   dateTime={event.start}
-                  className={event.id === fresh ? styles.logFresh : undefined}
+                  className={event.id === fresh ? logStyles.logFresh : undefined}
                 >
                   {formatWhen(event.start, now)}
                 </time>
@@ -971,19 +975,19 @@ function LogsView({ path }: ScreenProps) {
             </li>
           ))
         : (rows as AuditEntryModel[]).map((entry) => (
-            <li key={entry.id} className={styles.logCard}>
-              <span className={styles.logCardHead}>
+            <li key={entry.id} className={logStyles.logCard}>
+              <span className={logStyles.logCardHead}>
                 {auditGlyph(entry)}
-                <span className={styles.logName}>
+                <span className={logStyles.logName}>
                   <span>{actionLabel(entry.action)}</span>
                   {entry.outcome === 'refused' && <Badge variant="subtle">Refused</Badge>}
                 </span>
               </span>
-              <span className={styles.logCardText}>
+              <span className={logStyles.logCardText}>
                 {entry.description}
                 {entry.count > 1 && ` (${entry.count} times)`}
               </span>
-              <span className={styles.logCardMeta}>
+              <span className={logStyles.logCardMeta}>
                 <span>{actorName(entry)}</span>
                 <time dateTime={entry.at}>{formatWhen(entry.at, now)}</time>
               </span>
@@ -1012,30 +1016,30 @@ function LogsView({ path }: ScreenProps) {
         (phone ? (
           rows.length > 0 && phoneList
         ) : tab === 'events' ? (
-          <div className={styles.logTableScroll}>
+          <div className={logStyles.logTableScroll}>
             <Table
               label={label}
               columns={eventColumns}
               rows={rows as BoxEventModel[]}
               rowKey={(event) => event.id}
               empty={empty}
-              className={styles.logTable}
+              className={logStyles.logTable}
             />
           </div>
         ) : (
-          <div className={styles.logTableScroll}>
+          <div className={logStyles.logTableScroll}>
             <Table
               label={label}
               columns={auditColumns}
               rows={rows as AuditEntryModel[]}
               rowKey={(entry) => entry.id}
               empty={empty}
-              className={styles.logTable}
+              className={logStyles.logTable}
             />
           </div>
         ))}
       {list.state.status === 'ready' && list.state.cursor !== null && (
-        <div className={styles.logMore}>
+        <div className={logStyles.logMore}>
           {list.moreError !== null && (
             <LoadFailure quiet error={list.moreError} onRetry={list.more}>
               <div role="alert" className={`${styles.message} ${styles.messageError}`}>
@@ -1043,7 +1047,7 @@ function LogsView({ path }: ScreenProps) {
               </div>
             </LoadFailure>
           )}
-          <Button className={styles.logTouch} onClick={list.more} waiting={list.loadingMore}>
+          <Button className={logStyles.logTouch} onClick={list.more} waiting={list.loadingMore}>
             {list.moreError !== null ? 'Try again' : 'Load more'}
           </Button>
         </div>
@@ -1052,10 +1056,10 @@ function LogsView({ path }: ScreenProps) {
   );
 
   return (
-    <section aria-label="Logs" className={styles.logScreen}>
+    <section aria-label="Logs" className={logStyles.logScreen}>
       {desktop && filterColumn(false)}
-      <div className={styles.logContent}>
-        <div className={styles.logToolbar}>
+      <div className={logStyles.logContent}>
+        <div className={logStyles.logToolbar}>
           <Tabs<Tab>
             label="Log"
             idBase={idBase}
@@ -1067,20 +1071,20 @@ function LogsView({ path }: ScreenProps) {
             onChange={(next) => {
               navigate(next === 'audit' ? '#/logs/audit' : '#/logs');
             }}
-            className={styles.logTabs}
+            className={logStyles.logTabs}
           />
           {!desktop && (
-            <div className={styles.logPhoneTools}>
+            <div className={logStyles.logPhoneTools}>
               {searchField}
               <Button
-                className={styles.logFilterButton}
+                className={logStyles.logFilterButton}
                 onClick={() => {
                   setSheet(true);
                 }}
               >
                 <Icon icon={ListFilter} />
                 Filters
-                {activeCount > 0 && <span className={styles.logFilterCount}>{activeCount}</span>}
+                {activeCount > 0 && <span className={logStyles.logFilterCount}>{activeCount}</span>}
               </Button>
             </div>
           )}
@@ -1097,7 +1101,7 @@ function LogsView({ path }: ScreenProps) {
             setSheet(false);
           }}
         >
-          <div className={styles.logSheet}>{filterColumn(true)}</div>
+          <div className={logStyles.logSheet}>{filterColumn(true)}</div>
           <ModalActions>
             <Button
               variant="primary"
