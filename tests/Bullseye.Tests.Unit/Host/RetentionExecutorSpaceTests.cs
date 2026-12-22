@@ -371,8 +371,8 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
         Assert.Null(stream.EstimatedDays);
         Assert.Equal(144 * 50 * U, stream.BytesPerDay!.Value, 50.0 * U);
 
-        // The newest quarter of the day is event footage.
-        Assert.Equal(stream.BytesPerDay.Value / 4, stream.EventBytesPerDay!.Value, stream.BytesPerDay.Value / 100);
+        // Two days of footage, six hours of it event footage: an eighth of the rate, measured over all of the footage and not its last day.
+        Assert.Equal(stream.BytesPerDay.Value / 8, stream.EventBytesPerDay!.Value, stream.BytesPerDay.Value / 100);
         Assert.Empty(report.ShortHistoryCameras);
     }
 
@@ -456,6 +456,113 @@ public sealed class RetentionExecutorSpaceTests : IDisposable
         // A quarter of the day's footage, in both streams, is an event's, with the mode off.
         Assert.All(report.Streams, budget => Assert.Equal(budget.BytesPerDay!.Value / 4, budget.EventBytesPerDay!.Value, budget.BytesPerDay.Value / 100));
         Assert.Equal(2, report.Streams.Count);
+    }
+
+    [Fact]
+    public async Task The_report_gives_the_oldest_continuous_footage_apart_from_older_event_and_locked_footage()
+    {
+        // A locked hour twelve days old, an hour of events ten days old, and three days of continuous footage that begins with an event.
+        SegmentId[] locked = Record("gate", StreamRole.Main, 1.0 / 24, 50, startDaysAgo: 12);
+        SegmentId[] events = Record("gate", StreamRole.Main, 1.0 / 24, 50, startDaysAgo: 10);
+        SegmentId[] continuous = Record("gate", StreamRole.Main, 3, 50);
+        _marks = new RetentionMarks(
+            [new RecordedEvent("gate", events[0].StartUtc, events[^1].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero), new RecordedEvent("gate", continuous[0].StartUtc, continuous[2].StartUtc.AddMinutes(9), Counted: true, TimeSpan.Zero, TimeSpan.Zero)],
+            [new LockedRange("gate", locked[0].StartUtc, locked[^1].StartUtc + Ten)]);
+        _configuration = _configuration with { SpaceLimitBytes = 100_000 * U, Cameras = [Camera("gate", retention: SpaceSplit with { EventMode = EventFootageMode.Share })] };
+
+        StreamBudget main = Of(await Executor().RunOnceAsync(CancellationToken.None), StreamRole.Main);
+
+        Assert.Equal(locked[0].StartUtc, main.OldestUtc);
+        Assert.Equal(continuous[3].StartUtc, main.ContinuousOldestUtc);
+    }
+
+    [Fact]
+    public async Task A_stream_with_event_footage_only_reports_no_continuous_footage()
+    {
+        SegmentId[] main = Record("gate", StreamRole.Main, 1, 50);
+        _marks = new RetentionMarks([new RecordedEvent("gate", main[0].StartUtc, main[^1].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero)], []);
+        _configuration = _configuration with { SpaceLimitBytes = 100_000 * U, Cameras = [Camera("gate", retention: SpaceSplit with { EventMode = EventFootageMode.Share })] };
+
+        Assert.Null(Of(await Executor().RunOnceAsync(CancellationToken.None), StreamRole.Main).ContinuousOldestUtc);
+    }
+
+    [Fact]
+    public async Task A_last_day_without_events_does_not_empty_the_event_rate_which_is_measured_over_the_week()
+    {
+        // Seven days of footage, a day of it events, none of them in the last two days.
+        SegmentId[] main = Record("gate", StreamRole.Main, 7, 50);
+        _marks = new RetentionMarks([new RecordedEvent("gate", main[^432].StartUtc, main[^289].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero)], []);
+        _configuration = _configuration with { SpaceLimitBytes = 100_000 * U, Cameras = [Camera("gate")] };
+
+        StreamBudget budget = Of(await Executor().RunOnceAsync(CancellationToken.None), StreamRole.Main);
+
+        Assert.Equal(144.0 * 50 * U / 7, budget.EventBytesPerDay!.Value, 50.0 * U);
+    }
+
+    [Fact]
+    public async Task Continuous_footage_already_deleted_does_not_raise_the_event_rate()
+    {
+        // The last two days are whole; of the five before, only an hour of events a day is left.
+        var events = new List<RecordedEvent>();
+        for (int day = 2; day < 7; day++)
+        {
+            SegmentId[] clip = Record("gate", StreamRole.Main, 1.0 / 24, 50, startDaysAgo: day + 0.9);
+            events.Add(new RecordedEvent("gate", clip[0].StartUtc, clip[^1].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero));
+        }
+
+        SegmentId[] whole = Record("gate", StreamRole.Main, 2, 50);
+        events.Add(new RecordedEvent("gate", whole[0].StartUtc, whole[5].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero));
+        events.Add(new RecordedEvent("gate", whole[144].StartUtc, whole[149].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero));
+        _marks = new RetentionMarks(events, []);
+        _configuration = _configuration with { SpaceLimitBytes = 100_000 * U, Cameras = [Camera("gate", retention: SpaceSplit with { EventMode = EventFootageMode.Share })] };
+
+        StreamBudget budget = Of(await Executor().RunOnceAsync(CancellationToken.None), StreamRole.Main);
+
+        // An hour a day: six segments.
+        Assert.Equal(6.0 * 50 * U, budget.EventBytesPerDay!.Value, 20.0 * U);
+    }
+
+    [Fact]
+    public async Task With_the_event_mode_off_event_footage_is_continuous_footage_and_counts_as_the_oldest()
+    {
+        SegmentId[] main = Record("gate", StreamRole.Main, 3, 50);
+        _marks = new RetentionMarks([new RecordedEvent("gate", main[0].StartUtc, main[^10].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero)], []);
+        CameraRetention off = SpaceSplit with { EventMode = EventFootageMode.Off };
+        _configuration = _configuration with { SpaceLimitBytes = 100_000 * U, GlobalRetention = off, Cameras = [Camera("gate", retention: off)] };
+
+        Assert.Equal(main[0].StartUtc, Of(await Executor().RunOnceAsync(CancellationToken.None), StreamRole.Main).ContinuousOldestUtc);
+    }
+
+    [Fact]
+    public async Task Days_a_camera_was_down_do_not_lower_its_event_rate()
+    {
+        // Eight days ago to seven, then down until two days ago: a quarter of what it writes while it records is events.
+        Record("gate", StreamRole.Main, 1, 50, startDaysAgo: 8);
+        SegmentId[] recent = Record("gate", StreamRole.Main, 2, 50);
+        _marks = new RetentionMarks([new RecordedEvent("gate", recent[^72].StartUtc, recent[^1].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero)], []);
+        Record("gate", StreamRole.Main, 1.0 / 24, 50, startDaysAgo: 6.9);
+        _configuration = _configuration with { SpaceLimitBytes = 100_000 * U, Cameras = [Camera("gate")] };
+
+        StreamBudget budget = Of(await Executor().RunOnceAsync(CancellationToken.None), StreamRole.Main);
+
+        Assert.Equal(budget.BytesPerDay!.Value / 4, budget.EventBytesPerDay!.Value, budget.BytesPerDay.Value / 50);
+    }
+
+    [Fact]
+    public async Task Events_recorded_after_the_held_rate_was_measured_do_not_raise_the_event_rate()
+    {
+        // The rate is held for an hour: the events of that hour count once it is measured again.
+        SegmentId[] main = Record("gate", StreamRole.Main, 5.0 / 24, 50);
+        _marks = new RetentionMarks([new RecordedEvent("gate", main[0].StartUtc, main[2].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero)], []);
+        _configuration = _configuration with { SpaceLimitBytes = 100_000 * U, Cameras = [Camera("gate")] };
+        RetentionExecutor executor = Executor();
+        double measured = Of(await executor.RunOnceAsync(CancellationToken.None), StreamRole.Main).EventBytesPerDay!.Value;
+
+        _time.Advance(TimeSpan.FromMinutes(30));
+        SegmentId[] later = Record("gate", StreamRole.Main, 0.5 / 24, 50, startDaysAgo: -0.5 / 24);
+        _marks = new RetentionMarks([.. _marks.Events, new RecordedEvent("gate", later[0].StartUtc, later[^1].StartUtc + Ten, Counted: true, TimeSpan.Zero, TimeSpan.Zero)], []);
+
+        Assert.Equal(measured, Of(await executor.RunOnceAsync(CancellationToken.None), StreamRole.Main).EventBytesPerDay!.Value, 1.0);
     }
 
     /// <summary>

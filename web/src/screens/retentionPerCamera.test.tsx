@@ -99,9 +99,13 @@ test("the global rows are the cameras' range, shortest to longest, never a poole
 
   const global = acrossCameras(GRID, [gate, yard]);
   const rows = keptEstimates(GRID, global);
-  // Now is the oldest footage any camera keeps (yard's 5 d, gate's 4 d of events); the limit the cameras' range.
-  expect(rows.regularHigh.detail).toBe('5 of 8 to 10 d');
-  expect(rows.eventHigh.detail).toBe('4 of 10 to 25 d');
+  // What the cameras keep now: yard's 5 d (gate's own is not known, its oldest footage is an event), gate's 4 d of events.
+  expect(rows.regularHigh.detail).toBe('5 d');
+  expect(rows.eventHigh.detail).toBe('4 d');
+  // While a change is not saved, what is expected too: the cameras' range.
+  const preview = keptEstimates(GRID, acrossCameras(GRID, [gate, yard], { preview: true }));
+  expect(preview.regularHigh.detail).toBe('5 d, 8 to 10 d expected');
+  expect(preview.eventHigh.detail).toBe('4 d, 10 to 25 d expected');
   // The range's ends are the cameras' own rows.
   expect(global.eventHigh.shortest).toBeCloseTo(limitOf(yard.eventHigh) ?? NaN, 6);
   expect(limitOf(global.eventHigh)).toBeCloseTo(limitOf(gate.eventHigh) ?? NaN, 6);
@@ -109,18 +113,18 @@ test("the global rows are the cameras' range, shortest to longest, never a poole
   // Pooled, the share of both cameras together holds 8 d of events, no more than continuous footage: 10 d for both
   // rows, a number gate's own panel never shows.
   const was = keptEstimates(GRID, pooled());
-  expect(was.eventHigh.detail).toBe('4 of 10 d');
-  expect(rows.eventHigh.detail).not.toBe(was.eventHigh.detail);
-  expect(rows.regularHigh.detail).not.toBe(was.regularHigh.detail);
+  expect(was.eventHigh.detail).toBe('4 d, 10 d expected');
+  expect(preview.eventHigh.detail).not.toBe(was.eventHigh.detail);
+  expect(preview.regularHigh.detail).not.toBe(was.regularHigh.detail);
 });
 
 test('cameras shown alike read one number; none worked out yet is not estimated, never pooled', () => {
   const same = storageOf([main('gate', 1, 3, 4), main('porch', 1, 3, 4)]);
   const rows = keptEstimates(
     GRID,
-    acrossCameras(GRID, [numbersOf('gate', same), numbersOf('porch', same)]),
+    acrossCameras(GRID, [numbersOf('gate', same), numbersOf('porch', same)], { preview: true }),
   );
-  expect(rows.eventHigh.detail).toBe('4 of 25 d');
+  expect(rows.eventHigh.detail).toBe('4 d, 25 d expected');
   const none = acrossCameras(GRID, []);
   expect(formatKept(none.regularHigh)).toBe('Not estimated yet');
   expect(formatKept(none.eventHigh)).toBe('Not estimated yet');
@@ -138,7 +142,7 @@ test('a Max allocated event row whose share gains nothing says why; one that gai
 test('a camera with no event rate measured says so on its event row', () => {
   const quiet = storageOf([main('shed', 0, 3, null)]);
   expect(keptEstimates(GRID, numbersOf('shed', quiet)).eventHigh.note).toBe(
-    'No event rate measured yet',
+    'No events in the last week',
   );
 });
 

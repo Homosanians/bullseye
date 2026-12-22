@@ -60,8 +60,6 @@ const ALLOWED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'No people you are shown yet':
       "the Person condition's EmptyState words (faces.conditionNoPeople, PersonCard)",
     'No one else is enrolled yet': "Identify's EmptyState words (faces.noOneToAddTo, WhoIsThis)",
-    'No event rate measured yet':
-      "why a Retention row gains no event days (retentionGrid.noGain.noEvents): a row's reason, not a list",
     'No measurement yet.':
       "the Face coverage card's state before its first run, beside Run (faceCoverage.none): a fact, not a list",
   },

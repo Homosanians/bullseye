@@ -1277,6 +1277,7 @@ export function createMockControlPlane(
               eventBytesPerDay: Math.round(rate / 10),
               eventUsedBytes: kept === null ? null : 0,
               eventOldest: null,
+              continuousOldest: new Date(added).toISOString(),
               provisional: true,
             };
           }
@@ -1289,6 +1290,9 @@ export function createMockControlPlane(
             estimatedDays: Math.round(days * 100) / 100,
             // Twelve days of footage at most, and no older than a regular cap lets it be.
             oldest: new Date(
+              now - Math.min(days, 12, regularCap(camera.id, stream.role)) * 86_400_000,
+            ).toISOString(),
+            continuousOldest: new Date(
               now - Math.min(days, 12, regularCap(camera.id, stream.role)) * 86_400_000,
             ).toISOString(),
             settled: false,

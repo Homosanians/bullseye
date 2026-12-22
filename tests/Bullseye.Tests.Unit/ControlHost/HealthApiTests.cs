@@ -285,7 +285,7 @@ public partial class HealthApiTests
     {
         await using ControlHostFixture host = await SignedInAsync();
         host.Media.Status.Storage = new Wire.StorageStatus { LimitBytes = 900, UsedBytes = 300, Strategy = Wire.RetentionStrategy.Days };
-        host.Media.Status.Storage.Estimates.Add(new Wire.StreamEstimate { CameraId = "gate", Role = Wire.StreamRole.Main, UsedBytes = 250, EventUsedBytes = 120, EventOldestUnixMs = 1_791_878_400_000 });
+        host.Media.Status.Storage.Estimates.Add(new Wire.StreamEstimate { CameraId = "gate", Role = Wire.StreamRole.Main, UsedBytes = 250, EventUsedBytes = 120, EventOldestUnixMs = 1_791_878_400_000, ContinuousOldestUnixMs = 1_791_964_800_000 });
         host.Media.Status.Storage.Estimates.Add(new Wire.StreamEstimate { CameraId = "gate", Role = Wire.StreamRole.Sub, UsedBytes = 50 });
         await host.SyncAsync();
 
@@ -297,6 +297,10 @@ public partial class HealthApiTests
         // The sub stream's mode keeps no event footage: null, not zero.
         Assert.Equal(JsonValueKind.Null, streams[1].GetProperty("eventUsedBytes").ValueKind);
         Assert.Equal(JsonValueKind.Null, streams[1].GetProperty("eventOldest").ValueKind);
+
+        // The oldest continuous footage beside it: absent from the core's answer, null.
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(1_791_964_800_000), streams[0].GetProperty("continuousOldest").GetDateTimeOffset());
+        Assert.Equal(JsonValueKind.Null, streams[1].GetProperty("continuousOldest").ValueKind);
     }
 
     [Fact]

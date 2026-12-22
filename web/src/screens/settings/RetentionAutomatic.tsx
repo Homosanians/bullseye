@@ -215,7 +215,7 @@ function AgeLimit({
   adjust?: (streams: readonly StreamEstimate[]) => readonly StreamEstimate[];
 }) {
   const { t } = useTranslation();
-  // The room is the low quality row's "fits" (one source, one format), before the limit cuts it.
+  // The room is what the low quality row expects (one source, one format), before the limit cuts it.
   const { cost, streams, deleted } = useEventFootageCost({
     scope,
     layer,
@@ -458,7 +458,7 @@ export function AutomaticRetentionRows({
     scope.savedCount,
   );
   const sharing = useGlobalSharing(scope, layer);
-  // A drafted split moves the budgets before it is saved: the timeline previews it. Saved, the budgets the
+  // A drafted split moves the budgets before it is saved: the rows preview what it is expected to give. Saved, the budgets the
   // recorder reports are the ones, so the rows and the per-camera table say the same.
   const drafted = [SHARE_PATH, SPLIT_PATH, SHARING_PATH].some(
     (path) => scope.draft[path] !== undefined,

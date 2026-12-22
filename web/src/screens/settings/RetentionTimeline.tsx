@@ -9,6 +9,7 @@ import {
   calendarText,
   calendarTicks,
   calendarX,
+  keptNow,
   laneMarks,
   laneNote,
   laneSegments,
@@ -25,10 +26,10 @@ import styles from './RetentionTimeline.module.css';
 /*
  * The retention timeline back by dates (design-system/components.md,
  * "RetentionTimeline"): read only, a calendar with today at its right end and the
- * farthest reach at its left, linear to 60 days and pressed smoothly past them, that part hatched. One lane per
+ * oldest footage kept at its left, linear to 60 days and pressed smoothly past them, that part hatched. One lane per
  * quality, named as the rows, its line the rows' numbers by kind (above a full-width bar on a phone). A lane is one run
- * of colours: regular footage from today back, then the events kept apart beyond it; solid as far as footage is kept
- * now, faint as far as more fits; a capped regular run at least 14 px wide, its cap at its end and nothing over it;
+ * of colours: the regular footage kept from today back, then the events kept apart beyond it. What is expected is the
+ * rows' to say: it lies ahead, never on past dates. A capped regular run at least 14 px wide, its cap at its end and nothing over it;
  * under Fixed days a dashed track from the bar's end to a dashed target, "30 days set". On the global page each lane
  * also gives its range across cameras where they differ, a line under the bar for the shortest (owner).
  * The plot is one image whose text says every date; the measuring line (polite) and the legend, of only what is
@@ -141,6 +142,7 @@ function Lane({
   const placed = placeRuns(laneSegments(regular, events), span, width);
   const { caps, target } = laneMarks(regular, events);
   const regularLimit = regular.state === undefined ? limitOf(regular) : null;
+  const regularNow = regular.state === undefined ? (keptNow(regular) ?? 0) : null;
   // A cap that ends a run sits at that run's drawn end; one that ends none stands on its own.
   const endsRun = (at: number, kind: Run['kind']) =>
     placed.findIndex((run) => run.kind === kind && Math.abs(run.far - at) < 1e-9);
@@ -176,29 +178,25 @@ function Lane({
           style={{ left: pct(calendarX(tick, span)) }}
         />
       ))}
-      {target !== null && regularLimit !== null && (
+      {target !== null && regularNow !== null && (
         // Fixed days: what the space does not reach of the row's days, dashed, from the bar's end to the target.
         <span
           className={styles.shortfall}
           data-shortfall=""
           style={{
             left: pct(calendarX(target, span)),
-            width: pct(calendarX(regularLimit, span) - calendarX(target, span)),
+            width: pct(calendarX(regularNow, span) - calendarX(target, span)),
           }}
         />
       )}
       {placed.map((run, index) => (
         <span
-          key={`${run.kind}-${run.shade}-${String(index)}`}
+          key={run.kind}
           className={styles.run}
-          data-run={`${run.kind}-${run.shade}`}
+          data-run={run.kind}
           // The run's two outer ends are round: today's end and the farthest.
           data-near={index === 0 ? '' : undefined}
           data-far={index === placed.length - 1 ? '' : undefined}
-          // Where kept now gives way to what fits, a gap marks the boundary.
-          data-after-now={
-            run.shade === 'fits' && placed[index - 1]?.shade === 'now' ? '' : undefined
-          }
           data-capped={capped.has(index) ? '' : undefined}
           data-tip={laneTipId(quality, run)}
           style={{ right: pct(100 - run.right), width: pct(run.width) }}
@@ -260,13 +258,8 @@ function useWidth() {
   return { ref, width };
 }
 
-function Swatches({ kind }: { kind: 'regular' | 'events' }) {
-  return (
-    <span className={styles.pair} data-kind={kind}>
-      <span data-shade="now" />
-      <span data-shade="fits" />
-    </span>
-  );
+function Swatch({ kind }: { kind: 'regular' | 'events' }) {
+  return <span className={styles.swatch} data-kind={kind} />;
 }
 
 export function RetentionTimeline({
@@ -301,8 +294,6 @@ export function RetentionTimeline({
   const has = {
     regular: drawnRuns.some((run) => run.kind === 'regular'),
     events: drawnRuns.some((run) => run.kind === 'events'),
-    shades:
-      drawnRuns.some((run) => run.shade === 'now') && drawnRuns.some((run) => run.shade === 'fits'),
     cap: marks.some((mark) => mark.caps.length > 0),
     target: marks.some((mark) => mark.target !== null),
     compressed: span > LINEAR_DAYS,
@@ -487,22 +478,14 @@ export function RetentionTimeline({
         <span className={styles.group}>
           {has.regular && (
             <span className={styles.key} data-key="regular">
-              <Swatches kind="regular" />
+              <Swatch kind="regular" />
               {t('retentionTimeline.legend.regular')}
             </span>
           )}
           {has.events && (
             <span className={styles.key} data-key="events">
-              <Swatches kind="events" />
+              <Swatch kind="events" />
               {t('retentionTimeline.legend.events')}
-            </span>
-          )}
-          {has.shades && (
-            <span className={styles.key} data-key="shades">
-              <span className={styles.pair} data-kind={has.regular ? 'regular' : 'events'}>
-                <span data-shade="fits" />
-              </span>
-              {t('retentionTimeline.legend.shades')}
             </span>
           )}
         </span>

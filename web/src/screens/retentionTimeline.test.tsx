@@ -42,9 +42,9 @@ import {
 } from './settings/retentionNumbers';
 
 /*
- * Look C: one number format everywhere, "now of fits", and a read-only
+ * Look C: one number format everywhere, what is kept now and what is expected, and a read-only
  * timeline back by dates: today at the right end, one lane per quality, regular and event footage in two hues in one
- * run. Solid is what is kept now, light what more fits, a mark a cap that binds.
+ * run, of the footage kept now only; a mark is a cap that ends it.
  */
 
 const H = 1 / 24;
@@ -57,15 +57,15 @@ const kept = (now: number | null, fits: number | null, cap: number | null = null
   cap,
 });
 
-test('now of fits, the unit once when both share it', () => {
-  expect(formatKept(kept(27, 144))).toBe('27 of 144 d');
-  expect(formatKept(kept(20 * H, 6))).toBe('20 h of 6 d');
-  expect(formatKept(kept(5 * H, 30 * H))).toBe('5 of 30 h');
+test('what is kept now, then what is expected', () => {
+  expect(formatKept(kept(27, 144))).toBe('27 d, 144 d expected');
+  expect(formatKept(kept(20 * H, 6))).toBe('20 h, 6 d expected');
+  expect(formatKept(kept(5 * H, 30 * H))).toBe('5 h, 30 h expected');
 });
 
-test('one number once footage has reached its limit', () => {
+test('one number where the two are shown alike; footage past what is expected says both', () => {
   expect(formatKept(kept(144, 144))).toBe('144 d');
-  expect(formatKept(kept(150.2, 144))).toBe('144 d');
+  expect(formatKept(kept(150.2, 144))).toBe('150 d, 144 d expected');
   // Shown the same, said once: never "144 of 144 d".
   expect(formatKept(kept(143.8, 144))).toBe('144 d');
 });
@@ -78,12 +78,12 @@ test('up to N when a cap binds, the age so far before it', () => {
 
 test('hours under 48 h, days from 48 h', () => {
   expect(formatKept(kept(47 * H, 47 * H))).toBe('47 h');
-  expect(formatKept(kept(1, 2))).toBe('24 h of 2 d');
+  expect(formatKept(kept(1, 2))).toBe('24 h, 2 d expected');
 });
 
 test('what is not known yet, and footage not kept', () => {
-  expect(formatKept(kept(null, 144))).toBe('– of 144 d');
-  expect(formatKept(kept(5, null))).toBe('5 d of –');
+  expect(formatKept(kept(null, 144))).toBe('144 d expected');
+  expect(formatKept(kept(5, null))).toBe('5 d');
   expect(formatKept(kept(null, null))).toBe('Not estimated yet');
   expect(formatKept({ now: 2, fits: 9, cap: null, state: 'notKept' })).toBe('Not kept');
 });
@@ -211,10 +211,10 @@ test('under Fixed days a row whose space runs out before its days says so', () =
     { regular: { high: 5, low: 5 }, events: { high: null, low: null } },
     null,
   );
-  expect(formatKept(numbers.regularHigh)).toBe('5 of 20 d, space runs out first');
+  expect(formatKept(numbers.regularHigh)).toBe('5 d, 20 d expected, space runs out first');
   expect(formatKept(numbers.regularLow)).toBe('5 d of up to 30 d');
   expect(formatKept({ now: 5, fits: 20, cap: null, spaceShort: true })).toBe(
-    '5 of 20 d, space runs out first',
+    '5 d, 20 d expected, space runs out first',
   );
 });
 
@@ -272,6 +272,13 @@ const LANES: CellNumbers = {
   eventLow: { ...kept(8 * H, 40, 0.5), state: 'sameAsRegular' },
 };
 
+/** Months in: events older than the continuous footage, the 12 h cap reached. */
+const REACHED: CellNumbers = {
+  ...LANES,
+  regularLow: { ...LANES.regularLow, now: 0.5 },
+  eventHigh: kept(20, 29),
+};
+
 test('the axis is a calendar: today at the right end, linear to 60 days, then compressed smoothly', () => {
   expect(calendarX(0, 30)).toBe(100);
   expect(calendarX(30, 30)).toBeCloseTo(0, 9);
@@ -287,57 +294,52 @@ test('the axis is a calendar: today at the right end, linear to 60 days, then co
   }
 });
 
-test('a lane is one run of colours: regular from today, then events further back; now solid, fits light', () => {
+test('a lane is one run of colours: the regular footage kept from today, then older events; nothing expected is drawn', () => {
+  // Events younger than the regular footage lie within it.
   expect(laneSegments(LANES.regularHigh, LANES.eventHigh)).toEqual([
-    { kind: 'regular', shade: 'now', near: 0, far: 4 },
-    { kind: 'regular', shade: 'fits', near: 4, far: 13 },
-    { kind: 'events', shade: 'fits', near: 13, far: 29 },
+    { kind: 'regular', near: 0, far: 4 },
   ]);
-  // Events older than the regular footage are solid as far as they reach now.
   expect(laneSegments(kept(4, 13), kept(20, 29))).toEqual([
-    { kind: 'regular', shade: 'now', near: 0, far: 4 },
-    { kind: 'regular', shade: 'fits', near: 4, far: 13 },
-    { kind: 'events', shade: 'now', near: 13, far: 20 },
-    { kind: 'events', shade: 'fits', near: 20, far: 29 },
+    { kind: 'regular', near: 0, far: 4 },
+    { kind: 'events', near: 4, far: 20 },
   ]);
 });
 
 test('events not kept apart add no colour; with regular footage not kept the lane is events alone', () => {
   expect(laneSegments(LANES.regularLow, LANES.eventLow)).toEqual([
-    { kind: 'regular', shade: 'now', near: 0, far: 8 * H },
-    { kind: 'regular', shade: 'fits', near: 8 * H, far: 0.5 },
+    { kind: 'regular', near: 0, far: 8 * H },
   ]);
   expect(laneSegments({ ...kept(null, null), state: 'notKept' }, kept(3, 9))).toEqual([
-    { kind: 'events', shade: 'now', near: 0, far: 3 },
-    { kind: 'events', shade: 'fits', near: 3, far: 9 },
+    { kind: 'events', near: 0, far: 3 },
   ]);
 });
 
-test('the text alternative says the dates of every cell', () => {
+test('the text alternative says every cell, its date and what is expected', () => {
   render(<RetentionTimeline numbers={LANES} today={TODAY} />);
   const name = screen.getByRole('img').getAttribute('aria-label') ?? '';
-  expect(name).toContain(
-    `Continuous, high quality: from ${dayBack(4)}, fits back to ${dayBack(13)}.`,
-  );
+  expect(name).toContain(`Continuous, high quality: from ${dayBack(4)}, 13 d expected.`);
   expect(name).toContain('Continuous, low quality: up to 12 h.');
-  expect(name).toContain(`Events, high quality: from ${dayBack(2)}, fits back to ${dayBack(29)}.`);
+  expect(name).toContain(`Events, high quality: from ${dayBack(2)}, 29 d expected.`);
   expect(name).toContain('Events, low quality: same as continuous.');
   expect(name).not.toMatch(/≈/);
 });
 
-test('the runs are drawn where their dates are, the cap marked', () => {
-  const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
-  const span = calendarSpan(LANES);
+test('the runs are drawn where their dates are, a cap marked once the footage has reached it', () => {
+  const { container, unmount } = render(<RetentionTimeline numbers={REACHED} today={TODAY} />);
+  const span = calendarSpan(REACHED);
   const run = (lane: string, index: number) =>
     container.querySelectorAll<HTMLElement>(`[data-lane="${lane}"] [data-run]`)[index];
   // Right edge at the near date (anchored there), as wide as back to the far one.
   expect(run('high', 1)?.style.right).toBe(percent(100 - calendarX(4, span)));
-  expect(run('high', 1)?.style.width).toBe(percent(calendarX(4, span) - calendarX(13, span)));
-  expect(run('high', 2)).toHaveAttribute('data-run', 'events-fits');
-  // The capped run carries its cap mark beside it.
+  expect(run('high', 1)?.style.width).toBe(percent(calendarX(4, span) - calendarX(20, span)));
+  expect(run('high', 1)).toHaveAttribute('data-run', 'events');
   expect(container.querySelector('[data-lane="low"] [data-run][data-capped]')).not.toBeNull();
   // Events not kept apart: no event colour in the LQ lane.
-  expect(container.querySelector('[data-lane="low"] [data-run^="events"]')).toBeNull();
+  expect(container.querySelector('[data-lane="low"] [data-run="events"]')).toBeNull();
+  unmount();
+  // 8 h of up to 12 h: the cap ends nothing yet, so only the row says it.
+  const young = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
+  expect(young.container.querySelector('[data-cap]')).toBeNull();
 });
 
 test('Fixed days: the unmet target is a dashed mark at its date', () => {
@@ -352,27 +354,25 @@ test('Fixed days: the unmet target is a dashed mark at its date', () => {
   expect(container.querySelector<HTMLElement>('[data-lane="high"] [data-target]')?.style.left).toBe(
     percent(Math.max(1, calendarX(30, calendarSpan(numbers)))),
   );
-  expect(formatKept({ ...short, now: null })).toBe('– of 20 d, space runs out first');
-  expect(formatKept(short)).toBe('5 of 20 d, space runs out first');
+  expect(formatKept({ ...short, now: null })).toBe('20 d expected, space runs out first');
+  expect(formatKept(short)).toBe('5 d, 20 d expected, space runs out first');
 });
 
 /* ---------- Final reviews of PR 533 ---------- */
 
 const UTC = 'UTC';
-test('one sentence pattern, no "full": back to a date, the reason under Fixed days', () => {
-  expect(datedReach(kept(13, 13), TODAY)).toBe(`back to ${dayBack(13)}`);
+test('one sentence pattern, no "full": from a date, the reason under Fixed days', () => {
+  expect(datedReach(kept(13, 13), TODAY)).toBe(`from ${dayBack(13)}`);
   const short: KeptNumbers = { now: 5, fits: 5, cap: null, spaceShort: true, target: 30 };
-  expect(datedReach(short, TODAY)).toBe(`back to ${dayBack(5)}, space runs out first`);
+  expect(datedReach(short, TODAY)).toBe(`from ${dayBack(5)}, space runs out first`);
   expect(datedReach({ ...short, now: 4 }, TODAY)).toBe(
-    `from ${dayBack(4)}, fits back to ${dayBack(5)}, space runs out first`,
+    `from ${dayBack(4)}, 5 d expected, space runs out first`,
   );
 });
 
-test('the rows and the lanes round alike: "12 of 29 d" reads from the date 12 days back', () => {
-  expect(formatKept(kept(12.4, 29))).toBe('12 of 29 d');
-  expect(datedReach(kept(12.4, 29), TODAY)).toBe(
-    `from ${dayBack(12)}, fits back to ${dayBack(29)}`,
-  );
+test('the rows and the lanes round alike: "12 d" reads from the date 12 days back', () => {
+  expect(formatKept(kept(12.4, 29))).toBe('12 d, 29 d expected');
+  expect(datedReach(kept(12.4, 29), TODAY)).toBe(`from ${dayBack(12)}, 29 d expected`);
 });
 
 test('the age-limit line: the same as the limit, capped, less, in days and in hours', () => {
@@ -423,7 +423,7 @@ test('events and regular footage both at the age limit: the event row says up to
 });
 
 test('past 60 days the compressed part of the axis is marked; within 60 days it is not', () => {
-  const long: CellNumbers = { ...LANES, eventHigh: kept(2, 200) };
+  const long: CellNumbers = { ...LANES, eventHigh: kept(200, 200) };
   const { container, unmount } = render(<RetentionTimeline numbers={long} today={TODAY} />);
   expect(container.querySelector<HTMLElement>('[data-compressed]')?.style.width).toBe(
     percent(calendarX(60, 200)),
@@ -521,9 +521,9 @@ test('days are counted on the calendar in the zone, across a clock change', () =
   expect(axis.steps.map((tick) => tick.label)).toContain(berlin('2026-03-28T10:00:00Z'));
 });
 
-test('the axis ends at the longest reach, not a whole day past it, and holds the longest camera', () => {
-  expect(calendarSpan(LANES)).toBeCloseTo(29, 9);
-  expect(calendarSpan({ ...LANES, eventHigh: kept(2, 29.3) })).toBeCloseTo(29.3, 9);
+test('the axis ends at the oldest footage kept, not a whole day past it nor at what is expected, and holds the longest camera', () => {
+  expect(calendarSpan(LANES)).toBeCloseTo(4, 9);
+  expect(calendarSpan({ ...LANES, eventHigh: kept(29.3, 40) })).toBeCloseTo(29.3, 9);
   expect(calendarSpan(LANES, { high: { min: 1, max: 45 }, low: null })).toBeCloseTo(45, 9);
 });
 
@@ -575,7 +575,7 @@ test('a missing stream is neither drawn nor counted', () => {
   expect(numbers.eventLow.state).toBe('noStream');
   expect(laneRange([numbers], 'low')).toBeNull();
   expect(calendarSpan({ ...numbers, regularHigh: kept(1, 3), eventHigh: kept(1, 3) })).toBeCloseTo(
-    3,
+    1,
     9,
   );
   const { container } = render(<RetentionTimeline numbers={numbers} today={TODAY} />);
@@ -611,26 +611,15 @@ test("one helper works out a camera's numbers: settled streams and unreadable se
 });
 
 test('the legend is three short keys at most, the marks one word each and only when drawn', () => {
-  const { container, unmount } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
+  const { container } = render(<RetentionTimeline numbers={REACHED} today={TODAY} />);
   const keys = () =>
     [...container.querySelectorAll('[data-legend] [data-key]')].map((key) => key.textContent);
-  expect(keys()).toEqual(['Continuous', 'Events', 'Faint: room left', 'Cap']);
-  unmount();
-  const faintOnly: CellNumbers = {
-    regularHigh: kept(null, 13),
-    regularLow: kept(null, 20),
-    eventHigh: { ...kept(null, 13), state: 'sameAsRegular' },
-    eventLow: { ...kept(null, 20), state: 'sameAsRegular' },
-  };
-  const again = render(<RetentionTimeline numbers={faintOnly} today={TODAY} />);
-  expect(
-    [...again.container.querySelectorAll('[data-legend] [data-key]')].map((key) => key.textContent),
-  ).toEqual(['Continuous']);
+  expect(keys()).toEqual(['Continuous', 'Events', 'Cap']);
 });
 
 test('a capped run is readable, its cap at its true end, and nothing is drawn over it', () => {
   // 12 h on a 290-day axis 230 px wide, events beyond it from the same point.
-  const placed = placeRuns(laneSegments(kept(0.5, 40, 0.5), kept(0.5, 290)), 290, 230);
+  const placed = placeRuns(laneSegments(kept(0.5, 40, 0.5), kept(290, 290)), 290, 230);
   const regular = placed.filter((run) => run.kind === 'regular');
   const events = placed.filter((run) => run.kind === 'events');
   const pxOf = (pct: number) => (pct / 100) * 230;
@@ -652,7 +641,7 @@ test("Fixed days: a dashed track from the bar's end to the target, labelled with
   const span = calendarSpan(numbers);
   const track = container.querySelector<HTMLElement>('[data-lane="high"] [data-shortfall]');
   expect(track?.style.left).toBe(percent(calendarX(30, span)));
-  expect(track?.style.width).toBe(percent(calendarX(20, span) - calendarX(30, span)));
+  expect(track?.style.width).toBe(percent(calendarX(5, span) - calendarX(30, span)));
   expect(container.querySelector('[data-lane="high"] [data-target]')?.textContent).toBe(
     '30 days set',
   );
@@ -774,26 +763,20 @@ test("the shortest camera's line runs from today back to the shortest camera's r
   expect(line?.style.width).toBe(percent(100 - calendarX(2, span)));
 });
 
-test("each kind's legend swatch pairs its solid and its faint shade", () => {
-  const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
+test("each kind's legend key has one swatch, its colour", () => {
+  const { container } = render(<RetentionTimeline numbers={REACHED} today={TODAY} />);
   for (const kind of ['regular', 'events']) {
-    const shades = [
-      ...container.querySelectorAll(`[data-legend] [data-key="${kind}"] [data-shade]`),
-    ].map((shade) => shade.getAttribute('data-shade'));
-    expect(shades).toEqual(['now', 'fits']);
+    expect(
+      container.querySelectorAll(`[data-legend] [data-key="${kind}"] [data-kind="${kind}"]`),
+    ).toHaveLength(1);
   }
 });
 
-test("a lane's date stops where its row's number does: footage older than what fits is not counted", () => {
-  // The row says "5 d" (full), so the lane says 5 days back, not the 12 days of older footage still there.
-  expect(laneNote(kept(12, 5), kept(null, null), TODAY)).toBe(`since ${dayBack(5)}`);
-  expect(
-    laneNote(
-      { ...kept(12, 5), spaceShort: true },
-      { ...kept(12, 5), state: 'sameAsRegular' },
-      TODAY,
-    ),
-  ).toBe(`since ${dayBack(5)}`);
+test("a lane's date is its row's number: the footage there is, also past what is expected", () => {
+  expect(laneNote(kept(12, 5), kept(null, null), TODAY)).toBe(`since ${dayBack(12)}`);
+  expect(formatKept(kept(12, 5))).toBe('12 d, 5 d expected');
+  // Past a cap it is about to go: not counted.
+  expect(laneNote(kept(12, 30, 5), kept(null, null), TODAY)).toBe('last 5 d');
 });
 
 test('a capped lane says "last" only while no event kind reaches past the cap', () => {
@@ -809,17 +792,15 @@ test('a lane under a day back says "last N h" from now, never since today', () =
   expect(laneNote(kept(5 * H, 40), none, TODAY)).toBe('last 5 h');
 });
 
-test('the legend: the room-left key has its faint swatch, the shortest camera is named', () => {
+test('the legend names the shortest camera, and no room left', () => {
   const { container } = render(
     <RetentionTimeline
       numbers={LANES}
       today={TODAY}
-      ranges={{ high: { min: 0.5, max: 29 }, low: null }}
+      ranges={{ high: { min: 0.5, max: 4 }, low: null }}
     />,
   );
-  expect(
-    container.querySelector('[data-legend] [data-key="shades"] [data-shade="fits"]'),
-  ).not.toBeNull();
+  expect(container.querySelector('[data-legend]')?.textContent).not.toMatch(/faint|room/i);
   expect(container.querySelector('[data-legend] [data-key="range"]')?.textContent).toBe(
     'Shortest camera',
   );
@@ -836,7 +817,7 @@ const drawn = (container: HTMLElement, selector: string) => {
 test('hovering a solid run tips its kind, quality, what is kept now and since when; leaving hides it', async () => {
   const user = userEvent.setup();
   const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
-  const run = drawn(container, '[data-lane="high"] [data-run="regular-now"]');
+  const run = drawn(container, '[data-lane="high"] [data-run="regular"]');
   await user.hover(run);
   expect(screen.getByText('Continuous, high quality')).toBeInTheDocument();
   expect(screen.getByText(`4 d, since ${dayBack(4)}`)).toBeInTheDocument();
@@ -845,20 +826,26 @@ test('hovering a solid run tips its kind, quality, what is kept now and since wh
   expect(screen.queryByText('Continuous, high quality')).toBeNull();
 });
 
-test('a faint run tips how much more fits', async () => {
-  const user = userEvent.setup();
-  const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
-  await user.hover(drawn(container, '[data-lane="high"] [data-run="regular-fits"]'));
-  expect(screen.getByText('Room for 9 d more')).toBeInTheDocument();
-  await user.hover(drawn(container, '[data-lane="high"] [data-run="events-fits"]'));
-  expect(screen.getByText('Events, high quality')).toBeInTheDocument();
-  expect(screen.getByText('Room for 16 d more')).toBeInTheDocument();
-  expect(screen.queryByText('Room for 9 d more')).toBeNull();
+test('no tip offers room: the lane says only what is kept', () => {
+  const lines = (['high', 'low'] as const).flatMap((quality) =>
+    Object.values(
+      laneTips(
+        quality,
+        quality === 'high' ? ['regularHigh', 'eventHigh'] : ['regularLow', 'eventLow'],
+        quality === 'high' ? REACHED.regularHigh : REACHED.regularLow,
+        quality === 'high' ? REACHED.eventHigh : REACHED.eventLow,
+        null,
+        TODAY,
+      ),
+    ).map((tip) => tip.line),
+  );
+  expect(lines.length).toBeGreaterThan(0);
+  for (const line of lines) expect(line).not.toMatch(/room|expected/i);
 });
 
 test('a cap tips "Up to" its length', async () => {
   const user = userEvent.setup();
-  const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
+  const { container } = render(<RetentionTimeline numbers={REACHED} today={TODAY} />);
   await user.hover(drawn(container, '[data-lane="low"] [data-cap="regular"]'));
   expect(screen.getByText('Continuous, low quality')).toBeInTheDocument();
   expect(screen.getByText('Up to 12 h')).toBeInTheDocument();
@@ -890,7 +877,7 @@ test("the Fixed-days target has no tip (its label says it), the shortest camera'
 test('the hatched older days tip nothing', async () => {
   // The hatching lets the pointer through to what is drawn; even an event on it finds no tip.
   const user = userEvent.setup({ pointerEventsCheck: 0 });
-  const long: CellNumbers = { ...LANES, eventHigh: kept(2, 200) };
+  const long: CellNumbers = { ...LANES, eventHigh: kept(200, 200) };
   const { container } = render(<RetentionTimeline numbers={long} today={TODAY} />);
   const hatched = drawn(container, '[data-compressed]');
   expect(getComputedStyle(hatched).pointerEvents).toBe('none');
@@ -900,7 +887,7 @@ test('the hatched older days tip nothing', async () => {
 
 test('on touch a tap shows the tip and a tap elsewhere hides it', async () => {
   const user = userEvent.setup();
-  const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} />);
+  const { container } = render(<RetentionTimeline numbers={REACHED} today={TODAY} />);
   await user.pointer({
     keys: '[TouchA]',
     target: drawn(container, '[data-lane="low"] [data-cap]'),
@@ -916,16 +903,18 @@ test('an events run kept now tips its own span, both dates; the regular run stay
   const user = userEvent.setup();
   const numbers: CellNumbers = { ...LANES, regularHigh: kept(4, 13), eventHigh: kept(20, 29) };
   const { container } = render(<RetentionTimeline numbers={numbers} today={TODAY} />);
-  await user.hover(drawn(container, '[data-lane="high"] [data-run="events-now"]'));
+  await user.hover(drawn(container, '[data-lane="high"] [data-run="events"]'));
   expect(screen.getByText('Events, high quality')).toBeInTheDocument();
-  expect(screen.getByText(`7 d, ${dayBack(20)} to ${dayBack(13)}`)).toBeInTheDocument();
-  await user.hover(drawn(container, '[data-lane="high"] [data-run="regular-now"]'));
+  expect(screen.getByText(`16 d, ${dayBack(20)} to ${dayBack(4)}`)).toBeInTheDocument();
+  await user.hover(drawn(container, '[data-lane="high"] [data-run="regular"]'));
   expect(screen.getByText(`4 d, since ${dayBack(4)}`)).toBeInTheDocument();
 });
 
 test('the tip ids drawn are the ids the tips are worked out under: one source', () => {
   const ranges = { high: { min: 0.5, max: 29 }, low: null };
-  const { container } = render(<RetentionTimeline numbers={LANES} today={TODAY} ranges={ranges} />);
+  const { container } = render(
+    <RetentionTimeline numbers={REACHED} today={TODAY} ranges={ranges} />,
+  );
   const drawnIds = [...container.querySelectorAll('[data-tip]')].map((e) =>
     e.getAttribute('data-tip'),
   );
@@ -934,8 +923,8 @@ test('the tip ids drawn are the ids the tips are worked out under: one source', 
       laneTips(
         'high',
         ['regularHigh', 'eventHigh'],
-        LANES.regularHigh,
-        LANES.eventHigh,
+        REACHED.regularHigh,
+        REACHED.eventHigh,
         ranges.high,
         TODAY,
       ),
@@ -944,8 +933,8 @@ test('the tip ids drawn are the ids the tips are worked out under: one source', 
       laneTips(
         'low',
         ['regularLow', 'eventLow'],
-        LANES.regularLow,
-        LANES.eventLow,
+        REACHED.regularLow,
+        REACHED.eventLow,
         ranges.low,
         TODAY,
       ),
@@ -1000,7 +989,7 @@ test("the tip follows the pointer's x, under its lane, and above it where under 
 
 const EARLY = 'Early estimate: it firms up after an hour of recording.';
 
-test('a provisional estimate draws its projection and says once, quietly, that it is early', () => {
+test('a provisional estimate draws what is kept and says once, quietly, that it is early', () => {
   const kept: KeptNumbers = { now: 2 / 24, fits: 37, cap: null };
   const { container } = render(
     <RetentionTimeline
@@ -1014,8 +1003,8 @@ test('a provisional estimate draws its projection and says once, quietly, that i
   expect(screen.queryByText(/^Not estimated yet/)).toBeNull();
   expect(container.querySelectorAll('[aria-live="polite"]').length).toBe(1);
   expect(EARLY).not.toMatch(/·|…/);
-  // The room left is drawn as for any camera: a faint part of the lane.
-  expect(container.querySelector('[data-shade="fits"]')).not.toBeNull();
+  // What is expected is the rows' to say: the lane draws the two hours there are.
+  expect(container.querySelectorAll('[data-lane="high"] [data-run]')).toHaveLength(1);
 });
 
 test('a measured estimate says nothing about being early', () => {

@@ -126,7 +126,9 @@ test('the table gives each camera its high and low quality history and its oldes
   expect(await within(table).findByRole('cell', { name: /^Gate/ })).toBeInTheDocument();
   // The figures follow once each camera's settings are read.
   await waitFor(() => {
-    expect(within(table).getAllByRole('cell', { name: /\d of \d/ }).length).toBeGreaterThan(0);
+    expect(
+      within(table).getAllByRole('cell', { name: /\d [hd], \d+ [hd] expected/ }).length,
+    ).toBeGreaterThan(0);
   });
   const rows = within(table).getAllByRole('row').slice(1);
   expect(rows.length).toBeGreaterThan(1);
@@ -143,7 +145,7 @@ test('the table gives each camera its high and low quality history and its oldes
     // The size, and how long it lasts or the state the history table said.
     for (const cell of [cells[1], cells[2]]) {
       expect(cell).toMatch(
-        /^(\d[\d.]* [KMGT]?B, (\d+ of \d+ [hd]|\d+ [hd] of (up to )?\d+ [hd]|(up to )?\d+ [hd]|not recording|goes first for space)|–)$/,
+        /^(\d[\d.]* [KMGT]?B, (\d+ [hd], \d+ [hd] expected|\d+ [hd] of up to \d+ [hd]|(up to )?\d+ [hd]|not recording|goes first for space)|–)$/,
       );
     }
   }

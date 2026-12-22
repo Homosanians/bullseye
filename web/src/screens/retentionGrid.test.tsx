@@ -85,7 +85,7 @@ test("shows each cell's rule and estimate", () => {
   expect(cell(/^Continuous, high quality/)).toHaveTextContent('Up to 12 h');
   expect(cell(/^Continuous, high quality/)).toHaveTextContent('6 h of up to 12 h');
   expect(cell(/^Continuous, low quality/)).toHaveAccessibleName(
-    'Continuous, low quality: Max allocated, 2 of 14 d',
+    'Continuous, low quality: Max allocated, 2 d, 14 d expected',
   );
   expect(cell(/^Events, high quality/)).toHaveTextContent('Up to 7 days');
   expect(cell(/^Events, low quality/)).toHaveAccessibleName(

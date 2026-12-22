@@ -7,8 +7,6 @@
  */
 .root {
   --timeline-label: 8rem;
-  /* What fits: the hue at 30 % over the card, clearly paler than kept now. */
-  --timeline-fits: 30%;
   --timeline-bar: 0.75rem;
 
   display: flex;
@@ -112,26 +110,12 @@
   box-sizing: border-box;
 }
 
-.run[data-run^='regular'] {
-  --hue: var(--color-kept-regular);
+.run[data-run='regular'] {
+  background: var(--color-kept-regular);
 }
 
-.run[data-run^='events'] {
-  --hue: var(--color-kept-events);
-}
-
-.run[data-run$='now'] {
-  background: var(--hue);
-}
-
-.run[data-run$='fits'] {
-  background: color-mix(in srgb, var(--hue) var(--timeline-fits), var(--color-surface-raised));
-  box-shadow: inset 0 0 0 var(--border-width) color-mix(in srgb, var(--hue) 60%, transparent);
-}
-
-/* Where kept now gives way to what fits: a gap in the card's colour marks the boundary. */
-.run[data-after-now] {
-  border-right: 2px solid var(--color-surface-raised);
+.run[data-run='events'] {
+  background: var(--color-kept-events);
 }
 
 /* Round at the run's two outer ends: today's (right) and the farthest (left). */
@@ -323,33 +307,19 @@
   white-space: nowrap;
 }
 
-/* A kind's key: its darker and its paler shade side by side. */
-.pair {
-  display: inline-flex;
-  gap: 2px;
-}
-
-.pair[data-kind='regular'] {
-  --hue: var(--color-kept-regular);
-}
-
-.pair[data-kind='events'] {
-  --hue: var(--color-kept-events);
-}
-
-.pair > span {
+/* A kind's key: its colour. */
+.swatch {
   width: 0.625rem;
   height: 0.5rem;
   border-radius: 2px;
 }
 
-.pair > [data-shade='now'] {
-  background: var(--hue);
+.swatch[data-kind='regular'] {
+  background: var(--color-kept-regular);
 }
 
-.pair > [data-shade='fits'] {
-  background: color-mix(in srgb, var(--hue) var(--timeline-fits), var(--color-surface-raised));
-  box-shadow: inset 0 0 0 var(--border-width) color-mix(in srgb, var(--hue) 60%, transparent);
+.swatch[data-kind='events'] {
+  background: var(--color-kept-events);
 }
 
 .capKey,

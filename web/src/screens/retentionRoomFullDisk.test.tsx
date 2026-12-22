@@ -15,7 +15,7 @@ import {
  * Nov 1 on a full disk, events kept in a 25% share. A camera that records almost no events would take years to fill
  * its share, but under Automatic with no age limit a share's event footage lives only as long as the event log keeps
  * its event (`logs.event_days`, 90 d by default: EventFootage.Protection, EventLogPurge). Past that the footage is
- * continuous footage again and goes with it. The rows and the lane's "Room for" must stop at the event log's days.
+ * continuous footage again and goes with it. What the rows expect must stop at the event log's days.
  */
 
 const DAY = 86_400_000;
@@ -104,7 +104,8 @@ function camerasOf(extra: Record<string, SettingData> = {}): CellNumbers[] {
 function globalRows(extra: Record<string, SettingData> = {}) {
   const grid = gridOf(readOf(extra), 'space');
   const cameras = camerasOf(extra);
-  const numbers = acrossCameras(grid, cameras);
+  // As while a change is not saved: the rows say what is expected too.
+  const numbers = acrossCameras(grid, cameras, { preview: true });
   return { numbers, rows: keptEstimates(grid, numbers), cameras };
 }
 
@@ -114,11 +115,11 @@ test('nine cameras on a full disk: the event rows stop at the event log days, th
   expect(rows.regularHigh.detail).toBe('12 h to 3 d');
   expect(rows.regularLow.detail).toBe('3 to 11 d');
   // Was "37 of 3 to 180 d" and "37 of 11 to 667 d": the quiet camera's share, years at its event rate.
-  expect(rows.eventHigh.detail).toBe('37 of 3 to 90 d');
-  expect(rows.eventLow.detail).toBe('37 of 11 to 90 d');
+  expect(rows.eventHigh.detail).toBe('3 to 37 d, 3 to 90 d expected');
+  expect(rows.eventLow.detail).toBe('11 to 37 d, 11 to 90 d expected');
 });
 
-test("the low quality lane's faint run offers the room up to the event log days, not 630 d", () => {
+test('the low quality lane draws the events there are and offers no room, 630 d or any other', () => {
   const { numbers, cameras } = globalRows();
   const tips = laneTips(
     'low',
@@ -128,10 +129,9 @@ test("the low quality lane's faint run offers the room up to the event log days,
     laneRange(cameras, 'low'),
     at,
   );
-  expect(tips['low:run:events-fits']).toEqual({
-    heading: 'Events, low quality',
-    line: 'Room for 53 d more',
-  });
+  expect(tips['low:run:events']?.heading).toBe('Events, low quality');
+  expect(tips['low:run:events']?.line).toMatch(/^\d+ d, \S+ \d+ to \S+ \d+$/);
+  for (const tip of Object.values(tips)) expect(tip.line).not.toMatch(/room|expected/i);
 });
 
 test('the quiet camera keeps its events 90 d, and its continuous footage the room they no longer take', () => {
@@ -146,13 +146,13 @@ test('the quiet camera keeps its events 90 d, and its continuous footage the roo
 
 test('the event log days as set, not the built-in 90', () => {
   const { rows } = globalRows({ 'logs.event_days': 30 });
-  // Events at most 30 d, and the 37 d old ones are past that: the row is at its limit.
-  expect(rows.eventLow.detail).toBe('11 to 30 d');
-  expect(rows.eventHigh.detail).toBe('3 to 30 d');
+  // Events at most 30 d: the 37 d old ones are kept now and about to go.
+  expect(rows.eventLow.detail).toBe('11 to 37 d, 11 to 30 d expected');
+  expect(rows.eventHigh.detail).toBe('3 to 37 d, 3 to 30 d expected');
 });
 
 test('with an age limit the event log days do not bound the share: the age limit does', () => {
   const { rows } = globalRows({ 'retention.max_days': 365 });
-  expect(rows.eventLow.detail).toBe('37 of 11 to 365 d');
-  expect(rows.eventHigh.detail).toBe('37 of 3 to 180 d');
+  expect(rows.eventLow.detail).toBe('11 to 37 d, 11 to 365 d expected');
+  expect(rows.eventHigh.detail).toBe('3 to 37 d, 3 to 180 d expected');
 });

@@ -349,6 +349,9 @@ public sealed record StreamEstimateModel(string CameraId, string Stream, long Bu
     /// <summary>The start of the oldest of that event footage; null when there is none.</summary>
     public DateTimeOffset? EventOldest { get; init; }
 
+    /// <summary>The start of the stream's oldest continuous footage, which older event footage can outlive; null when there is none.</summary>
+    public DateTimeOffset? ContinuousOldest { get; init; }
+
     /// <summary>
     /// True while <see cref="BytesPerDay"/> and <see cref="EstimatedDays"/> are an early estimate from the live bitrate, before the
     /// camera has an hour of footage to measure; the measured rate replaces it.

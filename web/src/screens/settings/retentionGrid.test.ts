@@ -411,7 +411,7 @@ describe('what a cell shows', () => {
     expect(formatCap(50)).toBe('50 h');
   });
 
-  it('shows a capped cell as Up to with now of fits', () => {
+  it('shows a capped cell as Up to with what is kept now of the cap', () => {
     const grid = withCell(
       gridOf(reader({ 'retention.event_mode': 'off' }), 'space'),
       'regularHigh',
@@ -419,19 +419,19 @@ describe('what a cell shows', () => {
     );
     const shown = estimates(grid, { high: 4, low: 14 }, { high: null, low: null }, null);
     expect(shown.regularHigh).toEqual({ rule: 'Up to 12 h', detail: '6 h of up to 12 h' });
-    expect(shown.regularLow).toEqual({ rule: 'Max allocated', detail: '2 of 14 d' });
+    expect(shown.regularLow).toEqual({ rule: 'Max allocated', detail: '2 d, 14 d expected' });
     expect(shown.eventHigh).toEqual({ rule: 'Same as continuous', detail: null });
   });
 
   it('shows an event cell at least as long as its regular cell', () => {
     const grid = withCell(gridOf(reader(), 'space'), 'eventLow', upTo(168));
     const shown = estimates(grid, { high: 4, low: 14 }, { high: null, low: 7 }, null);
-    expect(shown.eventLow).toEqual({ rule: 'Up to 7 days', detail: '3 of 14 d' });
+    expect(shown.eventLow).toEqual({ rule: 'Up to 7 days', detail: '3 d, 14 d expected' });
     // Longer than the regular footage, the event cell shows its own reach.
     const longer = withCell(grid, 'eventHigh', SPACE);
     expect(estimates(longer, { high: 4, low: 14 }, { high: 9, low: 7 }, null).eventHigh).toEqual({
       rule: 'Max allocated',
-      detail: '3 of 9 d',
+      detail: '3 d, 9 d expected',
     });
   });
 
@@ -443,7 +443,7 @@ describe('what a cell shows', () => {
       null,
     );
     expect(shown.regularHigh).toEqual({ rule: 'Not kept (events only)', detail: null });
-    expect(shown.eventLow).toEqual({ rule: 'Max allocated', detail: '3 of 20 d' });
+    expect(shown.eventLow).toEqual({ rule: 'Max allocated', detail: '3 d, 20 d expected' });
   });
 
   it('bounds every estimate by max_days', () => {
@@ -609,7 +609,7 @@ describe('PR 524 review', () => {
   it('shows a Share event cell under Fixed days as long as its regular days', () => {
     const grid = gridOf(reader({ 'retention.event_mode': 'share' }), 'days');
     const shown = estimates(grid, { high: 40, low: 40 }, { high: 90, low: 90 }, null);
-    expect(shown.eventHigh).toEqual({ rule: 'Max allocated', detail: '3 of 30 d' });
+    expect(shown.eventHigh).toEqual({ rule: 'Max allocated', detail: '3 d, 30 d expected' });
   });
 });
 
@@ -622,7 +622,7 @@ describe('PR 527 controller notes', () => {
     );
     expect(grid.cells.regularHigh).toEqual(upTo(12));
     const shown = estimates(grid, { high: null, low: null }, { high: null, low: null }, null);
-    expect(shown.eventHigh).toEqual({ rule: 'Max allocated', detail: '3 of 30 d' });
+    expect(shown.eventHigh).toEqual({ rule: 'Max allocated', detail: '3 d, 30 d expected' });
   });
 });
 
@@ -632,7 +632,7 @@ describe('PR 530 re-review', () => {
     const short = estimates(grid, { high: 5.1, low: 5.1 }, { high: null, low: null }, null);
     expect(short.regularLow).toEqual({
       rule: 'Up to 30 days',
-      detail: '2 of 5 d, space runs out first',
+      detail: '2 d, 5 d expected, space runs out first',
     });
     const roomy = estimates(grid, { high: 40, low: 40 }, { high: null, low: null }, null);
     expect(roomy.regularLow).toEqual({ rule: 'Up to 30 days', detail: '2 d of up to 30 d' });
