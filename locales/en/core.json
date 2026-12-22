@@ -636,10 +636,10 @@
   },
   "retentionAgeLimit": {
     "info": "Footage older than this is deleted even when there is room for it: high quality, low quality and event footage alike, even event footage that has its own days. Without a limit, automatic retention keeps as much as the space holds. With one, a camera that would keep longer is cut to this age, and the space it frees goes to the other cameras. A camera that keeps less than this anyway is not changed. Use it for privacy rules that limit how long recordings may be kept, or set it on a camera of its own so that a static or less important camera takes less space. Off, only the space decides.",
-    "cameraInfo": "This camera's footage older than this is deleted even when there is room for it: high quality, low quality and event footage alike, even event footage that has its own days. The space it frees goes to the other cameras. If the camera keeps less than this anyway, the limit has no effect; the line under the row says how many days its space has room for, and whether the limit cuts that. Useful for a static or less important camera that should take less space, or for privacy rules that limit how long recordings may be kept.",
-    "capped": "Room for {days}, capped at {cap}",
-    "under": "Room for {days}, less than the limit",
-    "same": "Room for {days}, the same as the limit"
+    "cameraInfo": "This camera's footage older than this is deleted even when there is room for it: high quality, low quality and event footage alike, even event footage that has its own days. The space it frees goes to the other cameras. If the camera keeps less than this anyway, the limit has no effect; the line under the row says how many days its space fits, and whether the limit cuts that. Useful for a static or less important camera that should take less space, or for privacy rules that limit how long recordings may be kept.",
+    "capped": "Fits {days}, capped at {cap}",
+    "under": "Fits {days}, less than the limit",
+    "same": "Fits {days}, the same as the limit"
   },
   "retentionGrid": {
     "row": {
@@ -714,7 +714,7 @@
     "problemOf": "{cell}: {problem}",
     "reset": "Use the global value",
     "resetName": "Use the global value for {cell}",
-    "info": "How long each kind of footage is kept, continuous and event footage in high and low quality. A row reads now of fits, such as 5 of 23 d: the age of the oldest footage, then how long the space holds it; one number means full, a dash means the age is not known yet. On the Retention page each camera is worked out on its own and a row gives the shortest to the longest camera, such as 4 to 14 d. The timeline shows it back from today: solid is kept now, faint is the room left, and on the Retention page a lane gives the range across cameras.",
+    "info": "How long each kind of footage is kept, continuous and event footage in high and low quality. A row reads now of fits, such as 5 of 23 d: the age of the oldest footage, then how long the space holds it; one number means full, a dash means the age is not known yet. On the Retention page each camera is worked out on its own and a row gives the shortest to the longest camera, such as 4 to 14 d. The timeline shows it back from today: solid is kept now, faint is what fits but is not kept yet, not necessarily free space: on a full disk older footage holds it (removed cameras, cameras over their share) and goes first. On the Retention page a lane gives the range across cameras.",
     "noGain": {
       "full": "Share full at this camera's event rate",
       "fullCameras": "Share full at every camera's event rate",
@@ -744,7 +744,7 @@
     "legend": {
       "regular": "Continuous",
       "events": "Events",
-      "shades": "Faint: room left",
+      "shades": "Faint: fits, not kept yet",
       "cap": "Cap",
       "target": "Set",
       "compressed": "Older",
@@ -784,8 +784,8 @@
     "tip": {
       "kept": "{length}, since {date}",
       "span": "{length}, {from} to {to}",
-      "room": "Room for {length}",
-      "roomMore": "Room for {length} more",
+      "room": "Fits {length}",
+      "roomMore": "Fits {length} more",
       "upTo": "Up to {value}",
       "withNote": "{line}. {note}"
     },

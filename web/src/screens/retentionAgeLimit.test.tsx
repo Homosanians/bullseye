@@ -68,7 +68,7 @@ test('the effect is the room against the limit, and nothing without a room or a 
   expect(ageLimitEffect(12, null)).toBeNull();
 });
 
-test('the one format decides whether the limit cuts: never "Room for 7 d, capped at 7 d"', () => {
+test('the one format decides whether the limit cuts: never "Fits 7 d, capped at 7 d"', () => {
   // "7 d" and "10 d" as the one format rounds them: the same as the limit, so not cut.
   expect(ageLimitEffect(7.4, 7)).toEqual({ days: 7.4, capped: false, same: true });
   expect(ageLimitEffect(10.4, 10)).toEqual({ days: 10.4, capped: false, same: true });
@@ -76,8 +76,8 @@ test('the one format decides whether the limit cuts: never "Room for 7 d, capped
   expect(ageLimitEffect(10.6, 10)).toEqual({ days: 10.6, capped: true, same: false });
 });
 
-test('the camera tip speaks of room for footage, not of what the camera keeps now', () => {
-  expect(AGE_LIMIT_CAMERA_INFO).toMatch(/how many days its space has room for/);
+test('the camera tip speaks of what its space fits, not of what the camera keeps now', () => {
+  expect(AGE_LIMIT_CAMERA_INFO).toMatch(/how many days its space fits/);
   expect(AGE_LIMIT_CAMERA_INFO).not.toMatch(/keeps now/);
 });
 
@@ -103,24 +103,24 @@ test('on a camera with its own age limit, the line under it says how many days i
     expect(fitsOf()).toMatch(/^\d+ [hd]$/);
   });
   const low = fitsOf();
-  expect(await within(form).findByText(`Room for ${low}, less than the limit`)).toBeVisible();
+  expect(await within(form).findByText(`Fits ${low}, less than the limit`)).toBeVisible();
 
   const days = within(form).getByRole('spinbutton', { name: 'Age limit in days' });
   await user.clear(days);
   await user.type(days, '1');
-  expect(await within(form).findByText(`Room for ${low}, capped at 1 d`)).toBeVisible();
+  expect(await within(form).findByText(`Fits ${low}, capped at 1 d`)).toBeVisible();
 
   await user.clear(days);
   await user.type(days, '3650');
-  expect(await within(form).findByText(`Room for ${low}, less than the limit`)).toBeVisible();
+  expect(await within(form).findByText(`Fits ${low}, less than the limit`)).toBeVisible();
 
   // A limit the field refuses is no limit to compare: no line.
   await user.clear(days);
   await user.type(days, '4000');
-  expect(within(form).queryByText(/^Room for /)).toBeNull();
+  expect(within(form).queryByText(/^Fits /)).toBeNull();
   await user.clear(days);
   await user.type(days, '0');
-  expect(within(form).queryByText(/^Room for /)).toBeNull();
+  expect(within(form).queryByText(/^Fits /)).toBeNull();
 
   await user.click(within(form).getByRole('button', { name: 'More about Age limit' }));
   expect(await screen.findByText(AGE_LIMIT_CAMERA_INFO)).toBeVisible();
@@ -131,5 +131,5 @@ test('the global page draws no such line: the cameras each keep their own histor
   renderSettings();
   const form = openSpaceSplit(await screen.findByRole('form', { name: 'Retention' }));
   await user.click(within(form).getByRole('switch', { name: 'Never keep footage longer than' }));
-  expect(within(form).queryByText(/^Room for /)).toBeNull();
+  expect(within(form).queryByText(/^Fits /)).toBeNull();
 });
