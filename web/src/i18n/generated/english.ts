@@ -770,7 +770,7 @@ export const english = {
       problemOf: '{cell}: {problem}',
       reset: 'Use the global value',
       resetName: 'Use the global value for {cell}',
-      info: 'How long each kind of footage is kept, continuous and event footage in high and low quality. A row reads now of fits, such as 5 of 23 d: the age of the oldest footage, then how long the space holds it; one number means full, a dash means the age is not known yet. On the Retention page each camera is worked out on its own and a row gives the shortest to the longest camera, such as 4 to 14 d. The timeline shows it back from today: solid is kept now, faint is the room left, and on the Retention page a lane gives the range across cameras.',
+      info: "How long each kind of footage is kept, continuous and event footage in high and low quality. The timeline shows the footage kept now, back from today. A camera's rows give the age of its oldest footage, then the age expected at its recording rate where that differs, such as 51 d, 75 d expected. On a full disk event footage grows by replacing the oldest continuous footage. On the Retention page a row gives the shortest to the longest camera, such as 4 to 14 d; what is expected shows there while a change is not saved, and for each camera under Storage per camera.",
       noGain: {
         full: "Share full at this camera's event rate",
         fullCameras: "Share full at every camera's event rate",
@@ -803,7 +803,6 @@ export const english = {
       legend: {
         regular: 'Continuous',
         events: 'Events',
-        shades: 'Faint: room left',
         cap: 'Cap',
         target: 'Set',
         compressed: 'Older',
@@ -816,7 +815,8 @@ export const english = {
         days: '{count} d',
       },
       of: '{now} of {limit}',
-      unknown: '–',
+      expected: '{length} expected',
+      nowExpected: '{now}, {length} expected',
       spaceShort: '{text}, space runs out first',
       upTo: 'up to {value}',
       notKept: 'Not kept',
@@ -827,9 +827,6 @@ export const english = {
         notEstimated: 'not estimated yet',
         from: 'from {now}',
         upTo: 'up to {cap}',
-        fitsBack: 'fits back to {limit}',
-        back: 'back to {limit}',
-        span: 'from {now}, fits back to {limit}',
         noStream: 'no stream',
       },
       range: {
@@ -843,8 +840,6 @@ export const english = {
       tip: {
         kept: '{length}, since {date}',
         span: '{length}, {from} to {to}',
-        room: 'Room for {length}',
-        roomMore: 'Room for {length} more',
         upTo: 'Up to {value}',
         withNote: '{line}. {note}',
       },

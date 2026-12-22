@@ -215,7 +215,7 @@ function AgeLimit({
   adjust?: (streams: readonly StreamEstimate[]) => readonly StreamEstimate[];
 }) {
   const { t } = useTranslation();
-  // The room is the low quality row's "fits" (one source, one format), before the limit cuts it.
+  // The room is what the low quality row expects (one source, one format), before the limit cuts it.
   const { cost, streams, deleted } = useEventFootageCost({
     scope,
     layer,

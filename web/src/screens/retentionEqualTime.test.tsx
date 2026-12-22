@@ -274,15 +274,10 @@ test('under the same history with a split by time every camera shows the same lo
   renderSettings();
   const form = await retention();
 
-  // What fits after each size ("12 of 38 d", or "38 d" at the limit): the sizes differ, the days do not.
+  // What is expected after each size ("12 d, 38 d expected", or "38 d" where they are alike): the sizes differ, the days do not.
   const low = (await lowColumn(form))
-    .filter((text) => /, .*\d+ [hd]$/.test(text))
-    .map((text) =>
-      (text.split(', ')[1] ?? '')
-        .split(' of ')
-        .at(-1)
-        ?.replace(/^(\d+)$/, '$1 d'),
-    );
+    .filter((text) => /, .*\d+ [hd]( expected)?$/.test(text))
+    .map((text) => text.split(', ').at(-1)?.replace(' expected', ''));
 
   expect(low.length).toBeGreaterThan(1);
   expect(new Set(low).size).toBe(1);
@@ -379,7 +374,7 @@ test('the history table gives the event footage each camera keeps of each qualit
 
   expect(headers).toEqual(['Camera', 'HQ', 'LQ', 'Events HQ', 'Events LQ', 'Oldest footage']);
   const gate = row(/^Gate/);
-  expect(gate[3]).toMatch(/^\d[\d.]* [KMGT]?B, (\S+ of )?(up to )?\d+ [hd]$/);
+  expect(gate[3]).toMatch(/^\d[\d.]* [KMGT]?B, (\d+ [hd], )?(up to )?\d+ [hd]( expected)?$/);
   // High quality only: the low quality events are not kept.
   expect(gate[4]).toBe('None');
   // A deleted camera's event footage is kept by no mode.

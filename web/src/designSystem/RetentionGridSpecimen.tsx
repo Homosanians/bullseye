@@ -137,7 +137,7 @@ export function RetentionGridSpecimen() {
             </div>
           </div>
         ),
-        why: 'the presets (By space only), then the timeline (solid kept now, faint what more fits, a cap marked), then plain rows with hairlines under Continuous and Events, each row its quality, its rule in the accent colour and under it its reach in the text colour, now of fits (27 of 144 d); the whole row opens its rule in a popover on a desktop window and in a sheet below 1024 px, no chevron. The same rows on a phone.',
+        why: 'the presets (By space only), then the timeline (the footage kept now, a cap marked once reached), then plain rows with hairlines under Continuous and Events, each row its quality, its rule in the accent colour and under it what is kept now and what is expected in the text colour (27 d, 144 d expected); the whole row opens its rule in a popover on a desktop window and in a sheet below 1024 px, no chevron. The same rows on a phone.',
       }}
       bad={{
         example: (
@@ -508,6 +508,17 @@ export function RetentionScreenSpecimen() {
   );
 }
 
+/** The Don't: what is expected drawn as a faint run over past dates. Static: the timeline has no such run any more. */
+function ForecastOverDates() {
+  return (
+    <div className={styles.retentionForecast} role="group" aria-label="A forecast over past dates">
+      <span className={styles.retentionForecastFaint} />
+      <span className={styles.retentionForecastKept} />
+      <span className={styles.caption}>Room for 29 d more</span>
+    </div>
+  );
+}
+
 /**
  * The retention timeline: the camera's panel width and a phone's, and three states: a
  * cap that binds (continuous HQ up to 12 h), footage at its limit (low quality, one solid bar), and events only (no
@@ -548,7 +559,7 @@ export function RetentionTimelineSpecimen() {
             </div>
           </div>
         ),
-        why: "read only, back by dates: today at the right end, the farthest reach at the left, every calendar step kept; a lane per quality, named as the rows, its line the rows' numbers by kind; one run of colours, continuous from today then the events kept apart beyond it; solid is kept now, faint what more fits, a mark a cap; one image whose text says the dates; the legend, of only what is drawn, and the measuring line (polite) under it. A camera just added is drawn the same from its live bitrate, and that line says once that the estimate is early.",
+        why: "read only, back by dates: today at the right end, the oldest footage kept at the left, every calendar step kept; a lane per quality, named as the rows, its line the rows' numbers by kind; one run of colours, continuous from today then the events kept apart beyond it; only footage kept now is drawn, a mark is a cap it has reached; one image whose text says the dates; the legend, of only what is drawn, and the measuring line (polite) under it. A camera just added is drawn the same from its live bitrate, and that line says once that the estimate is early.",
       }}
       bad={{
         example: (
@@ -558,13 +569,16 @@ export function RetentionTimelineSpecimen() {
               <RetentionTimeline numbers={numbersOf(SAVER)} />
             </div>
             <div className={styles.rowKindsPanel}>
+              <ForecastOverDates />
+            </div>
+            <div className={styles.rowKindsPanel}>
               <RetentionTimeline
                 numbers={cellNumbers(presetGrid('standard'), null, JUST_ADDED, null)}
               />
             </div>
           </>
         ),
-        why: 'a second estimate beside the timeline, worked out without the event share and said with "≈": two numbers for one thing that disagree. The timeline and the rows say "now of fits" once. And a camera just added left at "Not estimated yet" for its first hour while its streams arrive: the room left is known from what it records now.',
+        why: 'a second estimate beside the timeline, worked out without the event share and said with "≈": two numbers for one thing that disagree. The rows say what is kept and what is expected once. A faint run drawn back over days that hold no footage: on a full disk it reads as free space, and those days never gain footage. And a camera just added left at "Not estimated yet" for its first hour while its streams arrive: what to expect is known from what it records now.',
       }}
     />
   );

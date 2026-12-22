@@ -1092,6 +1092,11 @@ public sealed class MediaControl
                 estimate.EventOldestUnixMs = eventOldest.ToUnixTimeMilliseconds();
             }
 
+            if (budget.ContinuousOldestUtc is { } continuousOldest)
+            {
+                estimate.ContinuousOldestUnixMs = continuousOldest.ToUnixTimeMilliseconds();
+            }
+
             if (budget.OldestUtc is { } oldest)
             {
                 estimate.OldestUnixMs = oldest.ToUnixTimeMilliseconds();

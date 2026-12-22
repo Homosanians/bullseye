@@ -90,14 +90,14 @@ test('on a camera with its own age limit, the line under it says how many days i
   });
   renderSettings(box);
   const form = await openGate(user);
-  // One source: the room is the low quality row's "fits", in the same format.
+  // One source: the room is what the low quality row expects, in the same format.
   const fitsOf = () => {
     const name =
       within(form)
         .getByRole('button', { name: /^Continuous, low quality/ })
         .getAttribute('aria-label') ?? '';
     const numbers = /, ([^,]+)$/.exec(name)?.[1] ?? '';
-    return numbers.includes(' of ') ? (numbers.split(' of ').at(-1) ?? '') : numbers;
+    return numbers.replace(' expected', '');
   };
   await waitFor(() => {
     expect(fitsOf()).toMatch(/^\d+ [hd]$/);

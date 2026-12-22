@@ -1716,7 +1716,7 @@ public sealed partial class RetentionExecutor : IDisposable
             {
                 // A share is of the space the camera's streams are given: their budgets.
                 streams[i] = WithEventFootage(
-                    WithEventRate(streams[i]),
+                    WithContinuousOldest(WithEventRate(streams[i])),
                     budgets.Find(streams[i].CameraId, StreamRole.Main)?.BudgetBytes ?? 0,
                     budgets.Find(streams[i].CameraId, StreamRole.Sub)?.BudgetBytes ?? 0);
             }
@@ -1786,12 +1786,15 @@ public sealed partial class RetentionExecutor : IDisposable
                         .OrderBy(figure => figure.CameraId, StringComparer.Ordinal)
                         .ThenBy(figure => figure.Stream)
                         .Select(figure => WithEventFootage(
-                            WithEventRate(Figures(figure)),
+                            WithContinuousOldest(WithEventRate(Figures(figure))),
                             Holds(figure.CameraId, StreamRole.Main),
                             Holds(figure.CameraId, StreamRole.Sub))),
                 ]),
             ];
         }
+
+        /// <summary>How much footage one read of the search for the oldest continuous footage covers.</summary>
+        private static readonly TimeSpan ContinuousSearchStep = TimeSpan.FromDays(1);
 
         /// <summary>The oldest footage of a stream that lost some is asked of the index by a search of its key, not by a read of its rows.</summary>
         private void RefreshOldest(List<StreamFigure> figures)
@@ -1808,10 +1811,11 @@ public sealed partial class RetentionExecutor : IDisposable
         }
 
         /// <summary>
-        /// A stream's figures with the part of its rate that is event footage, measured over the last day (a ratio, which a day measures
-        /// well enough without reading a week of rows, applied to the week's rate): what keeping event
-        /// footage costs, which the settings page shows. Measured whatever the event mode is, so that the page can show the cost of a
-        /// mode before it is saved.
+        /// A stream's figures with the event footage it writes a day: what is left of the week's events over the calendar time the week's
+        /// footage spans, never more than the stream's rate. A week, as its rate, so that a day without events does not empty the figure.
+        /// Over time, not as a part of the footage that is left: continuous footage goes before the events in it, so the days it is gone
+        /// from would read as events alone. What keeping event footage costs, which the settings page shows; measured whatever the event
+        /// mode is, so that the page can show the cost of a mode before it is saved. No deletion is decided by it.
         /// </summary>
         private StreamBudget WithEventRate(StreamBudget budget)
         {
@@ -1820,15 +1824,67 @@ public sealed partial class RetentionExecutor : IDisposable
                 return budget;
             }
 
-            long all = 0;
-            long events = 0;
-            foreach (IndexedSegment segment in owner._index.Segments(budget.CameraId, budget.Stream, now - SpaceBudgets.WritingWindow, now))
+            StreamFigure? figure = _figures?.Find(each => each.Stream == budget.Stream && string.Equals(each.CameraId, budget.CameraId, StringComparison.Ordinal));
+            if (figure is not { BytesWindow: > 0 } || figure.SpanWindow <= TimeSpan.Zero)
             {
-                all += segment.SizeBytes;
-                events += _marks.IsEvent(segment) ? segment.SizeBytes : 0;
+                return budget;
             }
 
-            return all > 0 ? budget with { EventBytesPerDay = perDay * events / all } : budget;
+            long events = EventSegments(budget.CameraId, budget.Stream, WindowStart(budget.CameraId)).Sum(segment => segment.SizeBytes);
+
+            // Under an hour of footage the rate is the live bitrate: the event part of what there is, applied to it.
+            double eventsPerDay = budget.Provisional ? perDay * events / figure.BytesWindow : events / figure.SpanWindow.TotalDays;
+            return budget with { EventBytesPerDay = Math.Min(perDay, eventsPerDay) };
+        }
+
+        /// <summary>The segments of the stream that a counted event overlaps and that end after <paramref name="from"/>, each once: one read of each event range.</summary>
+        private IEnumerable<IndexedSegment> EventSegments(string camera, StreamRole stream, DateTimeOffset from)
+        {
+            var seen = new HashSet<SegmentId>();
+            foreach ((long start, long end) in _marks.EventRanges(camera))
+            {
+                if (end < from.UtcTicks || start > _now)
+                {
+                    continue;
+                }
+
+                foreach (IndexedSegment segment in owner._index.Segments(
+                    camera,
+                    stream,
+                    new DateTimeOffset(Math.Max(start, from.UtcTicks), TimeSpan.Zero),
+                    new DateTimeOffset(Math.Min(end, _now) + 1, TimeSpan.Zero)))
+                {
+                    if (!segment.Open && EndTicks(segment) > from.UtcTicks && seen.Add(segment.Id))
+                    {
+                        yield return segment;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// A stream's figures with the start of its oldest continuous footage. Read a day at a time from the stream's oldest footage: past
+        /// the days that hold only event and locked footage, few rows each, the first continuous segment ends the search.
+        /// </summary>
+        private StreamBudget WithContinuousOldest(StreamBudget budget)
+        {
+            if (budget.OldestUtc is not { } oldest)
+            {
+                return budget;
+            }
+
+            for (DateTimeOffset from = oldest; from <= now; from += ContinuousSearchStep)
+            {
+                foreach (IndexedSegment segment in owner._index.Segments(budget.CameraId, budget.Stream, from, from + ContinuousSearchStep))
+                {
+                    if (_marks.Classify(segment) == Mark.None)
+                    {
+                        return budget with { ContinuousOldestUtc = segment.Id.StartUtc };
+                    }
+                }
+            }
+
+            return budget;
         }
 
         /// <summary>

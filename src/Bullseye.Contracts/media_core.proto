@@ -728,7 +728,7 @@ message StreamEstimate {
   // No longer sent: see event_daily_bytes.
   optional double alert_daily_bytes = 9;
   // Of daily_bytes, the bytes per day that are event footage (CameraEventFootage's ranges, whatever
-  // the event mode), measured over the same 24 hours. Both streams. Absent when daily_bytes is, or
+  // the event mode), measured over the last week. Both streams. Absent when daily_bytes is, or
   // when it was not measured.
   optional double event_daily_bytes = 10;
   // The event footage the stream keeps now as its event mode counts it: in fixed
@@ -742,6 +742,9 @@ message StreamEstimate {
   // (its live bitrate), for a camera with less than an hour of data; event_daily_bytes then takes
   // the event part of the cameras measured. The hour of measurement replaces it.
   bool provisional = 13;
+  // The start of the oldest continuous footage of the stream: footage of no event, not locked. Older
+  // event footage can outlive it. Absent when there is none.
+  optional int64 continuous_oldest_unix_ms = 14;
 }
 
 // What the media core runs for one camera of the configuration it applied last.

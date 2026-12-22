@@ -6,18 +6,20 @@ import {
   limitOf,
   noGainNote,
   roundedDays,
+  saysExpected,
   type CellNumbers,
   type KeptNumbers,
 } from './retentionNumbers';
 
 /*
  * The retention timeline back by dates: a calendar whose right end is
- * today and whose left end is the farthest day any footage reaches, in whole days. Linear while that is 60 days or
+ * today and whose left end is the oldest footage kept, in whole days. Linear while that is 60 days or
  * less; past 60 days the older days are pressed together smoothly (`warp`), so a year still fits and its last day
  * still shows. The ticks are calendar steps in the server's zone (days, weeks on Mondays, the 1st of the month,
  * years), thinned by their labels' anchored extents. A lane per quality is one run of colours: regular footage from
  * today back, then the events kept apart further back. Its words are dates, counted in whole calendar days as the
- * rows round them ("12 of 29 d" reads "from 17 Nov").
+ * rows round them ("12 d" reads "from 17 Nov"). Only footage that is kept is drawn: what is expected lies in the future,
+ * and drawn back by dates it would stand on days that hold no footage and never will. The rows say it.
  */
 
 const DAY_MS = 86_400_000;
@@ -27,7 +29,6 @@ export const LINEAR_DAYS = 60;
 /** A run of one colour in a lane: from `near` days back to `far` days back. */
 export interface Run {
   kind: 'regular' | 'events';
-  shade: 'now' | 'fits';
   near: number;
   far: number;
 }
@@ -45,6 +46,10 @@ const shownEvents = (events: KeptNumbers) =>
 const shownRegular = (regular: KeptNumbers) =>
   regular.state !== 'notKept' && regular.state !== 'noStream';
 
+/** How far back a kind is kept now; footage past a cap is about to go and is not counted. */
+export const keptNow = (numbers: KeptNumbers): number | null =>
+  numbers.now === null || numbers.cap === null ? numbers.now : Math.min(numbers.now, numbers.cap);
+
 /** Days back on the drawn scale: as they are to 60, then pressed smoothly (the slope is 1 at 60 and falls). */
 export function warp(days: number): number {
   if (days <= LINEAR_DAYS) return days;
@@ -60,17 +65,15 @@ export function calendarX(daysAgo: number, span: number): number {
 }
 
 /**
- * The span in days: exactly the farthest anything reaches (what fits, a cap, a Fixed-days target, the longest camera of
- * a range), so the farthest bar starts at the axis's left edge. A day when nothing is known yet.
+ * The span in days: exactly the oldest footage kept (or a Fixed-days target the space does not reach, or the longest
+ * camera of a range), so the farthest bar starts at the axis's left edge. A day when nothing is known yet.
  */
 export function calendarSpan(
   numbers: CellNumbers,
   ranges?: { high: Range | null; low: Range | null },
 ): number {
-  const reach = (each: KeptNumbers) => {
-    const limit = limitOf(each);
-    return [limit ?? each.now, each.target ?? null].filter((days): days is number => days !== null);
-  };
+  const reach = (each: KeptNumbers) =>
+    [keptNow(each), each.target ?? null].filter((days): days is number => days !== null);
   const days = CELL_KEYS.flatMap((key: CellKey) => {
     const each = numbers[key];
     if (each.state !== undefined) return [];
@@ -170,7 +173,7 @@ function labelOf(day: Day, today: Day, zone: string | undefined): string {
 
 /**
  * The date of a reach, as the rows round it: the calendar day whole days back from today, those days rounded as
- * "12 of 29 d" rounds them (`roundedDays`), so a row and its lane never disagree by a day.
+ * "12 d" rounds them (`roundedDays`), so a row and its lane never disagree by a day.
  */
 export function dateBack(
   days: number,
@@ -345,45 +348,41 @@ export function calendarTicks(
 
 /* ---------- Lanes ---------- */
 
-/** A lane's runs, near to far: regular footage from today, then the events kept apart beyond it. */
+/** A lane's runs, near to far: the regular footage kept from today, then the events kept apart beyond it. */
 export function laneSegments(regular: KeptNumbers, events: KeptNumbers): Run[] {
   const runs: Run[] = [];
   let reach = 0;
-  const add = (kind: Run['kind'], numbers: KeptNumbers, from: number) => {
-    const limit = limitOf(numbers);
-    const now =
-      numbers.now === null ? null : limit === null ? numbers.now : Math.min(numbers.now, limit);
-    if (now !== null && now > from) runs.push({ kind, shade: 'now', near: from, far: now });
-    const start = Math.max(from, now ?? 0);
-    if (limit !== null && limit > start) {
-      runs.push({ kind, shade: 'fits', near: start, far: limit });
-    }
-    return Math.max(from, limit ?? 0, now ?? 0);
+  const add = (kind: Run['kind'], now: number | null) => {
+    if (now === null || now <= reach) return;
+    runs.push({ kind, near: reach, far: now });
+    reach = now;
   };
-  if (shownRegular(regular)) reach = add('regular', regular, 0);
-  if (shownEvents(events)) add('events', events, reach);
+  if (shownRegular(regular)) add('regular', keptNow(regular));
+  if (shownEvents(events)) add('events', keptNow(events));
   return runs;
 }
 
-/** The caps that bind in a lane and its unmet Fixed-days target, each in days back. */
+/**
+ * The caps that end a lane's runs and its unmet Fixed-days target, each in days back. A cap the footage has not reached
+ * is a rule for later: its row says it.
+ */
 export function laneMarks(
   regular: KeptNumbers,
   events: KeptNumbers,
 ): { caps: { kind: Run['kind']; at: number }[]; target: number | null } {
-  const caps: { kind: Run['kind']; at: number }[] = [];
-  const reach = shownRegular(regular) ? (limitOf(regular) ?? 0) : 0;
-  if (shownRegular(regular) && regular.cap !== null) {
-    caps.push({ kind: 'regular', at: regular.cap });
-  }
-  if (shownEvents(events) && events.cap !== null && events.cap > reach) {
-    caps.push({ kind: 'events', at: events.cap });
-  }
+  const caps = laneSegments(regular, events).flatMap((run) => {
+    const { cap } = run.kind === 'regular' ? regular : events;
+    return cap !== null && formatKeptLength(run.far) === formatKeptLength(cap)
+      ? [{ kind: run.kind, at: run.far }]
+      : [];
+  });
   return { caps, target: shownRegular(regular) ? (regular.target ?? null) : null };
 }
 
 /**
- * One kind's reach in dates: "from 17 Nov, fits back to 16 Nov"; "back to 16 Nov" once it has reached that; "up to
- * 12 h" where a cap binds; "fits back to 16 Nov" with no age known; Fixed days adds "space runs out first".
+ * One kind in words, its date and what is expected as its row says it: "from 17 Nov, 29 d expected"; "from 17 Nov" where
+ * nothing else is expected; "up to 12 h" where a cap binds; "29 d expected" with no age known; Fixed days adds "space
+ * runs out first".
  */
 export function datedReach(numbers: KeptNumbers, today: number): string {
   const t = getI18n().t;
@@ -391,22 +390,16 @@ export function datedReach(numbers: KeptNumbers, today: number): string {
   if (numbers.state === 'sameAsRegular') return t('retentionTimeline.dated.sameAsRegular');
   if (numbers.state === 'noStream') return t('retentionTimeline.dated.noStream');
   const limit = limitOf(numbers);
-  const date = (days: number) => dateBack(days, today);
+  const { now, cap } = numbers;
+  const from =
+    now === null ? null : t('retentionTimeline.dated.from', { now: dateBack(now, today) });
+  if (limit === null) return from ?? t('retentionTimeline.dated.notEstimated');
+  const length = formatKeptLength(limit);
   let says: string;
-  if (limit === null) {
-    says =
-      numbers.now === null
-        ? t('retentionTimeline.dated.notEstimated')
-        : t('retentionTimeline.dated.from', { now: date(numbers.now) });
-  } else if (numbers.cap !== null) {
-    says = t('retentionTimeline.dated.upTo', { cap: formatKeptLength(numbers.cap) });
-  } else if (numbers.now === null) {
-    says = t('retentionTimeline.dated.fitsBack', { limit: date(limit) });
-  } else if (roundedDays(numbers.now) >= roundedDays(limit)) {
-    says = t('retentionTimeline.dated.back', { limit: date(limit) });
-  } else {
-    says = t('retentionTimeline.dated.span', { now: date(numbers.now), limit: date(limit) });
-  }
+  if (cap !== null) says = t('retentionTimeline.dated.upTo', { cap: length });
+  else if (from === null || now === null) says = t('retentionTimeline.expected', { length });
+  else if (!saysExpected(numbers) || formatKeptLength(now) === length) says = from;
+  else says = t('retentionTimeline.nowExpected', { now: from, length });
   return numbers.spaceShort === true ? t('retentionTimeline.spaceShort', { text: says }) : says;
 }
 
@@ -417,21 +410,16 @@ export function datedReach(numbers: KeptNumbers, today: number): string {
 export function laneNote(regular: KeptNumbers, events: KeptNumbers, today: number): string {
   const t = getI18n().t;
   if (regular.state === 'noStream') return t('retentionTimeline.lane.noStream');
-  // As far back as the row's number: footage older than what fits is not counted.
-  const reach = (numbers: KeptNumbers) => {
-    const limit = limitOf(numbers);
-    return numbers.now === null || limit === null ? numbers.now : Math.min(numbers.now, limit);
-  };
   const last = (days: number) => t('retentionTimeline.lane.last', { cap: formatKeptLength(days) });
-  const eventReach = shownEvents(events) ? reach(events) : null;
+  const eventReach = shownEvents(events) ? keptNow(events) : null;
   if (shownRegular(regular) && regular.cap !== null) {
     // The cap holds the lane only while no event footage reaches past it.
     const cap = regular.cap;
     if (eventReach === null || eventReach <= cap) {
-      return last(Math.max(reach(regular) ?? cap, eventReach ?? 0));
+      return last(Math.max(keptNow(regular) ?? cap, eventReach ?? 0));
     }
   }
-  const nows = [shownRegular(regular) ? reach(regular) : null, eventReach].filter(
+  const nows = [shownRegular(regular) ? keptNow(regular) : null, eventReach].filter(
     (days): days is number => days !== null,
   );
   if (nows.length === 0) return t('retentionTimeline.lane.unknown');
@@ -448,18 +436,18 @@ export interface LaneTip {
 }
 
 /** A drawn thing that has a tip: a run, a cap (by its kind) or the shortest camera's line. */
-export type TipPart = Pick<Run, 'kind' | 'shade'> | { cap: Run['kind'] } | 'range';
+export type TipPart = Pick<Run, 'kind'> | { cap: Run['kind'] } | 'range';
 
 /** The one id of a drawn thing's tip: the lane draws it (`data-tip`) and `laneTips` keys its words by it. */
 export function laneTipId(quality: 'high' | 'low', part: TipPart): string {
   if (part === 'range') return `${quality}:range`;
   if ('cap' in part) return `${quality}:cap:${part.cap}`;
-  return `${quality}:run:${part.kind}-${part.shade}`;
+  return `${quality}:run:${part.kind}`;
 }
 
 /**
- * The tips of a lane's drawn things, by `laneTipId`: a solid regular run "4 d, since Nov 25"; a solid events run its
- * own span, "7 d, Nov 9 to Nov 16"; a faint run "Room for 9 d more"; a cap "Up to 12 h"; the shortest camera's line
+ * The tips of a lane's drawn things, by `laneTipId`: a regular run "4 d, since Nov 25"; an events run its own span,
+ * "7 d, Nov 9 to Nov 16"; a cap "Up to 12 h"; the shortest camera's line
  * its reach. The hatched older days and the Fixed-days target (its label says it) have none. Where Max allocated
  * events gain no days, the continuous runs add why ("4 d, since Nov 25. Share full at this camera's event rate").
  */
@@ -476,36 +464,30 @@ export function laneTips(
   const tips: Record<string, LaneTip> = {};
   const runs = laneSegments(regular, events);
   const note = noGainNote(events);
-  runs.forEach((run, index) => {
+  const eventsDrawn = runs.some((run) => run.kind === 'events');
+  for (const run of runs) {
     let line: string;
-    if (run.shade === 'now' && run.near > 0) {
+    if (run.near > 0) {
       // Events beyond the regular footage: their own span, both ends dated.
       line = t('retentionTimeline.tip.span', {
         length: formatKeptLength(run.far - run.near),
         from: dateBack(run.far, today),
         to: dateBack(run.near, today),
       });
-    } else if (run.shade === 'now') {
+    } else {
       const length = formatKeptLength(run.far);
       // Under a day back the date would be today's: the length alone.
       line =
         run.far < 1
           ? length
           : t('retentionTimeline.tip.kept', { length, date: dateBack(run.far, today) });
-    } else {
-      // How much more fits beyond what is kept now; "more" only after footage already kept.
-      const length = formatKeptLength(run.far - run.near);
-      line =
-        runs[index - 1]?.shade === 'now' || run.near > 0
-          ? t('retentionTimeline.tip.roomMore', { length })
-          : t('retentionTimeline.tip.room', { length });
     }
     // Events that gain nothing draw no run of their own: the continuous run's tip says why.
-    if (run.kind === 'regular' && note !== null) {
+    if (run.kind === 'regular' && note !== null && !eventsDrawn) {
       line = t('retentionTimeline.tip.withNote', { line, note });
     }
     tips[laneTipId(quality, run)] = { heading: heading(run.kind), line };
-  });
+  }
   for (const cap of laneMarks(regular, events).caps) {
     tips[laneTipId(quality, { cap: cap.kind })] = {
       heading: heading(cap.kind),
@@ -529,17 +511,17 @@ export function rangePart(range: Range | null): string | null {
   return min === max ? null : getI18n().t('retentionTimeline.range.part', { min, max });
 }
 
-/** How far a lane's continuous footage reaches on one camera: its regular footage, or its events under Events only. */
+/** How far a lane's continuous footage is kept now on one camera: its regular footage, or its events under Events only. */
 function laneReach(numbers: CellNumbers, quality: 'high' | 'low'): number | null {
   const regular = quality === 'high' ? numbers.regularHigh : numbers.regularLow;
   const events = quality === 'high' ? numbers.eventHigh : numbers.eventLow;
-  if (shownRegular(regular)) return limitOf(regular);
-  return shownEvents(events) ? limitOf(events) : null;
+  if (shownRegular(regular)) return keptNow(regular);
+  return shownEvents(events) ? keptNow(events) : null;
 }
 
 /**
  * The global page's lane: the reach across cameras, the shortest camera's (what every
- * camera keeps at least) and the longest's. Null with no camera estimated.
+ * camera keeps at least) and the longest's, as kept now. Null with no camera's known.
  */
 export function laneRange(cameras: readonly CellNumbers[], quality: 'high' | 'low'): Range | null {
   const reaches = cameras

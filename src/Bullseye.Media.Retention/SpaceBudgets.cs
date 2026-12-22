@@ -86,7 +86,7 @@ public sealed record StreamBudget(string CameraId, StreamRole Stream)
 
     /// <summary>
     /// The part of <see cref="BytesPerDay"/> that is event footage (any counted event's, whatever the mode), measured by the executor over
-    /// the last day (<see cref="SpaceBudgets.WritingWindow"/>) as a part of the stream's writing, then applied to its rate; null when not measured. What keeping event footage costs the stream's regular footage, which the settings page
+    /// the last week (<see cref="SpaceBudgets.RateWindow"/>); null when not measured. What keeping event footage costs the stream's regular footage, which the settings page
     /// works out for any mode before it is saved.
     /// </summary>
     public double? EventBytesPerDay { get; init; }
@@ -100,6 +100,12 @@ public sealed record StreamBudget(string CameraId, StreamRole Stream)
 
     /// <summary>The start of the oldest of the event footage in <see cref="EventUsedBytes"/>; null when there is none.</summary>
     public DateTimeOffset? EventOldestUtc { get; init; }
+
+    /// <summary>
+    /// The start of the oldest continuous footage: of no counted event, not locked, not held. Older event footage outlives it, so
+    /// <see cref="OldestUtc"/> does not say it. Null when there is none.
+    /// </summary>
+    public DateTimeOffset? ContinuousOldestUtc { get; init; }
 }
 
 /// <summary>The budgets of every stream, ordered by camera id and then main before sub.</summary>
@@ -141,8 +147,7 @@ public static class SpaceBudgets
     /// <summary>
     /// A stream that wrote nothing within this is settled: it keeps what it holds. A day, as before the rates moved to a week
     ///: whether a camera is writing is about now, not about its rate, and a camera that went down is not handed a
-    /// falling share of the week that would take its footage hour by hour while it is down. Also the window of the event part of a
-    /// rate, a ratio that a day measures well enough without reading a week of rows.
+    /// falling share of the week that would take its footage hour by hour while it is down.
     /// </summary>
     public static readonly TimeSpan WritingWindow = TimeSpan.FromDays(1);
 

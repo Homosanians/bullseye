@@ -46,7 +46,7 @@ const NO_SHARES: ReadonlyMap<string, number> = new Map();
 const NO_SPLITS: ReadonlyMap<string, string> = new Map();
 
 const EVENTS_COLUMN_INFO =
-  'The event footage kept apart in this quality: its size, then now of fits, the age of the oldest of it and how long it can be kept. A dash: none of it is kept apart.';
+  'The event footage kept apart in this quality: its size, then the age of the oldest of it and, where it differs, the age expected at its recording rate. A dash: none of it is kept apart.';
 
 /**
  * Opens the section and goes to it: on this page it scrolls into view; elsewhere (the Storage

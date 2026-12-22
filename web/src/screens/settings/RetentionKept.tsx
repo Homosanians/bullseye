@@ -421,7 +421,8 @@ export function KeptFootage({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the scope is read through the draft's key
   }, [cameraOwn, health, strategy, drawn, adjust, draftKey, scope.settings]);
-  // Look C: one source for the timeline and the rows, "now of fits"; on the global page the cameras' range.
+  // Look C: one source for the timeline and the rows; on the global page the cameras' range, and what a change
+  // not saved yet is expected to give.
   const numbers =
     cameras === undefined
       ? cellNumbers(
@@ -430,7 +431,7 @@ export function KeptFootage({
           footageAges(streams, drawn, deleted),
           strategy === 'space' && typeof maxDays === 'number' ? maxDays : null,
         )
-      : acrossCameras(shown, cameras);
+      : acrossCameras(shown, cameras, { preview: Object.keys(scope.draft).length > 0 });
   const estimates = keptEstimates(shown, numbers);
   // A camera just added is estimated from what it records now until an hour is measured: the timeline says so once.
   const provisional = streams.some((stream) => stream.provisional === true && !stream.settled);

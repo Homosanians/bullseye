@@ -933,6 +933,26 @@
   align-items: start;
 }
 
+/* The Don't of the retention timeline: a forecast as a faint run left of what is kept. */
+.retentionForecast {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  row-gap: var(--space-1);
+}
+
+.retentionForecastFaint,
+.retentionForecastKept {
+  height: var(--space-3);
+}
+
+.retentionForecastFaint {
+  background: color-mix(in srgb, var(--color-kept-events) 30%, var(--color-surface-raised));
+}
+
+.retentionForecastKept {
+  background: var(--color-kept-regular);
+}
+
 .retentionBoxCell {
   display: contents;
 }

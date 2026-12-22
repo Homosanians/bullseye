@@ -258,6 +258,7 @@ public partial class MediaCoreContractShapeTests
           11 event_used_bytes optional int64
           12 event_oldest_unix_ms optional int64
           13 provisional bool
+          14 continuous_oldest_unix_ms optional int64
         message CameraState
           1 camera_id string
           2 runs_version optional int64
