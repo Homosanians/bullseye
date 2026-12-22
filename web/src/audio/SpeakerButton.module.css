@@ -29,6 +29,28 @@
   color: var(--color-text-on-inverse);
 }
 
+/*
+ * A small tile (240 px and under): the speaker is drawn in a `--size-chip`
+ * square in the tile's bottom left corner. On touch its target is still a finger's, grown into the
+ * tile (up and right), since the tile clips what passes its edge.
+ */
+@container (width <= 240px) {
+  .button.tile {
+    position: relative;
+    width: var(--size-chip);
+    height: var(--size-chip);
+  }
+
+  @media (pointer: coarse) {
+    .button.tile::after {
+      position: absolute;
+      inset: calc(var(--size-chip) - var(--size-touch-target))
+        calc(var(--size-chip) - var(--size-touch-target)) 0 0;
+      content: '';
+    }
+  }
+}
+
 .button:hover:not(:disabled) {
   background: var(--color-surface-inverse-soft);
 }

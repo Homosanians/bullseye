@@ -59,7 +59,11 @@ test('the button is at least 44 px on a phone', () => {
   expect(css).toMatch(
     /\.button \{[^}]*width: var\(--size-control\);[^}]*height: var\(--size-control\);/,
   );
-  expect(css).not.toMatch(/pointer: coarse/);
+  // The one touch rule is a small tile's: the speaker drawn in a chip's square keeps a finger's target.
+  expect(css.match(/pointer: coarse/g)).toHaveLength(1);
+  expect(css).toMatch(
+    /@container \(width <= 240px\)[\s\S]*@media \(pointer: coarse\) \{\s*\.button\.tile::after \{[^}]*var\(--size-touch-target\)/,
+  );
   const tokens = readFileSync(join(__dirname, '..', 'styles', 'tokens.css'), 'utf8');
   const touch = /@media \(pointer: coarse\) \{\s*:root \{[^}]*--size-control:\s*(\d+)px/.exec(
     tokens,

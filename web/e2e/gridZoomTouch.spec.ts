@@ -57,8 +57,15 @@ test('a tile pinches to zoom, the page keeps the swipe at 1×, and the badge res
 
   // The reset is a target a finger can hit, and it does not open the tile.
   const reset = gate.getByRole('button', { name: 'Reset zoom of Gate' });
+  // On a small tile it is drawn in a chip's square, its target still a finger's, grown into the
+  // tile (down and left): 40 px in from its top right corner is still the reset, at any tile size.
   const size = await reset.boundingBox();
-  expect(size?.width).toBeGreaterThanOrEqual(40);
+  if (!size) throw new Error('No reset button');
+  const hit = await page.evaluate(
+    ({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label'),
+    { x: size.x + size.width - 40, y: size.y + 40 },
+  );
+  expect(hit).toBe('Reset zoom of Gate');
   await reset.tap();
   await expect(gate.getByTestId('zoom-badge')).toHaveCount(0);
   expect(new URL(page.url()).hash).toBe('#/live');
