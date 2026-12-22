@@ -1,13 +1,21 @@
 import { render } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import type { SettingData, StorageHealth, StreamEstimate } from '../api/types';
-import { calendarSpan, laneRange, laneSegments, laneTips } from './settings/retentionCalendar';
+import {
+  calendarSpan,
+  datedReach,
+  laneNote,
+  laneRange,
+  laneSegments,
+  laneTips,
+} from './settings/retentionCalendar';
 import { gridOf } from './settings/retentionGrid';
 import {
   acrossCameras,
   cameraNumbers,
   formatKept,
   keptEstimates,
+  type KeptNumbers,
 } from './settings/retentionNumbers';
 import { RetentionTimeline } from './settings/RetentionTimeline';
 
@@ -157,4 +165,37 @@ test('continuous footage is drawn to where it really ends, also while older even
     today: at,
   });
   expect(numbers?.regularHigh.now).toBeCloseTo(2.5, 6);
+});
+
+const said = (over: Partial<KeptNumbers>): KeptNumbers => ({
+  now: null,
+  fits: null,
+  cap: null,
+  ...over,
+});
+
+test('an event row with no events kept and none in the last week forecasts nothing: its note says why', () => {
+  const none = said({ fits: 3, noGain: 'noEvents' });
+  expect(formatKept(none)).toBe('no events in the last week');
+  expect(datedReach(none, 0)).toBe('no events in the last week');
+  // What it still keeps is said, and nothing of the continuous footage's days.
+  expect(formatKept(said({ now: 5, fits: 3, noGain: 'noEvents' }))).toBe('5 d');
+});
+
+test('the text alternative says the range the row says while a change is not saved', () => {
+  const across = said({
+    now: 51,
+    nowShortest: 12,
+    fits: 75,
+    shortest: 12,
+    across: true,
+    preview: true,
+  });
+  expect(formatKept(across)).toBe('12 to 51 d, 12 to 75 d expected');
+  expect(datedReach(across, Date.parse('2026-12-22T12:00:00Z'))).toMatch(/, 12 to 75 d expected$/);
+});
+
+test('a capped lane with no footage known does not claim the cap as footage', () => {
+  const lane = laneNote(said({ fits: 4, cap: 0.5 }), said({}), 0);
+  expect(lane).not.toMatch(/12 h/);
 });

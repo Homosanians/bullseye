@@ -15,7 +15,7 @@ public sealed class RateSmoother(TimeSpan? refresh = null)
     /// <summary>How long a measured rate is kept.</summary>
     public TimeSpan Refresh { get; } = refresh ?? TimeSpan.FromHours(1);
 
-    private readonly Dictionary<(string, StreamRole), (long Bytes, TimeSpan Span, TimeSpan Covered)> _held = [];
+    private readonly Dictionary<(string, StreamRole), (long Bytes, TimeSpan Span, TimeSpan Covered, DateTimeOffset At)> _held = [];
     private DateTimeOffset? _at;
 
     /// <summary>
@@ -24,6 +24,9 @@ public sealed class RateSmoother(TimeSpan? refresh = null)
     /// </summary>
     public bool Holds(DateTimeOffset now, string cameraId, StreamRole stream) =>
         _at is { } at && now >= at && now - at < Refresh && _held.ContainsKey((cameraId, stream));
+
+    /// <summary>When the stream's held rate was measured: what is set against it is counted up to then. Null when none is held.</summary>
+    public DateTimeOffset? MeasuredAt(string cameraId, StreamRole stream) => _held.TryGetValue((cameraId, stream), out var rate) ? rate.At : null;
 
     /// <summary>The fresh figures with their rates replaced by the held ones.</summary>
     public IReadOnlyList<StreamFigure> Apply(DateTimeOffset now, IReadOnlyList<StreamFigure> fresh)
@@ -41,9 +44,9 @@ public sealed class RateSmoother(TimeSpan? refresh = null)
         foreach (StreamFigure figure in fresh)
         {
             (string, StreamRole) key = (figure.CameraId, figure.Stream);
-            if (!_held.TryGetValue(key, out (long Bytes, TimeSpan Span, TimeSpan Covered) rate))
+            if (!_held.TryGetValue(key, out (long Bytes, TimeSpan Span, TimeSpan Covered, DateTimeOffset At) rate))
             {
-                rate = (figure.BytesWindow, figure.SpanWindow, figure.CoveredWindow);
+                rate = (figure.BytesWindow, figure.SpanWindow, figure.CoveredWindow, now);
                 _held[key] = rate;
             }
 

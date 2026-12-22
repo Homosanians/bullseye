@@ -7,6 +7,7 @@ import {
   noGainNote,
   roundedDays,
   saysExpected,
+  spanText,
   type CellNumbers,
   type KeptNumbers,
 } from './retentionNumbers';
@@ -394,7 +395,9 @@ export function datedReach(numbers: KeptNumbers, today: number): string {
   const from =
     now === null ? null : t('retentionTimeline.dated.from', { now: dateBack(now, today) });
   if (limit === null) return from ?? t('retentionTimeline.dated.notEstimated');
-  const length = formatKeptLength(limit);
+  if (from === null && numbers.noGain === 'noEvents') return t('retentionTimeline.noEvents');
+  // The Retention page's range across cameras, as its row says it.
+  const length = spanText(numbers.shortest ?? limit, limit);
   let says: string;
   if (cap !== null) says = t('retentionTimeline.dated.upTo', { cap: length });
   else if (from === null || now === null) says = t('retentionTimeline.expected', { length });
@@ -415,8 +418,9 @@ export function laneNote(regular: KeptNumbers, events: KeptNumbers, today: numbe
   if (shownRegular(regular) && regular.cap !== null) {
     // The cap holds the lane only while no event footage reaches past it.
     const cap = regular.cap;
-    if (eventReach === null || eventReach <= cap) {
-      return last(Math.max(keptNow(regular) ?? cap, eventReach ?? 0));
+    const kept = keptNow(regular) ?? eventReach;
+    if (kept !== null && (eventReach === null || eventReach <= cap)) {
+      return last(Math.max(kept, eventReach ?? 0));
     }
   }
   const nows = [shownRegular(regular) ? keptNow(regular) : null, eventReach].filter(

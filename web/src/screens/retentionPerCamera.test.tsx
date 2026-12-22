@@ -142,7 +142,7 @@ test('a Max allocated event row whose share gains nothing says why; one that gai
 test('a camera with no event rate measured says so on its event row', () => {
   const quiet = storageOf([main('shed', 0, 3, null)]);
   expect(keptEstimates(GRID, numbersOf('shed', quiet)).eventHigh.note).toBe(
-    'No event rate measured yet',
+    'No events in the last week',
   );
 });
 

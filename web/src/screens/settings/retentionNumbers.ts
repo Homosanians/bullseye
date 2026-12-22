@@ -18,13 +18,10 @@ import { sharedBudgets, type PreviewOptions } from './retentionPreview';
  * the four rows and the per-camera table, in one format: what is kept now, then what is expected.
  *
  * - **Now** is the age of the oldest footage of that stream and kind: the stream's `eventOldest` for event footage, its
- *   `oldest` for regular footage (the storage figures the per-camera table reads). `oldest` is the oldest footage of any
- *   kind, so while a stream's oldest footage is event footage, the regular row shows "–" for now until it reaches its
- *   limit. On the Retention page the stream with the oldest footage decides: one camera whose oldest footage is an event
- *   makes that quality's regular now unknown.
+ *   `continuousOldest` for regular footage (the storage figures the per-camera table reads).
  * - **Fits** is the projection the grid's estimates use: `eventCost` over the streams' budgets, the event share
  *   included, so regular footage gives up the room events take. Under Automatic a drafted split moves the budgets
- *   first (`reallocate`), so the slider previews the timeline.
+ *   first (`reallocate`), so the slider previews what the rows expect.
  * - **A cap binds** when it is shorter than what fits: the cell's own Up to, or the age limit (`retention.max_days`).
  *   An event cell's cap binds only while it keeps events longer than their regular footage (the longer-of rule).
  *
@@ -118,7 +115,7 @@ function reached(numbers: KeptNumbers): boolean {
 }
 
 /** The shortest to the longest of two lengths: "4 to 14 d" (the unit once when both share it), "12 h to 4 d", "4 d". */
-function spanText(min: number, max: number): string {
+export function spanText(min: number, max: number): string {
   if (sameShown(min, max)) return short(max);
   const a = shown(min);
   return getI18n().t('retentionTimeline.range.part', {
@@ -152,6 +149,7 @@ export function formatKept(numbers: KeptNumbers): string {
     );
   }
   const expected = spanText(numbers.shortest ?? limit, limit);
+  if (kept === null && numbers.noGain === 'noEvents') return t('retentionTimeline.noEvents');
   if (kept === null) return why(t('retentionTimeline.expected', { length: expected }));
   return why(
     saysExpected(numbers) && kept !== expected
@@ -169,7 +167,7 @@ export const saysExpected = (numbers: KeptNumbers) =>
 
 /**
  * Why a Max allocated event row says the same days as continuous footage, one short muted line: "Share full at this
- * camera's event rate", "No event rate measured yet"; on the global page every camera's. Null when events gain days.
+ * camera's event rate", "No events in the last week"; on the global page every camera's. Null when events gain days.
  */
 export function noGainNote(numbers: KeptNumbers): string | null {
   if (numbers.noGain === undefined) return null;
@@ -411,9 +409,13 @@ export function keptEstimates(
       each.cap !== null &&
       Math.abs(each.cap - cellRule.hours / 24) < 1e-9 &&
       reached(each);
+    // No event kept and no event rate: the note under the row says it all.
+    const saidByNote = cellRule.kind === 'space' && each.now === null && each.noGain === 'noEvents';
     // Same as regular: its numbers are its regular row's, and its rule says so, so it shows no figure.
     const detail =
-      each.state === 'notKept' || atOwnCap || cellRule.kind === 'apart' ? null : formatKept(each);
+      each.state === 'notKept' || atOwnCap || cellRule.kind === 'apart' || saidByNote
+        ? null
+        : formatKept(each);
     // A Max allocated event row at continuous footage's days says why, in a muted line under it.
     const note = cellRule.kind === 'space' ? noGainNote(each) : null;
     return [key, note === null ? { rule, detail } : { rule, detail, note }];
@@ -552,8 +554,8 @@ export function cameraNumbers({
 /**
  * The global page's numbers, from each camera's own (`cameraNumbers`), never the cameras pooled into one: each row's
  * now is the shortest to the longest any camera keeps ("4 to 14 d"), and its limit likewise, so both agree with every
- * camera's own row. The limit is said only while a change is not saved (`preview`). The rules are the global grid's (`grid`); a camera that keeps a kind its own way
- * (events only, Same as continuous) counts where its footage is. With no camera worked out yet, nothing is estimated.
+ * camera's own row. The limit is said only while a change is not saved (`preview`). The rules are the global grid's (`grid`);
+ * a camera that keeps a kind its own way (events only, Same as continuous) counts where its footage is. With no camera worked out yet, nothing is estimated.
  */
 export function acrossCameras(
   grid: GridState,

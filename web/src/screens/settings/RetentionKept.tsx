@@ -74,6 +74,13 @@ const EVENT_DAYS: Record<'eventHigh' | 'eventLow', string> = {
 /** Every setting the grid writes: a report clears them all and writes what it says. `recording.mode` is shared (below). */
 const OWNED = GRID_PATHS.filter((path) => path !== HOLD_WINDOW && path !== MODE);
 
+/** Whether a change of the setting changes how long footage is kept: then the page previews it, not for another page's. */
+const movesFootage = (path: string) =>
+  path.startsWith('retention.') ||
+  path === MODE ||
+  path === HOLD_WINDOW ||
+  path === 'logs.event_days';
+
 const isEvent = (key: CellKey): key is 'eventHigh' | 'eventLow' =>
   key === 'eventHigh' || key === 'eventLow';
 const rowOf = (key: CellKey): readonly CellKey[] =>
@@ -137,7 +144,7 @@ export function KeptFootage({
   /** The global page's health, for the estimates; read here otherwise. */
   health?: Health | null;
   cameraId?: string;
-  /** Under Automatic, the streams' budgets as the drafted split divides them: the timeline previews it. */
+  /** Under Automatic, the streams' budgets as the drafted split divides them: the rows preview what it is expected to give. */
   adjust?: (streams: readonly StreamEstimate[]) => readonly StreamEstimate[];
   /**
    * The global page: each camera's own values (set on it), for the rows and the lanes, each camera worked out on its
@@ -431,7 +438,7 @@ export function KeptFootage({
           footageAges(streams, drawn, deleted),
           strategy === 'space' && typeof maxDays === 'number' ? maxDays : null,
         )
-      : acrossCameras(shown, cameras, { preview: Object.keys(scope.draft).length > 0 });
+      : acrossCameras(shown, cameras, { preview: scope.changed().some(movesFootage) });
   const estimates = keptEstimates(shown, numbers);
   // A camera just added is estimated from what it records now until an hour is measured: the timeline says so once.
   const provisional = streams.some((stream) => stream.provisional === true && !stream.settled);

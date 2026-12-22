@@ -172,6 +172,19 @@ public static class SpaceBudgets
     }
 
     /// <summary>
+    /// The time a stream's event bytes of the window are spread over. While its continuous footage reaches back through the window
+    /// (<paramref name="continuousOldest"/>), the time of its rate, so that days the camera was down do not lower it. Once the older
+    /// continuous footage of the window is deleted, the calendar time: the events left behind would otherwise read as the camera
+    /// recording events alone.
+    /// </summary>
+    public static TimeSpan EventRateSpan(StreamFigure figure, CameraRetention camera, DateTimeOffset? continuousOldest, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(figure);
+        bool whole = continuousOldest is { } oldest && (oldest <= WindowStart(camera, now) || oldest == figure.OldestUtc);
+        return whole ? RateSpan(figure, camera) : figure.SpanWindow;
+    }
+
+    /// <summary>
     /// The start of a stream's window at <paramref name="now"/>: a week back, or for a camera in Events only its switch to it when that is
     /// later, so that the continuous footage it recorded before (which keeps its retention) does not hand it a continuous share for the
     /// rest of the week.
