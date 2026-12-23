@@ -79,7 +79,8 @@ public sealed class LogDatabaseRefusalHostTests
         // Review of PR 571: a sweep that reached the refused logs at its first tick (scenes every 10 minutes, faces hourly) stopped the
         // host. The production root, every hosted service in it, on a clock the test moves past a day.
         // On a pool thread and bounded: a loop that never waits on the clock spins inside Advance, and must fail the test, not hang the run.
-        await Task.Run(PastADayAsync).WaitAsync(TimeSpan.FromMinutes(2));
+        // The bound is for that spin, not for speed: the CI runner, busy with the other tests, took more than 2 minutes for the day.
+        await Task.Run(PastADayAsync).WaitAsync(TimeSpan.FromMinutes(10));
     }
 
     private static async Task PastADayAsync()
