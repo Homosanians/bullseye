@@ -38806,6 +38806,13 @@
             ],
             "format": "date-time"
           },
+          "continuousOldest": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
           "provisional": {
             "type": "boolean"
           }
