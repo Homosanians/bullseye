@@ -88,7 +88,7 @@ test('on a wide window each row draws its rules in the row, never a popover to o
   expect(within(low).getByRole('radio', { name: 'Max allocated' })).toBeChecked();
   // Its number stays beside the choice.
   const row = low.closest('[data-cell]') as HTMLElement;
-  expect(row).toHaveTextContent('2 of 14 d');
+  expect(row).toHaveTextContent('2 d, 14 d expected');
   await user.click(within(low).getByRole('radio', { name: 'Up to' }));
   expect(onChange.mock.lastCall?.[0].cells.regularLow).toEqual({ kind: 'upTo', hours: 24 });
   // Up to shows its amount in place, named by its row.
@@ -120,7 +120,7 @@ test("on a wide window a row's rules are described by its number, as the pressed
   render(<Grid />);
   expect(
     screen.getByRole('radiogroup', { name: 'Continuous, low quality' }),
-  ).toHaveAccessibleDescription('2 of 14 d');
+  ).toHaveAccessibleDescription('2 d, 14 d expected');
   expect(
     screen.getByRole('radiogroup', { name: 'Events, low quality' }),
   ).not.toHaveAccessibleDescription();
@@ -167,7 +167,7 @@ test("the numbers' column is sized by every number as drawn, not by the longest 
   // The probe holds each number, laid one over another, so its slot is as wide as the widest drawn.
   const slot = document.querySelector('[data-fit-probe] [data-probe-detail]') as HTMLElement;
   const drawn = [...slot.children].map((one) => one.textContent);
-  expect(drawn).toEqual(expect.arrayContaining(['6 h of up to 12 h', '2 of 14 d']));
+  expect(drawn).toEqual(expect.arrayContaining(['6 h of up to 12 h', '2 d, 14 d expected']));
 });
 
 test('a popover open when the row turns inline closes, and the focus goes to the row', async () => {
