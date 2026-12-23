@@ -219,7 +219,8 @@ export function UpdatesCard({ scope }: { scope: SettingsScope }) {
 
   // Automatic updates install through the updater, and only what the version check offers: they sit under Check for updates, and
   // without the updater they cannot be turned on, the row saying why. Once on, they stay changeable (an admin can always turn them
-  // off), and the window shows under them. A development build has none.
+  // off), and the window shows under them. A development build has none. Until the updater's state is known, Install waits, with
+  // nothing said: the reason would be a guess.
   const updaterAbsent = state?.updates.updater === 'absent';
   const autoInstall = current(scope, 'updates.auto') === 'install';
   const auto =
@@ -235,7 +236,7 @@ export function UpdatesCard({ scope }: { scope: SettingsScope }) {
           {
             value: 'install',
             label: t('updates.autoInstall'),
-            disabled: updaterAbsent && !autoInstall,
+            disabled: (state === null || updaterAbsent) && !autoInstall,
           },
         ]}
         note={updaterAbsent ? t('updates.autoNeedsUpdater') : undefined}
@@ -262,8 +263,16 @@ export function UpdatesCard({ scope }: { scope: SettingsScope }) {
       </ChoiceSetting>
     );
 
+  // Drawn before and after the updater's state is in, at another place in the card: the key keeps them the same controls, so a
+  // field in use keeps the focus and what was typed.
   const settings = (
-    <OnOffSetting scope={scope} layer="global" path="updates.check" label={t('updates.check')}>
+    <OnOffSetting
+      key="settings"
+      scope={scope}
+      layer="global"
+      path="updates.check"
+      label={t('updates.check')}
+    >
       <ChoiceSetting
         scope={scope}
         layer="global"

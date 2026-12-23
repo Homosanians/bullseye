@@ -1,4 +1,14 @@
-import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { useApi } from '../../api/context';
 import { settingDefault } from '../../api/settingDefaults';
 import { SaveBar, type SettingPlace } from './SectionForm';
@@ -12,7 +22,7 @@ import { ownsPath, useSettingsScope, type SettingsScope } from './useSettingsSco
 
 const CameraScopes = createContext<ReadonlyMap<string, SettingsScope>>(new Map());
 
-/** The settings layer of one camera on this page; undefined until its provider is drawn. */
+/** The settings layer of one camera on this page; undefined until its layer is drawn. */
 export const useCameraScope = (camera: string) => useContext(CameraScopes).get(camera);
 
 /** Every camera's layer on this page, by camera id. */
@@ -24,21 +34,55 @@ export const ownAtCamera = (camera: SettingsScope, path: string) => {
   return edit ? !edit.inherit : camera.stored(path)?.source === 'camera';
 };
 
-function CameraScope({
+/** The layers as they were last drawn, by camera id: each camera's layer writes its own, the page reads them all. */
+interface LayerStore {
+  read: () => ReadonlyMap<string, SettingsScope>;
+  subscribe: (onChange: () => void) => () => void;
+  put: (camera: string, scope: SettingsScope) => void;
+  remove: (camera: string) => void;
+}
+
+function createLayerStore(): LayerStore {
+  let layers: ReadonlyMap<string, SettingsScope> = new Map();
+  const listeners = new Set<() => void>();
+  const become = (next: ReadonlyMap<string, SettingsScope>) => {
+    layers = next;
+    for (const listener of listeners) listener();
+  };
+  return {
+    read: () => layers,
+    subscribe: (onChange) => {
+      listeners.add(onChange);
+      return () => {
+        listeners.delete(onChange);
+      };
+    },
+    put: (camera, scope) => {
+      become(new Map(layers).set(camera, scope));
+    },
+    remove: (camera) => {
+      const next = new Map(layers);
+      next.delete(camera);
+      become(next);
+    },
+  };
+}
+
+/** One camera's layer. It draws nothing: it stands beside the page, so a camera more moves nothing in it. */
+function CameraLayer({
   camera,
   global,
   ownPaths,
   onSaved,
-  children,
+  store,
 }: {
   camera: string;
   global: SettingsScope;
   ownPaths: readonly string[];
   onSaved?: () => void;
-  children: ReactNode;
+  store: LayerStore;
 }) {
   const api = useApi();
-  const parent = useContext(CameraScopes);
   const scope = useSettingsScope({
     layer: 'camera',
     load: () => api.getCameraSettings(camera),
@@ -53,11 +97,50 @@ function CameraScope({
     inheritedChanging: (path) => global.changed([path]).length > 0,
     onSaved,
   });
-  const value = useMemo(() => new Map(parent).set(camera, scope), [parent, camera, scope]);
+  // Before the browser paints, so a field typed in never shows the value before the key.
+  useLayoutEffect(() => {
+    store.put(camera, scope);
+  }, [store, camera, scope]);
+  useLayoutEffect(
+    () => () => {
+      store.remove(camera);
+    },
+    [store, camera],
+  );
+  return null;
+}
+
+/** Gives the page the layers, in the order of `cameras`: the Save bar counts, saves and names them in it. */
+function LayersContext({
+  cameras,
+  store,
+  children,
+}: {
+  cameras: readonly string[];
+  store: LayerStore;
+  children: ReactNode;
+}) {
+  const layers = useSyncExternalStore(store.subscribe, store.read);
+  const value = useMemo(
+    () =>
+      new Map(
+        cameras.flatMap((camera) => {
+          const scope = layers.get(camera);
+          return scope === undefined ? [] : [[camera, scope] as const];
+        }),
+      ),
+    [cameras, layers],
+  );
   return <CameraScopes value={value}>{children}</CameraScopes>;
 }
 
-/** Each camera's layer for everything under it. `ownPaths` are the paths the page edits per camera. */
+/**
+ * Each camera's layer for everything under it. `ownPaths` are the paths the page edits per camera.
+ * The layers stand beside the page, never around it: the cameras come after the page is drawn, and
+ * a layer around it would draw it anew, dropping the focus and what is typed. Only `LayersContext`
+ * reads the store: a layer is new each time it is drawn, so one that heard its own writes would
+ * never stop.
+ */
 export function CameraScopesProvider({
   cameras,
   global,
@@ -71,14 +154,23 @@ export function CameraScopesProvider({
   onSaved?: () => void;
   children: ReactNode;
 }) {
-  const [first, ...rest] = cameras;
-  if (first === undefined) return children;
+  const [store] = useState(createLayerStore);
   return (
-    <CameraScope key={first} camera={first} global={global} ownPaths={ownPaths} onSaved={onSaved}>
-      <CameraScopesProvider cameras={rest} global={global} ownPaths={ownPaths} onSaved={onSaved}>
+    <>
+      {cameras.map((camera) => (
+        <CameraLayer
+          key={camera}
+          camera={camera}
+          global={global}
+          ownPaths={ownPaths}
+          onSaved={onSaved}
+          store={store}
+        />
+      ))}
+      <LayersContext cameras={cameras} store={store}>
         {children}
-      </CameraScopesProvider>
-    </CameraScope>
+      </LayersContext>
+    </>
   );
 }
 

@@ -317,7 +317,10 @@ test('automatic updates notify by default; Install asks for the window and the w
     ['Off', 'Notify', 'Install'].map((name) => within(auto).getByRole('radio', { name })),
   );
   expect(within(auto).getByRole('radio', { name: 'Notify' })).toBeChecked();
-  expect(within(auto).getByRole('radio', { name: 'Install' })).toBeEnabled();
+  // Install is offered once the updater's state is in.
+  await waitFor(() => {
+    expect(within(auto).getByRole('radio', { name: 'Install' })).toBeEnabled();
+  });
   expect(within(updates).queryByRole('textbox', { name: /Window starts at/ })).toBeNull();
   expect(within(updates).queryByRole('spinbutton', { name: /Wait after a release/ })).toBeNull();
   await user.click(within(auto).getByRole('radio', { name: 'Install' }));
