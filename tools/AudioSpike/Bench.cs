@@ -357,38 +357,40 @@ public static class Bench
             ? (double.NaN, double.NaN)
             : (sorted[(int)(sorted.Length * 0.5)], sorted[Math.Min(sorted.Length - 1, (int)(sorted.Length * 0.99))]);
     }
+}
 
-    /// <summary>Processor time over the span from the end of the warm-up to the last poll, as a percentage of one core.</summary>
-    private sealed class CpuWindow(TimeProvider time, TimeSpan warmup, Func<TimeSpan> read)
+/// <summary>Processor time over the span from the end of the warm-up to the last poll, as a percentage of one core.</summary>
+internal sealed class CpuWindow(TimeProvider time, TimeSpan warmup, Func<TimeSpan> read)
+{
+    private readonly long _started = time.GetTimestamp();
+    private long _from;
+    private TimeSpan _cpuFrom;
+    private long _to;
+    private TimeSpan _cpuTo;
+
+    public void Poll()
     {
-        private readonly long _started = time.GetTimestamp();
-        private long _from;
-        private TimeSpan _cpuFrom;
-        private long _to;
-        private TimeSpan _cpuTo;
-
-        public void Poll()
+        long now = time.GetTimestamp();
+        TimeSpan cpu = read();
+        if (_from == 0 && time.GetElapsedTime(_started, now) >= warmup)
         {
-            long now = time.GetTimestamp();
-            TimeSpan cpu = read();
-            if (_from == 0 && time.GetElapsedTime(_started, now) >= warmup)
-            {
-                _from = now;
-                _cpuFrom = cpu;
-            }
-
-            _to = now;
-            _cpuTo = cpu;
+            _from = now;
+            _cpuFrom = cpu;
         }
 
-        public double PercentOfOneCore()
-        {
-            if (_from == 0 || _to <= _from)
-            {
-                return double.NaN;
-            }
+        _to = now;
+        _cpuTo = cpu;
+    }
 
-            return (_cpuTo - _cpuFrom).TotalMilliseconds / time.GetElapsedTime(_from, _to).TotalMilliseconds * 100;
+    public bool IncludesWarmup => false;
+
+    public double PercentOfOneCore()
+    {
+        if (_from == 0 || _to <= _from)
+        {
+            return double.NaN;
         }
+
+        return (_cpuTo - _cpuFrom).TotalMilliseconds / time.GetElapsedTime(_from, _to).TotalMilliseconds * 100;
     }
 }
