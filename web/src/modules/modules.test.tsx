@@ -60,8 +60,6 @@ test('switching plates on in its tab adds the menu entry, the filter and its set
   const user = userEvent.setup();
   renderApp('#/settings/intelligence/plates');
   const panel = await screen.findByRole('tabpanel', { name: 'Licence plates' });
-  // Read afresh: the tab's content is drawn again as the cameras come (each one nests a settings
-  // layer around it), so a switch held from an earlier read can be one that left the page.
   const plates = () => within(panel).getByRole('switch', { name: 'Licence plates' });
   await waitFor(() => {
     expect(plates()).toBeEnabled();
