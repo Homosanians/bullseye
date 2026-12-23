@@ -52,6 +52,26 @@ public sealed class Tier2PriorityTests : IDisposable
     }
 
     [Fact]
+    public async Task What_waits_for_a_job_thread_is_queued_by_another_thread()
+    {
+        // A pool that has no free thread starts one from whichever thread queues to it, and on Linux that one inherits nice 19 for good.
+        using var thread = new Tier2JobThread();
+        using var release = new ManualResetEventSlim();
+        var queued = new QueueingThread();
+
+        Task done = thread.RunAsync(() => release.Wait(Guard), default);
+        Task after = done.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.None, queued);
+        release.Set();
+        await after.WaitAsync(Guard);
+
+        Assert.NotEqual("tier2-job", queued.Name);
+        if (OperatingSystem.IsLinux())
+        {
+            Assert.NotEqual(BackgroundPriority.LinuxNice, queued.Nice);
+        }
+    }
+
+    [Fact]
     public async Task A_job_thread_hands_back_what_its_work_threw()
     {
         using var thread = new Tier2JobThread();
@@ -572,5 +592,24 @@ public sealed class Tier2PriorityTests : IDisposable
 
         private static bool Watching() =>
             new System.Diagnostics.StackTrace().GetFrames().Any(frame => frame.GetMethod()?.DeclaringType?.Name.Contains("WaitForWorkAsync", StringComparison.Ordinal) == true);
+    }
+
+    /// <summary>Runs what it is given on the pool, and notes the thread that queued it.</summary>
+    private sealed class QueueingThread : TaskScheduler
+    {
+        public string? Name { get; private set; }
+
+        public int? Nice { get; private set; }
+
+        protected override void QueueTask(Task task)
+        {
+            Name = Thread.CurrentThread.Name;
+            Nice = BackgroundPriority.NiceOfCurrentThread();
+            ThreadPool.UnsafeQueueUserWorkItem(_ => TryExecuteTask(task), null);
+        }
+
+        protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) => false;
+
+        protected override IEnumerable<Task> GetScheduledTasks() => [];
     }
 }
