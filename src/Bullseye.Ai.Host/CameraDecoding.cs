@@ -210,8 +210,10 @@ public sealed class CameraDecoding : IDisposable
                 _inStep = true;
             }
 
-            // The camera's thread waits for its next item; the wait is the channel's, completed by the feed's read loop.
-            while (items.MoveNextAsync().AsTask().GetAwaiter().GetResult())
+            // The camera's thread waits for its next item; the wait is the channel's, completed by the feed's read loop. A lowered thread has the
+            // feed run elsewhere, the awaits inside it included: each of them may queue to the thread pool.
+            Func<Task<bool>> next = () => items.MoveNextAsync().AsTask();
+            while (PoolHandover.Run(next).GetAwaiter().GetResult())
             {
                 Handle(items.Current);
                 if (_stop.IsCancellationRequested)
@@ -233,7 +235,7 @@ public sealed class CameraDecoding : IDisposable
         {
             try
             {
-                items.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                PoolHandover.Run(() => items.DisposeAsync().AsTask()).GetAwaiter().GetResult();
             }
             finally
             {
