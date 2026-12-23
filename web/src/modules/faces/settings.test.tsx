@@ -105,9 +105,7 @@ async function renderPage({
 /** A camera panel's Settings tab, and its Detection group. */
 async function cameraDetection(user: ReturnType<typeof userEvent.setup>, name = 'Gate') {
   window.location.hash = `#/settings/cameras/${name.toLowerCase()}`;
-  const panel = await screen
-    .findByRole('dialog', { name })
-    .catch(() => screen.findByRole('complementary', { name }));
+  const panel = await screen.findByRole('complementary', { name });
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
   const group = await within(panel).findByRole('region', { name: 'Detection' });
   await within(group).findByRole('radiogroup', { name: 'Woken by' });

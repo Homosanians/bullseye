@@ -71,9 +71,7 @@ test('the scene interval row shows its per-camera override', async () => {
   await renderPage({ on: true, gate: { 'smart_search.scene_interval': 600 } });
   const user = userEvent.setup();
   window.location.hash = '#/settings/cameras/gate';
-  const panel = await screen
-    .findByRole('dialog', { name: 'Gate' })
-    .catch(() => screen.findByRole('complementary', { name: 'Gate' }));
+  const panel = await screen.findByRole('complementary', { name: 'Gate' });
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
   const group = await within(panel).findByRole('region', { name: 'Detection' });
   const interval = await within(group).findByRole('spinbutton', {
