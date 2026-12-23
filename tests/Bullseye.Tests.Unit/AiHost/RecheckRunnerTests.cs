@@ -451,7 +451,9 @@ public class RecheckRunnerTests
 
         Assert.Equal(Tier2States.Done, outcome.State);
         Assert.True(reader.Names.Count >= 4, $"{reader.Names.Count} parts asked for");
-        Assert.DoesNotContain(reader.Names, name => name?.StartsWith("decode ", StringComparison.Ordinal) == true);
+
+        // The thread is lowered at its first unit: the first part it asks for before that, at its normal priority.
+        Assert.DoesNotContain(reader.Names.Skip(1), name => name?.StartsWith("decode ", StringComparison.Ordinal) == true);
     }
 
     [Fact]
