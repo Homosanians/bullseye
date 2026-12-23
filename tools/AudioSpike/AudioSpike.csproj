@@ -12,6 +12,9 @@
     <PackageReference Include="Concentus" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Bullseye.Tests.Unit" />
+  </ItemGroup>
+  <ItemGroup>
     <Content Update="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="headless\**;*.sh;compose.yaml;Dockerfile" />
   </ItemGroup>

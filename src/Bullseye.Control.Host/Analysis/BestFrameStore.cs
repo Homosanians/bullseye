@@ -26,13 +26,24 @@ public sealed partial class BestFrameStore
 
     private readonly Lock _gate = new();
     private readonly ILogger _logger;
+    private readonly Action<string> _deleteFolder;
     private long _bytes = -1;
 
     public BestFrameStore(string dataDirectory, ILoggerFactory loggers, long cap = DefaultCap)
+        : this(dataDirectory, loggers, cap, folder => Directory.Delete(folder, recursive: true))
+    {
+    }
+
+    /// <param name="deleteFolder">
+    /// How a day folder is deleted. Tests make it fail: no file mode stops a delete on every system, root on Linux deletes anything.
+    /// </param>
+    internal BestFrameStore(string dataDirectory, ILoggerFactory loggers, long cap, Action<string> deleteFolder)
     {
         ArgumentException.ThrowIfNullOrEmpty(dataDirectory);
         ArgumentNullException.ThrowIfNull(loggers);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(cap);
+        ArgumentNullException.ThrowIfNull(deleteFolder);
+        _deleteFolder = deleteFolder;
         Folder = Path.GetFullPath(Path.Combine(dataDirectory, FolderName));
         Cap = cap;
         _logger = loggers.CreateLogger(ControlLog.AiCategory);
@@ -224,7 +235,7 @@ public sealed partial class BestFrameStore
         {
             int count = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Count();
             long length = Size(folder);
-            Directory.Delete(folder, recursive: true);
+            _deleteFolder(folder);
             if (_bytes >= 0)
             {
                 _bytes = Math.Max(0, _bytes - length);

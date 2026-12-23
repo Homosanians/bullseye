@@ -155,24 +155,26 @@ public sealed class BestFrameStoreTests : IDisposable
     [Fact]
     public async Task A_camera_whose_files_cannot_be_deleted_does_not_stop_the_sweep_of_the_others()
     {
-        string stuck = _frames.Write("gate", new string('1', 32), B.AddDays(-3), [0xff, 0xd8, 1]);
-        string swept = _frames.Write("yard", new string('2', 32), B.AddDays(-3), [0xff, 0xd8, 2]);
-        string path = _frames.PathOf(stuck)!;
-        File.SetAttributes(path, FileAttributes.ReadOnly);
+        string gate = Path.Combine(_frames.Folder, "gate");
+        var frames = new BestFrameStore(_harness.Directory.Path, _harness.Loggers, BestFrameStore.DefaultCap, folder =>
+        {
+            if (folder.StartsWith(gate + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            {
+                throw new IOException("the disk refused");
+            }
+
+            Directory.Delete(folder, recursive: true);
+        });
+        string stuck = frames.Write("gate", new string('1', 32), B.AddDays(-3), [0xff, 0xd8, 1]);
+        string swept = frames.Write("yard", new string('2', 32), B.AddDays(-3), [0xff, 0xd8, 2]);
         var media = new FakeMediaCore { Extent = _ => new Wire.ExtentReply { Streams = { Extent(Wire.StreamRole.Sub, B) } } };
-        using var sweep = new BestFrameSweep(_objects, _frames, media, _harness.Time, _harness.Loggers);
+        using var sweep = new BestFrameSweep(_objects, frames, media, _harness.Time, _harness.Loggers);
 
-        try
-        {
-            await sweep.SweepOnceAsync(CancellationToken.None);
+        await sweep.SweepOnceAsync(CancellationToken.None);
 
-            Assert.Null(_frames.PathOf(swept));
-            Assert.Contains(_harness.Logs.Lines, line => line.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
-        }
-        finally
-        {
-            File.SetAttributes(path, FileAttributes.Normal);
-        }
+        Assert.NotNull(frames.PathOf(stuck));
+        Assert.Null(frames.PathOf(swept));
+        Assert.Contains(_harness.Logs.Lines, line => line.Level == Microsoft.Extensions.Logging.LogLevel.Warning);
     }
 
     [Fact]
