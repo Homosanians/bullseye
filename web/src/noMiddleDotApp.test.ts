@@ -41,8 +41,12 @@ const DONTS: Readonly<Record<string, readonly string[]>> = {
 /** Files not scanned: none since the delivery settings rewrote Settings › Notifications' device rows. */
 const EXEMPT: readonly string[] = [];
 
+/** eventReads.lint.test.ts's probes: they come and go while that test runs beside this one, and hold no screen. */
+const PROBES = '__eventGuardProbes__';
+
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
+    if (name === PROBES) return [];
     const full = join(dir, name);
     return statSync(full).isDirectory() ? sources(full) : [full];
   });
