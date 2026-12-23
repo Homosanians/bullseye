@@ -509,7 +509,12 @@ test('days are picked in the time menu: a from-day and a to-day search those who
 });
 
 test('filters are kept in the address and the address restores them', async () => {
-  const first = renderSearch();
+  // The test is of the address: a few results are enough, and a full page is slow to draw twice.
+  const answer: Options['answer'] = (_url, body) => {
+    const page = body as { items: unknown[] };
+    return { ...page, items: page.items.slice(0, 5) };
+  };
+  const first = renderSearch({ answer });
   await loaded();
   await chooseTime('Yesterday', first.user);
   const sheet = await openFilters(first.user);
@@ -521,7 +526,7 @@ test('filters are kept in the address and the address restores them', async () =
   });
   first.unmount();
 
-  const again = renderSearch({ path: '?tab=events&range=yesterday&camera=gate' });
+  const again = renderSearch({ path: '?tab=events&range=yesterday&camera=gate', answer });
   await loaded();
   expect(timeField()).toHaveTextContent('Yesterday');
   expect(screen.getByRole('button', { name: 'Remove Gate' })).toBeInTheDocument();
@@ -530,6 +535,7 @@ test('filters are kept in the address and the address restores them', async () =
   // Yesterday is the day before today in the zone of the box: here UTC.
   expect([from, to]).toEqual(['2026-10-23T00:00:00.000Z', '2026-10-24T00:00:00.000Z']);
   // Every result is the gate's.
+  expect(results()).toHaveLength(5);
   for (const item of results()) expect(item).toHaveTextContent('Gate');
 });
 
