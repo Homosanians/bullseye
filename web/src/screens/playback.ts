@@ -333,6 +333,11 @@ export function usePlayback({
   } | null>(null);
   /** The run's sound, for the next player made. */
   const sound = useRef<RecordedSound | null>(null);
+  /**
+   * The sound this browser refused, until the tile lets it go (`setSound(null)`): the tile gives
+   * its sound at every draw, and one drawn before it has heard of the refusal gives it again.
+   */
+  const refused = useRef<Pick<RecordedSound, 'audio' | 'mime'> | null>(null);
   /** The segments the players have listed, by start, for the audio at the picture. */
   const listed = useRef(new Map<string, RecordedSegment>());
   const [heard, setHeard] = useState<{ audio: SegmentAudio | null | undefined; key: string }>({
@@ -675,6 +680,7 @@ export function usePlayback({
                   // It is now this run's player without sound, so the `setSound(null)` the
                   // failure brings changes nothing and builds no second player.
                   sound.current = null;
+                  refused.current = { audio: heardSound.audio, mime: heardSound.mime };
                   player.current.sound = null;
                   heardSound.onFailed(failure);
                 },
@@ -1184,6 +1190,9 @@ export function usePlayback({
     soundFiles: () => player.current?.player.soundFiles ?? null,
     audio: heard.audio,
     setSound: (next) => {
+      const no = refused.current;
+      if (next !== null && no?.audio === next.audio && no.mime === next.mime) return;
+      refused.current = null;
       const was = sound.current;
       if (
         was === null
