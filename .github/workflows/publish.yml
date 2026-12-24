@@ -296,7 +296,7 @@ jobs:
           name: gpu-digest-${{ matrix.variant }}
           path: ${{ runner.temp }}/gpu-digest/${{ matrix.variant }}
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
       - name: Remove the started image
         if: always()
         env:
@@ -518,7 +518,7 @@ jobs:
           name: release-assets
           path: release-assets
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
       # SHA256SUMS alone, for the signing job: it sees nothing else of the release.
       - name: Hand SHA256SUMS to the signing job
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -526,7 +526,7 @@ jobs:
           name: release-checksums
           path: release-checksums/SHA256SUMS
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
       - name: Remove the image the facts were read from
         if: always()
         run: |
@@ -566,7 +566,7 @@ jobs:
           name: release-signature
           path: release-checksums/SHA256SUMS.sigstore.json
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
       - name: Clean up
         if: always()
         run: rm -rf "$GITHUB_WORKSPACE/release-checksums"

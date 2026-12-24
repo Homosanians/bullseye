@@ -139,7 +139,7 @@ Every pull request, every merge to `main` and every release run the checks below
 | A pull request from a fork (`pull_request_fork.yml`) | GitHub-hosted, `ubuntu-24.04` | A fork's code never runs on the self-hosted runner. |
 | A merge to `main` (`main.yml`, `staging.yml`) | GitHub-hosted, `ubuntu-24.04` | Hosted runners are free for a public repository, several jobs run at once, and the self-hosted runner stays free for pull requests. |
 | A build of `main` started by hand (`publish.yml`) | The self-hosted runner, and `ubuntu-24.04-arm` for the arm64 smoke | The same reasons. The `edge` image is built there. The arm64 smoke needs a real arm64 machine: in the self-hosted runner's container, QEMU cannot start arm64 programs. |
-| A version tag, a release (`publish.yml`) | GitHub-hosted runners: `ubuntu-24.04`, and `ubuntu-24.04-arm` for the arm64 smoke | A release is built, checked, signed and drafted on a clean machine that holds nothing of the self-hosted one. |
+| A version tag, a release (`publish.yml`) | GitHub-hosted runners: `ubuntu-24.04`, and `ubuntu-24.04-arm` for the arm64 smoke | A release is built, checked, signed and drafted on a clean machine. |
 
 Every job of `pull_request.yml` and `docs.yml` checks that the pull request's branch is in this repository, so the self-hosted runner never runs a fork's code. A fork's pull request gets the light checks of `pull_request_fork.yml` instead. No workflow uses `pull_request_target`.
 
@@ -161,7 +161,9 @@ One list of jobs, which three workflows call. A check added here runs in all thr
 
 A pull request or a merge that changes only `docs/`, `internal/` or Markdown files does not run them.
 
-A pull request's run is cancelled when it is merged, so `main.yml` checks what the merge made of `main`. Each merge has its own run, and none is cancelled for a newer one: the first red run names the merge that broke it. If a test failed only because the machine was slow, open the run's page and choose **Re-run failed jobs**. For a release, that also makes the draft once the checks pass.
+A pull request's run is cancelled when it is merged, so `main.yml` checks what the merge made of `main`. Each merge has its own run, and none is cancelled for a newer one: the first red run names the merge that broke it. If a test failed only because the machine was slow, open the run's page and choose **Re-run failed jobs**. For a release, that also makes the draft once the checks pass. Do it within 7 days: the files of the release are kept that long.
+
+The images of a release are built beside the checks and pushed under their own version number, such as `1.2.3`, before the checks end. If the checks fail, that image stays in the registry, but no release names it, no server is offered it, and `latest` does not move.
 
 | Job | What it does |
 | --- | --- |
