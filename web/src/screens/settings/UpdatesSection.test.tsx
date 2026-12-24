@@ -299,10 +299,10 @@ test('the version check, its channel and how often it asks are settings of the c
   expect(within(channel).getAllByRole('radio')).toHaveLength(2);
   expect(within(channel).getByRole('radio', { name: 'Stable' })).toBeChecked();
   expect(within(updates).getByRole('spinbutton', { name: 'Check every' })).toHaveValue(1);
-  await user.click(within(channel).getByRole('radio', { name: 'Beta' }));
+  await user.click(within(channel).getByRole('radio', { name: 'Staging' }));
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => {
-    expect(calls.patches.at(-1)).toContain('"updates.channel":"beta"');
+    expect(calls.patches.at(-1)).toContain('"updates.channel":"staging"');
   });
 });
 
@@ -333,6 +333,24 @@ test('automatic updates notify by default; Install asks for the window and the w
   await waitFor(() => {
     expect(calls.patches.at(-1)).toContain('"updates.auto":"install"');
   });
+});
+
+test('on Staging automatic updates do not wait, so the wait is not asked for', async () => {
+  const user = userEvent.setup();
+  renderUpdates('available');
+  const updates = await card();
+  await within(updates).findByRole('button', { name: 'Update now' });
+  const auto = within(updates).getByRole('radiogroup', { name: 'Automatic updates' });
+  await waitFor(() => {
+    expect(within(auto).getByRole('radio', { name: 'Install' })).toBeEnabled();
+  });
+  await user.click(within(auto).getByRole('radio', { name: 'Install' }));
+  const channel = within(updates).getByRole('radiogroup', { name: 'Channel' });
+  await user.click(within(channel).getByRole('radio', { name: 'Staging' }));
+  expect(within(updates).queryByRole('spinbutton', { name: /Wait after a release/ })).toBeNull();
+  expect(within(updates).getByRole('textbox', { name: /Window starts at/ })).toBeInTheDocument();
+  await user.click(within(channel).getByRole('radio', { name: 'Stable' }));
+  expect(within(updates).getByRole('spinbutton', { name: /Wait after a release/ })).toHaveValue(3);
 });
 
 test('Install needs the updater: unavailable, with the reason beside it', async () => {

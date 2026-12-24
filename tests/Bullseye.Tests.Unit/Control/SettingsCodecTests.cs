@@ -144,7 +144,7 @@ public class SettingsCodecTests
         [SettingPaths.SmartSearchVectorDays] = "30",
         [SettingPaths.SmartSearchModel] = "\"mobileclip2-s0\"",
         [SettingPaths.UpdatesCheck] = "false",
-        [SettingPaths.UpdatesChannel] = "\"beta\"",
+        [SettingPaths.UpdatesChannel] = "\"staging\"",
         [SettingPaths.UpdatesCheckInterval] = "7200",
         [SettingPaths.UpdatesAuto] = "\"install\"",
         [SettingPaths.UpdatesMinAgeDays] = "5",
@@ -570,6 +570,16 @@ public class SettingsCodecTests
         Assert.Equal(OptionalPaths.Order(), SettingsCodec.Paths.Where(SettingsCodec.HasNoValueState).Order());
         Assert.False(SettingsCodec.HasNoValueState("no.such.setting"));
         Assert.False(SettingsCodec.HasNoValueState(null!));
+    }
+
+    // The channel beside stable was called beta in 0.1.0: a server that chose it stays off stable, and the next save writes the new name.
+    [Fact]
+    public void An_earlier_beta_channel_is_read_as_staging()
+    {
+        (SettingsLayer layer, List<SettingProblem> problems) = Parse("""{"updates.channel":"beta"}""");
+
+        Assert.Empty(problems);
+        Assert.Equal(UpdateChannel.Staging, layer.UpdatesChannel);
     }
 
     // The setting updates.auto is off, notify or install. A value saved while it was on/off is read as install (true) or off

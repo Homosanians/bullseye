@@ -85,6 +85,29 @@ public sealed class AutoUpdateTests : IDisposable
         Assert.Equal(AutoUpdatePass.Requested, Schedule().RunOnce());
     }
 
+    // Only the newest staging build is offered, and a new one comes with each merge: waiting days for it would mean never installing one.
+    [Fact]
+    public void StagingNeverWaitsForABuildToAge()
+    {
+        Heartbeat();
+        _settings = _settings with { Channel = UpdateChannel.Staging };
+        _offer = _offer! with { Version = "0.2.1-staging.7", Published = InWindow.AddMinutes(-1) };
+
+        Assert.Equal(AutoUpdatePass.Requested, Schedule().RunOnce());
+    }
+
+    // A build whose date is unknown is still not installed by itself, on either channel.
+    [Fact]
+    public void StagingStillNeedsAKnownDate()
+    {
+        Heartbeat();
+        _settings = _settings with { Channel = UpdateChannel.Staging };
+        _offer = _offer! with { Version = "0.2.1-staging.7", Published = null };
+
+        Assert.Equal(AutoUpdatePass.TooNew, Schedule().RunOnce());
+        Assert.False(Requested);
+    }
+
     [Fact]
     public void AReleaseOutLongEnoughIsAskedFor()
     {
@@ -220,14 +243,14 @@ public sealed class AutoUpdateTests : IDisposable
     }
 
     [Fact]
-    public void ABetaReleaseOnlyOnTheBetaChannel()
+    public void AStagingBuildOnlyOnTheStagingChannel()
     {
         Heartbeat();
-        _offer = _offer! with { Version = "0.3.0-rc.1" };
+        _offer = _offer! with { Version = "0.2.1-staging.7" };
 
         Assert.Equal(AutoUpdatePass.NotAllowed, Schedule().RunOnce());
 
-        _settings = _settings with { Channel = UpdateChannel.Beta };
+        _settings = _settings with { Channel = UpdateChannel.Staging };
         Assert.Equal(AutoUpdatePass.Requested, Schedule().RunOnce());
     }
 

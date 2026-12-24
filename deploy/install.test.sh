@@ -287,50 +287,50 @@ run --yes --version 0.1.0
 if [ "$rc" -eq 1 ] && nothing_written; then pass "env.example naming another version: refused"
 else fail "env.example version" "rc=$rc $(cat "$STUB/out")"; fi
 
-# Versions: latest is resolved to the exact release; beta needs a named prerelease; a malformed one is a usage error.
-box beta-latest
-run --yes --channel beta
-if [ "$rc" -eq 2 ] && nothing_written && grep -q -- "--version" "$STUB/out"; then pass "beta without --version: asks for the version"
-else fail "beta latest" "rc=$rc $(cat "$STUB/out")"; fi
+# Versions: latest is resolved to the exact release; staging needs a named prerelease; a malformed one is a usage error.
+box staging-latest
+run --yes --channel staging
+if [ "$rc" -eq 2 ] && nothing_written && grep -q -- "--version" "$STUB/out"; then pass "staging without --version: asks for the version"
+else fail "staging latest" "rc=$rc $(cat "$STUB/out")"; fi
 box bad-version
 run --yes --version "1.2;id"
 if [ "$rc" -eq 2 ] && nothing_written && ! grep -q "^curl" "$STUB/log"; then pass "a malformed version: usage error, nothing fetched"
 else fail "bad version" "rc=$rc $(cat "$STUB/out")"; fi
-# Only a beta published: the default install never takes it, and says how to name one.
-box only-beta
+# Only a staging build published: the default install never takes it, and says how to name one.
+box only-staging
 run --yes
-if [ "$rc" -eq 1 ] && nothing_written && grep -q "no stable release" "$STUB/out" && grep -q -- "--version X.Y.Z-beta.N" "$STUB/out" \
+if [ "$rc" -eq 1 ] && nothing_written && grep -q "no stable release" "$STUB/out" && grep -q -- "--version X.Y.Z-staging.N" "$STUB/out" \
   && ! grep -q "/releases/download/" "$STUB/log"; then
-  pass "only a beta published: the default install says a beta is named with --version"
-else fail "only beta" "rc=$rc $(cat "$STUB/out")"; fi
-box only-beta-page
+  pass "only a staging build published: the default install says a staging build is named with --version"
+else fail "only staging" "rc=$rc $(cat "$STUB/out")"; fi
+box only-staging-page
 echo "https://github.com/Homosanians/bullseye/releases" >"$STUB/latest_url"
 run --yes
 if [ "$rc" -eq 1 ] && nothing_written && grep -q "no stable release" "$STUB/out"; then
   pass "latest pointing at the releases page: no stable release"
-else fail "only beta page" "rc=$rc $(cat "$STUB/out")"; fi
-# A named beta is installed without --channel, and --help says a beta never gets latest.
-box beta-named
-echo 0.2.0-beta.1 >"$STUB/served_version"
-release_json 0.2.0-beta.1 1
-sed -i 's/"channel": "stable"/"channel": "beta"/' "$STUB/release/release.json"
-sed -i "s/^BULLSEYE_VERSION=.*/BULLSEYE_VERSION=0.2.0-beta.1/" "$STUB/release/env.example"; sums
-run --yes --version 0.2.0-beta.1
-if [ "$rc" -eq 0 ] && [ "$(env_value BULLSEYE_VERSION)" = 0.2.0-beta.1 ]; then pass "a beta named with --version: pinned"
-else fail "beta named" "rc=$rc $(cat "$STUB/out")"; fi
+else fail "only staging page" "rc=$rc $(cat "$STUB/out")"; fi
+# A named staging build is installed without --channel, and --help says a staging build never gets latest.
+box staging-named
+echo 0.2.0-staging.1 >"$STUB/served_version"
+release_json 0.2.0-staging.1 1
+sed -i 's/"channel": "stable"/"channel": "staging"/' "$STUB/release/release.json"
+sed -i "s/^BULLSEYE_VERSION=.*/BULLSEYE_VERSION=0.2.0-staging.1/" "$STUB/release/env.example"; sums
+run --yes --version 0.2.0-staging.1
+if [ "$rc" -eq 0 ] && [ "$(env_value BULLSEYE_VERSION)" = 0.2.0-staging.1 ]; then pass "a staging build named with --version: pinned"
+else fail "staging named" "rc=$rc $(cat "$STUB/out")"; fi
 run --help
-if [ "$rc" -eq 0 ] && grep -q "never latest" "$STUB/out" && grep -q -- "--version X.Y.Z-beta.N" "$STUB/out"; then
-  pass "--help: a beta is never latest, it is named with --version"
+if [ "$rc" -eq 0 ] && grep -q "never latest" "$STUB/out" && grep -q -- "--version X.Y.Z-staging.N" "$STUB/out"; then
+  pass "--help: a staging build is never latest, it is named with --version"
 else fail "help" "rc=$rc $(cat "$STUB/out")"; fi
 # --help under curl | bash: the script has no file to read its header from, so the help is its own text.
 rc=0; env PATH="$base_path" bash -s -- --help <"$script" >"$STUB/out" 2>&1 || rc=$?
 if [ "$rc" -eq 0 ] && grep -q "never latest" "$STUB/out" && grep -q -- "--dir" "$STUB/out"; then pass "--help works piped (bash -s -- --help)"
 else fail "help piped" "rc=$rc $(cat "$STUB/out")"; fi
-# A stable version on the beta channel is refused: the channel follows the version.
-box beta-stable
-run --yes --channel beta --version 0.1.0
-if [ "$rc" -eq 2 ] && nothing_written && grep -q "not a beta" "$STUB/out"; then pass "--channel beta with a stable version: refused"
-else fail "beta with stable version" "rc=$rc $(cat "$STUB/out")"; fi
+# A stable version on the staging channel is refused: the channel follows the version.
+box staging-stable
+run --yes --channel staging --version 0.1.0
+if [ "$rc" -eq 2 ] && nothing_written && grep -q "not a staging build" "$STUB/out"; then pass "--channel staging with a stable version: refused"
+else fail "staging with stable version" "rc=$rc $(cat "$STUB/out")"; fi
 
 # --dir: absolute, not /, no . or .. segments, after the trailing slash is stripped.
 for bad in "//" "/" "/a/../b" "." "" "opt/bullseye" "/opt/./bullseye" "/opt/bullseye/.."; do
@@ -353,10 +353,10 @@ else fail "latest redirect" "rc=$rc $(cat "$STUB/out")"; fi
 box prerelease
 echo 0.2.0-rc.1 >"$STUB/served_version"
 release_json 0.2.0-rc.1 1
-sed -i 's/"channel": "stable"/"channel": "beta"/' "$STUB/release/release.json"
+sed -i 's/"channel": "stable"/"channel": "staging"/' "$STUB/release/release.json"
 sed -i "s/^BULLSEYE_VERSION=.*/BULLSEYE_VERSION=0.2.0-rc.1/" "$STUB/release/env.example"; sums
-run --yes --channel beta --version v0.2.0-rc.1
-if [ "$rc" -eq 0 ] && [ "$(env_value BULLSEYE_VERSION)" = 0.2.0-rc.1 ]; then pass "a named prerelease on beta: pinned"
+run --yes --channel staging --version v0.2.0-rc.1
+if [ "$rc" -eq 0 ] && [ "$(env_value BULLSEYE_VERSION)" = 0.2.0-rc.1 ]; then pass "a named prerelease on staging: pinned"
 else fail "prerelease" "rc=$rc $(cat "$STUB/out")"; fi
 
 # test_updater_yes_sets_compose_profiles: only when the release's compose file has the updater service.
@@ -638,7 +638,7 @@ unsigned_prerelease() {
   rm -f "$STUB/release/SHA256SUMS.sigstore.json"
   echo "$v" >"$STUB/served_version"
   release_json "$v" 1
-  sed -i 's/"channel": "stable"/"channel": "beta"/' "$STUB/release/release.json"
+  sed -i 's/"channel": "stable"/"channel": "staging"/' "$STUB/release/release.json"
   sed -i "s/^BULLSEYE_VERSION=.*/BULLSEYE_VERSION=$v/" "$STUB/release/env.example"; sums
 }
 box signed-prerelease-stripped
@@ -647,11 +647,11 @@ run --yes --version 0.1.0-rc.1
 if [ "$rc" -eq 1 ] && nothing_written && grep -q "must be signed" "$STUB/out" && ! grep -q -- "--skip-signature-check" "$STUB/out"; then
   pass "0.1.0-rc.1 without its bundle: a prerelease of a signed version must be signed too"
 else fail "stripped prerelease" "rc=$rc $(cat "$STUB/out")"; fi
-box signed-beta-stripped
-unsigned_prerelease 0.1.0-beta.2
-run --yes --version 0.1.0-beta.2
-if [ "$rc" -eq 1 ] && nothing_written && grep -q "must be signed" "$STUB/out"; then pass "0.1.0-beta.2 without its bundle: refused"
-else fail "stripped beta" "rc=$rc $(cat "$STUB/out")"; fi
+box signed-staging-stripped
+unsigned_prerelease 0.1.0-staging.2
+run --yes --version 0.1.0-staging.2
+if [ "$rc" -eq 1 ] && nothing_written && grep -q "must be signed" "$STUB/out"; then pass "0.1.0-staging.2 without its bundle: refused"
+else fail "stripped staging" "rc=$rc $(cat "$STUB/out")"; fi
 box unsigned-release
 unsigned_prerelease
 run --yes --version 0.0.9-rc.1

@@ -99,14 +99,14 @@ want="version channel published image digest updaterDigest openvinoDigest cudaDi
 got="$(keys "$work/full.json" | tr -d '\r' | tr '\n' ' ' | sed 's/ $//')"
 if [ "$got" = "$want" ]; then pass "every spec key, in the spec's order, and no other"; else fail "every spec key, in the spec's order, and no other" "got '$got'"; fi
 
-# A prerelease on the beta channel; no updater or GPU image is written as null.
-run beta --version 1.3.0-rc.1 --channel beta --updater-digest none --openvino-digest none --cuda-digest none; rc=$?
-exits "a prerelease on beta" 0 "$rc"
-expect beta version '"1.3.0-rc.1"'
-expect beta channel '"beta"'
-expect beta updaterDigest null
-expect beta openvinoDigest null
-expect beta cudaDigest null
+# A prerelease on the staging channel; no updater or GPU image is written as null.
+run staging --version 1.3.0-staging.7 --channel staging --updater-digest none --openvino-digest none --cuda-digest none; rc=$?
+exits "a prerelease on staging" 0 "$rc"
+expect staging version '"1.3.0-staging.7"'
+expect staging channel '"staging"'
+expect staging updaterDigest null
+expect staging openvinoDigest null
+expect staging cudaDigest null
 
 # A breaking release needs its upgrade notes.
 run breaking-plain --breaking true --notes-file "$work/plain.md"; rc=$?
@@ -134,11 +134,11 @@ printf '%s\n' '{"index":"2"}' >"$work/media-bad.json"
 run bad-media --media-facts "$work/media-bad.json"; rc=$?
 exits "media facts of another shape are refused" 1 "$rc"
 
-# The channel follows the version: a prerelease is beta, a release stable.
+# The channel follows the version: a prerelease is staging, a release stable.
 run stable-rc --version 1.3.0-rc.1; rc=$?
 exits "a prerelease on stable is refused" 1 "$rc"
-run beta-release --channel beta; rc=$?
-exits "a release on beta is refused" 1 "$rc"
+run staging-release --channel staging; rc=$?
+exits "a release on staging is refused" 1 "$rc"
 
 # Every argument is required; each one missing exits 2 and prints nothing on standard output.
 for arg in --version --channel --image --image-digest --updater-digest --openvino-digest --cuda-digest --control-facts --media-facts --compose-file \

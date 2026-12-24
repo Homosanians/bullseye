@@ -42,7 +42,7 @@ if [ "$first" = 'type=semver,pattern={{version}}' ]; then pass "the {{version}} 
 tag_rule() { if grep -qxF -- "$2" <<<"$tags"; then pass "$1"; else fail "$1" "no '$2'"; fi; }
 tag_rule "a release tags X.Y" 'type=semver,pattern={{major}}.{{minor}}'
 tag_rule "a release from 1.0 tags X" "type=semver,pattern={{major}},enable=\${{ !startsWith(github.ref, 'refs/tags/v0.') }}"
-tag_rule "a prerelease tags beta" "type=raw,value=beta,enable=\${{ contains(github.ref_name, '-') && startsWith(github.ref, 'refs/tags/v') }}"
+tag_rule "a prerelease tags staging" "type=raw,value=staging,enable=\${{ contains(github.ref_name, '-') && startsWith(github.ref, 'refs/tags/v') }}"
 tag_rule "main tags edge" 'type=raw,value=edge,enable={{is_default_branch}}'
 tag_rule "main keeps the main alias until 0.2" 'type=raw,value=main,enable={{is_default_branch}}'
 tag_rule "main tags sha-<short>, a release does not" 'type=sha,prefix=sha-,format=short,enable={{is_default_branch}}'
@@ -358,7 +358,7 @@ check "the pull request checks the compose file with an image alone" \
 check "the pull request checks that neither stops with the reason" grep -qF "grep -qF 'Set BULLSEYE_VERSION in .env'" "$pr_workflow"
 
 # A release never becomes latest before its checks: a version tag pushes only its own X.Y.Z (or X.Y.Z-rc.N) at build time, and
-# the moving tags (latest, X.Y, X, beta) follow only after the release job has checked it and written release.json.
+# the moving tags (latest, X.Y, X, staging) follow only after the release job has checked it and written release.json.
 check "the build pushes the chosen tags, not every computed one" grep -qxF '          tags: ${{ steps.push-tags.outputs.tags }}' <<<"$image_job"
 push_step="$(awk '/^      - id: push-tags$/ { on = 1; print; next } on && /^      - / { exit } on' <<<"$image_job")"
 check "a version tag pushes only its own version at build time" grep -qF 'tags="$IMAGE:$VERSION"' <<<"$push_step"
