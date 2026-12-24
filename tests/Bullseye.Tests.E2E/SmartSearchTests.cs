@@ -99,11 +99,11 @@ public class SmartSearchTests(ITestOutputHelper output)
             Assert.True(load.GetProperty("queue").ValueKind == JsonValueKind.Null || load.GetProperty("queue").GetInt32() == 0, load.GetRawText());
             Assert.True(load.GetProperty("skippedPerMinute").ValueKind == JsonValueKind.Null || load.GetProperty("skippedPerMinute").GetDouble() == 0, load.GetRawText());
 
-            // Directly: no read and no scene of the module on the box (the re-index's count of its models names none), and none of the
-            // walks' objects holds an attribute or a vector of it.
+            // Directly: the re-index counts nothing of the module (it names the model chosen for it, used or not), and none of the
+            // walks' objects holds an attribute or a vector of it. The figures above hold no row of its index, a scene's either.
             JsonElement stale = (await admin.SendAsync(HttpMethod.Get, "reindex/stale")).GetProperty("items").EnumerateArray()
                 .Single(item => item.GetProperty("module").GetString() == Module);
-            Assert.True(stale.GetProperty("model").ValueKind == JsonValueKind.Null, stale.GetRawText());
+            Assert.True(stale.GetProperty("hours").GetInt32() == 0 && stale.GetProperty("cameras").GetArrayLength() == 0, stale.GetRawText());
             string[] walked = [.. (await admin.SendAsync(HttpMethod.Get, $"feed?show=detections&limit=100&camera={first}&camera={second}")).GetProperty("items").EnumerateArray()
                 .Select(row => row.GetProperty("objectId")).Where(id => id.ValueKind == JsonValueKind.String).Select(id => id.GetString()!).Distinct()];
             Assert.NotEmpty(walked);

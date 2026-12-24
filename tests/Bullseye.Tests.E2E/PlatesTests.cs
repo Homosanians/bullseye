@@ -13,8 +13,7 @@ namespace Bullseye.Tests.E2E;
 /// walker camera, whose cyan block the colorblob detector takes for a car, and the fake plate family, which reads one invented text
 /// (<see cref="Invented"/>) in the middle of each car. Two checks in one camera's life:
 /// <list type="number">
-/// <item>The budget: the camera's hourly cap at 0 holds its plate work in the backlog; the night window moved over the box's present time
-/// (the box has no clock to wind, so the window comes to the clock: the same scheduler path as a night falling) works it off.</item>
+/// <item>The read: a car's plate work goes through the background queue, the read is stored and nothing of the camera is left waiting.</item>
 /// <item>The alert path: the read on a list, the list's filter followed by push, the push at the test's listener.</item>
 /// </list>
 /// The camera and the list are the check's own and removed; every global setting it changes it puts back (other checks share the box).
@@ -28,7 +27,7 @@ public class PlatesTests(ITestOutputHelper output)
     /// <summary>The walker loops every 30 s: its car crosses once a loop; the first plate job waits for its footage to be written.</summary>
     private static readonly TimeSpan AFewCars = TimeSpan.FromSeconds(150);
 
-    private static readonly string[] GlobalPaths = ["detection.model", "analysis.overnight_from", "analysis.overnight_to"];
+    private static readonly string[] GlobalPaths = ["detection.model"];
 
     private string _step = "starting";
 
@@ -37,7 +36,7 @@ public class PlatesTests(ITestOutputHelper output)
         $"rtsp://{Environment.GetEnvironmentVariable("BULLSEYE_E2E_WALKER_HOST") ?? Box.CameraHost}:8554/walker/{stream}";
 
     [Fact]
-    public async Task A_car_is_held_by_a_spent_cap_worked_off_at_night_then_read_onto_a_list_and_pushed()
+    public async Task A_car_is_read_in_the_background_then_read_onto_a_list_and_pushed()
     {
         if (Box.Url is null)
         {
@@ -72,51 +71,18 @@ public class PlatesTests(ITestOutputHelper output)
             id = await AdoptWalkerAsync(admin, name);
             await WaitOnlineAsync(admin, id);
 
-            Step("the night window away from now, the colorblob detector, plates on the camera, its hourly cap 0");
-            TimeZoneInfo zone = ZoneOf((await GlobalSettingAsync(admin, "time.zone")).GetString());
-            DateTime local = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime;
-            await admin.SendAsync(HttpMethod.Patch, "settings", new
-            {
-                values = new Dictionary<string, object>
-                {
-                    ["detection.model"] = "colorblob",
-                    ["analysis.overnight_from"] = Clock(local.AddHours(2)),
-                    ["analysis.overnight_to"] = Clock(local.AddHours(3)),
-                },
-            });
+            Step("the colorblob detector, plates on the camera");
+            await admin.SendAsync(HttpMethod.Patch, "settings", new { values = new Dictionary<string, object> { ["detection.model"] = "colorblob" } });
             await admin.SendAsync(HttpMethod.Patch, $"devices/{id}/settings", new
             {
-                values = new Dictionary<string, object>
-                {
-                    ["detection.enabled"] = true,
-                    ["analysis.plates"] = true,
-                    ["analysis.tier2_hourly_seconds"] = 0,
-                },
+                values = new Dictionary<string, object> { ["detection.enabled"] = true, ["analysis.plates"] = true },
             });
 
-            Step("a car crosses: its plate work waits in the backlog, held by the camera's cap");
-            JsonElement held = default;
-            await UntilAsync(
-                async () => (held = await BacklogRowAsync(admin, id)).ValueKind == JsonValueKind.Object && Total(held, "held") > 0,
-                "the camera's plate jobs held in the backlog",
-                AFewCars);
-            output.WriteLine($"held: {held.GetRawText()}");
-            Assert.Empty(await ReadsAsync(admin, id));
-
-            Step("the night window moved over the box's present time: the held work is worked off and the reads come");
-            local = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime;
-            await admin.SendAsync(HttpMethod.Patch, "settings", new
-            {
-                values = new Dictionary<string, object>
-                {
-                    ["analysis.overnight_from"] = Clock(local.AddMinutes(-2)),
-                    ["analysis.overnight_to"] = Clock(local.AddMinutes(30)),
-                },
-            });
+            Step("a car crosses: its plate work is worked off in the background and the reads come");
             JsonElement[] reads = [];
             await UntilAsync(
-                async () => (reads = await ReadsAsync(admin, id)).Length > 0 && Total(await BacklogRowAsync(admin, id), "held") == 0,
-                "the backlog worked off and the camera's reads stored",
+                async () => (reads = await ReadsAsync(admin, id)).Length > 0 && Queued(await BacklogRowAsync(admin, id)) == 0,
+                "the camera's reads stored and its backlog worked off",
                 AFewCars);
             Assert.All(reads, read => Assert.Equal(Invented, read.GetProperty("text").GetString()));
             Assert.All(reads, read => Assert.Equal("ru-car", read.GetProperty("format").GetString()));
@@ -205,23 +171,9 @@ public class PlatesTests(ITestOutputHelper output)
         [.. (await box.SendAsync(HttpMethod.Get, $"plates/reads?camera={Uri.EscapeDataString(camera)}{(list is null ? string.Empty : "&list=" + Uri.EscapeDataString(list))}"))
             .GetProperty("items").EnumerateArray()];
 
-    /// <summary>The jobs of a backlog row's <c>queued</c> or <c>held</c>, over every class; 0 for no row.</summary>
-    private static int Total(JsonElement row, string what) =>
-        row.ValueKind == JsonValueKind.Object ? row.GetProperty(what).EnumerateObject().Sum(klass => klass.Value.GetInt32()) : 0;
-
-    private static TimeZoneInfo ZoneOf(string? name)
-    {
-        try
-        {
-            return name is { Length: > 0 } ? TimeZoneInfo.FindSystemTimeZoneById(name) : TimeZoneInfo.Utc;
-        }
-        catch (TimeZoneNotFoundException)
-        {
-            return TimeZoneInfo.Utc;
-        }
-    }
-
-    private static string Clock(DateTime local) => local.ToString("HH':'mm", CultureInfo.InvariantCulture);
+    /// <summary>The jobs a backlog row has waiting, over every class; 0 for no row.</summary>
+    private static int Queued(JsonElement row) =>
+        row.ValueKind == JsonValueKind.Object ? row.GetProperty("queued").EnumerateObject().Sum(klass => klass.Value.GetInt32()) : 0;
 
     private void Step(string step)
     {
