@@ -331,11 +331,15 @@ public sealed class Tier2Dispatcher : BackgroundService
                 continue;
             }
 
-            Task run = RunAsync(job, cancellation);
+            Task run = RunJobAsync(job, cancellation);
             lock (_gate)
             {
                 _inFlight[job.Id] = (job.Module, job.CameraId, job.Klass, run);
             }
+
+            // Told once the task has ended, never from inside it: a pass that came in between would still count the job as running,
+            // start nothing, and leave the next job to the interval.
+            _ = run.ContinueWith(_ => WakeLoop(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 
             await Task.Yield();
         }
@@ -655,18 +659,6 @@ public sealed class Tier2Dispatcher : BackgroundService
 
         Interlocked.Increment(ref _withoutPath);
         ControlLog.Tier2JobWithoutPath(_logger, wire.JobId, wire.Module, wire.CameraId, missing);
-    }
-
-    private async Task RunAsync(Tier2QueuedJob job, CancellationToken cancellation)
-    {
-        try
-        {
-            await RunJobAsync(job, cancellation).ConfigureAwait(false);
-        }
-        finally
-        {
-            WakeLoop();
-        }
     }
 
     private async Task RunJobAsync(Tier2QueuedJob job, CancellationToken cancellation)
