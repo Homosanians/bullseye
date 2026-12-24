@@ -1651,7 +1651,6 @@ export function TimeScroller({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    stopMotion();
     const step = keyStepMs(view, height, labelMin);
     const moves: Record<string, () => void> = {
       ArrowUp: () => {
@@ -1687,6 +1686,9 @@ export function TimeScroller({
     const move = moves[event.key];
     if (!move) return;
     event.preventDefault();
+    // A zoom key goes on from the level the zoom is easing to, as the buttons do: stopping it
+    // first would lose the press before.
+    if (!['+', '=', '-'].includes(event.key)) stopMotion();
     move();
   };
 
