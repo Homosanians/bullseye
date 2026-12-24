@@ -1,4 +1,4 @@
-import { Ellipsis, Server, VideoOff } from 'lucide-react';
+import { Ellipsis } from 'lucide-react';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import type { EventHit } from '../../api/types';
 import { cx } from '../../components/cx';
@@ -17,7 +17,9 @@ import { liveHref } from '../liveAddress';
 import { useDismiss } from '../useDismiss';
 import {
   accessOf,
+  asksPicture,
   durationWords,
+  emptyGlyphOf,
   keptObjectOf,
   endedWords,
   kindWords,
@@ -56,18 +58,19 @@ export function Slot({
   /** The event's clip while its hover preview plays (`useHoverPreview`). */
   preview?: PreviewClip | null;
 }) {
-  const still = useEventStill(hit.event, keptObjectOf(hit));
+  const keptOf = keptObjectOf(hit);
+  const still = useEventStill(hit.event, keptOf);
   const plays = access === 'play';
   // The camera and the time are written beside it, so an empty slot says neither again.
   return (
     <StillImage
       cameraName={cameraName}
       time={formatClock(hit.event.start, { seconds: true })}
-      {...(plays && still ? { still } : {})}
+      {...(asksPicture(access, keptOf) && still ? { still } : {})}
       preview={preview}
       timeChip={plays}
       overlaid
-      emptyGlyph={access === 'no-camera' ? Server : VideoOff}
+      emptyGlyph={emptyGlyphOf(access)}
       className={cx(
         styles.rowPicture,
         plays && hoverGrowth.hoverGrowPicture,

@@ -245,11 +245,14 @@ In Playback the row is the speaker, the step back, play/pause, the step forward,
 ## Pictures of events without footage
 
 An event's picture is cut from the recording. If nothing was recorded at that moment, for example
-because the camera was offline, Bullseye shows the picture it kept of the detected object, with a
-crossed-out camera before the time. If it kept none, the tile is dark with an icon.
+because the camera was offline or does not record, the Events page shows the picture Bullseye kept
+of the detected object, with a crossed-out camera on it. If it kept none, the tile is dark with an
+icon. The timeline, and the events at the top of Live on a phone, show only pictures from the recording.
 
-Kept pictures are deleted with the footage of their time, so an event older than the camera's
-footage has a dark tile.
+Kept pictures are deleted once they are older than the camera's oldest low quality footage (its high
+quality footage, if it records no low quality). So if low quality is kept for a shorter time, an
+event can have high quality footage and no kept picture. The pictures of a camera with no footage
+stay. When all kept pictures together reach their size limit, the oldest are deleted first.
 
 ## The event player
 

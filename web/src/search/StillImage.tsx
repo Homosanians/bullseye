@@ -1,5 +1,5 @@
 import { ImageOff, VideoOff, type LucideIcon } from 'lucide-react';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '../components/Icon';
 import { Skeleton } from '../components/Skeleton';
@@ -95,7 +95,12 @@ export function StillImage({
   const { t } = useTranslation('core');
   const slot = useRef<HTMLSpanElement>(null);
   const own = useStill(still?.url ?? null, slot);
-  const none = own?.kind === 'none' && own.reason === 'no-recording';
+  // Asked again when it scrolls back, a busy recorder says nothing new: what was not recorded stays so.
+  const [unrecorded, setUnrecorded] = useState<string | null>(null);
+  if (still && own?.kind === 'none' && own.reason === 'no-recording' && unrecorded !== still.url) {
+    setUnrecorded(still.url);
+  }
+  const none = still !== undefined && unrecorded === still.url && own?.kind !== 'picture';
   // No recording of the moment: the picture kept of its object, the skeleton staying until it answers.
   const keptUrl = none ? (still?.keptUrl ?? null) : null;
   const kept = useStill(keptUrl, slot);
@@ -109,6 +114,8 @@ export function StillImage({
     const said = words ?? clockWords;
     const minute = minuteWords ?? (words === undefined ? clockMinute : null);
     const shown = timeChip ? stillTimeOf(result, still.atMs, said, still.eventMs) : null;
+    // When a kept picture was taken is not known: its chip says only what it is.
+    const sentence = none ? t('still.noRecording') : shown?.sentence;
     const noVideo = none && (
       <span className={styles.stillNoVideo} data-still-no-video="" aria-hidden="true">
         <Icon icon={VideoOff} size="sm" />
@@ -140,12 +147,12 @@ export function StillImage({
           // picture of another moment is, is its title and is said to a screen reader.
           <span
             className={styles.stillCaption}
-            title={shown.sentence}
+            title={sentence}
             data-still-caption=""
             data-still-off={shown.offMs === null ? undefined : ''}
             data-still-minute={minute === null ? undefined : ''}
           >
-            <span className="sr-only">{shown.sentence}</span>
+            <span className="sr-only">{sentence}</span>
             <span className={styles.stillTimeShown} aria-hidden="true">
               {noVideo}
               <span className={styles.stillTimeWords}>{said(shown.shownMs)}</span>

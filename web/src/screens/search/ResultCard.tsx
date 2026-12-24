@@ -1,4 +1,3 @@
-import { Server, VideoOff } from 'lucide-react';
 import { cx } from '../../components/cx';
 import { EventGlyph } from '../../events/EventGlyph';
 import { isDrawnSource, kindLook } from '../../events/eventKinds';
@@ -12,7 +11,9 @@ import { formatPercent } from '../format';
 import type { ResultProps } from './ResultRow';
 import {
   accessOf,
+  asksPicture,
   durationWords,
+  emptyGlyphOf,
   endedWords,
   keptObjectOf,
   kindWords,
@@ -38,7 +39,8 @@ export function ResultCard({
   const owned = useModuleOwns(event.source, event.kind);
   const confidence = owned ? null : details.confidence;
   const access = accessOf(hit);
-  const still = useEventStill(event, keptObjectOf(hit));
+  const keptOf = keptObjectOf(hit);
+  const still = useEventStill(event, keptOf);
   // After a dwell, the grown picture loops the event's action.
   const preview = useHoverPreview(access === 'play' ? event : null, { also: growHandlers });
   const look = isDrawnSource(event.source) ? kindLook(event.source, event.kind) : null;
@@ -63,10 +65,10 @@ export function ResultCard({
       <StillImage
         cameraName={name}
         time={time}
-        {...(access === 'play' && still ? { still } : {})}
+        {...(asksPicture(access, keptOf) && still ? { still } : {})}
         preview={preview.clip}
         overlaid
-        emptyGlyph={access === 'no-camera' ? Server : VideoOff}
+        emptyGlyph={emptyGlyphOf(access)}
       />
       <span className={styles.cardKind} aria-hidden="true">
         {look && <EventGlyph look={look} />}

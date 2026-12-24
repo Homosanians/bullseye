@@ -1,3 +1,4 @@
+import { ImageOff, Server, VideoOff, type LucideIcon } from 'lucide-react';
 import type { EventClass, EventHit } from '../../api/types';
 import type { EventSearchState } from './searchAddress';
 import {
@@ -97,13 +98,27 @@ export function accessOf(hit: Pick<EventHit, 'event' | 'footage'>): ResultAccess
 
 /**
  * The object a result is about, whose kept picture may stand in for footage that is not there; null
- * for none. A feed row says itself whether a picture was kept, so one without is never asked for.
+ * for none. A feed row says itself whether a picture was kept, so one without is never asked for; elsewhere the server names the object only when one is kept.
  */
 export function keptObjectOf(hit: Pick<EventHit, 'details' | 'feedRow'>): string | null {
   if (hit.feedRow !== undefined) {
     return hit.feedRow.bestFrame === undefined ? null : hit.feedRow.objectId;
   }
-  return hit.details.objectId ?? null;
+  return hit.details.keptPictureOf ?? null;
+}
+
+/**
+ * Whether a result's picture is asked for: when it plays, and when its footage is gone (or its
+ * camera never recorded) and a picture of its object is kept.
+ */
+export function asksPicture(access: ResultAccess, keptOf: string | null): boolean {
+  return access === 'play' || (access === 'expired' && keptOf !== null);
+}
+
+/** The glyph of a result with no picture; a moment that was not recorded draws its own (`StillImage`). */
+export function emptyGlyphOf(access: ResultAccess): LucideIcon {
+  if (access === 'no-camera') return Server;
+  return access === 'play' ? ImageOff : VideoOff;
 }
 
 /** Why a result cannot be played, in full words; null when it can. */
