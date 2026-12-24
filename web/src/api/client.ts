@@ -10,6 +10,7 @@ import {
   isIntelligenceStatus,
   isModelCard,
   isModelLibrary,
+  isModelLinkProgress,
   isModelTest,
   isSystemMetrics,
   isSystemCodecs,
@@ -194,6 +195,8 @@ import type {
   IntelligenceStatus,
   ModelCard,
   ModelLibrary,
+  ModelLinkProgress,
+  ModelLinkRequest,
   ModelTest,
   AlertRule,
   AlertRuleDraft,
@@ -870,6 +873,10 @@ export interface ApiClient {
   /** Starts a catalogue model's download from the catalogue's own address. */
   downloadModel(name: string): Promise<void>;
   stopModelDownload(name: string): Promise<void>;
+  /** Fetches a custom model from an https link; `getModelLink` says how it goes. */
+  linkModel(name: string, request: ModelLinkRequest): Promise<void>;
+  getModelLink(name: string): Promise<ModelLinkProgress>;
+  stopModelLink(name: string): Promise<void>;
   /** Uploads a model's file; a name the catalogue does not have needs the custom model's `family`. */
   uploadModel(name: string, file: Blob, family?: string, signal?: AbortSignal): Promise<ModelCard>;
   confirmModel(name: string): Promise<void>;
@@ -1221,6 +1228,9 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET intelligence/models': isModelLibrary,
   'POST intelligence/models/{name}/download': null,
   'DELETE intelligence/models/{name}/download': null,
+  'POST intelligence/models/{name}/link': null,
+  'GET intelligence/models/{name}/link': isModelLinkProgress,
+  'DELETE intelligence/models/{name}/link': null,
   'PUT intelligence/models/{name}': isModelCard,
   'POST intelligence/models/{name}/confirm': null,
   'DELETE intelligence/models/{name}': null,
@@ -2301,6 +2311,15 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     stopModelDownload(name) {
       return call('DELETE intelligence/models/{name}/download', name, undefined);
+    },
+    linkModel(name, request) {
+      return call('POST intelligence/models/{name}/link', name, request);
+    },
+    getModelLink(name) {
+      return call('GET intelligence/models/{name}/link', name, undefined);
+    },
+    stopModelLink(name) {
+      return call('DELETE intelligence/models/{name}/link', name, undefined);
     },
     uploadModel(name, file, family, signal) {
       return call(

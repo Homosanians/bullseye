@@ -138,6 +138,12 @@ function reasonWords(t: T, reason: string | undefined): string | null {
       return t('modelLibrary.reasonBusy');
     case 'CutOff':
       return t('modelLibrary.reasonCutOff');
+    case 'BadLink':
+      return t('modelLibrary.reasonBadLink');
+    case 'NoAnswer':
+      return t('modelLibrary.reasonNoAnswer');
+    case 'NotAFile':
+      return t('modelLibrary.reasonNotAFile');
     default:
       return null;
   }
@@ -1134,6 +1140,27 @@ async function pictureRows(
 }
 
 /** Add a custom model: its name, its output format and its file; then a test on a picture; then the confirmation. */
+/** Waits, or less when the signal says to stop. */
+const wait = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+
+/** The server did not get the file of a link: why, as the library's code. */
+class LinkFailed extends Error {
+  constructor(readonly reason: string | null) {
+    super('The link was not fetched');
+  }
+}
+
 function CustomModelDialog({
   families,
   testing,
@@ -1151,11 +1178,15 @@ function CustomModelDialog({
   const failures = useSaveFailures();
   const [name, setName] = useState('');
   const [family, setFamily] = useState(families[0] ?? '');
+  const [from, setFrom] = useState<'file' | 'link'>('file');
   const [file, setFile] = useState<File | null>(null);
+  const [link, setLink] = useState('');
+  /** The share of a link's file that has come; null while its size is not known. */
+  const [percent, setPercent] = useState<number | null>(null);
   const [uploaded, setUploaded] = useState<string | null>(testing?.name ?? null);
   const [busy, setBusy] = useState<'upload' | 'test' | 'confirm' | 'discard' | null>(null);
   const [result, setResult] = useState<{ url: string; test: ModelTest } | null>(null);
-  // Closing the dialog stops an upload on its way.
+  // Closing the dialog stops an upload or a download on its way.
   const aborts = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
@@ -1200,9 +1231,29 @@ function CustomModelDialog({
       },
       (error: unknown) => {
         setBusy(null);
-        failures.fail(key, label, modelReason(t, error));
+        failures.fail(
+          key,
+          label,
+          error instanceof LinkFailed
+            ? (reasonWords(t, error.reason ?? undefined) ?? t('modelLibrary.reasonNoAnswer'))
+            : modelReason(t, error),
+        );
       },
     );
+  };
+
+  /** Fetches the link and waits until the server has the file, or says why it has not. */
+  const fetchLink = async (chosen: string, signal: AbortSignal) => {
+    await api.linkModel(chosen, { url: link.trim(), family });
+    while (!signal.aborted) {
+      const now = await api.getModelLink(chosen);
+      if (now.state === 'done') return;
+      if (now.state === 'failed') throw new LinkFailed(now.reason);
+      setPercent(now.total === null ? null : Math.floor((now.done / now.total) * 100));
+      await wait(MODEL_LIBRARY_FAST_MS, signal);
+    }
+    // The dialog closed: the server need not go on. It may have ended meanwhile, which is no failure.
+    await api.stopModelLink(chosen).catch(() => undefined);
   };
 
   const title =
@@ -1245,17 +1296,49 @@ function CustomModelDialog({
             )}
           </Group>
           <Group label={t('modelLibrary.file')}>
-            <div className={styles.fileRow}>
-              {pick.picker}
-              <Button type="button" onClick={pick.open}>
-                {t('modelLibrary.chooseFile')}
-              </Button>
-              {file && (
-                <span className={styles.hint}>
-                  {t('modelLibrary.chosen', { size: formatBytes(file.size) })}
-                </span>
-              )}
-            </div>
+            <SegmentedControl
+              label={t('modelLibrary.file')}
+              options={[
+                {
+                  value: 'file',
+                  label: t('modelLibrary.fromFile'),
+                  disabled: busy === 'upload',
+                },
+                {
+                  value: 'link',
+                  label: t('modelLibrary.fromLink'),
+                  disabled: busy === 'upload',
+                },
+              ]}
+              value={from}
+              onChange={setFrom}
+            />
+            {from === 'link' ? (
+              <TextInput
+                label={t('modelLibrary.link')}
+                labelAfter={
+                  <InfoTip about={t('modelLibrary.link')}>{t('modelLibrary.linkHint')}</InfoTip>
+                }
+                type="url"
+                value={link}
+                disabled={busy === 'upload'}
+                onChange={(event) => {
+                  setLink(event.target.value);
+                }}
+              />
+            ) : (
+              <div className={styles.fileRow}>
+                {pick.picker}
+                <Button type="button" onClick={pick.open}>
+                  {t('modelLibrary.chooseFile')}
+                </Button>
+                {file && (
+                  <span className={styles.hint}>
+                    {t('modelLibrary.chosen', { size: formatBytes(file.size) })}
+                  </span>
+                )}
+              </div>
+            )}
           </Group>
         </Groups>
       ) : (
@@ -1316,12 +1399,26 @@ function CustomModelDialog({
               type="button"
               variant="primary"
               block
-              disabled={file === null || name.trim() === ''}
+              disabled={(from === 'file' ? file === null : link.trim() === '') || name.trim() === ''}
               busy={busy === 'upload'}
               saveFailure={failures.of('upload')}
               onClick={() => {
-                if (file === null) return;
                 const chosen = name.trim();
+                if (from === 'link') {
+                  const controller = new AbortController();
+                  aborts.current = controller;
+                  setPercent(null);
+                  run(
+                    'upload',
+                    t('modelLibrary.download'),
+                    () => fetchLink(chosen, controller.signal),
+                    () => {
+                      setUploaded(chosen);
+                    },
+                  );
+                  return;
+                }
+                if (file === null) return;
                 if (file.size > MODEL_MAX_FILE_BYTES) {
                   failures.fail(
                     'upload',
@@ -1342,7 +1439,11 @@ function CustomModelDialog({
                 );
               }}
             >
-              {t('modelLibrary.upload')}
+              {from === 'file'
+                ? t('modelLibrary.upload')
+                : busy === 'upload' && percent !== null
+                  ? t('modelLibrary.installingFigure', { percent })
+                  : t('modelLibrary.download')}
             </Button>
           </>
         ) : (
@@ -1391,8 +1492,8 @@ function CustomModelDialog({
  * says its name, version and output format, its use, its state, its size and its main action; it
  * opens onto what it does, its licence, its speed and Remove. Never a file name. A model is installed
  * from its row, or its file uploaded when it has no download; the one the cameras use is chosen here
- * (`detection.model`), after one confirmation. "Add a custom model" uploads one, tests it on a
- * picture, then adds it.
+ * (`detection.model`), after one confirmation. "Add a custom model" takes one from a file or a
+ * link, tests it on a picture, then adds it.
  */
 /** A group's model families, space-separated, as `data-model-families` holds them for a link to land on. */
 const familiesOf = (models: readonly ModelCard[]) =>
@@ -1690,7 +1791,6 @@ export function ModelLibrarySection({
         detector && library !== null && library.customFamilies.length > 0 ? (
           <Button
             type="button"
-            variant="text"
             onClick={() => {
               setAdding('new');
             }}

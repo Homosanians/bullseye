@@ -30,8 +30,12 @@ example `embed-text` for Smart search's text model). Nothing is downloaded until
 installs it; see [First run: install the text model](./smart-search.md#first-run-install-the-text-model).
 
 An administrator can also add a detector model of their own with **Add a custom model**: an ONNX
-file in a YOLO or DETR output format, tried once on a picture from one of your cameras before it is
-added to the library.
+file in a YOLO or DETR output format, of at most 512 MB, tried once on a picture from one of your
+cameras before it is added to the library. The file comes from the device you are using, or **From a
+link**: the server downloads it from an https address that anyone can open. The page of a file on
+Hugging Face or GitHub works as its link. A link that carries a login, or that leads to an address
+inside your own network, is refused. A model that has to be converted to ONNX first cannot be added
+from its repository.
 
 ## The detector
 

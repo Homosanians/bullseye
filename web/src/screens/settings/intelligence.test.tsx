@@ -980,6 +980,63 @@ test('a custom model is uploaded with its output format, then waits for its test
   expect(lastWrite(writes, 'DELETE intelligence/models/my-yard')).toBeDefined();
 });
 
+test('a custom model comes from a link, its figure on the button, then waits for its test', async () => {
+  window.location.hash = '#/settings/intelligence/models';
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  const library = await screen.findByRole('region', { name: 'Models' });
+  await user.click(await within(library).findByRole('button', { name: 'Add a custom model' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add a custom model' });
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'my-yard');
+  await user.click(within(dialog).getByRole('radio', { name: 'YOLO' }));
+  await user.click(within(dialog).getByRole('radio', { name: 'From a link' }));
+  const download = within(dialog).getByRole('button', { name: 'Download' });
+  expect(download).toBeDisabled();
+  const field = within(dialog).getByRole('textbox', { name: 'Link to the ONNX file' });
+
+  // Refused at once: the reason is on the button and the dialog keeps what was typed.
+  await user.type(field, 'http://example.com/yard.onnx');
+  await user.click(download);
+  await waitFor(() => {
+    expect(download).toHaveAttribute('title', 'Use an https link with no login in it.');
+  });
+  await user.clear(field);
+  await user.type(field, 'https://example.com/yard.onnx');
+  await user.click(download);
+  await waitFor(() => {
+    expect(download).toHaveTextContent(/^\d+%$/);
+  });
+
+  await screen.findByRole('dialog', { name: 'Test my-yard on a picture' }, { timeout: 15_000 });
+  expect(lastWrite(writes, 'POST intelligence/models/my-yard/link')).toContain(
+    '"url":"https://example.com/yard.onnx"',
+  );
+}, 20_000);
+
+test('closing the dialog stops the download of a link', async () => {
+  window.location.hash = '#/settings/intelligence/models';
+  const user = userEvent.setup();
+  const { writes } = renderPage();
+  const library = await screen.findByRole('region', { name: 'Models' });
+  await user.click(await within(library).findByRole('button', { name: 'Add a custom model' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add a custom model' });
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'my-yard');
+  await user.click(within(dialog).getByRole('radio', { name: 'From a link' }));
+  await user.type(
+    within(dialog).getByRole('textbox', { name: 'Link to the ONNX file' }),
+    'https://example.com/yard.onnx',
+  );
+  await user.click(within(dialog).getByRole('button', { name: 'Download' }));
+  await waitFor(() => {
+    expect(lastWrite(writes, 'POST intelligence/models/my-yard/link')).toBeDefined();
+  });
+  await within(dialog).findByRole('button', { name: /^\d+%$/ });
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => {
+    expect(lastWrite(writes, 'DELETE intelligence/models/my-yard/link')).toBeDefined();
+  });
+});
+
 test('a camera shedding more than a tenth of its frames gets the camera motion suggestion', async () => {
   const user = userEvent.setup();
   const { writes } = renderPage((status) => ({

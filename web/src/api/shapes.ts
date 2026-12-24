@@ -11,9 +11,11 @@ import {
   type ModeToken,
   type ModeTokenCreated,
   type SuggestedSetupResult,
+  MODEL_LINK_STATES,
   MODEL_STATES,
   type ModelCard,
   type ModelLibrary,
+  type ModelLinkProgress,
   type ModelTest,
   CLOCK_STATES,
   DEVICE_KINDS,
@@ -2161,6 +2163,16 @@ export const isRuleMute = (value: unknown): value is { mutedUntil: string } =>
 
 const INTELLIGENCE_DEVICES = ['cuda', 'openvino-gpu', 'openvino-cpu', 'cpu', 'fake'] as const;
 const WAKE_VALUES = ['always', 'motion', 'camera_events', 'sound'] as const;
+
+export function isModelLinkProgress(value: unknown): value is ModelLinkProgress {
+  return (
+    isRecord(value) &&
+    isOneOf(MODEL_LINK_STATES, value.state) &&
+    isNumber(value.done) &&
+    isNullable(isNumber)(value.total) &&
+    isNullable(isString)(value.reason)
+  );
+}
 
 export function isModelCard(value: unknown): value is ModelCard {
   return (

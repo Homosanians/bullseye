@@ -3173,6 +3173,14 @@ export interface ApiRoutes {
   /** Stops a running download (204). 404. */
   'DELETE intelligence/models/{name}/download': Route<undefined, undefined>;
   /**
+   * Fetches a custom model from an https link (202); `GET` shows how it goes and how it ended, and the
+   * model then waits for its confirmation as an uploaded one does. 409, 422, 507 (`reason`).
+   */
+  'POST intelligence/models/{name}/link': Route<ModelLinkRequest, undefined>;
+  'GET intelligence/models/{name}/link': Route<undefined, ModelLinkProgress>;
+  /** Stops it (204). 404. */
+  'DELETE intelligence/models/{name}/link': Route<undefined, undefined>;
+  /**
    * An upload, the body the file (`application/octet-stream`). A catalogue model's file must have the
    * catalogue's hash; another name adds a custom model of the query's `family`, which waits for its
    * confirmation. 404; 409; 413; 422; 507.
@@ -3755,6 +3763,10 @@ export const MODEL_LIBRARY_REASONS = [
   'NoSpace',
   'Busy',
   'CutOff',
+  'BadLink',
+  'NoAnswer',
+  'NotAFile',
+  'Stopped',
 ] as const;
 export type ModelLibraryReason = (typeof MODEL_LIBRARY_REASONS)[number];
 /** The largest model file the box takes (`ModelLimits.MaxFileBytes`): a larger one is refused before a byte goes. */
@@ -3762,6 +3774,25 @@ export const MODEL_MAX_FILE_BYTES = 512 * 1024 * 1024;
 /** The longest side of a test picture, and its most pixels. */
 export const MODEL_TEST_MAX_SIDE = 1280;
 export const MODEL_TEST_MAX_PIXELS = 1280 * 960;
+
+/** A custom model to fetch: the link to its file, and its output format. */
+export interface ModelLinkRequest {
+  url: string;
+  family: string;
+}
+
+export const MODEL_LINK_STATES = ['downloading', 'done', 'failed'] as const;
+
+/** How the download of a link stands. */
+export interface ModelLinkProgress {
+  state: (typeof MODEL_LINK_STATES)[number];
+  /** Bytes so far. */
+  done: number;
+  /** The file's size, when the source says it. */
+  total: number | null;
+  /** Why it failed, a `ModelLibraryReason`; null otherwise. */
+  reason: string | null;
+}
 
 /** One model of the library. Codes, never prose: the page says them in its own words. */
 export interface ModelCard {
@@ -4493,6 +4524,9 @@ export const PHASE_1D_ROUTES = [
   'GET intelligence/models',
   'POST intelligence/models/{name}/download',
   'DELETE intelligence/models/{name}/download',
+  'POST intelligence/models/{name}/link',
+  'GET intelligence/models/{name}/link',
+  'DELETE intelligence/models/{name}/link',
   'PUT intelligence/models/{name}',
   'POST intelligence/models/{name}/confirm',
   'DELETE intelligence/models/{name}',
