@@ -314,6 +314,11 @@ public class ReplayServiceTests
         ReplayRig.Until(() => Snapshot(rig).Count == 2, "the first words");
         for (int beat = 3; beat <= 4; beat++)
         {
+            // A word is written before the wait for the next one is set: time moved on in between would fire nothing, and that word would never come.
+            while (await time.NextDelayAsync() != ReplayLimits.ProgressEvery)
+            {
+            }
+
             time.Advance(ReplayLimits.ProgressEvery);
             int expected = beat;
             ReplayRig.Until(() => Snapshot(rig).Count == expected, $"word {expected}");
