@@ -316,8 +316,8 @@ public enum UpdateChannel
     /// <summary>Releases only, <c>vX.Y.Z</c>.</summary>
     Stable,
 
-    /// <summary>Releases and prereleases, <c>vX.Y.Z-rc.N</c> or <c>-beta.N</c>.</summary>
-    Beta,
+    /// <summary>Releases and prereleases: the builds of <c>main</c>, <c>vX.Y.Z-staging.N</c>, and any <c>vX.Y.Z-rc.N</c>.</summary>
+    Staging,
 }
 
 /// <summary>When a live tile shows the camera name and its status.</summary>

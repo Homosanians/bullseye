@@ -17,7 +17,7 @@ public sealed record UpdateOutcome(string Id, string State, string? From, string
 /// spring change) opens when the clock jumps past it; a start the clock passes twice (the autumn change) opens the first time, and the hour
 /// is an hour of real time, so the window comes once that night.</item>
 /// <item>It installs only a release <b>Update now</b> could (one click: the installed compose contract, not breaking, no earlier release
-/// needed first, the updater there), on the chosen channel (a prerelease only on beta), never a development build, and never a version an
+/// needed first, the updater there), on the chosen channel (a prerelease only on staging), never a development build, and never a version an
 /// update on this server ended <c>rolled-back</c> on, whoever asked. <c>interrupted</c> changed nothing, so it is tried again.</item>
 /// </list>
 /// </summary>
@@ -50,7 +50,7 @@ public static class UpdateWindow
 
     /// <summary>
     /// Whether the schedule may ask for <paramref name="offer"/>: one click, not breaking, a release version (no commit, not a
-    /// development build), a prerelease only on the beta channel, and never a version rolled back on this server.
+    /// development build), a prerelease only on the staging channel, and never a version rolled back on this server.
     /// </summary>
     public static bool MayAutoInstall(UpdateOfferModel offer, UpdateChannel channel, IReadOnlyList<UpdateOutcome> history)
     {
@@ -59,7 +59,7 @@ public static class UpdateWindow
         if (!offer.OneClick || offer.Breaking
             || !ProductVersion.TryParse(offer.Version, out ProductVersion version) || version.Commit is not null
             || version is { Major: 0, Minor: 0, Patch: 0, Prerelease: not null }
-            || (version.Prerelease is not null && channel != UpdateChannel.Beta))
+            || (version.Prerelease is not null && channel != UpdateChannel.Staging))
         {
             return false;
         }

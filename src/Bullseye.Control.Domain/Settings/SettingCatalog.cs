@@ -621,17 +621,17 @@ public static class SettingCatalog
         SettingPaths.UpdatesCheck, GlobalOnly, "on/off", "Ask GitHub now and then whether a newer release is out. It reads the list of releases and the newest one's release.json, and sends nothing about this server but its version. Off: no request leaves the server for this.");
 
     public static SettingInfo UpdatesChannel { get; } = new(
-        SettingPaths.UpdatesChannel, GlobalOnly, "channel", "Which releases are offered: stable (releases only) or beta (prereleases too).");
+        SettingPaths.UpdatesChannel, GlobalOnly, "channel", "Which releases are offered: stable (releases only) or staging (the newest builds of main too).");
 
     public static SettingInfo UpdatesCheckInterval { get; } = new(
         SettingPaths.UpdatesCheckInterval, GlobalOnly, "seconds", "How often the version check asks, 1 hour to 7 days.");
 
     // Automatic updates: off unless an admin turns it on, and global only, like every updates.* setting.
     public static SettingInfo UpdatesAuto { get; } = new(
-        SettingPaths.UpdatesAuto, GlobalOnly, "off, notify or install", "What Bullseye does about a new release. Notify (the default): admins are told it is out. Install: also installs it by itself, in the window, through the updater, once it has been out updates.min_age_days: only one Update now could install (same compose file, not breaking), on the chosen channel, never a version rolled back on this server. Off: admins are not told; an update runs only when an admin asks.");
+        SettingPaths.UpdatesAuto, GlobalOnly, "off, notify or install", "What Bullseye does about a new release. Notify (the default): admins are told it is out. Install: also installs it by itself, in the window, through the updater, once it has been out updates.min_age_days (on staging without that wait): only one Update now could install (same compose file, not breaking), on the chosen channel, never a version rolled back on this server. Off: admins are not told; an update runs only when an admin asks.");
 
     public static SettingInfo UpdatesMinAgeDays { get; } = new(
-        SettingPaths.UpdatesMinAgeDays, GlobalOnly, "days", "How many days a release must have been out before automatic updates install it, 0 to 30. Update now never waits.");
+        SettingPaths.UpdatesMinAgeDays, GlobalOnly, "days", "How many days a release must have been out before automatic updates install it, 0 to 30. Update now and the staging channel never wait.");
 
     public static SettingInfo UpdatesWindow { get; } = new(
         SettingPaths.UpdatesWindow, GlobalOnly, "HH:MM", "When automatic updates may start, in the server's time zone; the window lasts one hour, and one update is asked for at most in each.");

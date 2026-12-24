@@ -46,7 +46,7 @@ public enum AutoUpdatePass
 
 /// <summary>
 /// Automatic updates. Only with <c>updates.auto</c> set to install (notify, the
-/// default, only tells; off does neither), and only once the release has been out <c>updates.min_age_days</c>. Every
+/// default, only tells; off does neither), and only once the release has been out <c>updates.min_age_days</c> (the staging channel does not wait). Every
 /// <see cref="Interval"/>, in the window (<see cref="UpdateWindow"/>), it writes the request <b>Update now</b> writes, with
 /// <c>requestedBy: schedule</c>, through <see cref="UpdaterLink.Request"/>: the updater checks the release again (its signature, its
 /// compose contract, a version it rolled back) and refuses what it would refuse from an admin. The schedule asks only while the updater is
@@ -273,8 +273,10 @@ public sealed partial class AutoUpdate : BackgroundService
             return AutoUpdatePass.NotAllowed;
         }
 
-        // Out long enough (updates.min_age_days), by the date its release.json gives; no date known, no install.
-        if (offer.Published is not { } published || now - published < TimeSpan.FromDays(Math.Max(0, settings.MinAgeDays)))
+        // Out long enough (updates.min_age_days), by the date its release.json gives; no date known, no install. Staging does not wait:
+        // only its newest build is offered, and a new one comes with each merge, so one would seldom grow old enough.
+        int minAgeDays = settings.Channel == UpdateChannel.Staging ? 0 : Math.Max(0, settings.MinAgeDays);
+        if (offer.Published is not { } published || now - published < TimeSpan.FromDays(minAgeDays))
         {
             return AutoUpdatePass.TooNew;
         }

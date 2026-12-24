@@ -1832,7 +1832,7 @@ export function isUpdates(value: unknown): value is Updates {
     isRecord(value) &&
     isString(value.running) &&
     isNullable(isString)(value.note) &&
-    (value.channel === 'stable' || value.channel === 'beta') &&
+    (value.channel === 'stable' || value.channel === 'staging') &&
     isBoolean(value.check) &&
     isNullable(isString)(value.lastCheck) &&
     (value.lastCheckResult === null ||

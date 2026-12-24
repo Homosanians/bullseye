@@ -1378,8 +1378,9 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     levels: GLOBAL,
     fallback: SETTING_DEFAULTS['updates.channel'] ?? null,
     unit: 'channel',
-    description: 'Which releases are offered: stable (releases only) or beta (prereleases too).',
-    check: oneOf(['stable', 'beta']),
+    description:
+      'Which releases are offered: stable (releases only) or staging (the newest builds of main too).',
+    check: oneOf(['stable', 'staging']),
   },
   {
     path: 'updates.check_interval',
@@ -1395,7 +1396,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['updates.auto'] ?? null,
     unit: 'off, notify or install',
     description:
-      'What Bullseye does about a new release. Notify (the default): admins are told it is out. Install: also installs it by itself, in the window, through the updater, once it has been out updates.min_age_days: only one Update now could install (same compose file, not breaking), on the chosen channel, never a version rolled back on this server. Off: admins are not told; an update runs only when an admin asks.',
+      'What Bullseye does about a new release. Notify (the default): admins are told it is out. Install: also installs it by itself, in the window, through the updater, once it has been out updates.min_age_days (on staging without that wait): only one Update now could install (same compose file, not breaking), on the chosen channel, never a version rolled back on this server. Off: admins are not told; an update runs only when an admin asks.',
     check: oneOf(['off', 'notify', 'install']),
   },
   {
@@ -1413,7 +1414,7 @@ export const MOCK_SETTINGS: readonly MockSetting[] = [
     fallback: SETTING_DEFAULTS['updates.min_age_days'] ?? null,
     unit: 'days',
     description:
-      'How many days a release must have been out before automatic updates install it, 0 to 30. Update now never waits.',
+      'How many days a release must have been out before automatic updates install it, 0 to 30. Update now and the staging channel never wait.',
     check: between(0, 30, true, ' days'),
   },
 ];
