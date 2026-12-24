@@ -35,7 +35,8 @@ check "staging builds share one queue, every other ref has its own" grep -qxF \
 if [ "$(grep -c 'ghcr\.io/' <<<"$code")" -eq 1 ]; then pass "no other literal image path"; else fail "no other literal image path"; fi
 
 # Every action pinned to a full commit, not a tag that can move.
-unpinned="$(grep -E '^[[:space:]-]*uses:' <<<"$code" | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)"
+# A workflow of this repository (./.github/workflows/...) is read from the same commit, so it has nothing to pin.
+unpinned="$(grep -E '^[[:space:]-]*uses:' <<<"$code" | grep -vE '@[0-9a-f]{40}([[:space:]]|$)|uses: \./\.github/workflows/' || true)"
 if [ -z "$unpinned" ]; then pass "every action is pinned by commit"; else fail "every action is pinned by commit" "$unpinned"; fi
 
 # The tag rules, in the metadata action's "tags: |" block. The semver {{version}} entry stays first: latest=auto
@@ -267,7 +268,7 @@ if [ "$(grep -c 'id-token: write' <<<"$code")" -eq 2 ] && grep -qx '      id-tok
 # release: the draft, with the assets and, once public, the signature; a public release is never drafted unsigned.
 release_job="$(job release)"
 if [ -n "$release_job" ]; then pass "there is a release job"; else fail "there is a release job"; fi
-check "the draft follows the assets and their signature" grep -qx '    needs: \[release-assets, release-sign, sign\]' <<<"$release_job"
+check "the draft follows the assets and their signature" grep -qx '    needs: \[release-assets, release-sign, sign, checks\]' <<<"$release_job"
 release_if="$(grep -m1 '^    if:' <<<"$release_job")"
 check "the draft needs the assets made" grep -qF "needs.release-assets.result == 'success'" <<<"$release_if"
 check "the draft needs the signature, or a private repository" \
@@ -275,6 +276,15 @@ check "the draft needs the signature, or a private repository" \
 # A staging build is offered to servers the moment its release is made, so the images it names are signed by then too.
 check "the release waits for the images' signatures, or a private repository" \
   grep -qF "(needs.sign.result == 'success' || (needs.sign.result == 'skipped' && github.event.repository.private == true))" <<<"$release_if"
+# The whole suite of checks.yml runs on a release's tag, and its draft waits for it. A staging build does not wait: main.yml runs
+# the same suite on the merge itself.
+checks_job="$(job checks)"
+check "a release runs the full checks" grep -qx '    uses: ./.github/workflows/checks.yml' <<<"$checks_job"
+check "a release's checks run on hosted runners" grep -qx '      runner: ubuntu-24.04' <<<"$checks_job"
+check "a staging build and a build of main leave the checks out" \
+  grep -qF "if: github.ref_type == 'tag' && !contains(github.ref, '-staging.')" <<<"$checks_job"
+check "a release is not drafted before its checks pass" \
+  grep -qF "(needs.checks.result == 'success' || (needs.checks.result == 'skipped' && contains(github.ref, '-staging.')))" <<<"$release_if"
 check "the draft is not made when cancelled" grep -qF '!cancelled()' <<<"$release_if"
 if [ "$(perms "$release_job")" = "contents: write " ]; then pass "the release job may write releases, nothing else"
 else fail "the release job may write releases, nothing else" "$(perms "$release_job")"; fi
@@ -392,7 +402,7 @@ check "the image makes an empty /updates" grep -qF 'mkdir -p /out/data /out/reco
 check "the image's /updates belongs to the app's user" grep -qxF 'COPY --from=build --chown=${APP_UID}:${APP_UID} /out/updates /updates' "$dockerfile"
 check "/updates is a volume" grep -qxF 'VOLUME ["/data", "/recordings", "/updates"]' "$dockerfile"
 # The pull request's compose check names a version, and checks the other two cases: an image alone, and neither.
-pr_workflow="$root/.github/workflows/pull_request.yml"
+pr_workflow="$root/.github/workflows/checks.yml"
 check "the pull request checks the compose file with a version" \
   grep -qF 'BULLSEYE_VERSION=0.0.0-ci docker compose --env-file /dev/null --file deploy/docker-compose.yml config --quiet' "$pr_workflow"
 check "the pull request checks the compose file with an image alone" \
@@ -406,6 +416,30 @@ push_step="$(awk '/^      - id: push-tags$/ { on = 1; print; next } on && /^    
 check "a version tag pushes only its own version at build time" grep -qF 'tags="$IMAGE:$VERSION"' <<<"$push_step"
 check "main pushes every tag it computes" grep -qF 'tags="$ALL_TAGS"' <<<"$push_step"
 check "the image job hands the computed tags on" grep -qxF '      tags: ${{ steps.meta.outputs.tags }}' <<<"$image_job"
+
+# The full checks: one list (checks.yml), called by a pull request on the self-hosted runner, by each merge to main and by a release
+# on hosted ones. The caller names the runner, so the fork guard above stays with the one caller that names the self-hosted one.
+checks_code="$(grep -v '^[[:space:]]*#' "$root/.github/workflows/checks.yml" 2>/dev/null)"
+if [ "$(awk '/^on:/ { on = 1; next } on && /^[a-z]/ { exit } on && /^  [a-z]/' <<<"$checks_code")" = "  workflow_call:" ]; then
+  pass "checks: only another workflow starts them"; else fail "checks: only another workflow starts them"; fi
+if [ -n "$checks_code" ] && ! grep -E '^    runs-on:' <<<"$checks_code" | grep -qvxF '    runs-on: ${{ inputs.runner }}'; then
+  pass "checks: every job runs where the caller says"; else fail "checks: every job runs where the caller says"; fi
+if [ -n "$checks_code" ] && ! grep -qE ': write$' <<<"$checks_code"; then pass "checks: read-only"; else fail "checks: read-only"; fi
+unpinned="$(grep -E '^[[:space:]-]*uses:' <<<"$checks_code" | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)"
+if [ -n "$checks_code" ] && [ -z "$unpinned" ]; then pass "checks: every action is pinned by commit"; else fail "checks: every action is pinned by commit" "$unpinned"; fi
+for name in dotnet camerasim image e2e web-lint web-test web-e2e; do
+  check "checks: there is a $name job" grep -qx "  $name:" <<<"$checks_code"
+done
+check "a pull request runs the full checks" grep -qx '    uses: ./.github/workflows/checks.yml' "$root/.github/workflows/pull_request.yml"
+main_code="$(grep -v '^[[:space:]]*#' "$root/.github/workflows/main.yml" 2>/dev/null)"
+main_on="$(awk '/^on:/ { on = 1; next } on && /^[a-z]/ { exit } on && NF' <<<"$main_code")"
+if grep -qx '    branches: \[main\]' <<<"$main_on" && ! grep -qE 'pull_request|schedule|tags:|workflow_dispatch' <<<"$main_on"; then
+  pass "main: a merge to main alone starts it"; else fail "main: a merge to main alone starts it" "$main_on"; fi
+check "main: runs the full checks" grep -qx '    uses: ./.github/workflows/checks.yml' <<<"$main_code"
+check "main: on hosted runners" grep -qx '      runner: ubuntu-24.04' <<<"$main_code"
+check "main: never in a fork" grep -qF 'if: github.event.repository.fork == false' <<<"$main_code"
+if [ -n "$main_code" ] && ! grep -qE 'self-hosted|: write$|cancel-in-progress' <<<"$main_code"; then
+  pass "main: read-only, never self-hosted, and no merge's run is cancelled"; else fail "main: read-only, never self-hosted, and no merge's run is cancelled"; fi
 
 # The GPU images: the Dockerfile's openvino and cuda targets, amd64 only, in a job of their own after the plain image, on a version
 # tag always and on main only when the repository variable says so; started once before their digest is handed on; one place
