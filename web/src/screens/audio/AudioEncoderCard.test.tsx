@@ -243,3 +243,27 @@ test('a first read is a skeleton of the rows the camera is about to fill', async
   expect(wait).toHaveAttribute('aria-busy', 'true');
   expect(within(wait).getAllByTestId('skeleton-bone').length).toBeGreaterThanOrEqual(6);
 });
+
+test('an edit cannot be applied while the card is a skeleton', async () => {
+  const client = createApiClient({ fetch: createMockControlPlane().fetch });
+  const card = (reads: number) => (
+    <ApiContext value={client}>
+      <AsAdmin me={ADMIN_ME}>
+        <AudioEncoderCard deviceId="yard" role="main" reads={reads} />
+      </AsAdmin>
+    </ApiContext>
+  );
+  const { rerender } = render(card(0));
+  const region = await loaded('Main stream audio');
+  await userEvent.click(
+    within(region).getByRole('combobox', { name: 'Main stream audio encoding' }),
+  );
+  await userEvent.click(screen.getByRole('option', { name: 'AAC' }));
+  expect(within(region).getByRole('button', { name: 'Apply' })).toBeEnabled();
+  vi.spyOn(client, 'getAudioEncoder').mockReturnValue(new Promise(() => undefined));
+  rerender(card(1));
+  const waiting = await screen.findByRole('group', { name: 'Main stream audio' });
+  expect(waiting).toHaveAttribute('aria-busy', 'true');
+  expect(within(region).getByRole('button', { name: 'Apply' })).toBeDisabled();
+  expect(within(region).getByRole('button', { name: 'Revert' })).toBeDisabled();
+});
