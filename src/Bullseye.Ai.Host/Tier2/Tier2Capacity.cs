@@ -7,8 +7,8 @@ namespace Bullseye.Ai.Host.Tier2;
 /// Puts the calling thread below the detector, for good. The AI host runs at nice 10 as a whole, the detector's thread with it; a tier-2
 /// thread goes to nice 19 on Linux and to the lowest priority elsewhere. .NET's <see cref="Thread.Priority"/> does nothing on Linux, and a
 /// Linux thread cannot come back up without a capability, so only a thread of its own is ever lowered, never a pool thread.
-/// Threads it starts afterwards inherit it on Linux. Measured for the CPU runtime, whose work runs on the calling thread; an accelerator's own
-/// driver threads are not known to follow it.
+/// Threads it starts afterwards inherit it on Linux, so it queues to the thread pool only through <see cref="PoolHandover"/>.
+/// Measured for the CPU runtime, whose work runs on the calling thread; an accelerator's own driver threads are not known to follow it.
 /// </summary>
 public static class BackgroundPriority
 {
@@ -20,6 +20,7 @@ public static class BackgroundPriority
     /// <summary>Lowers the calling thread; false when the system refused or has no such call.</summary>
     public static bool LowerCurrentThread()
     {
+        PoolHandover.LeaveToOthers();
         Thread.CurrentThread.Priority = ThreadPriority.Lowest;
         if (!OperatingSystem.IsLinux())
         {
@@ -78,17 +79,17 @@ public sealed class Tier2JobThread : IDisposable
             try
             {
                 piece();
-                done.TrySetResult();
+                PoolHandover.Run(() => done.TrySetResult());
             }
             catch (OperationCanceledException)
             {
-                done.TrySetCanceled(cancellation.IsCancellationRequested ? cancellation : new CancellationToken(true));
+                PoolHandover.Run(() => done.TrySetCanceled(cancellation.IsCancellationRequested ? cancellation : new CancellationToken(true)));
             }
 #pragma warning disable CA1031 // Whatever the piece threw is the job's, handed back to it.
             catch (Exception error)
 #pragma warning restore CA1031
             {
-                done.TrySetException(error);
+                PoolHandover.Run(() => done.TrySetException(error));
             }
         },
             CancellationToken.None);

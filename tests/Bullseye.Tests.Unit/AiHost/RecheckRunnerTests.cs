@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Bullseye.Ai.Domain.Decode;
 using Bullseye.Ai.Domain.Detection;
 using Bullseye.Ai.Domain.Frames;
@@ -435,6 +436,27 @@ public class RecheckRunnerTests
     }
 
     [Fact]
+    public async Task Its_lowered_decoding_thread_never_asks_the_recording_for_a_part_itself()
+    {
+        // The read goes through the thread pool, and a pool thread started from a lowered thread stays lowered on Linux.
+        using var rig = new ReplayRig { Scene = s => RuntimeRig.Walking(s, 2, 7) };
+        rig.Recording.Add(0, 10);
+        var reader = new AskingThreads(rig.Recording);
+        var runner = new RecheckRunner(
+            rig.Worker, reader, _ => rig.NewDecoder(), () => null, () => rig.AnalysisWidth, _ => null, Clock(), NullLogger.Instance);
+        Tier2Job job = Job(0, 10);
+        job.RecheckCamera = RuntimeRig.Camera("gate", rateFps: 5);
+
+        RecheckOutcome outcome = await runner.RunAsync(job, "auto", () => false, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30), default);
+
+        Assert.Equal(Tier2States.Done, outcome.State);
+        Assert.True(reader.Names.Count >= 4, $"{reader.Names.Count} parts asked for");
+
+        // The thread is lowered at its first unit: the first part it asks for before that, at its normal priority.
+        Assert.DoesNotContain(reader.Names.Skip(1), name => name?.StartsWith("decode ", StringComparison.Ordinal) == true);
+    }
+
+    [Fact]
     public async Task On_the_main_stream_it_reads_at_the_offset_and_answers_on_the_sub_streams_timeline()
     {
         // The main stream shows everything a second later: someone there from 3 s was there from 2 s on the sub stream.
@@ -669,5 +691,21 @@ public class RecheckRunnerTests
         Assert.False(second.IsCompleted);
         Assert.True(rig.Worker.Step());
         await second.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    /// <summary>Notes the name of each thread that asks for the next part.</summary>
+    private sealed class AskingThreads(IRecordedReader inner) : IRecordedReader
+    {
+        public List<string?> Names { get; } = [];
+
+        public async IAsyncEnumerable<RecordedPart> ReadAsync(RecordedWindow window, [EnumeratorCancellation] CancellationToken cancellation)
+        {
+            Names.Add(Thread.CurrentThread.Name);
+            await foreach (RecordedPart part in inner.ReadAsync(window, cancellation))
+            {
+                yield return part;
+                Names.Add(Thread.CurrentThread.Name);
+            }
+        }
     }
 }

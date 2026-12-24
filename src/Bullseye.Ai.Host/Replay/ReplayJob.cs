@@ -335,7 +335,7 @@ public sealed class ReplayJob : IDisposable
             DateTimeOffset lookback = unit.At - TimeSpan.FromSeconds(_settings.MotionLookbackSeconds);
             foreach (ReplayBatch batch in _feed!.Settled is { } settled ? _recorder!.TakeFinal(settled < lookback ? settled : lookback) : [])
             {
-                _batches!.Writer.WriteAsync(Stamp(batch), stop).AsTask().GetAwaiter().GetResult();
+                PoolHandover.Run(() => _batches!.Writer.WriteAsync(Stamp(batch), stop).AsTask()).GetAwaiter().GetResult();
             }
 
             while (_wakes.TryPeek(out ReplayWake? wake) && wake.AtUnixMs <= unit.At.ToUnixTimeMilliseconds())
@@ -435,7 +435,7 @@ public sealed class ReplayJob : IDisposable
             return false;
         }
 
-        _stop!.Cancel();
+        PoolHandover.Run(() => _stop!.Cancel());
         return true;
     }
 
@@ -446,7 +446,7 @@ public sealed class ReplayJob : IDisposable
         _computing?.Exit();
         try
         {
-            _turn?.Invoke(stop).GetAwaiter().GetResult();
+            PoolHandover.Run(() => _turn?.Invoke(stop))?.GetAwaiter().GetResult();
             return (_tiles is null
                 ? _slot!.DetectAsync(frame, stop)
                 : _tiles.DetectAsync(frame, tile => _slot!.DetectAsync(tile, stop), Nms.DefaultIoU)).GetAwaiter().GetResult();
@@ -507,7 +507,7 @@ public sealed class ReplayJob : IDisposable
     private void Fail(string reason)
     {
         _failure = reason;
-        _stop!.Cancel();
+        PoolHandover.Run(() => _stop!.Cancel());
     }
 
     /// <summary>The first batch names the stream, the decoded size and the model.</summary>
