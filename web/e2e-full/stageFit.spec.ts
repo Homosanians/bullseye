@@ -210,6 +210,57 @@ async function recorded(page: Page, agoMs: number) {
     .toBe(true);
 }
 
+/** The one camera's bar, and whether it is the phone's fixed row (StageRow). */
+const barOf = (page: Page) => page.getByRole('toolbar', { name: /^Controls of / });
+const onPhone = async (page: Page) => (await barOf(page).getAttribute('data-phone-row')) !== null;
+
+/** Presses a command of the sheet that "More controls" opens on a phone held upright. */
+async function pressMore(page: Page, name: string) {
+  await barOf(page).getByRole('button', { name: 'More controls' }).click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
+}
+
+/**
+ * Picks the quality as a user does: LQ or HQ on the bar, or on a phone held upright in the Quality
+ * sheet, which its row opens live and "More controls" opens in Playback.
+ */
+async function pickQuality(page: Page, quality: 'HQ' | 'LQ') {
+  if (!(await onPhone(page))) {
+    await page.getByText(quality, { exact: true }).click();
+    return;
+  }
+  const inRow = barOf(page).getByRole('button', { name: /^Picture quality, / });
+  if (await inRow.isVisible()) await inRow.click();
+  else await pressMore(page, 'Quality');
+  const sheet = page.getByRole('dialog', { name: 'Quality' });
+  await sheet
+    .getByRole('menuitemradio', { name: quality === 'HQ' ? 'High quality' : 'Low quality' })
+    .click();
+  await expect(sheet).toHaveCount(0);
+}
+
+/** Pauses live: a button of the bar, or a command of the phone's sheet. */
+async function pause(page: Page) {
+  if (await onPhone(page)) {
+    await pressMore(page, 'Pause');
+    await expect(barOf(page).getByText('Paused', { exact: true })).toHaveCount(1);
+    return;
+  }
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+}
+
+/** Goes on from a pause of live. */
+async function resume(page: Page) {
+  if (await onPhone(page)) {
+    await pressMore(page, 'Resume');
+    await expect(barOf(page).getByText('Paused', { exact: true })).toHaveCount(0);
+    return;
+  }
+  await page.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+}
+
 test('the picture stays inside the stage at every window size, through every switch', async ({
   browser,
   baseURL,
@@ -235,20 +286,18 @@ test('the picture stays inside the stage at every window size, through every swi
       id = new URL(page.url()).hash.split('/')[2]?.split('?')[0] ?? id;
       await playing(page, 'live');
       await check(page, 'live');
-      await page.getByText('HQ', { exact: true }).click();
+      await pickQuality(page, 'HQ');
       await playing(page, 'live HQ', 2560);
       await check(page, 'live HQ');
-      await page.getByText('LQ', { exact: true }).click();
+      await pickQuality(page, 'LQ');
       await playing(page, 'live LQ', 640);
       await check(page, 'live LQ');
-      await page.getByRole('button', { name: 'Pause' }).click();
-      await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+      await pause(page);
       await check(page, 'paused');
-      await page.getByText('HQ', { exact: true }).click();
+      await pickQuality(page, 'HQ');
       await playing(page, 'paused, switched to HQ', 2560);
       await check(page, 'paused, switched to HQ');
-      await page.getByRole('button', { name: 'Play', exact: true }).click();
-      await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
+      await resume(page);
       await page.evaluate(
         ([device, at]) => {
           window.location.hash = `#/live/${String(device)}?at=${String(at)}`;
@@ -257,10 +306,10 @@ test('the picture stays inside the stage at every window size, through every swi
       );
       await playing(page, 'playback', 2560);
       await check(page, 'playback');
-      await page.getByText('LQ', { exact: true }).click();
+      await pickQuality(page, 'LQ');
       await playing(page, 'playback LQ', 640);
       await check(page, 'playback LQ');
-      await page.getByText('HQ', { exact: true }).click();
+      await pickQuality(page, 'HQ');
       await playing(page, 'playback HQ', 2560);
       await check(page, 'playback HQ');
       await page.getByRole('button', { name: 'Back to live' }).click();

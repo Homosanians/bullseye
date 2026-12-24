@@ -108,6 +108,16 @@ async function clickAgo(scale: Locator, agoMs: number) {
   await scale.click({ position: { x: 40, y } });
 }
 
+test.afterEach(async ({ page }) => {
+  // The camera this test added goes again, also when it failed: the next test starts from none.
+  await page.evaluate(async () => {
+    const listed = (await (await fetch('api/v1/devices')).json()) as { items?: { id: string }[] };
+    for (const { id } of listed.items ?? []) {
+      await fetch(`api/v1/devices/${id}`, { method: 'DELETE' });
+    }
+  });
+});
+
 test('a camera is added in the browser, shows live, and a click on the time scroller plays the recording', async ({
   page,
   baseURL,
@@ -146,7 +156,7 @@ test('a camera is added in the browser, shows live, and a click on the time scro
   await test.step('the wizard: a camera added by address, through to recording', async () => {
     await signIn(page);
     await page.goto('./#/live');
-    await expect(page.getByText('No camera is added yet.')).toBeVisible();
+    await expect(page.getByText('No cameras yet')).toBeVisible();
 
     await page.goto('./#/devices');
     await page.getByRole('button', { name: 'Add camera' }).first().click();
@@ -268,6 +278,15 @@ test('a camera is added in the browser, shows live, and a click on the time scro
     // five minutes, it is well inside.
     await scale.focus();
     for (let step = 0; step < 3; step++) await page.keyboard.press('+');
+    // The scale eases into its zoom: a place worked out on the way there is another moment.
+    await expect
+      .poll(
+        async () =>
+          Number(await scale.getAttribute('aria-valuemax')) -
+          Number(await scale.getAttribute('aria-valuemin')),
+        { message: 'the scale has come to five minutes' },
+      )
+      .toBe(300_000);
     const clicked = Date.now();
     await clickAgo(scale, PLAY_AGO_MS);
     await expect(page).toHaveURL(/#\/live\/[^/?]+\?at=\d+$/);
@@ -281,7 +300,7 @@ test('a camera is added in the browser, shows live, and a click on the time scro
     console.log(`MEASURED playback started ${Date.now() - clicked} ms after the click`);
     await expectMoving(recording, 1280, 'playback main');
     const stage = page.locator('figure[data-mode="playback"]');
-    await expect(stage.getByText(/^Playback · /)).toBeVisible();
+    await expect(stage.getByText(/^Playback, /)).toBeVisible();
     await expect(stage.getByText('Live', { exact: true })).toHaveCount(0);
     await expect(stage).not.toContainText(/could not|failed|no footage|Cannot play/i);
     // The marker goes with the picture, a second of it for a second of the clock.
@@ -325,11 +344,14 @@ test('a camera is added in the browser, shows live, and a click on the time scro
 
   await test.step('the settings save against the real server and survive a reload', async () => {
     await page.goto('./#/settings/storage/retention');
-    const days = () =>
-      page.getByRole('form', { name: 'Retention' }).getByRole('spinbutton', { name: 'Total days' });
+    const form = page.getByRole('form', { name: 'Retention' });
+    const days = () => form.getByLabel('Age limit in days');
+    await form.getByRole('switch', { name: 'Never keep footage longer than' }).click();
     await days().fill('14');
-    await page.getByRole('button', { name: 'Save' }).click();
-    await expect(page.getByText('Settings saved')).toBeVisible();
+    // Save says it is done by its own state: nothing is left to save.
+    const save = page.getByRole('button', { name: 'Save' });
+    await save.click();
+    await expect(save).toBeDisabled();
     await page.reload();
     await expect(days()).toHaveValue('14');
     await expect(page.getByRole('button', { name: /^System health/ })).toBeVisible();
