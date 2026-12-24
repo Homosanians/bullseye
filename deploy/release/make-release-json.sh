@@ -3,7 +3,7 @@
 # it on a version tag, with the digest it pushed and what the built image's two hosts say with --release-facts; the version
 # check and the updater read the result from the release's assets.
 #
-#   make-release-json.sh --version 1.2.3 --channel stable|beta --image ghcr.io/<owner>/bullseye --image-digest sha256:<64 hex>
+#   make-release-json.sh --version 1.2.3 --channel stable|staging --image ghcr.io/<owner>/bullseye --image-digest sha256:<64 hex>
 #     --updater-digest sha256:<64 hex>|none --openvino-digest sha256:<64 hex>|none --cuda-digest sha256:<64 hex>|none
 #     --control-facts <file> --media-facts <file> --compose-file <docker-compose.yml>
 #     --min-upgrade-from 1.0.0 --breaking true|false [--notes-file <upgrade notes>] --notes https://github.com/...
@@ -61,7 +61,7 @@ done
 
 [[ "$version" =~ ^${semver}$ ]] || usage "--version '$version' is not X.Y.Z[-prerelease] (no v)"
 [[ "$min_from" =~ ^${semver}$ ]] || usage "--min-upgrade-from '$min_from' is not X.Y.Z[-prerelease]"
-[[ "$channel" =~ ^(stable|beta)$ ]] || usage "--channel '$channel' is not stable or beta"
+[[ "$channel" =~ ^(stable|staging)$ ]] || usage "--channel '$channel' is not stable or staging"
 [[ "$image" =~ ^[a-z0-9.-]+(/[a-z0-9._-]+)+$ ]] || usage "--image '$image' is not a lowercase image path without a tag"
 [[ "$digest" =~ ^${sha}$ ]] || usage "--image-digest '$digest' is not sha256:<64 hex>"
 [[ "$updater" =~ ^(${sha}|none)$ ]] || usage "--updater-digest '$updater' is not sha256:<64 hex> or none"
@@ -77,7 +77,7 @@ if [ -n "$notes_file" ] && [ ! -f "$notes_file" ]; then usage "no file $notes_fi
 
 # The release checks.
 if [[ "$version" == *-* ]]; then
-  [ "$channel" = beta ] || refuse "$version is a prerelease: its channel is beta, not $channel"
+  [ "$channel" = staging ] || refuse "$version is a prerelease: its channel is staging, not $channel"
 else
   [ "$channel" = stable ] || refuse "$version is a release: its channel is stable, not $channel"
 fi

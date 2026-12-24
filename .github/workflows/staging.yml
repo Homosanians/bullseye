@@ -1,0 +1,60 @@
+name: Staging build
+
+# Each merge to main becomes a build of the staging channel: a tag vX.Y.Z-staging.N on the merged commit, then publish.yml started on
+# that tag, which builds, signs and publishes it as it does a release, on GitHub's machines. Servers whose channel is Staging
+# (Settings, System, Updates) are offered it.
+#
+# - X.Y.Z is the newest release's with its last number one up, and N counts main's commits, so each build is above the one before,
+#   above the last release and below the next one (deploy/release/release-tags.sh).
+# - publish.yml is started by name: a tag made with the job's own token starts no workflow. It runs on the tag, so its signatures
+#   name a version tag, the one identity the updater and the install script trust; nothing signed for main is trusted.
+# - A merge that touches only documentation or tests changes nothing in the image and makes no build.
+# - To make the build of a commit again, run this again from its page: the tag is the same.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "design-system/**"
+      - "tests/**"
+      - "**/*.md"
+
+concurrency:
+  group: staging-tag
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: Staging - Tag main and start the build
+    if: github.event.repository.fork == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commits of main are counted.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tag the commit and start publish.yml on the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          count="$(git rev-list --count --first-parent HEAD)"
+          tags="$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref | ltrimstr("refs/tags/")')"
+          version="$(bash deploy/release/release-tags.sh next-staging "$count" <<<"$tags")"
+          tag="v$version"
+          if grep -qxF "$tag" <<<"$tags"; then
+            at="$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)"
+            [ "$at" = "$GITHUB_SHA" ] || { echo "::error::$tag is at $at already, not at $GITHUB_SHA"; exit 1; }
+          else
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          gh workflow run publish.yml --ref "$tag"
+          echo "$tag at $GITHUB_SHA"
