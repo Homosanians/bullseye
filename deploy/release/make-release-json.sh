@@ -96,11 +96,11 @@ contracts="$(sed -n 's/^x-bullseye-compose:[[:space:]]*\([^[:space:]]*\)[[:space
 compose="$contracts"
 
 control_line="$(tr -d '\r\n' <"$control_facts")"
-control_shape="^[{]\"control\":$n,\"contracts\":[{]\"api\":\"(v[1-9][0-9]*)\",\"mediaControl\":$n,\"aiHost\":$n[}][}]$"
+control_shape="^[{]\"control\":$n,\"contracts\":[{]\"api\":\"(v[1-9][0-9]*)\",\"mediaControl\":$n,\"aiHost\":${n}[}][}]$"
 [[ "$control_line" =~ $control_shape ]] || refuse "$control_facts is not what the control host's --release-facts prints: $control_line"
 control="${BASH_REMATCH[1]}" api="${BASH_REMATCH[2]}" media_control="${BASH_REMATCH[3]}" ai_host="${BASH_REMATCH[4]}"
 media_line="$(tr -d '\r\n' <"$media_facts")"
-media_shape="^[{]\"index\":$n[}]$"
+media_shape="^[{]\"index\":${n}[}]$"
 [[ "$media_line" =~ $media_shape ]] || refuse "$media_facts is not what the media core's --release-facts prints: $media_line"
 index="${BASH_REMATCH[1]}"
 

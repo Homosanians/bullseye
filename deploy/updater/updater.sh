@@ -462,7 +462,7 @@ trim_at_start() {
   local ended
   ended="$( (read_journal 2>/dev/null && case "$state" in interrupted | failed) printf '%s' "$id" ;; esac) || true)"
   if [[ "$ended" =~ ^$ulid$ ]]; then hold_backup "$ended"; fi
-  previous="$( (read_journal 2>/dev/null && [ "$state" = done ] && [ "$to" = "$running" ] && printf 'ok %s' "$from") || true)"
+  previous="$( (read_journal 2>/dev/null && [ "$state" = "done" ] && [ "$to" = "$running" ] && printf 'ok %s' "$from") || true)"
   if [ "${previous%% *}" = ok ]; then trim_backups "$running" "${previous#ok }" 1; else trim_backups "$running" "" 0; fi
 }
 
@@ -534,7 +534,7 @@ gate() { # gate <version>: --update-check verify until it passes or the wait run
 
 current_step=request
 update() {
-  local cid rc snap facts reason
+  local cid rc snap facts
   work="$(mktemp -d)" || { finish failed release "no temporary folder"; return 1; }
   current_step=release; step resolving release || return 1
   read_env || return 1
@@ -612,7 +612,7 @@ switched() {
 }
 
 passed() {
-  finish done done
+  finish "done" "done"
   remove_old_image
   # Only after a pass: a rollback, a refusal or a failure keeps every backup.
   trim_backups "$to" "$from" 1
