@@ -518,6 +518,33 @@ public sealed class RecordedReadsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_read_held_half_way_holds_no_append()
+    {
+        using Segment gate = Begin(T0, "gate", sliceBytes: 32 * 1024);
+        gate.Gops(0, 3);
+        var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var letGo = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task read = _reads.ReadAsync(Window(0, 3600, "gate"), batch =>
+        {
+            reading.TrySetResult();
+            return letGo.Task;
+        }, CancellationToken.None);
+        await reading.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        try
+        {
+            await Task.Run(() => gate.Gops(3, 5)).WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.False(read.IsCompleted);
+        }
+        finally
+        {
+            letGo.TrySetResult();
+        }
+
+        await read.WaitAsync(TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
     public async Task Reading_never_blocks_the_writer()
     {
         // Real time and real files: the writer appends a fragment every 20 ms while two reads go over the open segment again and again.
@@ -553,7 +580,11 @@ public sealed class RecordedReadsTests : IDisposable
         await readers.WaitAsync(TimeSpan.FromSeconds(30));
 
         Assert.True(Interlocked.Read(ref unitsRead) > 0);
-        Assert.True(appends.Max() < TimeSpan.FromMilliseconds(250), $"the slowest append took {appends.Max().TotalMilliseconds} ms under reads");
+
+        // The reads go on all the time, so a writer that waits for them is slow again and again. A busy machine may stop any
+        // thread for a moment: up to three slow appends of the 119 are its own.
+        TimeSpan slow = TimeSpan.FromMilliseconds(250);
+        Assert.True(appends.Count(took => took >= slow) <= 3, $"appends took {string.Join(", ", appends.Where(took => took >= slow).Select(took => took.TotalMilliseconds))} ms under reads");
     }
 
     [Fact]

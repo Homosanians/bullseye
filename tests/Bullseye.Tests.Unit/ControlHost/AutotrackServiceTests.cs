@@ -631,7 +631,9 @@ public class AutotrackServiceTests
         };
 
         // No box for 4 s (lost, and looked for twice), then the target is seen again.
-        for (int i = 0; i < 60; i++)
+        // Each step waits for the loop, so a slow machine does not let the clock run ahead of it, and the target
+        // stays in view until the loop has seen it.
+        for (int i = 0; i < 60 || (i < 200 && rig.Autotrack.State("gate").State == "lost"); i++)
         {
             if (i >= 40)
             {
@@ -639,6 +641,7 @@ public class AutotrackServiceTests
             }
 
             rig.Host.Time.Advance(TimeSpan.FromMilliseconds(100));
+            await rig.Autotrack.SettledAsync();
             await Task.Delay(10);
         }
 
