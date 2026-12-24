@@ -1,12 +1,38 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Sockets;
+using Bullseye.Contracts.Ai;
 using Bullseye.Control.Host.Audit;
 
 namespace Bullseye.Control.Host.Library;
 
 /// <summary>How a download stands: the bytes so far of the catalogue's size.</summary>
 public sealed record DownloadProgress(long Done, long Total);
+
+/// <summary>How the download of a link stands.</summary>
+/// <param name="Done">The bytes so far.</param>
+/// <param name="Total">The file's size, when the source says it.</param>
+/// <param name="Ended">Null while it runs; then one of <see cref="LinkEnds"/>, or the <see cref="LibraryOutcome"/> that refused the file.</param>
+public sealed record LinkProgress(long Done, long? Total, string? Ended);
+
+/// <summary>How the download of a link can end, beside what the library itself refuses. Codes, never prose.</summary>
+public static class LinkEnds
+{
+    public const string Done = "Done";
+
+    /// <summary>The admin stopped it.</summary>
+    public const string Stopped = "Stopped";
+
+    /// <summary>The link could not be reached, or answered an error.</summary>
+    public const string NoAnswer = "NoAnswer";
+
+    /// <summary>The link answered a web page, or an empty file.</summary>
+    public const string NotAFile = "NotAFile";
+
+    /// <summary>The file stopped coming.</summary>
+    public const string CutOff = "CutOff";
+}
 
 /// <summary>What became of a request to download.</summary>
 public enum DownloadStart
@@ -22,8 +48,8 @@ public enum DownloadStart
 
 /// <summary>
 /// The downloads of the model library. One runs only when an admin asks (<see cref="Start"/>): nothing here
-/// runs at start, on a setting change or on a schedule. The address is the catalogue's, never the request's; it is https, and a redirect
-/// is followed only to https. The file is written aside and checked by <see cref="ModelLibrary.InstallAsync"/> before it is kept; one that
+/// runs at start, on a setting change or on a schedule. A catalogue model's address is the catalogue's, never the request's; a custom model's
+/// is the link its admin gave (<see cref="StartLink"/>). Either is https, reaches public addresses only, and a redirect is followed only to https. The file is written aside and checked by <see cref="ModelLibrary.InstallAsync"/> before it is kept; one that
 /// differs is deleted. The outcome is audited with the admin who asked. One download per model at a time.
 /// </summary>
 public sealed class ModelDownloads : IDisposable
@@ -39,6 +65,9 @@ public sealed class ModelDownloads : IDisposable
     private readonly IAuditLog? _audit;
     private readonly ILogger _logger;
     private readonly ConcurrentDictionary<string, Running> _running = new(StringComparer.Ordinal);
+
+    /// <summary>The links asked for, by the custom model's name: those that run, and how the last ones ended. Locked on itself.</summary>
+    private readonly Dictionary<string, Running> _links = new(StringComparer.Ordinal);
 
     /// <param name="handler">How the address is fetched: the platform's own in the host, a stand-in in a test.</param>
     public ModelDownloads(ModelLibrary library, HttpMessageHandler handler, IAuditLog? audit, ILogger logger)
@@ -172,15 +201,7 @@ public sealed class ModelDownloads : IDisposable
             return false;
         }
 
-        try
-        {
-            running.Stop.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-            // It ended meanwhile.
-        }
-
+        Stop(running);
         return true;
     }
 
@@ -191,58 +212,104 @@ public sealed class ModelDownloads : IDisposable
             Cancel(name);
         }
 
+        Running[] links;
+        lock (_links)
+        {
+            links = [.. _links.Values];
+        }
+
+        foreach (Running link in links)
+        {
+            Stop(link);
+        }
+
         _http.Dispose();
+    }
+
+    /// <summary>
+    /// Fetches a custom model from a link the admin gave, as an upload of the file would add it: with its own hash, waiting for its test. It is
+    /// refused at once when its name or format cannot be used; how it goes on is <see cref="Link"/>'s.
+    /// </summary>
+    /// <param name="source">The file's address (<see cref="ModelLink.Read"/>).</param>
+    /// <param name="inForce">The model <c>detection.model</c> names now: its name is taken.</param>
+    /// <param name="audit">The entry of the admin's request; its outcome is written when the download ends.</param>
+    /// <returns><see cref="LibraryOutcome.Done"/> once it runs, else why it does not.</returns>
+    public LibraryOutcome StartLink(string name, string family, Uri source, string? inForce, AuditEntry audit)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(audit);
+        LibraryOutcome may = _library.MayAdd(name, family, inForce);
+        if (may != LibraryOutcome.Done)
+        {
+            return may;
+        }
+
+        if (!_library.HasRoomFor(0))
+        {
+            return LibraryOutcome.NoSpace;
+        }
+
+        var running = new Running(0);
+        lock (_links)
+        {
+            if (_links.TryGetValue(name, out Running? before) && before.Ended is null)
+            {
+                return LibraryOutcome.Taken;
+            }
+
+            // How an earlier one ended has been read by now: only those that run are kept beside this one.
+            foreach (string ended in _links.Where(pair => pair.Value.Ended is not null).Select(pair => pair.Key).ToArray())
+            {
+                _links.Remove(ended);
+            }
+
+            _links[name] = running;
+        }
+
+        running.Work = System.Threading.Tasks.Task.Run(() => RunLinkAsync(name, family, source, inForce, running, audit));
+        return LibraryOutcome.Done;
+    }
+
+    /// <summary>How the download of a link stands, or how it ended; null when none was asked for under the name.</summary>
+    public LinkProgress? Link(string name)
+    {
+        lock (_links)
+        {
+            return _links.TryGetValue(name, out Running? running)
+                ? new LinkProgress(Interlocked.Read(ref running.Done), running.Total > 0 ? running.Total : null, running.Ended)
+                : null;
+        }
+    }
+
+    /// <summary>Stops the download of a link; its partial file is deleted.</summary>
+    public bool CancelLink(string name)
+    {
+        Running? running;
+        lock (_links)
+        {
+            if (!_links.TryGetValue(name, out running) || running.Ended is not null)
+            {
+                return false;
+            }
+        }
+
+        Stop(running);
+        return true;
     }
 
     private async Task RunAsync(string name, Uri source, Running running, AuditEntry audit)
     {
-        string outcome;
-        using var stall = new CancellationTokenSource();
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(running.Stop.Token, stall.Token);
+        Ended ended;
         try
         {
-            using HttpResponseMessage response = await _http.GetAsync(source, HttpCompletionOption.ResponseHeadersRead, running.Stop.Token).ConfigureAwait(false);
-            if (response.RequestMessage?.RequestUri is { } final && final.Scheme != Uri.UriSchemeHttps)
-            {
-                outcome = "refused: it was sent somewhere that is not https";
-            }
-            else if (!response.IsSuccessStatusCode)
-            {
-                outcome = $"failed: the source answered {(int)response.StatusCode}";
-            }
-            else
-            {
-                await using Stream body = await response.Content.ReadAsStreamAsync(running.Stop.Token).ConfigureAwait(false);
-                await using var content = new StallGuard(body, stall, StallTimeout);
-                var progress = new Reporter(running);
-                outcome = await _library.InstallAsync(name, content, progress, linked.Token).ConfigureAwait(false) switch
+            ended = await FetchAsync(name, source, running, async (content, _, progress, cancellation) =>
+                await _library.InstallAsync(name, content, progress, cancellation).ConfigureAwait(false) switch
                 {
-                    LibraryOutcome.Done => "done",
-                    LibraryOutcome.HashDiffers => "refused: the file differs from the catalogue's and was deleted",
-                    LibraryOutcome.TooLarge => "refused: the file is larger than the catalogue's and was deleted",
-                    LibraryOutcome other => "refused: " + other,
-                };
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Stopped by the admin, or no answer in time: the whole download's limit, or the source sending nothing.
-            outcome = running.Stop.IsCancellationRequested ? "stopped" : "timed out";
-        }
-        catch (HttpRequestException error)
-        {
-            outcome = "failed: " + (error.HttpRequestError == HttpRequestError.Unknown ? "the source could not be reached" : error.HttpRequestError.ToString());
-        }
-        catch (IOException error)
-        {
-            outcome = "failed: " + error.GetType().Name;
-        }
-#pragma warning disable CA1031 // Whatever goes wrong, the admin's action gets its outcome in the audit and the log.
-        catch (Exception error)
-#pragma warning restore CA1031
-        {
-            outcome = "failed: " + error.GetType().Name;
-            LibraryLog.DownloadFailed(_logger, name, error.ToString());
+                    LibraryOutcome.Done => new Ended(LinkEnds.Done, "done"),
+                    LibraryOutcome.HashDiffers => new Ended(nameof(LibraryOutcome.HashDiffers), "refused: the file differs from the catalogue's and was deleted"),
+                    LibraryOutcome.TooLarge => new Ended(nameof(LibraryOutcome.TooLarge), "refused: the file is larger than the catalogue's and was deleted"),
+                    LibraryOutcome other => new Ended(other.ToString(), "refused: " + other),
+                }).ConfigureAwait(false);
         }
         finally
         {
@@ -250,19 +317,127 @@ public sealed class ModelDownloads : IDisposable
             running.Stop.Dispose();
         }
 
-        LibraryLog.Downloaded(_logger, name, outcome);
+        Record(name, $"downloaded the model {name}", ended, audit);
+    }
+
+    private async Task RunLinkAsync(string name, string family, Uri source, string? inForce, Running running, AuditEntry audit)
+    {
+        Ended ended = await FetchAsync(name, source, running, async (content, headers, progress, cancellation) =>
+        {
+            if (headers.ContentType?.MediaType is "text/html")
+            {
+                return new Ended(LinkEnds.NotAFile, "refused: the link answered a web page, not a file");
+            }
+
+            running.Total = headers.ContentLength ?? 0;
+            if (running.Total > ModelLimits.MaxFileBytes)
+            {
+                return new Ended(nameof(LibraryOutcome.TooLarge), "refused: " + LibraryOutcome.TooLarge);
+            }
+
+            if (!_library.HasRoomFor(running.Total))
+            {
+                return new Ended(nameof(LibraryOutcome.NoSpace), "refused: " + LibraryOutcome.NoSpace);
+            }
+
+            (LibraryOutcome outcome, _) = await _library.AddCustomAsync(name, family, content, cancellation, inForce, progress).ConfigureAwait(false);
+            return outcome switch
+            {
+                LibraryOutcome.Done => new Ended(LinkEnds.Done, "done"),
+                // Nothing to differ from: the file was empty.
+                LibraryOutcome.HashDiffers => new Ended(LinkEnds.NotAFile, "refused: the file was empty"),
+                _ => new Ended(outcome.ToString(), "refused: " + outcome),
+            };
+        }).ConfigureAwait(false);
+
+        // On record before anyone reads that it ended.
+        Record(name, $"downloaded the custom model {name} from {source.Host}", ended, audit);
+        lock (_links)
+        {
+            running.Ended = ended.Code;
+        }
+
+        running.Stop.Dispose();
+    }
+
+    /// <summary>Fetches an address and gives its body to <paramref name="take"/>; whatever goes wrong is an ending of its own, never an exception.</summary>
+    private async Task<Ended> FetchAsync(string name, Uri source, Running running, Func<Stream, HttpContentHeaders, IProgress<long>, CancellationToken, Task<Ended>> take)
+    {
+        using var stall = new CancellationTokenSource();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(running.Stop.Token, stall.Token);
+        try
+        {
+            using HttpResponseMessage response = await _http.GetAsync(source, HttpCompletionOption.ResponseHeadersRead, running.Stop.Token).ConfigureAwait(false);
+            if (response.RequestMessage?.RequestUri is { } final && final.Scheme != Uri.UriSchemeHttps)
+            {
+                return new Ended(LinkEnds.NoAnswer, "refused: it was sent somewhere that is not https");
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return new Ended(LinkEnds.NoAnswer, $"failed: the source answered {(int)response.StatusCode}");
+            }
+
+            await using Stream body = await response.Content.ReadAsStreamAsync(running.Stop.Token).ConfigureAwait(false);
+            await using var content = new StallGuard(body, stall, StallTimeout);
+            return await take(content, response.Content.Headers, new Reporter(running), linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Stopped by the admin, or no answer in time: the whole download's limit, or the source sending nothing.
+            return running.Stop.IsCancellationRequested ? new Ended(LinkEnds.Stopped, "stopped") : new Ended(LinkEnds.CutOff, "timed out");
+        }
+        catch (HttpRequestException error)
+        {
+            return new Ended(LinkEnds.NoAnswer, "failed: " + (error.HttpRequestError == HttpRequestError.Unknown ? "the source could not be reached" : error.HttpRequestError.ToString()));
+        }
+        catch (IOException error)
+        {
+            return new Ended(LinkEnds.CutOff, "failed: " + error.GetType().Name);
+        }
+#pragma warning disable CA1031 // Whatever goes wrong, the admin's action gets its outcome in the audit and the log.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            LibraryLog.DownloadFailed(_logger, name, error.ToString());
+            return new Ended(LinkEnds.CutOff, "failed: " + error.GetType().Name);
+        }
+    }
+
+    private void Record(string name, string what, Ended ended, AuditEntry audit)
+    {
+        LibraryLog.Downloaded(_logger, name, ended.Said);
         _audit?.Write(audit with
         {
-            Outcome = outcome == "done" ? "done" : "refused",
-            Description = $"{audit.ActorName ?? "An admin"} downloaded the model {name}: {outcome}.",
+            Outcome = ended.Code == LinkEnds.Done ? "done" : "refused",
+            Description = $"{audit.ActorName ?? "An admin"} {what}: {ended.Said}.",
         });
     }
+
+    private static void Stop(Running running)
+    {
+        try
+        {
+            running.Stop.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // It ended meanwhile.
+        }
+    }
+
+    /// <summary>How a download ended: its code, and the words for the audit and the log.</summary>
+    private sealed record Ended(string Code, string Said);
 
     private sealed class Running(long total)
     {
         public long Done;
 
-        public long Total { get; } = total;
+        /// <summary>The size to come; 0 while it is not known.</summary>
+        public long Total { get; set; } = total;
+
+        /// <summary>For a link: how it ended (<see cref="LinkProgress.Ended"/>); null while it runs.</summary>
+        public string? Ended { get; set; }
 
         public CancellationTokenSource Stop { get; } = new();
 

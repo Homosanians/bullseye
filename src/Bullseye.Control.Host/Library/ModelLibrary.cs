@@ -187,31 +187,29 @@ public sealed class ModelLibrary : IDisposable
         return outcome;
     }
 
+    /// <summary>Whether a custom model of this name and family may be added now, before any of its file is read: <see cref="LibraryOutcome.Done"/>, or why not.</summary>
+    public LibraryOutcome MayAdd(string name, string family, string? inForce) =>
+        !ModelLimits.IsName(name) ? LibraryOutcome.BadName
+        : IsTaken(name, inForce) ? LibraryOutcome.Taken
+        : Pattern(family) is null ? LibraryOutcome.BadFamily
+        : LibraryOutcome.Done;
+
     /// <summary>
     /// Adds a custom model (not in the catalogue): its file, its own hash recorded, and the catalogue's detector of <paramref name="family"/>
     /// as the pattern of its input and output. It waits for <see cref="Confirm"/> before <c>detection.model</c> may name it.
     /// </summary>
     /// <param name="inForce">The model <c>detection.model</c> names now: its name is taken, even when no model of it is here.</param>
-    public async Task<(LibraryOutcome Outcome, string? Sha256)> AddCustomAsync(string name, string family, Stream content, CancellationToken cancellation, string? inForce = null)
+    public async Task<(LibraryOutcome Outcome, string? Sha256)> AddCustomAsync(string name, string family, Stream content, CancellationToken cancellation, string? inForce = null, IProgress<long>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(content);
-        if (!ModelLimits.IsName(name))
+        LibraryOutcome may = MayAdd(name, family, inForce);
+        if (may != LibraryOutcome.Done || Pattern(family) is not { } pattern)
         {
-            return (LibraryOutcome.BadName, null);
-        }
-
-        if (IsTaken(name, inForce))
-        {
-            return (LibraryOutcome.Taken, null);
-        }
-
-        if (Pattern(family) is not { } pattern)
-        {
-            return (LibraryOutcome.BadFamily, null);
+            return (may, null);
         }
 
         string file = CustomPrefix + name + FileSuffix;
-        (LibraryOutcome outcome, string? sha256, long size) = await StoreAsync(content, ModelLimits.MaxFileBytes, expected: null, file, progress: null, cancellation).ConfigureAwait(false);
+        (LibraryOutcome outcome, string? sha256, long size) = await StoreAsync(content, ModelLimits.MaxFileBytes, expected: null, file, progress, cancellation).ConfigureAwait(false);
         if (outcome != LibraryOutcome.Done)
         {
             return (outcome, null);

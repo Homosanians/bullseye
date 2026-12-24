@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Http.Headers;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
@@ -17,6 +18,9 @@ internal sealed class ModelSourceStub : HttpMessageHandler
     /// <summary>Addresses that send these bytes, then nothing more until the download is stopped.</summary>
     public ConcurrentDictionary<Uri, byte[]> Holding { get; } = new();
 
+    /// <summary>Addresses that answer as a web page.</summary>
+    public HashSet<Uri> Pages { get; } = [];
+
     /// <summary>Every address asked for, in order.</summary>
     public IReadOnlyList<Uri> Asked => [.. _asked];
 
@@ -28,6 +32,11 @@ internal sealed class ModelSourceStub : HttpMessageHandler
             : Files.TryGetValue(request.RequestUri!, out byte[]? bytes)
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) }
                 : new HttpResponseMessage(HttpStatusCode.NotFound);
+        if (Pages.Contains(request.RequestUri!))
+        {
+            response.Content.Headers.ContentType = new MediaTypeHeaderValue("text/html");
+        }
+
         response.RequestMessage = request;
         return Task.FromResult(response);
     }
