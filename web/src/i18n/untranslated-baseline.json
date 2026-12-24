@@ -136,6 +136,5 @@
   "screens/ViewOptions.tsx": 34,
   "screens/zones/PolygonCanvas.tsx": 3,
   "screens/zones/ZoneEditor.tsx": 12,
-  "screens/ZoomControl.tsx": 11,
-  "search/StillImage.tsx": 1
+  "screens/ZoomControl.tsx": 11
 }

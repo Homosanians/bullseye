@@ -171,19 +171,6 @@ button.rowBody:focus-visible {
   width: 96px;
 }
 
-.rowNoPicture {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  width: 96px;
-  height: 54px;
-  border-radius: var(--radius-control);
-  background: var(--color-surface-control);
-  color: var(--color-text-tertiary);
-}
-
 .rowText {
   display: flex;
   flex-direction: column;
@@ -364,27 +351,6 @@ button.cardBody:focus-visible {
 .cardPicture {
   position: relative;
   display: block;
-}
-
-.cardNoPicture {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  box-sizing: border-box;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  padding: var(--space-1) var(--space-1-5);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-control);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-sm);
-}
-
-.cardNoPicture > svg {
-  margin-top: auto;
-  color: var(--color-text-tertiary);
 }
 
 /* The kind, as its glyph and its word, at the bottom left; the confidence has the right. */

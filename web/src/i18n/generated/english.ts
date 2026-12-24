@@ -1906,6 +1906,11 @@ export const english = {
       openEvent: 'Open event',
       openEventTip: 'Open the event this clip was added from',
     },
+    still: {
+      name: '{camera} at {time}',
+      nameNoRecording: '{camera} at {time}. No recording at this time',
+      noRecording: 'No recording at this time',
+    },
     startup: {
       failed: 'Bullseye could not be opened',
       status: 'Bullseye answered {status}.',
