@@ -1324,6 +1324,26 @@ public sealed class CameraEventWatchTests
     }
 
     [Fact]
+    public async Task A_step_of_the_clock_that_comes_while_the_camera_takes_a_pull_does_not_hold_the_test_up()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        var stepped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        camera.BeforeNextHold = () =>
+        {
+            rig.Logs.Time.Advance(TimeSpan.FromMilliseconds(500));
+            stepped.SetResult();
+        };
+        rig.Watch.Pass();
+        await stepped.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(30), step: TimeSpan.FromMilliseconds(500));
+
+        Assert.True(camera.PullTimeouts.Count >= 2, "the pull was answered and the next one made");
+        Assert.Equal(1, camera.Subscribes);
+    }
+
+    [Fact]
     public async Task A_subscription_the_camera_gives_a_short_life_is_renewed_at_half_of_it_and_kept()
     {
         using var rig = new Rig();
@@ -1693,6 +1713,9 @@ public sealed class CameraEventWatchTests
         /// <summary>The next answered renewal says the subscription ends now (a life of zero), once.</summary>
         public bool RenewSaysZeroOnce { get; set; }
 
+        /// <summary>Runs once, when the next pull has been asked for and the camera is about to begin holding it: what else happens at that moment.</summary>
+        public Action? BeforeNextHold { get; set; }
+
         /// <summary>When each renewal was asked for.</summary>
         public List<DateTimeOffset> RenewTimes { get; } = [];
 
@@ -1867,6 +1890,9 @@ public sealed class CameraEventWatchTests
                     signal = _signal.Task;
                 }
 
+                Action? before = BeforeNextHold;
+                BeforeNextHold = null;
+                before?.Invoke();
                 using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
                 Task delay = Task.Delay(timeout > HoldAtLeast ? timeout : HoldAtLeast, time, stop.Token);
                 Task done = await Task.WhenAny(signal, delay).ConfigureAwait(false);
