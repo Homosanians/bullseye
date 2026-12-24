@@ -238,7 +238,9 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
     [Fact]
     public async Task A_preset_chosen_while_another_still_travels_takes_over_from_it()
     {
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { MoveTime = TimeSpan.FromSeconds(3) } });
+        // The first travel must still be watched when the second is asked for, on a slow machine too: about 6 s of looks.
+        var options = new PtzOptions { MinInterval = TimeSpan.Zero, MinMove = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, VerifyPoll = TimeSpan.FromMilliseconds(15), VerifyAttempts = 400, IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, SessionIdle = TimeSpan.FromSeconds(5) };
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { MoveTime = TimeSpan.FromSeconds(12) } }, options);
 
         Task<JsonElement> earlier = PostAsync(rig, "presets/slot:1/go");
         await rig.UntilMovesSentAsync();
