@@ -265,6 +265,7 @@ function cameraFrames(
   };
 }
 
+// The guide's message line is filled a moment after its step is drawn, so that a screen reader says it: the tests wait for it.
 test('each turn is measured from the picture twice, the second finely, and the old middle’s new place is sent', async () => {
   const { spies, guide } = await renderCalibration(cameraFrames());
   fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
@@ -340,7 +341,7 @@ test('a first measurement by hand is followed by a fine one from the picture', a
   await within(guide).findByText(AGAIN);
   clickAt(region, handLanding('pan', BUILT_IN_SHARES.pan));
   await within(guide).findByText('2 of 2: up and down', {}, LATE);
-  expect(within(guide).getByText('Measured automatically.')).toBeInTheDocument();
+  expect(await within(guide).findByText('Measured automatically.')).toBeInTheDocument();
   expect(spies.order()).toEqual([
     'start',
     'step',
@@ -374,7 +375,7 @@ test('a fine measurement that disagrees with the first is kept, and the person i
   fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
   await within(guide).findByText('2 of 2: up and down', {}, LATE);
   expect(
-    within(guide).getByText(
+    await within(guide).findByText(
       /^The two measurements disagreed \(41%, then 6\d%\)\. Kept the second, the more precise one\.$/,
     ),
   ).toBeInTheDocument();
@@ -392,7 +393,7 @@ test('the fine measurement turns both ways and keeps the mean, and says so when 
   fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
   await within(guide).findByText('2 of 2: up and down', {}, LATE);
   expect(
-    within(guide).getByText(
+    await within(guide).findByText(
       /^The two directions disagreed \(41% and 5\d%\)\. Kept the average, \d\d%\.$/,
     ),
   ).toBeInTheDocument();
@@ -420,7 +421,7 @@ test('a way of the fine measurement with no room is skipped and the other way’
   });
   fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
   await within(guide).findByText('2 of 2: up and down', {}, LATE);
-  expect(within(guide).getByText('Measured automatically.')).toBeInTheDocument();
+  expect(await within(guide).findByText('Measured automatically.')).toBeInTheDocument();
   // Nothing moved for the refused way: no point for it, and no share to average with.
   expect(spies.order()).toEqual(['start', 'step', 'point', 'step', 'point', 'step']);
   expect(spies.point).toHaveBeenCalledTimes(2);
@@ -439,7 +440,7 @@ test('a fine measurement with no room either way keeps the first and says why', 
   fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
   await within(guide).findByText('2 of 2: up and down', {}, LATE);
   expect(
-    within(guide).getByText('Kept the first measurement: the camera had no room to turn.'),
+    await within(guide).findByText('Kept the first measurement: the camera had no room to turn.'),
   ).toBeInTheDocument();
   expect(spies.order()).toEqual(['start', 'step', 'point', 'step', 'step']);
 });
@@ -480,7 +481,7 @@ test('a turn the picture can’t measure goes back to the start, is measured by 
   // The fine turn can't be measured either way: the camera goes back after each, and the click's share is kept, with no clicks
   // asked again.
   expect(
-    within(guide).getByText(
+    await within(guide).findByText(
       'Kept the first measurement: the two pictures don’t match clearly enough.',
     ),
   ).toBeInTheDocument();
@@ -543,7 +544,7 @@ test('a picture that can’t be read sends no turn: the person measures by hand 
     'negative',
   );
   expect(
-    within(guide).getByText('Kept the first measurement: the picture can’t be read.'),
+    await within(guide).findByText('Kept the first measurement: the picture can’t be read.'),
   ).toBeInTheDocument();
 });
 
@@ -723,7 +724,7 @@ test('a middle with nothing to find again is refused as patch_weak and measured 
   fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
   await within(guide).findByText(MARK, {}, LATE);
   expect(
-    within(guide).getByText(
+    await within(guide).findByText(
       'Couldn’t measure it automatically: the middle of the picture couldn’t be found again.',
     ),
   ).toBeInTheDocument();
@@ -1174,7 +1175,7 @@ test('the fallback asks plainly for a click, says why Turn waits, and Try automa
   fireEvent.click(within(guide).getByRole('button', { name: 'Turn the camera' }));
   await within(guide).findByText(MARK, {}, LATE);
   expect(
-    within(guide).getByText(
+    await within(guide).findByText(
       'Couldn’t measure it automatically: the two pictures don’t match clearly enough.',
     ),
   ).toBeInTheDocument();
