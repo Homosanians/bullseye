@@ -86,6 +86,12 @@ internal sealed class RuntimeRig : IAsyncDisposable
     /// <summary>The width of the format the feeds send.</summary>
     public int FormatWidth { get; set; } = 640;
 
+    /// <summary>
+    /// Each unit is decoded only once the worker has handed back every frame offered so far, within the burst after a wake too: the
+    /// burst is one read of the feed, so <see cref="PumpSettled"/> waits before and after it, not inside.
+    /// </summary>
+    public bool PacedBursts { get; init; }
+
     /// <summary>What a camera's scene shows at a time (seconds from <see cref="Start"/>).</summary>
     public Dictionary<string, Func<double, Box[]>> Scenes { get; } = [];
 
@@ -188,7 +194,18 @@ internal sealed class RuntimeRig : IAsyncDisposable
             long expected = runner.UnitsRead + 1;
             Write(camera, feed, new EncodedUnit(sequence, at, (sequence - 1) % (ulong)keyframeEvery == 0, false, new byte[] { 1 }));
             Until(() => runner.UnitsRead >= expected, $"{camera} to read unit {sequence}");
-            Until(() => runner.Delivered >= runner.Slot.Copies + runner.Slot.Lookbacks - runner.Slot.Shed, $"the worker to hand back {camera}'s frame");
+            Until(() => IsHandedBack(runner), $"the worker to hand back {camera}'s frame");
+        }
+    }
+
+    private static bool IsHandedBack(CameraRunner runner) => runner.Delivered >= runner.Slot.Copies + runner.Slot.Lookbacks - runner.Slot.Shed;
+
+    // On the camera's own thread, so nothing is asserted here: a wait that runs out shows as a skipped frame.
+    private void HandedBack(string camera)
+    {
+        if (Runtime.Runner(camera) is { } runner)
+        {
+            SpinWait.SpinUntil(() => IsHandedBack(runner), TimeSpan.FromSeconds(30));
         }
     }
 
@@ -399,6 +416,11 @@ internal sealed class RuntimeRig : IAsyncDisposable
 
         public DecodedFrame? Decode(in EncodedUnit unit)
         {
+            if (rig.PacedBursts)
+            {
+                rig.HandedBack(camera);
+            }
+
             rig.Feeds.CountDecode(camera, unit);
             double seconds = (unit.At - Start).TotalSeconds;
             return _renderer.Frame(unit.At, rig.Scenes.TryGetValue(camera, out Func<double, Box[]>? scene) ? scene(seconds) : []);
