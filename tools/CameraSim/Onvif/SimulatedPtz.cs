@@ -105,6 +105,9 @@ public sealed record SimulatedPtz
     /// </summary>
     public bool BlocksWhileMoveHeld { get; init; }
 
+    /// <summary>How long a held RelativeMove's connection takes to close once its caller gave up: a camera with <see cref="BlocksWhileMoveHeld"/> serves nothing else until then.</summary>
+    public TimeSpan HeldMoveCloses { get; init; }
+
     /// <summary>True: a ContinuousMove goes on until a stop, whatever its Timeout says, so that a stop that came too early shows.</summary>
     public bool IgnoresMoveTimeout { get; init; }
 

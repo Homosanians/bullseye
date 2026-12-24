@@ -230,6 +230,19 @@ public partial class PtzApiTests
     }
 
     [Fact]
+    public async Task A_blocking_step_given_up_on_is_over_before_the_camera_is_asked_where_it_points()
+    {
+        // Giving a request up closes its connection a moment later, not at once: a read sent in between waits behind the step it is to judge.
+        await using StepRig rig = await StepRigAsync(Silent with { FrozenPosition = false, HeldMoveCloses = TimeSpan.FromMilliseconds(200) }, tested: Reports, options: SilentOptions());
+
+        JsonElement first = await ClickAsync(rig);
+
+        Assert.Equal(0, rig.Responder.CallsBlocked);
+        Assert.Equal("pulse", first.GetProperty("method").GetString());
+        Assert.True(first.GetProperty("seenTurning").GetBoolean());
+    }
+
+    [Fact]
     public async Task A_slow_camera_with_a_miss_on_record_gets_the_whole_call_limit_and_keeps_its_steps()
     {
         // The click that could make its steps ignored: its step answers long after the time a first silent step is given.
