@@ -247,6 +247,10 @@ jobs:
       - name: Install the web app's test tools
         working-directory: web
         run: npm ci --ignore-scripts
+      # Playwright records each test's video with its own ffmpeg, whichever browser it drives.
+      - name: Install Playwright's ffmpeg
+        working-directory: web
+        run: npx playwright install ffmpeg
       # The runner's installed Chrome, not Playwright's Chromium: it decodes H.264, which is
       # what CameraSim's cam1 sends.
       - name: The same stack through a browser

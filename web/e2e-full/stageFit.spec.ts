@@ -242,12 +242,12 @@ test('the picture stays inside the stage at every window size, through every swi
       await playing(page, 'live LQ', 640);
       await check(page, 'live LQ');
       await page.getByRole('button', { name: 'Pause' }).click();
-      await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
       await check(page, 'paused');
       await page.getByText('HQ', { exact: true }).click();
       await playing(page, 'paused, switched to HQ', 2560);
       await check(page, 'paused, switched to HQ');
-      await page.getByRole('button', { name: 'Play' }).click();
+      await page.getByRole('button', { name: 'Play', exact: true }).click();
       await expect(page.getByRole('button', { name: 'Pause' })).toBeVisible();
       await page.evaluate(
         ([device, at]) => {
