@@ -231,6 +231,7 @@ function AlertPicture({
             time={time}
             {...(still ? { still } : {})}
             timeChip={false}
+            overlaid
             className={screens.alertStill}
           />
           <KindPictureBadge source={event.source} kind={event.kind} />

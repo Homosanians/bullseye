@@ -331,7 +331,7 @@ test("an empty slot under its caller's chips writes no words, only the picture's
   // The glyph is centred at any size, on the picture's dark base.
   const css = readFileSync(resolve(import.meta.dirname, 'StillImage.module.css'), 'utf8');
   expect(css).toMatch(/\.stillOverlaid \.glyph\s*\{[^}]*position:\s*absolute[^}]*display:\s*flex/);
-  expect(css).toMatch(/\.stillOverlaid\s*\{[^}]*background:\s*var\(--color-surface-inverse\)/);
+  expect(css).toMatch(/:where\(\.slot\)\s*\{[^}]*background:\s*var\(--color-surface-inverse\);/);
 });
 
 test('an empty slot under chips with no time chip asked shows the glyph alone', () => {

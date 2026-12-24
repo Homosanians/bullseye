@@ -18,6 +18,7 @@ import { useDismiss } from '../useDismiss';
 import {
   accessOf,
   durationWords,
+  keptObjectOf,
   endedWords,
   kindWords,
   shortNoPlay,
@@ -55,22 +56,24 @@ export function Slot({
   /** The event's clip while its hover preview plays (`useHoverPreview`). */
   preview?: PreviewClip | null;
 }) {
-  const still = useEventStill(hit.event);
-  if (access === 'play') {
-    return (
-      <StillImage
-        cameraName={cameraName}
-        time={formatClock(hit.event.start, { seconds: true })}
-        still={still}
-        preview={preview}
-        className={cx(styles.rowPicture, hoverGrowth.hoverGrowPicture, hoverGrowth.hoverGrowSelf)}
-      />
-    );
-  }
+  const still = useEventStill(hit.event, keptObjectOf(hit));
+  const plays = access === 'play';
+  // The camera and the time are written beside it, so an empty slot says neither again.
   return (
-    <span className={styles.rowNoPicture} aria-hidden="true">
-      <Icon icon={access === 'no-camera' ? Server : VideoOff} />
-    </span>
+    <StillImage
+      cameraName={cameraName}
+      time={formatClock(hit.event.start, { seconds: true })}
+      {...(plays && still ? { still } : {})}
+      preview={preview}
+      timeChip={plays}
+      overlaid
+      emptyGlyph={access === 'no-camera' ? Server : VideoOff}
+      className={cx(
+        styles.rowPicture,
+        plays && hoverGrowth.hoverGrowPicture,
+        plays && hoverGrowth.hoverGrowSelf,
+      )}
+    />
   );
 }
 

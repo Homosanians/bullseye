@@ -95,6 +95,17 @@ export function accessOf(hit: Pick<EventHit, 'event' | 'footage'>): ResultAccess
   return 'play';
 }
 
+/**
+ * The object a result is about, whose kept picture may stand in for footage that is not there; null
+ * for none. A feed row says itself whether a picture was kept, so one without is never asked for.
+ */
+export function keptObjectOf(hit: Pick<EventHit, 'details' | 'feedRow'>): string | null {
+  if (hit.feedRow !== undefined) {
+    return hit.feedRow.bestFrame === undefined ? null : hit.feedRow.objectId;
+  }
+  return hit.details.objectId ?? null;
+}
+
 /** Why a result cannot be played, in full words; null when it can. */
 export function whyNoPlay(access: ResultAccess): string | null {
   if (access === 'expired') return 'The footage of this event was deleted by the retention policy.';

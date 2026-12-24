@@ -1,4 +1,4 @@
-import { ImageOff, VideoOff } from 'lucide-react';
+import { ImageOff, VideoOff, type LucideIcon } from 'lucide-react';
 import { useRef } from 'react';
 import { Icon } from '../components/Icon';
 import { Skeleton } from '../components/Skeleton';
@@ -18,9 +18,10 @@ export interface StillImageProps {
   /**
    * The still to ask for: its address (`footageStillUrl`), the moment it was asked at
    * (`stillMomentOf`) and, for an event's picture, the event's start, which its time chip shows.
-   * Without it the slot keeps its empty state.
+   * `keptUrl` is the picture kept of the event's object: asked for only when the moment has no
+   * recording, and marked as one without video. Without `still` the slot keeps its empty state.
    */
-  still?: { url: string; atMs: number; eventMs?: number };
+  still?: { url: string; atMs: number; eventMs?: number; keptUrl?: string };
   /** How the picture's moment is said in its time chip; the clock with seconds by default. */
   words?: (ms: number) => string;
   /**
@@ -47,6 +48,8 @@ export interface StillImageProps {
    * under the chips. The words stay its accessible name.
    */
   overlaid?: boolean;
+  /** The empty slot's glyph, where the caller knows why there is no picture; `ImageOff` by default. */
+  emptyGlyph?: LucideIcon;
   /**
    * The slot's shape: a frame's 16:9 by default. A cut-out of a frame that is not a frame's shape
    * (a plate read's crop, `4 / 1`) gives its own, so it is never cut; a list of them still never jumps.
@@ -72,6 +75,8 @@ const clockMinute = (ms: number) => formatClock(ms);
  * Every picture shows its time in one chip at its bottom right: an event's picture the event's time,
  * any other its own, with no mark; a picture of another moment than the one asked says how far in
  * the chip's title and to a screen reader. Only `timeChip={false}` leaves it out.
+ * A moment with no recording shows the picture kept of the event's object, when there is one, with
+ * a small "no video" glyph before the time in its chip; it never plays.
  * The picture names the camera and the time; the waiting slot is decorative (the row or the card
  * around it says the same in words).
  */
@@ -84,17 +89,28 @@ export function StillImage({
   timeChip = true,
   preview = null,
   overlaid = false,
+  emptyGlyph = ImageOff,
   aspect = STILL_ASPECT_RATIO,
   className,
 }: StillImageProps) {
   const slot = useRef<HTMLSpanElement>(null);
-  const result = useStill(still?.url ?? null, slot);
+  const own = useStill(still?.url ?? null, slot);
+  const none = own?.kind === 'none' && own.reason === 'no-recording';
+  // No recording of the moment: the picture kept of its object, the skeleton staying until it answers.
+  const keptUrl = none ? (still?.keptUrl ?? null) : null;
+  const kept = useStill(keptUrl, slot);
+  const result = keptUrl === null ? own : kept;
   const style = { aspectRatio: aspect };
 
   if (result?.kind === 'picture' && still) {
     const said = words ?? clockWords;
     const minute = minuteWords ?? (words === undefined ? clockMinute : null);
     const shown = timeChip ? stillTimeOf(result, still.atMs, said, still.eventMs) : null;
+    const noVideo = none && (
+      <span className={styles.stillNoVideo} data-still-no-video="" aria-hidden="true">
+        <Icon icon={VideoOff} size="sm" />
+      </span>
+    );
     return (
       <span
         ref={slot}
@@ -105,11 +121,17 @@ export function StillImage({
         <img
           className={styles.stillImage}
           src={result.url}
-          alt={`${cameraName} at ${time}`}
+          alt={none ? `${cameraName} at ${time}. ${NO_RECORDING}` : `${cameraName} at ${time}`}
           decoding="async"
           draggable={false}
         />
-        {preview !== null && <PreviewVideo clip={preview} />}
+        {/* Nothing was recorded round a kept picture: there is no clip to play over it. */}
+        {preview !== null && !none && <PreviewVideo clip={preview} />}
+        {shown === null && noVideo !== false && (
+          <span className={styles.stillCaption} title={NO_RECORDING}>
+            {noVideo}
+          </span>
+        )}
         {shown !== null && (
           // The time alone, in a chip at the bottom right; the whole sentence, with how far a
           // picture of another moment is, is its title and is said to a screen reader.
@@ -122,6 +144,7 @@ export function StillImage({
           >
             <span className="sr-only">{shown.sentence}</span>
             <span className={styles.stillTimeShown} aria-hidden="true">
+              {noVideo}
               <span className={styles.stillTimeWords}>{said(shown.shownMs)}</span>
               {minute !== null && (
                 <span className={styles.stillTimeMinute}>{minute(shown.shownMs)}</span>
@@ -148,7 +171,6 @@ export function StillImage({
     );
   }
 
-  const none = result?.kind === 'none' && result.reason === 'no-recording';
   // A picture's corners belong to its caller's chips: the empty slot keeps its time in the
   // picture's chip, said as on a picture (to the minute when small), and writes nothing else.
   const chipMs = still ? (still.eventMs ?? still.atMs) : null;
@@ -192,7 +214,7 @@ export function StillImage({
       )}
       {/* Under 96 px (or with the caller's chips, at any size) the glyph takes the words' place. */}
       <span className={styles.glyph} data-still-glyph="" aria-hidden="true">
-        <Icon icon={none ? VideoOff : ImageOff} size="sm" />
+        <Icon icon={none ? VideoOff : emptyGlyph} size="sm" />
       </span>
     </span>
   );

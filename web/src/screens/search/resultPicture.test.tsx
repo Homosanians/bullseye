@@ -47,7 +47,7 @@ test.each([
   ['row', ResultRow],
 ] as const)('a %s with no picture is the dark tile, with no words under its chips', (_, Result) => {
   for (const footage of ['available', 'expired', 'not-allowed']) {
-    const slot = show(Result as typeof ResultCard, hit({ footage })).querySelector('[data-still]');
+    const slot = show(Result, hit({ footage })).querySelector('[data-still]');
     expect(slot, footage).toHaveAttribute('data-still-overlaid');
     expect(slot?.querySelector('[data-still-words]'), footage).toBeNull();
     expect(slot?.querySelector('[data-still-glyph] svg'), footage).not.toBeNull();
@@ -59,12 +59,12 @@ test.each([
   ['row', ResultRow],
 ] as const)('a %s asks for the picture kept of its object', (_, Result) => {
   const found = hit({ details: { objectId: 'o1' } });
-  show(Result as typeof ResultCard, found);
+  show(Result, found);
   expect(asked).toHaveBeenLastCalledWith(found.event, 'o1');
 
   // A feed row says itself whether a picture was kept: one without is not asked for.
-  show(Result as typeof ResultCard, hit({ feedRow: { objectId: 'o2', bestFrame: 'x' } }));
+  show(Result, hit({ feedRow: { objectId: 'o2', bestFrame: 'x' } }));
   expect(asked.mock.lastCall?.[1]).toBe('o2');
-  show(Result as typeof ResultCard, hit({ feedRow: { objectId: 'o3' } }));
+  show(Result, hit({ feedRow: { objectId: 'o3' } }));
   expect(asked.mock.lastCall?.[1]).toBeNull();
 });

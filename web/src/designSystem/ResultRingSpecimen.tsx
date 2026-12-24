@@ -1,3 +1,4 @@
+import { StillImage } from '../search/StillImage';
 import search from '../screens/search/search.module.css';
 import { DoDont } from './DoDont';
 import styles from './designSystem.module.css';
@@ -16,10 +17,7 @@ function Day({ flush }: { flush: boolean }) {
         {TIMES.map((time, at) => (
           <li key={time} className={search.card} aria-current={at === 0 || undefined}>
             <span className={search.cardPicture}>
-              <span className={search.cardNoPicture}>
-                <span>Gate</span>
-                <span>{time}</span>
-              </span>
+              <StillImage cameraName="Gate" time={time} overlaid />
               <span className={search.cardKind}>
                 <span className={search.cardKindWord}>Vehicle</span>
               </span>

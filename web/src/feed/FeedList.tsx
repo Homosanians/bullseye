@@ -345,7 +345,7 @@ function Row({
   onPlay: (row: FeedRow) => void;
 }) {
   const event = useMemo(() => rowEvent(row), [row]);
-  const still = useEventStill(event);
+  const still = useEventStill(event, row.bestFrame === undefined ? null : row.objectId);
   const preview = useHoverPreview(event, { also: growHandlers });
   const look = kindLook(event.source, event.kind);
   const time = clock.clock(Date.parse(row.start));
@@ -386,6 +386,7 @@ function Row({
             words={(ms) => clock.clock(ms)}
             minuteWords={(ms) => clock.minute(ms)}
             preview={preview.clip}
+            overlaid
           />
         </span>
         <span className={styles.feedWords} aria-hidden="true">

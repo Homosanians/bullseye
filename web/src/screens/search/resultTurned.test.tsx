@@ -8,7 +8,10 @@ vi.mock('../../modules/ModuleSearchFilters', () => ({
   HitRead: () => null,
   useModuleOwns: () => false,
 }));
-vi.mock('../../search/useStill', () => ({ useEventStill: () => undefined }));
+vi.mock('../../search/useStill', () => ({
+  useEventStill: () => undefined,
+  useStill: () => null,
+}));
 
 const NOTE = 'Camera was turned; the zone was not checked';
 

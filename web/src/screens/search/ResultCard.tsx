@@ -1,6 +1,5 @@
 import { Server, VideoOff } from 'lucide-react';
 import { cx } from '../../components/cx';
-import { Icon } from '../../components/Icon';
 import { EventGlyph } from '../../events/EventGlyph';
 import { isDrawnSource, kindLook } from '../../events/eventKinds';
 import { StillImage } from '../../search/StillImage';
@@ -11,12 +10,18 @@ import { HitRead, useModuleOwns } from '../../modules/ModuleSearchFilters';
 import { formatClock } from '../../time/boxTime';
 import { formatPercent } from '../format';
 import type { ResultProps } from './ResultRow';
-import { accessOf, durationWords, endedWords, kindWords, shortNoPlay } from './searchWords';
+import {
+  accessOf,
+  durationWords,
+  endedWords,
+  keptObjectOf,
+  kindWords,
+  shortNoPlay,
+} from './searchWords';
 import styles from './search.module.css';
 
 /**
- * One result in the detections grid: a 16:9 picture slot with the camera and the time at its top
- * left, the kind's glyph at the bottom left and the confidence at the bottom right when the
+ * One result in the detections grid: a 16:9 picture slot with its time chip, the kind's glyph at the bottom left and the confidence at the bottom right when the
  * camera sent one. The same facts follow in words, for a screen reader.
  */
 export function ResultCard({
@@ -33,7 +38,7 @@ export function ResultCard({
   const owned = useModuleOwns(event.source, event.kind);
   const confidence = owned ? null : details.confidence;
   const access = accessOf(hit);
-  const still = useEventStill(event);
+  const still = useEventStill(event, keptObjectOf(hit));
   // After a dwell, the grown picture loops the event's action.
   const preview = useHoverPreview(access === 'play' ? event : null, { also: growHandlers });
   const look = isDrawnSource(event.source) ? kindLook(event.source, event.kind) : null;
@@ -55,15 +60,14 @@ export function ResultCard({
     <span
       className={cx(styles.cardPicture, hoverGrowth.hoverGrowPicture, hoverGrowth.hoverGrowResult)}
     >
-      {access === 'play' ? (
-        <StillImage cameraName={cameraName} time={time} still={still} preview={preview.clip} />
-      ) : (
-        <span className={styles.cardNoPicture} aria-hidden="true">
-          <Icon icon={access === 'no-camera' ? Server : VideoOff} />
-          <span>{name}</span>
-          <span>{time}</span>
-        </span>
-      )}
+      <StillImage
+        cameraName={name}
+        time={time}
+        {...(access === 'play' && still ? { still } : {})}
+        preview={preview.clip}
+        overlaid
+        emptyGlyph={access === 'no-camera' ? Server : VideoOff}
+      />
       <span className={styles.cardKind} aria-hidden="true">
         {look && <EventGlyph look={look} />}
         <span className={styles.cardKindWord}>{kindWords(event.kind)}</span>
