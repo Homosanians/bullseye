@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
@@ -669,4 +669,52 @@ test('a codec set by hand says so on its stream and the stream can follow the wa
     ),
   ).toBe(true);
   expect(card).toHaveTextContent('Wanted video codecs: H.264 wanted; Refresh sets it.');
+});
+
+test('a first read is a skeleton in each card, with its rows and buttons, and Refresh does not turn', async () => {
+  const { client } = setUp();
+  const [device] = await client.listDevices();
+  if (!device) throw new Error('The mock has no device');
+  vi.spyOn(client, 'getStreamEncoder').mockReturnValue(new Promise(() => undefined));
+  vi.useFakeTimers();
+  try {
+    render(
+      <ApiContext value={client}>
+        <StreamTunePanel owner={{ device: device.id }} roles={['main', 'sub']} />
+      </ApiContext>,
+    );
+    act(() => {
+      vi.advanceTimersByTime(2_000);
+    });
+    for (const title of ['Main stream', 'Sub stream']) {
+      const card = screen.getByRole('region', { name: title });
+      const wait = within(card).getByRole('group', { name: title });
+      expect(wait).toHaveAttribute('aria-busy', 'true');
+      // A label and a value for each row the camera is about to fill.
+      expect(within(wait).getAllByTestId('skeleton-bone').length).toBeGreaterThanOrEqual(10);
+      expect(within(card).getByRole('button', { name: 'Apply' })).toBeDisabled();
+      expect(within(card).getByRole('button', { name: 'Revert' })).toBeDisabled();
+    }
+    // Nobody pressed it: the wait is in the cards.
+    expect(screen.getByRole('button', { name: 'Refresh' })).not.toHaveAttribute('aria-busy');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('Refresh turns while the reading it asked for is on its way', async () => {
+  const { client } = setUp();
+  const [device] = await client.listDevices();
+  if (!device) throw new Error('The mock has no device');
+  render(
+    <ApiContext value={client}>
+      <StreamTunePanel owner={{ device: device.id }} roles={['main', 'sub']} />
+    </ApiContext>,
+  );
+  expect(await screen.findByRole('combobox', { name: 'Sub stream codec' })).toBeInTheDocument();
+  vi.spyOn(client, 'getStreamEncoder').mockReturnValue(new Promise(() => undefined));
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Refresh' })).toHaveAttribute('aria-busy', 'true');
+  });
 });

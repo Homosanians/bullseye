@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
@@ -227,4 +227,20 @@ test('a viewer gets no audio encoder card and nothing is asked of the camera', (
   expect(screen.queryByRole('region', { name: 'Main stream audio' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Switch to AAC' })).toBeNull();
   expect(calls).toEqual([]);
+});
+
+test('a first read is a skeleton of the rows the camera is about to fill', async () => {
+  const client = createApiClient({ fetch: createMockControlPlane().fetch });
+  vi.spyOn(client, 'getAudioEncoder').mockReturnValue(new Promise(() => undefined));
+  render(
+    <ApiContext value={client}>
+      <AsAdmin me={ADMIN_ME}>
+        <AudioEncoderCard deviceId="yard" role="main" />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  const card = await screen.findByRole('region', { name: 'Main stream audio' });
+  const wait = within(card).getByRole('group', { name: 'Main stream audio' });
+  expect(wait).toHaveAttribute('aria-busy', 'true');
+  expect(within(wait).getAllByTestId('skeleton-bone').length).toBeGreaterThanOrEqual(6);
 });
