@@ -328,9 +328,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
             // ones that wait, as a move does, instead of waiting behind them and being turned away as busy.
             foreach (ScriptCommand waiting in _pendingScripts.Keys.Where(script => script.YieldsToMoves))
             {
-                waiting.Abandoned = true;
-                waiting.Release.TrySetResult();
-                CancelQuietly(waiting.Cancel);
+                LetGo(waiting);
             }
 
             CancelScript(onlyYielding: true);
@@ -355,9 +353,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         catch (Exception error) when (error is TimeoutException or OperationCanceledException)
         {
             // Whether or not the loop had just started it: nobody holds it, so it is let go and the loop does not wait for it.
-            command.Abandoned = true;
-            command.Release.TrySetResult();
-            CancelQuietly(command.Cancel);
+            LetGo(command);
             if (error is TimeoutException)
             {
                 throw Busy();
@@ -391,9 +387,7 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         {
             foreach (ScriptCommand script in _pendingScripts.Keys)
             {
-                script.Abandoned = true;
-                script.Release.TrySetResult();
-                CancelQuietly(script.Cancel);
+                LetGo(script);
             }
 
             CancelScript();
@@ -546,6 +540,18 @@ public sealed class PtzCameraActor : IDisposable, IAsyncDisposable
         {
             CancelQuietly(script.Cancel);
         }
+    }
+
+    /// <summary>
+    /// Gives a script up from outside the loop: it is told first (its token), and only then does the loop go on without it. The other way round the loop
+    /// could end the script as one that finished by itself, and dispose of its token, before it was told: its holder would then never hear that it was
+    /// taken over, and would go on calling the camera next to the newer script.
+    /// </summary>
+    private static void LetGo(ScriptCommand script)
+    {
+        script.Abandoned = true;
+        CancelQuietly(script.Cancel);
+        script.Release.TrySetResult();
     }
 
     private static void CancelQuietly(CancellationTokenSource? source)

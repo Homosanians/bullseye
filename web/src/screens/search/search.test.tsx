@@ -654,7 +654,12 @@ test('an expired result is marked in the list and has no menu or picture', async
   const camera = results()[0];
   expect(camera).toHaveTextContent('Footage expired');
   expect(within(camera as HTMLElement).queryByRole('button', { name: /^More for / })).toBeNull();
-  expect((camera as HTMLElement).querySelector('[data-still]')).toBeNull();
+  // The dark tile alone: no picture, and none on its way.
+  expect((camera as HTMLElement).querySelector('[data-still]')).toHaveAttribute(
+    'data-still',
+    'empty',
+  );
+  expect((camera as HTMLElement).querySelector('img')).toBeNull();
 });
 
 test('live only results are marked in the list and have no menu or picture', async () => {
@@ -667,7 +672,8 @@ test('live only results are marked in the list and have no menu or picture', asy
     expect(row).toHaveTextContent('Gate');
     expect(row).toHaveTextContent('Live view only');
     expect(within(row).queryByRole('button', { name: /^More for / })).toBeNull();
-    expect(row.querySelector('[data-still]')).toBeNull();
+    expect(row.querySelector('[data-still]')).toHaveAttribute('data-still', 'empty');
+    expect(row.querySelector('img')).toBeNull();
   }
 });
 

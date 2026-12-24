@@ -1380,6 +1380,7 @@ public static class ControlApp
         builder.Services.AddSingleton(services => new SearchMeasurements(services.GetRequiredService<Meter>()));
         builder.Services.AddSingleton(services => new EventSearch(
             services.GetRequiredService<EventSearchStore>(),
+            services.GetRequiredService<ObjectStore>(),
             services.GetRequiredService<FootageExtents>(),
             services.GetRequiredService<TimeProvider>(),
             services.GetRequiredService<SearchMeasurements>()));

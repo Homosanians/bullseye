@@ -1913,6 +1913,11 @@ export const english = {
       openEvent: 'Open event',
       openEventTip: 'Open the event this clip was added from',
     },
+    still: {
+      name: '{camera} at {time}',
+      nameNoRecording: '{camera} at {time}. No recording at this time',
+      noRecording: 'No recording at this time',
+    },
     startup: {
       failed: 'Bullseye could not be opened',
       status: 'Bullseye answered {status}.',
@@ -1935,6 +1940,7 @@ export const english = {
       allKinds: 'All',
     },
     streamTune: {
+      wantedSettings: 'Wanted camera settings',
       wantedCodecs: 'Wanted video codecs',
       wantedCodecsInfo:
         'A codec set by hand on this stream stays. Follow the wanted codecs to let the next refresh set this stream from the wanted list again.',

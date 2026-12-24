@@ -23,6 +23,7 @@ import { Select } from '../components/Select';
 import {
   CompactRows,
   SettingGroup,
+  SettingRowsSkeleton,
   SettingNote,
   SettingRow,
   segmentedKind,
@@ -587,17 +588,47 @@ interface CardProps {
   wanted?: readonly string[];
 }
 
+/** The rows a camera fills: codec, resolution, frame rate, keyframe interval, bitrate, rate control, profile, smart codec. */
+const VIDEO_ROWS = 8;
+
 /** One stream's card. */
 export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) {
   const { t } = useTranslation('core');
   const { load, draft, set, problems, serverProblems, result } = tuner;
   const title = ROLE_TITLE[tuner.role];
   if (load.status === 'absent') return null;
+  // An edit from before Refresh is out of sight under the skeleton: nothing to apply or revert.
+  const reading = load.status === 'loading';
+  const footer = buttons ? (
+    <>
+      <Button
+        variant="primary"
+        disabled={reading || (!tuner.canApply && !tuner.applying)}
+        waiting={tuner.applying}
+        onClick={() => {
+          void tuner.apply();
+        }}
+      >
+        Apply
+      </Button>
+      <Button
+        disabled={reading || !hasChange(tuner.change) || tuner.applying}
+        onClick={tuner.revert}
+      >
+        Revert
+      </Button>
+    </>
+  ) : undefined;
   if (load.status === 'loading') {
     return (
-      // A first read says nothing (README rule 24): the card's title alone, the same card the
-      // answer fills.
-      <SettingGroup title={title}>{null}</SettingGroup>
+      // A first read is the rows' skeleton, in the card the answer fills (README › Skeleton).
+      <SettingGroup title={title} footer={footer}>
+        <SettingRowsSkeleton
+          label={title}
+          rows={VIDEO_ROWS}
+          notes={(measured ? 1 : 0) + (wanted ? 1 : 0)}
+        />
+      </SettingGroup>
     );
   }
   if (load.status === 'failed') {
@@ -683,28 +714,7 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
       : undefined);
 
   return (
-    <SettingGroup
-      title={title}
-      footer={
-        buttons ? (
-          <>
-            <Button
-              variant="primary"
-              disabled={!tuner.canApply && !tuner.applying}
-              waiting={tuner.applying}
-              onClick={() => {
-                void tuner.apply();
-              }}
-            >
-              Apply
-            </Button>
-            <Button disabled={!hasChange(tuner.change) || tuner.applying} onClick={tuner.revert}>
-              Revert
-            </Button>
-          </>
-        ) : undefined
-      }
-    >
+    <SettingGroup title={title} footer={footer}>
       {measuredLine && <SettingNote>Measured now: {measuredLine}.</SettingNote>}
       {wanted && tuner.byHand !== null ? (
         <SettingRow
@@ -1063,6 +1073,9 @@ export function StreamTunePanel({
   const [applying, setApplying] = useState(false);
   const tuners = roles.includes('sub') ? [main, sub] : [main];
   const loading = applying || tuners.some((tuner) => tuner.load.status === 'loading');
+  // The reading that is on its way is one Refresh asked for, not a first read.
+  const [pressed, setPressed] = useState(false);
+  if (pressed && !loading) setPressed(false);
   const busy = tuners.some((tuner) => tuner.applying);
   const readAgain = () => {
     for (const tuner of tuners) tuner.refresh();
@@ -1081,7 +1094,7 @@ export function StreamTunePanel({
       <div className={styles.cards}>
         <div className={styles.readLine}>
           <SettingNote>
-            {/* While it reads, the last words stay and Refresh turns busy (README rule 24). */}
+            {/* While it reads again, the last words stay and Refresh turns busy (README rule 24). */}
             {readAt === null
               ? loading
                 ? null
@@ -1090,8 +1103,10 @@ export function StreamTunePanel({
           </SettingNote>
           <Button
             variant="link"
-            waiting={loading || busy}
+            // A first read is nobody's press: its wait is the cards' skeletons.
+            waiting={applying || busy || (loading && pressed)}
             onClick={() => {
+              setPressed(true);
               if (applyWanted === null) {
                 readAgain();
                 return;

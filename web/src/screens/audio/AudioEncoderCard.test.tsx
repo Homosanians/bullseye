@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
@@ -51,8 +51,7 @@ function renderCard(deviceId: string, role: StreamRole = 'main', viewer = false)
   return { calls, user: userEvent.setup() };
 }
 
-/** The card, once the camera has been read. */
-/** The card once the camera answered: a first read says nothing (README rule 24), so wait for its body. */
+/** The card once the camera answered: a first read is a skeleton, so wait for its body. */
 async function loaded(name: string): Promise<HTMLElement> {
   await waitFor(() => {
     const card = screen.getByRole('region', { name });
@@ -227,4 +226,44 @@ test('a viewer gets no audio encoder card and nothing is asked of the camera', (
   expect(screen.queryByRole('region', { name: 'Main stream audio' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Switch to AAC' })).toBeNull();
   expect(calls).toEqual([]);
+});
+
+test('a first read is a skeleton of the rows the camera is about to fill', async () => {
+  const client = createApiClient({ fetch: createMockControlPlane().fetch });
+  vi.spyOn(client, 'getAudioEncoder').mockReturnValue(new Promise(() => undefined));
+  render(
+    <ApiContext value={client}>
+      <AsAdmin me={ADMIN_ME}>
+        <AudioEncoderCard deviceId="yard" role="main" />
+      </AsAdmin>
+    </ApiContext>,
+  );
+  const card = await screen.findByRole('region', { name: 'Main stream audio' });
+  const wait = within(card).getByRole('group', { name: 'Main stream audio' });
+  expect(wait).toHaveAttribute('aria-busy', 'true');
+  expect(within(wait).getAllByTestId('skeleton-bone').length).toBeGreaterThanOrEqual(6);
+});
+
+test('an edit cannot be applied while the card is a skeleton', async () => {
+  const client = createApiClient({ fetch: createMockControlPlane().fetch });
+  const card = (reads: number) => (
+    <ApiContext value={client}>
+      <AsAdmin me={ADMIN_ME}>
+        <AudioEncoderCard deviceId="yard" role="main" reads={reads} />
+      </AsAdmin>
+    </ApiContext>
+  );
+  const { rerender } = render(card(0));
+  const region = await loaded('Main stream audio');
+  await userEvent.click(
+    within(region).getByRole('combobox', { name: 'Main stream audio encoding' }),
+  );
+  await userEvent.click(screen.getByRole('option', { name: 'AAC' }));
+  expect(within(region).getByRole('button', { name: 'Apply' })).toBeEnabled();
+  vi.spyOn(client, 'getAudioEncoder').mockReturnValue(new Promise(() => undefined));
+  rerender(card(1));
+  const waiting = await screen.findByRole('group', { name: 'Main stream audio' });
+  expect(waiting).toHaveAttribute('aria-busy', 'true');
+  expect(within(region).getByRole('button', { name: 'Apply' })).toBeDisabled();
+  expect(within(region).getByRole('button', { name: 'Revert' })).toBeDisabled();
 });

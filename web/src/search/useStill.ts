@@ -138,15 +138,25 @@ export function useStill(
 /**
  * What an event's still is asked as: the address of its camera's still at `stillMomentOf`, and
  * that moment, and the event's start for its time chip. Undefined for an event about no camera.
+ * `keptOf`: the object the event is about, whose kept picture (its best frame) stands in where
+ * the moment has no recording; null where there is none.
  */
-export function useEventStill(event: {
-  cameraId: string | null;
-  start: string;
-  end: string | null;
-}): { url: string; atMs: number; eventMs: number } | undefined {
+export function useEventStill(
+  event: {
+    cameraId: string | null;
+    start: string;
+    end: string | null;
+  },
+  keptOf: string | null = null,
+): { url: string; atMs: number; eventMs: number; keptUrl?: string } | undefined {
   const api = useApi();
   if (event.cameraId === null) return undefined;
   const atMs = stillMomentOf(event);
   // The picture's time chip shows the event's time.
-  return { url: api.footageStillUrl(event.cameraId, atMs), atMs, eventMs: Date.parse(event.start) };
+  return {
+    url: api.footageStillUrl(event.cameraId, atMs),
+    atMs,
+    eventMs: Date.parse(event.start),
+    ...(keptOf === null ? {} : { keptUrl: api.bestFrameUrl(keptOf, 320) }),
+  };
 }

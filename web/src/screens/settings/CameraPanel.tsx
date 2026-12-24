@@ -14,7 +14,7 @@ import { Button } from '../../components/Button';
 import { Collapsible } from '../../components/Collapsible';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { InfoTip } from '../../components/InfoTip';
-import { SettingGroup, SettingNote } from '../../components/SettingRow';
+import { SettingGroup, SettingNote, SettingRowsSkeleton } from '../../components/SettingRow';
 import { SidePanel } from '../../components/SidePanel';
 import { formatClock } from '../../time/boxTime';
 import { CameraSettingsContext } from '../devices/CameraClockCard';
@@ -366,10 +366,19 @@ export function CameraPanel({
             : {})}
         >
           {scope.settings === null ? (
-            <ScopeLoading scope={scope} />
+            scope.notice?.kind === 'failure' ? (
+              <ScopeLoading scope={scope} />
+            ) : (
+              <SettingGroup title={t('streamTune.wantedSettings')}>
+                <SettingRowsSkeleton label={t('streamTune.wantedSettings')} rows={2} />
+              </SettingGroup>
+            )
           ) : (
             <SectionForm scope={scope} name={`${device.name} wanted camera settings`} savesWithBar>
-              <SettingGroup title="Wanted camera settings" info={WANTED_CAMERA_SETTINGS_INFO}>
+              <SettingGroup
+                title={t('streamTune.wantedSettings')}
+                info={WANTED_CAMERA_SETTINGS_INFO}
+              >
                 <WantedCameraRows scope={scope} layer="camera" />
               </SettingGroup>
             </SectionForm>

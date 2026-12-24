@@ -1,5 +1,8 @@
+import { useMemo } from 'react';
 import { KindPictureBadge } from '../events/EventGlyph';
+import { mockStillFetch } from '../search/mockStills';
 import { StillImage } from '../search/StillImage';
+import { StillLoader, StillLoaderContext, type StillFetch } from '../search/stills';
 import strip from '../screens/timeline/eventPictures.module.css';
 import { DoDont } from './DoDont';
 import styles from './designSystem.module.css';
@@ -23,6 +26,35 @@ function UnderChips({ overlaid }: { overlaid: boolean }) {
         +3
       </span>
     </span>
+  );
+}
+
+const LOST_MS = Date.UTC(2026, 11, 24, 11, 48, 7);
+
+/** A server that recorded nothing at the moment, and kept a picture of the object. */
+const noRecording: StillFetch = (url, signal) =>
+  url === '/lost'
+    ? Promise.resolve(new Response(null, { status: 404 }))
+    : mockStillFetch(`/devices/Gate/footage/still?at=${String(LOST_MS)}`, signal);
+
+/** A result's picture where nothing was recorded: the kept one, or the empty slot without it. */
+function Lost({ kept }: { kept: boolean }) {
+  const loader = useMemo(() => new StillLoader({ fetch: noRecording }), []);
+  return (
+    <StillLoaderContext value={loader}>
+      <StillImage
+        cameraName="Gate"
+        time="11:48:07"
+        still={{
+          url: '/lost',
+          atMs: LOST_MS,
+          eventMs: LOST_MS,
+          ...(kept ? { keptUrl: '/kept' } : {}),
+        }}
+        overlaid
+        className={styles.stillFallback160}
+      />
+    </StillLoaderContext>
   );
 }
 
@@ -85,6 +117,16 @@ export function StillFallbackSpecimen() {
         bad={{
           example: <UnderChips overlaid={false} />,
           why: 'The camera and the time written from the top left, run under the kind badge and +N.',
+        }}
+      />
+      <DoDont
+        good={{
+          example: <Lost kept />,
+          why: 'Nothing was recorded then, but Bullseye kept a picture of the object: it is shown, with the no-video glyph before the time.',
+        }}
+        bad={{
+          example: <Lost kept={false} />,
+          why: 'An empty tile while a picture of the object is kept. It is right only when there is none.',
         }}
       />
     </div>

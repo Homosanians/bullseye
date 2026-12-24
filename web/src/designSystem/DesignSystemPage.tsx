@@ -107,7 +107,13 @@ import { Select, SelectField } from '../components/Select';
 import { cx } from '../components/cx';
 import { MenuButton } from '../components/MenuButton';
 import { ConfirmAction } from '../components/ConfirmDialog';
-import { SettingGroup, SettingNote, SettingRow, SettingSubheading } from '../components/SettingRow';
+import {
+  SettingGroup,
+  SettingNote,
+  SettingRow,
+  SettingRowsSkeleton,
+  SettingSubheading,
+} from '../components/SettingRow';
 import { KeyValueList } from '../components/SidePanel';
 import { AloneOrSome, AloneOrSomeCell, Checklist, SettingCell } from '../screens/settings/fields';
 import { useWake } from '../screens/settings/DetectionSettings';
@@ -1216,6 +1222,28 @@ function Atoms() {
           </div>
         </SkeletonGroup>
       </div>
+      <Sub>A settings card being read</Sub>
+      <DoDont
+        good={{
+          example: (
+            <SettingGroup title="Main stream">
+              <SettingRowsSkeleton label="Main stream" rows={3} notes={1} />
+            </SettingGroup>
+          ),
+          why: 'The first read of what a camera holds: the card with its title, and a label and a value for each row to come (SettingRowsSkeleton).',
+        }}
+        bad={{
+          example: (
+            <>
+              <Button variant="link" busy>
+                Refresh
+              </Button>
+              <SettingGroup title="Main stream">{null}</SettingGroup>
+            </>
+          ),
+          why: 'An empty card under a link that turns: nobody pressed it, and nothing says what is about to come.',
+        }}
+      />
       <Sub>Picture busy</Sub>
       <DoDont
         good={{
@@ -4474,7 +4502,7 @@ function StillFallbackPattern() {
     <Block
       id="still-small-empty"
       title="A picture slot with no picture"
-      rule="StillImage with no picture (PR 467): at 96 px and wider the slot says the camera and the time, and a moment with no recording says so. Narrower (a face at 56 or 72 px, a list member's 40 px), the words would be cut to a letter or two, so the slot shows one muted glyph, centred (ImageOff, or VideoOff for no recording); its words stay its accessible name. The slot measures itself (a container query), so every caller gets this at any size. A caller with its own chips on the picture's corners (the timeline strip: kind badge, +N) or its words beside it passes overlaid: the slot is drawn as a picture, on the thumbnail's dark base with a muted glyph and the time chip at the bottom right, and writes no words. Don't: the words squeezed into a small slot, or run under the kind badge and +N."
+      rule="StillImage with no picture (PR 467): at 96 px and wider the slot says the camera and the time, and a moment with no recording says so. Narrower (a face at 56 or 72 px, a list member's 40 px), the words would be cut to a letter or two, so the slot shows one muted glyph, centred (ImageOff, or VideoOff for no recording); its words stay its accessible name. The slot measures itself (a container query), so every caller gets this at any size. A caller with its own chips on the picture's corners (the timeline strip: kind badge, +N) or its words beside it passes overlaid: the slot is drawn as a picture, on the thumbnail's dark base with a muted glyph and the time chip at the bottom right, and writes no words. Every empty slot has that dark base, never the lighter gray. An event with no recording shows the picture kept of its object when there is one, with a VideoOff glyph before the time in its chip, and never plays over it. Don't: the words squeezed into a small slot, or run under the kind badge and +N; an empty tile while a picture is kept."
     >
       <StillFallbackSpecimen />
     </Block>

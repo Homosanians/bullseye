@@ -30955,6 +30955,12 @@
               "string"
             ]
           },
+          "keptPictureOf": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "foundLater": {
             "type": [
               "null",

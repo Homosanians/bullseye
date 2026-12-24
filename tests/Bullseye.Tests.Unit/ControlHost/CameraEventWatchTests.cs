@@ -1324,6 +1324,26 @@ public sealed class CameraEventWatchTests
     }
 
     [Fact]
+    public async Task A_step_of_the_clock_that_comes_while_the_camera_takes_a_pull_does_not_hold_the_test_up()
+    {
+        using var rig = new Rig();
+        FakeCamera camera = rig.AddCamera("gate", "Gate");
+        var stepped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        camera.BeforeNextHold = () =>
+        {
+            rig.Logs.Time.Advance(TimeSpan.FromMilliseconds(500));
+            stepped.SetResult();
+        };
+        rig.Watch.Pass();
+        await stepped.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        await rig.AdvanceAsync(TimeSpan.FromSeconds(30), step: TimeSpan.FromMilliseconds(500));
+
+        Assert.True(camera.PullTimeouts.Count >= 2, "the pull was answered and the next one made");
+        Assert.Equal(1, camera.Subscribes);
+    }
+
+    [Fact]
     public async Task A_subscription_the_camera_gives_a_short_life_is_renewed_at_half_of_it_and_kept()
     {
         using var rig = new Rig();
@@ -1644,8 +1664,11 @@ public sealed class CameraEventWatchTests
         private DateTimeOffset _expires = DateTimeOffset.MaxValue;
         private TaskCompletionSource _signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        // The pulls and renewals the camera has not yet answered, each with the clock time its answer is due at (MaxValue: never, by the clock).
+        // The pulls and renewals the camera has not yet answered, and the subscriptions the loop has not yet made a first call on.
         private readonly List<Call> _calls = [];
+
+        // In hand from a subscription to the first call on it: the loop is on its way there, and the clock waits for it.
+        private readonly Call _firstCall = new();
 
         public string Manufacturer { get; } = manufacturer;
 
@@ -1692,6 +1715,9 @@ public sealed class CameraEventWatchTests
 
         /// <summary>The next answered renewal says the subscription ends now (a life of zero), once.</summary>
         public bool RenewSaysZeroOnce { get; set; }
+
+        /// <summary>Runs once, when the next pull has been asked for and the camera is about to begin holding it: what else happens at that moment.</summary>
+        public Action? BeforeNextHold { get; set; }
 
         /// <summary>When each renewal was asked for.</summary>
         public List<DateTimeOffset> RenewTimes { get; } = [];
@@ -1752,35 +1778,34 @@ public sealed class CameraEventWatchTests
         }
 
         /// <summary>
-        /// True when no pull or renewal is still in hand whose answer the clock says is due: every answer that fell due has reached the loop,
-        /// and the loop has run on with it until it waits again (<see cref="Rig.AdvanceAsync"/> waits for this after each step).
+        /// True when every pull and renewal in hand is being held by the camera: every answer that fell due has reached the loop, and the loop
+        /// has run on with it until it waits again (<see cref="Rig.AdvanceAsync"/> waits for this before the first step and after each one).
         /// </summary>
         public bool Settled
         {
             get
             {
-                DateTimeOffset now = time.GetUtcNow();
                 lock (_gate)
                 {
-                    return _calls.TrueForAll(call => call.Due > now);
+                    return _calls.TrueForAll(call => call.Held);
                 }
             }
         }
 
         /// <summary>
-        /// Runs a pull or a renewal due by the clock at <paramref name="due"/>, and holds it as in hand until its answer has been given to the
-        /// loop. The loop's own await runs on inside the hand-over, so by the time the call leaves <see cref="_calls"/> the loop has taken the
+        /// Runs a pull or a renewal, and keeps it as in hand until its answer has been given to the loop. The loop's own await runs on inside the hand-over, so by the time the call leaves <see cref="_calls"/> the loop has taken the
         /// answer (read the time it came, say) and gone on to its next wait.
         /// </summary>
-        private Task<T> Answer<T>(DateTimeOffset due, Func<Task<T>> call)
+        private Task<T> Answer<T>(Func<Call, Task<T>> call)
         {
-            var held = new Call(due);
+            var held = new Call();
             lock (_gate)
             {
                 _calls.Add(held);
+                _calls.Remove(_firstCall);
             }
 
-            Task<T> inner = call();
+            Task<T> inner = call(held);
             var answer = new TaskCompletionSource<T>();
             inner.ContinueWith(
                 done =>
@@ -1825,7 +1850,7 @@ public sealed class CameraEventWatchTests
             return Task.FromResult<ICameraEventSession?>(HasService ? new Session(this) : null);
         }
 
-        private async Task<PullMessagesResult> PullAsync(TimeSpan timeout, int limit, CancellationToken cancellation)
+        private async Task<PullMessagesResult> PullAsync(Call call, TimeSpan timeout, int limit, CancellationToken cancellation)
         {
             lock (_gate)
             {
@@ -1834,7 +1859,7 @@ public sealed class CameraEventWatchTests
 
             if (Silent)
             {
-                await Task.Delay(Timeout.InfiniteTimeSpan, time, cancellation).ConfigureAwait(false);
+                await call.HoldAsync(Task.Delay(Timeout.InfiniteTimeSpan, time, cancellation)).ConfigureAwait(false);
             }
 
             while (true)
@@ -1867,9 +1892,12 @@ public sealed class CameraEventWatchTests
                     signal = _signal.Task;
                 }
 
+                Action? before = BeforeNextHold;
+                BeforeNextHold = null;
+                before?.Invoke();
                 using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
                 Task delay = Task.Delay(timeout > HoldAtLeast ? timeout : HoldAtLeast, time, stop.Token);
-                Task done = await Task.WhenAny(signal, delay).ConfigureAwait(false);
+                Task done = await call.HoldAsync(signal, delay).ConfigureAwait(false);
                 await stop.CancelAsync().ConfigureAwait(false);
                 cancellation.ThrowIfCancellationRequested();
                 if (done == delay)
@@ -1894,8 +1922,13 @@ public sealed class CameraEventWatchTests
                     return Task.FromResult<IEventPullPoint?>(null);
                 }
 
-                camera.Subscribes++;
+                lock (camera._gate)
+                {
+                    camera._calls.Add(camera._firstCall);
+                }
+
                 camera._expires = camera.Clock.GetUtcNow() + (camera.GrantedLife ?? termination);
+                camera.Subscribes++;
                 return Task.FromResult<IEventPullPoint?>(new Point(camera));
             }
 
@@ -1906,22 +1939,15 @@ public sealed class CameraEventWatchTests
 
         private sealed class Point(FakeCamera camera) : IEventPullPoint
         {
-            public Task<PullMessagesResult> PullAsync(TimeSpan timeout, int limit, CancellationToken cancellation)
-            {
-                // A pull is answered by the clock when its hold runs out; a message or a break answers it sooner, and a silent camera never.
-                DateTimeOffset due = camera.Silent ? DateTimeOffset.MaxValue : camera.Clock.GetUtcNow() + (timeout > camera.HoldAtLeast ? timeout : camera.HoldAtLeast);
-                return camera.Answer(due, () => camera.PullAsync(timeout, limit, cancellation));
-            }
+            public Task<PullMessagesResult> PullAsync(TimeSpan timeout, int limit, CancellationToken cancellation) =>
+                camera.Answer(call => camera.PullAsync(call, timeout, limit, cancellation));
 
             public TimeSpan? Life => camera.GrantedLife;
 
-            public Task<TimeSpan?> RenewAsync(TimeSpan termination, CancellationToken cancellation)
-            {
-                DateTimeOffset due = camera.Silent || camera.SilentRenewals > 0 ? DateTimeOffset.MaxValue : camera.Clock.GetUtcNow() + camera.RenewTakes;
-                return camera.Answer(due, () => RenewCoreAsync(termination, cancellation));
-            }
+            public Task<TimeSpan?> RenewAsync(TimeSpan termination, CancellationToken cancellation) =>
+                camera.Answer(call => RenewCoreAsync(call, termination, cancellation));
 
-            private async Task<TimeSpan?> RenewCoreAsync(TimeSpan termination, CancellationToken cancellation)
+            private async Task<TimeSpan?> RenewCoreAsync(Call call, TimeSpan termination, CancellationToken cancellation)
             {
                 camera.Renews++;
                 camera.Calls.Add("Renew");
@@ -1933,12 +1959,12 @@ public sealed class CameraEventWatchTests
                         camera.SilentRenewals--;
                     }
 
-                    await Task.Delay(Timeout.InfiniteTimeSpan, camera.Clock, cancellation).ConfigureAwait(false);
+                    await call.HoldAsync(Task.Delay(Timeout.InfiniteTimeSpan, camera.Clock, cancellation)).ConfigureAwait(false);
                 }
 
                 if (camera.RenewTakes > TimeSpan.Zero)
                 {
-                    await Task.Delay(camera.RenewTakes, camera.Clock, cancellation).ConfigureAwait(false);
+                    await call.HoldAsync(Task.Delay(camera.RenewTakes, camera.Clock, cancellation)).ConfigureAwait(false);
                 }
 
                 if (camera.RenewFailsOnce)
@@ -1973,13 +1999,40 @@ public sealed class CameraEventWatchTests
 
             public Task UnsubscribeAsync(CancellationToken cancellation)
             {
+                lock (camera._gate)
+                {
+                    camera._calls.Remove(camera._firstCall);
+                }
+
                 camera.Unsubscribes++;
                 camera.Calls.Add("Unsubscribe");
                 return Task.CompletedTask;
             }
         }
 
-        private sealed record Call(DateTimeOffset Due);
+        /// <summary>
+        /// A call in hand. Whether its answer is due is read from the very waits that hold it, not from a time worked out beside them: a step of
+        /// the clock between working out that time and starting the wait would leave an answer due that no wait gives before the next step.
+        /// </summary>
+        private sealed class Call
+        {
+            private volatile Task[] _waits = [];
+
+            /// <summary>The camera holds the call: it waits, and nothing it waits for has come yet.</summary>
+            public bool Held => _waits is { Length: > 0 } waits && !Array.Exists(waits, wait => wait.IsCompleted);
+
+            public async Task<Task> HoldAsync(params Task[] waits)
+            {
+                _waits = waits;
+                Task done = await Task.WhenAny(waits).ConfigureAwait(false);
+                if (done.IsCanceled)
+                {
+                    await done.ConfigureAwait(false);
+                }
+
+                return done;
+            }
+        }
     }
 
     private sealed class Rig : IDisposable
@@ -2085,12 +2138,13 @@ public sealed class CameraEventWatchTests
         }
 
         /// <summary>
-        /// Moves the clock by <paramref name="total"/> in steps, letting the loops run between the steps: each step waits until every camera
+        /// Moves the clock by <paramref name="total"/> in steps, letting the loops run before and between the steps: each step waits until every camera
         /// answer it made due has reached its loop and the loop has gone on to wait again (<see cref="SettleAsync"/>), so a busy machine
         /// cannot have the clock run past an answer the loop has not yet taken.
         /// </summary>
         public async Task AdvanceAsync(TimeSpan total, TimeSpan? step = null)
         {
+            await AnsweredAsync();
             TimeSpan each = step ?? TimeSpan.FromSeconds(1);
             for (TimeSpan done = TimeSpan.Zero; done < total; done += each)
             {
@@ -2102,6 +2156,7 @@ public sealed class CameraEventWatchTests
         /// <summary>Moves the clock in steps until the condition holds, at most <paramref name="atMost"/> in all; fails if it never does.</summary>
         public async Task AdvanceUntilAsync(Func<bool> condition, TimeSpan atMost, TimeSpan? step = null)
         {
+            await AnsweredAsync();
             TimeSpan each = step ?? TimeSpan.FromSeconds(1);
             for (TimeSpan done = TimeSpan.Zero; done < atMost && !condition(); done += each)
             {
@@ -2114,11 +2169,16 @@ public sealed class CameraEventWatchTests
 
         /// <summary>
         /// After a step of the clock: a short yield for the work no camera call stands for (writing events, scanning the list), then a wait,
-        /// at most two minutes, until no camera holds a pull or renewal whose answer is due (<see cref="FakeCamera.Settled"/>).
+        /// at most two minutes, until every camera only holds what is not due yet (<see cref="FakeCamera.Settled"/>).
         /// </summary>
         private async Task SettleAsync()
         {
             await Task.Delay(25);
+            await AnsweredAsync();
+        }
+
+        private async Task AnsweredAsync()
+        {
             for (var waited = System.Diagnostics.Stopwatch.StartNew(); !_fakes.Values.All(fake => fake.Settled); await Task.Delay(1))
             {
                 Assert.True(waited.Elapsed < TimeSpan.FromMinutes(2), "A camera's answer due by the clock did not reach its loop within two minutes.");

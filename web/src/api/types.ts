@@ -4156,6 +4156,11 @@ export interface EventDetails {
    */
   objectId?: string | null;
   /**
+   * Add-only: the object whose best frame is kept (`bestFrameUrl`), to stand in for footage that is
+   * not there. Absent when none is kept, and for a camera whose recordings the viewer may not see.
+   */
+  keptPictureOf?: string | null;
+  /**
    * Add-only: true when the box found this on a second look at moments its detector was too busy
    * for (`detection.recheck_skipped`). Absent otherwise and from an older box.
    */
