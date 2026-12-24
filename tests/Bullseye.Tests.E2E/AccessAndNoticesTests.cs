@@ -223,9 +223,9 @@ public class AccessAndNoticesTests(ITestOutputHelper output)
                 "mailpit to hold the admin's mail that the camera is offline",
                 TimeSpan.FromSeconds(30));
 
-            Step("the stream comes back: \"is back\" arrives by push");
+            Step("the stream comes back: \"is recording again\" arrives by push");
             await admin.SendAsync(HttpMethod.Put, $"devices/{id}/login", new { username = "viewer", password = "sim-password", mainAddress = "rtsp://camera:8554/cam1/main", subAddress = "rtsp://camera:8554/cam1/sub" }, HttpStatusCode.NoContent);
-            await push.WaitForAsync(title => title == $"{name} is back", "saying the camera is back", TimeSpan.FromSeconds(60));
+            await push.WaitForAsync(title => title == $"{name} is recording again", "saying the camera is recording again", TimeSpan.FromSeconds(60));
         }
         finally
         {
