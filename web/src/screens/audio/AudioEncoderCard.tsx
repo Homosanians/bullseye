@@ -307,11 +307,13 @@ export function AudioEncoderCard({ deviceId, role, reads = 0, wanted }: AudioEnc
 
   if (load.status === 'hidden') return null;
   const hasChange = Object.keys(tuner.change).length > 0;
+  // An edit from before Refresh is out of sight under the skeleton: nothing to apply or revert.
+  const reading = load.status === 'loading';
   const footer = (
     <>
       <Button
         variant="primary"
-        disabled={!hasChange}
+        disabled={reading || !hasChange}
         waiting={tuner.applying}
         onClick={() => {
           void tuner.send(tuner.change);
@@ -319,7 +321,7 @@ export function AudioEncoderCard({ deviceId, role, reads = 0, wanted }: AudioEnc
       >
         Apply
       </Button>
-      <Button disabled={!hasChange || tuner.applying} onClick={tuner.revert}>
+      <Button disabled={reading || !hasChange || tuner.applying} onClick={tuner.revert}>
         Revert
       </Button>
     </>

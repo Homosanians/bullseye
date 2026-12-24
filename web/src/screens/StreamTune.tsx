@@ -597,11 +597,13 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
   const { load, draft, set, problems, serverProblems, result } = tuner;
   const title = ROLE_TITLE[tuner.role];
   if (load.status === 'absent') return null;
+  // An edit from before Refresh is out of sight under the skeleton: nothing to apply or revert.
+  const reading = load.status === 'loading';
   const footer = buttons ? (
     <>
       <Button
         variant="primary"
-        disabled={!tuner.canApply && !tuner.applying}
+        disabled={reading || (!tuner.canApply && !tuner.applying)}
         waiting={tuner.applying}
         onClick={() => {
           void tuner.apply();
@@ -609,7 +611,10 @@ export function StreamTuneCard({ tuner, measured, buttons, wanted }: CardProps) 
       >
         Apply
       </Button>
-      <Button disabled={!hasChange(tuner.change) || tuner.applying} onClick={tuner.revert}>
+      <Button
+        disabled={reading || !hasChange(tuner.change) || tuner.applying}
+        onClick={tuner.revert}
+      >
         Revert
       </Button>
     </>
@@ -1068,6 +1073,9 @@ export function StreamTunePanel({
   const [applying, setApplying] = useState(false);
   const tuners = roles.includes('sub') ? [main, sub] : [main];
   const loading = applying || tuners.some((tuner) => tuner.load.status === 'loading');
+  // The reading that is on its way is one Refresh asked for, not a first read.
+  const [pressed, setPressed] = useState(false);
+  if (pressed && !loading) setPressed(false);
   const busy = tuners.some((tuner) => tuner.applying);
   const readAgain = () => {
     for (const tuner of tuners) tuner.refresh();
@@ -1096,8 +1104,9 @@ export function StreamTunePanel({
           <Button
             variant="link"
             // A first read is nobody's press: its wait is the cards' skeletons.
-            waiting={applying || busy || (loading && readAt !== null)}
+            waiting={applying || busy || (loading && pressed)}
             onClick={() => {
+              setPressed(true);
               if (applyWanted === null) {
                 readAgain();
                 return;
