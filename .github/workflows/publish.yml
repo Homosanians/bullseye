@@ -571,11 +571,21 @@ jobs:
         if: always()
         run: rm -rf "$GITHUB_WORKSPACE/release-checksums"
 
+  # The full suite on the release's own commit (checks.yml), beside the build. The draft waits for it, so nobody can publish a
+  # release whose tests are red; after a failure, "Re-run failed jobs" on the run's page goes on from there. A staging build
+  # leaves it out: main.yml runs the same suite on the merge, and the build is out in minutes.
+  checks:
+    name: Checks
+    if: github.ref_type == 'tag' && !contains(github.ref, '-staging.') && github.event.repository.fork == false
+    uses: ./.github/workflows/checks.yml
+    with:
+      runner: ubuntu-24.04
+
   release:
     name: Release - Draft
     # sign too: a staging build is offered to servers as soon as its release is out, and the updater checks the images' signatures.
-    needs: [release-assets, release-sign, sign]
-    if: ${{ !cancelled() && needs.release-assets.result == 'success' && (needs.release-sign.result == 'success' || (needs.release-sign.result == 'skipped' && github.event.repository.private == true)) && (needs.sign.result == 'success' || (needs.sign.result == 'skipped' && github.event.repository.private == true)) }}
+    needs: [release-assets, release-sign, sign, checks]
+    if: ${{ !cancelled() && needs.release-assets.result == 'success' && (needs.release-sign.result == 'success' || (needs.release-sign.result == 'skipped' && github.event.repository.private == true)) && (needs.sign.result == 'success' || (needs.sign.result == 'skipped' && github.event.repository.private == true)) && (needs.checks.result == 'success' || (needs.checks.result == 'skipped' && contains(github.ref, '-staging.'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
