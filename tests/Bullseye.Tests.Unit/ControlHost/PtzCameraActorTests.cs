@@ -644,6 +644,24 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_script_taken_over_is_told_so_before_the_loop_goes_on_without_it()
+    {
+        PtzScriptHandle travel = await Actor.BeginScriptAsync(CancellationToken.None, yieldsToMoves: true);
+        Task loopWentOn = Actor.WhenIdleAsync();
+
+        // Runs while the travel is being told. A loop that goes on by then ends the script as one that finished by itself, and a script ended like that
+        // before it was told is never told: it watches the newer travel to its end and answers that it arrived.
+        bool wentOnFirst = false;
+        using CancellationTokenRegistration told = travel.Token.Register(() => wentOnFirst = loopWentOn.Wait(TimeSpan.FromSeconds(1)));
+        Task<PtzScriptHandle> newer = Actor.BeginScriptAsync(CancellationToken.None, yieldsToMoves: true);
+
+        Assert.True(travel.Token.IsCancellationRequested);
+        Assert.False(wentOnFirst, "the loop went on before the script was told that it was taken over");
+        travel.Dispose();
+        (await newer.WaitAsync(TimeSpan.FromSeconds(30))).Dispose();
+    }
+
+    [Fact]
     public async Task A_newer_step_takes_over_from_the_step_that_runs_and_from_one_that_waits_without_a_busy_answer()
     {
         _options = new PtzOptions { MinInterval = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(20) };
