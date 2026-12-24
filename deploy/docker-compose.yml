@@ -11,7 +11,8 @@ x-bullseye-compose: 1
 services:
   bullseye:
     # The release named in .env, with the GPU image BULLSEYE_VARIANT names (openvino or cuda; unset, the CPU image).
-    # BULLSEYE_IMAGE, when set, names another image whole (a mirror, a build of your own) and neither is then read.
+    # BULLSEYE_IMAGE, when set, names another image whole (a mirror, a build of your own) and neither changes it.
+    # Keep BULLSEYE_VERSION set then too: older Compose releases (2.38, for one) stop without it even though they do not use it.
     image: ${BULLSEYE_IMAGE:-ghcr.io/homosanians/bullseye:${BULLSEYE_VERSION:?Set BULLSEYE_VERSION in .env}${BULLSEYE_VARIANT:+-${BULLSEYE_VARIANT}}}
     restart: unless-stopped
     # Reaps processes and passes signals on to the supervisor.

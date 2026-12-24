@@ -74,7 +74,8 @@ it a small `updates` volume at `/updates`, which a later version check and [the 
 share. Both are fixed in the compose file, not settings.
 
 `BULLSEYE_IMAGE` in `.env`, when set, names the image whole: a mirror, or a build of your own.
-`BULLSEYE_VERSION` is then not read. With neither set, `docker compose` stops at once with
+`BULLSEYE_VERSION` then does not change it, but keep it set: some Compose releases stop without it.
+With neither set, `docker compose` stops at once with
 "Set BULLSEYE_VERSION in .env" rather than pull a release you did not choose.
 
 ## Channels and tags

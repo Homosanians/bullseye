@@ -756,6 +756,34 @@ test('with motion allowed, the zoom grows over a few frames and settles on the l
   }
 });
 
+test('quick presses of + and - each zoom a level, also while the zoom before is still easing', () => {
+  measure();
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+  );
+  try {
+    const { onZoom } = scroller();
+    for (let press = 0; press < 3; press++) {
+      // On many keyboards + is typed with Shift, which is no key of the scale.
+      fireEvent.keyDown(slider(), { key: 'Shift' });
+      fireEvent.keyDown(slider(), { key: '+' });
+      elapse(20);
+    }
+    elapse(400);
+    expect(span()).toBe(5 * MINUTE);
+    expect(onZoom).toHaveBeenLastCalledWith(0);
+
+    fireEvent.keyDown(slider(), { key: '-' });
+    fireEvent.keyDown(slider(), { key: '-' });
+    elapse(400);
+    expect(span()).toBe(30 * MINUTE);
+    expect(onZoom).toHaveBeenLastCalledWith(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test('every way a gesture can be cancelled seeks nowhere', () => {
   measure();
   const { onPlayAt, onLive, onPreviewCancel } = inPlayback();

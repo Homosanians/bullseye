@@ -1,6 +1,6 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { parseRoute } from '../App';
 import { createApiClient } from '../api/client';
@@ -11,8 +11,9 @@ import { resetVolumeForTests } from '../audio/volume';
 import { FetchBytesContext, LiveSocketContext } from '../video/context';
 import { fakeSockets, keyframe } from '../video/fakes';
 import { Live } from './Live';
-import { audioAt } from './playback';
+import { audioAt, type PlaybackView, usePlayback } from './playback';
 import { withoutFollow } from './withoutFollow';
+import { ZoneClock } from './zoneClock';
 
 /*
  * The speaker of the one-camera view in Playback: the sound of the footage under the
@@ -37,6 +38,7 @@ vi.mock('../video/recordedPlayer', async (original) => {
 const NOW = Date.parse('2026-10-13T12:00:00Z');
 const HOUR = 3_600_000;
 const AT = NOW - 3 * HOUR;
+const UTC = new ZoneClock('UTC');
 
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
@@ -232,6 +234,75 @@ test('a run whose sound is refused plays on muted in the same player, with no se
 
   // One player for the sound; the muted run after the refusal is that same player.
   expect(players.made - before).toBe(1);
+});
+
+test('a sound the run was refused is not taken up again by the draw that comes before the tile has heard', async () => {
+  // The tile gives its sound again at every draw, and hears of the refusal a moment later: the
+  // draws in between still ask for the sound just refused.
+  vi.stubGlobal(
+    'MediaSource',
+    class extends FakeAudioSource {
+      static isTypeSupported = (type: string) => !type.includes(',');
+    },
+  );
+  const api = createApiClient({ fetch: withoutFollow(createMockControlPlane(NOW).fetch) });
+  const gate = (await api.listDevices()).find((device) => device.id === 'gate') ?? null;
+  const fetched: string[] = [];
+  const fetchBytes = (url: string) => {
+    fetched.push(url);
+    return url.includes('tracks=') ? Promise.resolve(withPicture(bothTracksInit())) : pending();
+  };
+  const held: { view: PlaybackView | null } = { view: null };
+  const noCoverage = () => null;
+  const noAddress = () => undefined;
+  function Player() {
+    const { view, videoRef } = usePlayback({
+      device: gate,
+      at: AT,
+      wanted: 'main',
+      coverage: noCoverage,
+      clock: UTC,
+      onAddress: noAddress,
+    });
+    useEffect(() => {
+      held.view = view;
+    });
+    return <video muted ref={videoRef} />;
+  }
+  render(
+    <ApiContext value={api}>
+      <FetchBytesContext value={fetchBytes}>
+        <Player />
+      </FetchBytesContext>
+    </ApiContext>,
+  );
+  await waitFor(() => {
+    expect(fetched.length).toBeGreaterThan(0);
+  });
+  const before = players.made;
+  const asked = { audio: 'aac@16000/1', mime: 'audio/mp4; codecs="mp4a.40.2"' };
+  const onFailed = vi.fn(() => {
+    held.view?.setSound?.({ ...asked, onFailed });
+    held.view?.setSound?.(null);
+  });
+  act(() => {
+    held.view?.setSound?.({ ...asked, onFailed });
+  });
+
+  await waitFor(() => {
+    expect(onFailed).toHaveBeenCalled();
+  });
+  await waitFor(() => {
+    expect(fetched.at(-1)).not.toContain('tracks=');
+  });
+  expect(onFailed).toHaveBeenCalledTimes(1);
+  expect(players.made - before).toBe(1);
+
+  // Asked for anew, after the tile let it go, it is tried again.
+  act(() => {
+    held.view?.setSound?.({ ...asked, onFailed });
+  });
+  expect(players.made - before).toBe(2);
 });
 
 test('the audio at the picture is the first that can be heard from its segment on', () => {

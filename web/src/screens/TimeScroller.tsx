@@ -435,6 +435,23 @@ function PlayheadPill({
         // Its own press: not a gesture of the scale under it.
         event.stopPropagation();
       }}
+      onTouchEnd={(event) => {
+        // A finger acts as it lets go: right after a flick, when this pill is what one reaches for,
+        // a browser may send no click for the tap. The click that would follow is called off, as the
+        // pill may be gone by then and the click would land on what is under it.
+        const finger = event.changedTouches[0];
+        if (finger === undefined) return;
+        event.preventDefault();
+        const box = event.currentTarget.getBoundingClientRect();
+        if (
+          finger.clientX >= box.left &&
+          finger.clientX <= box.right &&
+          finger.clientY >= box.top &&
+          finger.clientY <= box.bottom
+        ) {
+          onGo();
+        }
+      }}
       onClick={onGo}
     >
       <Icon icon={SIDE_ICONS[side]} size="sm" />
@@ -1634,7 +1651,6 @@ export function TimeScroller({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    stopMotion();
     const step = keyStepMs(view, height, labelMin);
     const moves: Record<string, () => void> = {
       ArrowUp: () => {
@@ -1670,6 +1686,9 @@ export function TimeScroller({
     const move = moves[event.key];
     if (!move) return;
     event.preventDefault();
+    // A zoom key goes on from the level the zoom is easing to, as the buttons do: stopping it
+    // first would lose the press before.
+    if (!['+', '=', '-'].includes(event.key)) stopMotion();
     move();
   };
 

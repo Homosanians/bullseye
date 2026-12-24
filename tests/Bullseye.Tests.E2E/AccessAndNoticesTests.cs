@@ -27,7 +27,7 @@ public class AccessAndNoticesTests(ITestOutputHelper output)
 
     private const string AdminEmail = "admin@example.com";
 
-    private static readonly string[] StreamDownAfterPath = ["health.stream_down_after"];
+    private static readonly string[] HealthPaths = ["health.stream_down_after", "health.group_window", "health.merge_within"];
 
     private static readonly string[] ClockSyncPath = ["clock.sync"];
 
@@ -201,10 +201,14 @@ public class AccessAndNoticesTests(ITestOutputHelper output)
             deviceId = (await admin.SendAsync(HttpMethod.Post, "notifications/push/subscriptions", new { endpoint = push.Endpoint, keys = new { p256dh = push.P256dh, auth = push.Auth }, label = "e2e listener" }, HttpStatusCode.Created))
                 .GetProperty("id").GetString()!;
 
-            Step("a camera of the check's own records; a camera counts as offline after 10 s");
+            Step("a camera of the check's own records; a camera counts as offline after 10 s, is told after 10 s more, and is back at once");
             id = await AdoptAsync(admin, Box.Camera, name);
             await WaitOnlineAsync(admin, id);
-            await admin.SendAsync(HttpMethod.Patch, "settings", new { values = new Dictionary<string, object> { ["health.stream_down_after"] = 10 } });
+            // Told once no group of cameras formed around it; back once it stayed clear for the merge window.
+            await admin.SendAsync(HttpMethod.Patch, "settings", new
+            {
+                values = new Dictionary<string, object> { ["health.stream_down_after"] = 10, ["health.group_window"] = 10, ["health.merge_within"] = 0 },
+            });
 
             Step("the camera's stream stops: its streams are pointed at a path CameraSim does not serve");
             // CameraSim has no control that stops one camera's stream, and its streams are shared with every run that uses it;
@@ -219,13 +223,13 @@ public class AccessAndNoticesTests(ITestOutputHelper output)
                 "mailpit to hold the admin's mail that the camera is offline",
                 TimeSpan.FromSeconds(30));
 
-            Step("the stream comes back: \"is back\" arrives by push");
+            Step("the stream comes back: \"is recording again\" arrives by push");
             await admin.SendAsync(HttpMethod.Put, $"devices/{id}/login", new { username = "viewer", password = "sim-password", mainAddress = "rtsp://camera:8554/cam1/main", subAddress = "rtsp://camera:8554/cam1/sub" }, HttpStatusCode.NoContent);
-            await push.WaitForAsync(title => title == $"{name} is back", "saying the camera is back", TimeSpan.FromSeconds(60));
+            await push.WaitForAsync(title => title == $"{name} is recording again", "saying the camera is recording again", TimeSpan.FromSeconds(60));
         }
         finally
         {
-            using (HttpResponseMessage _ = await admin.Http.PatchAsJsonAsync("settings", new { inherit = StreamDownAfterPath }))
+            using (HttpResponseMessage _ = await admin.Http.PatchAsJsonAsync("settings", new { inherit = HealthPaths }))
             {
             }
 

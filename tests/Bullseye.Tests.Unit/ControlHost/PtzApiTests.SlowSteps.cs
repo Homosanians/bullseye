@@ -327,7 +327,12 @@ public partial class PtzApiTests
     [Fact]
     public async Task A_click_while_another_is_judging_an_unanswered_step_is_told_to_wait_and_the_first_is_still_judged()
     {
-        await using StepRig rig = await StepRigAsync(Silent, picture: true, tested: PictureOnly, options: SilentOptions());
+        // The silence is long enough for a look at the picture to end within it on a loaded machine; without one the step has no verdict and nothing is pulsed.
+        await using StepRig rig = await StepRigAsync(
+            Silent,
+            picture: true,
+            tested: PictureOnly,
+            options: SlowCameraOptions(TimeSpan.FromSeconds(12), silence: TimeSpan.FromSeconds(2)));
         Task<JsonElement> first = ClickAsync(rig);
         for (int i = 0; i < 300 && rig.Count("RelativeMove") == 0; i++)
         {

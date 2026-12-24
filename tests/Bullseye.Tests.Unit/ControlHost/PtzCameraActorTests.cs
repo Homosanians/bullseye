@@ -646,7 +646,7 @@ public sealed class PtzCameraActorTests : IAsyncDisposable
     [Fact]
     public async Task A_newer_step_takes_over_from_the_step_that_runs_and_from_one_that_waits_without_a_busy_answer()
     {
-        _options = new PtzOptions { MinInterval = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromMilliseconds(300) };
+        _options = new PtzOptions { MinInterval = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, ScriptWait = TimeSpan.FromSeconds(20) };
         PtzScriptHandle first = await Actor.BeginScriptAsync(CancellationToken.None, yieldsToMoves: true);
 
         // Two more come while the first runs: the newest takes over from both, at once and not after the script wait.

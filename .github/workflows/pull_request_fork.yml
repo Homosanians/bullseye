@@ -35,7 +35,7 @@ jobs:
         run: dotnet format Bullseye.slnx --verify-no-changes --no-restore
       - name: Build
         run: dotnet build Bullseye.slnx --no-restore --configuration Release
-      # The unit tests alone, as pull_request.yml's .NET job: the component and end-to-end tests need CameraSim and the image,
+      # The unit tests alone, as checks.yml's .NET job: the component and end-to-end tests need CameraSim and the image,
       # and Category=Measurement times the machine.
       - name: Unit tests
         run: >-

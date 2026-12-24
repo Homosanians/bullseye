@@ -141,10 +141,14 @@ echo '{}' >"$src/src/Bullseye.Ai.Inference/models.json"
 printf 'BULLSEYE_VERSION=\nTZ=UTC\n# BULLSEYE_CERT_ADDRESSES=\n' >"$src/deploy/.env.example"
 # A version from the calling shell must not stand in for the one lan.sh gives.
 unset BULLSEYE_VERSION
-git -C "$src" init -q
+git -C "$src" init -q -b main
 git -C "$src" -c core.autocrlf=false add -A
 git -C "$src" -c user.name=t -c user.email=t@example.invalid commit -q -m test
 sha="$(git -C "$src" rev-parse HEAD)"
+# An update deploys what is merged, origin/main: the commit after it here, not pushed, must never reach a machine.
+git clone -q --bare "$src" "$work/origin.git"
+git -C "$src" remote add origin "$work/origin.git"
+git -C "$src" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "not merged"
 echo "tester@secretbox.example" >"$src/deploy/machine.secret"
 echo "PRIVATE-KEY-TEXT" >"$src/deploy/key.secret"
 old=1111111111111111111111111111111111111111

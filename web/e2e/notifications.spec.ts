@@ -17,6 +17,11 @@ async function expectNoSidewaysScroll(page: Page) {
 test('at phone width, Preferences says how notices reach me and Events what notifies me', async ({
   page,
 }) => {
+  // A browser that was not asked yet. Playwright's own headless Chromium says "denied" to every page,
+  // whatever permission the test grants it.
+  await page.addInitScript(() => {
+    Object.defineProperty(Notification, 'permission', { get: () => 'default' });
+  });
   await page.setViewportSize({ width: 375, height: 812 });
   // The admin's mail server is the server's: Settings › Notifications.
   await page.goto('./#/settings/notifications');

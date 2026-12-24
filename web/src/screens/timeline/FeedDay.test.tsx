@@ -205,7 +205,11 @@ const SLOW = { timeout: 5000 };
 
 const rowCount = () => screen.queryAllByTestId('feed-row').length;
 
-/** The user scrolls to the top of the list: its top comes into view. */
+/**
+ * The user scrolls to the top of the list: its top comes into view. Called again until the rows come: a
+ * list that starts to watch its top anew (its rows were read again meanwhile) is told by a browser that
+ * the top is in view, and the fake one tells nothing by itself.
+ */
 function scrollToTop() {
   const top = screen.queryByTestId('feed-list-top');
   if (top === null) return;
@@ -222,8 +226,8 @@ function scrollToTop() {
 async function readToNow() {
   for (let turn = 0; turn < 60 && screen.queryByTestId('feed-list-top') !== null; turn += 1) {
     const had = rowCount();
-    scrollToTop();
     await waitFor(() => {
+      if (rowCount() <= had) scrollToTop();
       expect(rowCount() > had || screen.queryByTestId('feed-list-top') === null).toBe(true);
     }, SLOW);
     expect(screen.getByTestId('feed-list').scrollTop).toBe((rowCount() - had) * 100);
@@ -320,8 +324,8 @@ test('a live arrival on a past day waits above: the rows in view do not move unt
   expect(rowCount()).toBe(ROWS.length);
   expect(list.scrollTop).toBe(place);
   // Scrolled up: it comes in above, and the rows in view stay put.
-  scrollToTop();
   await waitFor(() => {
+    if (rowCount() <= ROWS.length) scrollToTop();
     expect(rowCount()).toBe(ROWS.length + 1);
   }, SLOW);
   expect(list.scrollTop).toBe(100);

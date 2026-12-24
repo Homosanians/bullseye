@@ -383,8 +383,11 @@ public sealed class SoftwareDecoderContractTests(ITestOutputHelper output)
         for (int round = 0; round < Rounds; round++)
         {
             int frames = 0;
+
+            // Cut out before the count starts: a range of a list is a copy, 49 bytes a frame of the test's own.
+            List<EncodedUnit> measured = units.Units[next..(next + UnitsPerRound)];
             long before = GC.GetAllocatedBytesForCurrentThread();
-            foreach (EncodedUnit unit in units.Units[next..(next + UnitsPerRound)])
+            foreach (EncodedUnit unit in measured)
             {
                 frames += decoder.Decode(unit) is null ? 0 : 1;
             }

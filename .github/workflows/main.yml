@@ -1,0 +1,26 @@
+name: On merge to main
+
+# The full checks on what a merge made of main. The pull request's own run is cancelled when it is merged, and two pull requests
+# that pass alone can break each other. On GitHub's machines, free for a public repository, so the self-hosted runner stays free.
+#
+# The staging build (staging.yml) does not wait for this run: a red run here means the staging build of that commit is suspect too.
+# There is no concurrency group: every merge gets its own answer, so the first red run names the merge that broke main.
+on:
+  push:
+    branches: [main]
+    # As in pull_request.yml. docs/** is built by docs-deploy.yml.
+    paths-ignore:
+      - "docs/**"
+      - "internal/**"
+      - "**/*.md"
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Checks
+    if: github.event.repository.fork == false
+    uses: ./.github/workflows/checks.yml
+    with:
+      runner: ubuntu-24.04

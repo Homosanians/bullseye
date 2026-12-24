@@ -167,7 +167,18 @@ test.beforeAll(async ({ browser }) => {
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ encoding: 'AAC' }),
       });
+      await fetch(`api/v1/devices/${id}`, { method: 'DELETE' });
     }, cameras.aac);
+    // CameraSim gives the AAC sound a stream address of its own, and the box asks a camera for its
+    // addresses as it adds it: the camera is added again, now with AAC.
+    added.splice(added.indexOf(cameras.aac), 1);
+    await expect
+      .poll(async () => (await devices(page)).some((device) => device.id === cameras.aac), {
+        timeout: 30_000,
+        message: 'the camera is removed',
+      })
+      .toBe(false);
+    cameras.aac = await addCamera(page, H264_CAMERA);
   }
   // Recording the sound is off by default (`recording.audio`): on for this camera, for playback with
   // sound. A segment takes it from the next one that opens with the camera's sound heard.

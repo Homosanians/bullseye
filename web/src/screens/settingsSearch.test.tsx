@@ -95,6 +95,8 @@ function renderSettings(
   const fetch: Fetch = async (input, init) => {
     const method = init?.method ?? 'GET';
     calls.push(`${method} ${input} ${typeof init?.body === 'string' ? init.body : ''}`.trim());
+    // The places plates learned are the box's data, drawn as rows when they come, not settings the index could know.
+    if (method === 'GET' && /plates\/static-places(\?|$)/.test(input)) return json({ items: [] });
     const answer = await box.fetch(input, init);
     // A module switched on by the values is on in the module list too.
     if (method === 'GET' && input.replace(/^api\/v1\//, '') === 'modules' && values) {

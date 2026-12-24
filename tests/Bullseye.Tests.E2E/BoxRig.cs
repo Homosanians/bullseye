@@ -83,11 +83,6 @@ internal static class BoxRig
         File.AppendAllText(path, $"{name}={value}\n");
     }
 
-    /// <summary>The value of a global setting, as <c>GET settings</c> gives it.</summary>
-    public static async Task<JsonElement> GlobalSettingAsync(Box box, string path) =>
-        (await box.SendAsync(HttpMethod.Get, "settings")).GetProperty("values").EnumerateArray()
-            .Single(value => value.GetProperty("path").GetString() == path).GetProperty("value");
-
     /// <summary>The camera's health alerts of one kind.</summary>
     public static async Task<JsonElement[]> AlertsAsync(Box box, string cameraId, string kind) =>
         [.. (await box.SendAsync(HttpMethod.Get, "health")).GetProperty("alerts").EnumerateArray()

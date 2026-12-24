@@ -12,7 +12,8 @@ baseline="${2:-}"
 cd "$(dirname "$0")"
 # A project name of its own, so that the cleanup removes only what this run created.
 export COMPOSE_PROJECT_NAME=bullseye-smoke
-export BULLSEYE_IMAGE="$image" BULLSEYE_ADMIN_USER=admin BULLSEYE_ADMIN_PASSWORD=sim-admin-password
+# The version is not used beside an image named whole, but older Compose releases stop without one.
+export BULLSEYE_VERSION=0.0.0-smoke BULLSEYE_IMAGE="$image" BULLSEYE_ADMIN_USER=admin BULLSEYE_ADMIN_PASSWORD=sim-admin-password
 export BULLSEYE_HTTPS_PUBLISH=18443 BULLSEYE_HTTP_PUBLISH=18080
 base=https://localhost:18443
 # --env-file /dev/null: a developer's own deploy/.env (BULLSEYE_PROXY, say) must not leak into this run.
@@ -94,8 +95,9 @@ linked || fail "the control plane did not link to the media core again"
 feed_socket_ok || fail "the media core started again without the analysis feed's socket"
 
 # The AI host. It runs only while its marker exists; made here, the supervisor starts it within a
-# poll, and the stop below then proves that the three processes stop in order.
-in_box 'mkdir -p /data/ai && touch /data/ai/run'
+# poll, and the stop below then proves that the three processes stop in order. It is a directory here: the control plane
+# deletes a marker file while no camera has work for the AI host, as is so in this check, and leaves a directory alone.
+in_box 'mkdir -p /data/ai/run'
 ai_up() { in_box 'test -s /tmp/bullseye-ai.pid && dotnet /app/ai/Bullseye.Ai.Host.dll --health' >/dev/null 2>&1 </dev/null; }
 for _ in $(seq 1 60); do ai_up && break; sleep 1; done
 ai_up || fail "the AI host did not start in the image, or its --health does not answer"

@@ -295,6 +295,15 @@ test('a camera event from the simulator is a mark on the one-camera view and a r
 
   await test.step('the one-camera view: two marks with two different glyphs', async () => {
     await page.goto(`./#/live/${encodeURIComponent(id)}`);
+    // The marks follow the Feed's list, Detections until another is picked: the camera's plain
+    // motion found no object, so it is under All.
+    const time = page.getByRole('region', { name: 'Time' });
+    await time.getByRole('tab', { name: 'Feed' }).click();
+    await time
+      .getByRole('radiogroup', { name: 'Show' })
+      .locator('label', { hasText: 'All' })
+      .click();
+    await time.getByRole('tab', { name: 'Timeline' }).click();
     const motion = page.getByRole('button', { name: /^Motion, Camera,/ });
     const person = page.getByRole('button', { name: /^Person, Camera,/ });
     const folded = page.getByRole('button', { name: /^2 events: (Motion, Person|Person, Motion)/ });

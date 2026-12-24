@@ -76,7 +76,7 @@ public class ReplayJobTests
     {
         var time = new ManualTimeProvider(RuntimeRig.Start);
         List<string> liveTracks, liveMotions;
-        await using (var live = new RuntimeRig(time))
+        await using (var live = new RuntimeRig(time) { PacedBursts = true })
         {
             await live.Runtime.ApplyAsync(RuntimeRig.Configuration(1, "blob-a", camera));
             live.Scenes["gate"] = scene;

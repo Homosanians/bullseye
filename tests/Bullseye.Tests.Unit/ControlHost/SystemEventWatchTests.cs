@@ -616,14 +616,17 @@ public sealed class SystemEventWatchTests
         OpenEvents open = host.Services.GetRequiredService<OpenEvents>();
 
         // Its streams never receive: after the delay the host's own watch says so, with nobody calling it. Each five seconds of the
-        // clock is one pass of the watch, and the test goes on when that pass is over.
+        // clock is one pass of the watch, and the test goes on when that pass is over and the media core's own read has kept up with
+        // the clock: a clock that runs ahead of the reads makes it a media core that does not answer.
         SystemEventWatch watch = host.Services.GetRequiredService<SystemEventWatch>();
+        await ClockRig.UntilAsync(() => host.Link.Snapshot is { Reachable: true, Status: not null });
         for (int pass = 0; pass < 40 && open.Open().Count == 0; pass++)
         {
             var passed = new TaskCompletionSource();
             watch.Passed = () => passed.TrySetResult();
             host.Time.Advance(MediaLink.Interval);
             await passed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await ClockRig.UntilAsync(() => host.Time.GetElapsedTime(host.Link.Snapshot.StatusReadAt) <= MediaLink.Interval);
         }
 
         BoxEvent offline = Assert.Single(open.Open());

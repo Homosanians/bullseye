@@ -129,7 +129,7 @@ This runs the whole recording path on your machine without a real camera.
 
 ## Continuous integration
 
-Every pull request runs the checks below on GitHub Actions. They are defined in `.github/workflows/`.
+Every pull request, every merge to `main` and every release run the checks below on GitHub Actions. They are defined in `.github/workflows/`.
 
 ### Where the jobs run
 
@@ -137,8 +137,9 @@ Every pull request runs the checks below on GitHub Actions. They are defined in 
 | --- | --- | --- |
 | A pull request from a branch of this repository (`pull_request.yml`, `docs.yml`) | The project's self-hosted runner | It has Docker, the simulated cameras and warm caches, and costs nothing per minute. |
 | A pull request from a fork (`pull_request_fork.yml`) | GitHub-hosted, `ubuntu-24.04` | A fork's code never runs on the self-hosted runner. |
+| A merge to `main` (`main.yml`, `staging.yml`) | GitHub-hosted, `ubuntu-24.04` | Hosted runners are free for a public repository, several jobs run at once, and the self-hosted runner stays free for pull requests. |
 | A build of `main` started by hand (`publish.yml`) | The self-hosted runner, and `ubuntu-24.04-arm` for the arm64 smoke | The same reasons. The `edge` image is built there. The arm64 smoke needs a real arm64 machine: in the self-hosted runner's container, QEMU cannot start arm64 programs. |
-| A version tag, a release (`publish.yml`) | GitHub-hosted runners: `ubuntu-24.04`, and `ubuntu-24.04-arm` for the arm64 smoke | A release is built, signed and drafted on a clean machine that holds nothing of the self-hosted one. |
+| A version tag, a release (`publish.yml`) | GitHub-hosted runners: `ubuntu-24.04`, and `ubuntu-24.04-arm` for the arm64 smoke | A release is built, checked, signed and drafted on a clean machine. |
 
 Every job of `pull_request.yml` and `docs.yml` checks that the pull request's branch is in this repository, so the self-hosted runner never runs a fork's code. A fork's pull request gets the light checks of `pull_request_fork.yml` instead. No workflow uses `pull_request_target`.
 
@@ -148,9 +149,21 @@ The release jobs read nothing that only the self-hosted runner has. A tag builds
 
 Before the first real release, push a throwaway prerelease tag (`vX.Y.Z-rc.N`) as a rehearsal: it runs every release job on the hosted runners and makes a draft prerelease, which is then deleted with its tag.
 
-### `pull_request.yml`
+### `checks.yml`, the full checks
 
-Runs for every pull request, except one that changes only `docs/`, `internal/` or Markdown files.
+One list of jobs, which three workflows call. A check added here runs in all three.
+
+| Called by | When | If a check fails |
+| --- | --- | --- |
+| `pull_request.yml` | A ready pull request from a branch of this repository, and each push to it | Fix it before the merge. |
+| `main.yml` | Each merge to `main` | `main` is broken, and so may be the staging build of that commit, which does not wait for the checks. Fix `main` first. |
+| `publish.yml` | A release tag or a candidate, not a staging build | No draft release is made. |
+
+A pull request or a merge that changes only `docs/`, `internal/` or Markdown files does not run them.
+
+A pull request's run is cancelled when it is merged, so `main.yml` checks what the merge made of `main`. Each merge has its own run, and none is cancelled for a newer one: the first red run names the merge that broke it. If a test failed only because the machine was slow, open the run's page and choose **Re-run failed jobs**. For a release, that also makes the draft once the checks pass. Do it within 7 days: the files of the release are kept that long.
+
+The images of a release are built beside the checks and pushed under their own version number, such as `1.2.3`, before the checks end. If the checks fail, that image stays in the registry, but no release names it, no server is offered it, and `latest` does not move.
 
 | Job | What it does |
 | --- | --- |
@@ -172,7 +185,7 @@ Runs for every ready pull request from a fork, on a GitHub-hosted runner, with r
 
 | Job | What it does |
 | --- | --- |
-| Fork - .NET format, build, unit tests | The formatting check, the Release build and the unit tests, as the .NET job of `pull_request.yml`. |
+| Fork - .NET format, build, unit tests | The formatting check, the Release build and the unit tests, as the .NET job of `checks.yml`. |
 | Fork - Web lint, test, build | ESLint and Prettier, the web unit tests and the production build. |
 | Fork - Docs build | Builds this site when the pull request touches `docs/`. |
 
@@ -189,6 +202,7 @@ Runs for a version tag: `v1.2.3` for a release, `v1.2.3-rc.1` for a candidate, a
 | Image - arm64 smoke | `main`, a tag | `ubuntu-24.04-arm`, natively. Hosted arm64 runners are free for a public repository only; while the repository is private, the repository variable `BULLSEYE_ARM64_SMOKE` is `off`. | Starts the arm64 image and checks `--version` and `--health`. |
 | Release - Assets | A tag | `ubuntu-24.04` | Makes `release.json`, the compose file, the environment template, `install.sh` and `SHA256SUMS`. |
 | Release - Sign the checksums | A tag, once the repository is public | `ubuntu-24.04` | Signs `SHA256SUMS` with cosign, keyless. |
+| Checks | A release tag or a candidate | `ubuntu-24.04` | The [full checks](#checksyml-the-full-checks), beside the build. The draft waits for them. |
 | Release - Draft | A tag | `ubuntu-24.04` | Drafts the GitHub release with the assets, as Latest unless it is a prerelease or a newer version is Latest already. A maintainer publishes it. A staging build is published at once. |
 | Release - Move the version's tags | A tag | `ubuntu-24.04` | Points `latest`, `X.Y`, `X` or `staging` at the checked digest. |
 | Release - Remove old staging builds | A staging tag | `ubuntu-24.04` | Removes the releases and tags of the staging builds beyond the newest ten. Their images stay. |
@@ -208,5 +222,5 @@ Runs for each merge to `main` that touches more than documentation and tests, on
 - Every action is pinned by its commit, with the version in a comment.
 - Workflows get read-only access to the repository, and the checkout does not keep credentials. A job that pushes images, signs or drafts a release gets only that right, in that job.
 - The self-hosted runner never runs code from a fork's pull request.
-- A new push to a pull request cancels the run in progress.
+- A new push to a pull request cancels the run in progress. A run of `main` is never cancelled.
 - Test results and browser reports are uploaded only when a job fails.
