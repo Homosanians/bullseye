@@ -3,12 +3,12 @@ name: Publish image
 # The tags each ref publishes (docs/src/content/docs/installation.md has the same table for users):
 # - main, started by hand only: "edge", "sha-<short sha>", and "main", an alias of edge kept until 0.2;
 # - a release tag v1.2.3: "1.2.3", "1.2" and "latest"; "1" as well from 1.0 on;
-# - a prerelease tag v1.2.3-rc.1 or v1.2.3-beta.1: that version and "beta". The metadata action's
+# - a prerelease tag v1.2.3-staging.45 (staging.yml makes one for each merge to main) or v1.2.3-rc.1: that version and "staging". The metadata action's
 #   flavor "latest=auto" gives "latest" to non-prerelease semver tags alone, and its {{major}} and
 #   {{major}}.{{minor}} patterns give a prerelease its full version, never "1.2".
-# Other "v*" tags do not trigger a build, and a merge to main does not either: the build would load the self-hosted runner's
-# machine for an hour each time. To build main: Actions, Publish image, Run workflow, or `gh workflow run publish.yml`. The repository is private, so the package is private
-# until the owner changes its visibility on GitHub.
+# Other "v*" tags do not trigger a build. A merge to main starts staging.yml, which tags it and starts this workflow on the tag, on
+# GitHub's machines. A development build of main ("edge") is made by hand alone, since it loads the self-hosted runner's machine for
+# an hour: Actions, Publish image, Run workflow, or `gh workflow run publish.yml`.
 #
 # Where the jobs run: a version tag (a release) runs every job on a GitHub-hosted runner, so a release is built, signed and
 # drafted on a clean machine that holds nothing of the homelab; a build of main keeps the self-hosted runner. The jobs both run
@@ -40,7 +40,7 @@ name: Publish image
 # ref and the commit, so a private repository signs nothing.
 #
 # A version tag also makes a draft GitHub release (the release job): release.json, the compose file, the environment template,
-# install.sh and SHA256SUMS, marked Latest unless it is a prerelease or a newer version is Latest. The owner publishes it. The build pushes only the version's own tag; latest, X.Y, X and beta move to the same
+# install.sh and SHA256SUMS, marked Latest unless it is a prerelease or a newer version is Latest. The owner publishes it. The build pushes only the version's own tag; latest, X.Y, X and staging move to the same
 # digest afterwards (the promote job), and only when the release job passed.
 #
 # Old "sha-" tags are not pruned: that waits until the repository is public. Deleting the untagged
@@ -55,7 +55,8 @@ on:
       - "v[0-9]+.[0-9]+.[0-9]+-*"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # The staging builds share one group: with merges close together one build runs and only the newest waits.
+  group: ${{ github.workflow }}-${{ contains(github.ref, '-staging.') && 'staging' || github.ref }}
   # A build in progress always finishes, so a second start never throws away an image half built on the one runner.
   # Only a waiting build is replaced: GitHub keeps the newest pending run in the group and cancels the older one.
   cancel-in-progress: false
@@ -133,14 +134,14 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}},enable=${{ !startsWith(github.ref, 'refs/tags/v0.') }}
-            type=raw,value=beta,enable=${{ contains(github.ref_name, '-') && startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=staging,enable=${{ contains(github.ref_name, '-') && startsWith(github.ref, 'refs/tags/v') }}
             type=raw,value=edge,enable={{is_default_branch}}
             type=raw,value=main,enable={{is_default_branch}}
             type=sha,prefix=sha-,format=short,enable={{is_default_branch}}
           # The OCI version label says what the image reports, not the tag it was pushed under ("main" on main).
           labels: |
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
-      # A version tag pushes only its own version now: latest, X.Y, X and beta move later, in the promote job, once the release
+      # A version tag pushes only its own version now: latest, X.Y, X and staging move later, in the promote job, once the release
       # job has checked the image and written release.json. Main pushes every tag it computes at once.
       - id: push-tags
         name: Choose the tags pushed with the build
@@ -203,7 +204,7 @@ jobs:
   gpu-image:
     name: Image - GPU ${{ matrix.variant }}
     needs: image
-    if: ${{ !cancelled() && needs.image.result == 'success' && (github.ref_type == 'tag' || vars.BULLSEYE_GPU_IMAGES_ON_MAIN == 'on') }}
+    if: ${{ !cancelled() && needs.image.result == 'success' && ((github.ref_type == 'tag' && !contains(github.ref, '-staging.')) || vars.BULLSEYE_GPU_IMAGES_ON_MAIN == 'on') }}
     runs-on: ${{ github.ref_type == 'tag' && 'ubuntu-24.04' || 'self-hosted' }}
     timeout-minutes: 75
     strategy:
@@ -449,7 +450,8 @@ jobs:
   # - release-sign, once the repository is public, signs SHA256SUMS keyless (SHA256SUMS.sigstore.json); it alone besides the
   #   image's sign job holds an OIDC token;
   # - release drafts the release with the assets and the signature, with GitHub's notes grouped by label (.github/release.yml).
-  # The owner reads the draft and publishes it; no job does. A prerelease tag makes a prerelease, the beta channel. The assets wait
+  # The owner reads the draft and publishes it; no job does, but for a staging build (v1.2.3-staging.45), which is published at once. A
+  # prerelease tag makes a prerelease, the staging channel. The assets wait
   # for the arm64 smoke unless that is switched off, so a draft is made only of an image that started on both architectures.
   # Once public, a draft is never made without its checksums' signature: the install script refuses a release from 0.1.0 on
   # without it. The facts come from the pushed amd64 image itself, so the manifest says what that digest is, not what the
@@ -489,7 +491,7 @@ jobs:
           docker pull --quiet --platform linux/amd64 "$IMAGE@$DIGEST" >/dev/null
           docker run --rm --platform linux/amd64 --entrypoint dotnet "$IMAGE@$DIGEST" /app/control/Bullseye.Control.Host.dll --release-facts >"$facts/control.json"
           docker run --rm --platform linux/amd64 --entrypoint dotnet "$IMAGE@$DIGEST" /app/media/Bullseye.Media.Host.dll --release-facts >"$facts/media.json"
-          if [[ "$VERSION" == *-* ]]; then channel=beta; else channel=stable; fi
+          if [[ "$VERSION" == *-* ]]; then channel=staging; else channel=stable; fi
           breaking="$(sed -n 's/^breaking=//p' deploy/release/release.conf)"
           min_from="$(sed -n 's/^min-upgrade-from=//p' deploy/release/release.conf)"
           notes_file=()
@@ -571,8 +573,9 @@ jobs:
 
   release:
     name: Release - Draft
-    needs: [release-assets, release-sign]
-    if: ${{ !cancelled() && needs.release-assets.result == 'success' && (needs.release-sign.result == 'success' || (needs.release-sign.result == 'skipped' && github.event.repository.private == true)) }}
+    # sign too: a staging build is offered to servers as soon as its release is out, and the updater checks the images' signatures.
+    needs: [release-assets, release-sign, sign]
+    if: ${{ !cancelled() && needs.release-assets.result == 'success' && (needs.release-sign.result == 'success' || (needs.release-sign.result == 'skipped' && github.event.repository.private == true)) && (needs.sign.result == 'success' || (needs.sign.result == 'skipped' && github.event.repository.private == true)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -606,6 +609,12 @@ jobs:
           command -v gh >/dev/null || { echo "::error::The runner has no GitHub CLI (gh)"; exit 1; }
           assets="$GITHUB_WORKSPACE/release-assets"
           flags=()
+          # A person reads and publishes a release; a staging build publishes itself.
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-staging\.[0-9]+$ ]]; then flags+=(--draft); fi
+          # The notes tell what changed since the release before this one, not since the last staging build.
+          tags="$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref | ltrimstr("refs/tags/")')"
+          since="$(bash deploy/release/release-tags.sh previous "${TAG#v}" <<<"$tags")"
+          if [ -n "$since" ]; then flags+=(--notes-start-tag "$since"); fi
           if [[ "$TAG" == *-* ]]; then flags+=(--prerelease --latest=false)
           else
             # The Latest release's tag, empty when there is none; a models release's tag is not a version and is replaced.
@@ -615,17 +624,17 @@ jobs:
             if [ "$rc" -eq 1 ]; then flags+=(--latest=false); else flags+=(--latest); fi
           fi
           if [ -f deploy/release/upgrade-notes.md ]; then flags+=(--notes-file deploy/release/upgrade-notes.md); fi
-          gh release create "$TAG" --draft --generate-notes --verify-tag "${flags[@]}" "$assets"/*
+          gh release create "$TAG" --generate-notes --verify-tag "${flags[@]}" "$assets"/*
       - name: Clean up
         if: always()
         run: rm -rf "$GITHUB_WORKSPACE/release-assets"
 
-  # The moving tags of a version tag (latest for a release; X.Y, and X from 1.0; beta for a prerelease), only once the release job
+  # The moving tags of a version tag (latest for a release; X.Y, and X from 1.0; staging for a prerelease), only once the release job
   # has passed: a release never becomes latest before its checks. Each is pointed at the digest the image job pushed and checked,
   # then read back: a tag that does not name that digest fails the job. The registry copies the index; nothing is rebuilt.
   # Once the repository is public it also waits for the signature, so latest never names an unsigned digest; while private the
   # sign job is skipped, and only then is a skipped signature taken as fine. The GPU images' moving tags are the same with their
-# suffix (latest-openvino, 1.2-cuda, beta-openvino), each pointed at that image's own digest; an image that did not pass moves
+# suffix (latest-openvino, 1.2-cuda, staging-openvino), each pointed at that image's own digest; an image that did not pass moves
 # none. Every digest is checked before any tag moves; a run stopped half-way is safe to run again.
   # Two version tags never race: one promote runs at a time across refs (a waiting one is never cancelled), and a moving tag that
   # already names a newer version than this one stays where it is (deploy/release/semver-newer.sh), so a late run of an older tag
@@ -662,3 +671,35 @@ jobs:
       # back; a run that stops half-way is safe to run again (re-run the job).
       - name: Point the moving tags at the checked digests
         run: bash deploy/release/promote-tags.sh
+
+  # Only the newest ten staging builds stay on GitHub, their releases and tags; the images stay in the registry. The version check
+  # reads the newest 30 releases, so builds left to pile up would push the last stable release out of every server's sight. What
+  # goes is named by deploy/release/release-tags.sh: only vX.Y.Z-staging.N, never this build. A tag whose build was replaced in the
+  # queue has no release, and goes alone.
+  old-staging:
+    name: Release - Remove old staging builds
+    needs: [release, promote]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && contains(github.ref, '-staging.') && github.event.repository.fork == false && needs.release.result == 'success' && needs.promote.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Remove the staging builds beyond the newest ten
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tags="$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref | ltrimstr("refs/tags/")')"
+          old="$(bash deploy/release/release-tags.sh old-staging 10 "$TAG" <<<"$tags")"
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            if gh release view "$tag" >/dev/null 2>&1; then gh release delete "$tag" --yes; fi
+            gh api --method DELETE "repos/$GH_REPO/git/refs/tags/$tag"
+            echo "Removed $tag"
+          done <<<"$old"

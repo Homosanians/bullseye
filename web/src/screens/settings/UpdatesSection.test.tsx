@@ -292,15 +292,17 @@ test('the version check, its channel and how often it asks are settings of the c
   const user = userEvent.setup();
   const calls = renderUpdates('uptodate');
   const updates = await card();
-  expect(await within(updates).findByRole('switch', { name: 'Check for updates' })).toBeChecked();
+  // The settings are drawn again under the version once the updater's state is in.
+  await within(updates).findByRole('button', { name: 'Check now' });
+  expect(within(updates).getByRole('switch', { name: 'Check for updates' })).toBeChecked();
   const channel = within(updates).getByRole('radiogroup', { name: 'Channel' });
   expect(within(channel).getAllByRole('radio')).toHaveLength(2);
   expect(within(channel).getByRole('radio', { name: 'Stable' })).toBeChecked();
   expect(within(updates).getByRole('spinbutton', { name: 'Check every' })).toHaveValue(1);
-  await user.click(within(channel).getByRole('radio', { name: 'Beta' }));
+  await user.click(within(channel).getByRole('radio', { name: 'Staging' }));
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => {
-    expect(calls.patches.at(-1)).toContain('"updates.channel":"beta"');
+    expect(calls.patches.at(-1)).toContain('"updates.channel":"staging"');
   });
 });
 
@@ -308,12 +310,17 @@ test('automatic updates notify by default; Install asks for the window and the w
   const user = userEvent.setup();
   const calls = renderUpdates('available');
   const updates = await card();
-  const auto = await within(updates).findByRole('radiogroup', { name: 'Automatic updates' });
+  // The settings are drawn again under the release once the updater's state is in.
+  await within(updates).findByRole('button', { name: 'Update now' });
+  const auto = within(updates).getByRole('radiogroup', { name: 'Automatic updates' });
   expect(within(auto).getAllByRole('radio')).toEqual(
     ['Off', 'Notify', 'Install'].map((name) => within(auto).getByRole('radio', { name })),
   );
   expect(within(auto).getByRole('radio', { name: 'Notify' })).toBeChecked();
-  expect(within(auto).getByRole('radio', { name: 'Install' })).toBeEnabled();
+  // Install is offered once the updater's state is in.
+  await waitFor(() => {
+    expect(within(auto).getByRole('radio', { name: 'Install' })).toBeEnabled();
+  });
   expect(within(updates).queryByRole('textbox', { name: /Window starts at/ })).toBeNull();
   expect(within(updates).queryByRole('spinbutton', { name: /Wait after a release/ })).toBeNull();
   await user.click(within(auto).getByRole('radio', { name: 'Install' }));
@@ -328,15 +335,32 @@ test('automatic updates notify by default; Install asks for the window and the w
   });
 });
 
+test('on Staging automatic updates do not wait, so the wait is not asked for', async () => {
+  const user = userEvent.setup();
+  renderUpdates('available');
+  const updates = await card();
+  await within(updates).findByRole('button', { name: 'Update now' });
+  const auto = within(updates).getByRole('radiogroup', { name: 'Automatic updates' });
+  await waitFor(() => {
+    expect(within(auto).getByRole('radio', { name: 'Install' })).toBeEnabled();
+  });
+  await user.click(within(auto).getByRole('radio', { name: 'Install' }));
+  const channel = within(updates).getByRole('radiogroup', { name: 'Channel' });
+  await user.click(within(channel).getByRole('radio', { name: 'Staging' }));
+  expect(within(updates).queryByRole('spinbutton', { name: /Wait after a release/ })).toBeNull();
+  expect(within(updates).getByRole('textbox', { name: /Window starts at/ })).toBeInTheDocument();
+  await user.click(within(channel).getByRole('radio', { name: 'Stable' }));
+  expect(within(updates).getByRole('spinbutton', { name: /Wait after a release/ })).toHaveValue(3);
+});
+
 test('Install needs the updater: unavailable, with the reason beside it', async () => {
   renderUpdates('manual');
   const updates = await card();
-  const auto = await within(updates).findByRole('radiogroup', { name: 'Automatic updates' });
+  // The settings and the updater's state are two answers: the reason comes with the second.
+  await within(updates).findByText('Install needs the updater, which is not running.');
+  const auto = within(updates).getByRole('radiogroup', { name: 'Automatic updates' });
   expect(within(auto).getByRole('radio', { name: 'Install' })).toBeDisabled();
   expect(within(auto).getByRole('radio', { name: 'Notify' })).toBeEnabled();
-  expect(
-    within(updates).getByText('Install needs the updater, which is not running.'),
-  ).toBeInTheDocument();
 });
 
 test('the last automatic attempt is on the card, with how it ended', async () => {

@@ -15,12 +15,12 @@ for you.
 curl -fsSL https://github.com/Homosanians/bullseye/releases/latest/download/install.sh | sudo bash
 ```
 
-`releases/latest` is the newest **stable** release. While only betas are published there is none,
-and the line above fails with a 404. A beta is never `latest`: take the script from that beta's own
-release, and name the beta:
+`releases/latest` is the newest **stable** release. A [staging build](./updating.md#channels-and-tags) is
+never `latest`: take the script from that build's own release, and name the build. The [Releases page](https://github.com/Homosanians/bullseye/releases) lists the newest
+ten; put its version in place of `X.Y.Z-staging.N`:
 
 ```bash
-curl -fsSL https://github.com/Homosanians/bullseye/releases/download/v0.2.0-beta.1/install.sh | sudo bash -s -- --version 0.2.0-beta.1
+curl -fsSL https://github.com/Homosanians/bullseye/releases/download/vX.Y.Z-staging.N/install.sh | sudo bash -s -- --version X.Y.Z-staging.N
 ```
 
 If you would rather read a script before you run it, download it, check it, then run it. The
@@ -50,9 +50,8 @@ What it does, in order:
    it says how to update instead and exits without an error, so running it twice is safe.
 3. It picks the release: the newest stable one unless you name one. `.env` always gets the exact
    version, such as `0.1.0`, never `latest`, so the release changes only when you change it.
-   A beta is never `latest`: install one by its name, `--version X.Y.Z-beta.N` (or `-rc.N`).
-   While only betas are published, the default install stops and says so. `--channel beta` with a
-   stable version is refused.
+   A staging build is never `latest`: install one by its name, `--version X.Y.Z-staging.N`.
+   `--channel staging` with a stable version is refused.
 4. It downloads the release's `SHA256SUMS` and its signature `SHA256SUMS.sigstore.json`.
    - **0.1.0 and every later release**, prereleases such as `0.1.0-rc.1` included, must be signed: `cosign verify-blob` checks that this
      repository's release workflow (`publish.yml` on a version tag) signed `SHA256SUMS`, before
@@ -109,7 +108,7 @@ only on a server where you cannot install cosign. The script prints a warning sa
 | Option | What it does |
 | --- | --- |
 | `--dir <folder>` | The install folder, `/opt/bullseye` unless set: an absolute path without `.` or `..` parts. It must be empty or not exist yet |
-| `--version <X.Y.Z>` | The release to install. `latest`, the default, is the newest stable release. A beta is installed only by its name, such as `--version 0.2.0-beta.1` |
+| `--version <X.Y.Z>` | The release to install. `latest`, the default, is the newest stable release. A staging build is installed only by its name, `--version X.Y.Z-staging.N` |
 | `--updater yes` or `no` | Answers the updater question |
 | `--gpu auto`, `intel`, `nvidia` or `none` | Which GPU image to install. `auto`, the default, offers the one for the GPU it finds; `intel` or `nvidia` insists, and stops before writing anything when that GPU, its toolkit or its image is missing; `none` installs the CPU image. With `--yes` and `auto`, the GPU image is taken without asking (the NVIDIA one is about 3 GB larger) |
 | `--address <IPv4>` | The server's address for its certificate, in place of the one it finds |

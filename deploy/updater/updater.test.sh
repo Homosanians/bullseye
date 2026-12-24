@@ -278,6 +278,28 @@ if grep -qE "^chown [0-9]+:1654 $STUB/updates\$" "$STUB/log" && grep -qE "^chmod
 else fail "updates folder" "$(grep -E 'chown|chmod' "$STUB/log" | head -5)"; fi
 happy="$STUB"
 
+# test_staging_build_after_a_release: the staging channel's builds, X.Y.Z-staging.N, are taken like a release: from the release
+# before, from the build before (by number, 9 then 10), and on to the next release; an earlier build is a downgrade.
+staging_box() { # staging_box <name> <installed> <target>
+  box "$1"
+  printf 'TZ=UTC\nBULLSEYE_VERSION=%s\nCOMPOSE_PROFILES=updater\n' "$2" >"$STUB/install/.env"
+  echo "$3" >"$STUB/to"
+  release_json "$3" 1
+  request "$id1" "$3"
+  run
+}
+for pair in "0.1.0 0.1.1-staging.9" "0.1.1-staging.9 0.1.1-staging.10" "0.1.1-staging.10 0.1.1" "0.1.1-staging.10 0.2.0"; do
+  staging_box "staging-${pair// /-to-}" ${pair}
+  if [ "$rc" -eq 0 ] && [ "$(state)" = done ] && [ "$(env_version)" = "${pair#* }" ] && grep -qF "cosign verify-blob" "$STUB/log"; then
+    pass "staging: ${pair/ / to } is installed, its signature checked"
+  else fail "staging ${pair/ / to }" "$(show)"; fi
+done
+staging_box staging-back 0.1.1-staging.10 0.1.0
+if [ "$(state)" = refused ] && no_stop && [ "$(env_version)" = 0.1.1-staging.10 ] && grep -q 'downgrade' "$STUB/updates/status.json"; then
+  pass "staging: back to the older release is refused, before anything stops"
+else fail "staging back" "$(show)"; fi
+STUB="$happy"
+
 # test_backup_excludes_models_backups_run
 b="$(backup_dir "$id1")"
 if [ -f "$b/manifest.json" ] && [ "$(cat "$b/data/control.sqlite" 2>/dev/null)" = OLD ] && [ -f "$b/data/keys/server.key" ] \

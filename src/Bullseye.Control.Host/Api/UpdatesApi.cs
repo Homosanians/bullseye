@@ -13,7 +13,7 @@ namespace Bullseye.Control.Host.Api;
 /// <item><paramref name="Running"/>: this server's version, <c>X.Y.Z[-pre]+commit</c>;</item>
 /// <item><paramref name="Note"/>: <c>development build: updates come from its own deploy</c> on a <c>0.0.0-*</c> build, which is never
 /// offered a release; null otherwise;</item>
-/// <item><paramref name="Channel"/> (<c>stable</c> or <c>beta</c>) and <paramref name="Check"/>: <c>updates.channel</c> and <c>updates.check</c>;</item>
+/// <item><paramref name="Channel"/> (<c>stable</c> or <c>staging</c>) and <paramref name="Check"/>: <c>updates.channel</c> and <c>updates.check</c>;</item>
 /// <item><paramref name="LastCheck"/> and <paramref name="LastCheckResult"/>: when the version check last asked GitHub, and how it ended:
 /// <c>ok</c>, <c>no-info</c> (a private repository, or a release without <c>release.json</c>) or <c>failed</c> (no answer, or a rate
 /// limit: "Couldn't check for updates"); both null before the first check;</item>
@@ -147,7 +147,7 @@ public static class UpdatesApi
         return new UpdatesModel(
             running.ToString(),
             check.IsDevelopmentBuild ? DevelopmentNote : null,
-            resolved.UpdatesChannel == UpdateChannel.Beta ? "beta" : "stable",
+            resolved.UpdatesChannel == UpdateChannel.Staging ? "staging" : "stable",
             resolved.UpdatesCheck,
             snapshot.LastCheck,
             snapshot.Result switch
@@ -168,7 +168,7 @@ public static class UpdatesApi
 
     /// <summary>
     /// The release offered, as <c>available</c> says it and as the schedule (<see cref="AutoUpdate"/>) takes it: the newest release above the
-    /// running one that the version check found, on the channel now chosen (a release found on beta is not offered once the channel is
+    /// running one that the version check found, on the channel now chosen (a build found on staging is not offered once the channel is
     /// stable again, before the next check says so), never on a development build.
     /// </summary>
     internal static UpdateOfferModel? Offer(UpdateCheck check, UpdaterView updater, SettingsStore settings, ControlOptions options)
@@ -187,7 +187,7 @@ public static class UpdatesApi
         UpdateChannel channel = settings.ResolveGlobal().Settings.UpdatesChannel;
         ProductVersion running = check.Running;
         return !check.IsDevelopmentBuild && snapshot.Available is { } release && release.Facts.Version > running
-            && (channel == UpdateChannel.Beta || release.Facts.Version.Prerelease is null)
+            && (channel == UpdateChannel.Staging || release.Facts.Version.Prerelease is null)
             ? UpdateOffer.Of(release, running, options.ComposeContract, updater.Presence != "absent")
             : null;
     }

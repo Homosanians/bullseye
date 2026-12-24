@@ -182,7 +182,7 @@ public class SettingsResolverTests
         new(SettingCatalog.SmartSearchVectorDays, (l, n) => l with { SmartSearchVectorDays = 10 + n }, s => s.SmartSearchVectorDays, n => 10 + n),
         new(SettingCatalog.SmartSearchModel, (l, n) => l with { SmartSearchModel = $"embed-{n}" }, s => s.SmartSearchModel, n => $"embed-{n}"),
         new(SettingCatalog.UpdatesCheck, (l, n) => l with { UpdatesCheck = n == 2 }, s => s.UpdatesCheck, n => n == 2),
-        new(SettingCatalog.UpdatesChannel, (l, n) => l with { UpdatesChannel = n == 2 ? UpdateChannel.Stable : UpdateChannel.Beta }, s => s.UpdatesChannel, n => n == 2 ? UpdateChannel.Stable : UpdateChannel.Beta),
+        new(SettingCatalog.UpdatesChannel, (l, n) => l with { UpdatesChannel = n == 2 ? UpdateChannel.Stable : UpdateChannel.Staging }, s => s.UpdatesChannel, n => n == 2 ? UpdateChannel.Stable : UpdateChannel.Staging),
         new(SettingCatalog.UpdatesCheckInterval, (l, n) => l with { UpdatesCheckInterval = TimeSpan.FromHours(1 + n) }, s => s.UpdatesCheckInterval, n => TimeSpan.FromHours(1 + n)),
         new(SettingCatalog.UpdatesAuto, (l, n) => l with { UpdatesAuto = n == 2 ? UpdateAuto.Off : UpdateAuto.Install }, s => s.UpdatesAuto, n => n == 2 ? UpdateAuto.Off : UpdateAuto.Install),
         new(SettingCatalog.UpdatesMinAgeDays, (l, n) => l with { UpdatesMinAgeDays = 5 + n }, s => s.UpdatesMinAgeDays, n => 5 + n),

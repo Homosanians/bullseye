@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests of deploy/release/semver-newer.sh: SemVer 2 precedence, as the promote job in .github/workflows/publish.yml uses it to
-# keep latest, X.Y, X and beta from going back to an older version. Run: bash deploy/release/semver-newer.test.sh
+# keep latest, X.Y, X and staging from going back to an older version. Run: bash deploy/release/semver-newer.test.sh
 set -uo pipefail
 script="$(cd "$(dirname "$0")" && pwd)/semver-newer.sh"
 failed=0

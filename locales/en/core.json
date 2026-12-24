@@ -714,7 +714,7 @@
     "problemOf": "{cell}: {problem}",
     "reset": "Use the global value",
     "resetName": "Use the global value for {cell}",
-    "info": "How long each kind of footage is kept, continuous and event footage in high and low quality. The timeline shows the footage kept now, back from today. A camera's rows give the age of its oldest footage, then the age expected at its recording rate where that differs, such as 51 d, 75 d expected. Expected can be the shorter one: that footage gets shorter as space is needed. On a full disk event footage grows by replacing the oldest continuous footage. On the Retention page a row gives the shortest to the longest camera, such as 4 to 14 d; what is expected shows there while a change is not saved, and for each camera under Storage per camera.",
+    "info": "How long each kind of footage is kept, continuous and event footage in high and low quality. The timeline shows the footage kept now, back from today. A camera's rows give the age of its oldest footage, then the age expected at its recording rate where that differs, such as 51 d, 75 d expected. Expected can be the shorter one: that footage gets shorter as space is needed. Once the space is full, event footage grows by replacing the oldest continuous footage. On the Retention page a row gives the shortest to the longest camera, such as 4 to 14 d; what is expected shows there while a change is not saved, and for each camera under Storage per camera.",
     "noGain": {
       "full": "Share full at this camera's event rate",
       "fullCameras": "Share full at every camera's event rate",
@@ -1492,7 +1492,7 @@
     "check": "Check for updates",
     "channel": "Channel",
     "channelStable": "Stable",
-    "channelBeta": "Beta",
+    "channelStaging": "Staging",
     "interval": "Check every",
     "theNewRelease": "the new release",
     "theEarlierRelease": "the earlier release",

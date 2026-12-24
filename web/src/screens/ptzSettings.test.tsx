@@ -144,7 +144,7 @@ test('PTZ controls switched on again and saved bring the PTZ cards back', async 
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
 
   expect(
-    await within(form).findByRole('button', { name: 'Run PTZ self-test…' }, { timeout: 5_000 }),
+    await within(form).findByRole('button', { name: 'Run PTZ self-test…' }),
   ).toBeInTheDocument();
   expect(within(form).queryByText('PTZ is off for this camera')).toBeNull();
 });

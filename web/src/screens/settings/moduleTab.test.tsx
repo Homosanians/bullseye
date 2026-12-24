@@ -77,19 +77,10 @@ async function platesOnSome(api: ApiClient) {
   await api.updateCameraSettings('yard', { values: { 'analysis.plates': true } });
 }
 
-/**
- * The module's tab panel: the one node a test holds. What is in it is drawn again as the cameras
- * come (each one nests a settings layer around it), so a region, list or switch inside is read
- * afresh from the panel, its checks in the same `waitFor`.
- */
+/** The module's tab panel. */
 const tab = (name: string) => screen.findByRole('tabpanel', { name });
 
-/** The switch, once every camera's layer is read (it waits for them). */
-/**
- * The module switch once it can be used. Read afresh each time: the tab's content is drawn again
- * as the cameras come (each one nests a settings layer around it), so a switch held from an
- * earlier read can be one that left the page.
- */
+/** The module switch once it can be used: it waits for every camera's layer. */
 async function platesSwitch(panel: HTMLElement) {
   return waitFor(() => {
     const toggle = within(panel).getByRole('switch', { name: 'Licence plates' });

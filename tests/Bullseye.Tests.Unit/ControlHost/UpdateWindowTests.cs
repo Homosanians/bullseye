@@ -120,8 +120,8 @@ public sealed class UpdateWindowTests
     public void APrereleaseOnlyOnTheBetaChannel()
     {
         Assert.False(UpdateWindow.MayAutoInstall(Offer("0.3.0-rc.1"), UpdateChannel.Stable, []));
-        Assert.True(UpdateWindow.MayAutoInstall(Offer("0.3.0-rc.1"), UpdateChannel.Beta, []));
-        Assert.True(UpdateWindow.MayAutoInstall(Offer("0.3.0"), UpdateChannel.Beta, []));
+        Assert.True(UpdateWindow.MayAutoInstall(Offer("0.3.0-rc.1"), UpdateChannel.Staging, []));
+        Assert.True(UpdateWindow.MayAutoInstall(Offer("0.3.0"), UpdateChannel.Staging, []));
     }
 
     [Theory]
@@ -130,6 +130,6 @@ public sealed class UpdateWindowTests
     [InlineData("0.3.0+abc1234")]
     public void NeverADevelopmentBuildOrAnythingButAVersion(string version)
     {
-        Assert.False(UpdateWindow.MayAutoInstall(Offer(version), UpdateChannel.Beta, []));
+        Assert.False(UpdateWindow.MayAutoInstall(Offer(version), UpdateChannel.Staging, []));
     }
 }

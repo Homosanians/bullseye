@@ -166,7 +166,7 @@ public static class Bench
             BenchEncoder.Flac => "the spike's FLAC writer, 160-sample blocks, fixed predictors; the process's CPU and its RSS",
             _ => "A-law decode and pacing only: the floor under the Opus and FLAC rows",
         };
-        return new BenchRow(encoder, streams, cpu, peak / 1048576.0, p50, p99, algorithmic, $"{note} (RSS before the run {rssBefore / 1048576.0:0.0} MiB)");
+        return new BenchRow(encoder, streams, cpu, peak / 1048576.0, p50, p99, algorithmic, $"{note} (RSS before the run {rssBefore / 1048576.0:0.0} MiB){WarmupNote(measure)}");
     }
 
     private static async Task<BenchRow> RunFfmpegAsync(BenchOptions options, int streams, TimeProvider time, CancellationToken cancellation)
@@ -246,7 +246,7 @@ public static class Bench
 
         (double p50, double p99) = Percentiles(latencies.SelectMany(l => l));
         return new BenchRow(BenchEncoder.Aac, streams, measure.PercentOfOneCore(), peakRss / 1048576.0, p50, p99, 1024 * 1000.0 / 8000,
-            $"one ffmpeg per stream: {string.Join(' ', BenchOptions.AacArguments)}; CPU and RSS (VmHWM, summed) of the ffmpeg processes; latency from a frame's last input sample written to the ADTS frame read");
+            $"one ffmpeg per stream: {string.Join(' ', BenchOptions.AacArguments)}; CPU and RSS (VmHWM, summed) of the ffmpeg processes; latency from a frame's last input sample written to the ADTS frame read{WarmupNote(measure)}");
     }
 
     private static long PeakRss(Process process)
@@ -350,6 +350,8 @@ public static class Bench
         }
     }
 
+    private static string WarmupNote(CpuWindow measure) => measure.IncludesWarmup ? "; CPU over the whole run, warm-up included" : "";
+
     private static (double P50, double P99) Percentiles(IEnumerable<double> values)
     {
         double[] sorted = values.Order().ToArray();
@@ -357,38 +359,46 @@ public static class Bench
             ? (double.NaN, double.NaN)
             : (sorted[(int)(sorted.Length * 0.5)], sorted[Math.Min(sorted.Length - 1, (int)(sorted.Length * 0.99))]);
     }
+}
 
-    /// <summary>Processor time over the span from the end of the warm-up to the last poll, as a percentage of one core.</summary>
-    private sealed class CpuWindow(TimeProvider time, TimeSpan warmup, Func<TimeSpan> read)
+/// <summary>
+/// Processor time over the span from the end of the warm-up to the last poll, as a percentage of one core. On a starved machine the run can
+/// end at its first poll after the warm-up; the span is then the whole run, warm-up included, rather than no figure at all.
+/// </summary>
+internal sealed class CpuWindow(TimeProvider time, TimeSpan warmup, Func<TimeSpan> read)
+{
+    private readonly long _started = time.GetTimestamp();
+    private readonly TimeSpan _cpuStarted = read();
+    private long _from;
+    private TimeSpan _cpuFrom;
+    private long _to;
+    private TimeSpan _cpuTo;
+
+    /// <summary>Whether the figure counts the warm-up too, because no span after it was measured.</summary>
+    public bool IncludesWarmup => _from == 0 || _to <= _from;
+
+    public void Poll()
     {
-        private readonly long _started = time.GetTimestamp();
-        private long _from;
-        private TimeSpan _cpuFrom;
-        private long _to;
-        private TimeSpan _cpuTo;
-
-        public void Poll()
+        long now = time.GetTimestamp();
+        TimeSpan cpu = read();
+        if (_from == 0 && time.GetElapsedTime(_started, now) >= warmup)
         {
-            long now = time.GetTimestamp();
-            TimeSpan cpu = read();
-            if (_from == 0 && time.GetElapsedTime(_started, now) >= warmup)
-            {
-                _from = now;
-                _cpuFrom = cpu;
-            }
-
-            _to = now;
-            _cpuTo = cpu;
+            _from = now;
+            _cpuFrom = cpu;
         }
 
-        public double PercentOfOneCore()
-        {
-            if (_from == 0 || _to <= _from)
-            {
-                return double.NaN;
-            }
+        _to = now;
+        _cpuTo = cpu;
+    }
 
-            return (_cpuTo - _cpuFrom).TotalMilliseconds / time.GetElapsedTime(_from, _to).TotalMilliseconds * 100;
+    public double PercentOfOneCore()
+    {
+        (long from, TimeSpan cpuFrom) = IncludesWarmup ? (_started, _cpuStarted) : (_from, _cpuFrom);
+        if (_to <= from)
+        {
+            return double.NaN;
         }
+
+        return (_cpuTo - cpuFrom).TotalMilliseconds / time.GetElapsedTime(from, _to).TotalMilliseconds * 100;
     }
 }

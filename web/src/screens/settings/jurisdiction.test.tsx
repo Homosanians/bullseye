@@ -116,15 +116,24 @@ test('choosing a preset says what Save changes, and Save sets only those', async
   });
 }, 30_000);
 
+/**
+ * The faces tab's field for face vectors. The tab is drawn again as the cameras come, and a field
+ * held from before that has left the page: the module's switch can be used once they are all in.
+ */
+async function vectorDays() {
+  const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
+  await waitFor(() => {
+    expect(within(panel).getByRole('switch', { name: 'Face recognition' })).toBeEnabled();
+  });
+  const card = within(panel).getByRole('region', { name: 'Settings' });
+  return within(card).getByRole('spinbutton', { name: 'Keep face vectors of unknown people for' });
+}
+
 test('saving beyond the preset asks to confirm', async () => {
   const user = userEvent.setup();
   window.location.hash = '#/settings/intelligence/faces';
   const { writes, globalValue } = await renderPage({ preset: 'eu-gdpr' });
-  const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
-  const card = await within(panel).findByRole('region', { name: 'Settings' });
-  const days = await within(card).findByRole('spinbutton', {
-    name: 'Keep face vectors of unknown people for',
-  });
+  const days = await vectorDays();
   expect(days).toHaveValue(3);
   await user.clear(days);
   await user.type(days, '30');
@@ -150,9 +159,7 @@ test("a camera's own value beyond the preset asks in its panel too", async () =>
   const user = userEvent.setup();
   window.location.hash = '#/settings/cameras/yard';
   const { cameraValue } = await renderPage({ preset: 'eu-gdpr' });
-  const panel = await screen
-    .findByRole('dialog', { name: 'Yard' })
-    .catch(() => screen.findByRole('complementary', { name: 'Yard' }));
+  const panel = await screen.findByRole('complementary', { name: 'Yard' });
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
   const group = await within(panel).findByRole('region', { name: 'Detection' });
   const days = await within(group).findByRole('spinbutton', {
@@ -170,11 +177,7 @@ test("a camera's own value beyond the preset asks in its panel too", async () =>
 
 /** The faces tab with the EU preset, face vectors edited to `days` and saved: the question shows. */
 async function askBeyond(user: ReturnType<typeof userEvent.setup>, days: string) {
-  const panel = await screen.findByRole('tabpanel', { name: 'Face recognition' });
-  const card = await within(panel).findByRole('region', { name: 'Settings' });
-  const field = await within(card).findByRole('spinbutton', {
-    name: 'Keep face vectors of unknown people for',
-  });
+  const field = await vectorDays();
   await user.clear(field);
   await user.type(field, days);
   await user.click(screen.getByRole('button', { name: 'Save' }));

@@ -16,7 +16,7 @@ prints `X.Y.Z+<commit>`: the release's tag without its `v`, then the commit it w
 - The start-up lines of the log carry the same version for the control plane, the recorder and the
   AI service.
 - The image's `org.opencontainers.image.version` label carries it without the commit.
-- Images built from `main` say `0.0.0-edge`, and images built without a version say `0.0.0-dev`.
+- Staging builds say `X.Y.Z-staging.N`. Development builds of `main` say `0.0.0-edge`, and images built without a version say `0.0.0-dev`.
   One built without its commit ends in `+unknown`.
 
 ## Update by hand
@@ -81,10 +81,27 @@ share. Both are fixed in the compose file, not settings.
 
 Releases come on two channels:
 - **stable:** the releases, `vX.Y.Z`;
-- **beta:** prereleases, `vX.Y.Z-rc.N` or `vX.Y.Z-beta.N`, for trying the next release before it
-  is out.
+- **staging:** the newest builds of `main`, `vX.Y.Z-staging.N`, for having new features before the
+  next release. Now and then also a release candidate, `vX.Y.Z-rc.N`.
 
-Images built from `main` are for development, not for a server you rely on.
+**How staging works.** Each change merged into `main` is built, signed and published as a staging
+build, usually within half an hour. A change that touches only the documentation or the tests makes
+no build, and when several changes are merged close together only the newest is sure to get one.
+- **The number.** `X.Y.Z` is the last release's with its last number one up, and `N` grows with every
+  change. After 0.1.0 come `0.1.1-staging.1003`, `0.1.1-staging.1004` and so on. Each build is newer
+  than the last release and older than the next one, so a staging server gets the releases too.
+- **What was checked.** A staging build has the same signatures, backup and rollback as a release. It
+  was started once on 64-bit ARM before it was published. It may be out before the project's full
+  tests have finished, and nobody has used it for long: expect more faults than in a release.
+- **Going back to stable.** Choose Stable, and the server keeps the build it runs until a release
+  newer than it is out. It is not taken back to an older release: a newer build may already have
+  changed the database.
+- **How long builds stay.** GitHub keeps the newest ten staging builds. A server on an older one
+  updates as usual.
+- **GPU images.** Staging builds have none, so with `BULLSEYE_VARIANT` set in `.env` the updater
+  refuses a staging build and says why. Stay on stable there.
+
+Development builds of `main`, tagged `edge`, are made by hand and are not for a server you rely on.
 
 Every image is published for `linux/amd64` and `linux/arm64` under one name; Docker picks the
 server's architecture. The arm64 image is started to check that it reports its version and answers
@@ -94,13 +111,14 @@ end-to-end test runs on arm64, and it is not tested on ARM servers.
 | Published from | Tags | Use it for |
 | --- | --- | --- |
 | A release, tag `vX.Y.Z` | `X.Y.Z`, `X.Y`, `latest` (and `X` from 1.0 on) | `X.Y.Z` pins one release; `X.Y` follows its fixes |
-| A prerelease, tag `vX.Y.Z-rc.N` or `vX.Y.Z-beta.N` | `X.Y.Z-rc.N` or `X.Y.Z-beta.N`, and `beta` | Trying the next release before it is out |
+| A change merged into `main`, tag `vX.Y.Z-staging.N` | `X.Y.Z-staging.N`, and `staging` | New features before the next release |
+| A release candidate, tag `vX.Y.Z-rc.N` | `X.Y.Z-rc.N`, and `staging` | Trying the next release before it is out |
 | `main`, now and then, when a maintainer starts the build | `edge`, `sha-<commit>`, and `main` until 0.2 | Development builds, not for a server you rely on |
 
 - `BULLSEYE_VERSION` takes any of these tags, since the compose file puts it after
   `ghcr.io/homosanians/bullseye:`. Prefer a full `X.Y.Z`: then an update is a change you make, not
   one a `pull` makes for you.
-- A release's `X.Y.Z` tag appears first. `latest`, `X.Y`, `X` and `beta` move to it a few minutes
+- A release's `X.Y.Z` tag appears first. `latest`, `X.Y`, `X` and `staging` move to it a few minutes
   later, once the release's checks have passed and, from the public release on, its image is signed.
   - They move when the release's draft is made on GitHub, not when the release page is published,
     so a `latest` pull can arrive before the release's notes are up.
@@ -140,7 +158,7 @@ Each release on GitHub carries these files beside its notes:
 | --- | --- |
 | `docker-compose.yml` | The compose file of that release |
 | `env.example` | The settings template, with `BULLSEYE_VERSION` already set to that release; save it as `.env` beside the compose file (GitHub does not keep a leading dot in a file name) |
-| `release.json` | What the release is, for tools: its version and channel (`stable`, or `beta` for a prerelease), the image and its digest, the database and recordings index versions, the versions of its internal interfaces, its compose contract, the oldest version that can update to it in one step, and whether it is breaking. `updaterDigest` is the updater image's digest, `null` in releases made before the updater existed; tools that read the file accept that |
+| `release.json` | What the release is, for tools: its version and channel (`stable`, or `staging` for a prerelease), the image and its digest, the database and recordings index versions, the versions of its internal interfaces, its compose contract, the oldest version that can update to it in one step, and whether it is breaking. `updaterDigest` is the updater image's digest, `null` in releases made before the updater existed; tools that read the file accept that |
 | `install.sh` | The install script (see [Install with the script](./installation.md#install-with-the-script)). It installs that release's files; on a server that has Bullseye already, it changes nothing and says how to update |
 | `SHA256SUMS` | The SHA-256 of each file above |
 | `SHA256SUMS.sigstore.json` | The cosign signature of `SHA256SUMS`, made by the release workflow; on every release from 0.1.0 on (none before, while the repository was private). The install script refuses such a release without it. [Install with the script](./installation.md#install-with-the-script) has the command that checks it |
@@ -184,7 +202,8 @@ log says it once, as a warning, when checks start failing; never a banner or a h
 
 A release found before stays offered through a failed check.
 
-**Channels.** `updates.channel` is `stable` (releases only, the default) or `beta` (prereleases too).
+**Channels.** `updates.channel` is `stable` (releases only, the default) or `staging` (the builds of `main` too). A server
+that chose `beta`, as version 0.1.0 called it, is on `staging`.
 See [Channels and tags](#channels-and-tags).
 
 **What it offers.** The newest release above the running one on your channel. Settings shows its
@@ -241,7 +260,7 @@ Everything about updates is for admins; anyone else sees none of it, and their b
   - *failed*: going back failed too, and the backup is kept for you;
   - *refused*: nothing stopped, so recording never paused, with the reason.
 - **The version check's settings** are on the same card: Check for updates, the channel (Stable or
-  Beta) and how often it asks. Under them, **Automatic updates**: Off, Notify or Install, and with
+  Staging) and how often it asks. Under them, **Automatic updates**: Off, Notify or Install, and with
   Install, **Window starts at** and **Wait after a release** (see [Automatic updates](#automatic-updates)).
   Without the updater Install cannot be chosen, and the row says "Install needs the updater, which is
   not running."
@@ -475,6 +494,8 @@ A value saved while this setting was on/off is read as Install (on) or Off (off)
 **How long it waits.** A release is installed only once it has been out **Wait after a release**
 (`updates.min_age_days`) days, 3 by default, 0 to 30, counted from the `published` time in its
 `release.json`. A release without one is never installed automatically. **Update now** never waits.
+On the Staging channel nothing waits, and the setting is not shown: only the newest build is offered,
+and it would seldom be days old.
 
 **When.** In a window of one hour that starts at **Window starts at** (`updates.window`, 03:00 by
 default), on the server's clock (`time.zone`). Bullseye looks every 5 minutes and asks at most once in
@@ -486,7 +507,7 @@ each window, even when an update restarts it inside the window.
 
 **What it installs.** Exactly what **Update now** could install, and less:
 - only the release the version check offers, so only with Check for updates on;
-- only on your channel: a prerelease only on Beta;
+- only on your channel: a staging build only on Staging;
 - only one click could install: the same compose contract, not breaking, no earlier release needed
   first, and the updater running;
 - never a version an update rolled back on this server, whoever asked for that update. The next newer

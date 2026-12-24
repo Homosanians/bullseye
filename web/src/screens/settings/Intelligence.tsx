@@ -946,8 +946,8 @@ export function IntelligenceSection({
     ];
   }, [devices, rows]);
   // The cameras are all known once the cameras list and the AI host's status are read (or cannot
-  // be): until then a camera more nests one layer more, and everything under the layers is drawn
-  // anew. A search's jump into a tab waits for it, so the row it focuses stays.
+  // be). A search's jump into a tab waits for it: a list of cameras that comes above the row would
+  // move it out of view.
   const camerasKnown = (devices !== null || devicesFailure !== null) && (status !== null || failed);
   const reportKnown = useRef(onCamerasKnown);
   useEffect(() => {
@@ -1036,9 +1036,8 @@ export function IntelligenceSection({
           </SettingGroup>
         ) : null}
         {/*
-         * The cameras' layers are drawn once the cameras are known, around the camera cards only:
-         * they nest a layer per camera, and the cards above stay drawn when the cameras come. The
-         * provider is drawn on every tab, so the cameras' drafts survive a tab switch.
+         * The provider is drawn on every tab, so the cameras' drafts survive a tab switch. The
+         * cameras join it as they are known, and what is drawn under it stays as it is.
          */}
         <CameraScopesProvider cameras={ids} global={scope} ownPaths={cameraPaths} onSaved={onSaved}>
           {home && (

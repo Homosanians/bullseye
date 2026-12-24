@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Moves a version tag's moving tags (latest for a release; X.Y, and X from 1.0; beta for a prerelease) to the digests the image
+# Moves a version tag's moving tags (latest for a release; X.Y, and X from 1.0; staging for a prerelease) to the digests the image
 # jobs pushed and checked. The promote job in .github/workflows/publish.yml runs it once the release job and the signatures passed.
 #
 #   IMAGE=ghcr.io/<owner>/bullseye VERSION=1.2.3 DIGEST=sha256:... TAGS="<one ref per line>" \

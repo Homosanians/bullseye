@@ -95,9 +95,7 @@ const lastWrite = (writes: string[], target: string) =>
 /** The Gate camera panel's Settings tab, and its Detection group. */
 async function cameraDetection(user: ReturnType<typeof userEvent.setup>) {
   window.location.hash = '#/settings/cameras/gate';
-  const panel = await screen
-    .findByRole('dialog', { name: 'Gate' })
-    .catch(() => screen.findByRole('complementary', { name: 'Gate' }));
+  const panel = await screen.findByRole('complementary', { name: 'Gate' });
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
   const group = await within(panel).findByRole('region', { name: 'Detection' });
   await within(group).findByRole('radiogroup', { name: 'Woken by' });
@@ -457,9 +455,7 @@ test('the camera table and the camera panel write the same override', async () =
   await within(row).findByRole('button', { name: /Use the global value for Woken by on Gate/ });
 
   window.location.hash = '#/settings/cameras/gate';
-  const panel = await screen
-    .findByRole('dialog', { name: 'Gate' })
-    .catch(() => screen.findByRole('complementary', { name: 'Gate' }));
+  const panel = await screen.findByRole('complementary', { name: 'Gate' });
   await user.click(within(panel).getByRole('tab', { name: 'Settings' }));
   const group = await within(panel).findByRole('region', { name: 'Detection' });
   const woken = within(group).getByRole('group', { name: 'When woken by' });

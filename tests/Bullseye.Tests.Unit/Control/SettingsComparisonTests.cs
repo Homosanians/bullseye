@@ -140,7 +140,7 @@ public class SettingsComparisonTests
         [SettingPaths.SmartSearchVectorDays] = s => s with { SmartSearchVectorDays = 30 },
         [SettingPaths.SmartSearchModel] = s => s with { SmartSearchModel = "mobileclip2-s0" },
         [SettingPaths.UpdatesCheck] = s => s with { UpdatesCheck = false },
-        [SettingPaths.UpdatesChannel] = s => s with { UpdatesChannel = UpdateChannel.Beta },
+        [SettingPaths.UpdatesChannel] = s => s with { UpdatesChannel = UpdateChannel.Staging },
         [SettingPaths.UpdatesCheckInterval] = s => s with { UpdatesCheckInterval = TimeSpan.FromHours(2) },
         [SettingPaths.UpdatesAuto] = s => s with { UpdatesAuto = UpdateAuto.Install },
         [SettingPaths.UpdatesMinAgeDays] = s => s with { UpdatesMinAgeDays = 5 },
