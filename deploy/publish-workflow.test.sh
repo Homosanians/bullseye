@@ -328,6 +328,7 @@ check "staging: the version comes from the tested script" grep -qF 'bash deploy/
 check "staging: counted along main, so it only goes up" grep -qF 'git rev-list --count --first-parent HEAD' <<<"$staging"
 check "staging: the whole history is there to count" grep -qx '          fetch-depth: 0' <<<"$staging"
 check "staging: publish.yml runs on the tag, so it is signed as a release is" grep -qF 'gh workflow run publish.yml --ref "$tag"' <<<"$staging"
+check "staging: a build that is out is never made again" grep -qF 'if gh release view "$tag" >/dev/null 2>&1; then' <<<"$staging"
 check "staging: the checkout keeps no token" grep -qx '          persist-credentials: false' <<<"$staging"
 unpinned="$(grep -E '^[[:space:]-]*uses:' <<<"$staging" | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)"
 if [ -n "$staging" ] && [ -z "$unpinned" ]; then pass "staging: every action is pinned by commit"; else fail "staging: every action is pinned by commit" "$unpinned"; fi

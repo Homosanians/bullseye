@@ -198,8 +198,9 @@ Runs for a version tag: `v1.2.3` for a release, `v1.2.3-rc.1` for a candidate, a
 Runs for each merge to `main` that touches more than documentation and tests, on `ubuntu-24.04`. It tags the commit `vX.Y.Z-staging.N` and starts `publish.yml` on that tag, so a staging build is built and signed exactly as a release is. One staging build runs at a time, and only the newest waits.
 
 - `X.Y.Z` is the newest release's version with its last number one up, and `N` is the number of commits on `main`.
-- To build a commit again, run its **Staging build** again: the tag stays the same.
+- If a build failed before its release was out, run its **Staging build** again: the tag stays the same. Once the release is out, it does nothing: a published build never changes.
 - To check how tags are counted and which are removed, run `bash deploy/release/release-tags.test.sh`.
+- Tag a release on the commit of the newest staging build, or a later one. From an older commit, staging servers are offered a release with older code than they run; when their database is newer than it knows, the updater refuses it.
 - A merge to `main` reaches staging servers at once. Keep unfinished work on its branch, or behind a setting that is off.
 
 ### Rules the workflows follow

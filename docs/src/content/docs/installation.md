@@ -16,10 +16,11 @@ curl -fsSL https://github.com/Homosanians/bullseye/releases/latest/download/inst
 ```
 
 `releases/latest` is the newest **stable** release. A [staging build](./updating.md#channels-and-tags) is
-never `latest`: take the script from that build's own release, and name the build:
+never `latest`: take the script from that build's own release, and name the build. The [Releases page](https://github.com/Homosanians/bullseye/releases) lists the newest
+ten; put its version in place of `X.Y.Z-staging.N`:
 
 ```bash
-curl -fsSL https://github.com/Homosanians/bullseye/releases/download/v0.1.1-staging.1003/install.sh | sudo bash -s -- --version 0.1.1-staging.1003
+curl -fsSL https://github.com/Homosanians/bullseye/releases/download/vX.Y.Z-staging.N/install.sh | sudo bash -s -- --version X.Y.Z-staging.N
 ```
 
 If you would rather read a script before you run it, download it, check it, then run it. The
@@ -107,7 +108,7 @@ only on a server where you cannot install cosign. The script prints a warning sa
 | Option | What it does |
 | --- | --- |
 | `--dir <folder>` | The install folder, `/opt/bullseye` unless set: an absolute path without `.` or `..` parts. It must be empty or not exist yet |
-| `--version <X.Y.Z>` | The release to install. `latest`, the default, is the newest stable release. A staging build is installed only by its name, such as `--version 0.1.1-staging.1003` |
+| `--version <X.Y.Z>` | The release to install. `latest`, the default, is the newest stable release. A staging build is installed only by its name, `--version X.Y.Z-staging.N` |
 | `--updater yes` or `no` | Answers the updater question |
 | `--gpu auto`, `intel`, `nvidia` or `none` | Which GPU image to install. `auto`, the default, offers the one for the GPU it finds; `intel` or `nvidia` insists, and stops before writing anything when that GPU, its toolkit or its image is missing; `none` installs the CPU image. With `--yes` and `auto`, the GPU image is taken without asking (the NVIDIA one is about 3 GB larger) |
 | `--address <IPv4>` | The server's address for its certificate, in place of the one it finds |

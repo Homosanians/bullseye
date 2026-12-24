@@ -9,7 +9,8 @@ name: Staging build
 # - publish.yml is started by name: a tag made with the job's own token starts no workflow. It runs on the tag, so its signatures
 #   name a version tag, the one identity the updater and the install script trust; nothing signed for main is trusted.
 # - A merge that touches only documentation or tests changes nothing in the image and makes no build.
-# - To make the build of a commit again, run this again from its page: the tag is the same.
+# - If the build of a commit failed before its release was out, run this again from its page: the tag is the same. A build that is
+#   out is never made again: its image, digest and signature stay what servers were offered.
 on:
   push:
     branches: [main]
@@ -50,6 +51,7 @@ jobs:
           tags="$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref | ltrimstr("refs/tags/")')"
           version="$(bash deploy/release/release-tags.sh next-staging "$count" <<<"$tags")"
           tag="v$version"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is out already, nothing to do"; exit 0; fi
           if grep -qxF "$tag" <<<"$tags"; then
             at="$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)"
             [ "$at" = "$GITHUB_SHA" ] || { echo "::error::$tag is at $at already, not at $GITHUB_SHA"; exit 1; }
