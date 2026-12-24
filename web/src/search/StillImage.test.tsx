@@ -429,16 +429,57 @@ test('a moment with no recording shows the picture kept of its object, marked as
       preview={{ cameraId: 'gate', fromMs: 0, toMs: 1 } as never}
     />,
   );
-  const picture = await screen.findByRole('img', {
-    name: 'Gate at 3:05:12 PM. No recording at this time',
-  });
+  const name = 'No recording at this time';
+  const picture = await screen.findByRole('img', { name: `Gate at 3:05:12 PM. ${name}` });
   expect(picture).toHaveAttribute('src', 'blob:still');
   expect(asked).toEqual(['/s', '/kept']);
   const slot = container.querySelector('[data-still]');
   expect(slot).toHaveAttribute('data-still', 'picture');
   expect(slot?.querySelector('[data-still-no-video] svg')).not.toBeNull();
   expect(slot?.querySelector('[data-still-caption]')).toHaveTextContent('61000 s');
+  // When the picture was taken is not known: the chip says what it is, never a wrong moment.
+  expect(slot?.querySelector('[data-still-caption]')).toHaveAttribute('title', name);
+  expect(slot).not.toHaveTextContent('Picture from');
   expect(slot?.querySelector('video')).toBeNull();
+});
+
+test('a kept picture stays when the still is asked again and the recorder is busy', async () => {
+  const watchers: ((entries: { isIntersecting: boolean }[]) => void)[] = [];
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(callback: (typeof watchers)[number]) {
+        watchers.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  const scroll = (isIntersecting: boolean) =>
+    act(async () => {
+      for (const watcher of [...watchers]) watcher([{ isIntersecting }]);
+      await new Promise((done) => setTimeout(done, 20));
+    });
+  let own = 404;
+  const asked: string[] = [];
+  const { container } = withLoader(
+    (url) => {
+      asked.push(url);
+      return answer(url === '/s' ? own : 200);
+    },
+    <StillImage cameraName="Gate" time="3:05:12 PM" still={KEPT} />,
+  );
+  await scroll(true);
+  await scroll(true);
+  const slot = () => container.querySelector('[data-still]');
+  expect(slot()).toHaveAttribute('data-still', 'picture');
+  own = 503;
+  const before = asked.filter((url) => url === '/s').length;
+  await scroll(false);
+  await scroll(true);
+  expect(asked.filter((url) => url === '/s').length).toBeGreaterThan(before);
+  expect(slot()).toHaveAttribute('data-still', 'picture');
+  expect(slot()?.querySelector('[data-still-no-video]')).not.toBeNull();
 });
 
 test('the skeleton stays until the kept picture has answered: no empty tile in between', async () => {

@@ -1,11 +1,14 @@
 using System.Diagnostics.Metrics;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Bullseye.Contracts.Media;
 using Bullseye.Control.Domain.Access;
+using Bullseye.Control.Domain.Analysis;
 using Bullseye.Control.Domain.Events;
 using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Store;
+using Bullseye.Security;
 using Bullseye.Tests.Unit.Search;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -652,5 +655,44 @@ public sealed class SearchApiTests
         string before = now.AddHours(-3).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
         string beforeEnd = now.AddHours(-2).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
         Assert.Empty(await SearchAllAsync(host, $"timeOfDayFrom={before}&timeOfDayTo={beforeEnd}", 50));
+    }
+
+    /// <summary>
+    /// The detector's event does not name its object in its data, so the search names the one whose best frame is kept: it stands in for
+    /// footage that is not there. None is named for an object with no picture, nor to a viewer who may not see recordings.
+    /// </summary>
+    [Theory]
+    [InlineData("admin", true)]
+    [InlineData("viewer-gate", true)]
+    [InlineData("live-gate", false)]
+    public async Task A_detection_names_the_object_whose_picture_is_kept(string viewer, bool named)
+    {
+        await using ControlHostFixture host = await HostAsync(viewer, seed: false);
+        DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-10);
+        var objects = host.Services.GetRequiredService<ObjectStore>();
+        string Detection(int second, string? picture)
+        {
+            DateTimeOffset at = start.AddSeconds(second);
+            string eventId = EventIds.New(at, RandomNumberGenerator.Create());
+            host.Events.Insert(new BoxEvent(eventId, AnalysisSources.ServerAnalytics, DetectorLabels.Person, "gate", EventSeverity.Info, at, at.AddSeconds(5),
+                "Detector: person", new Dictionary<string, string>()));
+            string objectId = GlobalIds.New(at, RandomNumberGenerator.Create());
+            Assert.NotNull(objects.UpsertDetector(new ObjectRow(objectId, "gate", AnalysisSources.ServerAnalytics, DetectorLabels.Person, null, at, at.AddSeconds(5),
+                ObjectStore.EndedByEvent, 0.9, "t" + second, eventId, null, at, BestFrameAt: picture is null ? null : at, BestFrameRef: picture)));
+            return objectId;
+        }
+
+        string kept = Detection(0, "gate/kept.jpg");
+        Detection(30, null);
+
+        JsonElement[] items = [.. (await GetAsync(host, "api/v1/search/events")).GetProperty("items").EnumerateArray()];
+
+        Assert.Equal(2, items.Length);
+        Assert.False(items[0].GetProperty("details").TryGetProperty("keptPictureOf", out _));
+        Assert.Equal(named, items[1].GetProperty("details").TryGetProperty("keptPictureOf", out JsonElement of));
+        if (named)
+        {
+            Assert.Equal(kept, of.GetString());
+        }
     }
 }
