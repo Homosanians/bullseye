@@ -16,6 +16,7 @@ import {
   KeyframeSourceContext,
   type KeyframeResult,
 } from '../video/keyframeSource';
+import { WALK_PICTURE_MS } from '../video/keyframeWalk';
 import { RecordedPlayer } from '../video/recordedPlayer';
 import { Live } from './Live';
 import { PictureHold } from './playback';
@@ -247,10 +248,13 @@ test('back to 16× the video plays on from the walk’s moment, the last keyfram
   ).toBeGreaterThanOrEqual(walked);
   expect(keyframePicture()).not.toBeInTheDocument();
   expect(seek).toHaveBeenCalledTimes(1);
-  // From where the walk was: no further than 64× the time the pick took, and not back.
+  // From where the walk was: no further than 64× the time the pick took, and not back. The picture shown before the pick is
+  // behind the walk by up to one picture's interval, and by up to one keyframe's spacing (2 s).
   const resumed = seek.mock.calls[0]?.[0] ?? 0;
   expect(resumed).toBeGreaterThanOrEqual(walked);
-  expect(resumed - walked).toBeLessThanOrEqual(64 * (performance.now() - before) + 2000);
+  expect(resumed - walked).toBeLessThanOrEqual(
+    64 * (performance.now() - before + WALK_PICTURE_MS) + 2000,
+  );
   expect(setRate).toHaveBeenLastCalledWith(16);
 });
 
