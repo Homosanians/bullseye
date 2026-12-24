@@ -513,6 +513,10 @@ inline="$(grep -F '${{' <<<"$promote_job" | grep -vE '^ +[A-Z_]+: \$\{\{ [^}]+ \
   | grep -vE '^ +(username|password): \$\{\{ (github\.actor|secrets\.GITHUB_TOKEN) \}\}$' || true)"
 if [ -z "$inline" ]; then pass "the promote job's expressions reach the shell through env"; else fail "the promote job's expressions reach the shell through env" "$inline"; fi
 
+# "Re-run failed jobs" does not run the jobs that passed again: what they handed on must still be there days later.
+if grep -qE '^ +retention-days: [1-6]$' <<<"$code"; then fail "what a job hands on is kept for a re-run days later"
+else pass "what a job hands on is kept for a re-run days later"; fi
+
 # Release notes grouped by label, chores left out.
 notes_config="$root/.github/release.yml"
 if [ -s "$notes_config" ]; then
