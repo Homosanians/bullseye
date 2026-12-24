@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
@@ -58,6 +58,11 @@ function mainApply(): HTMLElement {
   const button = screen.getAllByRole('button', { name: 'Apply' })[0];
   if (!button) throw new Error('The main stream card has no Apply button');
   return button;
+}
+
+/** The busy delay is a CSS animation; jsdom knows its end by the prefixed name. */
+function pastTheBusyDelay(button: HTMLElement) {
+  fireEvent(button, new Event('webkitAnimationEnd', { bubbles: true }));
 }
 
 const puts = (calls: Call[]) => calls.filter((call) => call.method === 'PUT');
@@ -676,30 +681,23 @@ test('a first read is a skeleton in each card, with its rows and buttons, and Re
   const [device] = await client.listDevices();
   if (!device) throw new Error('The mock has no device');
   vi.spyOn(client, 'getStreamEncoder').mockReturnValue(new Promise(() => undefined));
-  vi.useFakeTimers();
-  try {
-    render(
-      <ApiContext value={client}>
-        <StreamTunePanel owner={{ device: device.id }} roles={['main', 'sub']} />
-      </ApiContext>,
-    );
-    act(() => {
-      vi.advanceTimersByTime(2_000);
-    });
-    for (const title of ['Main stream', 'Sub stream']) {
-      const card = screen.getByRole('region', { name: title });
-      const wait = within(card).getByRole('group', { name: title });
-      expect(wait).toHaveAttribute('aria-busy', 'true');
-      // A label and a value for each row the camera is about to fill.
-      expect(within(wait).getAllByTestId('skeleton-bone').length).toBeGreaterThanOrEqual(10);
-      expect(within(card).getByRole('button', { name: 'Apply' })).toBeDisabled();
-      expect(within(card).getByRole('button', { name: 'Revert' })).toBeDisabled();
-    }
-    // Nobody pressed it: the wait is in the cards.
-    expect(screen.getByRole('button', { name: 'Refresh' })).not.toHaveAttribute('aria-busy');
-  } finally {
-    vi.useRealTimers();
+  render(
+    <ApiContext value={client}>
+      <StreamTunePanel owner={{ device: device.id }} roles={['main', 'sub']} />
+    </ApiContext>,
+  );
+  for (const title of ['Main stream', 'Sub stream']) {
+    const card = screen.getByRole('region', { name: title });
+    const wait = within(card).getByRole('group', { name: title });
+    expect(wait).toHaveAttribute('aria-busy', 'true');
+    // A label and a value for each row the camera is about to fill.
+    expect(within(wait).getAllByTestId('skeleton-bone').length).toBeGreaterThanOrEqual(10);
+    expect(within(card).getByRole('button', { name: 'Apply' })).toBeDisabled();
+    expect(within(card).getByRole('button', { name: 'Revert' })).toBeDisabled();
   }
+  // Nobody pressed it: the wait is in the cards, however long it takes.
+  pastTheBusyDelay(screen.getByRole('button', { name: 'Refresh' }));
+  expect(screen.getByRole('button', { name: 'Refresh' })).not.toHaveAttribute('aria-busy');
 });
 
 test('Refresh turns while the reading it asked for is on its way', async () => {
@@ -714,7 +712,7 @@ test('Refresh turns while the reading it asked for is on its way', async () => {
   expect(await screen.findByRole('combobox', { name: 'Sub stream codec' })).toBeInTheDocument();
   vi.spyOn(client, 'getStreamEncoder').mockReturnValue(new Promise(() => undefined));
   await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-  await waitFor(() => {
-    expect(screen.getByRole('button', { name: 'Refresh' })).toHaveAttribute('aria-busy', 'true');
-  });
+  // Past the busy delay, a CSS animation's end.
+  pastTheBusyDelay(screen.getByRole('button', { name: 'Refresh' }));
+  expect(screen.getByRole('button', { name: 'Refresh' })).toHaveAttribute('aria-busy', 'true');
 });

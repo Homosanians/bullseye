@@ -51,8 +51,7 @@ function renderCard(deviceId: string, role: StreamRole = 'main', viewer = false)
   return { calls, user: userEvent.setup() };
 }
 
-/** The card, once the camera has been read. */
-/** The card once the camera answered: a first read says nothing (README rule 24), so wait for its body. */
+/** The card once the camera answered: a first read is a skeleton, so wait for its body. */
 async function loaded(name: string): Promise<HTMLElement> {
   await waitFor(() => {
     const card = screen.getByRole('region', { name });

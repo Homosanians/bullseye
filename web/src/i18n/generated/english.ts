@@ -1928,6 +1928,7 @@ export const english = {
       allKinds: 'All',
     },
     streamTune: {
+      wantedSettings: 'Wanted camera settings',
       wantedCodecs: 'Wanted video codecs',
       wantedCodecsInfo:
         'A codec set by hand on this stream stays. Follow the wanted codecs to let the next refresh set this stream from the wanted list again.',

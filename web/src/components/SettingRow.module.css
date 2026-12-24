@@ -286,6 +286,12 @@
   display: none;
 }
 
+/* A value on its way (`SettingRowsSkeleton`) sits on its row's middle, where the value will. */
+.skeletonValue {
+  justify-content: center;
+  min-height: var(--size-control);
+}
+
 .labelValue {
   display: flex;
   align-items: center;
