@@ -238,14 +238,35 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
     [Fact]
     public async Task A_preset_chosen_while_another_still_travels_takes_over_from_it()
     {
-        // The first travel must still be watched when the second is asked for, on a slow machine too: about 6 s of looks.
-        var options = new PtzOptions { MinInterval = TimeSpan.Zero, MinMove = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, VerifyPoll = TimeSpan.FromMilliseconds(15), VerifyAttempts = 400, IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, SessionIdle = TimeSpan.FromSeconds(5) };
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { MoveTime = TimeSpan.FromSeconds(12) } }, options);
+        // The looks wait for the test, so the first travel is still watched when the second is asked for, however slow the machine: nothing but the
+        // second can end it.
+        var watching = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var look = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var options = new PtzOptions
+        {
+            MinInterval = TimeSpan.Zero,
+            MinMove = TimeSpan.Zero,
+            DirectionGap = TimeSpan.Zero,
+            VerifyPoll = TimeSpan.FromMilliseconds(15),
+            VerifyAttempts = 400,
+            IdleHomeTimer = false,
+            ReadInterval = TimeSpan.Zero,
+            SessionIdle = TimeSpan.FromSeconds(5),
+            Pause = async (span, token) =>
+            {
+                watching.TrySetResult();
+                await look.Task.WaitAsync(token);
+                await Task.Delay(span, token);
+            },
+        };
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { MoveTime = TimeSpan.FromSeconds(1) } }, options);
 
         Task<JsonElement> earlier = PostAsync(rig, "presets/slot:1/go");
-        await rig.UntilMovesSentAsync();
-        JsonElement later = await PostAsync(rig, "presets/slot:2/go");
-        JsonElement taken = await earlier;
+        await watching.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Task<JsonElement> newer = PostAsync(rig, "presets/slot:2/go");
+        JsonElement taken = await earlier.WaitAsync(TimeSpan.FromSeconds(30));
+        look.SetResult();
+        JsonElement later = await newer;
 
         Assert.True(taken.GetProperty("superseded").GetBoolean());
         Assert.False(later.GetProperty("superseded").GetBoolean());
