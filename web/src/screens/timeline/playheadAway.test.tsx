@@ -88,6 +88,33 @@ test('scrolled into the past, the live playhead is above: its pill says so and b
   expect(screen.getByTestId('playhead')).toBeInTheDocument();
 });
 
+/** The pill of a scale scrolled two hours into the past, laid out at a known place. */
+async function pillOnScreen() {
+  fireEvent.wheel(scroller(), { deltaY: 1248 });
+  const away = await screen.findByTestId('playhead-away');
+  vi.spyOn(away, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 10, 80, 20));
+  return away;
+}
+
+test('a finger let go on the pill brings the playhead back, though no click follows a tap after a flick', async () => {
+  const away = await pillOnScreen();
+  fireEvent.touchStart(away, { touches: [{ clientX: 50, clientY: 20 }] });
+  // The tap is dealt with: the browser is told to make no click of it, which would land on what
+  // the pill leaves behind.
+  expect(fireEvent.touchEnd(away, { changedTouches: [{ clientX: 50, clientY: 20 }] })).toBe(false);
+  await waitFor(() => {
+    expect(pill()).toBeNull();
+  });
+  expect(screen.getByTestId('playhead')).toBeInTheDocument();
+});
+
+test('a finger that slid off the pill leaves the scale where it is', async () => {
+  const away = await pillOnScreen();
+  fireEvent.touchStart(away, { touches: [{ clientX: 50, clientY: 20 }] });
+  fireEvent.touchEnd(away, { changedTouches: [{ clientX: 50, clientY: 90 }] });
+  expect(pill()).toBe(away);
+});
+
 test('a paused moment earlier than the scale shows is below, and its pill brings it into view', async () => {
   scroller({ heldAt: NOW - 3 * HOUR });
   const away = await screen.findByTestId('playhead-away');
