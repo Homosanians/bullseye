@@ -401,10 +401,12 @@ dockerfile="$root/Dockerfile"
 check "the image makes an empty /updates" grep -qF 'mkdir -p /out/data /out/recordings /out/updates' "$dockerfile"
 check "the image's /updates belongs to the app's user" grep -qxF 'COPY --from=build --chown=${APP_UID}:${APP_UID} /out/updates /updates' "$dockerfile"
 check "/updates is a volume" grep -qxF 'VOLUME ["/data", "/recordings", "/updates"]' "$dockerfile"
-# The pull request's compose check names a version, and checks the other two cases: an image alone, and neither.
+# The pull request's compose check names a version, and checks the other cases: an image beside it, an image alone, and neither.
 pr_workflow="$root/.github/workflows/checks.yml"
 check "the pull request checks the compose file with a version" \
   grep -qF 'BULLSEYE_VERSION=0.0.0-ci docker compose --env-file /dev/null --file deploy/docker-compose.yml config --quiet' "$pr_workflow"
+check "the pull request checks that an image named whole wins over the version" \
+  grep -qF 'BULLSEYE_VERSION=0.0.0-ci BULLSEYE_IMAGE=bullseye:pr docker compose --env-file /dev/null --file deploy/docker-compose.yml config --images' "$pr_workflow"
 check "the pull request checks the compose file with an image alone" \
   grep -qF 'BULLSEYE_IMAGE=bullseye:pr docker compose --env-file /dev/null --file deploy/docker-compose.yml config --quiet' "$pr_workflow"
 check "the pull request checks that neither stops with the reason" grep -qF "grep -qF 'Set BULLSEYE_VERSION in .env'" "$pr_workflow"

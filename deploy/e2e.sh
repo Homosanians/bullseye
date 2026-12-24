@@ -113,11 +113,12 @@ sim() {
       -u CAMERASIM_BIND -u CAMERASIM_ONVIF_BIND \
     docker compose --project-name bullseye-sim --env-file "$work/empty.env" --file "$root/tools/CameraSim/compose.yaml" "$@"
 }
-# Every BULLSEYE_* variable deploy/docker-compose.yml reads but this script does not set.
+# Every BULLSEYE_* variable deploy/docker-compose.yml reads but this script does not set. The version is not used beside an image
+# named whole, but older Compose releases stop without one.
 box() {
   env -u BULLSEYE_HOSTNAMES -u BULLSEYE_CERT_ADDRESSES -u BULLSEYE_PROXY -u BULLSEYE_TRUSTED_PROXIES \
       -u BULLSEYE_BASE_PATH -u BULLSEYE_HTTPS_PORT -u BULLSEYE_HTTP_PORT -u BULLSEYE_TLS_CERT -u BULLSEYE_TLS_KEY \
-      -u BULLSEYE_MEDIA_LISTEN -u BULLSEYE_MEDIA_URL -u BULLSEYE_VERSION \
+      -u BULLSEYE_MEDIA_LISTEN -u BULLSEYE_MEDIA_URL BULLSEYE_VERSION=0.0.0-e2e \
     docker compose --project-name bullseye-e2e --env-file "$work/empty.env" --file "$root/deploy/docker-compose.yml" --file "$root/deploy/docker-compose.e2e.yml" "$@"
 }
 fail() { echo "e2e: $1" >&2; exit 1; }
