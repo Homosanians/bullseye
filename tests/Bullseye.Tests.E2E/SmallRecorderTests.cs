@@ -218,11 +218,13 @@ public class SmallRecorderTests(ITestOutputHelper output)
         Assert.True(File.Exists(Path.Combine(Box.Recordings, "index.sqlite")), "no index.sqlite in the recordings");
 
         Step("health: nothing to complain about but what is true of the test machine, and the footage counted");
-        // usedBytes is the recorder's retention pass's, which runs once a minute.
+        // Both figures are the recorder's retention pass's, which runs once a minute: footage of an earlier check may be counted
+        // already while the limit set above is not in force yet.
         JsonElement health = default;
         await UntilAsync(
-            async () => (health = await box.SendAsync(HttpMethod.Get, "health")).GetProperty("storage").GetProperty("usedBytes").GetInt64() > 0,
-            "the footage to be counted",
+            async () => (health = await box.SendAsync(HttpMethod.Get, "health")).GetProperty("storage") is var counted
+                && counted.GetProperty("usedBytes").GetInt64() > 0 && counted.GetProperty("limitBytes").GetInt64() <= SpaceLimit,
+            "the footage to be counted under the limit set",
             TimeSpan.FromSeconds(90));
         output.WriteLine($"health: {health.GetRawText()}");
         JsonElement storage = health.GetProperty("storage");
