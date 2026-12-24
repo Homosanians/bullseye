@@ -569,9 +569,10 @@ public static class SettingsCodec
                 },
             };
 
-        public static readonly Codec<UpdateChannel> Channel = Names(
-            ("stable", UpdateChannel.Stable),
-            ("beta", UpdateChannel.Beta));
+        // Stable or staging. 0.1.0 called the second one beta: a server that chose it keeps it, and the next save writes the new name.
+        public static readonly Codec<UpdateChannel> Channel = Earlier(
+            Names(("stable", UpdateChannel.Stable), ("staging", UpdateChannel.Staging)),
+            element => element.ValueKind == JsonValueKind.String && element.ValueEquals("beta") ? UpdateChannel.Staging : null);
 
         public static readonly Codec<LiveLabels> LiveLabels = Names(
             ("always", Settings.LiveLabels.Always),

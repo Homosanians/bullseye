@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # semver-newer.sh <candidate> <current>: whether moving a tag from <current> to <candidate> keeps it from going back, by SemVer 2
 # precedence (build metadata ignored). The promote job in .github/workflows/publish.yml asks it before it moves latest, X.Y, X or
-# beta, so a late run of an older version tag never takes them back.
+# staging, so a late run of an older version tag never takes them back.
 # Exit codes: 0 = the candidate is the same or newer; 1 = it is older; 2 = an argument is not X.Y.Z[-pre][+build].
 set -euo pipefail
 

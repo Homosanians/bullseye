@@ -63,7 +63,7 @@ public static class ReleaseFeed
     /// <summary>
     /// The newest release above <paramref name="running"/> on <paramref name="channel"/>, or null. Only tags <c>vX.Y.Z[-pre]</c> count (a
     /// detector model's <c>models-&lt;date&gt;</c> does not); drafts never; <c>stable</c> leaves out prereleases, by GitHub's flag or by the
-    /// tag's own <c>-pre</c>, and <c>beta</c> takes both.
+    /// tag's own <c>-pre</c>, and <c>staging</c> takes both.
     /// </summary>
     public static GitHubRelease? Pick(IReadOnlyList<GitHubRelease> releases, ProductVersion running, UpdateChannel channel)
     {

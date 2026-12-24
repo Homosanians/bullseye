@@ -20,14 +20,18 @@ line_of() { grep -nF -- "$1" <<<"$code" | head -n 1 | cut -d: -f1; }
 # One image path per file, lowercase as GHCR needs, used by the tags and the signature alike.
 check "the image path is one variable" grep -qx '  IMAGE: ghcr.io/homosanians/bullseye' <<<"$code"
 check "the metadata action takes the variable" has 'images: ${{ env.IMAGE }}'
-# What starts it: a version tag, or a person by hand. A merge publishes nothing: the build loads the machine it runs on for an hour.
+# What starts it: a version tag, a person by hand, or staging.yml, which tags each merge to main and starts this on that tag. This file
+# itself never runs for a merge, so what is signed is always signed for a version tag, the one identity the updater trusts.
 triggers="$(awk '/^on:/ { on = 1; next } on && /^[a-z]/ { exit } on && NF' <<<"$code")"
 check "a person can start a build by hand" grep -qx '  workflow_dispatch:' <<<"$triggers"
 check "a version tag starts a build" grep -qF -- '- "v[0-9]+.[0-9]+.[0-9]+"' <<<"$triggers"
-if grep -qE 'branches|pull_request|schedule' <<<"$triggers"; then fail "a merge publishes nothing"; else pass "a merge publishes nothing"; fi
+if grep -qE 'branches|pull_request|schedule' <<<"$triggers"; then fail "a merge does not start it by itself"; else pass "a merge does not start it by itself"; fi
 check "by hand, only main is built" grep -qxF "    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'" <<<"$(awk '/^  image:/ { on = 1; next } on && /^  [a-z]/ { exit } on' <<<"$code")"
 # A build by hand is not thrown away by the next one: the build in progress always finishes.
 check "a build in progress is never cancelled" grep -qx '  cancel-in-progress: false' <<<"$code"
+# Merges close together: one staging build runs and only the newest waits. A release has a group of its own and waits for none.
+check "staging builds share one queue, every other ref has its own" grep -qxF \
+  "  group: \${{ github.workflow }}-\${{ contains(github.ref, '-staging.') && 'staging' || github.ref }}" <<<"$code"
 if [ "$(grep -c 'ghcr\.io/' <<<"$code")" -eq 1 ]; then pass "no other literal image path"; else fail "no other literal image path"; fi
 
 # Every action pinned to a full commit, not a tag that can move.
@@ -42,7 +46,7 @@ if [ "$first" = 'type=semver,pattern={{version}}' ]; then pass "the {{version}} 
 tag_rule() { if grep -qxF -- "$2" <<<"$tags"; then pass "$1"; else fail "$1" "no '$2'"; fi; }
 tag_rule "a release tags X.Y" 'type=semver,pattern={{major}}.{{minor}}'
 tag_rule "a release from 1.0 tags X" "type=semver,pattern={{major}},enable=\${{ !startsWith(github.ref, 'refs/tags/v0.') }}"
-tag_rule "a prerelease tags beta" "type=raw,value=beta,enable=\${{ contains(github.ref_name, '-') && startsWith(github.ref, 'refs/tags/v') }}"
+tag_rule "a prerelease tags staging" "type=raw,value=staging,enable=\${{ contains(github.ref_name, '-') && startsWith(github.ref, 'refs/tags/v') }}"
 tag_rule "main tags edge" 'type=raw,value=edge,enable={{is_default_branch}}'
 tag_rule "main keeps the main alias until 0.2" 'type=raw,value=main,enable={{is_default_branch}}'
 tag_rule "main tags sha-<short>, a release does not" 'type=sha,prefix=sha-,format=short,enable={{is_default_branch}}'
@@ -263,15 +267,20 @@ if [ "$(grep -c 'id-token: write' <<<"$code")" -eq 2 ] && grep -qx '      id-tok
 # release: the draft, with the assets and, once public, the signature; a public release is never drafted unsigned.
 release_job="$(job release)"
 if [ -n "$release_job" ]; then pass "there is a release job"; else fail "there is a release job"; fi
-check "the draft follows the assets and their signature" grep -qx '    needs: \[release-assets, release-sign\]' <<<"$release_job"
+check "the draft follows the assets and their signature" grep -qx '    needs: \[release-assets, release-sign, sign\]' <<<"$release_job"
 release_if="$(grep -m1 '^    if:' <<<"$release_job")"
 check "the draft needs the assets made" grep -qF "needs.release-assets.result == 'success'" <<<"$release_if"
 check "the draft needs the signature, or a private repository" \
   grep -qF "(needs.release-sign.result == 'success' || (needs.release-sign.result == 'skipped' && github.event.repository.private == true))" <<<"$release_if"
+# A staging build is offered to servers the moment its release is made, so the images it names are signed by then too.
+check "the release waits for the images' signatures, or a private repository" \
+  grep -qF "(needs.sign.result == 'success' || (needs.sign.result == 'skipped' && github.event.repository.private == true))" <<<"$release_if"
 check "the draft is not made when cancelled" grep -qF '!cancelled()' <<<"$release_if"
 if [ "$(perms "$release_job")" = "contents: write " ]; then pass "the release job may write releases, nothing else"
 else fail "the release job may write releases, nothing else" "$(perms "$release_job")"; fi
-if [ "$(grep -c 'contents: write' <<<"$code")" -eq 1 ]; then pass "only the release job may write the repository"; else fail "only the release job may write the repository"; fi
+old_job="$(job old-staging)"
+if [ "$(grep -c 'contents: write' <<<"$code")" -eq 2 ] && grep -qx '      contents: write' <<<"$old_job"; then
+  pass "only the release job and the staging clean-up may write the repository"; else fail "only the release job and the staging clean-up may write the repository"; fi
 check "the release job checks out without keeping the token" grep -qx '          persist-credentials: false' <<<"$release_job"
 check "the release job takes the artifacts by a pinned action" grep -qE "$pinned_download" <<<"$release_job"
 inline="$(inline_of "$release_job")"
@@ -279,7 +288,11 @@ if [ -z "$inline" ]; then pass "the release job's expressions reach the shell th
 draft_step="$(awk '/^      - name: Draft the release$/ { on = 1; print; next } on && /^      - / { exit } on' <<<"$release_job")"
 if [ "$(grep -c 'GH_TOKEN' <<<"$release_job")" -eq 1 ] && grep -qxF '          GH_TOKEN: ${{ github.token }}' <<<"$draft_step"; then
   pass "only the drafting step holds the job token"; else fail "only the drafting step holds the job token"; fi
-check "the release is a draft, with generated notes, of an existing tag" grep -qF 'gh release create "$TAG" --draft --generate-notes --verify-tag' <<<"$release_job"
+check "the release has generated notes, of an existing tag" grep -qF 'gh release create "$TAG" --generate-notes --verify-tag "${flags[@]}"' <<<"$release_job"
+# A person publishes every release but a staging build, and only a tag of exactly that shape is one.
+check "a release is a draft unless its tag is a staging build's" \
+  grep -qF 'if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-staging\.[0-9]+$ ]]; then flags+=(--draft); fi' <<<"$release_job"
+check "the notes start at the release before, not at the last staging build" grep -qF 'bash deploy/release/release-tags.sh previous "${TAG#v}"' <<<"$release_job"
 # Latest is set on purpose, never left to GitHub's guess: the detector models' releases (deploy/fetch-models.sh) live in the
 # same repository, and releases/latest/download/install.sh must reach the app's newest release.
 check "a prerelease tag makes a prerelease, never Latest" grep -qF -- 'flags+=(--prerelease --latest=false)' <<<"$release_job"
@@ -290,6 +303,35 @@ check "a release of an older line does not take Latest from a newer one" grep -q
 check "the drafting step reads Latest from its own repository" grep -qxF '          GH_REPO: ${{ github.repository }}' <<<"$draft_step"
 if grep -qE 'gh release (edit|upload|delete)|--draft=false' <<<"$release_job"; then fail "the release job never publishes or changes a release"
 else pass "the release job never publishes or changes a release"; fi
+
+# Old staging builds: after a staging build only, once its release is out, and only what the tested script names. The version check
+# reads the newest 30 releases, so builds left to pile up would push the last stable release out of every server's sight.
+old_if="$(grep -m1 '^    if:' <<<"$old_job")"
+check "the clean-up follows the release" grep -qx '    needs: \[release, promote\]' <<<"$old_job"
+check "the clean-up runs after a staging build only" grep -qF "startsWith(github.ref, 'refs/tags/v') && contains(github.ref, '-staging.')" <<<"$old_if"
+check "the clean-up never runs in a fork" grep -qF 'github.event.repository.fork == false' <<<"$old_if"
+check "the tested script names what goes, ten kept" grep -qF 'bash deploy/release/release-tags.sh old-staging 10 "$TAG"' <<<"$old_job"
+if [ "$(perms "$old_job")" = "contents: write " ]; then pass "the clean-up may write releases, nothing else"; else fail "the clean-up may write releases, nothing else" "$(perms "$old_job")"; fi
+inline="$(inline_of "$old_job")"
+if [ -z "$inline" ]; then pass "the clean-up's expressions reach the shell through env"; else fail "the clean-up's expressions reach the shell through env" "$inline"; fi
+
+# staging.yml: each merge to main becomes a tag vX.Y.Z-staging.N, and publish.yml is started on that tag.
+staging="$(grep -v '^[[:space:]]*#' "$root/.github/workflows/staging.yml" 2>/dev/null)"
+staging_on="$(awk '/^on:/ { on = 1; next } on && /^[a-z]/ { exit } on && NF' <<<"$staging")"
+if grep -qx '    branches: \[main\]' <<<"$staging_on" && ! grep -qE 'pull_request|schedule|tags:' <<<"$staging_on"; then pass "staging: a merge to main alone starts it"
+else fail "staging: a merge to main alone starts it" "$staging_on"; fi
+check "staging: never in a fork" grep -qF 'if: github.event.repository.fork == false' <<<"$staging"
+check "staging: on a hosted runner" grep -qx '    runs-on: ubuntu-24.04' <<<"$staging"
+if grep -q 'self-hosted' <<<"$staging"; then fail "staging: never on the self-hosted runner"; else pass "staging: never on the self-hosted runner"; fi
+if [ "$(perms "$staging")" = "actions: write contents: write " ]; then pass "staging: may tag and start a workflow, nothing else"; else fail "staging: may tag and start a workflow, nothing else" "$(perms "$staging")"; fi
+check "staging: the version comes from the tested script" grep -qF 'bash deploy/release/release-tags.sh next-staging "$count"' <<<"$staging"
+check "staging: counted along main, so it only goes up" grep -qF 'git rev-list --count --first-parent HEAD' <<<"$staging"
+check "staging: the whole history is there to count" grep -qx '          fetch-depth: 0' <<<"$staging"
+check "staging: publish.yml runs on the tag, so it is signed as a release is" grep -qF 'gh workflow run publish.yml --ref "$tag"' <<<"$staging"
+check "staging: a build that is out is never made again" grep -qF 'if gh release view "$tag" >/dev/null 2>&1; then' <<<"$staging"
+check "staging: the checkout keeps no token" grep -qx '          persist-credentials: false' <<<"$staging"
+unpinned="$(grep -E '^[[:space:]-]*uses:' <<<"$staging" | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' || true)"
+if [ -n "$staging" ] && [ -z "$unpinned" ]; then pass "staging: every action is pinned by commit"; else fail "staging: every action is pinned by commit" "$unpinned"; fi
 
 # The compose contract: the compose file and the template a release publishes. compose pull never delivers
 # a changed compose file, so the file says which contract it is, the release it runs comes from .env, and nothing but an
@@ -358,7 +400,7 @@ check "the pull request checks the compose file with an image alone" \
 check "the pull request checks that neither stops with the reason" grep -qF "grep -qF 'Set BULLSEYE_VERSION in .env'" "$pr_workflow"
 
 # A release never becomes latest before its checks: a version tag pushes only its own X.Y.Z (or X.Y.Z-rc.N) at build time, and
-# the moving tags (latest, X.Y, X, beta) follow only after the release job has checked it and written release.json.
+# the moving tags (latest, X.Y, X, staging) follow only after the release job has checked it and written release.json.
 check "the build pushes the chosen tags, not every computed one" grep -qxF '          tags: ${{ steps.push-tags.outputs.tags }}' <<<"$image_job"
 push_step="$(awk '/^      - id: push-tags$/ { on = 1; print; next } on && /^      - / { exit } on' <<<"$image_job")"
 check "a version tag pushes only its own version at build time" grep -qF 'tags="$IMAGE:$VERSION"' <<<"$push_step"
@@ -372,7 +414,7 @@ gpu_job="$(job gpu-image)"; digests_job="$(job gpu-digests)"
 if [ -n "$gpu_job" ] && [ -n "$digests_job" ]; then pass "there are gpu-image and gpu-digests jobs"; else fail "there are gpu-image and gpu-digests jobs"; fi
 check "the GPU images follow the plain image" grep -qx '    needs: image' <<<"$gpu_job"
 check "the GPU images are built on a tag, or on main when asked" \
-  grep -qF "needs.image.result == 'success' && (github.ref_type == 'tag' || vars.BULLSEYE_GPU_IMAGES_ON_MAIN == 'on')" <<<"$(grep -m1 '^    if:' <<<"$gpu_job")"
+  grep -qF "needs.image.result == 'success' && ((github.ref_type == 'tag' && !contains(github.ref, '-staging.')) || vars.BULLSEYE_GPU_IMAGES_ON_MAIN == 'on')" <<<"$(grep -m1 '^    if:' <<<"$gpu_job")"
 check "one leg per GPU image, none cancelling the other" grep -qx '      fail-fast: false' <<<"$gpu_job"
 check "the legs are openvino and cuda" grep -qx '        variant: \[openvino, cuda\]' <<<"$gpu_job"
 check "each leg builds its own target" grep -qxF '          target: ${{ matrix.variant }}' <<<"$gpu_job"

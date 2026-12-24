@@ -167,7 +167,7 @@ export interface Phase1bEnv {
   /** `updates.check` as the settings hold it. */
   updatesCheck?(): boolean;
   /** `updates.channel` as the settings hold it. */
-  updatesChannel?(): 'stable' | 'beta';
+  updatesChannel?(): 'stable' | 'staging';
   /** `updates.auto` as the settings hold it. */
   updatesAuto?(): 'off' | 'notify' | 'install';
   /** Plain detections added over 30 days on the box's cameras, to try a busy box; none when absent. */

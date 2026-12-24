@@ -1373,7 +1373,7 @@ export const CATALOG: readonly CatalogEntry[] = [
     key: 'updates.channel',
     card: 'system.updates',
     label: english.core.updates.channel,
-    options: [english.core.updates.channelStable, english.core.updates.channelBeta],
+    options: [english.core.updates.channelStable, english.core.updates.channelStaging],
     keywords: ['update', 'release channel', 'prerelease', 'release candidate', 'rc'],
   },
   {

@@ -223,6 +223,8 @@ export function UpdatesCard({ scope }: { scope: SettingsScope }) {
   // nothing said: the reason would be a guess.
   const updaterAbsent = state?.updates.updater === 'absent';
   const autoInstall = current(scope, 'updates.auto') === 'install';
+  // Staging installs its newest build without waiting, so there is no wait to set.
+  const waits = current(scope, 'updates.channel') !== 'staging';
   const auto =
     state !== null && state.updates.note !== null ? null : (
       <ChoiceSetting
@@ -249,15 +251,17 @@ export function UpdatesCard({ scope }: { scope: SettingsScope }) {
               path="updates.window"
               label={t('updates.window')}
             />
-            <NumberSetting
-              scope={scope}
-              layer="global"
-              path="updates.min_age_days"
-              label={t('updates.minAge')}
-              unit={t('updates.minAgeUnit')}
-              min={0}
-              max={30}
-            />
+            {waits && (
+              <NumberSetting
+                scope={scope}
+                layer="global"
+                path="updates.min_age_days"
+                label={t('updates.minAge')}
+                unit={t('updates.minAgeUnit')}
+                min={0}
+                max={30}
+              />
+            )}
           </>
         )}
       </ChoiceSetting>
@@ -280,7 +284,7 @@ export function UpdatesCard({ scope }: { scope: SettingsScope }) {
         label={t('updates.channel')}
         choices={[
           { value: 'stable', label: t('updates.channelStable') },
-          { value: 'beta', label: t('updates.channelBeta') },
+          { value: 'staging', label: t('updates.channelStaging') },
         ]}
       />
       <DurationSetting

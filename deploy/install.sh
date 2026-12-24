@@ -18,10 +18,10 @@ Installs Bullseye: one release's compose file and .env, checked, in a folder of 
   Piped:  curl -fsSL https://github.com/Homosanians/bullseye/releases/latest/download/install.sh | sudo bash -s -- [options]
 
   --dir        The install folder, /opt/bullseye unless set: absolute, empty or new, without . or .. parts.
-  --version    The release. latest (the default) is the newest stable release. A beta is never latest:
-               install one by its name, --version X.Y.Z-beta.N (or X.Y.Z-rc.N). .env always gets the exact
+  --version    The release. latest (the default) is the newest stable release. A staging build is never latest:
+               install one by its name, --version X.Y.Z-staging.N. .env always gets the exact
                version, so an update is a change you make.
-  --channel    stable or beta. It follows the version, so it is never needed; beta with a stable version is refused.
+  --channel    stable or staging. It follows the version, so it is never needed; staging with a stable version is refused.
   --updater    Turn on the updater, which holds the Docker socket (full control of Docker). Asked; default no.
                Only for a release that has it.
   --address    This server's LAN address for its HTTPS certificate. By default the private IPv4 of the default route.
@@ -93,17 +93,17 @@ parse_args() {
   dir="${dir%/}"
   [[ "$dir" == /?* && "$dir" != *$'\n'* && "$dir" != *//* && "/$dir/" != */./* && "/$dir/" != */../* ]] \
     || usage "--dir '$dir' must be an absolute folder other than /, without empty, . or .. parts"
-  [[ "$channel" =~ ^(stable|beta)$ ]] || usage "--channel is stable or beta"
+  [[ "$channel" =~ ^(stable|staging)$ ]] || usage "--channel is stable or staging"
   local channel_given="$channel"
   [[ "$updater" =~ ^(|yes|no)$ ]] || usage "--updater is yes or no"
   [[ "$gpu" =~ ^(auto|intel|nvidia|none)$ ]] || usage "--gpu is auto, intel, nvidia or none"
   if [ "$version" = latest ]; then
-    [ "$channel" = stable ] || usage "a beta is never latest: name it with --version X.Y.Z-beta.N"
+    [ "$channel" = stable ] || usage "a staging build is never latest: name it with --version X.Y.Z-staging.N"
   else
-    [[ "$version" =~ ^${semver}$ ]] || usage "--version '$version' is not X.Y.Z, X.Y.Z-beta.N or latest"
-    if [[ "$version" == *-* ]]; then channel=beta
+    [[ "$version" =~ ^${semver}$ ]] || usage "--version '$version' is not X.Y.Z, X.Y.Z-staging.N or latest"
+    if [[ "$version" == *-* ]]; then channel=staging
     else
-      [ "$channel_given" = stable ] || usage "$version is not a beta: a beta is named X.Y.Z-beta.N; leave --channel out for a release"
+      [ "$channel_given" = stable ] || usage "$version is not a staging build: one is named X.Y.Z-staging.N; leave --channel out for a release"
     fi
   fi
   if [ -n "$address" ]; then valid_ipv4 "$address" || usage "--address '$address' is not an IPv4 address"; fi
@@ -213,8 +213,8 @@ resolve_version() {
   local url
   url="$(curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --retry 2 \
     --output /dev/null --write-out '%{url_effective}' "https://github.com/$repo/releases/latest")" || url=""
-  # GitHub's latest is the newest stable release; with only betas published it has none (or GitHub did not answer).
-  local none="found no stable release on GitHub (none is published yet, or GitHub could not be reached). A beta is never latest: install one by its name, --version X.Y.Z-beta.N; nothing was written"
+  # GitHub's latest is the newest stable release; with only staging builds published it has none (or GitHub did not answer).
+  local none="found no stable release on GitHub (none is published yet, or GitHub could not be reached). A staging build is never latest: install one by its name, --version X.Y.Z-staging.N; nothing was written"
   [[ "$url" =~ ^https://github\.com/${repo}/releases/tag/v((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ ]] || die "$none"
   version="${BASH_REMATCH[1]}"
   say "The newest stable release is $version."
@@ -253,7 +253,7 @@ check_release() {
   got="$(json_field version "$tmp/release.json")" || die "release.json has no version; nothing was written"
   [ "$got" = "$version" ] || die "release.json is for $got, not $version; nothing was written"
   got="$(json_field channel "$tmp/release.json")" || got=""
-  if [[ "$version" == *-* ]]; then [ "$got" = beta ] || die "release.json says channel '$got' for a prerelease"
+  if [[ "$version" == *-* ]]; then [ "$got" = staging ] || die "release.json says channel '$got' for a prerelease"
   else [ "$got" = stable ] || die "release.json says channel '$got' for a release"; fi
   got="$(json_field compose "$tmp/release.json")" || got=""
   contract="$(sed -n 's/^x-bullseye-compose:[[:space:]]*\([0-9]*\)[[:space:]]*$/\1/p' "$tmp/docker-compose.yml" | tr -d '\r')"
@@ -288,7 +288,7 @@ signer=(--certificate-oidc-issuer https://token.actions.githubusercontent.com
   --certificate-identity-regexp "^https://github\\.com/${repo//./\\.}/\\.github/workflows/publish\\.yml@refs/tags/v")
 
 # Whether a version must be signed: its base X.Y.Z, the prerelease ignored, at or above FIRST_SIGNED_VERSION. So 0.1.0-rc.1
-# and 0.1.0-beta.2 must be signed as 0.1.0 is: every tag of the public repository is.
+# and 0.1.0-staging.2 must be signed as 0.1.0 is: every tag of the public repository is.
 signed_from() { # signed_from <version>
   local a b i
   IFS=. read -r -a a <<<"${1%%-*}"

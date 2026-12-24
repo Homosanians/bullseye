@@ -1626,7 +1626,7 @@ export const english = {
       check: 'Check for updates',
       channel: 'Channel',
       channelStable: 'Stable',
-      channelBeta: 'Beta',
+      channelStaging: 'Staging',
       interval: 'Check every',
       theNewRelease: 'the new release',
       theEarlierRelease: 'the earlier release',

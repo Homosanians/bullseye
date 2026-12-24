@@ -15,6 +15,25 @@ public sealed class ReleaseFeedTests
 
     private static GitHubRelease R(string tag, bool prerelease = false, bool draft = false) => new(tag, draft, prerelease);
 
+    // Staging builds count up on the patch after the newest release, so the numbers order them, and the next release is above them all.
+    [Fact]
+    public void StagingTakesTheNewestBuildThenTheReleaseThatFollowsIt()
+    {
+        GitHubRelease[] builds = [R("v0.1.1-staging.9", prerelease: true), R("v0.1.1-staging.10", prerelease: true), R("v0.1.0")];
+
+        Assert.Equal("v0.1.1-staging.10", ReleaseFeed.Pick(builds, V("0.1.0"), UpdateChannel.Staging)?.Tag);
+        Assert.Null(ReleaseFeed.Pick(builds, V("0.1.0"), UpdateChannel.Stable));
+        Assert.Equal("v0.1.1", ReleaseFeed.Pick([.. builds, R("v0.1.1")], V("0.1.1-staging.10"), UpdateChannel.Staging)?.Tag);
+    }
+
+    // Back on stable, a server on a staging build waits for the release above it: it is never offered the older one.
+    [Fact]
+    public void StableNeverOffersAStagingServerAnOlderRelease()
+    {
+        Assert.Null(ReleaseFeed.Pick([R("v0.1.0")], V("0.1.1-staging.10"), UpdateChannel.Stable));
+        Assert.Equal("v0.2.0", ReleaseFeed.Pick([R("v0.1.0"), R("v0.2.0")], V("0.1.1-staging.10"), UpdateChannel.Stable)?.Tag);
+    }
+
     [Fact]
     public void StableSkipsPrerelease()
     {
@@ -34,7 +53,7 @@ public sealed class ReleaseFeedTests
     [Fact]
     public void BetaTakesNewestIncludingRc()
     {
-        GitHubRelease? picked = ReleaseFeed.Pick([R("v0.2.0"), R("v0.3.0-rc.2", prerelease: true), R("v0.3.0-rc.10", prerelease: true)], V("0.2.0"), UpdateChannel.Beta);
+        GitHubRelease? picked = ReleaseFeed.Pick([R("v0.2.0"), R("v0.3.0-rc.2", prerelease: true), R("v0.3.0-rc.10", prerelease: true)], V("0.2.0"), UpdateChannel.Staging);
 
         Assert.Equal("v0.3.0-rc.10", picked?.Tag);
     }
@@ -42,7 +61,7 @@ public sealed class ReleaseFeedTests
     [Fact]
     public void BetaTakesAReleaseAboveItsPrereleases()
     {
-        GitHubRelease? picked = ReleaseFeed.Pick([R("v0.3.0-rc.2", prerelease: true), R("v0.3.0")], V("0.3.0-rc.1"), UpdateChannel.Beta);
+        GitHubRelease? picked = ReleaseFeed.Pick([R("v0.3.0-rc.2", prerelease: true), R("v0.3.0")], V("0.3.0-rc.1"), UpdateChannel.Staging);
 
         Assert.Equal("v0.3.0", picked?.Tag);
     }
@@ -51,14 +70,14 @@ public sealed class ReleaseFeedTests
     public void NothingAboveRunningReturnsNull()
     {
         Assert.Null(ReleaseFeed.Pick([R("v0.2.0"), R("v0.1.0")], V("0.2.0+deadbeef"), UpdateChannel.Stable));
-        Assert.Null(ReleaseFeed.Pick([R("v0.2.0-rc.1", prerelease: true)], V("0.2.0"), UpdateChannel.Beta));
-        Assert.Null(ReleaseFeed.Pick([], V("0.1.0"), UpdateChannel.Beta));
+        Assert.Null(ReleaseFeed.Pick([R("v0.2.0-rc.1", prerelease: true)], V("0.2.0"), UpdateChannel.Staging));
+        Assert.Null(ReleaseFeed.Pick([], V("0.1.0"), UpdateChannel.Staging));
     }
 
     [Fact]
     public void DraftsIgnored()
     {
-        GitHubRelease? picked = ReleaseFeed.Pick([R("v0.5.0", draft: true), R("v0.2.0")], V("0.1.0"), UpdateChannel.Beta);
+        GitHubRelease? picked = ReleaseFeed.Pick([R("v0.5.0", draft: true), R("v0.2.0")], V("0.1.0"), UpdateChannel.Staging);
 
         Assert.Equal("v0.2.0", picked?.Tag);
     }
@@ -67,7 +86,7 @@ public sealed class ReleaseFeedTests
     public void MalformedTagIgnored()
     {
         GitHubRelease? picked = ReleaseFeed.Pick(
-            [R("models-2026-11-01"), R("v9"), R("v1.0.0.0"), R("0.9.0"), R("v01.0.0"), R("v2.0.0+build"), R("v0.2.0")], V("0.1.0"), UpdateChannel.Beta);
+            [R("models-2026-11-01"), R("v9"), R("v1.0.0.0"), R("0.9.0"), R("v01.0.0"), R("v2.0.0+build"), R("v0.2.0")], V("0.1.0"), UpdateChannel.Staging);
 
         Assert.Equal("v0.2.0", picked?.Tag);
     }

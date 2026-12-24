@@ -411,7 +411,7 @@ public sealed record SettingsLayer
     /// <summary><c>updates.check</c>: whether the version check asks GitHub. Global only.</summary>
     public bool? UpdatesCheck { get; init; }
 
-    /// <summary><c>updates.channel</c>: stable or beta. Global only.</summary>
+    /// <summary><c>updates.channel</c>: stable or staging. Global only.</summary>
     public UpdateChannel? UpdatesChannel { get; init; }
 
     /// <summary><c>updates.check_interval</c>: 1 hour to 7 days between checks. Global only.</summary>

@@ -812,7 +812,7 @@ export function createMockControlPlane(
     ...(options.updates === undefined ? {} : { updates: options.updates }),
     updatesCheck: () => settingsStore.globalValue('updates.check') !== false,
     updatesChannel: () =>
-      settingsStore.globalValue('updates.channel') === 'beta' ? 'beta' : 'stable',
+      settingsStore.globalValue('updates.channel') === 'staging' ? 'staging' : 'stable',
     updatesAuto: () => {
       const auto = settingsStore.globalValue('updates.auto');
       return auto === 'off' || auto === 'install' ? auto : 'notify';

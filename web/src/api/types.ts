@@ -2543,7 +2543,7 @@ export interface Updates {
   running: string;
   /** `development build: updates come from its own deploy` on a `0.0.0-*` build, which is never offered a release. */
   note: string | null;
-  channel: 'stable' | 'beta';
+  channel: 'stable' | 'staging';
   check: boolean;
   lastCheck: string | null;
   lastCheckResult: 'ok' | 'no-info' | 'failed' | null;

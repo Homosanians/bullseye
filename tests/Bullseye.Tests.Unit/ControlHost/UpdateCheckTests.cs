@@ -151,7 +151,7 @@ public sealed class UpdateCheckTests
     [Fact]
     public async Task DisabledSendsNoRequest()
     {
-        Rig rig = new() { Settings = new UpdateCheckSettings(false, UpdateChannel.Beta, TimeSpan.FromHours(1)) };
+        Rig rig = new() { Settings = new UpdateCheckSettings(false, UpdateChannel.Staging, TimeSpan.FromHours(1)) };
 
         TimeSpan next = await rig.Check.RunOnceAsync(CancellationToken.None);
         CheckNowOutcome now = await rig.Check.CheckNowAsync(CancellationToken.None);
@@ -196,19 +196,19 @@ public sealed class UpdateCheckTests
     }
 
     [Fact]
-    public async Task TheBetaChannelIsAskedOnlyWhenChosen()
+    public async Task TheStagingChannelIsAskedOnlyWhenChosen()
     {
         Rig rig = new();
-        rig.GitHub.List = ListJson(("v0.3.0-rc.1", true), ("v0.2.0", false));
-        rig.GitHub.Manifests["v0.3.0-rc.1"] = ManifestJson("0.3.0-rc.1");
+        rig.GitHub.List = ListJson(("v0.2.1-staging.7", true), ("v0.2.0", false));
+        rig.GitHub.Manifests["v0.2.1-staging.7"] = ManifestJson("0.2.1-staging.7");
 
         await rig.Check.RunOnceAsync(CancellationToken.None);
         Assert.Equal("v0.2.0", rig.Check.Snapshot.Available?.Tag);
 
-        rig.Settings = rig.Settings with { Channel = UpdateChannel.Beta };
+        rig.Settings = rig.Settings with { Channel = UpdateChannel.Staging };
         rig.Time.Advance(TimeSpan.FromHours(25));
         await rig.Check.RunOnceAsync(CancellationToken.None);
-        Assert.Equal("v0.3.0-rc.1", rig.Check.Snapshot.Available?.Tag);
+        Assert.Equal("v0.2.1-staging.7", rig.Check.Snapshot.Available?.Tag);
     }
 
     [Fact]
