@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { expect, test, vi } from 'vitest';
@@ -18,6 +18,7 @@ function Harness({ start, onChange }: { start: string[]; onChange?: (values: str
       choices={CHOICES}
       values={values}
       empty="Leaves the camera as it is"
+      add="Add a codec"
       onChange={(next) => {
         setValues(next);
         onChange?.(next);
@@ -59,20 +60,59 @@ test('adding puts the codec last and takes it off the add list', async () => {
   expect(screen.queryByRole('option', { name: 'H.265' })).toBeNull();
 });
 
-test('up and down reorder, and the ends cannot move further', async () => {
+test('the arrows on a lifted handle reorder, and Space saves the order once', async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
   render(<Harness start={['H264', 'H265', 'MJPEG']} onChange={onChange} />);
 
-  expect(screen.getByRole('button', { name: 'Move H.264 up' })).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Move MJPEG down' })).toBeDisabled();
+  screen.getByRole('button', { name: 'Move MJPEG' }).focus();
+  await user.keyboard(' {ArrowUp}{ArrowUp}');
+  // The places are renumbered as it moves; nothing is kept until it is dropped.
+  expect(names()).toEqual(['1MJPEG', '2H.264', '3H.265']);
+  expect(onChange).not.toHaveBeenCalled();
+  await user.keyboard(' ');
+  expect(onChange).toHaveBeenCalledTimes(1);
+  expect(onChange).toHaveBeenLastCalledWith(['MJPEG', 'H264', 'H265']);
+});
 
-  await user.click(screen.getByRole('button', { name: 'Move H.265 up' }));
-  expect(onChange).toHaveBeenLastCalledWith(['H265', 'H264', 'MJPEG']);
+test('a drag of the handle reorders, by mouse and by touch', () => {
+  const onChange = vi.fn();
+  render(<Harness start={['H264', 'H265', 'MJPEG']} onChange={onChange} />);
+  for (const [at, row] of screen.getAllByRole('listitem').entries()) {
+    row.getBoundingClientRect = () => ({ top: at * 40, height: 40 }) as DOMRect;
+  }
+  const handle = screen.getByRole('button', { name: 'Move H.264' });
+  handle.setPointerCapture = () => undefined;
+  fireEvent.pointerDown(handle, { button: 0, pointerId: 1, pointerType: 'touch', clientY: 20 });
+  fireEvent.pointerMove(handle, { pointerId: 1, clientY: 119 });
+  fireEvent.pointerUp(handle, { pointerId: 1 });
+  expect(onChange).toHaveBeenCalledTimes(1);
+  expect(onChange).toHaveBeenLastCalledWith(['H265', 'MJPEG', 'H264']);
+});
 
-  await user.click(screen.getByRole('button', { name: 'Move H.265 down' }));
-  expect(onChange).toHaveBeenLastCalledWith(['H264', 'H265', 'MJPEG']);
-  expect(names()).toEqual(['1H.264', '2H.265', '3MJPEG']);
+test('one codec alone has nowhere to go, and a list switched off takes no change', () => {
+  const { rerender } = render(<Harness start={['H264']} />);
+  expect(screen.getByRole('button', { name: 'Move H.264' })).toBeDisabled();
+  rerender(
+    <RankedList
+      label="Off"
+      choices={CHOICES}
+      values={['H264', 'H265']}
+      empty=""
+      disabled
+      onChange={() => undefined}
+    />,
+  );
+  expect(screen.getByRole('button', { name: 'Move H.265' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Remove H.265' })).toBeDisabled();
+  expect(screen.getByRole('combobox')).toBeDisabled();
+});
+
+test('the add row says what it adds, under the listed ones in the same frame', () => {
+  render(<Harness start={['H264']} />);
+  const add = screen.getByRole('combobox', { name: 'Add to Video codecs' });
+  expect(add).toHaveTextContent('Add a codec');
+  expect(add.closest('[data-ranked-frame]')).toContainElement(screen.getByRole('listitem'));
 });
 
 test('remove takes the codec out, and a full list has no add field', async () => {
