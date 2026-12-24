@@ -35,8 +35,8 @@ const move = <T,>(list: readonly T[], from: number, to: number): T[] => {
 /**
  * A list put in order by dragging each row by its grip (of
  * Move up and Move down in a menu). Pointer and touch drag the grip; from the keyboard, focus the
- * grip, Space lifts the row, the arrows move it, Space drops it and Escape puts it back. Each step
- * is said aloud. No library: the rows are few and one axis, and pointer events cover mouse and touch.
+ * grip, Space lifts the row, the arrows move it, Space (or leaving it) drops it and Escape puts it
+ * back. Each step is said aloud. No library: the rows are few and one axis, and pointer events cover mouse and touch.
  */
 export function SortableList<Item>({
   label,
@@ -65,6 +65,7 @@ export function SortableList<Item>({
     }
   }
   const rows = useRef(new Map<string, HTMLLIElement>());
+  const frame = useRef<HTMLUListElement>(null);
   const dragging = useRef<{ key: string; pointerId: number } | null>(null);
   const shown = order ?? keys;
   const byKey = new Map(items.map((item) => [keyOf(item), item]));
@@ -104,7 +105,9 @@ export function SortableList<Item>({
     }
     if (lifted !== key) return;
     if (event.key === 'Escape') {
+      // It goes no further: not to the panel or dialog around the list, which it would close.
       event.preventDefault();
+      event.stopPropagation();
       setLifted(null);
       setOrder(null);
       setSaid(`${name(key)} put back, ${place(key, keys)}.`);
@@ -121,14 +124,21 @@ export function SortableList<Item>({
 
   const onDown = (key: string) => (event: PointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    // The list holds the pointer, not the grip: the dragged row moves in the page, and an element that
+    // is moved loses the pointer.
+    frame.current?.setPointerCapture(event.pointerId);
     dragging.current = { key, pointerId: event.pointerId };
     setLifted(key);
     setOrder([...keys]);
   };
-  const onPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
+  /** The drag of this pointer; null once it was put back (Escape, the list changed). */
+  const heldBy = (event: PointerEvent) => {
     const held = dragging.current;
-    if (held?.pointerId !== event.pointerId) return;
+    return held?.pointerId === event.pointerId && held.key === lifted ? held : null;
+  };
+  const onPointerMove = (event: PointerEvent<HTMLUListElement>) => {
+    const held = heldBy(event);
+    if (held === null) return;
     const list = order ?? keys;
     // The row under the pointer, by the rows' middles: the lifted one takes its place.
     let to = list.length - 1;
@@ -142,16 +152,26 @@ export function SortableList<Item>({
     const from = list.indexOf(held.key);
     if (to !== from) setOrder(move(list, from, to));
   };
-  const onUp = (event: PointerEvent<HTMLButtonElement>) => {
-    const held = dragging.current;
-    if (held?.pointerId !== event.pointerId) return;
-    dragging.current = null;
-    drop(held.key, order ?? keys);
+  const onUp = (event: PointerEvent<HTMLUListElement>) => {
+    const held = heldBy(event);
+    if (dragging.current?.pointerId === event.pointerId) dragging.current = null;
+    if (held !== null) drop(held.key, order ?? keys);
+  };
+  // Left while lifted from the keyboard (Tab, a click elsewhere): it stays where it is shown.
+  const onBlur = (key: string) => () => {
+    if (lifted === key && dragging.current === null) drop(key, order ?? keys);
   };
 
   return (
     <>
-      <ul className={cx(styles.sortable, variant === 'ruled' && styles.ruled)} aria-label={label}>
+      <ul
+        ref={frame}
+        className={cx(styles.sortable, variant === 'ruled' && styles.ruled)}
+        aria-label={label}
+        onPointerMove={onPointerMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+      >
         {shown.map((key, at) => {
           const item = byKey.get(key);
           if (item === undefined) return null;
@@ -174,10 +194,8 @@ export function SortableList<Item>({
                 title="Drag to put in order"
                 disabled={disabled || shown.length < 2}
                 onKeyDown={onKey(key)}
+                onBlur={onBlur(key)}
                 onPointerDown={onDown(key)}
-                onPointerMove={onPointerMove}
-                onPointerUp={onUp}
-                onPointerCancel={onUp}
               >
                 <Icon icon={GripVertical} size="sm" />
               </button>

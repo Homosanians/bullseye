@@ -90,6 +90,11 @@
   color: var(--color-text-placeholder);
 }
 
+/* A quiet one's words are its button ("Add a codec"), so they never look switched off. */
+.quiet .placeholder {
+  color: inherit;
+}
+
 /*
  * The open list: a popover in the raised surface, like the info tip. The component places it
  * against the viewport (left, and top or bottom) and sets --select-room, the space left on its

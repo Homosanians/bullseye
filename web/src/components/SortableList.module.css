@@ -56,6 +56,11 @@
   outline-offset: -2px;
 }
 
+.sortable:has([data-lifted]),
+.sortable:has([data-lifted]) .sortableGrip {
+  cursor: grabbing;
+}
+
 .sortableGrip[aria-pressed='true'] {
   color: var(--color-text-accent);
   cursor: grabbing;

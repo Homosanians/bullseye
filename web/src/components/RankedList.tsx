@@ -58,6 +58,8 @@ export function RankedList({
   const { t } = useTranslation('core');
   const word = (value: string) => choices.find((choice) => choice.value === value)?.label ?? value;
   const left = choices.filter((choice) => !values.includes(choice.value));
+  // A refused save focuses the first control marked refused: the add row, else the first remove.
+  const refusedAt = invalid && left.length === 0 ? 0 : null;
   return (
     <div
       role="group"
@@ -89,6 +91,7 @@ export function RankedList({
                 icon
                 aria-label={t('rankedList.remove', { name: word(value) })}
                 title={t('rankedList.removeTip')}
+                aria-invalid={at === refusedAt || undefined}
                 disabled={disabled}
                 onClick={() => {
                   onChange(values.filter((one) => one !== value));
@@ -110,6 +113,7 @@ export function RankedList({
           value=""
           placeholder={add ?? t('rankedList.add')}
           disabled={disabled}
+          invalid={invalid}
           options={left}
           onChange={(event) => {
             onChange([...values, event.target.value]);
