@@ -219,10 +219,10 @@ public class SmallRecorderTests(ITestOutputHelper output)
 
         Step("health: nothing to complain about but what is true of the test machine, and the footage counted");
         // Both figures are the recorder's retention pass's, which runs once a minute: footage of an earlier check may be counted
-        // already while the limit set above is not in force yet.
+        // already while the limit set above is not in force yet. Before the first pass there are no figures at all.
         JsonElement health = default;
         await UntilAsync(
-            async () => (health = await box.SendAsync(HttpMethod.Get, "health")).GetProperty("storage") is var counted
+            async () => (health = await box.SendAsync(HttpMethod.Get, "health")).GetProperty("storage") is { ValueKind: JsonValueKind.Object } counted
                 && counted.GetProperty("usedBytes").GetInt64() > 0 && counted.GetProperty("limitBytes").GetInt64() <= SpaceLimit,
             "the footage to be counted under the limit set",
             TimeSpan.FromSeconds(90));
