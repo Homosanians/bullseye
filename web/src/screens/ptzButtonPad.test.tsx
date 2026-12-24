@@ -361,9 +361,12 @@ test('the arrow keys press the buttons while the pad has the focus, and plus and
   }, LATE);
 
   await user.keyboard('{ArrowUp>}');
-  expect(move.mock.calls.some((call) => startsAt(call[1].tilt, 0.5) && call[1].pan === 0)).toBe(
-    true,
-  );
+  // Pressed right after that Stop, the move may wait for the least gap between two (`MIN_GAP_MS`).
+  await waitFor(() => {
+    expect(move.mock.calls.some((call) => startsAt(call[1].tilt, 0.5) && call[1].pan === 0)).toBe(
+      true,
+    );
+  }, LATE);
   await user.keyboard('{/ArrowUp}');
   await waitFor(() => {
     expect(stop).toHaveBeenCalledTimes(2);
