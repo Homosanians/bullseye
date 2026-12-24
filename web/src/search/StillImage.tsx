@@ -1,5 +1,6 @@
 import { ImageOff, VideoOff, type LucideIcon } from 'lucide-react';
 import { useRef } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Icon } from '../components/Icon';
 import { Skeleton } from '../components/Skeleton';
 import { cx } from '../components/cx';
@@ -61,8 +62,6 @@ export interface StillImageProps {
 /** The slot of a picture is always 16:9, whatever it holds, so that a list never jumps. */
 export const STILL_ASPECT_RATIO = '16 / 9';
 
-const NO_RECORDING = 'No recording at this time';
-
 const clockWords = (ms: number) => formatClock(ms, { seconds: true });
 const clockMinute = (ms: number) => formatClock(ms);
 
@@ -93,6 +92,7 @@ export function StillImage({
   aspect = STILL_ASPECT_RATIO,
   className,
 }: StillImageProps) {
+  const { t } = useTranslation('core');
   const slot = useRef<HTMLSpanElement>(null);
   const own = useStill(still?.url ?? null, slot);
   const none = own?.kind === 'none' && own.reason === 'no-recording';
@@ -101,6 +101,9 @@ export function StillImage({
   const kept = useStill(keptUrl, slot);
   const result = keptUrl === null ? own : kept;
   const style = { aspectRatio: aspect };
+  const name = none
+    ? t('still.nameNoRecording', { camera: cameraName, time })
+    : t('still.name', { camera: cameraName, time });
 
   if (result?.kind === 'picture' && still) {
     const said = words ?? clockWords;
@@ -121,14 +124,14 @@ export function StillImage({
         <img
           className={styles.stillImage}
           src={result.url}
-          alt={none ? `${cameraName} at ${time}. ${NO_RECORDING}` : `${cameraName} at ${time}`}
+          alt={name}
           decoding="async"
           draggable={false}
         />
         {/* Nothing was recorded round a kept picture: there is no clip to play over it. */}
         {preview !== null && !none && <PreviewVideo clip={preview} />}
         {shown === null && noVideo !== false && (
-          <span className={styles.stillCaption} title={NO_RECORDING}>
+          <span className={styles.stillCaption} title={t('still.noRecording')}>
             {noVideo}
           </span>
         )}
@@ -182,9 +185,7 @@ export function StillImage({
       style={style}
       data-still={none ? 'none' : 'empty'}
       data-still-overlaid={overlaid ? '' : undefined}
-      {...(none
-        ? { role: 'img', 'aria-label': `${cameraName} at ${time}. ${NO_RECORDING}` }
-        : { 'aria-hidden': true })}
+      {...(none ? { role: 'img', 'aria-label': name } : { 'aria-hidden': true })}
     >
       {overlaid ? (
         timeChip && (
@@ -209,7 +210,7 @@ export function StillImage({
         <span className={styles.words} data-still-words="">
           <span className={styles.camera}>{cameraName}</span>
           <span className={styles.time}>{time}</span>
-          {none && <span className={styles.stillReason}>{NO_RECORDING}</span>}
+          {none && <span className={styles.stillReason}>{t('still.noRecording')}</span>}
         </span>
       )}
       {/* Under 96 px (or with the caller's chips, at any size) the glyph takes the words' place. */}
