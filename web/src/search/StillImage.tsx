@@ -100,9 +100,9 @@ export function StillImage({
   if (still && own?.kind === 'none' && own.reason === 'no-recording' && unrecorded !== still.url) {
     setUnrecorded(still.url);
   }
-  const none = still !== undefined && unrecorded === still.url && own?.kind !== 'picture';
+  const none = unrecorded !== null && unrecorded === still?.url && own?.kind !== 'picture';
   // No recording of the moment: the picture kept of its object, the skeleton staying until it answers.
-  const keptUrl = none ? (still?.keptUrl ?? null) : null;
+  const keptUrl = none ? (still.keptUrl ?? null) : null;
   const kept = useStill(keptUrl, slot);
   const result = keptUrl === null ? own : kept;
   const style = { aspectRatio: aspect };
