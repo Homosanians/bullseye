@@ -66,6 +66,25 @@
   min-width: 0;
 }
 
+/* In a frame (RankedList): a hairline between the rows, each on its handle's line, the grips always drawn. */
+.ruled .sortableRow {
+  align-items: center;
+  border-radius: 0;
+}
+
+.ruled .sortableRow + .sortableRow {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.ruled .sortableGrip {
+  opacity: 1;
+}
+
+.sortableGrip:disabled {
+  color: var(--color-text-placeholder);
+  cursor: default;
+}
+
 /* Said aloud, not drawn. */
 .sortableSaid {
   position: absolute;

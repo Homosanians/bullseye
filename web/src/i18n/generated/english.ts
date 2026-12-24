@@ -31,6 +31,13 @@ export const english = {
       groupCountUnit: 'cameras',
       groupWindow: 'Cameras down together within',
     },
+    rankedList: {
+      add: 'Add…',
+      addCodec: 'Add a codec',
+      addTo: 'Add to {label}',
+      remove: 'Remove {name}',
+      removeTip: 'Remove',
+    },
     settingRow: {
       done: 'Done',
       change: 'Change',

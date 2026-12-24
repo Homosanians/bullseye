@@ -880,8 +880,9 @@ export function RankedListSetting({
   badge,
   choices,
   empty,
+  add,
   children,
-}: FieldProps & { choices: readonly Choice[]; empty: string }) {
+}: FieldProps & { choices: readonly Choice[]; empty: string; add?: string }) {
   const stored = scope.stored(path);
   if (!stored) return null;
   const value = current(scope, path);
@@ -916,6 +917,7 @@ export function RankedListSetting({
             choices={choices}
             values={values}
             empty={empty}
+            {...(add === undefined ? {} : { add })}
             onChange={(next) => {
               scope.setDraft(path, { wire: next, complete: true });
             }}

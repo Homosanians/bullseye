@@ -800,6 +800,7 @@ export function CertificatesCard({ scope }: SectionProps) {
 
 /** The wanted camera settings: ordered codec lists, global with a per-camera override, empty unless set. */
 export function WantedCameraRows({ scope, layer }: SectionProps & { layer: Layer }) {
+  const { t } = useTranslation('core');
   return (
     <>
       <RankedListSetting
@@ -810,6 +811,7 @@ export function WantedCameraRows({ scope, layer }: SectionProps & { layer: Layer
         info={WANTED_VIDEO_INFO}
         choices={VIDEO_CODECS}
         empty={WANTED_EMPTY}
+        add={t('rankedList.addCodec')}
       />
       <RankedListSetting
         scope={scope}
@@ -819,6 +821,7 @@ export function WantedCameraRows({ scope, layer }: SectionProps & { layer: Layer
         info={WANTED_AUDIO_INFO}
         choices={AUDIO_CODECS}
         empty={WANTED_EMPTY}
+        add={t('rankedList.addCodec')}
       />
     </>
   );

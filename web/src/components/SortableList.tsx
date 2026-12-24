@@ -1,5 +1,6 @@
 import { GripVertical } from 'lucide-react';
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { cx } from './cx';
 import { Icon } from './Icon';
 import styles from './SortableList.module.css';
 
@@ -10,14 +11,18 @@ export interface SortableListProps<Item> {
   keyOf: (item: Item) => string;
   /** An item's name, for its handle and the announcements ("Front door"). */
   nameOf: (item: Item) => string;
-  /** The row's own content, beside its handle. */
-  render: (item: Item) => ReactNode;
+  /** The row's own content, beside its handle; `at` is its place as shown, which a drag changes. */
+  render: (item: Item, at: number) => ReactNode;
   /** The new order, once an item is dropped. */
   onMove: (keys: string[]) => void;
   /** Whether an order may be dropped (pinned first, say); refused, the row shows it and goes back. */
   canDrop?: (key: string, order: readonly string[]) => boolean;
   /** Said when a drop is refused ("Pinned filters stay first"). */
   refusal?: string;
+  /** `ruled`: a hairline between the rows and the grips always drawn, for a list in a frame. */
+  variant?: 'plain' | 'ruled';
+  /** Nothing can be moved. */
+  disabled?: boolean;
 }
 
 const move = <T,>(list: readonly T[], from: number, to: number): T[] => {
@@ -42,6 +47,8 @@ export function SortableList<Item>({
   onMove,
   canDrop = () => true,
   refusal = 'It cannot go there',
+  variant = 'plain',
+  disabled = false,
 }: SortableListProps<Item>) {
   const keys = items.map(keyOf);
   const [order, setOrder] = useState<string[] | null>(null);
@@ -144,8 +151,8 @@ export function SortableList<Item>({
 
   return (
     <>
-      <ul className={styles.sortable} aria-label={label}>
-        {shown.map((key) => {
+      <ul className={cx(styles.sortable, variant === 'ruled' && styles.ruled)} aria-label={label}>
+        {shown.map((key, at) => {
           const item = byKey.get(key);
           if (item === undefined) return null;
           return (
@@ -165,6 +172,7 @@ export function SortableList<Item>({
                 aria-label={`Move ${nameOf(item)}`}
                 aria-pressed={lifted === key}
                 title="Drag to put in order"
+                disabled={disabled || shown.length < 2}
                 onKeyDown={onKey(key)}
                 onPointerDown={onDown(key)}
                 onPointerMove={onPointerMove}
@@ -173,7 +181,7 @@ export function SortableList<Item>({
               >
                 <Icon icon={GripVertical} size="sm" />
               </button>
-              <div className={styles.sortableBody}>{render(item)}</div>
+              <div className={styles.sortableBody}>{render(item, at)}</div>
             </li>
           );
         })}
