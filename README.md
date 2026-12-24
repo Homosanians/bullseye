@@ -79,7 +79,7 @@ under **Devices › Add camera**.
 
 > These lines work from the first public release on. Until it is out, `releases/latest` has no
 > install files. [Installation](https://homosanians.github.io/bullseye/installation/) explains how
-> to install a beta, how to read the script before you run it, and every setting.
+> to install a staging build, how to read the script before you run it, and every setting.
 > [Install methods](https://homosanians.github.io/bullseye/install-methods/) covers Proxmox and the
 > methods that are planned.
 

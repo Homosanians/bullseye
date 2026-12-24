@@ -38,7 +38,7 @@ Detection, faces, plates and smart search run on the CPU in the plain image. Two
 | Intel | `X.Y.Z-openvino` | An Intel integrated or Arc GPU, through OpenVINO; then OpenVINO on the CPU | About 0.4 GB more (estimated) | x86-64 |
 | NVIDIA | `X.Y.Z-cuda` | An NVIDIA GPU, through CUDA 12 | About 3.3 GB more (estimated): the CUDA and cuDNN libraries | x86-64 |
 
-The moving tags have the same suffix: `latest-openvino`, `X.Y-cuda`, `beta-openvino`, and `edge-cuda` for builds from `main` when they are made. Set `BULLSEYE_VARIANT=openvino` or `cuda` in `.env` to run one; the compose file adds the suffix to `BULLSEYE_VERSION`. The [install script](./installation.md#install-with-the-script) does this for you.
+The moving tags have the same suffix: `latest-openvino`, `X.Y-cuda`, and `edge-cuda` for development builds of `main` when they are made. [Staging builds](./updating.md#channels-and-tags) have no GPU images. Set `BULLSEYE_VARIANT=openvino` or `cuda` in `.env` to run one; the compose file adds the suffix to `BULLSEYE_VERSION`. The [install script](./installation.md#install-with-the-script) does this for you.
 
 ### What the GPU image needs
 

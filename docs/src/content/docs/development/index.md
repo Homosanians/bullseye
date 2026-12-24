@@ -180,7 +180,7 @@ There is no simulator, image or end-to-end test for a fork. A maintainer who wan
 
 ### `publish.yml`
 
-Runs for a version tag (`v1.2.3`, or `v1.2.3-rc.1` for a prerelease). A merge to `main` publishes nothing. A maintainer can build `main` by hand: **Actions**, **Publish image**, **Run workflow**, or `gh workflow run publish.yml`. Started from any other branch, it does nothing. [Updating](../updating.md) says which image tags each one publishes.
+Runs for a version tag: `v1.2.3` for a release, `v1.2.3-rc.1` for a candidate, and `v1.2.3-staging.45`, which `staging.yml` makes for a merge to `main`. A maintainer can also make a development build of `main` (`edge`) by hand: **Actions**, **Publish image**, **Run workflow**, or `gh workflow run publish.yml`. Started from any other branch, it does nothing. [Updating](../updating.md) says which image tags each one publishes.
 
 | Job | Runs for | Runner | What it does |
 | --- | --- | --- | --- |
@@ -189,8 +189,18 @@ Runs for a version tag (`v1.2.3`, or `v1.2.3-rc.1` for a prerelease). A merge to
 | Image - arm64 smoke | `main`, a tag | `ubuntu-24.04-arm`, natively. Hosted arm64 runners are free for a public repository only; while the repository is private, the repository variable `BULLSEYE_ARM64_SMOKE` is `off`. | Starts the arm64 image and checks `--version` and `--health`. |
 | Release - Assets | A tag | `ubuntu-24.04` | Makes `release.json`, the compose file, the environment template, `install.sh` and `SHA256SUMS`. |
 | Release - Sign the checksums | A tag, once the repository is public | `ubuntu-24.04` | Signs `SHA256SUMS` with cosign, keyless. |
-| Release - Draft | A tag | `ubuntu-24.04` | Drafts the GitHub release with the assets, as Latest unless it is a prerelease or a newer version is Latest already. A maintainer publishes it. |
-| Release - Move the version's tags | A tag | `ubuntu-24.04` | Points `latest`, `X.Y`, `X` or `beta` at the checked digest. |
+| Release - Draft | A tag | `ubuntu-24.04` | Drafts the GitHub release with the assets, as Latest unless it is a prerelease or a newer version is Latest already. A maintainer publishes it. A staging build is published at once. |
+| Release - Move the version's tags | A tag | `ubuntu-24.04` | Points `latest`, `X.Y`, `X` or `staging` at the checked digest. |
+| Release - Remove old staging builds | A staging tag | `ubuntu-24.04` | Removes the releases and tags of the staging builds beyond the newest ten. Their images stay. |
+
+### `staging.yml`
+
+Runs for each merge to `main` that touches more than documentation and tests, on `ubuntu-24.04`. It tags the commit `vX.Y.Z-staging.N` and starts `publish.yml` on that tag, so a staging build is built and signed exactly as a release is. One staging build runs at a time, and only the newest waits.
+
+- `X.Y.Z` is the newest release's version with its last number one up, and `N` is the number of commits on `main`.
+- To build a commit again, run its **Staging build** again: the tag stays the same.
+- To check how tags are counted and which are removed, run `bash deploy/release/release-tags.test.sh`.
+- A merge to `main` reaches staging servers at once. Keep unfinished work on its branch, or behind a setting that is off.
 
 ### Rules the workflows follow
 
