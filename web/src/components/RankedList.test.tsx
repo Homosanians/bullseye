@@ -75,14 +75,14 @@ test('the arrows on a lifted handle reorder, and Space saves the order once', as
   expect(onChange).toHaveBeenLastCalledWith(['MJPEG', 'H264', 'H265']);
 });
 
-test('a drag of the handle reorders, by mouse and by touch', () => {
+test('a drag of the handle reorders', () => {
   const onChange = vi.fn();
   render(<Harness start={['H264', 'H265', 'MJPEG']} onChange={onChange} />);
   for (const [at, row] of screen.getAllByRole('listitem').entries()) {
     row.getBoundingClientRect = () => ({ top: at * 40, height: 40 }) as DOMRect;
   }
   const handle = screen.getByRole('button', { name: 'Move H.264' });
-  handle.setPointerCapture = () => undefined;
+  screen.getByRole('list').setPointerCapture = () => undefined;
   fireEvent.pointerDown(handle, { button: 0, pointerId: 1, pointerType: 'touch', clientY: 20 });
   fireEvent.pointerMove(handle, { pointerId: 1, clientY: 119 });
   fireEvent.pointerUp(handle, { pointerId: 1 });
@@ -125,4 +125,18 @@ test('remove takes the codec out, and a full list has no add field', async () =>
 
   expect(onChange).toHaveBeenLastCalledWith(['H264', 'MJPEG']);
   expect(screen.getByRole('combobox', { name: 'Add to Video codecs' })).toBeInTheDocument();
+});
+
+test('a refused list has a control marked refused, so a refused save can focus it', () => {
+  const props = { label: 'Video codecs', choices: CHOICES, empty: '', onChange: () => undefined };
+  const { rerender } = render(<RankedList {...props} values={['H264']} invalid />);
+  expect(screen.getByRole('combobox')).toHaveAttribute('aria-invalid', 'true');
+  // With every value listed there is no add row: the first remove stands in.
+  rerender(<RankedList {...props} values={['H264', 'H265', 'MJPEG']} invalid />);
+  expect(screen.getByRole('button', { name: 'Remove H.264' })).toHaveAttribute(
+    'aria-invalid',
+    'true',
+  );
+  rerender(<RankedList {...props} values={['H264']} />);
+  expect(screen.getByRole('combobox')).not.toHaveAttribute('aria-invalid');
 });
