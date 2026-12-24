@@ -95,8 +95,9 @@ linked || fail "the control plane did not link to the media core again"
 feed_socket_ok || fail "the media core started again without the analysis feed's socket"
 
 # The AI host. It runs only while its marker exists; made here, the supervisor starts it within a
-# poll, and the stop below then proves that the three processes stop in order.
-in_box 'mkdir -p /data/ai && touch /data/ai/run'
+# poll, and the stop below then proves that the three processes stop in order. It is a directory here: the control plane
+# deletes a marker file while no camera has work for the AI host, as is so in this check, and leaves a directory alone.
+in_box 'mkdir -p /data/ai/run'
 ai_up() { in_box 'test -s /tmp/bullseye-ai.pid && dotnet /app/ai/Bullseye.Ai.Host.dll --health' >/dev/null 2>&1 </dev/null; }
 for _ in $(seq 1 60); do ai_up && break; sleep 1; done
 ai_up || fail "the AI host did not start in the image, or its --health does not answer"
