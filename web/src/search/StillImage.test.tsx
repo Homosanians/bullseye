@@ -401,3 +401,87 @@ test('a picture not written yet keeps the skeleton and is asked again on screen 
     vi.useRealTimers();
   }
 });
+
+/*
+ * A moment with no recording whose object left a kept picture (its best frame): the slot shows
+ * that picture, marked as one without video, and never plays over it.
+ */
+const KEPT = { url: '/s', atMs: 1_000, eventMs: 61_000, keptUrl: '/kept' };
+
+function answers(byUrl: Record<string, number>) {
+  const asked: string[] = [];
+  const fetch: StillFetch = (url) => {
+    asked.push(url);
+    return answer(byUrl[url] ?? 404);
+  };
+  return { asked, fetch };
+}
+
+test('a moment with no recording shows the picture kept of its object, marked as without video', async () => {
+  const { asked, fetch } = answers({ '/s': 404, '/kept': 200 });
+  const { container } = withLoader(
+    fetch,
+    <StillImage
+      cameraName="Gate"
+      time="3:05:12 PM"
+      still={KEPT}
+      words={(ms) => `${String(ms)} s`}
+      preview={{ cameraId: 'gate', fromMs: 0, toMs: 1 } as never}
+    />,
+  );
+  const picture = await screen.findByRole('img', {
+    name: 'Gate at 3:05:12 PM. No recording at this time',
+  });
+  expect(picture).toHaveAttribute('src', 'blob:still');
+  expect(asked).toEqual(['/s', '/kept']);
+  const slot = container.querySelector('[data-still]');
+  expect(slot).toHaveAttribute('data-still', 'picture');
+  expect(slot?.querySelector('[data-still-no-video] svg')).not.toBeNull();
+  expect(slot?.querySelector('[data-still-caption]')).toHaveTextContent('61000 s');
+  expect(slot?.querySelector('video')).toBeNull();
+});
+
+test('the skeleton stays until the kept picture has answered: no empty tile in between', async () => {
+  const { container } = withLoader(
+    (url) => (url === '/s' ? answer(404) : new Promise(() => undefined)),
+    <StillImage cameraName="Gate" time="3:05:12 PM" still={KEPT} />,
+  );
+  await act(async () => {
+    await new Promise((done) => setTimeout(done, 20));
+  });
+  expect(container.querySelector('[data-still]')).toHaveAttribute('data-still', 'loading');
+});
+
+test('with no kept picture either, the slot is the empty one of a moment with no recording', async () => {
+  const { asked, fetch } = answers({});
+  const { container } = withLoader(
+    fetch,
+    <StillImage cameraName="Gate" time="3:05:12 PM" still={KEPT} overlaid />,
+  );
+  await screen.findByRole('img', { name: 'Gate at 3:05:12 PM. No recording at this time' });
+  expect(asked).toEqual(['/s', '/kept']);
+  expect(container.querySelector('[data-still]')).toHaveAttribute('data-still', 'none');
+  expect(container.querySelector('img')).toBeNull();
+});
+
+test.each([200, 409, 422, 503])(
+  'a still that answers %i never asks for the kept picture',
+  async (status) => {
+    const { asked, fetch } = answers({ '/s': status, '/kept': 200 });
+    const { container } = withLoader(
+      fetch,
+      <StillImage cameraName="Gate" time="3:05:12 PM" still={KEPT} />,
+    );
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 20));
+    });
+    expect(asked).not.toContain('/kept');
+    expect(container.querySelector('[data-still-no-video]')).toBeNull();
+  },
+);
+
+test('an empty slot is dark in every place: the lighter gray is not a picture that is missing', () => {
+  const css = readFileSync(resolve(import.meta.dirname, 'StillImage.module.css'), 'utf8');
+  expect(css).toMatch(/:where\(\.slot\)\s*\{[^}]*background:\s*var\(--color-surface-inverse\);/);
+  expect(css).not.toContain('--color-surface-inverse-soft');
+});
