@@ -345,7 +345,7 @@ test('a camera is added in the browser, shows live, and a click on the time scro
   await test.step('the settings save against the real server and survive a reload', async () => {
     await page.goto('./#/settings/storage/retention');
     const form = page.getByRole('form', { name: 'Retention' });
-    const days = () => form.getByLabel('Age limit in days');
+    const days = () => form.getByRole('spinbutton', { name: 'Age limit in days' });
     await form.getByRole('switch', { name: 'Never keep footage longer than' }).click();
     await days().fill('14');
     // Save says it is done by its own state: nothing is left to save.
