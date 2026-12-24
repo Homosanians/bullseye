@@ -220,6 +220,34 @@ test.afterAll(async ({ browser }) => {
   await page.close();
 });
 
+/**
+ * Watches the picture in front until it is one without sound: the tile changes to a connection
+ * without sound a moment after the feed gave up, on another video element whose clock starts
+ * anew. Gives the longest time the picture stood still meanwhile, in ms.
+ */
+function stillUntilSilent(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    const limit = performance.now() + 20_000;
+    let last = '';
+    let moved = performance.now();
+    let longest = 0;
+    for (;;) {
+      const video = document.querySelector<HTMLVideoElement>('figure[data-mode] video[data-front]');
+      const now = performance.now();
+      const shown = video ? `${video.src} ${String(video.currentTime)}` : last;
+      longest = Math.max(longest, now - moved);
+      if (shown !== last) {
+        last = shown;
+        moved = now;
+      }
+      const counts: (HTMLVideoElement & { webkitAudioDecodedByteCount?: number }) | null = video;
+      if (counts?.webkitAudioDecodedByteCount === 0) return longest;
+      if (now > limit) throw new Error('the picture in front still has its sound');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  });
+}
+
 test('turning sound on grows the audio buffer and keeps the picture playing', async ({ page }) => {
   const sockets: string[] = [];
   page.on('websocket', (socket) => sockets.push(socket.url()));
@@ -282,6 +310,7 @@ test('the picture keeps playing after the audio feed gives up', async ({ page })
   await expect(bar.getByRole('button', { name: 'Turn sound on' })).toBeVisible({
     timeout: 15_000,
   });
+  expect(await stillUntilSilent(page)).toBeLessThan(WATCH_MS - 1000);
   await expectPlaying(page);
   await expect(page.locator('figure[data-mode][data-state="playing"]')).toHaveCount(1);
   await expectPlaying(page);
