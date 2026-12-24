@@ -245,6 +245,38 @@ public sealed class ObjectStore(LogDatabase database, TimeProvider time)
     }
 
     /// <summary>
+    /// The object of each event whose best frame is kept, by the event's id: the one its data names, else the one made from it. An event
+    /// with none is left out. One page of events, read through the primary key and <c>objects_by_event</c>.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> WithBestFrame(IReadOnlyList<(string EventId, string? ObjectId)> events)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+        Dictionary<string, string> found = new(StringComparer.Ordinal);
+        if (events.Count == 0)
+        {
+            return found;
+        }
+
+        using SqliteConnection connection = database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT id FROM objects WHERE id = $object AND best_frame_ref IS NOT NULL "
+            + "UNION ALL SELECT id FROM (SELECT id FROM objects WHERE event_id = $event AND best_frame_ref IS NOT NULL ORDER BY id LIMIT 1) LIMIT 1;";
+        SqliteParameter named = command.Parameters.Add("$object", SqliteType.Text);
+        SqliteParameter made = command.Parameters.Add("$event", SqliteType.Text);
+        foreach ((string eventId, string? objectId) in events)
+        {
+            named.Value = (object?)objectId ?? DBNull.Value;
+            made.Value = eventId;
+            if (command.ExecuteScalar() is string id)
+            {
+                found[eventId] = id;
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>
     /// The object made from the event with its paths and the zones it entered, as a filter reads it (the subscription path); null when
     /// there is none.
     /// </summary>

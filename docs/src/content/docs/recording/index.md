@@ -242,6 +242,18 @@ In Playback the row is the speaker, the step back, play/pause, the step forward,
 
 **⋯** opens a sheet of the rest. In Playback it starts with Quality and, for a camera that turns, PTZ, which goes back to live with the PTZ controls shown. Then: Talk settings (live), Clip and Add to case (Playback), Full screen, Camera settings, Debug and Help.
 
+## Pictures of events without footage
+
+An event's picture is cut from the recording. If nothing was recorded at that moment, for example
+because the camera was offline or does not record, the Events page shows the picture Bullseye kept
+of the detected object, with a crossed-out camera on it. If it kept none, the tile is dark with an
+icon. The timeline, and the events at the top of Live on a phone, show only pictures from the recording.
+
+Kept pictures are deleted once they are older than the camera's oldest low quality footage (its high
+quality footage, if it records no low quality). So if low quality is kept for a shorter time, an
+event can have high quality footage and no kept picture. The pictures of a camera with no footage
+stay. When all kept pictures together reach their size limit, the oldest are deleted first.
+
 ## The event player
 
 The player of an event (in Events, in a search and in a case) plays its clip: from the camera's pre-roll before the event to its post-roll after it (`events.pre_roll`, `events.post_roll`), so a 2 s event with the defaults is a 17 s clip. It starts at the lead-in before the event (`playback.event_lead_in`), never before the clip.

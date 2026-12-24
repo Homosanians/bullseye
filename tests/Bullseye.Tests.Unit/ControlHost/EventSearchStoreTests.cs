@@ -26,7 +26,7 @@ public sealed class EventSearchStoreTests : IDisposable
     public EventSearchStoreTests()
     {
         Store = new EventSearchStore(_logs.Database);
-        Search = new EventSearch(Store, new FootageExtents(_media, _logs.Time), _logs.Time, new SearchMeasurements(_meter));
+        Search = new EventSearch(Store, new ObjectStore(_logs.Database, _logs.Time), new FootageExtents(_media, _logs.Time), _logs.Time, new SearchMeasurements(_meter));
     }
 
     private EventSearchStore Store { get; }

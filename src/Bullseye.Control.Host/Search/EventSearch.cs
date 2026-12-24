@@ -19,6 +19,13 @@ public sealed record EventDetailsModel(string? Rule, string? ObjectClass, double
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ObjectId { get; init; }
 
+    /// <summary>
+    /// Add-only: the object whose best frame is kept, to stand in for footage that is not there; left out when none is kept and for a
+    /// camera whose recordings the viewer may not see.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? KeptPictureOf { get; init; }
+
     /// <summary>Add-only: true when a second look at frames the detector had no time for found it (<c>detection.recheck_skipped</c>); left out otherwise.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? FoundLater { get; init; }
@@ -76,7 +83,7 @@ public sealed class SearchMeasurements
 /// Event search: the lanes over the log, the open events, the visibility rule, the capped count
 /// and the footage state. It only reads.
 /// </summary>
-public sealed class EventSearch(EventSearchStore store, FootageExtents extents, TimeProvider time, SearchMeasurements measurements)
+public sealed class EventSearch(EventSearchStore store, ObjectStore objects, FootageExtents extents, TimeProvider time, SearchMeasurements measurements)
 {
     /// <summary>How far before `from` the closed-event lanes start.</summary>
     public static readonly TimeSpan ClosedLookBack = TimeSpan.FromHours(24);
@@ -279,10 +286,11 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
             }
         }
 
+        IReadOnlyDictionary<string, string> pictures = Pictures(kept, lookups);
         List<EventHitModel> items = [];
         foreach (BoxEvent row in kept)
         {
-            items.Add(new EventHitModel(EventsApi.Model(row), Details(row), Footage(row, lookups)));
+            items.Add(new EventHitModel(EventsApi.Model(row), Details(row, pictures), Footage(row, lookups)));
         }
 
         TimeSpan took = time.GetElapsedTime(started);
@@ -309,7 +317,7 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
             lookups[camera] = await extents.OldestAsync(camera, cancellation).ConfigureAwait(false);
         }
 
-        return new EventHitModel(EventsApi.Model(row), Details(row), Footage(row, lookups));
+        return new EventHitModel(EventsApi.Model(row), Details(row, Pictures([row], lookups)), Footage(row, lookups));
     }
 
     /// <summary>More types than fit the lane limit with every camera: one lane for each, still bounded by the types.</summary>
@@ -336,7 +344,11 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
         return lookup.Oldest is not { } oldest || end < oldest ? FootageStates.Expired : FootageStates.Available;
     }
 
-    private static EventDetailsModel Details(BoxEvent row)
+    /// <summary>The object with a kept best frame of each event, for the cameras whose recordings the viewer may see (<paramref name="lookups"/>).</summary>
+    private IReadOnlyDictionary<string, string> Pictures(IEnumerable<BoxEvent> rows, Dictionary<string, ExtentLookup> lookups) =>
+        objects.WithBestFrame([.. rows.Where(row => row.CameraId is { } camera && lookups.ContainsKey(camera)).Select(row => (row.Id, Text(row, "objectId")))]);
+
+    private static EventDetailsModel Details(BoxEvent row, IReadOnlyDictionary<string, string> pictures)
     {
         string? rule = Text(row, "rule");
         string? objectClass = Text(row, "objectClass");
@@ -352,6 +364,7 @@ public sealed class EventSearch(EventSearchStore store, FootageExtents extents, 
         return new EventDetailsModel(rule, objectClass, confidence, timeSource)
         {
             ObjectId = Text(row, "objectId"),
+            KeptPictureOf = pictures.GetValueOrDefault(row.Id),
             FoundLater = Domain.Analysis.FoundLater.Of(row.Data) ? true : null,
         };
     }

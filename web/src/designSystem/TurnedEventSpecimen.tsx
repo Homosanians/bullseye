@@ -1,5 +1,6 @@
 import { KeyValueList } from '../components/SidePanel';
 import events from '../screens/events/events.module.css';
+import { StillImage } from '../search/StillImage';
 import search from '../screens/search/search.module.css';
 import { DoDont } from './DoDont';
 import styles from './designSystem.module.css';
@@ -15,10 +16,7 @@ function Cards({ note }: { note: boolean }) {
       {TIMES.map((time) => (
         <li key={time} className={search.card}>
           <span className={search.cardPicture}>
-            <span className={search.cardNoPicture}>
-              <span>Dune</span>
-              <span>{time}</span>
-            </span>
+            <StillImage cameraName="Dune" time={time} overlaid />
             <span className={search.cardKind}>
               <span className={search.cardKindWord}>Person</span>
             </span>

@@ -14,7 +14,7 @@
   min-width: 0;
   overflow: hidden;
   border-radius: var(--radius-control);
-  background: var(--color-surface-inverse-soft);
+  background: var(--color-surface-inverse);
   color: var(--color-text-on-inverse);
   font-size: var(--font-size-sm);
   line-height: var(--line-height-sm);
@@ -70,7 +70,6 @@
  */
 .stillOverlaid {
   position: relative;
-  background: var(--color-surface-inverse);
 }
 
 .stillOverlaid .glyph {
@@ -156,6 +155,11 @@
     padding: 0 var(--space-0-5);
   }
 
+  /* Room for the chip under the glyph, so the two never touch. */
+  .stillOverlaid .stillCaption + .glyph {
+    bottom: var(--line-height-sm);
+  }
+
   /*
    * The small chip: the time to the minute, so that it
    * covers about half of a 96 px picture, not two thirds; the seconds stay in its title and words.
@@ -175,6 +179,18 @@
   overflow: hidden;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
+}
+
+.stillNoVideo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: var(--line-height-sm);
+}
+
+/* Before the time, not against it. */
+.stillNoVideo:not(:last-child) {
+  margin-inline-end: var(--space-0-5);
 }
 
 .stillTimeShown {

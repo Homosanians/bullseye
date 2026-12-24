@@ -1,4 +1,4 @@
-import { Ellipsis, Server, VideoOff } from 'lucide-react';
+import { Ellipsis } from 'lucide-react';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import type { EventHit } from '../../api/types';
 import { cx } from '../../components/cx';
@@ -17,7 +17,10 @@ import { liveHref } from '../liveAddress';
 import { useDismiss } from '../useDismiss';
 import {
   accessOf,
+  asksPicture,
   durationWords,
+  emptyGlyphOf,
+  keptObjectOf,
   endedWords,
   kindWords,
   shortNoPlay,
@@ -55,22 +58,25 @@ export function Slot({
   /** The event's clip while its hover preview plays (`useHoverPreview`). */
   preview?: PreviewClip | null;
 }) {
-  const still = useEventStill(hit.event);
-  if (access === 'play') {
-    return (
-      <StillImage
-        cameraName={cameraName}
-        time={formatClock(hit.event.start, { seconds: true })}
-        still={still}
-        preview={preview}
-        className={cx(styles.rowPicture, hoverGrowth.hoverGrowPicture, hoverGrowth.hoverGrowSelf)}
-      />
-    );
-  }
+  const keptOf = keptObjectOf(hit);
+  const still = useEventStill(hit.event, keptOf);
+  const plays = access === 'play';
+  // The camera and the time are written beside it, so an empty slot says neither again.
   return (
-    <span className={styles.rowNoPicture} aria-hidden="true">
-      <Icon icon={access === 'no-camera' ? Server : VideoOff} />
-    </span>
+    <StillImage
+      cameraName={cameraName}
+      time={formatClock(hit.event.start, { seconds: true })}
+      {...(asksPicture(access, keptOf) && still ? { still } : {})}
+      preview={preview}
+      timeChip={plays}
+      overlaid
+      emptyGlyph={emptyGlyphOf(access)}
+      className={cx(
+        styles.rowPicture,
+        plays && hoverGrowth.hoverGrowPicture,
+        plays && hoverGrowth.hoverGrowSelf,
+      )}
+    />
   );
 }
 
