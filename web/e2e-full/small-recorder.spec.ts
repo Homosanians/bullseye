@@ -108,14 +108,14 @@ async function clickAgo(scale: Locator, agoMs: number) {
   await scale.click({ position: { x: 40, y } });
 }
 
+/** The camera this test added, once the box has it. */
+let added: string | null = null;
+
 test.afterEach(async ({ page }) => {
-  // The camera this test added goes again, also when it failed: the next test starts from none.
-  await page.evaluate(async () => {
-    const listed = (await (await fetch('api/v1/devices')).json()) as { items?: { id: string }[] };
-    for (const { id } of listed.items ?? []) {
-      await fetch(`api/v1/devices/${id}`, { method: 'DELETE' });
-    }
-  });
+  // It goes again, also when the test failed, and nothing else does: the box may hold others.
+  if (added === null) return;
+  await page.evaluate((id) => fetch(`api/v1/devices/${id}`, { method: 'DELETE' }), added);
+  added = null;
 });
 
 test('a camera is added in the browser, shows live, and a click on the time scroller plays the recording', async ({
@@ -189,6 +189,12 @@ test('a camera is added in the browser, shows live, and a click on the time scro
     addedAt = Date.now();
     await testStep.getByRole('button', { name: 'Start recording' }).click();
     await expect(page.getByRole('table', { name: 'Devices' }).locator('tbody tr')).toHaveCount(1);
+    // The box had no camera when the test began, so the one it has is the test's.
+    added = await page.evaluate(async () => {
+      const listed = (await (await fetch('api/v1/devices')).json()) as { items: { id: string }[] };
+      return listed.items[0]?.id ?? null;
+    });
+    expect(added, 'the box lists the camera that was added').not.toBeNull();
     // The box calls a camera online once its streams run. A tile of a camera it has as offline
     // asks for the stream only every 30 s, so the grid is opened once the box says online.
     await expect

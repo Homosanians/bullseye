@@ -100,7 +100,8 @@ public class SmartSearchTests(ITestOutputHelper output)
             Assert.True(load.GetProperty("skippedPerMinute").ValueKind == JsonValueKind.Null || load.GetProperty("skippedPerMinute").GetDouble() == 0, load.GetRawText());
 
             // Directly: the re-index counts nothing of the module (it names the model chosen for it, used or not), and none of the
-            // walks' objects holds an attribute or a vector of it. The figures above hold no row of its index, a scene's either.
+            // walks' objects holds an attribute or a vector of it. Scenes are not read here: that none is queued is a unit test's
+            // (SceneSchedulerTests).
             JsonElement stale = (await admin.SendAsync(HttpMethod.Get, "reindex/stale")).GetProperty("items").EnumerateArray()
                 .Single(item => item.GetProperty("module").GetString() == Module);
             Assert.True(stale.GetProperty("hours").GetInt32() == 0 && stale.GetProperty("cameras").GetArrayLength() == 0, stale.GetRawText());
