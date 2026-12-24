@@ -239,7 +239,8 @@ test('the control bar and the time scroller work from the keyboard', async ({ pa
   await page.keyboard.press('Enter');
   await expect(bar.getByRole('button', { name: 'Leave full screen' })).toBeVisible();
   await page.keyboard.press('Enter');
-  await expect(bar.getByRole('button', { name: 'Full screen' })).toBeVisible();
+  // Out of full screen again before the focus moves: a name alone would also match "Leave full screen".
+  await expect(bar.getByRole('button', { name: 'Full screen', exact: true })).toBeVisible();
 
   const scroller = page.getByRole('region', { name: 'Time' });
   const slider = scroller.getByRole('slider', { name: 'Time on the scale' });
