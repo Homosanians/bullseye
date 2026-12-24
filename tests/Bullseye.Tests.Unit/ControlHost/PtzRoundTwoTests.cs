@@ -254,7 +254,7 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
     [Fact]
     public async Task A_preset_travel_that_runs_past_its_own_limit_is_a_timeout_and_not_superseded()
     {
-        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { MoveTime = TimeSpan.FromSeconds(5) } }, new PtzOptions { MinInterval = TimeSpan.Zero, MinMove = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, VerifyPoll = TimeSpan.FromMilliseconds(15), VerifyAttempts = 2000, IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, SessionIdle = TimeSpan.FromSeconds(5) });
+        await using Rig rig = await RigAsync(SimulatedCamera.PtzFull with { Ptz = new SimulatedPtz { MoveTime = TimeSpan.FromSeconds(5) } }, new PtzOptions { CallLimit = TimeSpan.FromMinutes(1), MinInterval = TimeSpan.Zero, MinMove = TimeSpan.Zero, DirectionGap = TimeSpan.Zero, VerifyPoll = TimeSpan.FromMilliseconds(15), VerifyAttempts = 2000, IdleHomeTimer = false, ReadInterval = TimeSpan.Zero, SessionIdle = TimeSpan.FromSeconds(5) });
 
         Task<JsonElement> going = PostAsync(rig, "presets/slot:1/go", expected: HttpStatusCode.GatewayTimeout);
 
@@ -266,7 +266,8 @@ public class PtzRoundTwoTests(Xunit.Abstractions.ITestOutputHelper output)
 
         Assert.True(rig.Responder.PtzMoving, "the preset travel never reached the camera");
 
-        // The script's limit runs on the host's clock, which the test moves.
+        // The script's limit runs on the host's clock, which the test moves. So does the limit of one call, set longer here: a call still
+        // on its way when the clock jumps would else run out first, as a camera that does not answer.
         rig.Host.Time.Advance(new PtzOptions().ScriptLimit + TimeSpan.FromSeconds(1));
         JsonElement timedOut = await going;
 
