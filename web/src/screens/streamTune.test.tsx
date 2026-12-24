@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createApiClient, type Fetch } from '../api/client';
@@ -58,6 +58,11 @@ function mainApply(): HTMLElement {
   const button = screen.getAllByRole('button', { name: 'Apply' })[0];
   if (!button) throw new Error('The main stream card has no Apply button');
   return button;
+}
+
+/** The busy delay is a CSS animation; jsdom knows its end by the prefixed name. */
+function pastTheBusyDelay(button: HTMLElement) {
+  fireEvent(button, new Event('webkitAnimationEnd', { bubbles: true }));
 }
 
 const puts = (calls: Call[]) => calls.filter((call) => call.method === 'PUT');
@@ -669,4 +674,108 @@ test('a codec set by hand says so on its stream and the stream can follow the wa
     ),
   ).toBe(true);
   expect(card).toHaveTextContent('Wanted video codecs: H.264 wanted; Refresh sets it.');
+});
+
+test('a first read is a skeleton in each card, with its rows and buttons, and Refresh does not turn', async () => {
+  const { client } = setUp();
+  const [device] = await client.listDevices();
+  if (!device) throw new Error('The mock has no device');
+  vi.spyOn(client, 'getStreamEncoder').mockReturnValue(new Promise(() => undefined));
+  render(
+    <ApiContext value={client}>
+      <StreamTunePanel owner={{ device: device.id }} roles={['main', 'sub']} />
+    </ApiContext>,
+  );
+  for (const title of ['Main stream', 'Sub stream']) {
+    const card = screen.getByRole('region', { name: title });
+    const wait = within(card).getByRole('group', { name: title });
+    expect(wait).toHaveAttribute('aria-busy', 'true');
+    // A label and a value for each row the camera is about to fill.
+    expect(within(wait).getAllByTestId('skeleton-bone').length).toBeGreaterThanOrEqual(10);
+    expect(within(card).getByRole('button', { name: 'Apply' })).toBeDisabled();
+    expect(within(card).getByRole('button', { name: 'Revert' })).toBeDisabled();
+  }
+  // Nobody pressed it: the wait is in the cards, however long it takes.
+  pastTheBusyDelay(screen.getByRole('button', { name: 'Refresh' }));
+  expect(screen.getByRole('button', { name: 'Refresh' })).not.toHaveAttribute('aria-busy');
+});
+
+test('Refresh turns while the reading it asked for is on its way', async () => {
+  const { client } = setUp();
+  const [device] = await client.listDevices();
+  if (!device) throw new Error('The mock has no device');
+  render(
+    <ApiContext value={client}>
+      <StreamTunePanel owner={{ device: device.id }} roles={['main', 'sub']} />
+    </ApiContext>,
+  );
+  expect(await screen.findByRole('combobox', { name: 'Sub stream codec' })).toBeInTheDocument();
+  vi.spyOn(client, 'getStreamEncoder').mockReturnValue(new Promise(() => undefined));
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  // Past the busy delay, a CSS animation's end.
+  pastTheBusyDelay(screen.getByRole('button', { name: 'Refresh' }));
+  expect(screen.getByRole('button', { name: 'Refresh' })).toHaveAttribute('aria-busy', 'true');
+});
+
+test('Refresh does not turn while one stream has answered its first read and the other has not', async () => {
+  const { client } = setUp();
+  const [device] = await client.listDevices();
+  if (!device) throw new Error('The mock has no device');
+  const read = client.getStreamEncoder.bind(client);
+  vi.spyOn(client, 'getStreamEncoder').mockImplementation((owner, role, ...rest) =>
+    role === 'sub' ? new Promise(() => undefined) : read(owner, role, ...rest),
+  );
+  render(
+    <ApiContext value={client}>
+      <StreamTunePanel owner={{ device: device.id }} roles={['main', 'sub']} />
+    </ApiContext>,
+  );
+  expect(await screen.findByRole('combobox', { name: 'Main stream codec' })).toBeInTheDocument();
+  pastTheBusyDelay(screen.getByRole('button', { name: 'Refresh' }));
+  expect(screen.getByRole('button', { name: 'Refresh' })).not.toHaveAttribute('aria-busy');
+});
+
+test('Refresh turns when pressed after every first read failed', async () => {
+  const { client } = setUp();
+  const [device] = await client.listDevices();
+  if (!device) throw new Error('The mock has no device');
+  const reads = vi.spyOn(client, 'getStreamEncoder').mockRejectedValue(new Error('no answer'));
+  render(
+    <ApiContext value={client}>
+      <StreamTunePanel owner={{ device: device.id }} roles={['main', 'sub']} />
+    </ApiContext>,
+  );
+  expect(await screen.findByText('Not read from the camera.')).toBeInTheDocument();
+  reads.mockReturnValue(new Promise(() => undefined));
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  pastTheBusyDelay(screen.getByRole('button', { name: 'Refresh' }));
+  expect(screen.getByRole('button', { name: 'Refresh' })).toHaveAttribute('aria-busy', 'true');
+});
+
+test('an edit cannot be applied while its card is a skeleton', async () => {
+  const { client } = setUp();
+  const [device] = await client.listDevices();
+  if (!device) throw new Error('The mock has no device');
+  render(
+    <ApiContext value={client}>
+      <StreamTunePanel owner={{ device: device.id }} roles={['main']} />
+    </ApiContext>,
+  );
+  await userEvent.click(await screen.findByRole('combobox', { name: 'Main stream codec' }));
+  const other = screen
+    .getAllByRole('option')
+    .find(
+      (option) =>
+        option.getAttribute('aria-selected') !== 'true' &&
+        option.getAttribute('aria-disabled') !== 'true',
+    );
+  if (!other) throw new Error('The mock offers one codec only');
+  await userEvent.click(other);
+  const card = screen.getByRole('region', { name: 'Main stream' });
+  expect(within(card).getByRole('button', { name: 'Apply' })).toBeEnabled();
+  vi.spyOn(client, 'getStreamEncoder').mockReturnValue(new Promise(() => undefined));
+  await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  expect(within(card).getByRole('group', { name: 'Main stream' })).toHaveAttribute('aria-busy');
+  expect(within(card).getByRole('button', { name: 'Apply' })).toBeDisabled();
+  expect(within(card).getByRole('button', { name: 'Revert' })).toBeDisabled();
 });
