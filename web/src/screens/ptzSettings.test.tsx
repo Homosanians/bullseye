@@ -40,9 +40,6 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-// A camera panel is a large render: under a loaded machine (CI beside other suites) a test of it can run past 15 s, so the budget is 30 s.
-vi.setConfig({ testTimeout: 30_000 });
-
 const AXES = ['Swap up/down with left/right', 'Invert left and right', 'Invert up and down'];
 
 async function openCamera(

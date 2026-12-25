@@ -8,8 +8,6 @@ import type { Device, Me } from '../../api/types';
 import { ADMIN_ME, AsAdmin } from '../../test/asAdmin';
 import { CameraNotificationRows } from './CameraNotifications';
 
-vi.setConfig({ testTimeout: 20_000 });
-
 const VIEWER: Me = { ...ADMIN_ME, id: 'ann', name: 'Ann', isAdmin: false };
 
 afterEach(() => {

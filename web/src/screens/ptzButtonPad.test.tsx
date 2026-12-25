@@ -52,7 +52,6 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-vi.setConfig({ testTimeout: 15_000 });
 const LATE = { timeout: 5000 };
 
 // A button or a key starts slow (`RAMP_START` of its speed): a tap is a small step.

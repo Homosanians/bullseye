@@ -22,8 +22,6 @@ vi.mock('../settings/CameraPanel', () => ({
   },
 }));
 
-vi.setConfig({ testTimeout: 20_000 });
-
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
   return () => {

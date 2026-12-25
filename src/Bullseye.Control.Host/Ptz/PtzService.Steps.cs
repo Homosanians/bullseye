@@ -688,6 +688,16 @@ public sealed partial class PtzService
         }
 
         GiveUp(id, late, mayStillLand);
+        try
+        {
+            // Its connection closes a moment after it is given up on: until its call is over, the camera may still serve nothing else.
+            await late.Sending.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Given up on, as asked: its call is over.
+        }
+
         if (seen is null)
         {
             (seen, by) = await PositionNowAsync(id, ptz, caps, before.Position!.Value, cancellationToken).ConfigureAwait(false);

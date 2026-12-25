@@ -68,7 +68,6 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-vi.setConfig({ testTimeout: 15_000 });
 const LATE = { timeout: 5000 };
 
 /**

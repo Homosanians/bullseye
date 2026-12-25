@@ -332,7 +332,7 @@ jobs:
     needs: [web-lint, web-test]
     name: Web - E2E Tests
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: web

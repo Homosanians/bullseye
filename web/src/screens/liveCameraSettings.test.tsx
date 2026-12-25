@@ -33,8 +33,6 @@ import { ZoneStageHost } from './zones/zoneStage';
  * box gives `gate` an alert zone "Gate" and an exclusion zone "Street"; `yard` has PTZ.
  */
 
-vi.setConfig({ testTimeout: 20_000 });
-
 function subscribe(onChange: () => void) {
   window.addEventListener('hashchange', onChange);
   return () => {

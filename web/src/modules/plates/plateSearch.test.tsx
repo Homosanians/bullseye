@@ -18,8 +18,6 @@ import { fakeSockets } from '../../video/fakes';
  * made up.
  */
 
-vi.setConfig({ testTimeout: 30_000 });
-
 const NOW = Date.now();
 const area = AREAS.find((one) => one.id === 'events') as Area;
 
