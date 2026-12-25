@@ -53,6 +53,11 @@ public sealed partial class OnvifResponder
             }
             finally
             {
+                if (PtzState.Behaviour.HeldMoveCloses > TimeSpan.Zero)
+                {
+                    await Task.Delay(PtzState.Behaviour.HeldMoveCloses, Clock, CancellationToken.None).ConfigureAwait(false);
+                }
+
                 // The caller closed the connection: the camera's service is free again.
                 Interlocked.CompareExchange(ref _heldMove, null, held);
                 held.TrySetResult();
