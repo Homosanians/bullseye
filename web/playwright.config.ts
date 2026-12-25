@@ -10,6 +10,10 @@ export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
+  // How long a test may take, and how long one look at the page waits: each finds a page that hangs, and says nothing of
+  // speed. The pull requests' runner takes more than twice as long as main's.
+  timeout: 90_000,
+  expect: { timeout: 20_000 },
   // A test that passes only on a second try is a failing test.
   retries: 0,
   reporter: [['list'], ['html', { open: 'never' }]],
