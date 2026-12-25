@@ -16,6 +16,11 @@ public sealed record DownloadProgress(long Done, long Total);
 /// <param name="Ended">Null while it runs; then one of <see cref="LinkEnds"/>, or the <see cref="LibraryOutcome"/> that refused the file.</param>
 public sealed record LinkProgress(long Done, long? Total, string? Ended);
 
+/// <summary>How long a download may take.</summary>
+/// <param name="Whole">In all, from the request to the last byte.</param>
+/// <param name="Silence">With nothing coming: the answer itself, or the next bytes of the file.</param>
+public sealed record ModelDownloadLimits(TimeSpan Whole, TimeSpan Silence);
+
 /// <summary>How the download of a link can end, beside what the library itself refuses. Codes, never prose.</summary>
 public static class LinkEnds
 {
@@ -70,7 +75,7 @@ public sealed class ModelDownloads : IDisposable
     private readonly Dictionary<string, Running> _links = new(StringComparer.Ordinal);
 
     /// <param name="handler">How the address is fetched: the platform's own in the host, a stand-in in a test.</param>
-    public ModelDownloads(ModelLibrary library, HttpMessageHandler handler, IAuditLog? audit, ILogger logger)
+    public ModelDownloads(ModelLibrary library, HttpMessageHandler handler, IAuditLog? audit, ILogger logger, ModelDownloadLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(handler);

@@ -21,12 +21,20 @@ internal sealed class ModelSourceStub : HttpMessageHandler
     /// <summary>Addresses that answer as a web page.</summary>
     public HashSet<Uri> Pages { get; } = [];
 
+    /// <summary>Addresses that take the request and never answer it.</summary>
+    public HashSet<Uri> Silent { get; } = [];
+
     /// <summary>Every address asked for, in order.</summary>
     public IReadOnlyList<Uri> Asked => [.. _asked];
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         _asked.Enqueue(request.RequestUri!);
+        if (Silent.Contains(request.RequestUri!))
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+
         HttpResponseMessage response = Holding.TryGetValue(request.RequestUri!, out byte[]? first)
             ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new HoldingStream(first)) }
             : Files.TryGetValue(request.RequestUri!, out byte[]? bytes)
@@ -38,7 +46,7 @@ internal sealed class ModelSourceStub : HttpMessageHandler
         }
 
         response.RequestMessage = request;
-        return Task.FromResult(response);
+        return response;
     }
 
     /// <summary>Gives its bytes, then waits until the reader gives up.</summary>

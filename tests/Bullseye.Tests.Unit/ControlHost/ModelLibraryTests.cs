@@ -14,6 +14,7 @@ using Bullseye.Control.Host.Store;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Bullseye.Tests.Unit.ControlHost;
 
@@ -688,6 +689,9 @@ public sealed class ModelLibraryTests : IDisposable
     [InlineData("https://name:word@example.com/yard.onnx", "BadLink")]
     [InlineData("yard.onnx", "BadLink")]
     [InlineData("", "BadLink")]
+    // The formats models are mostly shared in: told at once, not after the whole file has come.
+    [InlineData("https://example.com/yard.pt", "NotOnnx")]
+    [InlineData("https://huggingface.co/o/r/blob/main/model.SAFETENSORS?download=true", "NotOnnx")]
     public async Task A_link_that_is_not_a_plain_https_address_is_refused_and_never_asked_for(string link, string reason)
     {
         var source = new ModelSourceStub();
@@ -768,6 +772,93 @@ public sealed class ModelLibraryTests : IDisposable
         Assert.Empty(Directory.GetFiles(Path.Combine(host.DataDirectory, "models")));
     }
 
+    [Fact]
+    public async Task A_model_added_while_another_of_its_name_is_on_its_way_keeps_its_file()
+    {
+        using ModelLibrary library = Library();
+        using var late = new GatedStream([9, 9, 9, 9]);
+        Task<(LibraryOutcome Outcome, string? Sha256)> second = library.AddCustomAsync("my-yard", "yolo", late, CancellationToken.None);
+
+        (LibraryOutcome first, _) = await library.AddCustomAsync("my-yard", "yolo", new MemoryStream(CustomBytes), CancellationToken.None);
+        late.Open();
+
+        Assert.Equal(LibraryOutcome.Done, first);
+        Assert.Equal(LibraryOutcome.Taken, (await second).Outcome);
+        Assert.True(library.Find("my-yard")?.Present, "the first model lost its file");
+        string kept = Assert.Single(Directory.GetFiles(_directory, "*.onnx"));
+        Assert.Equal(CustomBytes, await File.ReadAllBytesAsync(kept));
+    }
+
+    [Fact]
+    public async Task A_link_that_never_answers_or_goes_on_without_end_is_given_up()
+    {
+        using ModelLibrary library = Library();
+        var source = new ModelSourceStub();
+        source.Silent.Add(new Uri("https://example.com/silent.onnx"));
+        source.Holding[new Uri("https://example.com/endless.onnx")] = CustomBytes;
+        using (var quiet = new ModelDownloads(library, source, null, NullLogger.Instance, new ModelDownloadLimits(Whole: TimeSpan.FromMinutes(5), Silence: TimeSpan.FromMilliseconds(100))))
+        {
+            Assert.Equal("NoAnswer", await EndOf(quiet, "https://example.com/silent.onnx"));
+        }
+
+        using (var whole = new ModelDownloads(library, source, null, NullLogger.Instance, new ModelDownloadLimits(Whole: TimeSpan.FromMilliseconds(100), Silence: TimeSpan.FromMinutes(5))))
+        {
+            Assert.Equal("CutOff", await EndOf(whole, "https://example.com/endless.onnx"));
+        }
+
+        Assert.Empty(Directory.Exists(_directory) ? Directory.GetFiles(_directory) : []);
+    }
+
+    [Fact]
+    public async Task A_link_into_the_server_s_own_network_says_so()
+    {
+        using ModelLibrary library = Library();
+        using var downloads = new ModelDownloads(library, ModelDownloads.PlatformHandler(), null, NullLogger.Instance);
+
+        Assert.Equal("NotPublic", await EndOf(downloads, "https://localhost/yard.onnx"));
+    }
+
+    [Fact]
+    public async Task How_a_link_ended_is_still_told_once_another_was_asked_for()
+    {
+        using ModelLibrary library = Library();
+        var source = new ModelSourceStub();
+        source.Files[new Uri("https://example.com/yard.onnx")] = CustomBytes;
+        using var downloads = new ModelDownloads(library, source, null, NullLogger.Instance);
+        Assert.Equal("Done", await EndOf(downloads, "https://example.com/yard.onnx"));
+
+        Assert.Equal("NoAnswer", await EndOf(downloads, "https://example.com/gone.onnx", "other"));
+
+        Assert.Equal("Done", downloads.Link("my-yard")?.Ended);
+    }
+
+    /// <summary>Asks for a link and waits for how it ended.</summary>
+    private static async Task<string?> EndOf(ModelDownloads downloads, string link, string name = "my-yard")
+    {
+        Assert.Equal(LibraryOutcome.Done, downloads.StartLink(name, "yolo", new Uri(link), inForce: null, new AuditEntry(AuditActions.ModelChanged, "done", "user", null, null, null, name, "test", null)));
+        for (int tries = 0; downloads.Link(name)?.Ended is null; tries++)
+        {
+            Assert.True(tries < 600, "The download did not end.");
+            await Task.Delay(50);
+        }
+
+        return downloads.Link(name)?.Ended;
+    }
+
+    /// <summary>A body that gives nothing until it is opened.</summary>
+    private sealed class GatedStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        private readonly TaskCompletionSource _open = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Open() => _open.SetResult();
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await _open.Task.WaitAsync(cancellationToken);
+            return await base.ReadAsync(buffer, cancellationToken);
+        }
+    }
+
     [Theory]
     [InlineData("https://github.com/o/r/blob/main/a/m.onnx", "https://github.com/o/r/raw/main/a/m.onnx")]
     [InlineData("https://huggingface.co/o/r/blob/main/m.onnx", "https://huggingface.co/o/r/resolve/main/m.onnx")]
@@ -778,6 +869,12 @@ public sealed class ModelLibraryTests : IDisposable
 
     [Theory]
     [InlineData("127.0.0.1", false)]
+    // An IPv4 address carried in an IPv6 one (NAT64, 6to4) is what it carries.
+    [InlineData("64:ff9b::a9fe:a9fe", false)]
+    [InlineData("64:ff9b::808:808", true)]
+    [InlineData("2002:a9fe:a9fe::1", false)]
+    [InlineData("2002:808:808::1", true)]
+    [InlineData("64:ff9b:1::808:808", false)]
     [InlineData("10.1.2.3", false)]
     [InlineData("172.20.0.1", false)]
     [InlineData("192.168.1.1", false)]
