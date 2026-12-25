@@ -1399,7 +1399,9 @@ function CustomModelDialog({
               type="button"
               variant="primary"
               block
-              disabled={(from === 'file' ? file === null : link.trim() === '') || name.trim() === ''}
+              disabled={
+                (from === 'file' ? file === null : link.trim() === '') || name.trim() === ''
+              }
               busy={busy === 'upload'}
               saveFailure={failures.of('upload')}
               onClick={() => {

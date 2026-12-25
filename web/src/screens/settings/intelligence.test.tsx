@@ -1013,6 +1013,27 @@ test('a custom model comes from a link, its figure on the button, then waits for
   );
 }, 20_000);
 
+test('a link that opens a web page says so on the button, and can be put right', async () => {
+  window.location.hash = '#/settings/intelligence/models';
+  const user = userEvent.setup();
+  renderPage();
+  const library = await screen.findByRole('region', { name: 'Models' });
+  await user.click(await within(library).findByRole('button', { name: 'Add a custom model' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add a custom model' });
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'my-yard');
+  await user.click(within(dialog).getByRole('radio', { name: 'From a link' }));
+  const field = within(dialog).getByRole('textbox', { name: 'Link to the ONNX file' });
+  await user.type(field, 'https://example.com/models');
+  const download = within(dialog).getByRole('button', { name: 'Download' });
+  await user.click(download);
+  await waitFor(() => {
+    expect(download).toHaveAttribute('title', 'The link opens a web page, not a model file.');
+  });
+  expect(download).toBeEnabled();
+  expect(field).toBeEnabled();
+  expect(field).toHaveValue('https://example.com/models');
+});
+
 test('closing the dialog stops the download of a link', async () => {
   window.location.hash = '#/settings/intelligence/models';
   const user = userEvent.setup();

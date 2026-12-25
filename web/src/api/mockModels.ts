@@ -403,7 +403,13 @@ export function createMockModels(env: MockModelsEnv) {
         if (find(name)) return refused('Taken');
         const why = mayAdd(name, request.family);
         if (why !== null) return why;
-        links.set(name, { state: 'downloading', done: 0, total: LINK_BYTES, reason: null });
+        // An address that is no .onnx file answers with a web page, as a repository's front page does.
+        links.set(
+          name,
+          new URL(request.url).pathname.endsWith('.onnx')
+            ? { state: 'downloading', done: 0, total: LINK_BYTES, reason: null }
+            : { state: 'failed', done: 0, total: null, reason: 'NotAFile' },
+        );
         linkFamily.set(name, request.family);
         return { kind: 'ok' as const, status: 202 as const, body: undefined };
       }),
