@@ -4,7 +4,7 @@ title: Model library
 
 The **Models** tab of **Settings › Intelligence** lists the models this server can run: the detector
 models, and the models the modules use. Only the model that comes with Bullseye is ready at first;
-you install any other there, see [Installing the models](plates.md#installing-the-models). This page
+you install any other there, and a module's models also come when you switch it on. This page
 explains which models there are, how a module's choice of model works, what happens to search when
 you switch, and why some models cannot be removed.
 
@@ -44,9 +44,9 @@ settings, else the one partly installed, else the first in the list. To use anot
 **Stop** and install that one here: a module's models are listed here once it is on.
 
 While the models come, the module's tab shows how far they are, with **Stop**. A model that arrived
-before you stopped stays installed. If the server's disk has no room for all of them, none is
-started. A download that failed says why, and the same button tries again. The server needs internet
-access for this; without it, upload each file here instead.
+before you stopped stays installed. Switching the module off does not stop the download. If the server's disk has no room for all of them, none is
+started. A download that failed says why, and the same button tries again. When the models changed since the page showed their
+size, Bullseye downloads nothing and shows the new size. The server needs internet access for this; without it, upload each file here instead.
 
 An administrator can also add a detector model of their own with **Add a custom model**: an ONNX
 file in a YOLO or DETR output format, of at most 512 MB, tried once on a picture from one of your

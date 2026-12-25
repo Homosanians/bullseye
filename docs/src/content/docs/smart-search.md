@@ -61,11 +61,11 @@ was switched on another way, or the download was stopped or failed, Bullseye say
 
 - **The switch** on the **Smart search** tab shows **Needs models**, with a sentence naming what is
   missing ("Smart search needs its text model.", or how many models when more than one is missing)
-  and a **Download** button with the size. The link beside it, **See it in the model library**, opens the **Models** tab at the Smart search
-  group, where a set's row has **Install both**, or **Install the missing part** when its image
-  model is already there. Plates work the same way: every module names the models it lacks and
-  links to them.
-- **Search** with a sentence shows "Smart search needs its text model." with the same link. The
+  and a **Download** button with the size. The link beside it, **See it in the model library**,
+  opens the **Models** tab at the Smart search group, where a set's row has **Install both**, or
+  **Install the missing part** when its image model is already there. Plates work the same way:
+  every module names the models it lacks and links to them.
+- **Search** with a sentence shows "Smart search needs its text model." with a link there. The
   results are what your other filters match, newest first and not ranked.
 
 The text model is the one that reads the sentences you search with. Without it nothing can be

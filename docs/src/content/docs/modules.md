@@ -39,13 +39,15 @@ A module's tab, from the top:
     gets them; the link under the switch leads to the **Models** tab of **Settings › Intelligence**.
   - **Downloading:** its models are on their way. The tab shows how far they are, with **Stop**.
 
-  Switching a module on also downloads its models: before you save, the line under the switch says
-  how much that is. See [Model library](./models.md).
   - **Coming later:** a module marked as not ready yet. Its switch stays off; no module is marked
     this way at present.
   - **No worker can run this:** no machine of this installation has the hardware it needs; the note says
     which.
   - **Failed:** its manifest did not pass Bullseye's checks; the tab says why.
+
+  Switching a module on also downloads its models: before you save, the line under the switch says
+  how much that is. Switching it off while they come does not stop the download; **Stop** does. See
+  [Model library](./models.md).
 - **Cameras** picks the cameras it runs on: **All cameras**, or some of them. A camera the module
   runs on also has a block of the module's rows in its own panel, in the **Detection** group: its
   switch first, then the values that camera may have of its own. A camera the module does not run
@@ -79,8 +81,7 @@ kept for when the module is switched on again.
 
 ### Face recognition
 
-Face recognition can be switched on once its model files are uploaded in the **Model library**
-(they have no public address). Its tab, its settings, who sees named people, the Faces screen,
+Switching face recognition on downloads its models, as for any module. Its tab, its settings, who sees named people, the Faces screen,
 calibration, face lists, how long face data is kept, deleting a person and the jurisdiction
 presets are on [Face recognition](./faces.md).
 
