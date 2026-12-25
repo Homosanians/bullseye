@@ -225,7 +225,7 @@ test('a run shows its progress as it goes', async () => {
     { timeout: 15_000 },
   );
   expect(within(runs).getByText('Running')).toBeInTheDocument();
-}, 20_000);
+});
 
 test('a running run can be cancelled, and the hours of older versions are read again', async () => {
   let staleRead = 0;
@@ -304,7 +304,7 @@ test('a running run that ends off the first page stays in the list with its new 
     { timeout: 15_000 },
   );
   expect(within(runs).queryByText('Running')).toBeNull();
-}, 20_000);
+});
 
 test('the runs show the newest first, Load more adds older ones and goes at the end', async () => {
   const span = {
@@ -459,7 +459,7 @@ test('a model installed on Intelligence reads the modules again, so Needs models
     expect(within(row).queryByText('Needs models')).toBeNull();
   });
   expect(within(row).getByText('All')).toBeInTheDocument();
-}, 25_000);
+});
 
 test('a module switched on before it became unavailable is not offered for re-analysis', async () => {
   // Seen on a real server: faces stored on, no face model in the catalogue; the box answers 409.

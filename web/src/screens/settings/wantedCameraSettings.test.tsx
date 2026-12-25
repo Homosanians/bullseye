@@ -33,8 +33,6 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-vi.setConfig({ testTimeout: 15_000 });
-
 function renderBox() {
   const calls: string[] = [];
   const box = createMockControlPlane(Date.now());

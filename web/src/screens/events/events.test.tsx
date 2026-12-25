@@ -22,8 +22,6 @@ import { cssClass } from '../../test/cssClass';
 import filterStyles from '../../filters/filters.module.css';
 import eventsStyles from './events.module.css';
 
-vi.setConfig({ testTimeout: 20_000 });
-
 vi.mock('../search/searchZone', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../search/searchZone')>()),
   searchZone: () => 'UTC',

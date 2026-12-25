@@ -18,8 +18,6 @@ import { useModuleConditionWords } from '../conditions';
  * in words). Contributed by the module: offered only while it is on.
  */
 
-vi.setConfig({ testTimeout: 20_000 });
-
 interface Write {
   method: string;
   path: string;

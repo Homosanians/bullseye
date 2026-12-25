@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useSyncExternalStore } from 'react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, test } from 'vitest';
 import { createApiClient, type Fetch } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
@@ -11,8 +11,6 @@ import { Settings } from '../Settings';
  * The camera health thresholds (`health.*`) on Settings › Notifications, and a camera's own five on
  * its Notifications tab: the two about cameras going down together are the whole box's.
  */
-
-vi.setConfig({ testTimeout: 20_000 });
 
 afterEach(() => {
   window.location.hash = '';

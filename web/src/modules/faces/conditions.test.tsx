@@ -16,8 +16,6 @@ import manifest from './manifest.json';
  * made up ("Person A", "Person B").
  */
 
-vi.setConfig({ testTimeout: 30_000 });
-
 afterEach(() => {
   cleanup();
 });

@@ -192,7 +192,7 @@ test('the threshold says which calibration rule applies: a raise, or how many mo
   expect(within(settingsCard()).getByText('Not calibrated yet')).toBeInTheDocument();
   // Never a promise of "under 1 in 100" the bound does not hold.
   expect(within(settingsCard()).queryByText(/1 in 100/)).toBeNull();
-}, 30_000);
+});
 
 test('with no raise, the note says how many more confirmed matches a lowering needs', async () => {
   window.location.hash = '#/settings/intelligence/faces';
@@ -219,7 +219,7 @@ test('with no raise, the note says how many more confirmed matches a lowering ne
     ),
   ).toBeInTheDocument();
   expect(within(settingsCard()).queryByText('Not calibrated yet')).toBeNull();
-}, 30_000);
+});
 
 test('the threshold row says when the threshold in force was calibrated', async () => {
   window.location.hash = '#/settings/intelligence/faces';
@@ -244,7 +244,7 @@ test('the threshold row says when the threshold in force was calibrated', async 
   expect(said).toHaveTextContent(`Calibrated on ${formatDate(at)}`);
   expect(within(settingsCard()).queryByText('Not calibrated yet')).toBeNull();
   expect(within(settingsCard()).queryByRole('button', { name: /^Accept/ })).toBeNull();
-}, 30_000);
+});
 
 test('a lowering the calibration proposes is said, as a raise is', async () => {
   window.location.hash = '#/settings/intelligence/faces';
@@ -267,7 +267,7 @@ test('a lowering the calibration proposes is said, as a raise is', async () => {
     await within(settingsCard()).findByText('Lower to 23% suggested', undefined, NOTE_WAIT),
   ).toBeInTheDocument();
   expect(within(settingsCard()).getByRole('button', { name: 'Accept 23%' })).toBeEnabled();
-}, 30_000);
+});
 
 test('accepting a proposal sets the threshold at once, and the next Save goes on from it', async () => {
   const user = userEvent.setup();
@@ -335,7 +335,7 @@ test('accepting a proposal sets the threshold at once, and the next Save goes on
     expect(await globalValue('faces.min_size')).toBe(90);
   });
   expect(await globalValue('faces.match_threshold')).toBe(0.35);
-}, 30_000);
+});
 
 test('after an ordinary Save at the proposed value, the note reads the calibration again', async () => {
   const user = userEvent.setup();
@@ -365,7 +365,7 @@ test('after an ordinary Save at the proposed value, the note reads the calibrati
     { timeout: 10_000 },
   );
   expect(within(settingsCard()).queryByText('Raise to 35% suggested')).toBeNull();
-}, 30_000);
+});
 
 test('a calibrated threshold changed by hand since says so, not Calibrated on', async () => {
   window.location.hash = '#/settings/intelligence/faces';
@@ -384,7 +384,7 @@ test('a calibrated threshold changed by hand since says so, not Calibrated on', 
   });
   expect(await screen.findByText('Set by hand', undefined, NOTE_WAIT)).toBeInTheDocument();
   expect(within(settingsCard()).queryByText(/^Calibrated on /)).toBeNull();
-}, 30_000);
+});
 
 test('the threshold says "Not calibrated yet" on the faces tab only, as its note', async () => {
   const user = userEvent.setup();
@@ -429,7 +429,7 @@ test('faces tab draws middle tier as a choice: Automatic, On, Off', async () => 
     },
     { timeout: 5000 },
   );
-}, 30_000);
+});
 
 test('face vectors row: kept for 14 days, 0 to 3650, and unknown faces stay undrawn', async () => {
   window.location.hash = '#/settings/intelligence/faces';

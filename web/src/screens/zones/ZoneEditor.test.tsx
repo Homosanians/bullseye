@@ -31,8 +31,6 @@ import { PICTURE_LATE, pictureWords, wakeText, ZONE_PICTURE_WAIT_MS } from './Zo
  * none, and `yard` has PTZ.
  */
 
-vi.setConfig({ testTimeout: 20_000 });
-
 const VIEWER = {
   ...ADMIN_ME,
   id: 'ann',

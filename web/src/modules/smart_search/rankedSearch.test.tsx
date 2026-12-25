@@ -21,8 +21,6 @@ import { fakeSockets } from '../../video/fakes';
  * white car parked on the Dune.
  */
 
-vi.setConfig({ testTimeout: 30_000 });
-
 const NOW = Date.parse('2026-11-15T12:00:00Z');
 const HOUR = 3_600_000;
 const area = AREAS.find((one) => one.id === 'events') as Area;

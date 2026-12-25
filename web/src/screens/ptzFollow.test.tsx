@@ -61,7 +61,6 @@ afterEach(() => {
   forgetFollowRules();
 });
 
-vi.setConfig({ testTimeout: 15_000 });
 const LATE = { timeout: 5000 };
 
 /** A user who is no admin, holding `permissions`. */
