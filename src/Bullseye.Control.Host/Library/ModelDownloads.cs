@@ -10,6 +10,13 @@ namespace Bullseye.Control.Host.Library;
 /// <summary>How a download stands: the bytes so far of the catalogue's size.</summary>
 public sealed record DownloadProgress(long Done, long Total);
 
+/// <summary>How what a module still needs installed stands: its models as one download.</summary>
+/// <param name="Size">The bytes of all of them. While it runs, those that arrived already are counted, so the share done never goes back.</param>
+/// <param name="Done">The bytes so far; 0 while it does not run.</param>
+/// <param name="Models">How many models it is.</param>
+/// <param name="Failed">Why the last download of one of them failed: one of <see cref="LinkEnds"/> or a <see cref="LibraryOutcome"/>; null while it runs, when the admin stopped it, and when none did.</param>
+public sealed record GroupProgress(long Size, long Done, int Models, bool Running, string? Failed);
+
 /// <summary>How the download of a link stands.</summary>
 /// <param name="Done">The bytes so far.</param>
 /// <param name="Total">The file's size, when the source says it.</param>
@@ -56,7 +63,7 @@ public enum DownloadStart
 
 /// <summary>
 /// The downloads of the model library. One runs only when an admin asks (<see cref="Start"/>): nothing here
-/// runs at start, on a setting change or on a schedule. A catalogue model's address is the catalogue's, never the request's; a custom model's
+/// runs at start, on a setting change or on a schedule; a module's models come together (<see cref="StartGroup"/>), asked for as one. A catalogue model's address is the catalogue's, never the request's; a custom model's
 /// is the link its admin gave (<see cref="StartLink"/>). Either is https, reaches public addresses only, and a redirect is followed only to https. The file is written aside and checked by <see cref="ModelLibrary.InstallAsync"/> before it is kept; one that
 /// differs is deleted. The outcome is audited with the admin who asked. One download per model at a time.
 /// </summary>
@@ -73,14 +80,22 @@ public sealed class ModelDownloads : IDisposable
     private readonly IAuditLog? _audit;
     private readonly ILogger _logger;
     private readonly ModelDownloadLimits _limits;
+    private readonly Func<long, bool> _hasRoom;
     private readonly ConcurrentDictionary<string, Running> _running = new(StringComparer.Ordinal);
+
+    /// <summary>Why the last download of a catalogue model failed, until it is asked for again: a code, never prose.</summary>
+    private readonly ConcurrentDictionary<string, string> _failed = new(StringComparer.Ordinal);
+
+    /// <summary>The models each module's last download was asked for, by module: what its progress is counted over.</summary>
+    private readonly ConcurrentDictionary<string, IReadOnlyList<CatalogueModel>> _groups = new(StringComparer.Ordinal);
 
     /// <summary>The links asked for, by the custom model's name: those that run, and how the last ones ended. Locked on itself.</summary>
     private readonly Dictionary<string, Running> _links = new(StringComparer.Ordinal);
 
     /// <param name="handler">How the address is fetched: the platform's own in the host, a stand-in in a test.</param>
     /// <param name="limits">How long a download may take; the usual limits when null.</param>
-    public ModelDownloads(ModelLibrary library, HttpMessageHandler handler, IAuditLog? audit, ILogger logger, ModelDownloadLimits? limits = null)
+    /// <param name="hasRoom">Whether the disk has room for so many bytes; the library's own look at it (<see cref="ModelLibrary.HasRoomFor"/>) when null.</param>
+    public ModelDownloads(ModelLibrary library, HttpMessageHandler handler, IAuditLog? audit, ILogger logger, ModelDownloadLimits? limits = null, Func<long, bool>? hasRoom = null)
     {
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(handler);
@@ -89,6 +104,7 @@ public sealed class ModelDownloads : IDisposable
         _audit = audit;
         _logger = logger;
         _limits = limits ?? DefaultLimits;
+        _hasRoom = hasRoom ?? library.HasRoomFor;
         // Bounded by the limits, which hold for the file as well as for the answer.
         _http = new HttpClient(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
     }
@@ -216,7 +232,7 @@ public sealed class ModelDownloads : IDisposable
             return DownloadStart.Present;
         }
 
-        if (!_library.HasRoomFor(entry.Model.Size + StillToCome()))
+        if (!_hasRoom(entry.Model.Size + StillToCome()))
         {
             return DownloadStart.NoSpace;
         }
@@ -227,9 +243,94 @@ public sealed class ModelDownloads : IDisposable
             return DownloadStart.Running;
         }
 
+        _failed.TryRemove(name, out _);
         running.Work = System.Threading.Tasks.Task.Run(() => RunAsync(name, source, running, audit));
         return DownloadStart.Started;
     }
+
+    /// <summary>
+    /// Starts the download of all the models a module still needs (<see cref="ModelUsage.ToInstall"/>), for the admin who asked. None is begun
+    /// when one of them has no address, or when the disk has no room for all of them.
+    /// </summary>
+    /// <param name="audit">The entry for each model, by its name.</param>
+    public DownloadStart StartGroup(string module, IReadOnlyList<CatalogueModel> needed, Func<string, AuditEntry> audit)
+    {
+        ArgumentNullException.ThrowIfNull(needed);
+        ArgumentNullException.ThrowIfNull(audit);
+        CatalogueModel[] toStart = [.. needed.Where(model => !_running.ContainsKey(model.Name))];
+        if (toStart.Length == 0)
+        {
+            return needed.Count == 0 ? DownloadStart.Present : DownloadStart.Running;
+        }
+
+        if (toStart.Any(model => model.Source is null))
+        {
+            return DownloadStart.NoSource;
+        }
+
+        if (!_hasRoom(toStart.Sum(model => model.Size) + StillToCome()))
+        {
+            foreach (CatalogueModel model in toStart)
+            {
+                _failed[model.Name] = nameof(LibraryOutcome.NoSpace);
+            }
+
+            return DownloadStart.NoSpace;
+        }
+
+        _groups[module] = needed;
+        DownloadStart[] starts = [.. toStart.Select(model => Start(model.Name, audit(model.Name)))];
+        return starts.Any(start => start is DownloadStart.Started or DownloadStart.Running) ? DownloadStart.Started : starts[0];
+    }
+
+    /// <summary>How what a module still needs stands; null when it needs nothing, or a model of it can only be uploaded.</summary>
+    /// <param name="needed">What it still needs (<see cref="ModelUsage.ToInstall"/>).</param>
+    public GroupProgress? Group(string module, IReadOnlyList<CatalogueModel> needed)
+    {
+        ArgumentNullException.ThrowIfNull(needed);
+        IReadOnlyList<CatalogueModel> models = Members(module, needed);
+        long done = 0;
+        bool runs = false;
+        foreach (CatalogueModel model in models)
+        {
+            if (_running.TryGetValue(model.Name, out Running? running))
+            {
+                runs = true;
+                done += Interlocked.Read(ref running.Done);
+            }
+            else if (!needed.Any(one => one.Name == model.Name))
+            {
+                done += model.Size;
+            }
+        }
+
+        if (runs)
+        {
+            return new GroupProgress(models.Sum(model => model.Size), done, models.Count, true, null);
+        }
+
+        return needed.Count == 0 || needed.Any(model => model.Source is null)
+            ? null
+            : new GroupProgress(needed.Sum(model => model.Size), 0, needed.Count, false,
+                needed.Select(model => _failed.GetValueOrDefault(model.Name)).FirstOrDefault(reason => reason is not null));
+    }
+
+    /// <summary>Stops the downloads of what a module needs that run; false when none does. The models that arrived stay.</summary>
+    public bool CancelGroup(string module, IReadOnlyList<CatalogueModel> needed)
+    {
+        ArgumentNullException.ThrowIfNull(needed);
+        bool any = false;
+        foreach (CatalogueModel model in Members(module, needed))
+        {
+            any |= Cancel(model.Name);
+        }
+
+        return any;
+    }
+
+    /// <summary>The models its download is counted over: those asked for together while one of them still comes, else what it needs now.</summary>
+    private IReadOnlyList<CatalogueModel> Members(string module, IReadOnlyList<CatalogueModel> needed) =>
+        _groups.TryGetValue(module, out IReadOnlyList<CatalogueModel>? group) && group.Any(model => _running.ContainsKey(model.Name)) ? group : needed;
 
     /// <summary>Stops a running download; its partial file is deleted.</summary>
     public bool Cancel(string name)
@@ -282,7 +383,7 @@ public sealed class ModelDownloads : IDisposable
             return may;
         }
 
-        if (!_library.HasRoomFor(StillToCome()))
+        if (!_hasRoom(StillToCome()))
         {
             return LibraryOutcome.NoSpace;
         }
@@ -351,6 +452,11 @@ public sealed class ModelDownloads : IDisposable
                     LibraryOutcome.TooLarge => new Ended(nameof(LibraryOutcome.TooLarge), "refused: the file is larger than the catalogue's and was deleted"),
                     LibraryOutcome other => new Ended(other.ToString(), "refused: " + other),
                 }).ConfigureAwait(false);
+            // Kept before it stops running, so nobody reads that it ended without reading why.
+            if (ended.Code is not (LinkEnds.Done or LinkEnds.Stopped))
+            {
+                _failed[name] = ended.Code;
+            }
         }
         finally
         {
@@ -376,7 +482,7 @@ public sealed class ModelDownloads : IDisposable
             }
 
             running.Total = headers.ContentLength ?? 0;
-            if (!_library.HasRoomFor(StillToCome()))
+            if (!_hasRoom(StillToCome()))
             {
                 return new Ended(nameof(LibraryOutcome.NoSpace), "refused: " + LibraryOutcome.NoSpace);
             }

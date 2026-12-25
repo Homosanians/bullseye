@@ -551,7 +551,7 @@ public static class ModelsApi
     private static void Audit(HttpContext context, string description, string target, bool done) =>
         context.Record(context.Audit(AuditActions.ModelChanged, description, outcome: done ? "done" : "refused", target: target));
 
-    private static IResult Refused(string reason, int status = StatusCodes.Status409Conflict, string? usedBy = null)
+    internal static IResult Refused(string reason, int status = StatusCodes.Status409Conflict, string? usedBy = null)
     {
         var extensions = new Dictionary<string, object?> { ["reason"] = reason };
         if (reason == "InUse")

@@ -181,6 +181,49 @@ public static class ModelUsage
     }
 
     /// <summary>
+    /// The models the module still needs installed to be <see cref="Ready"/>, in the manifest's order: what switching it on would download. Empty
+    /// when it is ready. For a module with a model choice, those of one set: the one its setting names, else the first with a model installed
+    /// already, else the first in the catalogue's order. Otherwise the first model of each task that has none. Never an optional model or a
+    /// task the manifest marks optional.
+    /// </summary>
+    /// <param name="setting">A setting's global value by its path, as text; null when it has none.</param>
+    public static IReadOnlyList<CatalogueModel> ToInstall(IReadOnlyList<LibraryEntry> entries, ModuleManifest module, Func<string, string?> setting)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(setting);
+        if (Ready(Of(entries, [module], null, setting), entries, module))
+        {
+            return [];
+        }
+
+        string[] tasks = [.. module.Models.Where(task => !module.OptionalModels.Contains(task, StringComparer.Ordinal))];
+        LibraryEntry[] usable = [.. entries.Where(entry => !entry.Model.Optional && tasks.Contains(entry.Model.Task, StringComparer.Ordinal))];
+        if (module.ModelChoice is { } choice)
+        {
+            LibraryEntry[][] sets =
+            [
+                .. usable.Where(entry => Field(entry.Model.Entry, choice.By) is not null)
+                    .GroupBy(entry => Field(entry.Model.Entry, choice.By)!, StringComparer.Ordinal)
+                    .Select(set => set.ToArray())
+                    .Where(set => tasks.All(task => set.Any(entry => entry.Model.Task == task))),
+            ];
+            string? named = setting(choice.Setting);
+            usable = sets.FirstOrDefault(set => Field(set[0].Model.Entry, choice.By) == named)
+                ?? sets.FirstOrDefault(set => set.Any(entry => entry.Present))
+                ?? sets.FirstOrDefault()
+                ?? [];
+        }
+
+        return
+        [
+            .. tasks.Select(task => usable.Where(entry => entry.Model.Task == task).ToArray())
+                .Where(own => own.Length > 0 && !own.Any(entry => entry.Present))
+                .Select(own => own[0].Model),
+        ];
+    }
+
+    /// <summary>
     /// The sets of a module with a model choice: its models grouped by the manifest's field. A set is complete when it has a present model of
     /// every task and they are of one version; the one named, if complete, else the first complete, is used.
     /// </summary>

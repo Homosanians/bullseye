@@ -87,14 +87,29 @@ public sealed record ModuleModel(
     /// each task has a model but no complete set is in use.
     /// </summary>
     public IReadOnlyList<ModuleMissingModel> MissingModels { get; init; } = [];
+
+    /// <summary>
+    /// The download of the models it still needs, on or off: what switching it on would take, and how it stands while it runs. Null when it
+    /// needs none, when one of them can only be uploaded, and for a module that cannot run (<c>failed</c>, <c>unavailable</c>, <c>no_worker</c>).
+    /// </summary>
+    public ModuleModelDownload? ModelDownload { get; init; }
 }
+
+/// <summary>The models a module still needs, as one download. It starts only by <c>POST modules/{id}/models</c>, never by the module's switch.</summary>
+/// <param name="Size">The bytes of all of them; while it runs, of all that were asked for.</param>
+/// <param name="Done">The bytes so far.</param>
+/// <param name="Models">How many models it is.</param>
+/// <param name="Running">It runs now.</param>
+/// <param name="Failed">Why the last one failed, as a code (<see cref="Library.LinkEnds"/> or <see cref="Library.LibraryOutcome"/>); null otherwise.</param>
+public sealed record ModuleModelDownload(long Size, long Done, int Models, bool Running, string? Failed);
 
 /// <summary>A task a module needs that no installed model does, and the model family the model library lists its models under.</summary>
 public sealed record ModuleMissingModel(string Task, string Family);
 
 /// <summary>
 /// <c>GET /api/v1/modules</c>: every module and whether it is on, for every signed-in user, since the UI of a module exists only while
-/// it is on. <c>DELETE /api/v1/modules/{id}/data</c>: an admin deletes what the module made, only while it is off.
+/// it is on. <c>POST /api/v1/modules/{id}/models</c>: an admin downloads the models the module still needs; <c>DELETE</c> stops it.
+/// <c>DELETE /api/v1/modules/{id}/data</c>: an admin deletes what the module made, only while it is off.
 /// </summary>
 public static class ModulesApi
 {
@@ -110,18 +125,70 @@ public static class ModulesApi
         ArgumentNullException.ThrowIfNull(api);
 
         api.MapGet("modules", (HttpContext context, ModuleRegistry registry, SettingsStore settings, CameraStore cameras, Notifications.DeliveryPipeline delivery,
-            ModuleWorkers workers, ModuleData data, Library.ModelLibrary library) =>
+            ModuleWorkers workers, ModuleData data, Library.ModelLibrary library, Library.ModelDownloads downloads) =>
         {
             Principal viewer = context.Principal()!;
             string[] all = [.. cameras.List().Select(camera => camera.Id)];
             var view = new StoredSettingsView(settings.Snapshot());
             return Results.Ok(Build(registry, view, all, id => AccessControl.Decide(viewer, AccessAction.ViewRecordings, id).Allowed, delivery.FailedModules,
                 workers.Current(), data.TablesOf, module => ControlApp.ModelsPresentFor(library, module), module => Available(library, module),
-                module => Library.ModelUsage.Missing(library.List(), module)));
+                module => Library.ModelUsage.Missing(library.List(), module),
+                module => downloads.Group(module.Id, ToInstall(library, settings, module))));
         })
         .WithName("GetModules").WithTags("Modules")
         .RequireAccess(AccessAction.UseApp)
         .Produces<IReadOnlyList<ModuleModel>>();
+
+        api.MapPost("modules/{id}/models", (string id, HttpContext context, ModuleRegistry registry, SettingsStore settings, Library.ModelLibrary library,
+            Library.ModelDownloads downloads) =>
+        {
+            if (registry.Find(id) is not { } module)
+            {
+                return Problems.Missing("The module");
+            }
+
+            string user = context.SignedInUser()?.Name ?? "An admin";
+            IReadOnlyList<Library.CatalogueModel> needed = ToInstall(library, settings, module);
+            Library.DownloadStart start = Available(library, module)
+                ? downloads.StartGroup(module.Id, needed, name => context.Audit(AuditActions.ModelChanged, $"{user} downloaded the model {name}.", target: name))
+                : Library.DownloadStart.NoSource;
+            // The admin's action is on record at once; each model's outcome follows when its download ends.
+            context.Record(context.Audit(
+                AuditActions.ModelChanged,
+                start == Library.DownloadStart.Started
+                    ? $"{user} started the download of the models of {module.Name}: {string.Join(", ", needed.Select(model => model.Name))}."
+                    : $"{user} was refused the download of the models of {module.Name}: {start}.",
+                outcome: start == Library.DownloadStart.Started ? "done" : "refused",
+                target: module.Id));
+            return start switch
+            {
+                Library.DownloadStart.Started or Library.DownloadStart.Running => Results.Accepted(),
+                Library.DownloadStart.NoSpace => ModelsApi.Refused(nameof(Library.LibraryOutcome.NoSpace), StatusCodes.Status507InsufficientStorage),
+                _ => ModelsApi.Refused(start.ToString()),
+            };
+        })
+        .WithName("DownloadModuleModels").WithTags("Modules")
+        .RequireAccess(AccessAction.ChangeSystemSettings)
+        .Produces(StatusCodes.Status202Accepted)
+        .ProducesProblem(StatusCodes.Status404NotFound)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status507InsufficientStorage);
+
+        api.MapDelete("modules/{id}/models", (string id, HttpContext context, ModuleRegistry registry, SettingsStore settings, Library.ModelLibrary library,
+            Library.ModelDownloads downloads) =>
+        {
+            if (registry.Find(id) is not { } module || !downloads.CancelGroup(module.Id, ToInstall(library, settings, module)))
+            {
+                return Problems.Missing("The download");
+            }
+
+            context.Record(context.Audit(AuditActions.ModelChanged, $"{context.SignedInUser()?.Name ?? "An admin"} stopped the download of the models of {module.Name}.", target: module.Id));
+            return Results.NoContent();
+        })
+        .WithName("StopModuleModelDownload").WithTags("Modules")
+        .RequireAccess(AccessAction.ChangeSystemSettings)
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesProblem(StatusCodes.Status404NotFound);
 
         api.MapGet("modules/{id}/data", (string id, ModuleRegistry registry, ModuleData data) =>
             (registry.Find(id) ?? registry.FailedOne(id)?.Manifest) is { } module
@@ -140,6 +207,9 @@ public static class ModulesApi
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
+
+    private static IReadOnlyList<Library.CatalogueModel> ToInstall(Library.ModelLibrary library, SettingsStore settings, ModuleManifest module) =>
+        Library.ModelUsage.ToInstall(library.List(), module, ModelsApi.SettingOf(settings));
 
     /// <summary>
     /// Deletes the module's data by its manifest's tables (only while it is off, so nothing writes while it goes).
@@ -246,11 +316,13 @@ public static class ModulesApi
     /// <param name="modelsPresent">Whether the model library has every model a module needs; null: all present.</param>
     /// <param name="modelsCatalogued">Whether a module is available (<see cref="Available(Library.ModelLibrary, ModuleManifest)"/>): not coming later, and the model catalogue has a model of every task it needs; null: all.</param>
     /// <param name="missingModels">The tasks a module lacks a present model of, with their families (<see cref="Library.ModelUsage.Missing"/>); asked only while it needs models; null: none named.</param>
+    /// <param name="download">How the download of what a module still needs stands; asked only of a module that can run; null: none.</param>
     internal static IReadOnlyList<ModuleModel> Build(
         ModuleRegistry registry, ISettingsView settings, IReadOnlyList<string> cameras, Func<string, bool> sees, IReadOnlySet<string>? failed = null,
         IReadOnlyList<ModuleWorker>? workers = null, Func<ModuleManifest, IReadOnlyList<ModuleTable>>? tablesOf = null,
         Func<ModuleManifest, bool>? modelsPresent = null, Func<ModuleManifest, bool>? modelsCatalogued = null,
-        Func<ModuleManifest, IReadOnlyList<(string Task, string Family)>>? missingModels = null) =>
+        Func<ModuleManifest, IReadOnlyList<(string Task, string Family)>>? missingModels = null,
+        Func<ModuleManifest, Library.GroupProgress?>? download = null) =>
     [
         .. registry.All.Select(module =>
         {
@@ -272,6 +344,9 @@ public static class ModulesApi
                     MissingModels = state == StateNeedsModels
                         ? [.. (missingModels?.Invoke(module) ?? []).Select(need => new ModuleMissingModel(need.Task, need.Family))]
                         : [],
+                    ModelDownload = state is StateOff or StateNeedsModels or StateOn && download?.Invoke(module) is { } now
+                        ? new ModuleModelDownload(now.Size, now.Done, now.Models, now.Running, now.Failed)
+                        : null,
                 };
         }),
         // A failed module owns nothing the web app draws: no switch, no contributions (another module may hold the same paths).

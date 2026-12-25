@@ -160,7 +160,7 @@ public sealed class ModuleModelDownloadTests
     {
         var source = new ModelSourceStub();
         source.Files[Address("finder")] = Finder;
-        await using ControlHostFixture host = await StartAsync(source, new CapturedAudit(), readerSize: long.MaxValue / 4);
+        await using ControlHostFixture host = await StartAsync(source, new CapturedAudit(), hasRoom: bytes => bytes < Finder.Length + Reader.Length);
         await host.SignInAsync();
 
         using HttpResponseMessage asked = await host.Client.PostAsync("api/v1/modules/plates/models", null);
@@ -225,16 +225,16 @@ public sealed class ModuleModelDownloadTests
         }
     }
 
-    private static string Entry(string name, string task, string family, byte[] file, string more = "", bool source = true, long? size = null) => $$"""
+    private static string Entry(string name, string task, string family, byte[] file, string more = "", bool source = true) => $$"""
         { "name": "{{name}}", "version": "1", "task": "{{task}}", "family": "{{family}}", "file": "{{name}}.onnx", "sha256": "{{Sha(file)}}",
-          "size": {{size ?? file.Length}}, "source": {{(source ? $"\"{Address(name)}\"" : "null")}}, "licence": "not stated"{{more}} }
+          "size": {{file.Length}}, "source": {{(source ? $"\"{Address(name)}\"" : "null")}}, "licence": "not stated"{{more}} }
         """;
 
-    private static Task<ControlHostFixture> StartAsync(ModelSourceStub source, CapturedAudit audit, bool readerSource = true, long? readerSize = null)
+    private static Task<ControlHostFixture> StartAsync(ModelSourceStub source, CapturedAudit audit, bool readerSource = true, Func<long, bool>? hasRoom = null)
     {
         string catalogue = "{ \"models\": [" + string.Join(",\n",
             Entry("finder", "plate_detect", "plate-yolo-e2e", Finder),
-            Entry("reader", "plate_ocr", "plate-ocr-slots", Reader, source: readerSource, size: readerSize),
+            Entry("reader", "plate_ocr", "plate-ocr-slots", Reader, source: readerSource),
             Entry("cyrillic", "plate_ocr", "plate-ocr-ctc", Cyrillic, ", \"optional\": true"),
             Entry("big-image", "image_embed", "embed-image", BigImage, ", \"embedModel\": \"big\""),
             Entry("big-text", "text_embed", "embed-text", BigText, ", \"embedModel\": \"big\""),
@@ -249,7 +249,7 @@ public sealed class ModuleModelDownloadTests
                 Path.Combine(provider.GetRequiredService<Bullseye.Control.Host.Hosting.ControlOptions>().DataDirectory, "models"),
                 new ModelCatalogue(catalogue)));
             services.RemoveAll<ModelDownloads>();
-            services.AddSingleton(provider => new ModelDownloads(provider.GetRequiredService<ModelLibrary>(), source, audit, new LoggerFactory().CreateLogger("test")));
+            services.AddSingleton(provider => new ModelDownloads(provider.GetRequiredService<ModelLibrary>(), source, audit, new LoggerFactory().CreateLogger("test"), hasRoom: hasRoom));
         });
     }
 }
