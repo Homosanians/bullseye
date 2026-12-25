@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { SCREENS, expectNoSidewaysScroll, expectScreenFits } from './layout';
 
@@ -29,6 +29,27 @@ async function expectFieldsBigEnough(page: Page, where: string) {
   expect(small, `${where}: text fields under 16 px (iOS zooms into them)`).toEqual([]);
 }
 
+/** Opens a tab and waits until it is the one shown: on a slow machine the tab before stays drawn for a moment. */
+async function openTab(tab: Locator) {
+  await tab.click();
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+}
+
+/**
+ * Focuses the first text field that shows and can be typed in; false when there is none. Found and
+ * focused in one step, so that a field the page takes away in between is never waited for.
+ */
+async function focusFirstField(page: Page): Promise<boolean> {
+  return page.evaluate((selector) => {
+    const field = [...document.querySelectorAll<HTMLElement>(selector)].find(
+      (each) => each.getClientRects().length > 0,
+    );
+    if (!field || field.matches(':disabled, [readonly], [aria-readonly="true"]')) return false;
+    field.focus();
+    return true;
+  }, FIELDS);
+}
+
 for (const width of [360, 390, 430]) {
   test.describe(`at ${String(width)} px`, () => {
     test.use({ viewport: { width, height: 800 } });
@@ -47,17 +68,17 @@ for (const width of [360, 390, 430]) {
           const tab = tabs.nth(i);
           if (!(await tab.isVisible())) continue;
           const name = (await tab.textContent()) ?? String(i);
-          await tab.click();
+          await openTab(tab);
           await expectNoSidewaysScroll(page, `${screen.hash} › ${name}`);
           await expectFieldsBigEnough(page, `${screen.hash} › ${name}`);
         }
 
         // A focused field (the keyboard up) leaves the page where it was.
-        const field = page.locator(FIELDS).filter({ visible: true }).first();
-        if ((await field.count()) > 0 && (await field.isEditable())) {
-          await field.focus();
+        if (await focusFirstField(page)) {
           await expectNoSidewaysScroll(page, `${screen.hash}, a field focused`);
-          await field.blur();
+          await page.evaluate(() => {
+            if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          });
         }
       }
     });
@@ -159,7 +180,7 @@ test.describe('on a tablet, 768 px with a touch screen', () => {
       for (let i = 0; i < (await tabs.count()); i++) {
         const tab = tabs.nth(i);
         if (!(await tab.isVisible())) continue;
-        await tab.click();
+        await openTab(tab);
         await expectNoSidewaysScroll(page, `${screen.hash} › ${(await tab.textContent()) ?? ''}`);
       }
     }

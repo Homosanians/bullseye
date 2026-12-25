@@ -17,7 +17,7 @@ namespace Bullseye.Tests.Unit.ControlHost;
 public partial class PtzApiTests
 {
     /// <summary>The fast options with a short send bound, a short picture wait and a click budget of <paramref name="budget"/> (the chain's bounds run on real time).</summary>
-    private static PtzOptions SlowCameraOptions(TimeSpan budget, TimeSpan? callLimit = null, TimeSpan? silence = null) => new()
+    private static PtzOptions SlowCameraOptions(TimeSpan budget, TimeSpan? callLimit = null, TimeSpan? silence = null, TimeSpan? pictureLimit = null) => new()
     {
         MinInterval = TimeSpan.Zero,
         MinMove = TimeSpan.Zero,
@@ -31,7 +31,7 @@ public partial class PtzApiTests
         ReadInterval = TimeSpan.Zero,
         SessionIdle = TimeSpan.FromSeconds(5),
         SendTimeout = TimeSpan.FromMilliseconds(300),
-        PictureLimit = TimeSpan.FromSeconds(1),
+        PictureLimit = pictureLimit ?? TimeSpan.FromSeconds(1),
         ClickBudget = budget,
         CallLimit = callLimit ?? TimeSpan.FromSeconds(9),
         StepSilence = silence ?? new PtzOptions().StepSilence,
@@ -113,15 +113,15 @@ public partial class PtzApiTests
     private static readonly SimulatedPtz Silent = Unanswering with { BlocksWhileMoveHeld = true };
 
     /// <summary>
-    /// The silence is long enough for a look at the picture to end within it on a loaded machine (a look is given a second); without one a step has no verdict,
-    /// and nothing is pulsed.
+    /// The silence is long enough for a look at the picture to end within it on a loaded machine (a look is given three seconds, as on a real server); without
+    /// one a step has no verdict, and nothing is pulsed.
     /// </summary>
-    private static PtzOptions SilentOptions(TimeSpan? callLimit = null) => SlowCameraOptions(TimeSpan.FromSeconds(12), callLimit, TimeSpan.FromSeconds(2));
+    private static PtzOptions SilentOptions(TimeSpan? callLimit = null) => SlowCameraOptions(TimeSpan.FromSeconds(16), callLimit, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(3));
 
     [Fact]
     public async Task A_step_that_blocks_the_camera_is_given_up_on_the_first_click_pulses_the_second_settles_it_and_later_clicks_go_straight_to_pulses()
     {
-        await using StepRig rig = await StepRigAsync(Silent, picture: true, tested: PictureOnly, options: SilentOptions(callLimit: TimeSpan.FromSeconds(4)));
+        await using StepRig rig = await StepRigAsync(Silent, picture: true, tested: PictureOnly, options: SilentOptions(callLimit: TimeSpan.FromSeconds(6)));
         SimulatedPosition start = rig.Responder.PtzHead!.Value;
 
         (JsonElement first, _) = await TimedClickAsync(rig);
@@ -141,13 +141,13 @@ public partial class PtzApiTests
 
         // The second gives its step the whole call limit, as it decides, and settles the steps.
         Assert.Equal("pulse", second.GetProperty("method").GetString());
-        Assert.True(secondTook >= TimeSpan.FromSeconds(3.9), $"the second click took {secondTook}");
+        Assert.True(secondTook >= TimeSpan.FromSeconds(5.9), $"the second click took {secondTook}");
         Assert.Equal(2, stepsSent);
         Assert.Equal(PtzStepVerdict.Ignored, twice?.Steps);
         Assert.Equal(PtzStepVerdict.Unknown, twice?.Pulses);
 
         // Once no step can land any more, a turn is the short turn's own.
-        await Task.Delay(4100);
+        await Task.Delay(6100);
         rig.Forget();
         (JsonElement third, TimeSpan took) = await TimedClickAsync(rig, x: 0.2); // Back the other way: two turns right have reached the end of the pan.
 
@@ -155,7 +155,7 @@ public partial class PtzApiTests
         Assert.Equal(0, rig.Count("RelativeMove"));
         Assert.Equal(1, rig.Count("ContinuousMove"));
         Assert.Equal(PtzStepVerdict.Works, Steps(rig)?.Pulses);
-        Assert.True(took < TimeSpan.FromSeconds(3), $"the third click took {took}");
+        Assert.True(took < TimeSpan.FromSeconds(6), $"the third click took {took}");
     }
 
     /// <summary>
@@ -177,7 +177,7 @@ public partial class PtzApiTests
             new SimulatedPtz { FovTranslation = false, FrozenPosition = true, MoveReplyDelay = TimeSpan.FromSeconds(2), MovesLandLate = true },
             picture: true,
             tested: PictureOnly,
-            options: SlowCameraOptions(TimeSpan.FromSeconds(12), silence: TimeSpan.FromSeconds(2)),
+            options: SilentOptions(),
             cameraClock: new HeldLandings(landings));
 
         Task<JsonElement> clicking = ClickAsync(rig);
@@ -203,7 +203,7 @@ public partial class PtzApiTests
             Silent with { IgnoresContinuousMove = true, MoveReplyDelay = TimeSpan.FromSeconds(8) },
             picture: true,
             tested: PictureOnly,
-            options: SilentOptions(callLimit: TimeSpan.FromSeconds(4)));
+            options: SilentOptions(callLimit: TimeSpan.FromSeconds(6)));
 
         JsonElement first = await ClickAsync(rig);
         await ClickAsync(rig);
@@ -287,7 +287,7 @@ public partial class PtzApiTests
         Assert.False(judged.GetProperty("superseded").GetBoolean());
         Assert.Equal(1, rig.Count("RelativeMove"));
         Assert.Equal(1, Steps(rig)?.StepsMissed);
-        Assert.True(took < TimeSpan.FromSeconds(12), $"the first click took {took}, past its budget");
+        Assert.True(took < TimeSpan.FromSeconds(16), $"the first click took {took}, past its budget");
     }
 
     [Fact]
@@ -312,11 +312,11 @@ public partial class PtzApiTests
     public async Task A_step_given_up_on_is_followed_by_one_more_stop_in_case_it_lands()
     {
         // The step may land until the call limit, long after the click is over on a loaded machine too: the stop is never counted before it.
-        await using StepRig rig = await StepRigAsync(Silent, picture: true, tested: PictureOnly, options: SilentOptions(callLimit: TimeSpan.FromSeconds(8)));
+        await using StepRig rig = await StepRigAsync(Silent, picture: true, tested: PictureOnly, options: SilentOptions(callLimit: TimeSpan.FromSeconds(14)));
 
         await ClickAsync(rig);
         int stops = rig.Count("Stop");
-        for (int i = 0; i < 1000 && rig.Count("Stop") == stops; i++)
+        for (int i = 0; i < 2000 && rig.Count("Stop") == stops; i++)
         {
             await Task.Delay(10);
         }
@@ -327,7 +327,7 @@ public partial class PtzApiTests
     [Fact]
     public async Task A_step_given_up_on_and_a_pulse_not_seen_to_turn_each_count_one_miss_and_two_clicks_settle_it()
     {
-        await using StepRig rig = await StepRigAsync(Silent with { IgnoresContinuousMove = true }, picture: true, tested: PictureOnly, options: SilentOptions(callLimit: TimeSpan.FromSeconds(4)));
+        await using StepRig rig = await StepRigAsync(Silent with { IgnoresContinuousMove = true }, picture: true, tested: PictureOnly, options: SilentOptions(callLimit: TimeSpan.FromSeconds(6)));
 
         JsonElement first = await ClickAsync(rig);
         PtzStepsRecord? once = Steps(rig);
@@ -351,7 +351,7 @@ public partial class PtzApiTests
             Silent,
             picture: true,
             tested: PictureOnly,
-            options: SlowCameraOptions(TimeSpan.FromSeconds(12), silence: TimeSpan.FromSeconds(2)));
+            options: SilentOptions());
         Task<JsonElement> first = ClickAsync(rig);
         for (int i = 0; i < 300 && rig.Count("RelativeMove") == 0; i++)
         {
