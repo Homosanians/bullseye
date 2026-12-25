@@ -209,6 +209,7 @@ import {
   TIER2_CLASSES,
   type ModuleDataInfo,
   type ModuleInfo,
+  type ModuleModelDownload,
   type PlateList,
   type PlateListMember,
   type PlateListMembersResponse,
@@ -2565,6 +2566,14 @@ export const isFeedViewList = (value: unknown): value is FeedView[] =>
 const isTexts = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every(isString);
 
+const isModuleModelDownload = (value: unknown): value is ModuleModelDownload =>
+  isRecord(value) &&
+  isNumber(value.size) &&
+  isNumber(value.done) &&
+  isNumber(value.models) &&
+  typeof value.running === 'boolean' &&
+  isNullable(isString)(value.failed);
+
 function isModuleInfo(value: unknown): value is ModuleInfo {
   return (
     isRecord(value) &&
@@ -2633,7 +2642,8 @@ function isModuleInfo(value: unknown): value is ModuleInfo {
       (Array.isArray(value.missingModels) &&
         value.missingModels.every(
           (need) => isRecord(need) && isString(need.task) && isString(need.family),
-        )))
+        ))) &&
+    (value.modelDownload === undefined || isNullable(isModuleModelDownload)(value.modelDownload))
   );
 }
 

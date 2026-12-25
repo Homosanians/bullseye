@@ -1490,6 +1490,7 @@ export function createMockControlPlane(
     smartSearchModelMissing: () => options.smartSearchModelMissing === true,
     modelsMissing: (tasks) =>
       phase1d.modelsMissing(tasks).filter((need) => !demoTasks.includes(need.task)),
+    moduleModels: phase1d.moduleModels,
     ...(options.modules ? { extraModules: options.modules } : {}),
     ...(options.reindexRuns ? { reindexRuns: options.reindexRuns } : {}),
     // A list is born with its filter: public, named as the list. Its list_match

@@ -6,12 +6,15 @@ import {
   type ModelLinkProgress,
   type ModelLinkRequest,
   type ModelTest,
+  type ModuleModelDownload,
 } from './types';
 import { forbidden, noContent, notFound, ok, problem, type Answer } from './mockPhase1b';
 
 interface MockManifest {
   id: string;
   models?: string[];
+  /** Tasks it can run without: their models are never needed. */
+  optionalModels?: string[];
   /** The admin's choice among the module's models (2026-11-16): its setting, and the field naming a set. */
   modelChoice?: { setting: string; by: string };
 }
@@ -284,6 +287,16 @@ export interface MockModelsEnv {
   globalSetting?(path: string): unknown;
 }
 
+/** The models of one module as one download, for the routes of the modules. */
+export interface MockModuleModels {
+  /** Every running download comes a step further, as at each read of the library. */
+  step: () => void;
+  progress: (moduleId: string) => ModuleModelDownload | null;
+  start: (moduleId: string) => Answer<undefined>;
+  /** False when none runs. */
+  stop: (moduleId: string) => boolean;
+}
+
 /** The model library routes of the mock: downloads move on as the page reads the library. */
 export function createMockModels(env: MockModelsEnv) {
   const models = catalogue();
@@ -295,20 +308,23 @@ export function createMockModels(env: MockModelsEnv) {
     for (const model of models) Object.assign(model, roles.get(model.name));
   };
 
+  /** Every running download comes a step further. */
+  const step = () => {
+    for (const model of models) {
+      if (model.state !== 'downloading') continue;
+      const done = Math.min(model.size, (model.done ?? 0) + Math.ceil(model.size * DOWNLOAD_STEP));
+      model.done = done;
+      if (done >= model.size) {
+        model.state = 'installed';
+        model.done = null;
+      }
+    }
+  };
+
   const library = (): ModelLibrary => {
     const inForce = env.detectionModel();
+    step();
     for (const model of models) {
-      if (model.state === 'downloading') {
-        const done = Math.min(
-          model.size,
-          (model.done ?? 0) + Math.ceil(model.size * DOWNLOAD_STEP),
-        );
-        model.done = done;
-        if (done >= model.size) {
-          model.state = 'installed';
-          model.done = null;
-        }
-      }
       model.offered =
         model.task === 'detect' && (model.state === 'built_in' || model.state === 'installed');
       model.inUse = model.name === inForce;
@@ -533,5 +549,81 @@ export function createMockModels(env: MockModelsEnv) {
       const first = own[0];
       return first === undefined || own.some(isPresent) ? [] : [{ task, family: first.family }];
     });
-  return { handlers, present, catalogued, missing };
+
+  /**
+   * What a module still needs, as the server's ModelUsage.ToInstall picks it: one set of a model
+   * choice (the one its setting names, else one partly installed, else the first), or the first
+   * model of each task that has none; never an optional one.
+   */
+  const toInstall = (moduleId: string): ModelCard[] => {
+    const manifest = MANIFESTS.find((one) => one.id === moduleId);
+    if (!manifest) return [];
+    const tasks = (manifest.models ?? []).filter(
+      (task) => !(manifest.optionalModels ?? []).includes(task),
+    );
+    if (present(tasks)) return [];
+    let usable = models.filter(
+      (model) => tasks.includes(model.task) && ENTRY_FIELDS[model.name]?.optional !== true,
+    );
+    const choice = manifest.modelChoice;
+    if (choice !== undefined) {
+      const setOf = (model: ModelCard) => ENTRY_FIELDS[model.name]?.fields?.[choice.by];
+      const named = env.globalSetting?.(choice.setting);
+      const chosen =
+        usable.map(setOf).find((set) => set !== undefined && set === named) ??
+        usable.filter(isPresent).map(setOf).find(Boolean) ??
+        usable.map(setOf).find(Boolean);
+      usable = usable.filter((model) => setOf(model) === chosen);
+    }
+    return tasks.flatMap((task) => {
+      const own = usable.filter((model) => model.task === task);
+      const first = own[0];
+      return first === undefined || own.some(isPresent) ? [] : [first];
+    });
+  };
+  /** The models each module's last download was asked for: its progress counts those done too. */
+  const groups = new Map<string, readonly ModelCard[]>();
+  const runs = (model: ModelCard) => model.state === 'downloading';
+  const ofModule: MockModuleModels = {
+    step,
+    progress(moduleId) {
+      const needed = toInstall(moduleId);
+      const group = groups.get(moduleId);
+      const counted = group?.some(runs) ? group : needed;
+      const running = counted.some(runs);
+      if (!running && (needed.length === 0 || needed.some((model) => !model.downloadable))) {
+        return null;
+      }
+      const sizeOf = (all: readonly ModelCard[]) => all.reduce((sum, model) => sum + model.size, 0);
+      return {
+        size: sizeOf(counted),
+        done:
+          sizeOf(counted.filter(isPresent)) +
+          counted.reduce((sum, model) => sum + (model.done ?? 0), 0),
+        models: counted.length,
+        running,
+        failed: null,
+      };
+    },
+    start(moduleId) {
+      const needed = toInstall(moduleId);
+      if (needed.length === 0) return refused('Present');
+      if (needed.some((model) => !model.downloadable)) return refused('NoSource');
+      groups.set(moduleId, needed);
+      for (const model of needed.filter((one) => !runs(one))) {
+        model.state = 'downloading';
+        model.done = 0;
+      }
+      return { kind: 'ok', status: 202, body: undefined };
+    },
+    stop(moduleId) {
+      const running = (groups.get(moduleId) ?? toInstall(moduleId)).filter(runs);
+      for (const model of running) {
+        model.state = 'not_installed';
+        model.done = null;
+      }
+      return running.length > 0;
+    },
+  };
+  return { handlers, present, catalogued, missing, ofModule };
 }

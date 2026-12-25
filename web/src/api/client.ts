@@ -943,6 +943,9 @@ export interface ApiClient {
   getModuleData(moduleId: string): Promise<ModuleDataInfo>;
   /** `dependents` is the total of `getModuleData`'s dependents the confirmation named; needed when there are any. */
   deleteModuleData(moduleId: string, dependents?: number): Promise<void>;
+  /** Admin: downloads every model the module still needs; `listModules` says how it goes. */
+  downloadModuleModels(moduleId: string): Promise<void>;
+  stopModuleModels(moduleId: string): Promise<void>;
   getTier2Backlog(): Promise<Tier2Backlog>;
   listPlateReads(query?: PlateReadsQuery): Promise<PlateReadsPage>;
   listPlateLists(): Promise<PlateList[]>;
@@ -1324,6 +1327,8 @@ const SHAPES: { [Key in RouteKey]: Guard<ApiRoutes[Key]['response']> | null } = 
   'GET modules': isModuleList,
   'GET modules/{id}/data': isModuleData,
   'DELETE modules/{id}/data': null,
+  'POST modules/{id}/models': null,
+  'DELETE modules/{id}/models': null,
   'GET tier2/backlog': isTier2Backlog,
   'GET plates/reads': isPlateReadsPage,
   'GET plates/lists': isPlateListsResponse,
@@ -2440,6 +2445,12 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     },
     getModuleData(moduleId) {
       return call('GET modules/{id}/data', moduleId, undefined);
+    },
+    downloadModuleModels(moduleId) {
+      return call('POST modules/{id}/models', moduleId, undefined);
+    },
+    stopModuleModels(moduleId) {
+      return call('DELETE modules/{id}/models', moduleId, undefined);
     },
     deleteModuleData(moduleId, dependents) {
       return call('DELETE modules/{id}/data', moduleId, undefined, {

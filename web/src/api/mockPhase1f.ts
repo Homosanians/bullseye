@@ -22,10 +22,12 @@ import smartSearchManifest from '../modules/smart_search/manifest.json';
 import { createSmartSearchMock, type SmartSearchHandlers } from '../modules/smart_search/mock';
 import platesManifest from '../modules/plates/manifest.json';
 import { latinOf } from '../modules/plates/formatRules';
+import type { MockModuleModels } from './mockModels';
 import type { MockModuleSearch } from './mockPhase1c';
 import {
   PHASE_1F_ROUTES,
   PROBLEM_FORBIDDEN,
+  PROBLEM_MODEL_LIBRARY,
   PROBLEM_MODULE_OFF,
   PROBLEM_MODULE_DATA_DEPENDENTS,
   PROBLEM_MODULE_ON,
@@ -112,6 +114,8 @@ export interface Phase1fEnv {
   modelsCatalogued?: (tasks: readonly string[]) => boolean;
   /** The tasks no installed model does, with their families, named while a module needs models. Absent: none named. */
   modelsMissing?: (tasks: readonly string[]) => { task: string; family: string }[];
+  /** The download of the models a module needs. Absent: none is offered. */
+  moduleModels?: MockModuleModels;
   /** Modules a test adds, answered as they are given. */
   extraModules?: readonly ModuleInfo[];
   /** Licence plate re-analysis runs the demo starts with, one a day back, the newest running (`?reindexRuns=`). */
@@ -384,6 +388,10 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       onCameras: onCameras.filter((camera) => env.mayPlayBack(camera)),
       state,
       missingModels: state === 'needs_models' ? (env.modelsMissing?.(base.models) ?? []) : [],
+      modelDownload:
+        state === 'unavailable' || (env.modelsPresent?.(base.models) ?? true)
+          ? null
+          : (env.moduleModels?.progress(base.id) ?? null),
     };
   }
   const catalogued = (base: { models: readonly string[] }) =>
@@ -622,7 +630,28 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     ...faces.handlers,
     ...faceCoverage.handlers,
     ...smartSearch.handlers,
-    'GET modules': () => ok(200, modules()),
+    'GET modules': () => {
+      env.moduleModels?.step();
+      return ok(200, modules());
+    },
+
+    'POST modules/{id}/models': (_request, id) => {
+      if (!env.isAdmin()) return forbidden();
+      if (!modules().some((module) => module.id === id))
+        return notFound('The module was not found');
+      return (
+        env.moduleModels?.start(id) ??
+        problem(409, 'The model library did not do that', {
+          type: PROBLEM_MODEL_LIBRARY,
+          reason: 'Present',
+        })
+      );
+    },
+
+    'DELETE modules/{id}/models': (_request, id) => {
+      if (!env.isAdmin()) return forbidden();
+      return env.moduleModels?.stop(id) === true ? noContent : notFound('No download runs');
+    },
 
     'GET modules/{id}/data': (_request, id) => {
       if (!env.isAdmin()) return forbidden();

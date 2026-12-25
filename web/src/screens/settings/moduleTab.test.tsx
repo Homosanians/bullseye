@@ -21,7 +21,7 @@ vi.mock('../../modules/comingLater', () => ({ COMING_LATER: comingLater }));
  * it is on, and what it is and its data stay while it is off.
  */
 
-/** What the app asked the server to do since the test began: "POST modules/plates/models". */
+/** What the app asked of the modules' routes since the test began, reads aside: "POST modules/plates/models". */
 const asked: string[] = [];
 
 afterEach(() => {
@@ -46,8 +46,9 @@ async function renderApp(
 ): Promise<ApiClient> {
   const box = createMockControlPlane(Date.now());
   const fetch: typeof box.fetch = async (input, init) => {
-    if ((init?.method ?? 'GET') !== 'GET') {
-      asked.push(`${init?.method ?? ''} ${input.replace(/^\/?api\/v1\//, '')}`);
+    const route = input.replace(/^\/?api\/v1\//, '');
+    if ((init?.method ?? 'GET') !== 'GET' && route.startsWith('modules/')) {
+      asked.push(`${init?.method ?? ''} ${route}`);
     }
     if ((init?.method ?? 'GET') === 'GET' && /^(api\/v1\/)?devices(\?|$)/.test(input)) {
       if (cameras === 'pending') return new Promise<Response>(() => undefined);
@@ -328,9 +329,11 @@ test('Smart search on without its text model says so at its switch and links to 
   const panel = await tab('Smart search');
   expect(await within(panel).findByText('Smart search needs its text model.')).toBeInTheDocument();
   expect(within(panel).getByText('Needs models')).toBeInTheDocument();
-  expect(
-    within(panel).getByRole('link', { name: 'Install it in the model library' }),
-  ).toHaveAttribute('href', '#/settings/intelligence/models/embed-text');
+  expect(within(panel).getByRole('link', { name: 'See it in the model library' })).toHaveAttribute(
+    'href',
+    '#/settings/intelligence/models/embed-text',
+  );
+  expect(asked).toEqual([]);
 });
 
 test('a module its manifest marks coming later says Coming later, never no models, with its switch disabled', async () => {
@@ -548,9 +551,7 @@ test('switching a module on says how much it downloads before Save, and Save sta
 
   await save(user);
   // It runs: the figure on its button, Stop beside it, and no warning to act on.
-  expect(
-    await within(panel).findByRole('button', { name: /^Downloading, \d+%$/ }),
-  ).toBeDisabled();
+  expect(await within(panel).findByRole('button', { name: /^Downloading, \d+%$/ })).toBeDisabled();
   expect(within(panel).getByRole('button', { name: 'Stop' })).toBeEnabled();
   expect(within(panel).getByText('Downloading')).toBeInTheDocument();
   expect(within(panel).queryByText('Needs models')).toBeNull();

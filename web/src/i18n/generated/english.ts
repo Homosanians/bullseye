@@ -1109,6 +1109,16 @@ export const english = {
           '{count, plural, one {It needs a model that is not installed.} other {It needs # models that are not installed.}}',
         installModels:
           '{count, plural, one {Install it in the model library} other {Install them in the model library}}',
+        seeModels:
+          '{count, plural, one {See it in the model library} other {See them in the model library}}',
+        saveDownloads:
+          '{count, plural, one {Saving downloads its model, {size}.} other {Saving downloads its models, {size}.}}',
+        downloading: 'Downloading',
+        downloadingModels:
+          '{count, plural, one {Its model is downloading, {size}. The module starts when it is installed.} other {Its models are downloading, {size}. The module starts when they are installed.}}',
+        downloadModels: 'Download {size}',
+        downloadFailed: 'The last download failed.',
+        downloadNoAnswer: 'The model did not come. Check that the server can reach the internet.',
         memory: 'Memory',
         cpu: 'CPU',
         gpu: 'GPU time',

@@ -59,7 +59,7 @@ import {
 } from './types';
 import type { MockEventFacts } from './mockFilters';
 import { mockOverlapsTimeOfDay, mockTimeOfDayOf } from './mockTimeOfDay';
-import { catalogueModel, createMockModels } from './mockModels';
+import { catalogueModel, createMockModels, type MockModuleModels } from './mockModels';
 import {
   MOCK_ALERT_RULES,
   forbidden,
@@ -433,6 +433,8 @@ export function createMockPhase1d(env: Phase1dEnv): {
   modelsCatalogued: (tasks: readonly string[]) => boolean;
   /** The tasks no installed model does, with the family each is listed under. */
   modelsMissing: (tasks: readonly string[]) => { task: string; family: string }[];
+  /** A module's models as one download. */
+  moduleModels: MockModuleModels;
 } {
   const rules = makeRules();
   const mutes = new Map<string, Map<string, number>>();
@@ -1187,5 +1189,6 @@ export function createMockPhase1d(env: Phase1dEnv): {
     modelsPresent: models.present,
     modelsCatalogued: models.catalogued,
     modelsMissing: models.missing,
+    moduleModels: models.ofModule,
   };
 }
