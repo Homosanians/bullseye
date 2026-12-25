@@ -42,8 +42,11 @@ public sealed class ModuleModelDownloadTests
         Assert.Equal(BigImage.Length + BigText.Length, SizeOf(await ModuleAsync(host, "smart_search")));
 
         // Switched on, still nothing: the settings API starts no download.
-        Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer { Plates = true }).IsSaved);
+        using HttpResponseMessage on = await host.Client.PatchAsJsonAsync(
+            "api/v1/settings", new { values = new Dictionary<string, object?> { ["analysis.plates"] = true } });
+        Assert.Equal(HttpStatusCode.OK, on.StatusCode);
         Assert.Equal("needs_models", (await ModuleAsync(host, "plates")).GetProperty("state").GetString());
+        Assert.Empty(host.Services.GetRequiredService<ModelDownloads>().Progress());
         Assert.Empty(source.Asked);
     }
 
@@ -77,7 +80,7 @@ public sealed class ModuleModelDownloadTests
         await host.SignInAsync();
 
         Assert.Equal(JsonValueKind.Null, (await ModuleAsync(host, "plates")).GetProperty("modelDownload").ValueKind);
-        using HttpResponseMessage asked = await host.Client.PostAsync("api/v1/modules/plates/models", null);
+        using HttpResponseMessage asked = await AskAsync(host, Finder.Length + Reader.Length);
         Assert.Equal(HttpStatusCode.Conflict, asked.StatusCode);
     }
 
@@ -92,7 +95,7 @@ public sealed class ModuleModelDownloadTests
         Assert.True(host.Services.GetRequiredService<SettingsStore>().SaveGlobal(new SettingsLayer { Plates = true }).IsSaved);
         await host.SignInAsync();
 
-        using HttpResponseMessage asked = await host.Client.PostAsync("api/v1/modules/plates/models", null);
+        using HttpResponseMessage asked = await AskAsync(host, Finder.Length + Reader.Length);
         Assert.Equal(HttpStatusCode.Accepted, asked.StatusCode);
 
         JsonElement plates = await UntilAsync(host, "plates", module => module.GetProperty("state").GetString() == "on");
@@ -101,7 +104,7 @@ public sealed class ModuleModelDownloadTests
         Assert.Contains(audit.Entries, entry => entry.Action == AuditActions.ModelChanged && entry.Description.Contains("Licence plates", StringComparison.Ordinal));
 
         // Nothing left: asked again it fetches nothing.
-        using HttpResponseMessage again = await host.Client.PostAsync("api/v1/modules/plates/models", null);
+        using HttpResponseMessage again = await AskAsync(host, Finder.Length + Reader.Length);
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
         Assert.Equal(2, source.Asked.Count);
     }
@@ -115,7 +118,7 @@ public sealed class ModuleModelDownloadTests
         await using ControlHostFixture host = await StartAsync(source, new CapturedAudit());
         await host.SignInAsync();
 
-        using HttpResponseMessage asked = await host.Client.PostAsync("api/v1/modules/plates/models", null);
+        using HttpResponseMessage asked = await AskAsync(host, Finder.Length + Reader.Length);
         Assert.Equal(HttpStatusCode.Accepted, asked.StatusCode);
 
         // The finder is installed and the reader is 50 bytes in: the whole is still both.
@@ -142,7 +145,7 @@ public sealed class ModuleModelDownloadTests
         await using ControlHostFixture host = await StartAsync(source, new CapturedAudit());
         await host.SignInAsync();
 
-        using HttpResponseMessage asked = await host.Client.PostAsync("api/v1/modules/plates/models", null);
+        using HttpResponseMessage asked = await AskAsync(host, Finder.Length + Reader.Length);
         Assert.Equal(HttpStatusCode.Accepted, asked.StatusCode);
         JsonElement plates = await UntilAsync(host, "plates", module =>
             module.GetProperty("modelDownload") is { ValueKind: JsonValueKind.Object } now && now.GetProperty("failed").ValueKind == JsonValueKind.String
@@ -150,7 +153,7 @@ public sealed class ModuleModelDownloadTests
         Assert.Equal("HashDiffers", plates.GetProperty("modelDownload").GetProperty("failed").GetString());
 
         source.Files[Address("reader")] = Reader;
-        using HttpResponseMessage again = await host.Client.PostAsync("api/v1/modules/plates/models", null);
+        using HttpResponseMessage again = await AskAsync(host, Reader.Length);
         Assert.Equal(HttpStatusCode.Accepted, again.StatusCode);
         await UntilAsync(host, "plates", module => module.GetProperty("modelDownload").ValueKind == JsonValueKind.Null);
     }
@@ -163,7 +166,7 @@ public sealed class ModuleModelDownloadTests
         await using ControlHostFixture host = await StartAsync(source, new CapturedAudit(), hasRoom: bytes => bytes < Finder.Length + Reader.Length);
         await host.SignInAsync();
 
-        using HttpResponseMessage asked = await host.Client.PostAsync("api/v1/modules/plates/models", null);
+        using HttpResponseMessage asked = await AskAsync(host, Finder.Length + Reader.Length);
 
         Assert.Equal(HttpStatusCode.InsufficientStorage, asked.StatusCode);
         Assert.Empty(source.Asked);
@@ -179,7 +182,7 @@ public sealed class ModuleModelDownloadTests
         HttpClient viewer = host.NewBrowser(IPAddress.Parse("192.0.2.64"));
         await ScopedUser.ViewOnly("userf", "gate").SignInAsync(host, viewer);
 
-        using HttpResponseMessage asked = await viewer.PostAsync("api/v1/modules/plates/models", null);
+        using HttpResponseMessage asked = await viewer.PostAsync("api/v1/modules/plates/models?size=500", null);
         using HttpResponseMessage stopped = await viewer.DeleteAsync("api/v1/modules/plates/models");
 
         Assert.Equal(HttpStatusCode.Forbidden, asked.StatusCode);
@@ -187,7 +190,115 @@ public sealed class ModuleModelDownloadTests
         Assert.Empty(source.Asked);
     }
 
+    [Fact]
+    public async Task A_download_of_another_size_than_the_admin_was_shown_is_refused()
+    {
+        var source = new ModelSourceStub();
+        await using ControlHostFixture host = await StartAsync(source, new CapturedAudit());
+        await host.SignInAsync();
+
+        using HttpResponseMessage asked = await AskAsync(host, Reader.Length);
+
+        Assert.Equal(HttpStatusCode.Conflict, asked.StatusCode);
+        Assert.Equal("SizeChanged", (await asked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("reason").GetString());
+        using HttpResponseMessage unnamed = await host.Client.PostAsync("api/v1/modules/plates/models", null);
+        Assert.Equal(HttpStatusCode.BadRequest, unnamed.StatusCode);
+        Assert.Empty(source.Asked);
+    }
+
+    [Fact]
+    public async Task While_only_one_of_its_models_comes_the_rest_is_still_offered()
+    {
+        var source = new ModelSourceStub();
+        source.Holding[Address("finder")] = Finder[..50];
+        source.Holding[Address("reader")] = Reader[..50];
+        await using ControlHostFixture host = await StartAsync(source, new CapturedAudit());
+        await host.SignInAsync();
+
+        // The finder alone, from the model library.
+        using HttpResponseMessage one = await host.Client.PostAsync("api/v1/intelligence/models/finder/download", null);
+        Assert.Equal(HttpStatusCode.Accepted, one.StatusCode);
+        JsonElement plates = await ModuleAsync(host, "plates");
+        Assert.False(plates.GetProperty("modelDownload").GetProperty("running").GetBoolean());
+        Assert.Equal(Reader.Length, SizeOf(plates));
+        Assert.Equal(1, plates.GetProperty("modelDownload").GetProperty("models").GetInt32());
+
+        // The rest asked for: now the whole comes.
+        using HttpResponseMessage rest = await AskAsync(host, Reader.Length);
+        Assert.Equal(HttpStatusCode.Accepted, rest.StatusCode);
+        plates = await UntilAsync(host, "plates", module => DoneOf(module) == 100);
+        Assert.True(plates.GetProperty("modelDownload").GetProperty("running").GetBoolean());
+        Assert.Equal(Finder.Length + Reader.Length, SizeOf(plates));
+        using HttpResponseMessage stopped = await host.Client.DeleteAsync("api/v1/modules/plates/models");
+        Assert.Equal(HttpStatusCode.NoContent, stopped.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_model_that_failed_is_offered_again_while_the_other_still_comes()
+    {
+        var source = new ModelSourceStub();
+        source.Files[Address("finder")] = Bytes(Finder.Length, 99);
+        source.Holding[Address("reader")] = Reader[..50];
+        await using ControlHostFixture host = await StartAsync(source, new CapturedAudit());
+        await host.SignInAsync();
+        using HttpResponseMessage asked = await AskAsync(host, Finder.Length + Reader.Length);
+        Assert.Equal(HttpStatusCode.Accepted, asked.StatusCode);
+
+        JsonElement plates = await UntilAsync(host, "plates", module => !module.GetProperty("modelDownload").GetProperty("running").GetBoolean());
+
+        Assert.Equal(Finder.Length, SizeOf(plates));
+        Assert.Equal("HashDiffers", plates.GetProperty("modelDownload").GetProperty("failed").GetString());
+        using HttpResponseMessage stopped = await host.Client.DeleteAsync("api/v1/modules/plates/models");
+        Assert.Equal(HttpStatusCode.NoContent, stopped.StatusCode);
+    }
+
+    [Fact]
+    public async Task Asking_for_what_already_comes_is_no_refusal()
+    {
+        var source = new ModelSourceStub();
+        source.Holding[Address("finder")] = Finder[..50];
+        source.Holding[Address("reader")] = Reader[..50];
+        var audit = new CapturedAudit();
+        await using ControlHostFixture host = await StartAsync(source, audit);
+        await host.SignInAsync();
+        using HttpResponseMessage first = await AskAsync(host, Finder.Length + Reader.Length);
+
+        using HttpResponseMessage second = await AskAsync(host, Finder.Length + Reader.Length);
+
+        Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, second.StatusCode);
+        Assert.DoesNotContain(audit.Entries, entry => entry.Description.Contains("refused", StringComparison.Ordinal));
+        using HttpResponseMessage stopped = await host.Client.DeleteAsync("api/v1/modules/plates/models");
+        Assert.Equal(HttpStatusCode.NoContent, stopped.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_set_being_downloaded_is_the_one_followed_not_another_one_offered()
+    {
+        var source = new ModelSourceStub();
+        source.Holding[Address("small-image")] = SmallImage[..10];
+        source.Holding[Address("small-text")] = SmallText[..10];
+        await using ControlHostFixture host = await StartAsync(source, new CapturedAudit());
+        await host.SignInAsync();
+        foreach (string name in new[] { "small-image", "small-text" })
+        {
+            using HttpResponseMessage asked = await host.Client.PostAsync($"api/v1/intelligence/models/{name}/download", null);
+            Assert.Equal(HttpStatusCode.Accepted, asked.StatusCode);
+        }
+
+        JsonElement search = await ModuleAsync(host, "smart_search");
+
+        Assert.True(search.GetProperty("modelDownload").GetProperty("running").GetBoolean());
+        Assert.Equal(SmallImage.Length + SmallText.Length, SizeOf(search));
+        using HttpResponseMessage stopped = await host.Client.DeleteAsync("api/v1/modules/smart_search/models");
+        Assert.Equal(HttpStatusCode.NoContent, stopped.StatusCode);
+    }
+
     // ---- Helpers ----
+
+    /// <summary>Asks for what plates still needs, naming the size the admin was shown.</summary>
+    private static Task<HttpResponseMessage> AskAsync(ControlHostFixture host, long size) =>
+        host.Client.PostAsync($"api/v1/modules/plates/models?size={size}", null);
 
     private static byte[] Bytes(int length, int seed)
     {
