@@ -346,7 +346,7 @@ function Specimens() {
         }}
       />
 
-      <Sub>What switching a module on downloads (SaveDownloadsNote, a module's tab)</Sub>
+      <Sub>What switching a module on downloads (ModuleSwitch, a module's tab)</Sub>
       <DoDont
         good={{
           example: (
@@ -354,7 +354,12 @@ function Specimens() {
               <CompactRows value>
                 <ModuleSwitch
                   module={{ ...DEMO, on: false, state: 'off', modelDownload: DOWNLOAD }}
-                  global={global}
+                  global={{
+                    ...global,
+                    draft: {
+                      [DEMO.switch]: { wire: true, complete: true, downloads: DOWNLOAD.size },
+                    },
+                  }}
                   devices={[]}
                 />
               </CompactRows>

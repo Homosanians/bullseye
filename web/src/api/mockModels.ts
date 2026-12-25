@@ -292,7 +292,8 @@ export interface MockModuleModels {
   /** Every running download comes a step further, as at each read of the library. */
   step: () => void;
   progress: (moduleId: string) => ModuleModelDownload | null;
-  start: (moduleId: string) => Answer<undefined>;
+  /** `size`: the bytes the admin was shown; refused when they are others. */
+  start: (moduleId: string, size: number) => Answer<undefined>;
   /** False when none runs. */
   stop: (moduleId: string) => boolean;
 }
@@ -550,9 +551,12 @@ export function createMockModels(env: MockModelsEnv) {
       return first === undefined || own.some(isPresent) ? [] : [{ task, family: first.family }];
     });
 
+  const runs = (model: ModelCard) => model.state === 'downloading';
+  const sizeOf = (all: readonly ModelCard[]) => all.reduce((sum, model) => sum + model.size, 0);
   /**
    * What a module still needs, as the server's ModelUsage.ToInstall picks it: one set of a model
-   * choice (the one its setting names, else one partly installed, else the first), or the first
+   * choice (the one its setting names, else one on its way, else one partly installed, else the
+   * first), or the first
    * model of each task that has none; never an optional one.
    */
   const toInstall = (moduleId: string): ModelCard[] => {
@@ -571,53 +575,59 @@ export function createMockModels(env: MockModelsEnv) {
       const named = env.globalSetting?.(choice.setting);
       const chosen =
         usable.map(setOf).find((set) => set !== undefined && set === named) ??
+        usable.filter(runs).map(setOf).find(Boolean) ??
         usable.filter(isPresent).map(setOf).find(Boolean) ??
         usable.map(setOf).find(Boolean);
       usable = usable.filter((model) => setOf(model) === chosen);
     }
     return tasks.flatMap((task) => {
       const own = usable.filter((model) => model.task === task);
-      const first = own[0];
+      const first = own.find(runs) ?? own[0];
       return first === undefined || own.some(isPresent) ? [] : [first];
     });
   };
   /** The models each module's last download was asked for: its progress counts those done too. */
   const groups = new Map<string, readonly ModelCard[]>();
-  const runs = (model: ModelCard) => model.state === 'downloading';
   const ofModule: MockModuleModels = {
     step,
     progress(moduleId) {
       const needed = toInstall(moduleId);
-      const group = groups.get(moduleId);
-      const counted = group?.some(runs) ? group : needed;
-      const running = counted.some(runs);
-      if (!running && (needed.length === 0 || needed.some((model) => !model.downloadable))) {
-        return null;
+      const left = needed.filter((model) => !runs(model));
+      if (left.length > 0) {
+        return left.some((model) => !model.downloadable)
+          ? null
+          : { size: sizeOf(left), done: 0, models: left.length, running: false, failed: null };
       }
-      const sizeOf = (all: readonly ModelCard[]) => all.reduce((sum, model) => sum + model.size, 0);
+      if (needed.length === 0) return null;
+      const group = groups.get(moduleId) ?? [];
+      const counted = needed.every((model) => group.includes(model)) ? group : needed;
       return {
         size: sizeOf(counted),
         done:
-          sizeOf(counted.filter(isPresent)) +
+          sizeOf(counted.filter((model) => !runs(model))) +
           counted.reduce((sum, model) => sum + (model.done ?? 0), 0),
         models: counted.length,
-        running,
+        running: true,
         failed: null,
       };
     },
-    start(moduleId) {
+    start(moduleId, size) {
       const needed = toInstall(moduleId);
+      const left = needed.filter((model) => !runs(model));
       if (needed.length === 0) return refused('Present');
-      if (needed.some((model) => !model.downloadable)) return refused('NoSource');
-      groups.set(moduleId, needed);
-      for (const model of needed.filter((one) => !runs(one))) {
+      if (left.some((model) => !model.downloadable)) return refused('NoSource');
+      if (left.length > 0) {
+        if (sizeOf(left) !== size) return refused('SizeChanged');
+        groups.set(moduleId, needed);
+      }
+      for (const model of left) {
         model.state = 'downloading';
         model.done = 0;
       }
       return { kind: 'ok', status: 202, body: undefined };
     },
     stop(moduleId) {
-      const running = (groups.get(moduleId) ?? toInstall(moduleId)).filter(runs);
+      const running = toInstall(moduleId).filter(runs);
       for (const model of running) {
         model.state = 'not_installed';
         model.done = null;

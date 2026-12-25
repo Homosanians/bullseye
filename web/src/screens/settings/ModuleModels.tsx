@@ -5,35 +5,21 @@ import { useApi } from '../../api/context';
 import type { ModuleInfo, ModuleModelDownload } from '../../api/types';
 import { Button } from '../../components/Button';
 import { useSaveFailures } from '../../components/saveFailure';
-import { SettingNote } from '../../components/SettingRow';
-import { agreeToDownload, MODULES_CHANGED } from '../../modules/useModules';
+import { MODULES_CHANGED } from '../../modules/useModules';
 import { MODEL_LIBRARY_FAST_MS, modelReason } from './ModelLibrary';
 
 /*
  * The models a module still needs, at its switch: what saving the switch downloads, and the
- * download itself. Nothing here starts one that the admin was not shown the size of.
+ * download itself. Every start names the size on screen, and the server takes no other.
  */
 
 /**
- * Under an unsaved On of a module without its models: what saving it downloads. While this stands,
- * saving that switch agrees to the download it names; it is taken back when this goes (the switch
- * put back, the page left), so no download starts whose size was not on screen.
+ * What an edit of a module's switch says of its models: on for a module that is off, the size its
+ * card shows from then on (`SettingsScope` keeps it with the edit); nothing otherwise.
  */
-export function SaveDownloadsNote({
-  module,
-  download,
-  size,
-}: {
-  module: ModuleInfo;
-  download: ModuleModelDownload;
-  size: string;
-}) {
-  const { t } = useTranslation('core');
-  const path = module.switch;
-  useEffect(() => agreeToDownload(path), [path]);
-  return (
-    <SettingNote>{t('tier2.modules.saveDownloads', { count: download.models, size })}</SettingNote>
-  );
+export function downloadsWith(module: ModuleInfo, on: boolean): { downloads?: number } {
+  const download = module.modelDownload;
+  return on && !module.on && download && !download.running ? { downloads: download.size } : {};
 }
 
 /** Reads the modules again every second while the models of one shown here come. */
@@ -56,6 +42,7 @@ export function downloadFailureWords(t: TFunction, reason: string): string {
     case 'NoSpace':
       return t('modelLibrary.reasonNoSpace');
     case 'HashDiffers':
+    case 'TooLarge':
       return t('modelLibrary.reasonHashDiffers');
     case 'CutOff':
       return t('modelLibrary.reasonCutOff');
@@ -118,7 +105,7 @@ export function ModuleDownloadActions({
           busy={busy}
           saveFailure={failures.of('download')}
           onClick={() => {
-            act(start, () => api.downloadModuleModels(module.id));
+            act(start, () => api.downloadModuleModels(module.id, download.size));
           }}
         >
           {start}

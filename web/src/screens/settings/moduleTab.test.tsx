@@ -533,7 +533,11 @@ test('when the cameras cannot be read, the switch still reads the saved reach an
 
 // ---------- A module's models, downloaded with its switch ----------
 
-const DOWNLOAD = 'POST modules/plates/models';
+// The size it was shown goes with the ask: 7,771,218 and 3,344,292 bytes.
+const DOWNLOAD = 'POST modules/plates/models?size=11115510';
+
+/** The line under the switch, not the hidden region that reads it out. */
+const LINE = { selector: '[data-setting-note] span' };
 
 test('switching a module on says how much it downloads before Save, and Save starts it', async () => {
   const user = userEvent.setup();
@@ -545,7 +549,7 @@ test('switching a module on says how much it downloads before Save, and Save sta
 
   await user.click(toggle);
   expect(
-    await within(panel).findByText('Saving downloads its models, 11.1 MB.'),
+    await within(panel).findByText('Saving downloads its models, 11.1 MB.', LINE),
   ).toBeInTheDocument();
   expect(asked).toEqual([]);
 
@@ -575,7 +579,7 @@ test('a module switched on for one camera only starts its download too', async (
   await platesSwitch(panel);
   await user.click(await within(panel).findByRole('checkbox', { name: 'Gate' }));
   expect(
-    await within(panel).findByText('Saving downloads its models, 11.1 MB.'),
+    await within(panel).findByText('Saving downloads its models, 11.1 MB.', LINE),
   ).toBeInTheDocument();
   await save(user);
   expect(await within(panel).findByRole('button', { name: 'Stop' })).toBeInTheDocument();
@@ -587,7 +591,7 @@ test('a switch put back, and a module switched on elsewhere, download nothing', 
   const api = await renderApp('#/settings/intelligence/plates');
   const panel = await tab('Licence plates');
   await user.click(await platesSwitch(panel));
-  await within(panel).findByText(/Saving downloads/);
+  await within(panel).findByText(/Saving downloads/, LINE);
   await user.click(within(panel).getByRole('switch', { name: 'Licence plates' }));
   await waitFor(() => {
     expect(within(panel).queryByText(/Saving downloads/)).toBeNull();
@@ -630,6 +634,7 @@ test('a download that failed says why beside the button that tries again', async
   expect(
     await within(panel).findByText(
       /The last download failed\. The server's disk has no room for it\./,
+      LINE,
     ),
   ).toBeInTheDocument();
   expect(within(panel).getByRole('button', { name: 'Download 11.1 MB' })).toBeEnabled();
@@ -639,6 +644,47 @@ test('a download that failed says why beside the button that tries again', async
   await renderApp('#/settings/intelligence/plates', platesOn, failed('NoAnswer'));
   panel = await tab('Licence plates');
   expect(
-    await within(panel).findByText(/Check that the server can reach the internet\./),
+    await within(panel).findByText(/Check that the server can reach the internet/, LINE),
   ).toBeInTheDocument();
+});
+
+test('the size is read out before the save, and the edit keeps it on another tab', async () => {
+  const user = userEvent.setup();
+  await renderApp('#/settings/intelligence/plates');
+  const panel = await tab('Licence plates');
+  await user.click(await platesSwitch(panel));
+  await waitFor(() => {
+    expect(
+      within(panel)
+        .getAllByRole('status')
+        .map((region) => region.textContent),
+    ).toContain('Saving downloads its models, 11.1 MB.');
+  });
+
+  // The Save bar is the page's: what the card said holds wherever it is pressed.
+  await user.click(screen.getByRole('tab', { name: 'Smart search' }));
+  await tab('Smart search');
+  await save(user);
+  await waitFor(() => {
+    expect(asked).toEqual([DOWNLOAD]);
+  });
+});
+
+test('a module switched off while its models come says it is off, not that it will start', async () => {
+  const comes: ModuleChange = (module) =>
+    module.id === 'plates'
+      ? {
+          ...module,
+          modelDownload: { size: 11_115_510, done: 9, models: 2, running: true, failed: null },
+        }
+      : module;
+  await renderApp('#/settings/intelligence/plates', undefined, comes);
+  const panel = await tab('Licence plates');
+  expect(
+    await within(panel).findByText(
+      'Its models are still downloading, 11.1 MB. The module is off.',
+      LINE,
+    ),
+  ).toBeInTheDocument();
+  expect(within(panel).getByRole('button', { name: 'Stop' })).toBeEnabled();
 });

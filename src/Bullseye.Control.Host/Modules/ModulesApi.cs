@@ -96,10 +96,10 @@ public sealed record ModuleModel(
 }
 
 /// <summary>The models a module still needs, as one download. It starts only by <c>POST modules/{id}/models</c>, never by the module's switch.</summary>
-/// <param name="Size">The bytes of all of them; while it runs, of all that were asked for.</param>
+/// <param name="Size">The bytes of those left to ask for, which <c>POST</c> names as <c>size</c>; while it runs, of all that were asked for.</param>
 /// <param name="Done">The bytes so far.</param>
 /// <param name="Models">How many models it is.</param>
-/// <param name="Running">It runs now.</param>
+/// <param name="Running">All of it comes now. While only a part does, the rest is what this says.</param>
 /// <param name="Failed">Why the last one failed, as a code (<see cref="Library.LinkEnds"/> or <see cref="Library.LibraryOutcome"/>); null otherwise.</param>
 public sealed record ModuleModelDownload(long Size, long Done, int Models, bool Running, string? Failed);
 
@@ -108,7 +108,7 @@ public sealed record ModuleMissingModel(string Task, string Family);
 
 /// <summary>
 /// <c>GET /api/v1/modules</c>: every module and whether it is on, for every signed-in user, since the UI of a module exists only while
-/// it is on. <c>POST /api/v1/modules/{id}/models</c>: an admin downloads the models the module still needs; <c>DELETE</c> stops it.
+/// it is on. <c>POST /api/v1/modules/{id}/models</c>: an admin downloads the models the module still needs, naming the size they were shown; <c>DELETE</c> stops it.
 /// <c>DELETE /api/v1/modules/{id}/data</c>: an admin deletes what the module made, only while it is off.
 /// </summary>
 public static class ModulesApi
@@ -133,13 +133,13 @@ public static class ModulesApi
             return Results.Ok(Build(registry, view, all, id => AccessControl.Decide(viewer, AccessAction.ViewRecordings, id).Allowed, delivery.FailedModules,
                 workers.Current(), data.TablesOf, module => ControlApp.ModelsPresentFor(library, module), module => Available(library, module),
                 module => Library.ModelUsage.Missing(library.List(), module),
-                module => downloads.Group(module.Id, ToInstall(library, settings, module))));
+                module => downloads.Group(module.Id, coming => ToInstall(library, settings, module, coming))));
         })
         .WithName("GetModules").WithTags("Modules")
         .RequireAccess(AccessAction.UseApp)
         .Produces<IReadOnlyList<ModuleModel>>();
 
-        api.MapPost("modules/{id}/models", (string id, HttpContext context, ModuleRegistry registry, SettingsStore settings, Library.ModelLibrary library,
+        api.MapPost("modules/{id}/models", (string id, long size, HttpContext context, ModuleRegistry registry, SettingsStore settings, Library.ModelLibrary library,
             Library.ModelDownloads downloads) =>
         {
             if (registry.Find(id) is not { } module)
@@ -148,18 +148,24 @@ public static class ModulesApi
             }
 
             string user = context.SignedInUser()?.Name ?? "An admin";
-            IReadOnlyList<Library.CatalogueModel> needed = ToInstall(library, settings, module);
+            IReadOnlyList<string> started = [];
             Library.DownloadStart start = Available(library, module)
-                ? downloads.StartGroup(module.Id, needed, name => context.Audit(AuditActions.ModelChanged, $"{user} downloaded the model {name}.", target: name))
+                ? downloads.StartGroup(
+                    module.Id, ToInstall(library, settings, module, downloads.Runs), size,
+                    name => context.Audit(AuditActions.ModelChanged, $"{user} downloaded the model {name}.", target: name), out started)
                 : Library.DownloadStart.NoSource;
-            // The admin's action is on record at once; each model's outcome follows when its download ends.
-            context.Record(context.Audit(
-                AuditActions.ModelChanged,
-                start == Library.DownloadStart.Started
-                    ? $"{user} started the download of the models of {module.Name}: {string.Join(", ", needed.Select(model => model.Name))}."
-                    : $"{user} was refused the download of the models of {module.Name}: {start}.",
-                outcome: start == Library.DownloadStart.Started ? "done" : "refused",
-                target: module.Id));
+            // The admin's action is on record at once; each model's outcome follows when its download ends. Asking for what comes already is neither.
+            if (start != Library.DownloadStart.Running)
+            {
+                context.Record(context.Audit(
+                    AuditActions.ModelChanged,
+                    start == Library.DownloadStart.Started
+                        ? $"{user} started the download of the models of {module.Name}: {string.Join(", ", started)}."
+                        : $"{user} was refused the download of the models of {module.Name}: {start}.",
+                    outcome: start == Library.DownloadStart.Started ? "done" : "refused",
+                    target: module.Id));
+            }
+
             return start switch
             {
                 Library.DownloadStart.Started or Library.DownloadStart.Running => Results.Accepted(),
@@ -170,6 +176,7 @@ public static class ModulesApi
         .WithName("DownloadModuleModels").WithTags("Modules")
         .RequireAccess(AccessAction.ChangeSystemSettings)
         .Produces(StatusCodes.Status202Accepted)
+        .ProducesProblem(StatusCodes.Status400BadRequest)
         .ProducesProblem(StatusCodes.Status404NotFound)
         .ProducesProblem(StatusCodes.Status409Conflict)
         .ProducesProblem(StatusCodes.Status507InsufficientStorage);
@@ -177,7 +184,7 @@ public static class ModulesApi
         api.MapDelete("modules/{id}/models", (string id, HttpContext context, ModuleRegistry registry, SettingsStore settings, Library.ModelLibrary library,
             Library.ModelDownloads downloads) =>
         {
-            if (registry.Find(id) is not { } module || !downloads.CancelGroup(module.Id, ToInstall(library, settings, module)))
+            if (registry.Find(id) is not { } module || !downloads.CancelGroup(ToInstall(library, settings, module, downloads.Runs)))
             {
                 return Problems.Missing("The download");
             }
@@ -208,8 +215,9 @@ public static class ModulesApi
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
-    private static IReadOnlyList<Library.CatalogueModel> ToInstall(Library.ModelLibrary library, SettingsStore settings, ModuleManifest module) =>
-        Library.ModelUsage.ToInstall(library.List(), module, ModelsApi.SettingOf(settings));
+    private static IReadOnlyList<Library.CatalogueModel> ToInstall(
+        Library.ModelLibrary library, SettingsStore settings, ModuleManifest module, Func<string, bool> coming) =>
+        Library.ModelUsage.ToInstall(library.List(), module, ModelsApi.SettingOf(settings), coming);
 
     /// <summary>
     /// Deletes the module's data by its manifest's tables (only while it is off, so nothing writes while it goes).

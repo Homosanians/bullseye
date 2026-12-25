@@ -26,6 +26,12 @@ export interface Draft {
   inherit?: boolean;
   /** Why it is not complete, for the Save bar to say on its disabled Save (a held retention grid's problem). */
   reason?: string;
+  /**
+   * A module's switch turned on without its models: the bytes its card says saving downloads
+   * (`ModuleSwitch`). Saving this edit agrees to that download and to no other size; discarding or
+   * changing it takes that back.
+   */
+  downloads?: number;
 }
 
 /** What the alert region says. Never holds a value the user typed. */
@@ -255,6 +261,13 @@ export function useSettingsScope({
     };
     // A confirmation keeps its question, and its button waits on itself, until the answer comes.
     const confirming = confirm.discard === true || confirm.beyondPreset === true;
+    // As the edits stand when Save is pressed, whatever page the answer finds.
+    const downloads = new Map(
+      Object.entries(change.values ?? {}).flatMap(([path, value]) => {
+        const size = draft[path]?.downloads;
+        return size !== undefined && value === true ? [[path, size] as const] : [];
+      }),
+    );
     setPending(true);
     if (!confirming) {
       setErrors({});
@@ -265,7 +278,7 @@ export function useSettingsScope({
       (answer) => {
         const sent = new Set([...Object.keys(change.values ?? {}), ...(change.inherit ?? [])]);
         // A module's switch is a setting: its screens and settings come or go with the save.
-        settingsSaved(sent);
+        settingsSaved(sent, downloads);
         if (!mounted.current) return;
         setPending(false);
         if (confirming) {

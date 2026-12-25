@@ -17,29 +17,23 @@ export const MODULES_CHANGED = 'bullseye:modules-changed';
 /** The switch settings of every module read so far, of any client. */
 const switches = new Set<string>();
 
-/** The switches whose unsaved On shows the admin the size of the models it downloads. */
-const agreed = new Set<string>();
-/** Those of them saved since: their modules' models are downloaded once the server says they are on. */
-const toStart = new Set<string>();
+/**
+ * The saved switches whose models are downloaded once the server says the module is on, each with
+ * the size the admin was shown before that save.
+ */
+const toStart = new Map<string, number>();
 
 /**
- * The admin is shown what saving this switch downloads: a save of it while this holds starts the
- * download. Call the answer when that is no longer on screen. No other save ever starts one.
+ * After a settings save of `paths`: when one is a module's switch, the module list is read again.
+ * `downloads`: the size each switch's card said that saving it downloads. No other save starts one.
  */
-export function agreeToDownload(path: string): () => void {
-  agreed.add(path);
-  return () => {
-    agreed.delete(path);
-  };
-}
-
-/** After a settings save of `paths`: when one is a module's switch, the module list is read again. */
-export function settingsSaved(paths: Iterable<string>) {
+export function settingsSaved(paths: Iterable<string>, downloads?: ReadonlyMap<string, number>) {
   let changed = false;
   for (const path of paths) {
     if (!switches.has(path)) continue;
     changed = true;
-    if (agreed.has(path)) toStart.add(path);
+    const size = downloads?.get(path);
+    if (size !== undefined) toStart.set(path, size);
   }
   if (changed) window.dispatchEvent(new Event(MODULES_CHANGED));
 }
@@ -47,15 +41,18 @@ export function settingsSaved(paths: Iterable<string>) {
 /** Starts the downloads the admin agreed to by saving, for the modules that save turned on. */
 function startAgreed(api: ApiClient, store: Store) {
   for (const module of store.modules) {
-    if (!toStart.delete(module.switch)) continue;
+    const size = toStart.get(module.switch);
+    if (size === undefined) continue;
+    toStart.delete(module.switch);
     if (module.state !== 'needs_models' || !module.modelDownload || module.modelDownload.running) {
       continue;
     }
-    // A refusal is the server's to say: it keeps why, and the read after it brings that.
+    // Refused (the size is another by now) or not, the read after it brings what is so: the module
+    // needs models, and its own button asks again.
     const reread = () => {
       read(api, store);
     };
-    api.downloadModuleModels(module.id).then(reread, reread);
+    api.downloadModuleModels(module.id, size).then(reread, reread);
   }
 }
 

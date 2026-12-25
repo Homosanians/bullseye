@@ -943,8 +943,11 @@ export interface ApiClient {
   getModuleData(moduleId: string): Promise<ModuleDataInfo>;
   /** `dependents` is the total of `getModuleData`'s dependents the confirmation named; needed when there are any. */
   deleteModuleData(moduleId: string, dependents?: number): Promise<void>;
-  /** Admin: downloads every model the module still needs; `listModules` says how it goes. */
-  downloadModuleModels(moduleId: string): Promise<void>;
+  /**
+   * Admin: downloads every model the module still needs; `listModules` says how it goes. `size`:
+   * the bytes the admin was shown (`modelDownload.size`); refused when they are others by now.
+   */
+  downloadModuleModels(moduleId: string, size: number): Promise<void>;
   stopModuleModels(moduleId: string): Promise<void>;
   getTier2Backlog(): Promise<Tier2Backlog>;
   listPlateReads(query?: PlateReadsQuery): Promise<PlateReadsPage>;
@@ -2446,8 +2449,8 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
     getModuleData(moduleId) {
       return call('GET modules/{id}/data', moduleId, undefined);
     },
-    downloadModuleModels(moduleId) {
-      return call('POST modules/{id}/models', moduleId, undefined);
+    downloadModuleModels(moduleId, size) {
+      return call('POST modules/{id}/models', moduleId, undefined, { size: String(size) });
     },
     stopModuleModels(moduleId) {
       return call('DELETE modules/{id}/models', moduleId, undefined);

@@ -635,12 +635,12 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
       return ok(200, modules());
     },
 
-    'POST modules/{id}/models': (_request, id) => {
+    'POST modules/{id}/models': (_request, id, query) => {
       if (!env.isAdmin()) return forbidden();
       if (!modules().some((module) => module.id === id))
         return notFound('The module was not found');
       return (
-        env.moduleModels?.start(id) ??
+        env.moduleModels?.start(id, Number(query.get('size'))) ??
         problem(409, 'The model library did not do that', {
           type: PROBLEM_MODEL_LIBRARY,
           reason: 'Present',

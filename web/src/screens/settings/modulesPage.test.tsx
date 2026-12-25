@@ -115,7 +115,7 @@ test("the Cameras cell agrees with the module's switch: on for some cameras is n
 test('a module whose models are coming says Downloading, not Needs models', async () => {
   await renderApp('#/settings/modules', async (api) => {
     await api.updateSettings({ values: { 'analysis.plates': true } });
-    await api.downloadModuleModels('plates');
+    await api.downloadModuleModels('plates', 11_115_510);
   });
   const table = await screen.findByRole('table', { name: 'Modules' });
   const row = within(table).getByRole('button', { name: 'Licence plates' }).closest('tr');

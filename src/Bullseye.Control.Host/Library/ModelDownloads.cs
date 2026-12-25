@@ -11,7 +11,7 @@ namespace Bullseye.Control.Host.Library;
 public sealed record DownloadProgress(long Done, long Total);
 
 /// <summary>How what a module still needs installed stands: its models as one download.</summary>
-/// <param name="Size">The bytes of all of them. While it runs, those that arrived already are counted, so the share done never goes back.</param>
+/// <param name="Size">The bytes of those left to ask for; while it runs, of all that were asked for together, those that arrived included.</param>
 /// <param name="Done">The bytes so far; 0 while it does not run.</param>
 /// <param name="Models">How many models it is.</param>
 /// <param name="Failed">Why the last download of one of them failed: one of <see cref="LinkEnds"/> or a <see cref="LibraryOutcome"/>; null while it runs, when the admin stopped it, and when none did.</param>
@@ -59,6 +59,9 @@ public enum DownloadStart
     NoSource,
     Present,
     NoSpace,
+
+    /// <summary>What a module needs is not the size the admin was shown.</summary>
+    SizeChanged,
 }
 
 /// <summary>
@@ -204,6 +207,9 @@ public sealed class ModelDownloads : IDisposable
     public IReadOnlyDictionary<string, DownloadProgress> Progress() =>
         _running.ToDictionary(pair => pair.Key, pair => new DownloadProgress(Interlocked.Read(ref pair.Value.Done), pair.Value.Total), StringComparer.Ordinal);
 
+    /// <summary>Whether a catalogue model, by its name, is being downloaded now.</summary>
+    public bool Runs(string name) => _running.ContainsKey(name);
+
     /// <summary>The download of one model, which ends by itself (null when none runs).</summary>
     internal Task? Work(string name) => _running.TryGetValue(name, out Running? running) ? running.Work : null;
 
@@ -249,14 +255,19 @@ public sealed class ModelDownloads : IDisposable
     }
 
     /// <summary>
-    /// Starts the download of all the models a module still needs (<see cref="ModelUsage.ToInstall"/>), for the admin who asked. None is begun
-    /// when one of them has no address, or when the disk has no room for all of them.
+    /// Starts the download of the models a module still needs (<see cref="ModelUsage.ToInstall"/>) that do not come already, for the admin who
+    /// asked. None is begun when they are not the size the admin was shown, when one of them has no address, or when the disk has no room for all
+    /// of them.
     /// </summary>
+    /// <param name="shownSize">The size the admin agreed to (<see cref="GroupProgress.Size"/>): never another one is downloaded.</param>
     /// <param name="audit">The entry for each model, by its name.</param>
-    public DownloadStart StartGroup(string module, IReadOnlyList<CatalogueModel> needed, Func<string, AuditEntry> audit)
+    /// <param name="started">The names of the models begun.</param>
+    public DownloadStart StartGroup(
+        string module, IReadOnlyList<CatalogueModel> needed, long shownSize, Func<string, AuditEntry> audit, out IReadOnlyList<string> started)
     {
         ArgumentNullException.ThrowIfNull(needed);
         ArgumentNullException.ThrowIfNull(audit);
+        started = [];
         CatalogueModel[] toStart = [.. needed.Where(model => !_running.ContainsKey(model.Name))];
         if (toStart.Length == 0)
         {
@@ -268,7 +279,13 @@ public sealed class ModelDownloads : IDisposable
             return DownloadStart.NoSource;
         }
 
-        if (!_hasRoom(toStart.Sum(model => model.Size) + StillToCome()))
+        long size = toStart.Sum(model => model.Size);
+        if (size != shownSize)
+        {
+            return DownloadStart.SizeChanged;
+        }
+
+        if (!_hasRoom(size + StillToCome()))
         {
             foreach (CatalogueModel model in toStart)
             {
@@ -279,40 +296,70 @@ public sealed class ModelDownloads : IDisposable
         }
 
         _groups[module] = needed;
-        DownloadStart[] starts = [.. toStart.Select(model => Start(model.Name, audit(model.Name)))];
-        return starts.Any(start => start is DownloadStart.Started or DownloadStart.Running) ? DownloadStart.Started : starts[0];
+        var begun = new List<string>();
+        DownloadStart last = DownloadStart.Running;
+        foreach (CatalogueModel model in toStart)
+        {
+            DownloadStart one = Start(model.Name, audit(model.Name));
+            if (one == DownloadStart.Started)
+            {
+                begun.Add(model.Name);
+            }
+            else
+            {
+                last = one;
+            }
+        }
+
+        started = begun;
+        return begun.Count > 0 ? DownloadStart.Started : last;
     }
 
-    /// <summary>How what a module still needs stands; null when it needs nothing, or a model of it can only be uploaded.</summary>
-    /// <param name="needed">What it still needs (<see cref="ModelUsage.ToInstall"/>).</param>
-    public GroupProgress? Group(string module, IReadOnlyList<CatalogueModel> needed)
+    /// <summary>
+    /// How what a module still needs stands: running only while all of it comes, however each was asked for; otherwise what is left to ask for,
+    /// so a model that comes alone hides no other. Null when it needs nothing, or what is left can only be uploaded.
+    /// </summary>
+    /// <param name="toInstall">What it still needs (<see cref="ModelUsage.ToInstall"/>), given which models come now.</param>
+    public GroupProgress? Group(string module, Func<Func<string, bool>, IReadOnlyList<CatalogueModel>> toInstall)
+    {
+        ArgumentNullException.ThrowIfNull(toInstall);
+        // Read before the library: a model that is done in between is installed there, never missing from both.
+        IReadOnlyDictionary<string, DownloadProgress> coming = Progress();
+        IReadOnlyList<CatalogueModel> needed = toInstall(coming.ContainsKey);
+        CatalogueModel[] left = [.. needed.Where(model => !coming.ContainsKey(model.Name))];
+        if (left.Length > 0)
+        {
+            return left.Any(model => model.Source is null)
+                ? null
+                : new GroupProgress(left.Sum(model => model.Size), 0, left.Length, false,
+                    left.Select(model => _failed.GetValueOrDefault(model.Name)).FirstOrDefault(reason => reason is not null));
+        }
+
+        if (needed.Count == 0)
+        {
+            return null;
+        }
+
+        // Counted over what was asked for together, so the share done does not go back when one of them is installed.
+        IReadOnlyList<CatalogueModel> models = _groups.TryGetValue(module, out IReadOnlyList<CatalogueModel>? group)
+            && needed.All(model => group.Any(one => one.Name == model.Name)) ? group : needed;
+        return new GroupProgress(
+            models.Sum(model => model.Size),
+            models.Sum(model => coming.TryGetValue(model.Name, out DownloadProgress? now) ? now.Done : model.Size),
+            models.Count, true, null);
+    }
+
+    /// <summary>Stops the downloads of what a module needs that run; false when none does. The models that arrived stay.</summary>
+    public bool CancelGroup(IReadOnlyList<CatalogueModel> needed)
     {
         ArgumentNullException.ThrowIfNull(needed);
-        IReadOnlyList<CatalogueModel> models = Members(module, needed);
-        long done = 0;
-        bool runs = false;
-        foreach (CatalogueModel model in models)
+        bool any = false;
+        foreach (CatalogueModel model in needed)
         {
-            if (_running.TryGetValue(model.Name, out Running? running))
-            {
-                runs = true;
-                done += Interlocked.Read(ref running.Done);
-            }
-            else if (!needed.Any(one => one.Name == model.Name))
-            {
-                done += model.Size;
-            }
+            any |= Cancel(model.Name);
         }
 
-        if (runs)
-        {
-            return new GroupProgress(models.Sum(model => model.Size), done, models.Count, true, null);
-        }
-
-        return needed.Count == 0 || needed.Any(model => model.Source is null)
-            ? null
-            : new GroupProgress(needed.Sum(model => model.Size), 0, needed.Count, false,
-                needed.Select(model => _failed.GetValueOrDefault(model.Name)).FirstOrDefault(reason => reason is not null));
+        return any;
     }
 
     /// <summary>Stops the downloads of what a module needs that run; false when none does. The models that arrived stay.</summary>

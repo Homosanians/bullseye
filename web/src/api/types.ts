@@ -3260,7 +3260,10 @@ export interface ApiRoutes {
    */
   'GET modules/{id}/data': Route<undefined, ModuleDataInfo>;
   'DELETE modules/{id}/data': Route<undefined, undefined>;
-  /** Admin, audited: downloads every model the module still needs, or none when the disk has no room for all. 202. */
+  /**
+   * Admin, audited: downloads the models the module still needs. Query `size`: the bytes the admin
+   * was shown; another size, or no room for all, starts none. 202.
+   */
   'POST modules/{id}/models': Route<undefined, undefined>;
   /** Admin, audited: stops it; the models that came stay. 204. */
   'DELETE modules/{id}/models': Route<undefined, undefined>;
@@ -3773,6 +3776,7 @@ export const MODEL_LIBRARY_REASONS = [
   'NotPublic',
   'NotOnnx',
   'Stopped',
+  'SizeChanged',
 ] as const;
 export type ModelLibraryReason = (typeof MODEL_LIBRARY_REASONS)[number];
 /** The largest model file the box takes (`ModelLimits.MaxFileBytes`): a larger one is refused before a byte goes. */
@@ -5492,7 +5496,7 @@ export interface ModuleInfo {
 
 /** The models a module still needs, as one download. Only `POST modules/{id}/models` starts it. */
 export interface ModuleModelDownload {
-  /** The bytes of all of them; while it runs, of all that were asked for. */
+  /** The bytes of those left to ask for; while it runs, of all that were asked for. */
   size: number;
   done: number;
   /** How many models it is. */

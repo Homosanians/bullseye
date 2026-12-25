@@ -5,7 +5,7 @@ import type { ApiClient } from '../api/client';
 import { ApiContext } from '../api/context';
 import { PLATES_MODULE } from '../api/mockPhase1f';
 import type { ModuleInfo } from '../api/types';
-import { agreeToDownload, settingsSaved, useModules } from './useModules';
+import { settingsSaved, useModules } from './useModules';
 
 /*
  * The module list after a save: read again, never left on an answer older than the save, and the
@@ -28,8 +28,8 @@ function slowClient() {
   const started: string[] = [];
   const api = {
     listModules: () => new Promise<ModuleInfo[]>((resolve) => reads.push(resolve)),
-    downloadModuleModels: (id: string) => {
-      started.push(id);
+    downloadModuleModels: (id: string, size: number) => {
+      started.push(`${id} ${String(size)}`);
       return Promise.resolve();
     },
   } as unknown as ApiClient;
@@ -66,22 +66,19 @@ test('a save while the modules are being read reads them once more, so its answe
 test('an agreed save starts its download once, only when the server says the module is on', async () => {
   const { answer, started } = slowClient();
   await answer(0, 'off');
-  const withdraw = agreeToDownload(PLATES_MODULE.switch);
+  settingsSaved([PLATES_MODULE.switch], new Map([[PLATES_MODULE.switch, 100]]));
   settingsSaved([PLATES_MODULE.switch]);
-  settingsSaved([PLATES_MODULE.switch]);
-  withdraw();
   await answer(1, 'off');
   expect(started).toEqual([]);
   await answer(2, 'needs_models');
-  expect(started).toEqual(['plates']);
+  expect(started).toEqual(['plates 100']);
   await answer(3, 'needs_models');
-  expect(started).toEqual(['plates']);
+  expect(started).toEqual(['plates 100']);
 });
 
 test('a save whose size was not on screen starts nothing', async () => {
   const { answer, started } = slowClient();
   await answer(0, 'off');
-  agreeToDownload(PLATES_MODULE.switch)();
   settingsSaved([PLATES_MODULE.switch]);
   await answer(1, 'needs_models');
   expect(started).toEqual([]);

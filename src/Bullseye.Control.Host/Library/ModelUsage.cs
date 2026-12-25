@@ -182,16 +182,20 @@ public static class ModelUsage
 
     /// <summary>
     /// The models the module still needs installed to be <see cref="Ready"/>, in the manifest's order: what switching it on would download. Empty
-    /// when it is ready. For a module with a model choice, those of one set: the one its setting names, else the first with a model installed
-    /// already, else the first in the catalogue's order. Otherwise the first model of each task that has none. Never an optional model or a
+    /// when it is ready. For a module with a model choice, those of one set: the one its setting names, else the first with a model on its way,
+    /// else the first with a model installed already, else the first in the catalogue's order. Otherwise a model of each task that has none, the
+    /// one on its way before the first. Never an optional model or a
     /// task the manifest marks optional.
     /// </summary>
     /// <param name="setting">A setting's global value by its path, as text; null when it has none.</param>
-    public static IReadOnlyList<CatalogueModel> ToInstall(IReadOnlyList<LibraryEntry> entries, ModuleManifest module, Func<string, string?> setting)
+    /// <param name="coming">Whether a model, by its name, is being downloaded now.</param>
+    public static IReadOnlyList<CatalogueModel> ToInstall(
+        IReadOnlyList<LibraryEntry> entries, ModuleManifest module, Func<string, string?> setting, Func<string, bool> coming)
     {
         ArgumentNullException.ThrowIfNull(entries);
         ArgumentNullException.ThrowIfNull(module);
         ArgumentNullException.ThrowIfNull(setting);
+        ArgumentNullException.ThrowIfNull(coming);
         if (Ready(Of(entries, [module], null, setting), entries, module))
         {
             return [];
@@ -201,15 +205,18 @@ public static class ModelUsage
         LibraryEntry[] usable = [.. entries.Where(entry => !entry.Model.Optional && tasks.Contains(entry.Model.Task, StringComparer.Ordinal))];
         if (module.ModelChoice is { } choice)
         {
+            // One version throughout: a set of two versions is never complete (see Choose).
             LibraryEntry[][] sets =
             [
                 .. usable.Where(entry => Field(entry.Model.Entry, choice.By) is not null)
-                    .GroupBy(entry => Field(entry.Model.Entry, choice.By)!, StringComparer.Ordinal)
+                    .GroupBy(entry => (Name: Field(entry.Model.Entry, choice.By), entry.Model.Version))
                     .Select(set => set.ToArray())
                     .Where(set => tasks.All(task => set.Any(entry => entry.Model.Task == task))),
             ];
             string? named = setting(choice.Setting);
-            usable = sets.FirstOrDefault(set => Field(set[0].Model.Entry, choice.By) == named)
+            LibraryEntry[][] chosen = [.. sets.Where(set => Field(set[0].Model.Entry, choice.By) == named)];
+            sets = chosen.Length > 0 ? chosen : sets;
+            usable = sets.FirstOrDefault(set => set.Any(entry => coming(entry.Model.Name)))
                 ?? sets.FirstOrDefault(set => set.Any(entry => entry.Present))
                 ?? sets.FirstOrDefault()
                 ?? [];
@@ -219,7 +226,7 @@ public static class ModelUsage
         [
             .. tasks.Select(task => usable.Where(entry => entry.Model.Task == task).ToArray())
                 .Where(own => own.Length > 0 && !own.Any(entry => entry.Present))
-                .Select(own => own[0].Model),
+                .Select(own => (own.FirstOrDefault(entry => coming(entry.Model.Name)) ?? own[0]).Model),
         ];
     }
 
