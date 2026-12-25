@@ -50,7 +50,6 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-vi.setConfig({ testTimeout: 10_000 });
 const LATE = { timeout: 5000 };
 const BOX = { width: 800, height: 450 };
 
@@ -462,7 +461,7 @@ test('an upgrade that does not make the tile play main holds no place', async ()
     { timeout: 4000 },
   );
   expect(onRelease).toHaveBeenCalledOnce();
-}, 20_000);
+});
 
 test('with no place to spare the tile stays on sub and says LQ, until it is zoomed back to 1×', async () => {
   const slots = new ConnectionSlots(1);

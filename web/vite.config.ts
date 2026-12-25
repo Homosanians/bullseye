@@ -19,8 +19,9 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
-    // Room for the 15 s the tests wait for the screen at most (src/test/setup.ts), twice over.
-    testTimeout: 30_000,
+    // Room for the 15 s the tests wait for the screen at most (src/test/setup.ts), four times over: it finds a
+    // test that hangs, and says nothing of speed. A 7 s test took 31 s on the pull requests' runner. No file sets less.
+    testTimeout: 60_000,
     // Process CSS modules, scoped per file as in a build: `styles.primary` is the class a test
     // asserts on, never the bare word, and two modules' short names (`.end`, `.mark`) never share
     // rules in jsdom (they did: a pointer-events: none made View options unclickable there only).

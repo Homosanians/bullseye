@@ -20,8 +20,6 @@ import { SEARCH_FILTERS } from './searchFilters';
  * Right person / Wrong person there. The mock's people are made up ("Person A", "Person B").
  */
 
-vi.setConfig({ testTimeout: 30_000 });
-
 const NOW = Date.now();
 
 const VIEWER: Me = {

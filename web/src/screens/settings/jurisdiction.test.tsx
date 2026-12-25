@@ -114,7 +114,7 @@ test('choosing a preset says what Save changes, and Save sets only those', async
   await waitFor(() => {
     expect(within(form).queryByText(/14 days to 3 days/)).toBeNull();
   });
-}, 30_000);
+});
 
 /**
  * The faces tab's field for face vectors. The tab is drawn again as the cameras come, and a field
@@ -153,7 +153,7 @@ test('saving beyond the preset asks to confirm', async () => {
   });
   expect(writes.at(-1)).toMatch(/"confirmBeyondPreset":true/);
   expect(screen.queryByRole('button', { name: 'Save beyond the preset' })).toBeNull();
-}, 30_000);
+});
 
 test("a camera's own value beyond the preset asks in its panel too", async () => {
   const user = userEvent.setup();
@@ -202,7 +202,7 @@ test('Save beyond the preset stays, busy and focused, until the answer comes', a
     expect(screen.queryByRole('button', { name: 'Save beyond the preset' })).toBeNull();
   });
   expect(await globalValue('analysis.face_embedding_days')).toBe(30);
-}, 30_000);
+});
 
 test('an edit after the question drops it, so the old value is never confirmed', async () => {
   const user = userEvent.setup();
@@ -221,4 +221,4 @@ test('an edit after the question drops it, so the old value is never confirmed',
   expect(writes.filter((write) => write.includes('"analysis.face_embedding_days":30'))).toEqual([
     expect.not.stringContaining('confirmBeyondPreset'),
   ]);
-}, 30_000);
+});

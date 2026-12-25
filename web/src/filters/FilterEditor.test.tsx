@@ -19,8 +19,6 @@ import { stubViewportWidth } from '../test/viewport';
 import { FilterEditor, newFilterDraft } from './FilterEditor';
 import { PREVIEW_WAIT_MS } from './useFilterPreview';
 
-vi.setConfig({ testTimeout: 20_000 });
-
 afterEach(() => {
   vi.useRealTimers();
 });
