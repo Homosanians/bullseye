@@ -19,6 +19,7 @@ import { cx } from './cx';
 import { Icon } from './Icon';
 import { Popover } from './Popover';
 import { InfoTip } from './InfoTip';
+import { Skeleton, SkeletonGroup } from './Skeleton';
 import styles from './SettingRow.module.css';
 import { SAVE_FAILED_CLASS, saveFailureProps, type SaveFailure } from './saveFailure';
 import { DESKTOP_QUERY } from '../breakpoints';
@@ -576,6 +577,45 @@ export function SettingRow({
     </div>
   );
 }
+export interface SettingRowsSkeletonProps {
+  /** The group it stands in, by its title: all a screen reader hears of the wait. */
+  label: string;
+  /** How many rows are about to come. */
+  rows: number;
+  /** How many `SettingNote`s stand over the rows. */
+  notes?: number;
+}
+
+/**
+ * The rows of a `SettingGroup` whose values are on their way: a label and a value each, on the
+ * rows' own grid, so the card keeps its height and nothing jumps when they come.
+ */
+export function SettingRowsSkeleton({ label, rows, notes = 0 }: SettingRowsSkeletonProps) {
+  const compact = useContext(CompactRows);
+  return (
+    <SkeletonGroup label={label}>
+      {Array.from({ length: notes }, (_, at) => (
+        <SettingNote key={at}>
+          <Skeleton width="18em" />
+        </SettingNote>
+      ))}
+      {Array.from({ length: rows }, (_, at) => (
+        <div key={at} className={cx(styles.row, compact && styles.compact)}>
+          <div className={styles.label}>
+            {/* Labels differ in length: a column of equal bars reads as a table. */}
+            <Skeleton width={at % 2 === 0 ? '6em' : '9em'} />
+          </div>
+          <div className={styles.control}>
+            <div className={cx(styles.line, styles.skeletonValue)}>
+              <Skeleton width={at % 3 === 1 ? '7em' : '5em'} />
+            </div>
+          </div>
+        </div>
+      ))}
+    </SkeletonGroup>
+  );
+}
+
 export interface SettingGroupProps {
   /** The bold heading of the group. */
   title?: string;

@@ -16,7 +16,12 @@ import { Button } from '../../components/Button';
 import { Callout } from '../../components/Callout';
 import { InfoTip } from '../../components/InfoTip';
 import { Select } from '../../components/Select';
-import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
+import {
+  SettingGroup,
+  SettingNote,
+  SettingRow,
+  SettingRowsSkeleton,
+} from '../../components/SettingRow';
 import { Status } from '../../components/Status';
 import { ErrorAlert } from '../ErrorAlert';
 import { describeError } from '../errors';
@@ -26,6 +31,9 @@ import styles from './AudioEncoderCard.module.css';
 
 export const AAC_RECOMMENDED =
   'AAC is recommended: every browser plays it without Bullseye converting it.';
+
+/** The rows an encoder fills: encoding, sample rate and bitrate. */
+const AUDIO_ROWS = 3;
 
 const ROLE_TITLE: Record<StreamRole, string> = {
   main: 'Main stream audio',
@@ -298,11 +306,32 @@ export function AudioEncoderCard({ deviceId, role, reads = 0, wanted }: AudioEnc
   const title = ROLE_TITLE[role];
 
   if (load.status === 'hidden') return null;
+  const hasChange = Object.keys(tuner.change).length > 0;
+  // An edit from before Refresh is out of sight under the skeleton: nothing to apply or revert.
+  const reading = load.status === 'loading';
+  const footer = (
+    <>
+      <Button
+        variant="primary"
+        disabled={reading || !hasChange}
+        waiting={tuner.applying}
+        onClick={() => {
+          void tuner.send(tuner.change);
+        }}
+      >
+        Apply
+      </Button>
+      <Button disabled={reading || !hasChange || tuner.applying} onClick={tuner.revert}>
+        Revert
+      </Button>
+    </>
+  );
   if (load.status === 'loading') {
     return (
-      // A first read says nothing (README rule 24): the card's title alone, the same card the
-      // answer fills.
-      <SettingGroup title={title}>{null}</SettingGroup>
+      // A first read is the rows' skeleton, in the card the answer fills (README › Skeleton).
+      <SettingGroup title={title} footer={footer}>
+        <SettingRowsSkeleton label={title} rows={AUDIO_ROWS} notes={wanted ? 1 : 0} />
+      </SettingGroup>
     );
   }
   if (load.status === 'failed') {
@@ -368,7 +397,6 @@ export function AudioEncoderCard({ deviceId, role, reads = 0, wanted }: AudioEnc
   );
   const rates = choices(offered?.sampleRatesKhz ?? [], draft.sampleRateKhz, kHz);
   const bitrates = choices(offered?.bitratesKbps ?? [], draft.bitrateKbps, kbps);
-  const hasChange = Object.keys(tuner.change).length > 0;
 
   return (
     <SettingGroup
@@ -392,23 +420,7 @@ export function AudioEncoderCard({ deviceId, role, reads = 0, wanted }: AudioEnc
           </span>
         )
       }
-      footer={
-        <>
-          <Button
-            variant="primary"
-            disabled={!hasChange}
-            waiting={tuner.applying}
-            onClick={() => {
-              void tuner.send(tuner.change);
-            }}
-          >
-            Apply
-          </Button>
-          <Button disabled={!hasChange || tuner.applying} onClick={tuner.revert}>
-            Revert
-          </Button>
-        </>
-      }
+      footer={footer}
     >
       {wanted && (
         <SettingNote>

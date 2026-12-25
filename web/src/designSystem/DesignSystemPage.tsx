@@ -107,7 +107,13 @@ import { Select, SelectField } from '../components/Select';
 import { cx } from '../components/cx';
 import { MenuButton } from '../components/MenuButton';
 import { ConfirmAction } from '../components/ConfirmDialog';
-import { SettingGroup, SettingNote, SettingRow, SettingSubheading } from '../components/SettingRow';
+import {
+  SettingGroup,
+  SettingNote,
+  SettingRow,
+  SettingRowsSkeleton,
+  SettingSubheading,
+} from '../components/SettingRow';
 import { KeyValueList } from '../components/SidePanel';
 import { AloneOrSome, AloneOrSomeCell, Checklist, SettingCell } from '../screens/settings/fields';
 import { useWake } from '../screens/settings/DetectionSettings';
@@ -1216,6 +1222,28 @@ function Atoms() {
           </div>
         </SkeletonGroup>
       </div>
+      <Sub>A settings card being read</Sub>
+      <DoDont
+        good={{
+          example: (
+            <SettingGroup title="Main stream">
+              <SettingRowsSkeleton label="Main stream" rows={3} notes={1} />
+            </SettingGroup>
+          ),
+          why: 'The first read of what a camera holds: the card with its title, and a label and a value for each row to come (SettingRowsSkeleton).',
+        }}
+        bad={{
+          example: (
+            <>
+              <Button variant="link" busy>
+                Refresh
+              </Button>
+              <SettingGroup title="Main stream">{null}</SettingGroup>
+            </>
+          ),
+          why: 'An empty card under a link that turns: nobody pressed it, and nothing says what is about to come.',
+        }}
+      />
       <Sub>Picture busy</Sub>
       <DoDont
         good={{
