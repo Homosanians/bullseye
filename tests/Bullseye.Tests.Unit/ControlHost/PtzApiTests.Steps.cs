@@ -56,7 +56,8 @@ public partial class PtzApiTests
     /// </summary>
     private static async Task<StepRig> StepRigAsync(SimulatedPtz ptz, bool picture = false, PtzCapabilities? tested = null, PtzOptions? options = null, TimeProvider? cameraClock = null)
     {
-        var responder = new OnvifResponder(SimulatedCamera.PtzFull with { Ptz = ptz }, cameraClock ?? TimeProvider.System);
+        // The box's clock stands still while the camera's runs: a login would be too old for the camera once a test has run for half a minute.
+        var responder = new OnvifResponder(SimulatedCamera.PtzFull with { Ptz = ptz }, cameraClock ?? TimeProvider.System) { LoginWindow = TimeSpan.FromDays(3650) };
         var calls = new ConcurrentQueue<string>();
         ControlHostFixture host = await ControlHostFixture.StartAsync(services =>
         {
