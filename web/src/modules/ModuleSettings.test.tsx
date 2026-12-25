@@ -127,7 +127,8 @@ test("a module's ranked spec is drawn as the shared ordered list, and a move is 
   ).toEqual([expect.stringContaining('First kind'), expect.stringContaining('Second kind')]);
   expect(within(card).getByRole('combobox', { name: 'Add to Demo order' })).toBeInTheDocument();
 
-  await user.click(within(card).getByRole('button', { name: 'Move Second kind up' }));
+  within(card).getByRole('button', { name: 'Move Second kind' }).focus();
+  await user.keyboard(' {ArrowUp} ');
   await user.click(screen.getByRole('button', { name: 'Save' }));
 
   expect(update).toHaveBeenCalledWith(

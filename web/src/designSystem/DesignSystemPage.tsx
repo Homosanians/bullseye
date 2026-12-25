@@ -2999,7 +2999,7 @@ function SettingsPattern() {
           kind="block"
           label="Video codecs"
           labelFor="group"
-          info="An ordered preference, most wanted first (RankedListSetting): add from the field, move up or down, remove. Empty is a value of its own."
+          info="An ordered preference, most wanted first (RankedListSetting): drag a handle, or lift it with Space and move it with the arrows; the last row adds. Empty is a value of its own."
         >
           {(ids) => (
             <RankedList
@@ -3012,6 +3012,7 @@ function SettingsPattern() {
               ]}
               values={codecs}
               empty="Leaves the camera as it is"
+              add="Add a codec"
               onChange={setCodecs}
             />
           )}
@@ -3192,7 +3193,7 @@ function ModulesPattern() {
               )}
             </SettingRow>
           ),
-          why: "a module's ordered preference (a ranked field spec) as the shared RankedList: first preferred, move up or down, Add… for the rest; empty said in words.",
+          why: "a module's ordered preference (a ranked field spec) as the shared RankedList: first preferred, put in order by its handles, the last row adds the rest; empty said in words.",
         }}
         bad={{
           example: (
