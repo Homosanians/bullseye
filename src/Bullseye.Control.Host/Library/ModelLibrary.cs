@@ -187,41 +187,50 @@ public sealed class ModelLibrary : IDisposable
         return outcome;
     }
 
+    /// <summary>Whether a custom model of this name and family may be added now, before any of its file is read: <see cref="LibraryOutcome.Done"/>, or why not.</summary>
+    public LibraryOutcome MayAdd(string name, string family, string? inForce) =>
+        !ModelLimits.IsName(name) ? LibraryOutcome.BadName
+        : IsTaken(name, inForce) ? LibraryOutcome.Taken
+        : Pattern(family) is null ? LibraryOutcome.BadFamily
+        : LibraryOutcome.Done;
+
     /// <summary>
     /// Adds a custom model (not in the catalogue): its file, its own hash recorded, and the catalogue's detector of <paramref name="family"/>
     /// as the pattern of its input and output. It waits for <see cref="Confirm"/> before <c>detection.model</c> may name it.
     /// </summary>
     /// <param name="inForce">The model <c>detection.model</c> names now: its name is taken, even when no model of it is here.</param>
-    public async Task<(LibraryOutcome Outcome, string? Sha256)> AddCustomAsync(string name, string family, Stream content, CancellationToken cancellation, string? inForce = null)
+    public async Task<(LibraryOutcome Outcome, string? Sha256)> AddCustomAsync(string name, string family, Stream content, CancellationToken cancellation, string? inForce = null, IProgress<long>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(content);
-        if (!ModelLimits.IsName(name))
+        LibraryOutcome may = MayAdd(name, family, inForce);
+        if (may != LibraryOutcome.Done || Pattern(family) is not { } pattern)
         {
-            return (LibraryOutcome.BadName, null);
-        }
-
-        if (IsTaken(name, inForce))
-        {
-            return (LibraryOutcome.Taken, null);
-        }
-
-        if (Pattern(family) is not { } pattern)
-        {
-            return (LibraryOutcome.BadFamily, null);
+            return (may, null);
         }
 
         string file = CustomPrefix + name + FileSuffix;
-        (LibraryOutcome outcome, string? sha256, long size) = await StoreAsync(content, ModelLimits.MaxFileBytes, expected: null, file, progress: null, cancellation).ConfigureAwait(false);
+        (LibraryOutcome outcome, string? sha256, _) = await StoreAsync(
+            content, ModelLimits.MaxFileBytes, expected: null, file, progress, cancellation,
+            // Asked again under the lock: another file of the name may have come in while this one was on its way, and it keeps its place.
+            free: () => !IsTaken(name, inForce),
+            placed: (hash, size) => ListCustom(pattern, name, family, file, hash, size)).ConfigureAwait(false);
         if (outcome != LibraryOutcome.Done)
         {
             return (outcome, null);
         }
 
+        Changed?.Invoke();
+        return (LibraryOutcome.Done, sha256);
+    }
+
+    /// <summary>Puts a custom model whose file is in place on the library's list. The caller holds the lock.</summary>
+    private void ListCustom(CatalogueModel pattern, string name, string family, string file, string sha256, long size)
+    {
         JsonObject entry = (JsonObject)pattern.Entry.DeepClone();
         entry.Remove("source");
         entry.Remove("builtIn");
         entry["name"] = name;
-        entry["version"] = "custom-" + sha256![..8];
+        entry["version"] = "custom-" + sha256[..8];
         entry["task"] = ModelCatalogue.DetectTask;
         entry["family"] = family;
         entry["file"] = file;
@@ -232,33 +241,15 @@ public sealed class ModelLibrary : IDisposable
         entry["trainingData"] = "not recorded";
         entry["custom"] = true;
         entry["confirmed"] = false;
-        await _write.WaitAsync(cancellation).ConfigureAwait(false);
-        try
-        {
-            // Checked again under the lock: another upload of the name may have come in while this one was written.
-            if (IsTaken(name, inForce, fileToo: false))
-            {
-                File.Delete(Path.Combine(_directory, file));
-                return (LibraryOutcome.Taken, null);
-            }
-
-            JsonArray list = ReadList();
-            list.Add(entry);
-            WriteList(list);
-        }
-        finally
-        {
-            _write.Release();
-        }
-
-        Changed?.Invoke();
-        return (LibraryOutcome.Done, sha256);
+        JsonArray list = ReadList();
+        list.Add(entry);
+        WriteList(list);
     }
 
-    /// <summary>Whether the name is the catalogue's, a custom model's, the one in force, or (before an upload) a custom file's left on disk.</summary>
-    private bool IsTaken(string name, string? inForce, bool fileToo = true) =>
+    /// <summary>Whether the name is the catalogue's, a custom model's, the one in force, or a custom file's left on disk.</summary>
+    private bool IsTaken(string name, string? inForce) =>
         name == inForce || _catalogue.Find(name) is not null || Customs().Any(custom => custom.Model.Name == name)
-        || (fileToo && File.Exists(Path.Combine(_directory, CustomPrefix + name + FileSuffix)));
+        || File.Exists(Path.Combine(_directory, CustomPrefix + name + FileSuffix));
 
     /// <summary>The admin's confirmation of a custom model: <c>detection.model</c> may name it from now on.</summary>
     public LibraryOutcome Confirm(string name)
@@ -348,7 +339,9 @@ public sealed class ModelLibrary : IDisposable
     }
 
     /// <summary>Writes <paramref name="content"/> aside, hashing it, and moves it into place only when whole and, if one is given, of the expected hash.</summary>
-    private async Task<(LibraryOutcome Outcome, string? Sha256, long Size)> StoreAsync(Stream content, long limit, string? expected, string file, IProgress<long>? progress, CancellationToken cancellation)
+    /// <param name="free">Asked under the lock, before the file is put in place: whether that place is still free. None: the file replaces what is there.</param>
+    /// <param name="placed">Told under the same lock, with the hash and size, once the file is in place; when it fails the file goes again.</param>
+    private async Task<(LibraryOutcome Outcome, string? Sha256, long Size)> StoreAsync(Stream content, long limit, string? expected, string file, IProgress<long>? progress, CancellationToken cancellation, Func<bool>? free = null, Action<string, long>? placed = null)
     {
         Directory.CreateDirectory(_directory);
         string target = Path.GetFullPath(Path.Combine(_directory, file));
@@ -391,9 +384,24 @@ public sealed class ModelLibrary : IDisposable
             await _write.WaitAsync(cancellation).ConfigureAwait(false);
             try
             {
-                File.Move(incoming, target, overwrite: true);
+                if (free?.Invoke() == false)
+                {
+                    return (LibraryOutcome.Taken, null, 0);
+                }
+
+                File.Move(incoming, target, overwrite: free is null);
                 FileInfo info = new(target);
                 _hashes[target] = (info.Length, info.LastWriteTimeUtc, actual);
+                try
+                {
+                    placed?.Invoke(actual, written);
+                }
+                catch
+                {
+                    // Not on the list, it would only keep its name taken.
+                    File.Delete(target);
+                    throw;
+                }
             }
             finally
             {

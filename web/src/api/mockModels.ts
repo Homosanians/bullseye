@@ -3,6 +3,8 @@ import {
   type ModelCard,
   type ModelLibrary,
   type ModelLibraryReason,
+  type ModelLinkProgress,
+  type ModelLinkRequest,
   type ModelTest,
 } from './types';
 import { forbidden, noContent, notFound, ok, problem, type Answer } from './mockPhase1b';
@@ -121,6 +123,8 @@ export const modelTasksOf = (moduleIds: readonly string[]): string[] =>
     (manifest) => manifest.models ?? [],
   );
 
+/** The size of a model fetched from a link in the mock. */
+const LINK_BYTES = 12_000_000;
 /** A download in the mock moves on by this share of the file at each read of the library. */
 const DOWNLOAD_STEP = 0.35;
 
@@ -316,6 +320,47 @@ export function createMockModels(env: MockModelsEnv) {
   const admin = <Body>(answer: () => Answer<Body>): Answer<Body> =>
     env.mayManageSystem() ? answer() : forbidden();
 
+  /** The links asked for, by the custom model's name. */
+  const links = new Map<string, ModelLinkProgress>();
+  const linkFamily = new Map<string, string>();
+  /** Why a custom model of this name and format cannot be added; null when it can. */
+  const mayAdd = (name: string, family: string) => {
+    if (!families.includes(family)) return refused('BadFamily', 422);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name) || name.includes('..')) {
+      return refused('BadName', 422);
+    }
+    return null;
+  };
+  /** A custom model whose file has come: it waits for its test. */
+  const addCustom = (name: string, family: string, size: number): ModelCard => {
+    const added: ModelCard = {
+      name,
+      usage: 'not_used',
+      choice: null,
+      set: null,
+      task: 'detect',
+      module: moduleOf('detect'),
+      downloadable: false,
+      inUse: false,
+      done: null,
+      notTakenByAiHost: false,
+      notLoadedByAiHost: false,
+      refusedByAiHost: false,
+      version: 'custom',
+      family,
+      size,
+      licence: 'not recorded',
+      licenceUrl: null,
+      trainingData: 'not recorded',
+      state: 'unconfirmed',
+      custom: true,
+      offered: false,
+      inferenceMs: null,
+    };
+    models.push(added);
+    return added;
+  };
+
   const handlers = {
     'GET intelligence/models': () => admin(() => ok(200, library())),
     'POST intelligence/models/{name}/download': (_request: undefined, name: string) =>
@@ -347,37 +392,47 @@ export function createMockModels(env: MockModelsEnv) {
           return ok(200, { ...model, offered: model.task === 'detect' });
         }
         if (model) return refused('Taken');
-        const family = query.get('family');
-        if (family === null || !families.includes(family)) return refused('BadFamily', 422);
-        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name) || name.includes('..')) {
-          return refused('BadName', 422);
-        }
-        const added: ModelCard = {
+        const family = query.get('family') ?? '';
+        const why = mayAdd(name, family);
+        if (why !== null) return why;
+        return ok(200, { ...addCustom(name, family, request.size) });
+      }),
+    'POST intelligence/models/{name}/link': (request: ModelLinkRequest, name: string) =>
+      admin<undefined>(() => {
+        if (!/^https:\/\/[^@/]+(\/|$)/.test(request.url)) return refused('BadLink', 422);
+        if (find(name)) return refused('Taken');
+        const why = mayAdd(name, request.family);
+        if (why !== null) return why;
+        // An address that is no .onnx file answers with a web page, as a repository's front page does.
+        links.set(
           name,
-          usage: 'not_used',
-          choice: null,
-          set: null,
-          task: 'detect',
-          module: moduleOf('detect'),
-          downloadable: false,
-          inUse: false,
-          done: null,
-          notTakenByAiHost: false,
-          notLoadedByAiHost: false,
-          refusedByAiHost: false,
-          version: 'custom',
-          family,
-          size: request.size,
-          licence: 'not recorded',
-          licenceUrl: null,
-          trainingData: 'not recorded',
-          state: 'unconfirmed',
-          custom: true,
-          offered: false,
-          inferenceMs: null,
-        };
-        models.push(added);
-        return ok(200, { ...added });
+          new URL(request.url).pathname.endsWith('.onnx')
+            ? { state: 'downloading', done: 0, total: LINK_BYTES, reason: null }
+            : { state: 'failed', done: 0, total: null, reason: 'NotAFile' },
+        );
+        linkFamily.set(name, request.family);
+        return { kind: 'ok' as const, status: 202 as const, body: undefined };
+      }),
+    // Moves on at each read, as the library's downloads do.
+    'GET intelligence/models/{name}/link': (_request: undefined, name: string) =>
+      admin<ModelLinkProgress>(() => {
+        const link = links.get(name);
+        if (!link) return notFound('No download runs');
+        if (link.state === 'downloading') {
+          link.done = Math.min(LINK_BYTES, link.done + Math.ceil(LINK_BYTES * DOWNLOAD_STEP));
+          if (link.done >= LINK_BYTES) {
+            link.state = 'done';
+            addCustom(name, linkFamily.get(name) ?? 'yolo', LINK_BYTES);
+          }
+        }
+        return ok(200, { ...link });
+      }),
+    'DELETE intelligence/models/{name}/link': (_request: undefined, name: string) =>
+      admin<undefined>(() => {
+        const link = links.get(name);
+        if (link?.state !== 'downloading') return notFound('No download runs');
+        links.set(name, { ...link, state: 'failed', reason: 'Stopped' });
+        return noContent;
       }),
     'POST intelligence/models/{name}/confirm': (_request: undefined, name: string) =>
       admin<undefined>(() => {

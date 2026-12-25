@@ -57,6 +57,16 @@ public sealed record ModelUser(string? Module, string Said);
 /// <summary>The library: its models, and the detector families a custom model may be.</summary>
 public sealed record ModelLibraryModel(IReadOnlyList<ModelCardModel> Models, IReadOnlyList<string> CustomFamilies);
 
+/// <summary>A custom model to fetch: the link to its file, and the family that says how to read it.</summary>
+public sealed record ModelLinkRequest(string? Url, string? Family);
+
+/// <summary>How the download of a link stands.</summary>
+/// <param name="State"><c>downloading</c>, <c>done</c> or <c>failed</c>.</param>
+/// <param name="Done">The bytes so far.</param>
+/// <param name="Total">The file's size, when the source says it.</param>
+/// <param name="Reason">Why it failed, as a code (<see cref="LinkEnds"/> or <see cref="LibraryOutcome"/>); null otherwise.</param>
+public sealed record ModelLinkModel(string State, long Done, long? Total, string? Reason);
+
 /// <summary>A test of a model on one picture: what it found, as shares of the picture, and how long it took.</summary>
 public sealed record ModelTestModel(IReadOnlyList<ModelTestDetection> Detections, double InferenceMs, string Device);
 
@@ -71,6 +81,8 @@ public sealed record ModelTestDetection(string Label, string? SubLabel, double S
 /// 202, and <c>GET</c> shows its progress; <c>DELETE intelligence/models/{name}/download</c> stops it;</item>
 /// <item><c>PUT intelligence/models/{name}</c>: an upload, the body the file. A catalogue model's must have the catalogue's hash. Another
 /// name adds a custom model of the <c>family</c> the query names, which waits for <c>POST intelligence/models/{name}/confirm</c>;</item>
+/// <item><c>POST intelligence/models/{name}/link</c>: the same from a link to the file (<see cref="ModelLink"/>); 202, and <c>GET</c> shows how
+/// it goes and how it ended; <c>DELETE</c> stops it;</item>
 /// <item><c>DELETE intelligence/models/{name}</c>: removes a model; never the image's own, nor one in use: the one <c>detection.model</c>
 /// names, a module's model in use or used when needed (<see cref="ModelUsage"/>), refused with its user in plain words;</item>
 /// <item><c>POST intelligence/models/{name}/test</c>: runs a model once on a picture, the body its BGR rows, <c>width</c> and
@@ -144,6 +156,73 @@ public static class ModelsApi
             return Results.NoContent();
         })
         .WithName("StopModelDownload").WithTags("Intelligence")
+        .RequireAccess(AccessAction.ChangeSystemSettings)
+        .Produces(StatusCodes.Status204NoContent)
+        .ProducesProblem(StatusCodes.Status404NotFound);
+
+        api.MapPost("intelligence/models/{name}/link", (string name, ModelLinkRequest request, ModelDownloads downloads, SettingsStore settings, HttpContext context) =>
+        {
+            string shown = Shown(name);
+            // The link itself is never on record: it can carry a token. Its host is, once the download ends.
+            AuditEntry audit = context.Audit(AuditActions.ModelChanged, $"{UserName(context)} started the download of the custom model {shown} from a link.", target: shown);
+            IResult Refuse(string reason, int status)
+            {
+                context.Record(audit with { Outcome = "refused", Description = $"{UserName(context)} was refused the download of the custom model {shown} from a link: {reason}." });
+                return Refused(reason, status);
+            }
+
+            if (ModelLink.Read(request.Url) is not { } source)
+            {
+                return Refuse("BadLink", StatusCodes.Status422UnprocessableEntity);
+            }
+
+            if (ModelLink.IsOtherFormat(source))
+            {
+                return Refuse("NotOnnx", StatusCodes.Status422UnprocessableEntity);
+            }
+
+            LibraryOutcome outcome = downloads.StartLink(name, request.Family ?? string.Empty, source, InForce(settings), audit);
+            if (outcome != LibraryOutcome.Done)
+            {
+                return Refuse(outcome.ToString(), StatusOf(outcome));
+            }
+
+            context.Record(audit);
+            return Results.Accepted();
+        })
+        .WithName("LinkModel").WithTags("Intelligence")
+        .RequireAccess(AccessAction.ChangeSystemSettings)
+        .Produces(StatusCodes.Status202Accepted)
+        .ProducesProblem(StatusCodes.Status409Conflict)
+        .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+        .ProducesProblem(StatusCodes.Status507InsufficientStorage);
+
+        api.MapGet("intelligence/models/{name}/link", (string name, ModelDownloads downloads) =>
+            downloads.Link(name) is { } link
+                ? Results.Ok(new ModelLinkModel(
+                    link.Ended switch { null => Downloading, LinkEnds.Done => "done", _ => "failed" },
+                    link.Done,
+                    link.Total,
+                    link.Ended is null or LinkEnds.Done ? null : link.Ended))
+                : Problems.Missing("The download"))
+        .WithName("GetModelLink").WithTags("Intelligence")
+        .RequireAccess(AccessAction.ChangeSystemSettings)
+        .Produces<ModelLinkModel>()
+        .ProducesProblem(StatusCodes.Status404NotFound);
+
+        api.MapDelete("intelligence/models/{name}/link", (string name, ModelDownloads downloads, HttpContext context) =>
+        {
+            string shown = Shown(name);
+            if (!downloads.CancelLink(name))
+            {
+                Audit(context, $"{UserName(context)} was refused stopping the download of the custom model {shown}: none runs.", shown, done: false);
+                return Problems.Missing("The download");
+            }
+
+            Audit(context, $"{UserName(context)} stopped the download of the custom model {shown}.", shown, done: true);
+            return Results.NoContent();
+        })
+        .WithName("StopModelLink").WithTags("Intelligence")
         .RequireAccess(AccessAction.ChangeSystemSettings)
         .Produces(StatusCodes.Status204NoContent)
         .ProducesProblem(StatusCodes.Status404NotFound);
@@ -349,13 +428,7 @@ public static class ModelsApi
 
         if (outcome != LibraryOutcome.Done)
         {
-            return Refuse(outcome, outcome switch
-            {
-                LibraryOutcome.TooLarge => StatusCodes.Status413PayloadTooLarge,
-                LibraryOutcome.HashDiffers or LibraryOutcome.BadName or LibraryOutcome.BadFamily => StatusCodes.Status422UnprocessableEntity,
-                LibraryOutcome.NoSpace => StatusCodes.Status507InsufficientStorage,
-                _ => StatusCodes.Status409Conflict,
-            });
+            return Refuse(outcome, StatusOf(outcome));
         }
 
         Audit(context, $"{UserName(context)} {what}.", shown, done: true);
@@ -505,6 +578,14 @@ public static class ModelsApi
         Domain.Modules.ModuleManifest? owner = all.FirstOrDefault(module => module.Models.Contains(task, StringComparer.Ordinal));
         return new ModelUser(owner?.Id, owner?.Name ?? "the detector");
     }
+
+    private static int StatusOf(LibraryOutcome outcome) => outcome switch
+    {
+        LibraryOutcome.TooLarge => StatusCodes.Status413PayloadTooLarge,
+        LibraryOutcome.HashDiffers or LibraryOutcome.BadName or LibraryOutcome.BadFamily => StatusCodes.Status422UnprocessableEntity,
+        LibraryOutcome.NoSpace => StatusCodes.Status507InsufficientStorage,
+        _ => StatusCodes.Status409Conflict,
+    };
 
     private static string Said(LibraryOutcome outcome) => outcome switch
     {
