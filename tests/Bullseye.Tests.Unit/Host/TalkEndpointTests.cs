@@ -139,6 +139,15 @@ public sealed class TalkEndpointTests : IAsyncDisposable
         }
     }
 
+    /// <summary>The camera's talk, waited for: the server claims it only after it has accepted the socket.</summary>
+    private TalkLine ClaimedLine(string camera)
+    {
+        TalkLines lines = _app.Services.GetRequiredService<TalkLines>();
+        TalkLine? line = null;
+        Until(() => (line = lines.Find(camera))?.Claimed == true, "the talk was not claimed");
+        return line!;
+    }
+
     private static void Until(Func<bool> condition, string what) => Assert.True(SpinWait.SpinUntil(condition, Soon), what);
 
     [Fact]
@@ -147,6 +156,7 @@ public sealed class TalkEndpointTests : IAsyncDisposable
         await StartAsync(Backchannel(), _time);
         using WebSocket first = await ConnectAsync();
         await SendAsync(first, SampleRate, WebSocketMessageType.Text);
+        ClaimedLine("porch");
 
         using WebSocket second = await ConnectAsync();
         Task<WebSocketCloseStatus?> secondClosed = ClosedWithAsync(second);
@@ -256,7 +266,7 @@ public sealed class TalkEndpointTests : IAsyncDisposable
 
         // The speaker opens on the first frame, and then takes nothing more for a while.
         await SendAsync(socket, new byte[TalkEncoder.FrameBytes]);
-        TalkLine line = _app.Services.GetRequiredService<TalkLines>().Find("porch")!;
+        TalkLine line = ClaimedLine("porch");
         Until(() => line.IsOpen, "the speaker did not open");
         for (int i = 1; i < 40; i++)
         {
