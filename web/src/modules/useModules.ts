@@ -7,8 +7,8 @@ import type { ModuleInfo } from '../api/types';
  * The modules of the box (`GET modules`) and whether each is on. A module's screens,
  * menu entries, search filters and settings exist only while it is on; everything that draws one
  * asks here. The list is read once per client and again after a settings save (a module's switch
- * is a setting); only a page that shows a module's models coming asks again and again. Without a client, or when the list cannot be read, no module is on:
- * the app is what it was before modules.
+ * is a setting); only a page that shows a module's models coming asks again and again. Without a
+ * client, or when the list cannot be read, no module is on: the app is what it was before modules.
  */
 
 /** Sent after a settings save: the module list is read again, since a switch may have changed. */

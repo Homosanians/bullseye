@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import type { ModuleInfo, ModuleModelDownload } from '../../api/types';
@@ -22,13 +22,23 @@ export function downloadsWith(module: ModuleInfo, on: boolean): { downloads?: nu
   return on && !module.on && download && !download.running ? { downloads: download.size } : {};
 }
 
-/** Reads the modules again every second while the models of one shown here come. */
+/**
+ * Reads the modules again every second while the models of one shown here come, and once more after
+ * that: the read that says it ended may be from the moment between a model's arrival and its place
+ * in the library. Called by what stays on screen when the download ends.
+ */
 export function useDownloadProgress(modules: readonly ModuleInfo[]) {
   const running = modules.some((module) => module.modelDownload?.running === true);
+  const ran = useRef(false);
   useEffect(() => {
-    if (!running) return undefined;
+    if (!running && !ran.current) return undefined;
+    ran.current = true;
     const timer = setInterval(() => {
-      if (document.visibilityState !== 'hidden') window.dispatchEvent(new Event(MODULES_CHANGED));
+      if (document.visibilityState === 'hidden') return;
+      window.dispatchEvent(new Event(MODULES_CHANGED));
+      if (running) return;
+      ran.current = false;
+      clearInterval(timer);
     }, MODEL_LIBRARY_FAST_MS);
     return () => {
       clearInterval(timer);
@@ -65,7 +75,6 @@ export function ModuleDownloadActions({
   const api = useApi();
   const failures = useSaveFailures();
   const [busy, setBusy] = useState(false);
-  useDownloadProgress([module]);
   const act = (label: string, send: () => Promise<void>) => {
     setBusy(true);
     send()

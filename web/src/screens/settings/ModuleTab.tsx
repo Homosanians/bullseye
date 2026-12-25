@@ -44,7 +44,12 @@ import { ownAtCamera, useCameraScopes } from './cameraScopes';
 import { CamerasThatDiffer } from './CamerasThatDiffer';
 import { current } from './fields';
 import { intelligenceTabHref, modelLibraryHref } from './intelligenceHrefs';
-import { downloadFailureWords, ModuleDownloadActions, downloadsWith } from './ModuleModels';
+import {
+  downloadFailureWords,
+  ModuleDownloadActions,
+  downloadsWith,
+  useDownloadProgress,
+} from './ModuleModels';
 import { SectionForm } from './SectionForm';
 import styles from './settings.module.css';
 import { spanWords } from './spanWords';
@@ -318,6 +323,7 @@ export function ModuleSwitch({
   const cameras = useCameraScopes();
   // What it lacks, in its own words where it has them ("Smart search needs its text model.").
   const own = useModuleWords([module.id]);
+  useDownloadProgress([module]);
   const path = module.switch;
   const perCamera = module.switchScopes.includes('camera');
   const shown = perCamera ? (devices ?? []) : [];
