@@ -42,10 +42,11 @@ are less reliable.
    the cameras it runs on. A camera Smart search runs on has the same switch in its own panel, in
    its **Detection** group. See
    [Modules and analysis](./modules.md#switching-a-module-on).
-3. **Install the models.** Until they are installed the switch says **Needs models**. The module
-   needs two: one describes people, vehicles and whole pictures, the other reads the sentences you
-   search with. Both are on the **Models** tab of **Settings › Intelligence**; see
-   [Installing the models](./plates.md#installing-the-models).
+3. **Let its models download.** The module needs two: one describes people, vehicles and whole
+   pictures, the other reads the sentences you search with. Before you save the switch, the line
+   under it says how much they are, about 900 MB; saving starts the download. A smaller pair, about
+   300 MB, is on the **Models** tab of **Settings › Intelligence** once the module is on: to use it
+   instead, press **Stop** and install it there.
 4. **Check its settings** on the same tab, in its **Settings** card. See
    [Its settings](#its-settings).
 
@@ -54,13 +55,13 @@ Describing the footage is analysis of recorded footage: it runs as
 
 ## First run: install the text model
 
-A fresh install has no Smart search models. Bullseye never downloads them by itself: an
-administrator installs them. You can switch Smart search on before they are installed, and
-Bullseye says what is missing:
+A fresh install has no Smart search models. Switching Smart search on downloads them, and the switch
+says how much that is before you save; Bullseye never downloads them without that. When Smart search
+was switched on another way, or the download was stopped or failed, Bullseye says what is missing:
 
 - **The switch** on the **Smart search** tab shows **Needs models**, with a sentence naming what is
   missing ("Smart search needs its text model.", or how many models when more than one is missing)
-  and **Install it in the model library**. The link opens the **Models** tab at the Smart search
+  and a **Download** button with the size. The link beside it, **See it in the model library**, opens the **Models** tab at the Smart search
   group, where a set's row has **Install both**, or **Install the missing part** when its image
   model is already there. Plates work the same way: every module names the models it lacks and
   links to them.

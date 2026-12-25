@@ -35,9 +35,12 @@ A module's tab, from the top:
   Pantry, Fence". Switching it **Off** turns the module off on every camera, the cameras' own
   values included. Switching it **On** while no camera is ticked turns it on for all of them.
   A badge beside it says when it cannot simply run:
-  - **Needs models:** it is on, but its models are not installed yet. The link under the switch
-    leads to the **Models** tab of **Settings › Intelligence**. See
-    [Installing the models](./plates.md#installing-the-models).
+  - **Needs models:** it is on, but its models are not installed yet. **Download**, with the size,
+    gets them; the link under the switch leads to the **Models** tab of **Settings › Intelligence**.
+  - **Downloading:** its models are on their way. The tab shows how far they are, with **Stop**.
+
+  Switching a module on also downloads its models: before you save, the line under the switch says
+  how much that is. See [Model library](./models.md).
   - **Coming later:** a module marked as not ready yet. Its switch stays off; no module is marked
     this way at present.
   - **No worker can run this:** no machine of this installation has the hardware it needs; the note says
