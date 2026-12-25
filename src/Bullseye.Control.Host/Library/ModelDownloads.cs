@@ -35,6 +35,9 @@ public static class LinkEnds
     /// <summary>The link answered a web page, or an empty file.</summary>
     public const string NotAFile = "NotAFile";
 
+    /// <summary>The source is on the server's own network, or at another address nothing is fetched from.</summary>
+    public const string NotPublic = "NotPublic";
+
     /// <summary>The file stopped coming.</summary>
     public const string CutOff = "CutOff";
 }
@@ -59,22 +62,24 @@ public enum DownloadStart
 /// </summary>
 public sealed class ModelDownloads : IDisposable
 {
-    /// <summary>How long one download may take in all before it is given up.</summary>
-    public static readonly TimeSpan Timeout = TimeSpan.FromMinutes(30);
+    /// <summary>The largest file of the catalogue comes within the whole at about 75 KB a second, so a slow line is not cut off.</summary>
+    private static readonly ModelDownloadLimits DefaultLimits = new(Whole: TimeSpan.FromHours(2), Silence: TimeSpan.FromSeconds(60));
 
-    /// <summary>How long the source may send nothing before the download is given up.</summary>
-    public static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(60);
+    /// <summary>How many links are remembered, those that run included, before the ended ones are forgotten.</summary>
+    private const int LinksKept = 32;
 
     private readonly ModelLibrary _library;
     private readonly HttpClient _http;
     private readonly IAuditLog? _audit;
     private readonly ILogger _logger;
+    private readonly ModelDownloadLimits _limits;
     private readonly ConcurrentDictionary<string, Running> _running = new(StringComparer.Ordinal);
 
     /// <summary>The links asked for, by the custom model's name: those that run, and how the last ones ended. Locked on itself.</summary>
     private readonly Dictionary<string, Running> _links = new(StringComparer.Ordinal);
 
     /// <param name="handler">How the address is fetched: the platform's own in the host, a stand-in in a test.</param>
+    /// <param name="limits">How long a download may take; the usual limits when null.</param>
     public ModelDownloads(ModelLibrary library, HttpMessageHandler handler, IAuditLog? audit, ILogger logger, ModelDownloadLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(library);
@@ -83,7 +88,9 @@ public sealed class ModelDownloads : IDisposable
         _library = library;
         _audit = audit;
         _logger = logger;
-        _http = new HttpClient(handler, disposeHandler: true) { Timeout = Timeout };
+        _limits = limits ?? DefaultLimits;
+        // Bounded by the limits, which hold for the file as well as for the answer.
+        _http = new HttpClient(handler, disposeHandler: true) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
     /// <summary>
@@ -95,6 +102,8 @@ public sealed class ModelDownloads : IDisposable
         AllowAutoRedirect = true,
         MaxAutomaticRedirections = 5,
         ConnectTimeout = TimeSpan.FromSeconds(30),
+        // Through a proxy the address checked below would be the proxy's, not the source's.
+        UseProxy = false,
         ConnectCallback = ConnectPublicAsync,
     };
 
@@ -114,7 +123,19 @@ public sealed class ModelDownloads : IDisposable
 
         if (address.AddressFamily == AddressFamily.InterNetworkV6)
         {
-            byte first = address.GetAddressBytes()[0];
+            byte[] six = address.GetAddressBytes();
+            // An IPv4 address carried in it is the one reached: 64:ff9b::/96 (NAT64) at its end, 2002::/16 (6to4) after its prefix.
+            if (six is [0x00, 0x64, 0xFF, 0x9B, ..])
+            {
+                return six.AsSpan(4, 8).IndexOfAnyExcept((byte)0) < 0 && IsPublic(new IPAddress(six.AsSpan(12, 4)));
+            }
+
+            if (six is [0x20, 0x02, ..])
+            {
+                return IsPublic(new IPAddress(six.AsSpan(2, 4)));
+            }
+
+            byte first = six[0];
             return !(address.IsIPv6LinkLocal || address.IsIPv6SiteLocal || address.IsIPv6Multicast || (first & 0xFE) == 0xFC);
         }
 
@@ -135,7 +156,7 @@ public sealed class ModelDownloads : IDisposable
         IPAddress? target = addresses.FirstOrDefault(IsPublic);
         if (target is null || addresses.Any(address => !IsPublic(address)))
         {
-            throw new HttpRequestException(HttpRequestError.ConnectionError, "The source resolves to an address that is not public.");
+            throw new NotPublicException();
         }
 
         var socket = new Socket(target.AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
@@ -148,6 +169,18 @@ public sealed class ModelDownloads : IDisposable
         {
             socket.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>The source is at an address nothing is fetched from.</summary>
+    private sealed class NotPublicException() : HttpRequestException(HttpRequestError.ConnectionError, "The source resolves to an address that is not public.");
+
+    /// <summary>The bytes the running downloads still have to write, as far as their sizes are known: the disk is to hold them all.</summary>
+    private long StillToCome()
+    {
+        lock (_links)
+        {
+            return _running.Values.Concat(_links.Values.Where(link => link.Ended is null)).Sum(one => Math.Max(0, one.Total - Interlocked.Read(ref one.Done)));
         }
     }
 
@@ -183,7 +216,7 @@ public sealed class ModelDownloads : IDisposable
             return DownloadStart.Present;
         }
 
-        if (!_library.HasRoomFor(entry.Model.Size))
+        if (!_library.HasRoomFor(entry.Model.Size + StillToCome()))
         {
             return DownloadStart.NoSpace;
         }
@@ -249,7 +282,7 @@ public sealed class ModelDownloads : IDisposable
             return may;
         }
 
-        if (!_library.HasRoomFor(0))
+        if (!_library.HasRoomFor(StillToCome()))
         {
             return LibraryOutcome.NoSpace;
         }
@@ -262,10 +295,13 @@ public sealed class ModelDownloads : IDisposable
                 return LibraryOutcome.Taken;
             }
 
-            // How an earlier one ended has been read by now: only those that run are kept beside this one.
-            foreach (string ended in _links.Where(pair => pair.Value.Ended is not null).Select(pair => pair.Key).ToArray())
+            // How an earlier one ended may not have been read yet, so it is kept; many of them have been.
+            if (_links.Count >= LinksKept)
             {
-                _links.Remove(ended);
+                foreach (string ended in _links.Where(pair => pair.Value.Ended is not null).Select(pair => pair.Key).ToArray())
+                {
+                    _links.Remove(ended);
+                }
             }
 
             _links[name] = running;
@@ -334,13 +370,13 @@ public sealed class ModelDownloads : IDisposable
                 return new Ended(LinkEnds.NotAFile, "refused: the link answered a web page, not a file");
             }
 
-            running.Total = headers.ContentLength ?? 0;
-            if (running.Total > ModelLimits.MaxFileBytes)
+            if (headers.ContentLength > ModelLimits.MaxFileBytes)
             {
                 return new Ended(nameof(LibraryOutcome.TooLarge), "refused: " + LibraryOutcome.TooLarge);
             }
 
-            if (!_library.HasRoomFor(running.Total))
+            running.Total = headers.ContentLength ?? 0;
+            if (!_library.HasRoomFor(StillToCome()))
             {
                 return new Ended(nameof(LibraryOutcome.NoSpace), "refused: " + LibraryOutcome.NoSpace);
             }
@@ -369,10 +405,15 @@ public sealed class ModelDownloads : IDisposable
     private async Task<Ended> FetchAsync(string name, Uri source, Running running, Func<Stream, HttpContentHeaders, IProgress<long>, CancellationToken, Task<Ended>> take)
     {
         using var stall = new CancellationTokenSource();
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(running.Stop.Token, stall.Token);
+        using var whole = new CancellationTokenSource(_limits.Whole);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(running.Stop.Token, stall.Token, whole.Token);
+        bool answered = false;
         try
         {
-            using HttpResponseMessage response = await _http.GetAsync(source, HttpCompletionOption.ResponseHeadersRead, running.Stop.Token).ConfigureAwait(false);
+            stall.CancelAfter(_limits.Silence);
+            using HttpResponseMessage response = await _http.GetAsync(source, HttpCompletionOption.ResponseHeadersRead, linked.Token).ConfigureAwait(false);
+            answered = true;
+            stall.CancelAfter(Timeout.InfiniteTimeSpan);
             if (response.RequestMessage?.RequestUri is { } final && final.Scheme != Uri.UriSchemeHttps)
             {
                 return new Ended(LinkEnds.NoAnswer, "refused: it was sent somewhere that is not https");
@@ -383,14 +424,18 @@ public sealed class ModelDownloads : IDisposable
                 return new Ended(LinkEnds.NoAnswer, $"failed: the source answered {(int)response.StatusCode}");
             }
 
-            await using Stream body = await response.Content.ReadAsStreamAsync(running.Stop.Token).ConfigureAwait(false);
-            await using var content = new StallGuard(body, stall, StallTimeout);
+            await using Stream body = await response.Content.ReadAsStreamAsync(linked.Token).ConfigureAwait(false);
+            await using var content = new StallGuard(body, stall, _limits.Silence);
             return await take(content, response.Content.Headers, new Reporter(running), linked.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
             // Stopped by the admin, or no answer in time: the whole download's limit, or the source sending nothing.
-            return running.Stop.IsCancellationRequested ? new Ended(LinkEnds.Stopped, "stopped") : new Ended(LinkEnds.CutOff, "timed out");
+            return running.Stop.IsCancellationRequested ? new Ended(LinkEnds.Stopped, "stopped") : new Ended(answered ? LinkEnds.CutOff : LinkEnds.NoAnswer, "timed out");
+        }
+        catch (HttpRequestException error) when (error is NotPublicException || error.InnerException is NotPublicException)
+        {
+            return new Ended(LinkEnds.NotPublic, "refused: the source is not at a public address");
         }
         catch (HttpRequestException error)
         {
@@ -466,7 +511,7 @@ public sealed class ModelDownloads : IDisposable
         {
             stall.CancelAfter(limit);
             int read = await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-            stall.CancelAfter(System.Threading.Timeout.InfiniteTimeSpan);
+            stall.CancelAfter(Timeout.InfiniteTimeSpan);
             return read;
         }
 

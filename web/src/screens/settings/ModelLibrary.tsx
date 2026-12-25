@@ -12,6 +12,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useApi } from '../../api/context';
 import { ApiError } from '../../api/client';
+import { isModelLinkProgress } from '../../api/shapes';
 import {
   MODEL_MAX_FILE_BYTES,
   PROBLEM_AI_UNAVAILABLE,
@@ -144,6 +145,10 @@ function reasonWords(t: T, reason: string | undefined): string | null {
       return t('modelLibrary.reasonNoAnswer');
     case 'NotAFile':
       return t('modelLibrary.reasonNotAFile');
+    case 'NotPublic':
+      return t('modelLibrary.reasonNotPublic');
+    case 'NotOnnx':
+      return t('modelLibrary.reasonNotOnnx');
     default:
       return null;
   }
@@ -1139,7 +1144,6 @@ async function pictureRows(
   };
 }
 
-/** Add a custom model: its name, its output format and its file; then a test on a picture; then the confirmation. */
 /** Waits, or less when the signal says to stop. */
 const wait = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
@@ -1161,6 +1165,10 @@ class LinkFailed extends Error {
   }
 }
 
+/** How many reads in a row may fail before a link's download is given up: one lost answer is not its end. */
+const LINK_READS_LOST = 3;
+
+/** Add a custom model: its name, its output format and its file; then a test on a picture; then the confirmation. */
 function CustomModelDialog({
   families,
   testing,
@@ -1245,17 +1253,27 @@ function CustomModelDialog({
   /** Fetches the link and waits until the server has the file, or says why it has not. */
   const fetchLink = async (chosen: string, signal: AbortSignal) => {
     await api.linkModel(chosen, { url: link.trim(), family });
+    // The server goes on by itself, so whichever way the reads end early, it is told to stop. It may
+    // have ended meanwhile, which is no failure.
+    const stop = () => api.stopModelLink(chosen).catch(() => undefined);
+    let lost = 0;
     while (!signal.aborted) {
-      const now = await api.getModelLink(chosen);
-      if (now.state === 'done') return;
-      if (now.state === 'failed') throw new LinkFailed(now.reason);
-      setPercent(now.total === null ? null : Math.floor((now.done / now.total) * 100));
+      const now = await api.getModelLink(chosen).catch((error: unknown) => error);
+      if (isModelLinkProgress(now)) {
+        lost = 0;
+        if (now.state === 'done') return;
+        if (now.state === 'failed') throw new LinkFailed(now.reason);
+        setPercent(now.total === null ? null : Math.floor((now.done / now.total) * 100));
+      } else if (++lost >= LINK_READS_LOST) {
+        await stop();
+        throw now;
+      }
       await wait(MODEL_LIBRARY_FAST_MS, signal);
     }
-    // The dialog closed: the server need not go on. It may have ended meanwhile, which is no failure.
-    await api.stopModelLink(chosen).catch(() => undefined);
+    await stop();
   };
 
+  const figure = busy === 'upload' ? percent : null;
   const title =
     uploaded === null ? t('modelLibrary.add') : t('modelLibrary.testTitle', { model: uploaded });
   return (
@@ -1269,6 +1287,7 @@ function CustomModelDialog({
                 <InfoTip about={t('modelLibrary.name')}>{t('modelLibrary.nameHint')}</InfoTip>
               }
               value={name}
+              disabled={busy === 'upload'}
               onChange={(event) => {
                 setName(event.target.value);
               }}
@@ -1279,7 +1298,11 @@ function CustomModelDialog({
             {families.length <= 4 ? (
               <SegmentedControl
                 label={t('modelLibrary.format')}
-                options={families.map((value) => ({ value, label: formatWords(t, value) }))}
+                options={families.map((value) => ({
+                  value,
+                  label: formatWords(t, value),
+                  disabled: busy === 'upload',
+                }))}
                 value={family}
                 onChange={setFamily}
               />
@@ -1287,6 +1310,7 @@ function CustomModelDialog({
               <Select
                 label={t('modelLibrary.format')}
                 hideLabel
+                disabled={busy === 'upload'}
                 options={families.map((value) => ({ value, label: formatWords(t, value) }))}
                 value={family}
                 onChange={(event) => {
@@ -1400,9 +1424,18 @@ function CustomModelDialog({
               variant="primary"
               block
               disabled={
-                (from === 'file' ? file === null : link.trim() === '') || name.trim() === ''
+                (from === 'file' ? file === null : link.trim() === '') ||
+                name.trim() === '' ||
+                figure !== null
               }
-              busy={busy === 'upload'}
+              // The figure stands instead of the spinner, which would cover it.
+              busy={busy === 'upload' && figure === null}
+              aria-busy={busy === 'upload'}
+              aria-label={
+                figure === null
+                  ? undefined
+                  : t('modelLibrary.downloadingFigure', { percent: figure })
+              }
               saveFailure={failures.of('upload')}
               onClick={() => {
                 const chosen = name.trim();
@@ -1429,6 +1462,7 @@ function CustomModelDialog({
                   );
                   return;
                 }
+                setPercent(null);
                 const controller = new AbortController();
                 aborts.current = controller;
                 run(
@@ -1441,10 +1475,10 @@ function CustomModelDialog({
                 );
               }}
             >
-              {from === 'file'
-                ? t('modelLibrary.upload')
-                : busy === 'upload' && percent !== null
-                  ? t('modelLibrary.installingFigure', { percent })
+              {figure !== null
+                ? t('modelLibrary.installingFigure', { percent: figure })
+                : from === 'file'
+                  ? t('modelLibrary.upload')
                   : t('modelLibrary.download')}
             </Button>
           </>

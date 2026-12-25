@@ -21,6 +21,9 @@ internal sealed class ModelSourceStub : HttpMessageHandler
     /// <summary>Addresses that answer as a web page.</summary>
     public HashSet<Uri> Pages { get; } = [];
 
+    /// <summary>The size an address says its file has, whatever it sends.</summary>
+    public ConcurrentDictionary<Uri, long> Sizes { get; } = new();
+
     /// <summary>Addresses that take the request and never answer it.</summary>
     public HashSet<Uri> Silent { get; } = [];
 
@@ -43,6 +46,11 @@ internal sealed class ModelSourceStub : HttpMessageHandler
         if (Pages.Contains(request.RequestUri!))
         {
             response.Content.Headers.ContentType = new MediaTypeHeaderValue("text/html");
+        }
+
+        if (Sizes.TryGetValue(request.RequestUri!, out long size))
+        {
+            response.Content.Headers.ContentLength = size;
         }
 
         response.RequestMessage = request;

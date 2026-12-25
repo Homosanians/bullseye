@@ -34,8 +34,9 @@ file in a YOLO or DETR output format, of at most 512 MB, tried once on a picture
 cameras before it is added to the library. The file comes from the device you are using, or **From a
 link**: the server downloads it from an https address that anyone can open. The page of a file on
 Hugging Face or GitHub works as its link. A link that carries a login, or that leads to an address
-inside your own network, is refused. A model that has to be converted to ONNX first cannot be added
-from its repository.
+inside your own network, is refused, and so is a file of another format. A download is given up when
+nothing comes for a minute, or after two hours. A model that has to be converted to ONNX first
+cannot be added from its repository.
 
 ## The detector
 

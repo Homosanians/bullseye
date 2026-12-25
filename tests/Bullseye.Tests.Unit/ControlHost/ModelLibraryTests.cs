@@ -810,6 +810,20 @@ public sealed class ModelLibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task A_link_to_a_file_past_the_size_limit_is_refused_before_it_is_fetched()
+    {
+        using ModelLibrary library = Library();
+        var source = new ModelSourceStub();
+        var huge = new Uri("https://example.com/huge.onnx");
+        source.Holding[huge] = CustomBytes;
+        source.Sizes[huge] = ModelLimits.MaxFileBytes + 1;
+        using var downloads = new ModelDownloads(library, source, null, NullLogger.Instance);
+
+        Assert.Equal("TooLarge", await EndOf(downloads, huge.AbsoluteUri));
+        Assert.Empty(Directory.Exists(_directory) ? Directory.GetFiles(_directory) : []);
+    }
+
+    [Fact]
     public async Task A_link_into_the_server_s_own_network_says_so()
     {
         using ModelLibrary library = Library();

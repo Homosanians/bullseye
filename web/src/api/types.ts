@@ -3766,6 +3766,8 @@ export const MODEL_LIBRARY_REASONS = [
   'BadLink',
   'NoAnswer',
   'NotAFile',
+  'NotPublic',
+  'NotOnnx',
   'Stopped',
 ] as const;
 export type ModelLibraryReason = (typeof MODEL_LIBRARY_REASONS)[number];

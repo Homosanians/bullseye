@@ -176,6 +176,11 @@ public static class ModelsApi
                 return Refuse("BadLink", StatusCodes.Status422UnprocessableEntity);
             }
 
+            if (ModelLink.IsOtherFormat(source))
+            {
+                return Refuse("NotOnnx", StatusCodes.Status422UnprocessableEntity);
+            }
+
             LibraryOutcome outcome = downloads.StartLink(name, request.Family ?? string.Empty, source, InForce(settings), audit);
             if (outcome != LibraryOutcome.Done)
             {
