@@ -80,7 +80,8 @@ test('Escape from the camera goes back to the grid at the moment the camera had 
 
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/#\/live\?at=\d+$/);
-  expect(Math.abs(atOf(page) - reached)).toBeLessThan(2000);
+  // The entry behind still says the moment the grid was left at, until arriving there puts the reached one in its place.
+  await expect.poll(() => Math.abs(atOf(page) - reached)).toBeLessThan(2000);
   await expect(tiles(page).first()).toHaveAttribute('data-mode', 'playback');
   await expect(slider(page)).toHaveAttribute('aria-valuetext', /^Playback, /);
 });
