@@ -57,15 +57,17 @@ async function addCamera(page: Page, address: string): Promise<string> {
   await login.getByLabel('Password', { exact: true }).fill('sim-password');
   await login.getByRole('button', { name: 'Proceed' }).click();
   // The steps after the login depend on the camera: a camera with one stream has no roles to
-  // assign. Each is taken as it comes, until the test step is there.
+  // assign. Each is taken as it comes, until the test step is there, and is left only once it has
+  // gone: it stays on screen while the box saves it, and must not be taken twice.
   const roles = page.getByRole('dialog', { name: 'Assign streams' });
   const tune = page.getByRole('dialog', { name: 'Tune streams' });
   const test = page.getByRole('dialog', { name: 'Test streams' });
   for (let step = 0; step < 3; step += 1) {
     await expect(roles.or(tune).or(test)).toBeVisible({ timeout: 60_000 });
     if (await test.isVisible()) break;
-    if (await roles.isVisible()) await roles.getByRole('button', { name: 'Continue' }).click();
-    else await tune.getByRole('button', { name: 'Skip' }).click();
+    const current = (await roles.isVisible()) ? roles : tune;
+    await current.getByRole('button', { name: current === roles ? 'Continue' : 'Skip' }).click();
+    await expect(current).toBeHidden({ timeout: 60_000 });
   }
   await test.getByRole('button', { name: 'Start recording' }).click({ timeout: 60_000 });
   let id = '';
