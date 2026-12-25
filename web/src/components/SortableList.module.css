@@ -56,6 +56,11 @@
   outline-offset: -2px;
 }
 
+.sortable:has([data-lifted]),
+.sortable:has([data-lifted]) .sortableGrip {
+  cursor: grabbing;
+}
+
 .sortableGrip[aria-pressed='true'] {
   color: var(--color-text-accent);
   cursor: grabbing;
@@ -64,6 +69,25 @@
 .sortableBody {
   flex: 1;
   min-width: 0;
+}
+
+/* In a frame (RankedList): a hairline between the rows, each on its handle's line, the grips always drawn. */
+.ruled .sortableRow {
+  align-items: center;
+  border-radius: 0;
+}
+
+.ruled .sortableRow + .sortableRow {
+  border-top: var(--border-width) solid var(--color-border);
+}
+
+.ruled .sortableGrip {
+  opacity: 1;
+}
+
+.sortableGrip:disabled {
+  color: var(--color-text-placeholder);
+  cursor: default;
 }
 
 /* Said aloud, not drawn. */

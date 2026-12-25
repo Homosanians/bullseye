@@ -16,7 +16,6 @@
   "components/NameChip.tsx": 1,
   "components/NumberField.tsx": 2,
   "components/PressureStrip.tsx": 2,
-  "components/RankedList.tsx": 7,
   "components/SettingsStack.tsx": 3,
   "components/Severity.tsx": 1,
   "components/SidePanel.tsx": 5,

@@ -65,7 +65,8 @@ test('the global lists start empty, order what is added and save in that order',
 
   await add(user, 'Video codecs', 'H.265');
   await add(user, 'Video codecs', 'H.264');
-  await user.click(within(video).getByRole('button', { name: 'Move H.264 up' }));
+  within(video).getByRole('button', { name: 'Move H.264' }).focus();
+  await user.keyboard(' {ArrowUp} ');
   expect(
     within(video)
       .getAllByRole('listitem')

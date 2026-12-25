@@ -1,26 +1,22 @@
-/* An ordered preference list: the listed values on control-height lines, 4 px apart, then the add field. */
+/* An ordered preference list: one frame, a hairline between its lines, the add row last. */
 .rankedList {
   display: flex;
   flex-direction: column;
-  gap: var(--space-row);
   min-width: 0;
   width: 100%;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
 }
 
-.rankedItems {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-row);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.rankedListInvalid {
+  border-color: var(--color-text-danger);
 }
 
 .rankedItem {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-  min-height: var(--size-control);
+  gap: var(--space-2);
+  min-height: var(--size-menu-item);
   min-width: 0;
 }
 
@@ -37,23 +33,19 @@
 .rankedName {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   color: var(--color-text-primary);
 }
 
 .rankedEmpty {
   display: flex;
   align-items: center;
-  min-height: var(--size-control);
+  min-height: var(--size-menu-item);
+  padding: 0 var(--space-3);
   color: var(--color-text-secondary);
 }
 
-.rankedListInvalid .rankedName {
-  color: var(--color-text-danger);
-}
-
 .rankedAdd {
-  align-self: flex-start;
+  padding: calc((var(--size-menu-item) - var(--size-control)) / 2) var(--space-1);
+  border-top: var(--border-width) solid var(--color-border);
 }
