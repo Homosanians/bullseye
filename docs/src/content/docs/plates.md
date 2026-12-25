@@ -43,7 +43,7 @@ better.
    on and pick the cameras it runs on. A camera plates run on has the same switch in its own
    panel, in its **Detection** group. See
    [Modules and analysis](./modules.md#switching-a-module-on).
-3. **Install the models.** Until they are installed the switch says **Needs models**; see below.
+3. **Let its models download**, about 11 MB: saving the switch starts it; see below.
 4. **Check its settings** on the same tab, in its **Settings** card. Each but **Own plate formats**
    can be set for one camera in that camera's **Detection** group.
 5. **Make your lists**, if you want to be told when a vehicle comes: see
@@ -51,7 +51,11 @@ better.
 
 ### Installing the models
 
-The module needs two models: one finds licence plates, the other reads them. They are in the
+The module needs two models: one finds licence plates, the other reads them. Switching the module on
+says how much they are, and saving downloads them; the tab shows how far they are, with **Stop**.
+Until they are installed the switch says **Needs models**, with a **Download** button.
+
+You can also install them one by one. They are in the
 **Models** tab of **Settings › Intelligence**, listed while the module is on, each with what it
 does, its size and its licence. Press **Install** on each; the card shows its progress. A model
 that has no download says so: upload its file on the same card instead. Once both are installed,

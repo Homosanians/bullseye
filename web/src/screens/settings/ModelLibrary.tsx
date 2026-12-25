@@ -133,6 +133,8 @@ function reasonWords(t: T, reason: string | undefined): string | null {
       return t('modelLibrary.reasonNotFound');
     case 'NotRun':
       return t('modelLibrary.reasonNotRun');
+    case 'SizeChanged':
+      return t('modelLibrary.reasonSizeChanged');
     case 'NoSpace':
       return t('modelLibrary.reasonNoSpace');
     case 'Busy':

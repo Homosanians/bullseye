@@ -29,6 +29,7 @@ import { CheckboxTree } from '../../components/CheckboxTree';
 import { ConfirmAction } from '../../components/ConfirmDialog';
 import { FactList, FactRow, type FactTone } from '../../components/FactRow';
 import { SettingGroup, SettingNote, SettingRow } from '../../components/SettingRow';
+import { Status } from '../../components/Status';
 import { Switch } from '../../components/Switch';
 import { keyframeHintOf } from '../../modules/cameraHints';
 import { contributionsAt, drawnRows } from '../../modules/contributions';
@@ -37,11 +38,18 @@ import { moduleMissingKey } from '../../modules/modelTasks';
 import { ModulePanelSlot } from '../../modules/modulePanels';
 import { useModuleWords } from '../../modules/moduleWords';
 import { isModuleOn, MODULES_CHANGED, useModules } from '../../modules/useModules';
+import { formatBytes } from '../dashboardFacts';
 import { describeError } from '../errors';
 import { ownAtCamera, useCameraScopes } from './cameraScopes';
 import { CamerasThatDiffer } from './CamerasThatDiffer';
 import { current } from './fields';
 import { intelligenceTabHref, modelLibraryHref } from './intelligenceHrefs';
+import {
+  downloadFailureWords,
+  ModuleDownloadActions,
+  downloadsWith,
+  useDownloadProgress,
+} from './ModuleModels';
 import { SectionForm } from './SectionForm';
 import styles from './settings.module.css';
 import { spanWords } from './spanWords';
@@ -66,7 +74,7 @@ export const LICENCE_WORDS: Readonly<Record<ModuleInfo['licenceKind'], string>> 
  * A state other than on or off, as a status badge in its tone: where the module's reach would be,
  * and beside its switch. Not available yet is neutral: nothing is wrong, and nothing is to be done.
  */
-export const stateWords = (
+const stateWords = (
   t: TFunction,
 ): Partial<
   Record<ModuleInfo['state'], { text: string; tone: 'warning' | 'danger' | 'neutral' }>
@@ -76,6 +84,12 @@ export const stateWords = (
   no_worker: { text: t('modulePlacement.noWorker'), tone: 'warning' },
   unavailable: { text: t('moduleAvailability.comingLater'), tone: 'neutral' },
 });
+
+/** The badge of a module's state; while the models it needs come, that, as nothing is left to do. */
+export const stateBadge = (t: TFunction, module: ModuleInfo) =>
+  module.state === 'needs_models' && module.modelDownload?.running === true
+    ? ({ text: t('tier2.modules.downloading'), tone: 'neutral' } as const)
+    : stateWords(t)[module.state];
 
 /**
  * What a module that needs models lacks, in one sentence: one task missing in the module's own
@@ -243,12 +257,13 @@ function CamerasList({
         ? ids.filter((id) => next.has(id))
         : ids;
     const all = picked.length === ids.length;
-    global.setDraft(path, { wire: all, complete: true });
+    global.setDraft(path, { wire: all, complete: true, ...downloadsWith(module, all) });
     for (const id of ids) {
       const camera = cameras.get(id);
       if (!camera) continue;
-      if (!all && picked.includes(id)) camera.setDraft(path, { wire: true, complete: true });
-      else if (ownAtCamera(camera, path)) camera.reset(path);
+      if (!all && picked.includes(id)) {
+        camera.setDraft(path, { wire: true, complete: true, ...downloadsWith(module, true) });
+      } else if (ownAtCamera(camera, path)) camera.reset(path);
     }
   }
 
@@ -285,7 +300,8 @@ function CamerasList({
  * every camera (the global value off, each camera's own value back to it), and On, with no camera
  * picked, on for all. The Cameras card is where the cameras are picked. Its state other than on or
  * off is a badge beside it, why it cannot run its note, and while it needs models the way to
- * them under it at the card's width. Nothing while the module has no switch the settings list.
+ * them under it at the card's width: Download with its size, then its progress. An unsaved On of a
+ * module without its models says what saving downloads. Nothing while the module has no switch the settings list.
  *
  * `devices`: the cameras whose layers the page holds (`CameraScopesProvider`). Without them (a
  * settings search's card, or the cameras not read yet or not readable) a per-camera switch reads
@@ -307,6 +323,7 @@ export function ModuleSwitch({
   const cameras = useCameraScopes();
   // What it lacks, in its own words where it has them ("Smart search needs its text model.").
   const own = useModuleWords([module.id]);
+  useDownloadProgress([module]);
   const path = module.switch;
   const perCamera = module.switchScopes.includes('camera');
   const shown = perCamera ? (devices ?? []) : [];
@@ -332,11 +349,34 @@ export function ModuleSwitch({
           ),
         })
       : null);
-  const state = stateWords(t)[module.state];
+  const state = stateBadge(t, module);
   const missing = module.missingModels ?? [];
+  const download = module.modelDownload ?? null;
+  const size = formatBytes(download?.size ?? 0);
+  const running = download?.running === true;
+  // Said before the save that starts it: the models can be close to a gigabyte.
+  const saving =
+    global.draft[path]?.downloads ??
+    shown
+      .map((device) => cameras.get(device.id)?.draft[path]?.downloads)
+      .find((bytes) => bytes !== undefined);
+  const saveDownloads =
+    why === null && !module.on && !running && download !== null && saving !== undefined
+      ? t('tier2.modules.saveDownloads', { count: download.models, size: formatBytes(saving) })
+      : null;
+  const coming = !running
+    ? null
+    : module.on
+      ? t('tier2.modules.downloadingModels', { count: download.models, size })
+      : t('tier2.modules.downloadingOff', { count: download.models, size });
+  const needs = why === null && module.state === 'needs_models' && !running;
+  const failed =
+    needs && download?.failed != null
+      ? `${t('tier2.modules.downloadFailed')} ${downloadFailureWords(t, download.failed)}`
+      : null;
 
   function set(next: boolean) {
-    global.setDraft(path, { wire: next, complete: true });
+    global.setDraft(path, { wire: next, complete: true, ...downloadsWith(module, next) });
     for (const device of shown) {
       const camera = cameras.get(device.id);
       if (camera && ownAtCamera(camera, path)) camera.reset(path);
@@ -344,7 +384,13 @@ export function ModuleSwitch({
   }
 
   return (
-    <SettingGroup>
+    <SettingGroup
+      footer={
+        download !== null && (running || needs) ? (
+          <ModuleDownloadActions module={module} download={download} size={size} />
+        ) : undefined
+      }
+    >
       <SettingRow
         label={module.name}
         labelFor="group"
@@ -374,12 +420,18 @@ export function ModuleSwitch({
           </a>
         </SettingNote>
       )}
+      {/* Read out as it changes: the size before the save, the start, a failure. Never the percent. */}
+      <Status className="sr-only">{saveDownloads ?? coming ?? failed}</Status>
       {/* At the card's width: the switch's column is too narrow for a sentence. */}
-      {why === null && module.state === 'needs_models' && (
+      {saveDownloads !== null && <SettingNote>{saveDownloads}</SettingNote>}
+      {coming !== null && <SettingNote>{coming}</SettingNote>}
+      {needs && (
         <SettingNote>
-          {missingWords(t, own, module)}{' '}
+          {missingWords(t, own, module)} {failed !== null && `${failed} `}
           <a href={modelLibraryHref(missing[0]?.family)} className={styles.link}>
-            {t('tier2.modules.installModels', { count: Math.max(missing.length, 1) })}
+            {download === null
+              ? t('tier2.modules.installModels', { count: Math.max(missing.length, 1) })
+              : t('tier2.modules.seeModels', { count: Math.max(missing.length, 1) })}
           </a>
         </SettingNote>
       )}

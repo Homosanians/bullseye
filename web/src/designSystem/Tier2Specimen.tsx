@@ -4,7 +4,7 @@ import { ApiContext, useApi } from '../api/context';
 import { createMockControlPlane } from '../api/mock';
 import { DETECTION_MODULE } from '../api/mockPhase1f';
 import { settingDefault } from '../api/settingDefaults';
-import type { ModuleInfo, ReindexStale, Tier2Backlog } from '../api/types';
+import type { ModuleInfo, ModuleModelDownload, ReindexStale, Tier2Backlog } from '../api/types';
 import { Button } from '../components/Button';
 import { NumberField } from '../components/NumberField';
 import { Select } from '../components/Select';
@@ -35,6 +35,15 @@ const NAMES = new Map([
   ['yard', 'Yard'],
   ['dune', 'Dune'],
 ]);
+
+/** What the demo module still has to download. */
+const DOWNLOAD: ModuleModelDownload = {
+  size: 904_438_827,
+  done: 0,
+  models: 2,
+  running: false,
+  failed: null,
+};
 
 /** A module of recorded footage that is on, as `GET modules` would list it. */
 const DEMO: ModuleInfo = {
@@ -305,14 +314,14 @@ function Specimens() {
             <div className={styles.phoneFrame}>
               <CompactRows value>
                 <ModuleSwitch
-                  module={{ ...DEMO, state: 'needs_models' }}
+                  module={{ ...DEMO, state: 'needs_models', modelDownload: DOWNLOAD }}
                   global={global}
                   devices={[]}
                 />
               </CompactRows>
             </div>
           ),
-          why: 'the module’s state as a badge beside the switch, the way to the models under it at the card’s width; the switch stays usable.',
+          why: 'the module’s state as a badge beside the switch, what is missing under it at the card’s width, and the download with its size as the card’s own action; the switch stays usable.',
         }}
         bad={{
           example: (
@@ -334,6 +343,79 @@ function Specimens() {
             </div>
           ),
           why: 'a switch disabled for want of models that can only come once it is on, and the state as a note with no way on.',
+        }}
+      />
+
+      <Sub>What switching a module on downloads (ModuleSwitch, a module's tab)</Sub>
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.phoneFrame}>
+              <CompactRows value>
+                <ModuleSwitch
+                  module={{ ...DEMO, on: false, state: 'off', modelDownload: DOWNLOAD }}
+                  global={{
+                    ...global,
+                    draft: {
+                      [DEMO.switch]: { wire: true, complete: true, downloads: DOWNLOAD.size },
+                    },
+                  }}
+                  devices={[]}
+                />
+              </CompactRows>
+            </div>
+          ),
+          why: 'switched on and not saved yet: the size of what saving downloads, before it is saved.',
+        }}
+        bad={{
+          example: (
+            <div className={styles.phoneFrame}>
+              <CompactRows value>
+                <ModuleSwitch
+                  module={{ ...DEMO, on: false, state: 'off' }}
+                  global={global}
+                  devices={[]}
+                />
+              </CompactRows>
+            </div>
+          ),
+          why: 'the same switch with no word of it: hundreds of megabytes would start with a Save nobody agreed to.',
+        }}
+      />
+
+      <Sub>A module’s models on their way (ModuleDownloadActions, a module's tab)</Sub>
+      <DoDont
+        good={{
+          example: (
+            <div className={styles.phoneFrame}>
+              <CompactRows value>
+                <ModuleSwitch
+                  module={{
+                    ...DEMO,
+                    state: 'needs_models',
+                    modelDownload: { ...DOWNLOAD, done: DOWNLOAD.size * 0.42, running: true },
+                  }}
+                  global={global}
+                  devices={[]}
+                />
+              </CompactRows>
+            </div>
+          ),
+          why: 'a quiet “Downloading”, how far it is on its button and Stop beside it.',
+        }}
+        bad={{
+          example: (
+            <div className={styles.phoneFrame}>
+              <CompactRows value>
+                <ModuleSwitch
+                  module={{ ...DEMO, state: 'needs_models' }}
+                  global={global}
+                  devices={[]}
+                />
+              </CompactRows>
+            </div>
+          ),
+          why: 'a warning that asks for models already on their way, with no word of how far they are and no way to stop.',
         }}
       />
 

@@ -7,8 +7,8 @@ import type { ModuleInfo } from '../api/types';
  * The modules of the box (`GET modules`) and whether each is on. A module's screens,
  * menu entries, search filters and settings exist only while it is on; everything that draws one
  * asks here. The list is read once per client and again after a settings save (a module's switch
- * is a setting), never polled. Without a client, or when the list cannot be read, no module is on:
- * the app is what it was before modules.
+ * is a setting); only a page that shows a module's models coming asks again and again. Without a
+ * client, or when the list cannot be read, no module is on: the app is what it was before modules.
  */
 
 /** Sent after a settings save: the module list is read again, since a switch may have changed. */
@@ -17,13 +17,42 @@ export const MODULES_CHANGED = 'bullseye:modules-changed';
 /** The switch settings of every module read so far, of any client. */
 const switches = new Set<string>();
 
-/** After a settings save of `paths`: when one is a module's switch, the module list is read again. */
-export function settingsSaved(paths: Iterable<string>) {
+/**
+ * The saved switches whose models are downloaded once the server says the module is on, each with
+ * the size the admin was shown before that save.
+ */
+const toStart = new Map<string, number>();
+
+/**
+ * After a settings save of `paths`: when one is a module's switch, the module list is read again.
+ * `downloads`: the size each switch's card said that saving it downloads. No other save starts one.
+ */
+export function settingsSaved(paths: Iterable<string>, downloads?: ReadonlyMap<string, number>) {
+  let changed = false;
   for (const path of paths) {
-    if (switches.has(path)) {
-      window.dispatchEvent(new Event(MODULES_CHANGED));
-      return;
+    if (!switches.has(path)) continue;
+    changed = true;
+    const size = downloads?.get(path);
+    if (size !== undefined) toStart.set(path, size);
+  }
+  if (changed) window.dispatchEvent(new Event(MODULES_CHANGED));
+}
+
+/** Starts the downloads the admin agreed to by saving, for the modules that save turned on. */
+function startAgreed(api: ApiClient, store: Store) {
+  for (const module of store.modules) {
+    const size = toStart.get(module.switch);
+    if (size === undefined) continue;
+    toStart.delete(module.switch);
+    if (module.state !== 'needs_models' || !module.modelDownload || module.modelDownload.running) {
+      continue;
     }
+    // Refused (the size is another by now) or not, the read after it brings what is so: the module
+    // needs models, and its own button asks again.
+    const reread = () => {
+      read(api, store);
+    };
+    api.downloadModuleModels(module.id, size).then(reread, reread);
   }
 }
 
@@ -34,6 +63,8 @@ interface Store {
   listeners: Set<() => void>;
   /** The read in flight, so two subscribers share one request. */
   reading: Promise<void> | null;
+  /** Something changed during that read: its answer may be older than the change, so it is read once more. */
+  again: boolean;
   /** True once a read was asked for this client: a later subscriber does not ask again. */
   asked: boolean;
   /** Reads the list again: listens for `MODULES_CHANGED` while anyone subscribes. */
@@ -49,6 +80,7 @@ function storeOf(api: ApiClient): Store {
       modules: NONE,
       listeners: new Set(),
       reading: null,
+      again: false,
       asked: false,
       reread: () => {
         read(api, created);
@@ -62,13 +94,17 @@ function storeOf(api: ApiClient): Store {
 
 function read(api: ApiClient, store: Store) {
   store.asked = true;
-  if (store.reading) return;
+  if (store.reading) {
+    store.again = true;
+    return;
+  }
   store.reading = api
     .listModules()
     .then(
       (modules) => {
         store.modules = modules;
         for (const module of modules) switches.add(module.switch);
+        if (!store.again) startAgreed(api, store);
       },
       // A box that cannot say (an older server, a lost connection) has no module on; the next
       // subscriber asks again.
@@ -79,6 +115,10 @@ function read(api: ApiClient, store: Store) {
     .finally(() => {
       store.reading = null;
       for (const listener of store.listeners) listener();
+      if (store.again) {
+        store.again = false;
+        read(api, store);
+      }
     });
 }
 

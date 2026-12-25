@@ -4,7 +4,7 @@ title: Model library
 
 The **Models** tab of **Settings › Intelligence** lists the models this server can run: the detector
 models, and the models the modules use. Only the model that comes with Bullseye is ready at first;
-you install any other there, see [Installing the models](plates.md#installing-the-models). This page
+you install any other there, and a module's models also come when you switch it on. This page
 explains which models there are, how a module's choice of model works, what happens to search when
 you switch, and why some models cannot be removed.
 
@@ -26,8 +26,27 @@ you switch, and why some models cannot be removed.
 
 A module switched on without its models shows **Needs models** at its switch, names what it lacks,
 and links to this page at the group that lists it (`#/settings/intelligence/models/<family>`, for
-example `embed-text` for Smart search's text model). Nothing is downloaded until an administrator
-installs it; see [First run: install the text model](./smart-search.md#first-run-install-the-text-model).
+example `embed-text` for Smart search's text model).
+
+**Bullseye downloads a module's models only when an administrator asks for it, with the size on
+screen first.** That happens in one of three ways:
+
+- **With the module's switch.** Switching a module on, on its tab, says what saving downloads, for
+  example "Saving downloads its models, 904 MB." Saving starts the download. Leave without saving, or
+  switch it back, and nothing is downloaded.
+- **With the Download button** on the module's tab, when it is on and still needs models.
+- **With Install** on this page, one model or one set at a time.
+
+A module switched on anywhere else (a camera's own settings, or the API) downloads nothing: it shows
+**Needs models** with the **Download** button. The module takes the models it needs and no more: the
+optional ones stay on this page, and of Smart search's two sets it takes the one chosen in its
+settings, else the one partly installed, else the first in the list. To use another set, press
+**Stop** and install that one here: a module's models are listed here once it is on.
+
+While the models come, the module's tab shows how far they are, with **Stop**. A model that arrived
+before you stopped stays installed. Switching the module off does not stop the download. If the server's disk has no room for all of them, none is
+started. A download that failed says why, and the same button tries again. When the models changed since the page showed their
+size, Bullseye downloads nothing and shows the new size. The server needs internet access for this; without it, upload each file here instead.
 
 An administrator can also add a detector model of their own with **Add a custom model**: an ONNX
 file in a YOLO or DETR output format, of at most 512 MB, tried once on a picture from one of your

@@ -3260,6 +3260,13 @@ export interface ApiRoutes {
    */
   'GET modules/{id}/data': Route<undefined, ModuleDataInfo>;
   'DELETE modules/{id}/data': Route<undefined, undefined>;
+  /**
+   * Admin, audited: downloads the models the module still needs. Query `size`: the bytes the admin
+   * was shown; another size, or no room for all, starts none. 202.
+   */
+  'POST modules/{id}/models': Route<undefined, undefined>;
+  /** Admin, audited: stops it; the models that came stay. 204. */
+  'DELETE modules/{id}/models': Route<undefined, undefined>;
   /** Admin. The tier-2 backlog per camera and module. */
   'GET tier2/backlog': Route<undefined, Tier2Backlog>;
   /** `PlateReadsQuery`; only the cameras whose recordings the caller may see. */
@@ -3769,6 +3776,7 @@ export const MODEL_LIBRARY_REASONS = [
   'NotPublic',
   'NotOnnx',
   'Stopped',
+  'SizeChanged',
 ] as const;
 export type ModelLibraryReason = (typeof MODEL_LIBRARY_REASONS)[number];
 /** The largest model file the box takes (`ModelLimits.MaxFileBytes`): a larger one is refused before a byte goes. */
@@ -4591,6 +4599,8 @@ export const PHASE_1F_ROUTES = [
   'GET modules',
   'GET modules/{id}/data',
   'DELETE modules/{id}/data',
+  'POST modules/{id}/models',
+  'DELETE modules/{id}/models',
   'GET tier2/backlog',
   'GET plates/reads',
   'GET plates/lists',
@@ -5476,6 +5486,24 @@ export interface ModuleInfo {
    * lists it under, in the manifest's order; empty otherwise (add-only: absent from an older box).
    */
   missingModels?: ModuleMissingModel[];
+  /**
+   * The download of the models it still needs, on or off: what switching it on takes, and how it
+   * stands while it runs. Null when it needs none or one of them can only be uploaded (add-only:
+   * absent from an older box).
+   */
+  modelDownload?: ModuleModelDownload | null;
+}
+
+/** The models a module still needs, as one download. Only `POST modules/{id}/models` starts it. */
+export interface ModuleModelDownload {
+  /** The bytes of those left to ask for; while it runs, of all that were asked for. */
+  size: number;
+  done: number;
+  /** How many models it is. */
+  models: number;
+  running: boolean;
+  /** Why the last one failed, a `ModelLibraryReason`; null otherwise. */
+  failed: string | null;
 }
 
 /** A task a module needs that no installed model does, and the family its models are listed under. */

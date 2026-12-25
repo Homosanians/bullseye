@@ -6,7 +6,8 @@ import { PHONE_QUERY, useMediaQuery } from '../../components/useMediaQuery';
 import { moduleHref } from '../../modules/ModuleSettings';
 import { useModules } from '../../modules/useModules';
 import { navigate } from '../../navigation';
-import { LICENCE_WORDS, runsOn, stateWords } from './ModuleTab';
+import { LICENCE_WORDS, runsOn, stateBadge } from './ModuleTab';
+import { useDownloadProgress } from './ModuleModels';
 import styles from './settings.module.css';
 
 /*
@@ -34,7 +35,7 @@ export function reachText(module: ModuleInfo, cameraIds: readonly string[]): str
 
 function CamerasCell({ module, cameraIds }: { module: ModuleInfo; cameraIds: readonly string[] }) {
   const { t } = useTranslation('core');
-  const state = stateWords(t)[module.state];
+  const state = stateBadge(t, module);
   if (state) return <Badge tone={state.tone}>{state.text}</Badge>;
   return <>{reachText(module, cameraIds)}</>;
 }
@@ -51,6 +52,7 @@ export interface ModulesSectionProps {
 export function ModulesSection({ devices }: ModulesSectionProps) {
   const { t } = useTranslation('core');
   const modules = useModules();
+  useDownloadProgress(modules);
   const phone = useMediaQuery(PHONE_QUERY);
   const cameraIds = (devices ?? []).map((device) => device.id);
 

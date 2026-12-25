@@ -21,7 +21,11 @@ vi.mock('../../modules/comingLater', () => ({ COMING_LATER: comingLater }));
  * it is on, and what it is and its data stay while it is off.
  */
 
+/** What the app asked of the modules' routes since the test began, reads aside: "POST modules/plates/models". */
+const asked: string[] = [];
+
 afterEach(() => {
+  asked.length = 0;
   comingLater.clear();
   cleanup();
   window.location.hash = '';
@@ -42,6 +46,10 @@ async function renderApp(
 ): Promise<ApiClient> {
   const box = createMockControlPlane(Date.now());
   const fetch: typeof box.fetch = async (input, init) => {
+    const route = input.replace(/^\/?api\/v1\//, '');
+    if ((init?.method ?? 'GET') !== 'GET' && route.startsWith('modules/')) {
+      asked.push(`${init?.method ?? ''} ${route}`);
+    }
     if ((init?.method ?? 'GET') === 'GET' && /^(api\/v1\/)?devices(\?|$)/.test(input)) {
       if (cameras === 'pending') return new Promise<Response>(() => undefined);
       if (cameras === 'failing') {
@@ -58,6 +66,7 @@ async function renderApp(
   };
   const api = createApiClient({ fetch });
   await prepare?.(api);
+  asked.length = 0;
   window.location.hash = hash;
   render(
     <ApiContext value={api}>
@@ -320,9 +329,11 @@ test('Smart search on without its text model says so at its switch and links to 
   const panel = await tab('Smart search');
   expect(await within(panel).findByText('Smart search needs its text model.')).toBeInTheDocument();
   expect(within(panel).getByText('Needs models')).toBeInTheDocument();
-  expect(
-    within(panel).getByRole('link', { name: 'Install it in the model library' }),
-  ).toHaveAttribute('href', '#/settings/intelligence/models/embed-text');
+  expect(within(panel).getByRole('link', { name: 'See it in the model library' })).toHaveAttribute(
+    'href',
+    '#/settings/intelligence/models/embed-text',
+  );
+  expect(asked).toEqual([]);
 });
 
 test('a module its manifest marks coming later says Coming later, never no models, with its switch disabled', async () => {
@@ -473,7 +484,7 @@ test('plates show needs models until both are present', async () => {
   // What is missing in words, and the way to the first one's family in the model library.
   expect(within(panel).getByText(/It needs 2 models that are not installed\./)).toBeInTheDocument();
   expect(
-    within(panel).getByRole('link', { name: 'Install them in the model library' }),
+    within(panel).getByRole('link', { name: 'See them in the model library' }),
   ).toHaveAttribute('href', '#/settings/intelligence/models/plate-yolo-e2e');
   // Its switch is not blocked: the models are downloaded while it is on.
   await platesSwitch(panel);
@@ -518,4 +529,162 @@ test('when the cameras cannot be read, the switch still reads the saved reach an
     expect(within(cameras).getByText(/^The cameras cannot be read: /)).toBeInTheDocument();
     expect(within(cameras).queryByRole('checkbox')).toBeNull();
   });
+});
+
+// ---------- A module's models, downloaded with its switch ----------
+
+// The size it was shown goes with the ask: 7,771,218 and 3,344,292 bytes.
+const DOWNLOAD = 'POST modules/plates/models?size=11115510';
+
+/** The line under the switch, not the hidden region that reads it out. */
+const LINE = { selector: '[data-setting-note] span' };
+
+test('switching a module on says how much it downloads before Save, and Save starts it', async () => {
+  const user = userEvent.setup();
+  await renderApp('#/settings/intelligence/plates');
+  const panel = await tab('Licence plates');
+  const toggle = await platesSwitch(panel);
+  // Off and untouched: nothing is about to come.
+  expect(within(panel).queryByText(/Saving downloads/)).toBeNull();
+
+  await user.click(toggle);
+  expect(
+    await within(panel).findByText('Saving downloads its models, 11.1 MB.', LINE),
+  ).toBeInTheDocument();
+  expect(asked).toEqual([]);
+
+  await save(user);
+  // It runs: the figure on its button, Stop beside it, and no warning to act on.
+  expect(await within(panel).findByRole('button', { name: /^Downloading, \d+%$/ })).toBeDisabled();
+  expect(within(panel).getByRole('button', { name: 'Stop' })).toBeEnabled();
+  expect(within(panel).getByText('Downloading')).toBeInTheDocument();
+  expect(within(panel).queryByText('Needs models')).toBeNull();
+  expect(asked.filter((one) => one === DOWNLOAD)).toHaveLength(1);
+
+  // The page follows it to the end by itself.
+  await waitFor(
+    () => {
+      expect(within(panel).queryByText('Downloading')).toBeNull();
+    },
+    { timeout: 8000 },
+  );
+  expect(within(panel).queryByText('Needs models')).toBeNull();
+  expect(within(panel).getByRole('switch', { name: 'Licence plates' })).toBeChecked();
+}, 20_000);
+
+test('a module switched on for one camera only starts its download too', async () => {
+  const user = userEvent.setup();
+  await renderApp('#/settings/intelligence/plates');
+  const panel = await tab('Licence plates');
+  await platesSwitch(panel);
+  await user.click(await within(panel).findByRole('checkbox', { name: 'Gate' }));
+  expect(
+    await within(panel).findByText('Saving downloads its models, 11.1 MB.', LINE),
+  ).toBeInTheDocument();
+  await save(user);
+  expect(await within(panel).findByRole('button', { name: 'Stop' })).toBeInTheDocument();
+  expect(asked.filter((one) => one === DOWNLOAD)).toHaveLength(1);
+});
+
+test('a switch put back, and a module switched on elsewhere, download nothing', async () => {
+  const user = userEvent.setup();
+  const api = await renderApp('#/settings/intelligence/plates');
+  const panel = await tab('Licence plates');
+  await user.click(await platesSwitch(panel));
+  await within(panel).findByText(/Saving downloads/, LINE);
+  await user.click(within(panel).getByRole('switch', { name: 'Licence plates' }));
+  await waitFor(() => {
+    expect(within(panel).queryByText(/Saving downloads/)).toBeNull();
+  });
+
+  // On by another admin, or an API client: this page never showed that save its size.
+  await platesOn(api);
+  asked.length = 0;
+  window.dispatchEvent(new Event('bullseye:modules-changed'));
+  expect(await within(panel).findByText('Needs models')).toBeInTheDocument();
+  expect(asked).toEqual([]);
+});
+
+test('a module on without its models downloads them from its button, and Stop ends it', async () => {
+  const user = userEvent.setup();
+  await renderApp('#/settings/intelligence/plates', platesOn);
+  const panel = await tab('Licence plates');
+  await user.click(await within(panel).findByRole('button', { name: 'Download 11.1 MB' }));
+  await user.click(await within(panel).findByRole('button', { name: 'Stop' }));
+
+  // Stopped by hand is no failure: it is offered again, with nothing said of the last one.
+  expect(await within(panel).findByRole('button', { name: /^Download / })).toBeEnabled();
+  expect(within(panel).getByText('Needs models')).toBeInTheDocument();
+  expect(within(panel).queryByText(/last download/)).toBeNull();
+  expect(asked).toEqual([DOWNLOAD, 'DELETE modules/plates/models']);
+});
+
+test('a download that failed says why beside the button that tries again', async () => {
+  const failed =
+    (reason: string): ModuleChange =>
+    (module) =>
+      module.id === 'plates'
+        ? {
+            ...module,
+            modelDownload: { size: 11_115_510, done: 0, models: 2, running: false, failed: reason },
+          }
+        : module;
+  await renderApp('#/settings/intelligence/plates', platesOn, failed('NoSpace'));
+  let panel = await tab('Licence plates');
+  expect(
+    await within(panel).findByText(
+      /The last download failed\. The server's disk has no room for it\./,
+      LINE,
+    ),
+  ).toBeInTheDocument();
+  expect(within(panel).getByRole('button', { name: 'Download 11.1 MB' })).toBeEnabled();
+  cleanup();
+
+  // No answer: most often a server with no way out to the internet, and never about "the link".
+  await renderApp('#/settings/intelligence/plates', platesOn, failed('NoAnswer'));
+  panel = await tab('Licence plates');
+  expect(
+    await within(panel).findByText(/Check that the server can reach the internet/, LINE),
+  ).toBeInTheDocument();
+});
+
+test('the size is read out before the save, and the edit keeps it on another tab', async () => {
+  const user = userEvent.setup();
+  await renderApp('#/settings/intelligence/plates');
+  const panel = await tab('Licence plates');
+  await user.click(await platesSwitch(panel));
+  await waitFor(() => {
+    expect(
+      within(panel)
+        .getAllByRole('status')
+        .map((region) => region.textContent),
+    ).toContain('Saving downloads its models, 11.1 MB.');
+  });
+
+  // The Save bar is the page's: what the card said holds wherever it is pressed.
+  await user.click(screen.getByRole('tab', { name: 'Smart search' }));
+  await tab('Smart search');
+  await save(user);
+  await waitFor(() => {
+    expect(asked).toEqual([DOWNLOAD]);
+  });
+});
+
+test('a module switched off while its models come says it is off, not that it will start', async () => {
+  const comes: ModuleChange = (module) =>
+    module.id === 'plates'
+      ? {
+          ...module,
+          modelDownload: { size: 11_115_510, done: 9, models: 2, running: true, failed: null },
+        }
+      : module;
+  await renderApp('#/settings/intelligence/plates', undefined, comes);
+  const panel = await tab('Licence plates');
+  expect(
+    await within(panel).findByText(
+      'Its models are still downloading, 11.1 MB. The module is off.',
+      LINE,
+    ),
+  ).toBeInTheDocument();
+  expect(within(panel).getByRole('button', { name: 'Stop' })).toBeEnabled();
 });

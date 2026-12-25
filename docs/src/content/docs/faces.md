@@ -4,8 +4,8 @@ title: Face recognition
 
 :::note[Model files first]
 
-Face recognition can be switched on, but it runs only once its model files are installed. An
-administrator downloads them in **Settings › Intelligence › Model library**; no upload is needed. The
+Face recognition can be switched on, but it runs only once its model files are installed. Saving its
+switch downloads them, after the line under it said how much they are; no upload is needed. The
 optional body re-identification file is the one that is still uploaded. While it is off its tab says **Off**; switched on without the files it says
 **Needs models**, and no face job runs. See
 [The face models](models.md#the-face-models).
@@ -78,10 +78,10 @@ placed for them does far better.
 
 1. **Switch object detection on for the camera.** Faces are looked for only on the people that
    detection tracks, so a camera without detection finds none.
-2. **Install the models** (below). Until they are installed the switch says **Needs models**.
-3. **Switch the module on** on the **Face recognition** tab of **Settings › Intelligence**, for
+2. **Switch the module on** on the **Face recognition** tab of **Settings › Intelligence**, for
    every camera or for some. How the switch works is on
    [Modules and analysis](./modules.md#switching-a-module-on).
+3. **Let its models download**, about 16 MB: saving the switch starts it (below).
 4. **Give users access.** Only admins see named people until you give others the **Face
    recognition** feature; see [Who sees named people](#who-sees-named-people).
 5. **Enrol people** from the faces Bullseye saw: **Identify** on any face or group of unknown
@@ -97,7 +97,8 @@ Face recognition needs two models and can use a third. They are on the **Models*
   (`arcface-mbf-w600k`) or **ResNet-50** (`arcface-r50-w600k`);
 - **`osnet-x0-25`**, the body re-identification model, is optional: only the middle tier uses it.
 
-The face finder and the embedders download from their cards, and the optional body re-identification
+Switching the module on downloads the face finder and **MobileFaceNet**, when no embedder is installed
+yet. The face finder and the embedders also download from their cards, and the optional body re-identification
 model is uploaded on its card; Bullseye checks each file before it is installed. What each model does, and what switching the embedder means for the people you
 enrolled, is on [Model library](./models.md#the-face-models).
 

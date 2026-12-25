@@ -40,7 +40,7 @@
 - **Detects** people, vehicles and animals on the server, with zones and masks, beside the cameras'
   own ONVIF events.
 - **Recognises faces and licence plates** as optional modules: off until you switch them on, and
-  nothing is downloaded until an admin installs their models.
+  their models are downloaded only after an admin has seen how much that is.
 - **Finds footage by a sentence**, such as "a man in a red jacket at the gate yesterday", with the
   smart search module. Sentences are read in English and Russian.
 - **Notifies you** by push to browsers and phones, and by e-mail, chosen by each user, with quiet
