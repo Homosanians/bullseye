@@ -22,8 +22,6 @@ import { READ } from './reads';
  * (`mock.ts`): `ss-object-1`, a person in a red jacket at Gate; `ss-object-4` has no vectors.
  */
 
-vi.setConfig({ testTimeout: 30_000 });
-
 const NOW = Date.parse('2026-11-15T12:00:00Z');
 const area = AREAS.find((one) => one.id === 'events') as Area;
 

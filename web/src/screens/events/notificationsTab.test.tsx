@@ -19,8 +19,6 @@ import {
   valueText,
 } from './notificationRows';
 
-vi.setConfig({ testTimeout: 20_000 });
-
 const VIEWER: Me = { ...ADMIN_ME, id: 'ann', name: 'Ann', isAdmin: false };
 
 function setup(as?: 'view') {

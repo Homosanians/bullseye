@@ -47,8 +47,6 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-/** Waits for what renders: a loaded machine takes longer than the default second. */
-vi.setConfig({ testTimeout: 10_000 });
 const LATE = { timeout: 5000 };
 const BOX = { width: 800, height: 450 };
 

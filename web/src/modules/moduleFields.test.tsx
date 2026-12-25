@@ -16,8 +16,6 @@ import { fakeSockets } from '../video/fakes';
  * never drops, nor sends, the other's.
  */
 
-vi.setConfig({ testTimeout: 30_000 });
-
 const NOW = Date.parse('2026-11-15T12:00:00Z');
 const area = AREAS.find((one) => one.id === 'events') as Area;
 const PATH = `?show=all&text=A12&describe=${encodeURIComponent('red jacket')}`;

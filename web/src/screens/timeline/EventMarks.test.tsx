@@ -714,7 +714,7 @@ test('A_failed_ask_says_so_and_is_made_again', async () => {
   );
   await marks();
   expect(screen.queryByTestId('marks-note')).toBeNull();
-}, 20_000);
+});
 
 test('A_mark_is_reached_by_Tab_opened_by_Enter_and_Escape_gives_the_focus_back', async () => {
   const user = userEvent.setup();
@@ -926,7 +926,7 @@ test('A_socket_event_far_from_the_view_is_kept_for_a_minute_and_then_pruned', as
   say(sockets, event('near-2'));
   await zoomOut();
   expect(face()).toHaveLength(0);
-}, 20_000);
+});
 
 test('A_socket_event_far_from_the_view_is_pruned_at_once_when_there_are_more_than_the_marks_hold', async () => {
   const { sockets } = scroller();
@@ -946,7 +946,7 @@ test('A_socket_event_far_from_the_view_is_pruned_at_once_when_there_are_more_tha
   });
   await zoomOut();
   expect(face()).toHaveLength(0);
-}, 30_000);
+});
 
 // ---------- The gap chip beside the marks ----------
 

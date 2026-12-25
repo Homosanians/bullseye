@@ -9,8 +9,6 @@ import { AsAdmin } from '../test/asAdmin';
 import { FilterEditor } from './FilterEditor';
 import { modesOf, withModes } from './filterDraft';
 
-vi.setConfig({ testTimeout: 20_000 });
-
 /** The mock box, with each filter save it was sent. */
 async function openGate(extra: FilterCondition[] = []) {
   const plane = createMockControlPlane(Date.now());
