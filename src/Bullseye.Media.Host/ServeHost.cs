@@ -583,15 +583,17 @@ public static class ServeHost
         // Before the run: it disposes the services when it ends.
         MediaCore core = app.Services.GetRequiredService<MediaCore>();
         RunJournalService journal = app.Services.GetRequiredService<RunJournalService>();
+        ILogger log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Media.Host");
         CancellationToken stopping = app.Lifetime.ApplicationStopping;
         try
         {
             await app.RunAsync().ConfigureAwait(false);
         }
-        catch (Exception) when (stopping.IsCancellationRequested)
+        catch (Exception error) when (stopping.IsCancellationRequested)
         {
-            // Told to stop while it still started, or a part of the host failed to stop or took too long (the host has logged
-            // it): the core still completes its stop. A start that failed is not caught; the caller says why.
+            // Told to stop while it still started, or a part of the host failed to stop or took too long: the core still
+            // completes its stop. A start that failed is not caught; the caller says why.
+            HostLog.StopNotInOrder(log, error);
         }
 
         // The host waits for its services only so long, and says nothing when it gives up. The core has a budget of its own;
