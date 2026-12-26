@@ -583,13 +583,15 @@ public static class ServeHost
         // Before the run: it disposes the services when it ends.
         MediaCore core = app.Services.GetRequiredService<MediaCore>();
         RunJournalService journal = app.Services.GetRequiredService<RunJournalService>();
+        CancellationToken stopping = app.Lifetime.ApplicationStopping;
         try
         {
             await app.RunAsync().ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (Exception) when (stopping.IsCancellationRequested)
         {
-            // Told to stop while it still started: a stop like any other.
+            // Told to stop while it still started, or a part of the host failed to stop or took too long (the host has logged
+            // it): the core still completes its stop. A start that failed is not caught; the caller says why.
         }
 
         // The host waits for its services only so long, and says nothing when it gives up. The core has a budget of its own;
