@@ -4,6 +4,7 @@ using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -55,6 +56,58 @@ public class ControlStartTests
         Assert.DoesNotContain("another-long-password", second.Text, StringComparison.Ordinal);
         Assert.DoesNotContain(ControlHostFixture.AdminPassword, first.Text + second.Text, StringComparison.Ordinal);
         Assert.NotNull(again.Services.GetRequiredService<AccountStore>().Verify(ControlHostFixture.AdminUser, ControlHostFixture.AdminPassword));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_stop_that_takes_longer_than_its_time_is_said_and_ends_with_a_code_not_with_a_crash(bool anotherFails)
+    {
+        using var directory = new TempDirectory();
+        var logs = new CapturedLogs();
+        await using WebApplication app = ControlApp.Build(ControlHostFixture.OptionsFor(directory.Path, withAdmin: true), builder =>
+        {
+            ControlHostFixture.Configure(builder, new ManualTimeProvider(Start), logs);
+            builder.Services.AddSingleton<IHostedService>(new StopsBadly(async token =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            }));
+            if (anotherFails)
+            {
+                builder.Services.AddSingleton<IHostedService>(new StopsBadly(_ => throw new InvalidOperationException("its stop failed")));
+            }
+
+            builder.Services.Configure<HostOptions>(host => host.ShutdownTimeout = TimeSpan.FromMilliseconds(200));
+        });
+        await app.StartAsync();
+
+        Task<int> run = ControlApp.WaitForStopAsync(app);
+        app.Lifetime.StopApplication();
+        int code = await run.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(1, code);
+        Assert.Single(logs.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains("did not stop in order", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_stop_in_order_ends_with_zero()
+    {
+        using var directory = new TempDirectory();
+        var logs = new CapturedLogs();
+        await using WebApplication app = await Started(ControlHostFixture.OptionsFor(directory.Path, withAdmin: true), logs);
+
+        Task<int> run = ControlApp.WaitForStopAsync(app);
+        app.Lifetime.StopApplication();
+
+        Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.DoesNotContain(logs.Lines, line => line.Message.Contains("did not stop in order", StringComparison.Ordinal));
+    }
+
+    private sealed class StopsBadly(Func<CancellationToken, Task> stop) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => stop(cancellationToken);
     }
 
     [Fact]
