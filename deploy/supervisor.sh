@@ -195,6 +195,9 @@ keep_when() {
 
 # stop_host <name> <pid file> <seconds>: tells a host to stop, by the pid in its file, and waits for it to end, for at
 # most <seconds>. The keepers reap their children, so a pid that is gone from the process table is a host that ended.
+# One that still runs then is killed: the supervisor ends only once every host has, so a host that hangs would hold the
+# container until Docker kills all of it. For the two hosts before the media core only, which is never killed here: it is
+# completing segments.
 stop_host() {
   [ -s "$2" ] || return 0
   pid="$(cat "$2")"
@@ -204,6 +207,9 @@ stop_host() {
     sleep 0.2
     waited=$(( waited + 1 ))
   done
+  kill -0 "$pid" 2>/dev/null || return 0
+  log WARN "$1 did not stop in $3 s; ending it"
+  kill -KILL "$pid" 2>/dev/null
 }
 
 # In this order: the AI host (it holds nothing to save), then the control plane, then the media core, which completes its
