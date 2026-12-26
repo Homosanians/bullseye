@@ -79,9 +79,11 @@ public class ControlStartTests
 
             builder.Services.Configure<HostOptions>(host => host.ShutdownTimeout = TimeSpan.FromMilliseconds(200));
         });
-        await app.StartAsync();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        app.Lifetime.ApplicationStarted.Register(() => started.TrySetResult());
 
-        Task<int> run = ControlApp.WaitForStopAsync(app);
+        Task<int> run = ControlApp.RunAsync(app);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
         app.Lifetime.StopApplication();
         int code = await run.WaitAsync(TimeSpan.FromSeconds(30));
 
@@ -94,13 +96,49 @@ public class ControlStartTests
     {
         using var directory = new TempDirectory();
         var logs = new CapturedLogs();
-        await using WebApplication app = await Started(ControlHostFixture.OptionsFor(directory.Path, withAdmin: true), logs);
+        await using WebApplication app = Build(ControlHostFixture.OptionsFor(directory.Path, withAdmin: true), logs);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        app.Lifetime.ApplicationStarted.Register(() => started.TrySetResult());
 
-        Task<int> run = ControlApp.WaitForStopAsync(app);
+        Task<int> run = ControlApp.RunAsync(app);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
         app.Lifetime.StopApplication();
 
         Assert.Equal(0, await run.WaitAsync(TimeSpan.FromSeconds(30)));
         Assert.DoesNotContain(logs.Lines, line => line.Message.Contains("did not stop in order", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_stop_while_the_host_still_starts_is_a_stop_in_order_of_what_had_started()
+    {
+        using var directory = new TempDirectory();
+        var logs = new CapturedLogs();
+        bool stopped = false;
+        await using WebApplication app = ControlApp.Build(ControlHostFixture.OptionsFor(directory.Path, withAdmin: true), builder =>
+        {
+            ControlHostFixture.Configure(builder, new ManualTimeProvider(Start), logs);
+            builder.Services.AddSingleton<IHostedService>(new StopsBadly(_ =>
+            {
+                stopped = true;
+                return Task.CompletedTask;
+            }));
+            builder.Services.AddHostedService<StopsAtTheStart>();
+        });
+
+        Assert.Equal(0, await ControlApp.RunAsync(app).WaitAsync(TimeSpan.FromSeconds(30)));
+        Assert.True(stopped, "what had started was not told to stop");
+    }
+
+    /// <summary>The stop comes, as an early SIGTERM does, while this part is still busy starting.</summary>
+    private sealed class StopsAtTheStart(IHostApplicationLifetime lifetime) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            lifetime.StopApplication();
+            return Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class StopsBadly(Func<CancellationToken, Task> stop) : IHostedService

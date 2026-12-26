@@ -80,9 +80,10 @@ public static class ControlApp
     /// of it failed to stop or took longer than <see cref="ShutdownTimeout"/>. The host throws then, and an exception that
     /// nobody catches would abort the process instead of ending it.
     /// </summary>
-    public static async Task<int> WaitForStopAsync(WebApplication app)
+    public static async Task<int> RunAsync(WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
+        await ListenSetup.StartAsync(app).ConfigureAwait(false);
         try
         {
             await app.WaitForShutdownAsync().ConfigureAwait(false);

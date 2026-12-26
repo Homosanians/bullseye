@@ -857,7 +857,8 @@ public sealed class ServeHostTests : IDisposable
     [Fact]
     public async Task A_run_ends_with_its_stop_marked_also_when_parts_of_the_host_fail_to_stop()
     {
-        await using WebApplication app = Build(also: builder =>
+        var logs = new CapturedLogs();
+        await using WebApplication app = Build(logs, also: builder =>
         {
             builder.Services.AddSingleton<IHostedService>(new StopsBadly(token => Task.Delay(Timeout.InfiniteTimeSpan, token)));
             builder.Services.AddSingleton<IHostedService>(new StopsBadly(_ => throw new InvalidOperationException("its stop failed")));
@@ -872,6 +873,7 @@ public sealed class ServeHostTests : IDisposable
         await run.WaitAsync(Soon);
 
         Assert.NotNull(RunJournalFile.Read(Path.Combine(Options.DataDirectory, RunJournalFile.FileName))?.StoppedUtc);
+        Assert.Single(logs.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains("did not stop in order", StringComparison.Ordinal));
     }
 
     private sealed class StopsBadly(Func<CancellationToken, Task> stop) : IHostedService

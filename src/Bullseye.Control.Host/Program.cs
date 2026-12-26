@@ -72,8 +72,7 @@ try
 {
     ControlOptions options = ControlOptions.FromEnvironment(Environment.GetEnvironmentVariable);
     await using WebApplication app = ControlApp.Build(options);
-    await ListenSetup.StartAsync(app).ConfigureAwait(false);
-    return await ControlApp.WaitForStopAsync(app).ConfigureAwait(false);
+    return await ControlApp.RunAsync(app).ConfigureAwait(false);
 }
 catch (ControlStartException error)
 {
