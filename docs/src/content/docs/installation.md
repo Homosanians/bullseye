@@ -450,9 +450,11 @@ network, for example `192.0.2.1` or the subnet of the proxy's Docker network.
   its analysis feed socket, `/data/run/media-feed.sock` (`BULLSEYE_MEDIA_FEED_SOCKET`), the same way,
   except that a path it cannot use costs only the analysis feed: the recorder starts, records, and
   gives the reason in its status.
-- **On stop** (`docker compose stop`, or a `SIGTERM`), the supervisor asks both to stop and waits.
-  The recorder completes its open segments first (within 9 seconds), the control plane gives the
-  requests in flight 5 seconds, and the compose file gives the whole 30 seconds. Run without the
+- **On stop** (`docker compose stop`, or a `SIGTERM`), the supervisor asks its processes to stop
+  one after another: the AI host when it runs, the control plane, then the recorder, which completes
+  its open segments (within 9 seconds). An AI host that still runs after about 5 seconds, or a
+  control plane after about 6, is ended by force and named in the log, so that it cannot use up the
+  recorder's time. The compose file gives the whole stop 30 seconds. Run without the
   compose file, `docker run` needs `--init` (the supervisor reaps only its own children) and
   `--stop-timeout 30`.
 - **The health check** runs every 2 minutes (every 5 seconds while the server starts): each check
@@ -482,7 +484,7 @@ internet access. Automatic updates are off by default: the release changes only 
 ## Troubleshooting
 
 **Exit codes.** The supervisor's log line says which process ended and with what code. The control
-plane uses 0 and 2 only; 1 and 3 are the recorder's. The container itself exits 0 only when both
+plane uses 0 and 2 itself; 1 and 3 are the recorder's. The container itself exits 0 only when both
 stopped in order.
 
 | Code | Meaning |
@@ -491,6 +493,7 @@ stopped in order.
 | 1 | The recorder stopped, but not cleanly: it could not complete everything in time, and footage at the end may be missing. |
 | 2 | Could not start: a setting, a port that is taken, a key directory that cannot be written. The reason is printed just before. |
 | 3 | The recorder's segment index cannot be used (nothing was recorded). The reason is printed just before; a full disk is the usual one, see [Disk space](#disk-space). |
+| 137 | Ended by force. On a stop the log says which process did not stop in time; without such a line, Docker or the system ended it (out of memory, for one). |
 
 **Alerts about the recorder's own state.** The health indicator in the top bar lists what is
 wrong. Five of its kinds need a word here:
