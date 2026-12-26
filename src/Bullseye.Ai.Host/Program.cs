@@ -79,13 +79,17 @@ catch (Exception error) when (error is IOException or UnauthorizedAccessExceptio
 
 await using (app.ConfigureAwait(false))
 {
+    // Before the run: it disposes the services when it ends.
+    ILogger log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Bullseye.Ai.Host");
+    CancellationToken stopping = app.Lifetime.ApplicationStopping;
     try
     {
         await app.RunAsync().ConfigureAwait(false);
     }
-    catch (OperationCanceledException)
+    catch (Exception error) when (error is OperationCanceledException || stopping.IsCancellationRequested)
     {
-        // The host gave up waiting for the stop; there is nothing of ours to complete.
+        // The host gave up waiting for the stop, or a part of it failed to stop; there is nothing of ours to complete.
+        AiLog.StopNotInOrder(log, error);
     }
     catch (IOException error)
     {

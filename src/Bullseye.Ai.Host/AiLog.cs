@@ -134,4 +134,7 @@ internal static partial class AiLog
     /// <summary>The system would not lower a tier-2 thread: said once, as such work then competes with the detector.</summary>
     [LoggerMessage(EventId = 43, Level = LogLevel.Warning, Message = "Tier-2 work could not be put below the detector: it runs at the priority of the AI host")]
     public static partial void Tier2NotLowered(ILogger logger);
+
+    [LoggerMessage(EventId = 44, Level = LogLevel.Warning, Message = "The AI host did not stop in order: a part of it failed to stop or took too long")]
+    public static partial void StopNotInOrder(ILogger logger, Exception error);
 }

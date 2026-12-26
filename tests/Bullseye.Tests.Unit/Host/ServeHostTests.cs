@@ -854,6 +854,35 @@ public sealed class ServeHostTests : IDisposable
         await app.StopAsync();
     }
 
+    [Fact]
+    public async Task A_run_ends_with_its_stop_marked_also_when_parts_of_the_host_fail_to_stop()
+    {
+        var logs = new CapturedLogs();
+        await using WebApplication app = Build(logs, also: builder =>
+        {
+            builder.Services.AddSingleton<IHostedService>(new StopsBadly(token => Task.Delay(Timeout.InfiniteTimeSpan, token)));
+            builder.Services.AddSingleton<IHostedService>(new StopsBadly(_ => throw new InvalidOperationException("its stop failed")));
+            builder.Services.Configure<HostOptions>(host => host.ShutdownTimeout = TimeSpan.FromMilliseconds(200));
+        });
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        app.Lifetime.ApplicationStarted.Register(() => started.TrySetResult());
+        Task run = ServeHost.RunAsync(app);
+        await started.Task.WaitAsync(Soon);
+
+        app.Lifetime.StopApplication();
+        await run.WaitAsync(Soon);
+
+        Assert.NotNull(RunJournalFile.Read(Path.Combine(Options.DataDirectory, RunJournalFile.FileName))?.StoppedUtc);
+        Assert.Single(logs.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains("did not stop in order", StringComparison.Ordinal));
+    }
+
+    private sealed class StopsBadly(Func<CancellationToken, Task> stop) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => stop(cancellationToken);
+    }
+
     /// <summary>Asks the host to stop while it starts, as a SIGTERM that comes early does.</summary>
     private sealed class StopsAtTheStart(IHostApplicationLifetime lifetime) : IHostedService
     {

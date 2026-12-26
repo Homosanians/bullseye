@@ -75,6 +75,38 @@ public static class ControlApp
 
     private const string FromEnvironment = $"from {FirstAdminFromEnvironment.UserVariable} and {FirstAdminFromEnvironment.PasswordVariable}";
 
+    /// <summary>
+    /// Starts the host and runs it until it is told to stop and has stopped. Returns the exit code: 0 when it stopped in order, 1 when a part
+    /// of it failed to stop or took longer than <see cref="ShutdownTimeout"/>. The host throws then, and an exception that
+    /// nobody catches would abort the process instead of ending it.
+    /// </summary>
+    /// <exception cref="ControlStartException">The host cannot listen; the reason is logged too.</exception>
+    public static async Task<int> RunAsync(WebApplication app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        CancellationToken stopping = app.Lifetime.ApplicationStopping;
+        try
+        {
+            await ListenSetup.StartAsync(app).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+            // Told to stop while it still started: the wait below stops what had started, in order.
+        }
+
+        try
+        {
+            await app.WaitForShutdownAsync().ConfigureAwait(false);
+            return 0;
+        }
+        catch (Exception error) when (stopping.IsCancellationRequested)
+        {
+            ILogger log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory);
+            ControlLog.StopNotInOrder(log, ShutdownTimeout.TotalSeconds, error);
+            return 1;
+        }
+    }
+
     /// <param name="options">What the process was started with.</param>
     /// <param name="configure">Changes to the builder after the root's own registrations: the tests' seam.</param>
     /// <param name="console">Where the console logger writes; standard output when null.</param>

@@ -15,6 +15,9 @@ internal static partial class HostLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Media core {ProductVersion} starting: {Streams} stream(s) of {Cameras} camera(s), segments of {SegmentSeconds} s under {VolumeRoot}")]
     public static partial void Starting(ILogger logger, string productVersion, int streams, int cameras, double segmentSeconds, string volumeRoot);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The media core's host did not stop in order: a part of it failed to stop or took too long. The open recordings are completed apart from it")]
+    public static partial void StopNotInOrder(ILogger logger, Exception error);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Recording {Camera}/{Stream} from {Address}, login {Login}")]
     public static partial void StreamConfigured(ILogger logger, string camera, string stream, string address, string login);
 
