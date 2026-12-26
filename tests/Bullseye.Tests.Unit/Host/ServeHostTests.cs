@@ -16,6 +16,7 @@ using Bullseye.Tests.Unit.Storage;
 using Grpc.Core;
 using Grpc.Net.Client;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
@@ -766,6 +767,62 @@ public sealed class ServeHostTests : IDisposable
             Assert.Equal(WebSocketCloseStatus.EndpointUnavailable, await ClosedAsync(viewer));
             await stopping;
         }
+    }
+
+    [Fact]
+    public async Task A_call_a_peer_holds_open_does_not_keep_the_recorder_from_completing_and_marking_its_stop()
+    {
+        var held = new HeldCall();
+        await using WebApplication app = await StartAsync(also: builder => builder.Services.AddSingleton<IStartupFilter>(held));
+        using X509Certificate2 identity = SharedIdentity.LoadOrCreate(IdentityFile, _time);
+        using var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true };
+        handler.ClientCertificates.Add(identity);
+        using var client = new HttpClient(handler);
+        Task<HttpResponseMessage> call = client.GetAsync(new Uri(Address(app), HeldCall.Path));
+        await held.Begun.WaitAsync(Soon);
+
+        Task stopping = app.StopAsync();
+        bool marked = await UntilAsync(() => RunJournalFile.Read(Path.Combine(Options.DataDirectory, RunJournalFile.FileName))?.StoppedUtc is not null);
+        bool stillHeld = !held.Ended.IsCompleted;
+        held.Release();
+        await stopping;
+        await Task.WhenAny(call);
+
+        Assert.True(marked, "the run left no stop mark, so the next start calls it unexpected");
+        Assert.True(stillHeld, "the recorder's stop waited for the call to end");
+    }
+
+    /// <summary>A call that watches nothing but its own connection, as one a hung peer keeps open.</summary>
+    private sealed class HeldCall : IStartupFilter
+    {
+        public const string Path = "/held";
+
+        private readonly TaskCompletionSource _begun = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Begun => _begun.Task;
+
+        public Task Ended => _ended.Task;
+
+        public void Release() => _release.TrySetResult();
+
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, rest) =>
+            {
+                if (context.Request.Path != Path)
+                {
+                    await rest(context);
+                    return;
+                }
+
+                _begun.TrySetResult();
+                await Task.WhenAny(_release.Task, Task.Delay(Timeout.Infinite, context.RequestAborted));
+                _ended.TrySetResult();
+            });
+            next(app);
+        };
     }
 
     [Fact]
