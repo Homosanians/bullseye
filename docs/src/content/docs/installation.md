@@ -485,16 +485,21 @@ internet access. Automatic updates are off by default: the release changes only 
 ## Troubleshooting
 
 **Exit codes.** The supervisor's log line says which process ended and with what code. The control
-plane uses 0 and 2 itself; 1 and 3 are the recorder's. The container itself exits 0 only when both
+plane uses 0, 1 and 2 itself; 3 is the recorder's alone. The container itself exits 0 only when both
 stopped in order.
 
 | Code | Meaning |
 | --- | --- |
 | 0 | Stopped in order. |
-| 1 | The recorder stopped, but not cleanly: it could not complete everything in time, and footage at the end may be missing. |
+| 1 | Stopped, but not cleanly. The recorder: it could not complete everything in time, and footage at the end may be missing. The control plane: a part of it did not stop in time, and the log says so; no footage is affected. |
 | 2 | Could not start: a setting, a port that is taken, a key directory that cannot be written. The reason is printed just before. |
 | 3 | The recorder's segment index cannot be used (nothing was recorded). The reason is printed just before; a full disk is the usual one, see [Disk space](#disk-space). |
+| 134 | Crashed. The error is printed just before. |
 | 137 | Ended by force. On a stop the log says which process did not stop in time; without such a line, Docker or the system ended it (out of memory, for one). |
+
+A process that crashes writes no copy of its memory. Versions before this one could leave such copies
+in the data directory, as files named `core.` and a number, hundreds of megabytes each. They can hold
+passwords. Bullseye does not use them: delete them, and do not share them.
 
 **Alerts about the recorder's own state.** The health indicator in the top bar lists what is
 wrong. Five of its kinds need a word here:

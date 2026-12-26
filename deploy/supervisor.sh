@@ -19,6 +19,10 @@
 # (deploy/supervisor.test.sh), which runs fake hosts. The image sets none of them.
 set -u
 
+# A host that crashes leaves no copy of its memory: hundreds of megabytes in the data directory, with the cameras' passwords
+# in them, and the writing takes the time a stop has. Docker often leaves the limit open.
+ulimit -c 0
+
 STATE_DIR="${BULLSEYE_SUPERVISOR_STATE:-/tmp}"
 APP_DIR="${BULLSEYE_APP_DIR:-/app}"
 DATA_DIR="${BULLSEYE_DATA:-/data}"
