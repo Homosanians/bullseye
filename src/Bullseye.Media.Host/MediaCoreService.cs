@@ -11,9 +11,16 @@ namespace Bullseye.Media.Host;
 /// (<see cref="OpenIndex"/>), and the core puts right what a crash left on the volume and reconciles the index with
 /// the files itself, beside the recording.
 /// </summary>
-internal sealed class MediaCoreService(MediaCore core, TimeProvider time, RetentionExecutor? retention = null, ILogger<MediaCoreService>? logger = null, RunJournalService? journal = null) : BackgroundService
+internal sealed class MediaCoreService(MediaCore core, TimeProvider time, RetentionExecutor? retention = null, ILogger<MediaCoreService>? logger = null, RunJournalService? journal = null, IHostApplicationLifetime? lifetime = null) : BackgroundService
 {
     private static readonly TimeSpan StatusInterval = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// How long the core waits for the listener to end its calls once the host stops. The host stops the listener first, so
+    /// viewers are told before their streams close; but a call that a hung peer holds open keeps the listener for the host's
+    /// whole stop period, and the segments must not wait for that.
+    /// </summary>
+    internal static readonly TimeSpan ListenerGrace = TimeSpan.FromSeconds(1);
 
     /// <summary>How often a busy index file is tried before the start gives up, and how long it waits between two tries.</summary>
     internal const int BusyAttempts = 3;
@@ -76,15 +83,20 @@ internal sealed class MediaCoreService(MediaCore core, TimeProvider time, Retent
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Told by the host in its order, or by the grace after the stop began, whichever is first.
+        using var stop = new CancellationTokenSource(Timeout.InfiniteTimeSpan, time);
+        using CancellationTokenRegistration inOrder = stoppingToken.Register(stop.Cancel);
+        using CancellationTokenRegistration begun = (lifetime?.ApplicationStopping ?? CancellationToken.None).Register(() => stop.CancelAfter(ListenerGrace));
+        CancellationToken stopping = stop.Token;
         core.Start();
         core.LogStatus();
 
         // Retention beside the recording, on a pool thread of its own: a pass at once, then one a minute.
-        Task retaining = retention is { } executor ? Task.Run(() => executor.RunAsync(stoppingToken), CancellationToken.None) : Task.CompletedTask;
+        Task retaining = retention is { } executor ? Task.Run(() => executor.RunAsync(stopping), CancellationToken.None) : Task.CompletedTask;
         try
         {
             using var timer = new PeriodicTimer(StatusInterval, time);
-            while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
+            while (await timer.WaitForNextTickAsync(stopping).ConfigureAwait(false))
             {
                 core.LogStatus();
             }
@@ -97,9 +109,9 @@ internal sealed class MediaCoreService(MediaCore core, TimeProvider time, Retent
         {
             // The core's stop begins at once, so retention adds nothing to its budget. Retention was told to stop by the same
             // token: a batch still queued on the writing thread deletes nothing now, and a pass that meets the index closed ends quietly.
-            Task stopping = core.StopAsync();
+            Task ending = core.StopAsync();
             await StopRetentionAsync(retaining).ConfigureAwait(false);
-            await stopping.ConfigureAwait(false);
+            await ending.ConfigureAwait(false);
 
             // Only once every segment is completed: a stop that never gets here reads as unexpected at the next start.
             journal?.MarkStopped();

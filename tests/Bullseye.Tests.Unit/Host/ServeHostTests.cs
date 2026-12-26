@@ -782,7 +782,12 @@ public sealed class ServeHostTests : IDisposable
         await held.Begun.WaitAsync(Soon);
 
         Task stopping = app.StopAsync();
-        bool marked = await UntilAsync(() => RunJournalFile.Read(Path.Combine(Options.DataDirectory, RunJournalFile.FileName))?.StoppedUtc is not null);
+        bool marked = await UntilAsync(() =>
+        {
+            // The core's grace for the listener runs on the test's clock.
+            _time.Advance(TimeSpan.FromMilliseconds(100));
+            return RunJournalFile.Read(Path.Combine(Options.DataDirectory, RunJournalFile.FileName))?.StoppedUtc is not null;
+        });
         bool stillHeld = !held.Ended.IsCompleted;
         held.Release();
         await stopping;
