@@ -75,6 +75,14 @@ public static class ControlApp
 
     private const string FromEnvironment = $"from {FirstAdminFromEnvironment.UserVariable} and {FirstAdminFromEnvironment.PasswordVariable}";
 
+    /// <summary>Waits until the host is told to stop and has stopped; returns the exit code.</summary>
+    public static async Task<int> WaitForStopAsync(WebApplication app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        await app.WaitForShutdownAsync().ConfigureAwait(false);
+        return 0;
+    }
+
     /// <param name="options">What the process was started with.</param>
     /// <param name="configure">Changes to the builder after the root's own registrations: the tests' seam.</param>
     /// <param name="console">Where the console logger writes; standard output when null.</param>

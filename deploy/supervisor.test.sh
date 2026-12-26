@@ -31,6 +31,7 @@ mode=run; code=0; stopcode=0
 [ ! -f "$logs/$name.stopcode" ] || stopcode="$(cat "$logs/$name.stopcode")"
 trap 'echo "$name $(date +%s.%N)" >> "$logs/stops"; exit "$stopcode"' TERM
 env | sort > "$logs/$name.env"
+{ ulimit -S -c; ulimit -H -c; } > "$logs/$name.core-limit"
 stat -c %a "$BULLSEYE_RUN_DIR" > "$logs/$name.run-mode" 2>/dev/null
 echo "$started" >> "$logs/$name.start-times"
 # Last: a test that sees this line sees a host that is ready to be stopped and has written everything else.
@@ -223,6 +224,18 @@ A_heap_limit_with_a_leading_zero_is_read_as_decimal_and_a_bad_one_falls_back_to_
   stop_supervisor
 }
 
+A_host_that_crashes_writes_no_copy_of_its_memory() {
+  # The container's own limit may be unlimited, as Docker's often is: a dump would land in the data directory.
+  ulimit -c unlimited 2>/dev/null
+  raise_marker
+  start_supervisor
+  wait_for 10 both_hosts_run || fail "the hosts did not start"
+  wait_for 10 has_lines "$sandbox/logs/ai.starts" 1 || fail "the AI host did not start"
+  for host in media control ai; do
+    [ "$(paste -sd' ' "$sandbox/logs/$host.core-limit")" = "0 0" ] || fail "$host may write $(paste -sd' ' "$sandbox/logs/$host.core-limit")"
+  done
+}
+
 The_run_directory_is_made_for_its_owner_only_before_any_host_starts() {
   mkdir -p "$sandbox/data/run"
   chmod 755 "$sandbox/data/run"
@@ -297,6 +310,7 @@ tests=(
   The_container_environment_reaches_the_ai_host
   The_heap_limit_of_the_ai_host_is_512_mib_by_default
   A_heap_limit_with_a_leading_zero_is_read_as_decimal_and_a_bad_one_falls_back_to_the_default
+  A_host_that_crashes_writes_no_copy_of_its_memory
   The_run_directory_is_made_for_its_owner_only_before_any_host_starts
   The_stop_ends_the_ai_host_first_and_its_exit_code_is_not_the_supervisors
   The_media_core_failing_still_decides_the_exit_code
