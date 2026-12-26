@@ -41,7 +41,7 @@ public sealed class MediaControlService(MediaControl control, AnalysisFeeds? fee
             string? grant = context.RequestHeaders?.GetValue(Bullseye.Security.ReadGrant.Header);
             await recorded.ReadAsync(request, grant, batch => responseStream.WriteAsync(batch, context.CancellationToken), context.CancellationToken).ConfigureAwait(false);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or SegmentStoreException or SegmentIndexException or Microsoft.Data.Sqlite.SqliteException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or SegmentStoreException or SegmentIndexException or ObjectDisposedException or Microsoft.Data.Sqlite.SqliteException)
         {
             // The message of any of these may name a path; the caller needs only to know to ask again.
             throw new RpcException(new Status(StatusCode.Unavailable, "The recordings could not be read just now."));
@@ -134,8 +134,9 @@ public sealed class MediaControlService(MediaControl control, AnalysisFeeds? fee
             // Its message names the index file's path; the caller needs only to know to ask again.
             throw new RpcException(new Status(StatusCode.Unavailable, "The index of the recordings cannot be read now."));
         }
-        catch (Microsoft.Data.Sqlite.SqliteException)
+        catch (Exception error) when (error is Microsoft.Data.Sqlite.SqliteException or ObjectDisposedException)
         {
+            // Disposed: the stop closed the index while this call still ran.
             throw new RpcException(new Status(StatusCode.Unavailable, "The index of the recordings cannot be read now."));
         }
     }

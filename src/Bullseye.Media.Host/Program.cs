@@ -191,11 +191,7 @@ static async Task<int> ServeAsync()
         });
         try
         {
-            await app.RunAsync().ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // The host gave up waiting for the stop; the exit code says it was not clean.
+            await ServeHost.RunAsync(app).ConfigureAwait(false);
         }
         catch (Exception error) when (error is IOException or System.Net.Sockets.SocketException)
         {

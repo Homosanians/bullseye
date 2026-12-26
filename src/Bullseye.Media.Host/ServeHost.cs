@@ -574,6 +574,31 @@ public static class ServeHost
     }
 
     /// <summary>
+    /// Runs the host until it is told to stop, and returns once the core has completed its segments and the stop is marked.
+    /// </summary>
+    public static async Task RunAsync(WebApplication app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        // Before the run: it disposes the services when it ends.
+        MediaCore core = app.Services.GetRequiredService<MediaCore>();
+        RunJournalService journal = app.Services.GetRequiredService<RunJournalService>();
+        try
+        {
+            await app.RunAsync().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Told to stop while it still started: a stop like any other.
+        }
+
+        // The host waits for its services only so long, and says nothing when it gives up. The core has a budget of its own;
+        // without the mark the next start calls this stop unexpected.
+        await core.StopAsync().ConfigureAwait(false);
+        journal.MarkStopped();
+    }
+
+    /// <summary>
     /// Makes the feed socket's directory for its owner only when it is not there, and removes a socket node an earlier process
     /// left there that nobody listens on (<see cref="StaleSocket"/>); a socket another process listens on, or anything there that
     /// is not a socket, is left as it is and costs the feed. A directory that is there and open to others is refused, not

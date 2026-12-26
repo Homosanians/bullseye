@@ -111,7 +111,8 @@ internal sealed class RunJournalService : BackgroundService
     }
 
     /// <summary>
-    /// Marks the clean stop with the time now; no heartbeat after it moves the mark. Before the outage of the run before is
+    /// Marks the clean stop with the time now; no heartbeat after it moves the mark, and it is on
+    /// the disk when this returns, unless it cannot be written. Before the outage of the run before is
     /// worked out (the clock behind its journal) nothing is marked: the next run then reckons from that journal, one outage for both.
     /// </summary>
     public void MarkStopped()
@@ -119,13 +120,19 @@ internal sealed class RunJournalService : BackgroundService
         Change change;
         lock (_gate)
         {
-            if (_stopped || !_reckoned || _journal is null)
+            if (!_reckoned || _journal is null)
             {
                 return;
             }
 
-            _stopped = true;
-            _journal = _journal with { StoppedUtc = _time.GetUtcNow() };
+            // Asked again, the mark keeps its time but is written again: the first caller may still be writing it, and this
+            // one may end the process as soon as it returns.
+            if (!_stopped)
+            {
+                _stopped = true;
+                _journal = _journal with { StoppedUtc = _time.GetUtcNow() };
+            }
+
             change = Take(_journal);
         }
 
