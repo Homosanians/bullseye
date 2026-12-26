@@ -453,8 +453,9 @@ network, for example `192.0.2.1` or the subnet of the proxy's Docker network.
 - **On stop** (`docker compose stop`, or a `SIGTERM`), the supervisor asks its processes to stop
   one after another: the AI host when it runs, the control plane, then the recorder, which completes
   its open segments (within 9 seconds). An AI host that still runs after about 5 seconds, or a
-  control plane after about 6, is ended by force and named in the log, so that it cannot use up the
-  recorder's time. The compose file gives the whole stop 30 seconds. Run without the
+  control plane after about 12, is ended by force and named in the log, so that Docker does not have
+  to kill the whole container. The recorder is asked to stop after 11 seconds at the latest and is
+  never ended by the supervisor. The compose file gives the whole stop 30 seconds. Run without the
   compose file, `docker run` needs `--init` (the supervisor reaps only its own children) and
   `--stop-timeout 30`.
 - **The health check** runs every 2 minutes (every 5 seconds while the server starts): each check

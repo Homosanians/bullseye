@@ -261,12 +261,12 @@ A_control_plane_that_hangs_at_the_stop_is_ended_and_the_media_core_still_stops_i
   # Frozen: it takes no signal but the kill, as a host that hangs.
   kill -STOP "$control_pid"
   kill -TERM "$supervisor_pid"
-  wait_for 15 bash -c "! kill -0 $supervisor_pid 2>/dev/null" || fail "the supervisor still waits for the control plane; Docker would kill the whole container"
+  wait_for 20 bash -c "! kill -0 $supervisor_pid 2>/dev/null" || fail "the supervisor still waits for the control plane; Docker would kill the whole container"
   wait "$supervisor_pid"
   stop_code=$?
   ! alive "$control_pid" || fail "the control plane still runs"
   [ "$(awk '{ printf "%s ", $1 }' "$sandbox/logs/stops")" = "media " ] || fail "the media core was not stopped in order"
-  grep -q 'WARN .*the control plane did not stop in 6 s; ending it' "$sandbox/supervisor.log" || fail "the log does not say what was ended"
+  grep -q 'WARN .*the control plane did not stop in 12 s; ending it' "$sandbox/supervisor.log" || fail "the log does not say what was ended"
   [ "$stop_code" = 137 ] || fail "the supervisor exited $stop_code, which hides that the control plane was killed"
 }
 
@@ -278,7 +278,7 @@ An_ai_host_that_hangs_at_the_stop_is_ended_and_the_stop_is_still_in_order() {
   ai_pid="$(head -1 "$sandbox/logs/ai.starts")"
   kill -STOP "$ai_pid"
   kill -TERM "$supervisor_pid"
-  wait_for 15 bash -c "! kill -0 $supervisor_pid 2>/dev/null" || fail "the supervisor still waits for the AI host; Docker would kill the whole container"
+  wait_for 20 bash -c "! kill -0 $supervisor_pid 2>/dev/null" || fail "the supervisor still waits for the AI host; Docker would kill the whole container"
   wait "$supervisor_pid"
   stop_code=$?
   ! alive "$ai_pid" || fail "the AI host still runs"

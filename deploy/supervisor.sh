@@ -195,31 +195,47 @@ keep_when() {
 
 # stop_host <name> <pid file> <seconds>: tells a host to stop, by the pid in its file, and waits for it to end, for at
 # most <seconds>. The keepers reap their children, so a pid that is gone from the process table is a host that ended.
-# One that still runs then is killed: the supervisor ends only once every host has, so a host that hangs would hold the
-# container until Docker kills all of it. For the two hosts before the media core only, which is never killed here: it is
-# completing segments.
 stop_host() {
   [ -s "$2" ] || return 0
   pid="$(cat "$2")"
   kill -TERM "$pid" 2>/dev/null || return 0
+  await_end "$pid" "$3"
+}
+
+# await_end <pid> <seconds>: waits for the process to end, for at most <seconds>; false when it still runs.
+await_end() {
+  pid="$1"
   waited=0
-  while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt $(( $3 * 5 )) ]; do
+  while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt $(( $2 * 5 )) ]; do
     sleep 0.2
     waited=$(( waited + 1 ))
   done
-  kill -0 "$pid" 2>/dev/null || return 0
-  log WARN "$1 did not stop in $3 s; ending it"
+  ! kill -0 "$pid" 2>/dev/null
+}
+
+# end_host <name> <pid file> <seconds more> <seconds in all>: a host that was told to stop and still runs after <seconds
+# more> is killed. The supervisor ends only once every host has, so one that hangs would hold the container until Docker
+# kills all of it. Never for the media core: it is completing segments.
+end_host() {
+  [ -s "$2" ] || return 0
+  pid="$(cat "$2")"
+  await_end "$pid" "$3" && return 0
+  log WARN "$1 did not stop in $4 s; ending it"
   kill -KILL "$pid" 2>/dev/null
 }
 
 # In this order: the AI host (it holds nothing to save), then the control plane, then the media core, which completes its
 # segments in its own time; the main loop below waits for it. Each wait is bounded, to stay inside the container's stop period.
+# The media core is asked after 11 s at the latest, whatever the other two do. The control plane then has 6 s more before it
+# is killed: closing a download, the camera moves and the database one after another can take it longer than the first 6.
 stop() {
   : > "$STOPPING_FILE"
   log INFO "stopping"
   stop_host "the AI host" "$AI_PID_FILE" 5
+  end_host "the AI host" "$AI_PID_FILE" 0 5
   stop_host "the control plane" "$CONTROL_PID_FILE" 6
   [ ! -s "$MEDIA_PID_FILE" ] || kill -TERM "$(cat "$MEDIA_PID_FILE")" 2>/dev/null
+  end_host "the control plane" "$CONTROL_PID_FILE" 6 12
 }
 trap stop TERM INT
 
