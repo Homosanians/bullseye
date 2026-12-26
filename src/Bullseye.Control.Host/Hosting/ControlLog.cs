@@ -21,6 +21,9 @@ internal static partial class ControlLog
     [LoggerMessage(Level = LogLevel.Information, Message = "Control plane {ProductVersion} starting: data in {DataDirectory}, keys in {KeyDirectory}, media core at {MediaCore}")]
     public static partial void Starting(ILogger logger, string productVersion, string dataDirectory, string keyDirectory, string mediaCore);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The control plane did not stop in order: a part of it failed to stop, or took longer than the {Seconds} s it has")]
+    public static partial void StopNotInOrder(ILogger logger, double seconds, Exception error);
+
     [LoggerMessage(Level = LogLevel.Critical, Message = "The control plane cannot start: {Problem}")]
     public static partial void CannotStart(ILogger logger, string problem);
 
