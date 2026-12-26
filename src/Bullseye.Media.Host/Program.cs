@@ -191,14 +191,7 @@ static async Task<int> ServeAsync()
         });
         try
         {
-            await app.RunAsync().ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // The host gave up waiting for the stop, but the core may still be completing its segments, within its own budget:
-            // wait for it, and leave the stop mark, or the next start calls this stop unexpected.
-            await served.StopAsync().ConfigureAwait(false);
-            app.Services.GetRequiredService<RunJournalService>().MarkStopped();
+            await ServeHost.RunAsync(app).ConfigureAwait(false);
         }
         catch (Exception error) when (error is IOException or System.Net.Sockets.SocketException)
         {

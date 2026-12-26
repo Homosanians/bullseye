@@ -20,6 +20,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Wire = Bullseye.Contracts.Media;
 
@@ -102,7 +103,19 @@ public sealed class ServeHostTests : IDisposable
     // A test whose volume cannot be listed (waitForIndex false) never gets there.
     private async Task<WebApplication> StartAsync(ILoggerProvider? logs = null, StandInCameras? cameras = null, Action<WebApplicationBuilder>? also = null, bool waitForIndex = true)
     {
-        WebApplication app = ServeHost.Build(
+        WebApplication app = Build(logs, cameras, also);
+        await app.StartAsync();
+        if (waitForIndex)
+        {
+            SegmentIndex index = app.Services.GetRequiredService<SegmentIndex>();
+            Assert.True(await UntilAsync(() => index.IsComplete), "the core never finished reading the volume into its index");
+        }
+
+        return app;
+    }
+
+    private WebApplication Build(ILoggerProvider? logs = null, StandInCameras? cameras = null, Action<WebApplicationBuilder>? also = null) =>
+        ServeHost.Build(
             Options,
             builder =>
             {
@@ -120,15 +133,6 @@ public sealed class ServeHostTests : IDisposable
                 also?.Invoke(builder);
             },
             TextWriter.Null);
-        await app.StartAsync();
-        if (waitForIndex)
-        {
-            SegmentIndex index = app.Services.GetRequiredService<SegmentIndex>();
-            Assert.True(await UntilAsync(() => index.IsComplete), "the core never finished reading the volume into its index");
-        }
-
-        return app;
-    }
 
     private static Uri Address(WebApplication app) =>
         new(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
@@ -795,6 +799,58 @@ public sealed class ServeHostTests : IDisposable
 
         Assert.True(marked, "the run left no stop mark, so the next start calls it unexpected");
         Assert.True(stillHeld, "the recorder's stop waited for the call to end");
+    }
+
+    [Fact]
+    public async Task A_run_ends_only_with_its_stop_marked_also_when_the_host_gave_up_waiting()
+    {
+        var held = new HeldCall();
+        await using WebApplication app = Build(also: builder =>
+        {
+            builder.Services.AddSingleton<IStartupFilter>(held);
+            builder.Services.Configure<HostOptions>(host => host.ShutdownTimeout = TimeSpan.FromMilliseconds(200));
+        });
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        app.Lifetime.ApplicationStarted.Register(() => started.TrySetResult());
+        Task run = ServeHost.RunAsync(app);
+        await started.Task.WaitAsync(Soon);
+        using X509Certificate2 identity = SharedIdentity.LoadOrCreate(IdentityFile, _time);
+        using var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true };
+        handler.ClientCertificates.Add(identity);
+        using var client = new HttpClient(handler);
+        Task<HttpResponseMessage> call = client.GetAsync(new Uri(Address(app), HeldCall.Path));
+        await held.Begun.WaitAsync(Soon);
+
+        // The test's clock stands still, so the core is told only once the host has given up on the call.
+        app.Lifetime.StopApplication();
+        await run.WaitAsync(Soon);
+        DateTimeOffset? marked = RunJournalFile.Read(Path.Combine(Options.DataDirectory, RunJournalFile.FileName))?.StoppedUtc;
+        held.Release();
+        await Task.WhenAny(call);
+
+        Assert.NotNull(marked);
+    }
+
+    [Fact]
+    public async Task A_stop_while_the_host_still_starts_ends_the_run_in_order()
+    {
+        await using WebApplication app = Build(also: builder => builder.Services.AddHostedService<StopsAtTheStart>());
+
+        await ServeHost.RunAsync(app).WaitAsync(Soon);
+
+        Assert.NotNull(RunJournalFile.Read(Path.Combine(Options.DataDirectory, RunJournalFile.FileName))?.StoppedUtc);
+    }
+
+    /// <summary>Asks the host to stop while it starts, as a SIGTERM that comes early does.</summary>
+    private sealed class StopsAtTheStart(IHostApplicationLifetime lifetime) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            lifetime.StopApplication();
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     /// <summary>A call that watches nothing but its own connection, as one a hung peer keeps open.</summary>
