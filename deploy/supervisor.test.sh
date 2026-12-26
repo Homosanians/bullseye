@@ -254,6 +254,39 @@ The_media_core_failing_still_decides_the_exit_code() {
   [ "$stop_code" = 1 ] || fail "the supervisor exited $stop_code, not the media core's 1"
 }
 
+A_control_plane_that_hangs_at_the_stop_is_ended_and_the_media_core_still_stops_in_order() {
+  start_supervisor
+  wait_for 10 both_hosts_run || fail "the hosts did not start"
+  control_pid="$(head -1 "$sandbox/logs/control.starts")"
+  # Frozen: it takes no signal but the kill, as a host that hangs.
+  kill -STOP "$control_pid"
+  kill -TERM "$supervisor_pid"
+  wait_for 15 bash -c "! kill -0 $supervisor_pid 2>/dev/null" || fail "the supervisor still waits for the control plane; Docker would kill the whole container"
+  wait "$supervisor_pid"
+  stop_code=$?
+  ! alive "$control_pid" || fail "the control plane still runs"
+  [ "$(awk '{ printf "%s ", $1 }' "$sandbox/logs/stops")" = "media " ] || fail "the media core was not stopped in order"
+  grep -q 'WARN .*the control plane did not stop in 6 s; ending it' "$sandbox/supervisor.log" || fail "the log does not say what was ended"
+  [ "$stop_code" = 137 ] || fail "the supervisor exited $stop_code, which hides that the control plane was killed"
+}
+
+An_ai_host_that_hangs_at_the_stop_is_ended_and_the_stop_is_still_in_order() {
+  raise_marker
+  start_supervisor
+  wait_for 10 both_hosts_run || fail "the hosts did not start"
+  wait_for 10 has_lines "$sandbox/logs/ai.starts" 1 || fail "the AI host did not start"
+  ai_pid="$(head -1 "$sandbox/logs/ai.starts")"
+  kill -STOP "$ai_pid"
+  kill -TERM "$supervisor_pid"
+  wait_for 15 bash -c "! kill -0 $supervisor_pid 2>/dev/null" || fail "the supervisor still waits for the AI host; Docker would kill the whole container"
+  wait "$supervisor_pid"
+  stop_code=$?
+  ! alive "$ai_pid" || fail "the AI host still runs"
+  [ "$(awk '{ printf "%s ", $1 }' "$sandbox/logs/stops")" = "control media " ] || fail "the stop order was: $(awk '{ printf "%s ", $1 }' "$sandbox/logs/stops")"
+  grep -q 'WARN .*the AI host did not stop in 5 s; ending it' "$sandbox/supervisor.log" || fail "the log does not say what was ended"
+  [ "$stop_code" = 0 ] || fail "the AI host changed the supervisor's exit code to $stop_code"
+}
+
 tests=(
   The_ai_host_does_not_start_while_the_marker_is_absent
   The_ai_host_starts_within_two_seconds_of_the_marker_with_a_one_second_poll
@@ -267,6 +300,8 @@ tests=(
   The_run_directory_is_made_for_its_owner_only_before_any_host_starts
   The_stop_ends_the_ai_host_first_and_its_exit_code_is_not_the_supervisors
   The_media_core_failing_still_decides_the_exit_code
+  A_control_plane_that_hangs_at_the_stop_is_ended_and_the_media_core_still_stops_in_order
+  An_ai_host_that_hangs_at_the_stop_is_ended_and_the_stop_is_still_in_order
 )
 
 for test in "${tests[@]}"; do
