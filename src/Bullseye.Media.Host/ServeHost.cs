@@ -579,15 +579,23 @@ public static class ServeHost
     public static async Task RunAsync(WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
+
+        // Before the run: it disposes the services when it ends.
+        MediaCore core = app.Services.GetRequiredService<MediaCore>();
+        RunJournalService journal = app.Services.GetRequiredService<RunJournalService>();
         try
         {
             await app.RunAsync().ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
-            await app.Services.GetRequiredService<MediaCore>().StopAsync().ConfigureAwait(false);
-            app.Services.GetRequiredService<RunJournalService>().MarkStopped();
+            // Told to stop while it still started: a stop like any other.
         }
+
+        // The host waits for its services only so long, and says nothing when it gives up. The core has a budget of its own;
+        // without the mark the next start calls this stop unexpected.
+        await core.StopAsync().ConfigureAwait(false);
+        journal.MarkStopped();
     }
 
     /// <summary>

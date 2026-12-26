@@ -841,6 +841,19 @@ public sealed class ServeHostTests : IDisposable
         Assert.NotNull(RunJournalFile.Read(Path.Combine(Options.DataDirectory, RunJournalFile.FileName))?.StoppedUtc);
     }
 
+    [Fact]
+    public async Task A_call_that_meets_the_index_closed_by_the_stop_is_told_to_ask_again()
+    {
+        await using WebApplication app = await StartAsync();
+        MediaControlService service = app.Services.GetRequiredService<MediaControlService>();
+        await app.Services.GetRequiredService<MediaCore>().StopAsync();
+
+        RpcException refused = await Assert.ThrowsAsync<RpcException>(() => service.GetExtent(new Wire.ExtentRequest { CameraId = "gate" }, null!));
+
+        Assert.Equal(StatusCode.Unavailable, refused.StatusCode);
+        await app.StopAsync();
+    }
+
     /// <summary>Asks the host to stop while it starts, as a SIGTERM that comes early does.</summary>
     private sealed class StopsAtTheStart(IHostApplicationLifetime lifetime) : IHostedService
     {
