@@ -497,9 +497,10 @@ stopped in order.
 | 134 | Crashed. The error is printed just before. |
 | 137 | Ended by force. On a stop the log says which process did not stop in time; without such a line, Docker or the system ended it (out of memory, for one). |
 
-A process that crashes writes no copy of its memory. Versions before this one could leave such copies
-in the data directory, as files named `core.` and a number, hundreds of megabytes each. They can hold
-passwords. Bullseye does not use them: delete them, and do not share them.
+When the recorder, the control plane or the AI host crashes, it writes no copy of its memory. Version
+0.1.0 and earlier could leave such copies in the data directory, as files named `core.` and a number,
+hundreds of megabytes each. They can hold passwords. Bullseye does not use them: delete them, and do
+not share them.
 
 **Alerts about the recorder's own state.** The health indicator in the top bar lists what is
 wrong. Five of its kinds need a word here:
