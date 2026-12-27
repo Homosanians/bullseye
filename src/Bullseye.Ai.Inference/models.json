@@ -281,7 +281,11 @@
     // same on both towers: the page names a set by it when the admin chooses one (2026-11-16).
     // "imageScoreBands" ("Find similar", 2026-11-18): picture against picture, measured on a real server (each object by its best pair of
     // crops, the example's from the main stream): "least" and "margin" under the query's best set the floor, "good" and "strong" the words.
-    // SigLIP 2: 2,049 objects, 400 sources. MobileCLIP2: 138 objects only, to measure again when a box holds more.
+    // SigLIP 2: 2,049 objects, 400 sources. MobileCLIP2: 138 objects only, so its words are to measure again when a box holds more.
+    // "labels": a label's own "least" and "margin", used while only that label is compared. MobileCLIP2's vehicles (2026-12-26): the floor
+    // above hid most passes of the same vehicle. Of those that fit in the 50 results, 0.80 and 0.10 show 90% against 59% (a real server:
+    // 2,934 passes, 39 searches, 17 vehicles), and on a public four-camera set 24% stay hidden against 53%. The price is more other vehicles
+    // at the end of the list. People gained too little from the same numbers (+2 and +8 points) and keep the model's floor.
     //
     // SigLIP 2 B/16-224, fp32 (the only candidate with usable Russian: R@10 EN 0.670, RU 0.602 on the comparison's set; dynamic int8 was
     // refused, -8 and -11 points). Its text tower is shrunk: the vocabulary table keeps the 117,202 of 256,000 pieces made only
@@ -368,7 +372,7 @@
       "classes": [],
       "dim": 512,
       "scoreBands": { "en": { "good": 0.285, "strong": 0.296 } },
-      "imageScoreBands": { "least": 0.85, "margin": 0.05, "good": 0.94, "strong": 0.96 },
+      "imageScoreBands": { "least": 0.85, "margin": 0.05, "good": 0.94, "strong": 0.96, "labels": { "vehicle": { "least": 0.80, "margin": 0.10 } } },
       "sceneExtend": 0.95,
       "licence": "Apple ML research licence (weights), Apple sample-code licence (code) (to verify)",
       "licenceUrl": "https://github.com/apple/ml-mobileclip/blob/main/LICENSE_weights_data",

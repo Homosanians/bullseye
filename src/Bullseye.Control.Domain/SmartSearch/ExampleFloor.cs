@@ -16,8 +16,15 @@ public sealed record ImageScoreBands(double Least, double Margin, double Good, d
     /// <summary>The words' scores, as a ranked result's word is read from them.</summary>
     public ScoreBand Words => new(Good, Strong);
 
-    /// <summary>These bands for a search that compares one label only.</summary>
-    public ImageScoreBands For(string? label) => this;
+    /// <summary>
+    /// The floors of the labels measured on their own, the entry's <c>labels</c>: how near two pictures of one vehicle lie says nothing of two
+    /// pictures of one person.
+    /// </summary>
+    private Dictionary<string, (double Least, double Margin)> Labels { get; init; } = new(StringComparer.Ordinal);
+
+    /// <summary>The bands for a search that compares one label only: with the label's own floor when it has one. The words stay the model's.</summary>
+    public ImageScoreBands For(string? label) =>
+        label is not null && Labels.TryGetValue(label, out (double Least, double Margin) floor) ? this with { Least = floor.Least, Margin = floor.Margin } : this;
 
     /// <summary>The bands of a catalogue entry; null when there are none or they are out of order (no result is then better than a guessed one).</summary>
     public static ImageScoreBands? Parse(JsonNode? node)
@@ -29,7 +36,35 @@ public sealed record ImageScoreBands(double Least, double Margin, double Good, d
             return null;
         }
 
-        return new ImageScoreBands(least, margin, good, strong);
+        return LabelFloors(bands["labels"], good) is { } labels ? new ImageScoreBands(least, margin, good, strong) { Labels = labels } : null;
+    }
+
+    /// <summary>The labels' own floors, none when the entry names none; null when one is not whole.</summary>
+    private static Dictionary<string, (double Least, double Margin)>? LabelFloors(JsonNode? node, double good)
+    {
+        var floors = new Dictionary<string, (double Least, double Margin)>(StringComparer.Ordinal);
+        if (node is null)
+        {
+            return floors;
+        }
+
+        if (node is not JsonObject labels)
+        {
+            return null;
+        }
+
+        foreach ((string label, JsonNode? value) in labels)
+        {
+            if (value is not JsonObject floor || Number(floor["least"]) is not { } least || Number(floor["margin"]) is not { } margin
+                || margin <= 0 || least > good)
+            {
+                return null;
+            }
+
+            floors[label] = (least, margin);
+        }
+
+        return floors;
     }
 
     private static double? Number(JsonNode? node) =>

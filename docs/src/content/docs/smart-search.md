@@ -117,6 +117,20 @@ Each result has a reason line under it: why it is there, in a word and a score.
 - **A scene** reads **Scene, 4:24 AM to 6:53 AM**: the camera's whole picture over that span. Pressing
   it plays the camera from the start of the span.
 
+## Finding something similar
+
+The details of a person's or a vehicle's event have **Find similar**. It compares that object's pictures with
+the pictures of others and lists the most alike, best first, at most 50 at a time.
+
+- **Only the same kind is compared**, people with people and vehicles with vehicles, until you press
+  **All kinds**.
+- **Results too far from the best one are left out.** How far is measured for each model. With MobileCLIP2-S0
+  vehicles may lie further from the best than people, so a search by a vehicle gives a longer list: more passes of the
+  same vehicle, and more other vehicles towards its end.
+- **It compares looks, not identity.** Two cars of one make and colour look alike, and a person in other
+  clothes does not look like themselves. To find one vehicle for certain, search by its
+  [plate](./plates.md); to find one person, use [faces](./faces.md).
+
 ## Smart search in a filter
 
 A filter can hold Smart search's conditions, so a saved search, the feed and Search all use them.
