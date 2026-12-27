@@ -216,6 +216,31 @@ public sealed class SmartSearchSimilarTests
     }
 
     [Fact]
+    public async Task MobileCLIP2_answers_vehicles_further_from_the_best_than_people()
+    {
+        await using ControlHostFixture host = await StartAsync();
+        string[] vehicles = Four("vehicle", 0), people = Four("person", 2);
+        string likeBest = One("person", 20, Near(0, 0.88)), likeLess = One("person", 19, Near(0, 0.84));
+
+        JsonElement likeVehicle = await SearchAsync(host.Client, new { similarTo = vehicles[0] });
+        JsonElement likePerson = await SearchAsync(host.Client, new { similarTo = people[0] });
+        JsonElement anyKind = await SearchAsync(host.Client, new { similarTo = vehicles[0], anyLabel = true });
+
+        // Under the best by 0.09: a vehicle is still answered, a person is not. Both leave out what is 0.11 under it.
+        Assert.Equal([vehicles[1], vehicles[2]], Ids(likeVehicle));
+        Assert.Equal([people[1]], Ids(likePerson));
+        // All kinds adds the other kinds, held to the model's floor, and takes no vehicle away.
+        Assert.Equal([vehicles[1], likeBest, vehicles[2]], Ids(anyKind));
+        Assert.DoesNotContain(likeLess, Ids(anyKind));
+
+        string[] Four(string label, int axis) =>
+            [.. new[] { Axis(axis), Near(axis, 0.92), Near(axis, 0.83), Near(axis, 0.81) }.Select((crop, n) => One(label, 60 - n, crop))];
+
+        string One(string label, int minutesAgo, float[] crop) =>
+            Track(host, "yard", At(host, minutesAgo), label, "2026-11-16-a3a6810b", "mobileclip2-s0", crop).Object;
+    }
+
+    [Fact]
     public async Task At_most_the_newest_crops_are_compared()
     {
         await using ControlHostFixture host = await StartAsync();
