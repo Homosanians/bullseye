@@ -16,6 +16,9 @@ public sealed record ImageScoreBands(double Least, double Margin, double Good, d
     /// <summary>The words' scores, as a ranked result's word is read from them.</summary>
     public ScoreBand Words => new(Good, Strong);
 
+    /// <summary>These bands for a search that compares one label only.</summary>
+    public ImageScoreBands For(string? label) => this;
+
     /// <summary>The bands of a catalogue entry; null when there are none or they are out of order (no result is then better than a guessed one).</summary>
     public static ImageScoreBands? Parse(JsonNode? node)
     {
