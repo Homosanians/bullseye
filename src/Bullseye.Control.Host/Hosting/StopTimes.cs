@@ -52,22 +52,26 @@ internal sealed class StopTimes(TimeProvider time)
         }
 
         long? since = _told;
-        string? name = null;
+        IHostedService? stopped = null;
         foreach (IHostedService service in services.Reverse())
         {
             if (service is not Mark mark)
             {
-                name = NameOf(service.GetType());
+                stopped = service is IHoldsAService { Held: { } held } ? held : service;
                 continue;
             }
 
-            if (since is { } from && mark.Passed is { } passed && name is not null)
+            if (stopped is IStopsInParts several)
             {
-                parts.Add((name, time.GetElapsedTime(from, passed)));
+                parts.AddRange(several.Stopped);
+            }
+            else if (stopped is not null && since is { } from && mark.Passed is { } passed)
+            {
+                parts.Add((NameOf(stopped.GetType()), time.GetElapsedTime(from, passed)));
             }
 
             since = mark.Passed;
-            name = null;
+            stopped = null;
         }
 
         string[] slow = [.. parts.Where(part => part.Took >= Worth).OrderByDescending(part => part.Took).Take(5)
@@ -75,10 +79,7 @@ internal sealed class StopTimes(TimeProvider time)
         return slow.Length > 0 ? string.Join(", ", slow) : "no part took long";
     }
 
-    private static string NameOf(Type type) =>
-        type.IsGenericType && type.GetGenericTypeDefinition() == typeof(NeedsLogs<>) ? NameOf(type.GetGenericArguments()[0])
-        : type.Name == WebServerService ? "web server"
-        : type.Name;
+    private static string NameOf(Type type) => type.Name == WebServerService ? "web server" : type.Name;
 
     private static bool IsHosted(ServiceDescriptor service) => service.ServiceType == typeof(IHostedService) && !service.IsKeyedService;
 

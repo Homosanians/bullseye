@@ -1,5 +1,6 @@
 using Bullseye.Control.Host.Analysis;
 using Bullseye.Control.Host.Audit;
+using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Objects;
 using Bullseye.Control.Host.Sharing;
@@ -16,8 +17,12 @@ namespace Bullseye.Control.Host.Events;
 /// set out of the host and put it back only where it wants the real thing.
 /// </para>
 /// </summary>
-public sealed class LogServices(AuditLog audit, EventLogPurge purge, ShareLinkPurge shares, NotificationDispatcher notifications, ProfileMObjects objects, CameraEventWake wake, SystemEventWatch watch, CameraEventWatch cameraEvents, Health.HealthAlertEvents healthAlerts, Health.RecordingGapsWatch gaps) : IHostedService
+public sealed class LogServices(AuditLog audit, EventLogPurge purge, ShareLinkPurge shares, NotificationDispatcher notifications, ProfileMObjects objects, CameraEventWake wake, SystemEventWatch watch, CameraEventWatch cameraEvents, Health.HealthAlertEvents healthAlerts, Health.RecordingGapsWatch gaps, TimeProvider time) : IHostedService, IStopsInParts
 {
+    private readonly PartsInTurn _parts = new(time);
+
+    IReadOnlyList<(string Name, TimeSpan Took)> IStopsInParts.Stopped => _parts.Stopped;
+
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         await audit.StartAsync(cancellationToken).ConfigureAwait(false);
@@ -32,17 +37,6 @@ public sealed class LogServices(AuditLog audit, EventLogPurge purge, ShareLinkPu
         await cameraEvents.StartAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task StopAsync(CancellationToken cancellationToken)
-    {
-        await cameraEvents.StopAsync(cancellationToken).ConfigureAwait(false);
-        await gaps.StopAsync(cancellationToken).ConfigureAwait(false);
-        await healthAlerts.StopAsync(cancellationToken).ConfigureAwait(false);
-        await watch.StopAsync(cancellationToken).ConfigureAwait(false);
-        await wake.StopAsync(cancellationToken).ConfigureAwait(false);
-        await objects.StopAsync(cancellationToken).ConfigureAwait(false);
-        await notifications.StopAsync(cancellationToken).ConfigureAwait(false);
-        await shares.StopAsync(cancellationToken).ConfigureAwait(false);
-        await purge.StopAsync(cancellationToken).ConfigureAwait(false);
-        await audit.StopAsync(cancellationToken).ConfigureAwait(false);
-    }
+    public Task StopAsync(CancellationToken cancellationToken) =>
+        _parts.StopAsync([cameraEvents, gaps, healthAlerts, watch, wake, objects, notifications, shares, purge, audit], cancellationToken);
 }
