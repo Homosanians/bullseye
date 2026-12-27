@@ -2,6 +2,13 @@ using Bullseye.Control.Host.Store;
 
 namespace Bullseye.Control.Host.Hosting;
 
+/// <summary>A hosted service that stands for another one.</summary>
+internal interface IHoldsAService
+{
+    /// <summary>The service it stands for; null when that one was never made.</summary>
+    IHostedService? Held { get; }
+}
+
 /// <summary>
 /// A hosted service built on <c>logs.sqlite</c>, made and started only while the logs database is in use. When it was refused at the
 /// start (<see cref="LogDatabase.Problem"/>), the service is never made: nothing reads, writes or deletes by the logs' rows (a sweep
@@ -14,10 +21,12 @@ namespace Bullseye.Control.Host.Hosting;
 /// </para>
 /// </summary>
 /// <typeparam name="TService">The service it starts, named in the type so that a test can find its registration.</typeparam>
-internal sealed class NeedsLogs<TService>(LogDatabase logs, Func<TService> make) : IHostedService, IAsyncDisposable, IDisposable
+internal sealed class NeedsLogs<TService>(LogDatabase logs, Func<TService> make) : IHoldsAService, IHostedService, IAsyncDisposable, IDisposable
     where TService : class, IHostedService
 {
     private readonly TService? _service = logs.Problem is null ? make() : null;
+
+    IHostedService? IHoldsAService.Held => _service;
 
     public Task StartAsync(CancellationToken cancellationToken) => _service?.StartAsync(cancellationToken) ?? Task.CompletedTask;
 

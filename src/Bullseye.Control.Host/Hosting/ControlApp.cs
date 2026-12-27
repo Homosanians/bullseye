@@ -77,8 +77,8 @@ public static class ControlApp
 
     /// <summary>
     /// Starts the host and runs it until it is told to stop and has stopped. Returns the exit code: 0 when it stopped in order, 1 when a part
-    /// of it failed to stop or took longer than <see cref="ShutdownTimeout"/>. The host throws then, and an exception that
-    /// nobody catches would abort the process instead of ending it.
+    /// of it failed to stop or took longer than <see cref="ShutdownTimeout"/>. The host throws when a part failed, and an exception that
+    /// nobody catches would abort the process instead of ending it; it says nothing when the time only ran out.
     /// </summary>
     /// <exception cref="ControlStartException">The host cannot listen; the reason is logged too.</exception>
     public static async Task<int> RunAsync(WebApplication app)
@@ -94,15 +94,22 @@ public static class ControlApp
             // Told to stop while it still started: the wait below stops what had started, in order.
         }
 
+        StopTimes times = app.Services.GetRequiredService<StopTimes>();
+        times.ListenLast(app.Lifetime);
         try
         {
             await app.WaitForShutdownAsync().ConfigureAwait(false);
-            return 0;
+            return times.RanOut(ShutdownTimeout) ? NotInOrder(null) : 0;
         }
         catch (Exception error) when (stopping.IsCancellationRequested)
         {
+            return NotInOrder(error);
+        }
+
+        int NotInOrder(Exception? error)
+        {
             ILogger log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory);
-            ControlLog.StopNotInOrder(log, ShutdownTimeout.TotalSeconds, error);
+            ControlLog.StopNotInOrder(log, ShutdownTimeout.TotalSeconds, times.Longest(app.Services.GetServices<IHostedService>()), error);
             return 1;
         }
     }
@@ -1767,10 +1774,12 @@ public static class ControlApp
         });
         ListenSetup.Configure(builder, options);
         configure?.Invoke(builder);
+        StopTimes.AddTo(builder.Services);
 
         WebApplication app = builder.Build();
         try
         {
+            app.Services.GetRequiredService<StopTimes>().ListenFirst(app.Lifetime);
             Prepare(app, options);
         }
         catch
