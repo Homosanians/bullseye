@@ -105,6 +105,8 @@ public class ControlStartTests
             builder.Services.AddSingleton<IHostedService>(new StopsBadly(_ => throw new InvalidOperationException("would not stop")));
             builder.Services.AddSingleton<IHostedService>(services => new NeedsLogs<TakesItsTime>(
                 services.GetRequiredService<LogDatabase>(), () => new TakesItsTime(time, TimeSpan.FromSeconds(3.5))));
+            builder.Services.AddSingleton<IHostedService>(services => new NeedsLogs<RunsAnother>(
+                services.GetRequiredService<LogDatabase>(), () => new RunsAnother(new HeldInside(time), time)));
             builder.Services.AddSingleton<IServer>(new SlowServer(time, TimeSpan.FromSeconds(1.2)));
         });
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -117,7 +119,39 @@ public class ControlStartTests
 
         Assert.Equal(1, await run.WaitAsync(TimeSpan.FromSeconds(30)));
         string said = Assert.Single(logs.Lines, line => line.Message.Contains("did not stop in order", StringComparison.Ordinal)).Message;
-        Assert.EndsWith("Longest: TakesItsTime 3.5 s, web server 1.2 s, stop callbacks 0.5 s", said, StringComparison.Ordinal);
+        Assert.EndsWith("Longest: TakesItsTime 3.5 s, HeldInside 2.0 s, web server 1.2 s, stop callbacks 0.5 s", said, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Every_hosted_service_that_runs_others_says_how_long_each_took_to_stop()
+    {
+        Type[] silent = [.. typeof(ControlApp).Assembly.GetTypes()
+            .Where(type => type is { IsClass: true, IsAbstract: false } && type.IsAssignableTo(typeof(IHostedService)) && !type.IsAssignableTo(typeof(IStopsInParts)))
+            .Where(type => type.GetConstructors().SelectMany(constructor => constructor.GetParameters()).Count(parameter => parameter.ParameterType.IsAssignableTo(typeof(IHostedService))) > 1)];
+
+        Assert.True(silent.Length == 0, "Stops others without their times: " + string.Join(", ", silent.Select(type => type.Name)));
+    }
+
+    private sealed class HeldInside(ManualTimeProvider time) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken)
+        {
+            time.Advance(TimeSpan.FromSeconds(2));
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RunsAnother(IHostedService other, TimeProvider time) : IHostedService, IStopsInParts
+    {
+        private readonly PartsInTurn _parts = new(time);
+
+        IReadOnlyList<(string Name, TimeSpan Took)> IStopsInParts.Stopped => _parts.Stopped;
+
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => _parts.StopAsync([other], cancellationToken);
     }
 
     private sealed class TakesItsTime(ManualTimeProvider time, TimeSpan stop) : IHostedService
