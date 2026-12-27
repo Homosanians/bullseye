@@ -123,6 +123,60 @@ public class ControlStartTests
     }
 
     [Fact]
+    public async Task A_stop_that_ran_out_of_time_is_said_though_no_part_failed()
+    {
+        using var directory = new TempDirectory();
+        var logs = new CapturedLogs();
+        var time = new ManualTimeProvider(Start);
+        await using WebApplication app = ControlApp.Build(ControlHostFixture.OptionsFor(directory.Path, withAdmin: true), builder =>
+        {
+            ControlHostFixture.Configure(builder, time, logs);
+            builder.Services.AddSingleton<IServer>(new SlowServer(time, ControlApp.ShutdownTimeout));
+        });
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        app.Lifetime.ApplicationStarted.Register(() => started.TrySetResult());
+
+        Task<int> run = ControlApp.RunAsync(app);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        app.Lifetime.StopApplication();
+
+        Assert.Equal(1, await run.WaitAsync(TimeSpan.FromSeconds(30)));
+        string said = Assert.Single(logs.Lines, line => line.Message.Contains("did not stop in order", StringComparison.Ordinal)).Message;
+        Assert.EndsWith("Longest: web server 5.0 s", said, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_time_a_part_still_took_to_start_is_not_counted_as_a_part_that_stopped()
+    {
+        using var directory = new TempDirectory();
+        var logs = new CapturedLogs();
+        var time = new ManualTimeProvider(Start);
+        await using WebApplication app = ControlApp.Build(ControlHostFixture.OptionsFor(directory.Path, withAdmin: true), builder =>
+        {
+            ControlHostFixture.Configure(builder, time, logs);
+            builder.Services.AddSingleton<IHostedService>(new StopsBadly(_ => throw new InvalidOperationException("would not stop")));
+            builder.Services.AddSingleton<IHostedService>(services => new StartsOnAfterTheStop(services.GetRequiredService<IHostApplicationLifetime>(), time));
+        });
+
+        Assert.Equal(1, await ControlApp.RunAsync(app).WaitAsync(TimeSpan.FromSeconds(30)));
+        string said = Assert.Single(logs.Lines, line => line.Message.Contains("did not stop in order", StringComparison.Ordinal)).Message;
+        Assert.EndsWith("Longest: no part took long", said, StringComparison.Ordinal);
+    }
+
+    /// <summary>Told to stop while it starts, it takes its time to end the start.</summary>
+    private sealed class StartsOnAfterTheStop(IHostApplicationLifetime lifetime, ManualTimeProvider time) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            lifetime.StopApplication();
+            time.Advance(TimeSpan.FromSeconds(8));
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    [Fact]
     public void Every_hosted_service_that_runs_others_says_how_long_each_took_to_stop()
     {
         Type[] silent = [.. typeof(ControlApp).Assembly.GetTypes()
