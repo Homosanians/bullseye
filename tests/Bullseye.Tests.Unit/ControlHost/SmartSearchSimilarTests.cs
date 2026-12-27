@@ -220,6 +220,7 @@ public sealed class SmartSearchSimilarTests
     {
         await using ControlHostFixture host = await StartAsync();
         string[] vehicles = Four("vehicle", 0), people = Four("person", 2);
+        string likeBest = One("person", 20, Near(0, 0.88)), likeLess = One("person", 19, Near(0, 0.84));
 
         JsonElement likeVehicle = await SearchAsync(host.Client, new { similarTo = vehicles[0] });
         JsonElement likePerson = await SearchAsync(host.Client, new { similarTo = people[0] });
@@ -228,12 +229,15 @@ public sealed class SmartSearchSimilarTests
         // Under the best by 0.09: a vehicle is still answered, a person is not. Both leave out what is 0.11 under it.
         Assert.Equal([vehicles[1], vehicles[2]], Ids(likeVehicle));
         Assert.Equal([people[1]], Ids(likePerson));
-        // Vehicles' own floor was measured among vehicles: a search of all kinds keeps the model's.
-        Assert.Equal([vehicles[1]], Ids(anyKind));
+        // All kinds adds the other kinds, held to the model's floor, and takes no vehicle away.
+        Assert.Equal([vehicles[1], likeBest, vehicles[2]], Ids(anyKind));
+        Assert.DoesNotContain(likeLess, Ids(anyKind));
 
         string[] Four(string label, int axis) =>
-            [.. new[] { Axis(axis), Near(axis, 0.92), Near(axis, 0.83), Near(axis, 0.81) }.Select((crop, n) =>
-                Track(host, "yard", At(host, 60 - n), label, "2026-11-16-a3a6810b", "mobileclip2-s0", crop).Object)];
+            [.. new[] { Axis(axis), Near(axis, 0.92), Near(axis, 0.83), Near(axis, 0.81) }.Select((crop, n) => One(label, 60 - n, crop))];
+
+        string One(string label, int minutesAgo, float[] crop) =>
+            Track(host, "yard", At(host, minutesAgo), label, "2026-11-16-a3a6810b", "mobileclip2-s0", crop).Object;
     }
 
     [Fact]

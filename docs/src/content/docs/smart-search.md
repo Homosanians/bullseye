@@ -120,7 +120,7 @@ Each result has a reason line under it: why it is there, in a word and a score.
 ## Finding something similar
 
 The details of a person's or a vehicle's event have **Find similar**. It compares that object's pictures with
-the pictures of others and lists the most alike, best first, at most 50 at a time.
+the pictures of others and lists the most alike, best first, at most 50.
 
 - **Only the same kind is compared**, people with people and vehicles with vehicles, until you press
   **All kinds**.
