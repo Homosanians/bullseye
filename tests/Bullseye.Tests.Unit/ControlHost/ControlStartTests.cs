@@ -3,6 +3,8 @@ using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -89,6 +91,63 @@ public class ControlStartTests
 
         Assert.Equal(1, code);
         Assert.Single(logs.Lines, line => line.Level == LogLevel.Warning && line.Message.Contains("did not stop in order", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_stop_out_of_order_names_the_parts_that_took_long_the_longest_first()
+    {
+        using var directory = new TempDirectory();
+        var logs = new CapturedLogs();
+        var time = new ManualTimeProvider(Start);
+        await using WebApplication app = ControlApp.Build(ControlHostFixture.OptionsFor(directory.Path, withAdmin: true), builder =>
+        {
+            ControlHostFixture.Configure(builder, time, logs);
+            builder.Services.AddSingleton<IHostedService>(new StopsBadly(_ => throw new InvalidOperationException("would not stop")));
+            builder.Services.AddSingleton<IHostedService>(services => new NeedsLogs<TakesItsTime>(
+                services.GetRequiredService<LogDatabase>(), () => new TakesItsTime(time, TimeSpan.FromSeconds(3.5))));
+            builder.Services.AddSingleton<IServer>(new SlowServer(time, TimeSpan.FromSeconds(1.2)));
+        });
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        app.Lifetime.ApplicationStarted.Register(() => started.TrySetResult());
+
+        app.Lifetime.ApplicationStopping.Register(() => time.Advance(TimeSpan.FromSeconds(0.5)));
+        Task<int> run = ControlApp.RunAsync(app);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        app.Lifetime.StopApplication();
+
+        Assert.Equal(1, await run.WaitAsync(TimeSpan.FromSeconds(30)));
+        string said = Assert.Single(logs.Lines, line => line.Message.Contains("did not stop in order", StringComparison.Ordinal)).Message;
+        Assert.EndsWith("Longest: TakesItsTime 3.5 s, web server 1.2 s, stop callbacks 0.5 s", said, StringComparison.Ordinal);
+    }
+
+    private sealed class TakesItsTime(ManualTimeProvider time, TimeSpan stop) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken)
+        {
+            time.Advance(stop);
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>A web server that serves nothing and takes its time to stop, as one with a request still open does.</summary>
+    private sealed class SlowServer(ManualTimeProvider time, TimeSpan stop) : IServer
+    {
+        public IFeatureCollection Features { get; } = new FeatureCollection();
+
+        public Task StartAsync<TContext>(IHttpApplication<TContext> application, CancellationToken cancellationToken)
+            where TContext : notnull => Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken)
+        {
+            time.Advance(stop);
+            return Task.CompletedTask;
+        }
+
+        public void Dispose()
+        {
+        }
     }
 
     [Fact]
