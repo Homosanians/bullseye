@@ -42,16 +42,24 @@ internal sealed class StopTimes(TimeProvider time)
     /// <summary>Notes when the stop begins. Called right before the wait for it.</summary>
     public void ListenLast(IHostApplicationLifetime lifetime) => lifetime.ApplicationStopping.Register(() => _began = time.GetTimestamp());
 
+    /// <summary>
+    /// Whether the stop used up the time it has. The host does not say so itself: most parts give up without an error when their time is up.
+    /// </summary>
+    public bool RanOut(TimeSpan allowed) => _began is { } began && time.GetElapsedTime(began) >= allowed - Worth;
+
     /// <summary>The parts that took long, the longest first, in words for the log.</summary>
     public string Longest(IEnumerable<IHostedService> services)
     {
         var parts = new List<(string Name, TimeSpan Took)>();
+        long? since = null;
         if (_began is { } began && _told is { } told)
         {
             parts.Add(("stop callbacks", time.GetElapsedTime(began, told)));
+
+            // A stop that comes while the host still starts is told at once, but the parts begin to stop only when the start has ended.
+            since = Math.Max(began, told);
         }
 
-        long? since = _told;
         IHostedService? stopped = null;
         foreach (IHostedService service in services.Reverse())
         {
