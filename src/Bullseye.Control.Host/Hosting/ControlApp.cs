@@ -94,6 +94,8 @@ public static class ControlApp
             // Told to stop while it still started: the wait below stops what had started, in order.
         }
 
+        StopTimes times = app.Services.GetRequiredService<StopTimes>();
+        times.ListenLast(app.Lifetime);
         try
         {
             await app.WaitForShutdownAsync().ConfigureAwait(false);
@@ -102,7 +104,7 @@ public static class ControlApp
         catch (Exception error) when (stopping.IsCancellationRequested)
         {
             ILogger log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(ControlLog.HostCategory);
-            ControlLog.StopNotInOrder(log, ShutdownTimeout.TotalSeconds, error);
+            ControlLog.StopNotInOrder(log, ShutdownTimeout.TotalSeconds, times.Longest(app.Services.GetServices<IHostedService>()), error);
             return 1;
         }
     }
@@ -1767,10 +1769,12 @@ public static class ControlApp
         });
         ListenSetup.Configure(builder, options);
         configure?.Invoke(builder);
+        StopTimes.AddTo(builder.Services);
 
         WebApplication app = builder.Build();
         try
         {
+            app.Services.GetRequiredService<StopTimes>().ListenFirst(app.Lifetime);
             Prepare(app, options);
         }
         catch
