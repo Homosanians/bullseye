@@ -161,7 +161,8 @@ public static partial class SmartSearchApi
         /// The objects most like the example, each by its best pair of crops (<see cref="VectorSearch.QueryByExample"/>), held to the floor
         /// read from the best in the scope (<see cref="ExampleFloor"/>): surer words first, and by score within a word. Only objects of the
         /// example's label count, for the answer and for the best alike, unless <paramref name="anyLabel"/>. A label's own floor
-        /// (<see cref="ImageScoreBands.For"/>) was measured among that label, so it holds only while that label alone is compared.
+        /// (<see cref="ImageScoreBands.For"/>) was measured among that label, so only the example's label is held to it, and the others to the
+        /// model's: widening the search adds kinds and does not tighten the example's own.
         /// </summary>
         public List<SmartSearchItemModel> Similar(SimilarSource source, int limit, bool anyLabel)
         {
@@ -176,15 +177,16 @@ public static partial class SmartSearchApi
             {
                 Owners = admitted is null ? null : (_, id) => admitted.ContainsKey(id),
             };
-            IReadOnlySet<string>? allowed = anyLabel || string.IsNullOrEmpty(source.Model.Label) ? null : OfLabel(services, source.Source, source.Model.Label, to);
-            if (index.QueryByExample(query, comparison.Crops, source.Model.ObjectId, allowed) is not { } answer)
+            HashSet<string>? sameLabel = string.IsNullOrEmpty(source.Model.Label) ? null : OfLabel(services, source.Source, source.Model.Label, to);
+            if (index.QueryByExample(query, comparison.Crops, source.Model.ObjectId, anyLabel ? null : sameLabel) is not { } answer)
             {
                 return [];
             }
 
-            ImageScoreBands held = allowed is null ? bands : bands.For(source.Model.Label);
+            ImageScoreBands own = bands.For(source.Model.Label);
+            IReadOnlyList<RankedOwner> kept = ExampleFloor.Keep(answer, owner => sameLabel?.Contains(owner.OwnerId) == true ? own : bands);
             var items = new List<SmartSearchItemModel>();
-            foreach (WordedOwner one in RelativeFloor.Merge([ExampleFloor.Keep(answer, held)], held.Words))
+            foreach (WordedOwner one in RelativeFloor.Merge([kept], bands.Words))
             {
                 var reason = new SmartSearchReasonModel(SimilarReason, source.Model.ObjectId, Math.Round(one.Owner.Score, 4), one.Word);
                 if (Item(one.Owner, reason) is { } item)

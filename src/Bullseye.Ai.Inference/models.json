@@ -282,7 +282,7 @@
     // "imageScoreBands" ("Find similar", 2026-11-18): picture against picture, measured on a real server (each object by its best pair of
     // crops, the example's from the main stream): "least" and "margin" under the query's best set the floor, "good" and "strong" the words.
     // SigLIP 2: 2,049 objects, 400 sources. MobileCLIP2: 138 objects only, so its words are to measure again when a box holds more.
-    // "labels": a label's own "least" and "margin", used while only that label is compared. MobileCLIP2's vehicles (2026-12-26): the floor
+    // "labels": a label's own "least" and "margin", for results of the example's label. MobileCLIP2's vehicles (2026-12-26): the floor
     // above hid four in ten of the passes of the same vehicle that fit in the 50 results. 0.80 and 0.10 show 90% of them against 59% (a real
     // server: 2,934 passes, 39 searches, 17 vehicles), and on a public four-camera set 24% stay hidden against 53%. The price is more other
     // vehicles at the end of the list, also when the same one is not there (26 results against 8, five such searches). People gained too

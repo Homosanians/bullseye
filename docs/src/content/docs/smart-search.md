@@ -119,11 +119,14 @@ Each result has a reason line under it: why it is there, in a word and a score.
 
 ## Finding something similar
 
-The details of a person's or a vehicle's event have **Find similar**. It compares that object's pictures with
+The details of a person's or a vehicle's event have **Find similar** once the model in use has described that
+object. It compares that object's pictures with
 the pictures of others and lists the most alike, best first, at most 50.
 
 - **Only the same kind is compared**, people with people and vehicles with vehicles, until you press
   **All kinds**.
+- **Each result says how alike it looks**: strong, good or possible. **Possible** is the weakest, and most
+  results at the end of a long list read so.
 - **Results too far from the best one are left out.** How far is measured for each model. With MobileCLIP2-S0
   vehicles may lie further from the best than people, so a search by a vehicle gives a longer list: more passes of the
   same vehicle, and more other vehicles towards its end.
