@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using System.Globalization;
-using System.Text.RegularExpressions;
 using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
@@ -16,6 +15,7 @@ using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
+using SQLitePCL;
 using MediaWire = Bullseye.Contracts.Media;
 
 namespace Bullseye.Tests.Unit.ControlHost;
@@ -61,23 +61,21 @@ public sealed class Tier2QueueTests : IDisposable
     }
 
     [Fact]
-    public void Choosing_the_next_job_and_finding_the_latest_live_moment_never_read_the_whole_queue()
+    public void Choosing_the_next_job_and_finding_the_latest_live_moment_cost_the_same_however_long_the_queue()
     {
-        // A re-index of weeks queues more than a hundred thousand jobs, and both are asked again and again while it runs.
-        foreach (string query in new[] { Tier2JobStore.ReadyQuery, Tier2JobStore.LatestLiveSceneQuery })
-        {
-            IReadOnlyList<string> plan = PlanOf(query);
-            Assert.DoesNotContain(plan, step => step.Contains("TEMP B-TREE", StringComparison.Ordinal));
-            string[] onJobs = [.. plan.Where(step => step.Contains("tier2_jobs", StringComparison.Ordinal))];
-            Assert.NotEmpty(onJobs);
-            Assert.All(onJobs, step => Assert.Contains("tier2_jobs_turn", step, StringComparison.Ordinal));
-            // The first group is the index's first row; every other step looks its rows up by class at least.
-            Assert.All(onJobs.Where(step => step.StartsWith("SCAN", StringComparison.Ordinal)), step => Assert.Contains("COVERING INDEX", step, StringComparison.Ordinal));
-        }
+        // A re-index of weeks queues more than a hundred thousand jobs, and both are asked again and again while it runs. The cost is
+        // counted in the database's own steps, so it is the same on every machine.
+        DateTimeOffset from = _logs.Time.GetUtcNow().AddDays(-1);
+        void Queue(int jobs) => _jobs.EnqueueAll([.. Enumerable.Range(0, jobs).Select(i =>
+            new Tier2NewJob(null, "cam-" + (i % 3), "smart_search", Tier2Classes.Reindex, from.AddSeconds(i), from.AddSeconds(i + 1), []))]);
 
-        Assert.All(
-            PlanOf(Tier2JobStore.LatestLiveSceneQuery).Where(step => step.Contains("tier2_jobs", StringComparison.Ordinal)),
-            step => Assert.Contains("(module=? AND klass=? AND camera_id=?", step, StringComparison.Ordinal));
+        Queue(30);
+        int ready = StepsOf(Tier2JobStore.ReadyQuery);
+        int latest = StepsOf(Tier2JobStore.LatestLiveSceneQuery);
+        Queue(3000);
+
+        Assert.InRange(StepsOf(Tier2JobStore.ReadyQuery), 1, ready * 2);
+        Assert.InRange(StepsOf(Tier2JobStore.LatestLiveSceneQuery), 1, latest * 2);
     }
 
     [Fact]
@@ -138,24 +136,35 @@ public sealed class Tier2QueueTests : IDisposable
     [Fact]
     public void An_empty_queue_has_no_ready_job() => Assert.Empty(_jobs.Ready());
 
-    private List<string> PlanOf(string query)
+    /// <summary>How many steps the database takes to answer the query, for the camera cam-1 and the module smart_search.</summary>
+    private int StepsOf(string query)
     {
         using SqliteConnection connection = _logs.Database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        command.CommandText = "EXPLAIN QUERY PLAN " + query;
-        foreach (Match name in Regex.Matches(query, @"\$\w+"))
+        command.CommandText = query;
+        foreach ((string name, object value) in new (string, object)[]
         {
-            if (!command.Parameters.Contains(name.Value))
+            ("$now", _logs.Time.GetUtcNow().ToUnixTimeMilliseconds()), ("$camera", "cam-1"), ("$module", "smart_search"),
+        })
+        {
+            if (query.Contains(name, StringComparison.Ordinal))
             {
-                command.Parameters.AddWithValue(name.Value, "x");
+                command.Parameters.AddWithValue(name, value);
             }
         }
 
-        using SqliteDataReader reader = command.ExecuteReader();
-        var steps = new List<string>();
-        while (reader.Read())
+        int steps = 0;
+        raw.sqlite3_progress_handler(connection.Handle, 1, _ => { steps++; return 0; }, null);
+        try
         {
-            steps.Add(reader.GetString(3));
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+            }
+        }
+        finally
+        {
+            raw.sqlite3_progress_handler(connection.Handle, 0, null, null);
         }
 
         return steps;
