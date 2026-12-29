@@ -85,6 +85,22 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
 
     private const string Columns = InsertColumns + ", started_from_ms, part_model, part_model_version";
 
+    /// <summary>What <see cref="Ready"/> reads.</summary>
+    // Jobs queued together (a re-index run's) share their enqueue time: among them the earliest window goes first, so a run's scene
+    // moments are read in time order, then the id.
+    internal const string ReadyQuery = """
+        SELECT id, camera_id, module, klass, enqueued_ms FROM (
+            SELECT id, camera_id, module, klass, enqueued_ms,
+                row_number() OVER (PARTITION BY camera_id, module, klass ORDER BY enqueued_ms, from_ms, id) AS n
+            FROM tier2_jobs
+            WHERE state IN ('queued', 'held') AND not_before_ms <= $now)
+        WHERE n = 1;
+        """;
+
+    /// <summary>What <see cref="LatestLiveScene"/> reads.</summary>
+    internal const string LatestLiveSceneQuery =
+        "SELECT coalesce(max(from_ms), -1) FROM tier2_jobs WHERE camera_id = $camera AND module = $module AND object_id IS NULL AND klass NOT IN ($reindex, $catchup);";
+
     /// <summary>
     /// Adds a job. A window that ends ahead of now waits until <c>to - </c><see cref="ReadWait"/> (not before), so the AI host's read
     /// waits at most that long and the job is not tried early and counted failed.
@@ -191,16 +207,7 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
     {
         using SqliteConnection connection = database.Connect();
         using SqliteCommand command = connection.CreateCommand();
-        // Jobs queued together (a re-index run's) share their enqueue time: among them the earliest window goes first, so a run's scene
-        // moments are read in time order, then the id.
-        command.CommandText = """
-            SELECT id, camera_id, module, klass, enqueued_ms FROM (
-                SELECT id, camera_id, module, klass, enqueued_ms,
-                    row_number() OVER (PARTITION BY camera_id, module, klass ORDER BY enqueued_ms, from_ms, id) AS n
-                FROM tier2_jobs
-                WHERE state IN ('queued', 'held') AND not_before_ms <= $now)
-            WHERE n = 1;
-            """;
+        command.CommandText = ReadyQuery;
         command.Parameters.AddWithValue("$now", time.GetUtcNow().ToUnixTimeMilliseconds());
         using SqliteDataReader reader = command.ExecuteReader();
         var ready = new List<Tier2Candidate>();
@@ -282,7 +289,7 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
         ArgumentNullException.ThrowIfNull(cameraId);
         ArgumentNullException.ThrowIfNull(module);
         long latest = Scalar(
-            "SELECT coalesce(max(from_ms), -1) FROM tier2_jobs WHERE camera_id = $camera AND module = $module AND object_id IS NULL AND klass NOT IN ($reindex, $catchup);",
+            LatestLiveSceneQuery,
             ("$camera", cameraId), ("$module", module), ("$reindex", Tier2Classes.Reindex), ("$catchup", Tier2Classes.Catchup));
         return latest < 0 ? null : DateTimeOffset.FromUnixTimeMilliseconds(latest);
     }

@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
+using System.Globalization;
+using System.Text.RegularExpressions;
 using Bullseye.Contracts.Ai;
 using Bullseye.Control.Domain.Modules;
 using Bullseye.Control.Domain.Settings;
@@ -12,6 +14,7 @@ using Bullseye.Control.Host.Tier2;
 using Bullseye.Security;
 using Bullseye.Tests.Unit.Media;
 using Bullseye.Tests.Unit.Storage;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 using MediaWire = Bullseye.Contracts.Media;
 
@@ -21,6 +24,9 @@ namespace Bullseye.Tests.Unit.ControlHost;
 public sealed class Tier2QueueTests : IDisposable
 {
     private static readonly DateTimeOffset Start = LogsHarness.Start; // 08:00 UTC
+
+    private static readonly string[] SomeModules = ["core", "faces", "plates", "smart_search"];
+    private static readonly string[] SomeStates = ["queued", "queued", "held", "running"];
 
     private readonly LogsHarness _logs = new();
     private readonly TempDirectory _directory = new();
@@ -52,6 +58,107 @@ public sealed class Tier2QueueTests : IDisposable
         _control.Dispose();
         _directory.Dispose();
         _logs.Dispose();
+    }
+
+    [Fact]
+    public void Choosing_the_next_job_and_finding_the_latest_live_moment_never_read_the_whole_queue()
+    {
+        // A re-index of weeks queues more than a hundred thousand jobs, and both are asked again and again while it runs.
+        foreach (string query in new[] { Tier2JobStore.ReadyQuery, Tier2JobStore.LatestLiveSceneQuery })
+        {
+            IReadOnlyList<string> plan = PlanOf(query);
+            Assert.DoesNotContain(plan, step => step.Contains("TEMP B-TREE", StringComparison.Ordinal));
+            string[] onJobs = [.. plan.Where(step => step.Contains("tier2_jobs", StringComparison.Ordinal))];
+            Assert.NotEmpty(onJobs);
+            Assert.All(onJobs, step => Assert.Contains("tier2_jobs_turn", step, StringComparison.Ordinal));
+            // The first group is the index's first row; every other step looks its rows up by class at least.
+            Assert.All(onJobs.Where(step => step.StartsWith("SCAN", StringComparison.Ordinal)), step => Assert.Contains("COVERING INDEX", step, StringComparison.Ordinal));
+        }
+
+        Assert.All(
+            PlanOf(Tier2JobStore.LatestLiveSceneQuery).Where(step => step.Contains("tier2_jobs", StringComparison.Ordinal)),
+            step => Assert.Contains("(module=? AND klass=? AND camera_id=?", step, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_ready_jobs_are_the_first_of_each_camera_module_and_class_that_may_start()
+    {
+        // Checked against the rule written out plainly, on a queue with every mix: ties, jobs that wait for their window, running and held ones.
+        var random = new Random(20261230);
+        long now = _logs.Time.GetUtcNow().ToUnixTimeMilliseconds();
+        var all = new List<(string Id, string Camera, string Module, string Klass, long From, string State, long NotBefore, long Enqueued)>();
+        for (int i = 0; i < 1500; i++)
+        {
+            all.Add((
+                random.NextInt64().ToString("x16", CultureInfo.InvariantCulture) + i.ToString("x4", CultureInfo.InvariantCulture),
+                "cam-" + random.Next(6),
+                SomeModules[random.Next(SomeModules.Length)],
+                Tier2Classes.InOrder[random.Next(Tier2Classes.InOrder.Count)],
+                random.Next(5),
+                SomeStates[random.Next(SomeStates.Length)],
+                random.Next(3) == 0 ? now + 1 + random.Next(1000) : now - random.Next(2),
+                now - random.Next(4)));
+        }
+
+        _logs.Database.Write((connection, transaction) =>
+        {
+            foreach (var job in all)
+            {
+                using SqliteCommand command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = """
+                    INSERT INTO tier2_jobs (id, camera_id, module, klass, from_ms, to_ms, state, not_before_ms, enqueued_ms)
+                    VALUES ($id, $camera, $module, $klass, $from, $from + 1, $state, $notBefore, $enqueued);
+                    """;
+                command.Parameters.AddWithValue("$id", job.Id);
+                command.Parameters.AddWithValue("$camera", job.Camera);
+                command.Parameters.AddWithValue("$module", job.Module);
+                command.Parameters.AddWithValue("$klass", job.Klass);
+                command.Parameters.AddWithValue("$from", job.From);
+                command.Parameters.AddWithValue("$state", job.State);
+                command.Parameters.AddWithValue("$notBefore", job.NotBefore);
+                command.Parameters.AddWithValue("$enqueued", job.Enqueued);
+                command.ExecuteNonQuery();
+            }
+
+            return 0;
+        });
+
+        string[] expected =
+        [
+            .. all.Where(job => job.State != "running" && job.NotBefore <= now)
+                .GroupBy(job => (job.Camera, job.Module, job.Klass))
+                .Select(group => group.OrderBy(job => job.Enqueued).ThenBy(job => job.From).ThenBy(job => job.Id, StringComparer.Ordinal).First().Id)
+                .Order(StringComparer.Ordinal),
+        ];
+
+        Assert.Equal(expected, _jobs.Ready().Select(job => job.Id).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void An_empty_queue_has_no_ready_job() => Assert.Empty(_jobs.Ready());
+
+    private List<string> PlanOf(string query)
+    {
+        using SqliteConnection connection = _logs.Database.Connect();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "EXPLAIN QUERY PLAN " + query;
+        foreach (Match name in Regex.Matches(query, @"\$\w+"))
+        {
+            if (!command.Parameters.Contains(name.Value))
+            {
+                command.Parameters.AddWithValue(name.Value, "x");
+            }
+        }
+
+        using SqliteDataReader reader = command.ExecuteReader();
+        var steps = new List<string>();
+        while (reader.Read())
+        {
+            steps.Add(reader.GetString(3));
+        }
+
+        return steps;
     }
 
     [Fact]
