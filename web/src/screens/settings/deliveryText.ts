@@ -38,7 +38,7 @@ export const PUSH_REASONS: Readonly<Partial<Record<PushState, PushReason>>> = {
     line: 'Push needs the secure address',
     details: [
       'You opened Bullseye over plain HTTP, and browsers allow push only over HTTPS.',
-      "Open it by its https:// address. A phone has to trust the server's certificate first.",
+      "Open its https:// address, which may have another port. This device has to trust the server's certificate first.",
     ],
     docs: true,
   },
