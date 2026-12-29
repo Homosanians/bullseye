@@ -662,6 +662,14 @@ public sealed class LogDatabase : IDisposable
             DELETE FROM faces_matched_samples WHERE object_id = old.id;
         END;
         """,
+
+        // The queue by turn: the next job of each module, class and camera is the first of its part of this index, however many wait.
+        // It also does what the two indexes it replaces did. Safe to run again: made only if missing, dropped only if there.
+        """
+        CREATE INDEX IF NOT EXISTS tier2_jobs_turn ON tier2_jobs (module, klass, camera_id, enqueued_ms, from_ms, id, state, not_before_ms);
+        DROP INDEX IF EXISTS tier2_jobs_next;
+        DROP INDEX IF EXISTS tier2_jobs_by_module;
+        """,
     ];
 
     public static int SchemaVersion => Migrations.Count;

@@ -86,20 +86,28 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
     private const string Columns = InsertColumns + ", started_from_ms, part_model, part_model_version";
 
     /// <summary>What <see cref="Ready"/> reads.</summary>
+    // A re-index of weeks holds more than a hundred thousand jobs, and this is asked before every one of them. So it never reads the
+    // queue: it jumps through the index from one module, class and camera to the next, and takes the first job of each that may start.
     // Jobs queued together (a re-index run's) share their enqueue time: among them the earliest window goes first, so a run's scene
     // moments are read in time order, then the id.
     internal const string ReadyQuery = """
-        SELECT id, camera_id, module, klass, enqueued_ms FROM (
-            SELECT id, camera_id, module, klass, enqueued_ms,
-                row_number() OVER (PARTITION BY camera_id, module, klass ORDER BY enqueued_ms, from_ms, id) AS n
-            FROM tier2_jobs
-            WHERE state IN ('queued', 'held') AND not_before_ms <= $now)
-        WHERE n = 1;
+        WITH RECURSIVE groups (module, klass, camera_id) AS (
+            SELECT module, klass, camera_id FROM (SELECT module, klass, camera_id FROM tier2_jobs INDEXED BY tier2_jobs_turn ORDER BY module, klass, camera_id LIMIT 1)
+            UNION ALL
+            SELECT next.module, next.klass, next.camera_id FROM groups g JOIN tier2_jobs next ON next.id = coalesce(
+                (SELECT id FROM tier2_jobs INDEXED BY tier2_jobs_turn WHERE module = g.module AND klass = g.klass AND camera_id > g.camera_id ORDER BY camera_id LIMIT 1),
+                (SELECT id FROM tier2_jobs INDEXED BY tier2_jobs_turn WHERE module = g.module AND klass > g.klass ORDER BY klass LIMIT 1),
+                (SELECT id FROM tier2_jobs INDEXED BY tier2_jobs_turn WHERE module > g.module ORDER BY module LIMIT 1)))
+        SELECT job.id, job.camera_id, job.module, job.klass, job.enqueued_ms FROM groups g JOIN tier2_jobs job ON job.id = (
+            SELECT id FROM tier2_jobs INDEXED BY tier2_jobs_turn
+            WHERE module = g.module AND klass = g.klass AND camera_id = g.camera_id AND state IN ('queued', 'held') AND not_before_ms <= $now
+            ORDER BY enqueued_ms, from_ms, id LIMIT 1);
         """;
 
     /// <summary>What <see cref="LatestLiveScene"/> reads.</summary>
-    internal const string LatestLiveSceneQuery =
-        "SELECT coalesce(max(from_ms), -1) FROM tier2_jobs WHERE camera_id = $camera AND module = $module AND object_id IS NULL AND klass NOT IN ($reindex, $catchup);";
+    // The live classes by name, not "any but the two backfills": so the index leads past a long re-index instead of through it.
+    internal static readonly string LatestLiveSceneQuery =
+        $"SELECT coalesce(max(from_ms), -1) FROM tier2_jobs INDEXED BY tier2_jobs_turn WHERE module = $module AND klass IN ({string.Join(", ", Tier2Classes.InOrder.Where(klass => !Tier2Classes.IsBackfill(klass)).Select(klass => $"'{klass}'"))}) AND camera_id = $camera AND object_id IS NULL;";
 
     /// <summary>
     /// Adds a job. A window that ends ahead of now waits until <c>to - </c><see cref="ReadWait"/> (not before), so the AI host's read
@@ -290,7 +298,7 @@ public sealed class Tier2JobStore(LogDatabase database, TimeProvider time)
         ArgumentNullException.ThrowIfNull(module);
         long latest = Scalar(
             LatestLiveSceneQuery,
-            ("$camera", cameraId), ("$module", module), ("$reindex", Tier2Classes.Reindex), ("$catchup", Tier2Classes.Catchup));
+            ("$camera", cameraId), ("$module", module));
         return latest < 0 ? null : DateTimeOffset.FromUnixTimeMilliseconds(latest);
     }
 
