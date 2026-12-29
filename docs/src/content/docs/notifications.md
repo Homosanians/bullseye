@@ -118,8 +118,12 @@ cards (camera pushes, camera health, mail server), for admins.
 ## Push notifications
 
 **Push needs HTTPS with a certificate the phone or browser trusts.** Until a device trusts the
-server, **Preferences › This device** says "Push isn't available in this browser", with why and how to fix it under it. A private or
-incognito window cannot receive push at all.
+server, **Preferences › This device** says "Push isn't available in this browser", with why and how to
+fix it under it. A private or incognito window cannot receive push at all.
+
+If the server also serves plain HTTP on the local network (`BULLSEYE_PLAIN_HTTP`), push does not work
+from that address, whatever the phone trusts: browsers allow it only over HTTPS. The page then says
+"Push needs the secure address". Open Bullseye by its `https://` address instead.
 
 There are two ways to get there:
 
