@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -109,7 +110,7 @@ const REASONS = Object.entries(PUSH_REASONS).map(
 
 test('every reason push can be unavailable has its words', () => {
   expect(REASONS.map(([state]) => state).sort()).toEqual(
-    ['blocked', 'failed', 'insecure', 'iosNeedsInstall', 'unsupported'].sort(),
+    ['blocked', 'failed', 'insecure', 'iosNeedsInstall', 'plainHttp', 'unsupported'].sort(),
   );
 });
 
@@ -129,11 +130,41 @@ test.each(REASONS)(
 
 const DOCS = 'https://docs.example.com/notifications#push-notifications';
 
-test('while the docs address is the placeholder, no docs link is drawn at all', () => {
-  render(<PushUnavailable state="insecure" onRetry={() => undefined} />);
+test('while the docs address is a placeholder, no docs link is drawn at all', () => {
+  render(
+    <PushUnavailable
+      state="insecure"
+      onRetry={() => undefined}
+      docsUrl="https://docs.invalid/notifications"
+    />,
+  );
 
   expect(screen.getByText("Push isn't available in this browser")).toBeVisible();
   expect(screen.queryByRole('link', { name: 'Read the docs: Push notifications' })).toBeNull();
+});
+
+test('the link leads to the Push notifications section of the published docs', () => {
+  const config = readFileSync('../docs/astro.config.mjs', 'utf8');
+  const part = (name: string) => new RegExp(`const ${name} = '([^']+)'`).exec(config)?.[1] ?? '';
+  expect(part('site')).toMatch(/^https:/);
+  expect(readFileSync('../docs/src/content/docs/notifications.md', 'utf8')).toMatch(
+    /^## Push notifications$/m,
+  );
+
+  render(<PushUnavailable state="insecure" onRetry={() => undefined} />);
+  expect(screen.getByRole('link', { name: 'Read the docs: Push notifications' })).toHaveAttribute(
+    'href',
+    `${part('site')}${part('base')}/notifications/#push-notifications`,
+  );
+});
+
+test('a page opened over plain HTTP says push needs the https address and a trusted certificate', () => {
+  render(<PushUnavailable state="plainHttp" onRetry={() => undefined} docsUrl={DOCS} />);
+
+  expect(screen.getByText('Push needs the secure address')).toBeVisible();
+  const details = screen.getByText(/plain HTTP/);
+  expect(details).toHaveTextContent(/https:\/\//);
+  expect(details).toHaveTextContent(/trust the server's certificate/);
 });
 
 test('an untrusted certificate says why, how to fix it, private windows, and links the docs', () => {
