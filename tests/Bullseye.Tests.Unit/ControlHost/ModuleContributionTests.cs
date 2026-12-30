@@ -98,8 +98,8 @@ public class ModuleContributionTests
         Dictionary<string, string?> groups = ModuleRegistry.BuiltinTexts().ToDictionary(text => text.Name,
             text => JsonNode.Parse(text.Json)!["contributes"]?["filterGroup"]?.ToJsonString(), StringComparer.Ordinal);
 
-        Assert.Equal("""{"label":"Face lists","order":210}""", groups["faces.json"]);
-        Assert.Equal("""{"label":"Plate lists","order":220}""", groups["plates.json"]);
+        Assert.Equal("""{"label":"Face lists","order":210,"route":"/faces/lists"}""", groups["faces.json"]);
+        Assert.Equal("""{"label":"Plate lists","order":220,"route":"/plates/lists"}""", groups["plates.json"]);
         Assert.Empty(ModuleRegistry.Builtin().Failed);
     }
 
@@ -121,7 +121,7 @@ public class ModuleContributionTests
     {
         JsonObject manifest = Demo();
         manifest["id"] = id;
-        manifest["contributes"]!["filterGroup"] = new JsonObject { ["label"] = "Demo lists", ["order"] = 230 };
+        manifest["contributes"]!["filterGroup"] = new JsonObject { ["label"] = "Demo lists", ["order"] = 230, ["route"] = "/demo/lists" };
 
         Assert.Contains(ProblemsOf(manifest), problem => problem.Contains($"declares a filterGroup, but {id} is one of Bullseye's own groups", StringComparison.Ordinal));
     }
@@ -136,16 +136,34 @@ public class ModuleContributionTests
     public void A_filter_group_has_a_label_and_a_place_between_Shared_and_Other_peoples(string label, int order, bool passes)
     {
         JsonObject manifest = Demo();
-        manifest["contributes"]!["filterGroup"] = new JsonObject { ["label"] = label, ["order"] = order };
+        manifest["contributes"]!["filterGroup"] = new JsonObject { ["label"] = label, ["order"] = order, ["route"] = "/demo/lists" };
 
         Assert.Equal(passes, Load(("m.json", manifest)).Failed.Count == 0);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("demo/lists")]
+    [InlineData("https://example.com/")]
+    public void A_filter_group_says_which_page_its_lists_are_on(string? route)
+    {
+        JsonObject manifest = Demo();
+        var group = new JsonObject { ["label"] = "Demo lists", ["order"] = 230 };
+        if (route is not null)
+        {
+            group["route"] = route;
+        }
+
+        manifest["contributes"]!["filterGroup"] = group;
+
+        Assert.Single(Load(("m.json", manifest)).Failed);
     }
 
     [Fact]
     public void A_filter_group_names_no_module_but_its_own()
     {
         JsonObject manifest = Demo();
-        manifest["contributes"]!["filterGroup"] = new JsonObject { ["id"] = "plates", ["label"] = "Demo lists", ["order"] = 230 };
+        manifest["contributes"]!["filterGroup"] = new JsonObject { ["id"] = "plates", ["label"] = "Demo lists", ["order"] = 230, ["route"] = "/demo/lists" };
 
         Assert.Single(Load(("m.json", manifest)).Failed);
     }
@@ -155,7 +173,7 @@ public class ModuleContributionTests
     {
         JsonObject manifest = Demo();
         manifest["schema"] = 1;
-        manifest["contributes"] = new JsonObject { ["settings"] = new JsonArray(), ["filterGroup"] = new JsonObject { ["label"] = "Demo lists", ["order"] = 230 } };
+        manifest["contributes"] = new JsonObject { ["settings"] = new JsonArray(), ["filterGroup"] = new JsonObject { ["label"] = "Demo lists", ["order"] = 230, ["route"] = "/demo/lists" } };
 
         Assert.Contains(ProblemsOf(manifest), problem => problem.Contains("which come with manifest schema 2", StringComparison.Ordinal));
     }

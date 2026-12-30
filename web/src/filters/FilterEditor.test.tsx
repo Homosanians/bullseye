@@ -1472,7 +1472,7 @@ test("a module's filter keeps the name and the end its list gives it, and says w
   ).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Open Licence plates' })).toHaveAttribute(
     'href',
-    '#/plates',
+    '#/plates/lists',
   );
   // What it lets through and whom it tells stay mine to set.
   expect(screen.getByRole('button', { name: 'Add condition' })).toBeInTheDocument();

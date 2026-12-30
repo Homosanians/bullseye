@@ -24,7 +24,7 @@ public sealed class ModuleFiltersTests
     private static async Task<ControlHostFixture> HostAsync()
     {
         ControlHostFixture host = await FiltersApiTests.HostAsync();
-        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true });
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true, FaceRecognition = true });
         return host;
     }
 
@@ -230,5 +230,63 @@ public sealed class ModuleFiltersTests
         Assert.Equal((null, "shared"), (Text(read, "module"), Text(read, "group")));
         Assert.Equal(HttpStatusCode.OK, (await host.Client.PutAsJsonAsync($"{Filters}/{copy}", new { name = "Mine now" })).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await host.Client.DeleteAsync($"{Filters}/{copy}")).StatusCode);
+    }
+
+    private static void SwitchPlates(ControlHostFixture host, bool on) =>
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = on });
+
+    private static async Task<JsonElement> ReadAsync(ControlHostFixture host, string address) =>
+        await FiltersApiTests.JsonOf(await host.Client.GetAsync(address));
+
+    private static string[] Ids(JsonElement rows, string property) => [.. rows.EnumerateArray().Select(row => Text(row, property)!)];
+
+    [Fact]
+    public async Task A_module_that_is_off_shows_none_of_its_filters_and_no_group_and_has_them_back_when_it_is_on()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (_, string plates) = await PlateListAsync(host, "Banned");
+        string person = await FiltersApiTests.MakeAsync(host.Client, "Door", "public");
+        async Task<(bool Listed, bool Group, bool Counted, bool Mine)> ShownAsync()
+        {
+            JsonElement list = await ReadAsync(host, Filters);
+            Assert.Contains(person, Ids(list.GetProperty("filters"), "id"));
+            return (
+                Ids(list.GetProperty("filters"), "id").Contains(plates),
+                Ids(list.GetProperty("groups"), "id").Contains("plates"),
+                (await host.Client.GetStringAsync($"{Filters}/summary")).Contains(plates, StringComparison.Ordinal),
+                Ids(await ReadAsync(host, "api/v1/subscriptions/mine"), "filterId").Contains(plates));
+        }
+
+        Assert.Equal((true, true, true, true), await ShownAsync());
+
+        SwitchPlates(host, false);
+        Assert.Equal((false, false, false, false), await ShownAsync());
+
+        SwitchPlates(host, true);
+        Assert.Equal((true, true, true, true), await ShownAsync());
+    }
+
+    [Fact]
+    public async Task A_module_that_is_off_is_not_said_to_notify_about_a_camera()
+    {
+        await using ControlHostFixture host = await HostAsync();
+        (_, string plates) = await PlateListAsync(host, "Banned");
+        async Task<bool> NotifiesAsync() => (await host.Client.GetStringAsync($"{Filters}/notifying?camera=gate")).Contains(plates, StringComparison.Ordinal);
+        Assert.True(await NotifiesAsync());
+
+        SwitchPlates(host, false);
+
+        Assert.False(await NotifiesAsync());
+    }
+
+    [Fact]
+    public async Task A_group_leads_to_the_page_its_modules_lists_are_on()
+    {
+        await using ControlHostFixture host = await HostAsync();
+
+        JsonElement[] groups = [.. (await ReadAsync(host, Filters)).GetProperty("groups").EnumerateArray()];
+
+        Assert.Equal("/plates/lists", Text(groups.Single(group => Text(group, "id") == "plates"), "route"));
+        Assert.Null(Text(groups.Single(group => Text(group, "id") == "shared"), "route"));
     }
 }

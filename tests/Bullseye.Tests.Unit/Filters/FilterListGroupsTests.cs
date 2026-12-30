@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json;
 using Bullseye.Control.Domain.Filters;
+using Bullseye.Control.Domain.Settings;
+using Bullseye.Control.Host.Store;
 using Bullseye.Tests.Unit.ControlHost;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -17,6 +19,10 @@ public sealed class FilterListGroupsTests
     private static Dictionary<string, string> GroupsByName(JsonElement list, string property) =>
         list.GetProperty(property).EnumerateArray()
             .ToDictionary(filter => filter.GetProperty("name").GetString()!, filter => filter.GetProperty("group").GetString()!, StringComparer.Ordinal);
+
+    /// <summary>A module's group is there while the module is on.</summary>
+    private static void SwitchTheListModulesOn(ControlHostFixture host) =>
+        host.Services.GetRequiredService<SettingsStore>().SaveCamera("gate", new SettingsLayer { Plates = true, FaceRecognition = true });
 
     private static string[] GroupIds(JsonElement list) =>
         [.. list.GetProperty("groups").EnumerateArray().Select(group => group.GetProperty("id").GetString()!)];
@@ -57,6 +63,7 @@ public sealed class FilterListGroupsTests
     public async Task The_list_gives_the_groups_in_their_order_with_their_labels()
     {
         await using ControlHostFixture host = await FiltersApiTests.HostAsync();
+        SwitchTheListModulesOn(host);
 
         JsonElement list = await FiltersApiTests.JsonOf(await host.Client.GetAsync(FiltersApiTests.Filters));
 
@@ -78,6 +85,8 @@ public sealed class FilterListGroupsTests
             services.AddSingleton(new FilterListGroup("assigned", "Assigned to me", 150));
             services.AddSingleton(new FilterListGroup("archive", "Archive", 150));
         });
+        MediaLinkTests.AddCamera(host, "gate");
+        SwitchTheListModulesOn(host);
         await host.SignInAsync();
 
         JsonElement list = await FiltersApiTests.JsonOf(await host.Client.GetAsync(FiltersApiTests.Filters));

@@ -165,3 +165,21 @@ test("a list's filter is its module's: in the module's group, renamed and delete
   await api.savePlateList(list.id, { name: 'Unwanted' });
   expect((await read()).filter?.name).toBe('Unwanted');
 });
+
+test("a module that is off shows none of its lists' filters and no group; they are back when it is on", async () => {
+  const api = box();
+  await api.updateSettings({ values: { 'analysis.plates': true } });
+  const list = await api.createPlateList({ name: 'Visitors' });
+  const shown = async () => {
+    const all = await api.listFilters();
+    return [
+      all.filters.some((one) => one.id === list.ruleId),
+      all.groups?.some((group) => group.id === 'plates'),
+    ];
+  };
+  expect(await shown()).toEqual([true, true]);
+  await api.updateSettings({ values: { 'analysis.plates': false } });
+  expect(await shown()).toEqual([false, false]);
+  await api.updateSettings({ values: { 'analysis.plates': true } });
+  expect(await shown()).toEqual([true, true]);
+});
