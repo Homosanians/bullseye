@@ -151,12 +151,10 @@ public class TokenRightsTests
         var names = new ApiToken("t", "v", TokenRights.Read | TokenRights.Names);
 
         Assert.True(AccessControl.DecideName(new Principal(owner, names), Feature, Gate).Allowed);
-        Assert.True(AccessControl.DecideName(new Principal(owner, names), Feature, null).Allowed);
 
         // The right.
         var images = new ApiToken("t", "v", TokenRights.Read | TokenRights.Images);
         Assert.Equal(Deny(AccessReason.TokenRightMissing), AccessControl.DecideName(new Principal(owner, images), Feature, Gate));
-        Assert.Equal(Deny(AccessReason.TokenRightMissing), AccessControl.DecideName(new Principal(owner, images), Feature, null));
 
         // The owner's recordings on the camera: the permission, and the camera in the owner's list.
         User withoutPlayback = owner with { Permissions = Permissions.Live, Features = Level(FeatureLevel.View) };
@@ -166,7 +164,6 @@ public class TokenRightsTests
         // The owner's feature.
         User withoutFeature = owner with { Features = Level(FeatureLevel.None) };
         Assert.Equal(Deny(AccessReason.FeatureLevelTooLow), AccessControl.DecideName(new Principal(withoutFeature, names), Feature, Gate));
-        Assert.Equal(Deny(AccessReason.FeatureLevelTooLow), AccessControl.DecideName(new Principal(withoutFeature, names), Feature, null));
     }
 
     [Fact]
@@ -191,25 +188,40 @@ public class TokenRightsTests
         User viewer = User.Viewer("v", CameraScope.NoneExcept(Gate));
 
         Assert.True(AccessControl.DecideName(new Principal(viewer), Feature, Gate).Allowed);
-        Assert.True(AccessControl.DecideName(new Principal(viewer), Feature, null).Allowed);
         Assert.Equal(Deny(AccessReason.OutsideViewScope), AccessControl.DecideName(new Principal(viewer), Feature, Yard));
         Assert.Equal(
             Deny(AccessReason.FeatureLevelTooLow),
-            AccessControl.DecideName(new Principal(viewer with { Features = Level(FeatureLevel.None) }), Feature, null));
+            AccessControl.DecideName(new Principal(viewer with { Features = Level(FeatureLevel.None) }), Feature, Gate));
         Assert.Equal(Deny(AccessReason.NoPrincipal), AccessControl.DecideName(null, Feature, Gate));
-        Assert.Equal(Deny(AccessReason.NoPrincipal), AccessControl.DecideName(new Principal(null!), Feature, null));
+        Assert.Equal(Deny(AccessReason.NoPrincipal), AccessControl.DecideName(new Principal(null!), Feature, Gate));
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("Gate")]
-    [InlineData(" gate")]
-    [InlineData("gate/../yard")]
-    public void A_name_on_a_camera_id_that_is_not_canonical_is_refused(string cameraId)
+    [InlineData(null, AccessReason.CameraRequired)]
+    [InlineData("", AccessReason.CameraRequired)]
+    [InlineData("Gate", AccessReason.InvalidCameraId)]
+    [InlineData(" gate", AccessReason.InvalidCameraId)]
+    [InlineData("gate/../yard", AccessReason.InvalidCameraId)]
+    public void A_name_without_a_camera_or_on_an_id_that_is_not_canonical_is_refused_to_everyone(string? cameraId, AccessReason reason)
     {
-        // An empty id is a camera nobody named, not a question without a camera.
-        Assert.False(AccessControl.DecideName(new Principal(User.Admin("a")), Feature, cameraId).Allowed);
-        Assert.False(AccessControl.DecideName(AdminsToken(TokenRightRules.All), Feature, cameraId).Allowed);
+        User viewer = User.Viewer("v", CameraScope.All);
+        Principal[] everyone =
+        [
+            new(User.Admin("a")),
+            new(viewer),
+            new(viewer with { Features = Level(FeatureLevel.None) }),
+            AdminsToken(TokenRightRules.All),
+            AdminsToken(TokenRights.Read),
+
+            // A token limited to one camera must not be told a name because the caller forgot which camera it was seen on.
+            AdminsToken(TokenRightRules.All, CameraScope.NoneExcept(Gate)),
+        ];
+
+        Assert.All(everyone, who =>
+        {
+            Assert.Equal(Deny(reason), AccessControl.DecideName(who, Feature, cameraId!));
+            Assert.Equal(AccessControl.Decide(who, AccessAction.ViewRecordings, cameraId), AccessControl.DecideName(who, Feature, cameraId!));
+        });
     }
 
     [Fact]

@@ -97,13 +97,44 @@ public class LiveViewRulesTests
         }
     }
 
-    [Fact]
-    public void A_shared_view_is_not_edited_by_an_admin_token_that_cannot_see_a_camera_in_it()
+    [Theory]
+    [InlineData("admin")]
+    [InlineData("viewer-all-except")]
+    public void No_token_reads_or_edits_a_live_view_its_owners_private_one_included(string kind)
     {
-        StoredLiveView view = View(LiveViewLayout.Fixed, ["gate", "yard"], shared: true, owner: null);
-        var narrowed = new Principal(User.Admin("u-admin"), new ApiToken("t1", "u-admin", TokenRightRules.All, CameraScope.NoneExcept("gate")));
+        User owner = Who(kind).User;
+        StoredLiveView[] views =
+        [
+            View(LiveViewLayout.Fixed, ["gate"], shared: false, owner: owner.Id),
+            View(LiveViewLayout.Fixed, ["gate", "yard"], shared: true, owner: owner.Id),
+        ];
 
-        Assert.False(LiveViewRules.MayEdit(view, narrowed));
+        foreach (StoredLiveView view in views)
+        {
+            Assert.True(LiveViewRules.MayRead(view, new Principal(owner)));
+            foreach (TokenRights rights in new[] { TokenRights.None, TokenRights.Read | TokenRights.Images, TokenRightRules.All })
+            {
+                foreach (CameraScope? scope in new[] { null, CameraScope.NoneExcept("gate") })
+                {
+                    var token = new Principal(owner, new ApiToken("t1", owner.Id, rights, scope));
+
+                    Assert.False(LiveViewRules.MayRead(view, token));
+                    Assert.False(LiveViewRules.MayEdit(view, token));
+                    ViewerLiveView seen = LiveViewRules.ForViewer(view, token);
+                    Assert.False(seen.Mine);
+                    Assert.False(seen.MayEdit);
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void A_shared_view_with_a_slot_that_is_no_camera_id_is_not_edited_by_an_admin()
+    {
+        StoredLiveView view = View(LiveViewLayout.Fixed, ["gate", "Not A Camera!"], shared: true, owner: null);
+
+        Assert.False(LiveViewRules.MayEdit(view, Who("admin")));
+        Assert.True(LiveViewRules.MayEdit(view with { Slots = ["gate", null] }, Who("admin")));
     }
 
     [Theory]
