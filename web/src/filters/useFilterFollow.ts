@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/client';
 import { useApi } from '../api/context';
 import type { FilterSubscription } from '../api/types';
-import { notifyDraftOf, subscriptionDraftOf } from './SubscriptionFields';
+import { notifyDraftOf, subscriptionDraftOf } from './notifyDraft';
 
 interface Read {
   id: string;

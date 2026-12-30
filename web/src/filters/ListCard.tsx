@@ -14,7 +14,7 @@ import { useSaveFailures } from '../components/saveFailure';
 import { Skeleton, SkeletonGroup } from '../components/Skeleton';
 import { Switch } from '../components/Switch';
 import { filterHref } from '../screens/events/eventsAddress';
-import { pausedUntilWords } from './SubscriptionFields';
+import { pausedUntilWords } from './notifyDraft';
 import { useFilterFollow } from './useFilterFollow';
 import styles from './ListCard.module.css';
 
