@@ -1,5 +1,5 @@
 import { Info } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { createApiClient } from '../../api/client';
 import { ApiContext } from '../../api/context';
 import { createMockControlPlane } from '../../api/mock';
@@ -352,27 +352,27 @@ function PersonSpecimen({ broken }: { broken: boolean }) {
 
 const nothing = () => undefined;
 
-/** A list with people and an empty one, against the mock: the switch follows a filter made here. */
+/** A mock server with one filter, which its maker follows, as a new list's. */
+async function listServer() {
+  const mock = createMockControlPlane();
+  const api = createApiClient({ fetch: (input, init) => mock.fetch(input, init) });
+  const { id } = await api.createFilter({
+    name: 'Staff',
+    visibility: 'public',
+    conditions: { version: 1, all: [{ kind: 'kind', include: ['face'], leaveOut: [] }] },
+  });
+  await api.putMyFilterSubscription(id, { channels: null, nudge: 0 });
+  return { api, filterId: id };
+}
+
+/** A list with people and an empty one: the switch follows the mock server's filter. */
 function ListCardSpecimen() {
-  const api = useMemo(() => {
-    const mock = createMockControlPlane();
-    return createApiClient({ fetch: (input, init) => mock.fetch(input, init) });
-  }, []);
-  const [filterId, setFilterId] = useState<string | null>(null);
+  const [server, setServer] = useState<Awaited<ReturnType<typeof listServer>> | null>(null);
   useEffect(() => {
-    let live = true;
-    api
-      .createFilter({ name: 'Staff', visibility: 'public', conditions: { version: 1, all: [] } })
-      .then(
-        ({ id }) => {
-          if (live) setFilterId(id);
-        },
-        () => undefined,
-      );
-    return () => {
-      live = false;
-    };
-  }, [api]);
+    void listServer().then(setServer);
+  }, []);
+  if (server === null) return null;
+  const { api, filterId } = server;
   const shared = {
     filterId,
     empty: 'No one on this list yet',

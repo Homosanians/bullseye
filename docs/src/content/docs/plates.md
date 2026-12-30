@@ -141,10 +141,12 @@ plate to it (with a name for a vehicle not known yet) and takes a vehicle off it
   blacklist.
 - **Every list has a filter,** made with it and named after it: a public filter whose one
   condition is **On a list**, that list. **Open its filter**, in the menu (**⋯**) of the list's
-  card, leads to it. **Notify me** on the card is your own subscription to it: switch it on to be told of
-  the list's matches, off to stop; others are not affected. Whoever made the list starts with it on. Renaming the list renames its filter too, as long as the filter still has the
+  card, leads to it. Renaming the list renames its filter too, as long as the filter still has the
   list's old name (a filter you renamed yourself keeps your name). Deleting the list deletes its filter,
   and its vehicles stay known.
+- **Notify me** on a list's card is your own subscription to that filter: on, you are told of the
+  list's matches; off, you are not, and everyone else still is. It saves at once. Whoever made the
+  list starts with it on. How often you are told, by which channels, and a pause are in the filter.
 
 ### When a list notifies
 

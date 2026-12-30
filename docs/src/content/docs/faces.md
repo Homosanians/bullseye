@@ -709,7 +709,8 @@ its matches, and anyone may follow its filter.
   check alone, or a face that named nobody. Those are kept and shown, never pushed.
 - **One notice per person, list and camera within the list's break.** A list's card on the Faces
   screen has **Change break** in its menu (**⋯**): a duration of the list's own, which the card then
-  shows (0 is no break, a day at most), or empty to follow **Break between pushes about one person** above. What comes in
+  shows (0 is no break, a day at most), or empty to follow **Break between pushes about one person**
+  above. What comes in
   between is held back, and the next notice says how many it stands for. The camera's own break
   between notices (`notifications.break_time`) never holds back a face list's notice, so a person
   alert a moment before cannot hide it. Changing a list's break is written to the audit log with
