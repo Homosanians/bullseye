@@ -35,6 +35,7 @@ public sealed partial class VectorOwnerPlanTests
 
         string[] vectors = [.. plan.Where(step => step.Contains(" INDEX embeddings_", StringComparison.Ordinal) && !step.Contains("embeddings_from_sub", StringComparison.Ordinal))];
         Assert.True(vectors.Length > 0, $"{what}: no step reads the vectors by an index\n{string.Join('\n', plan)}");
+        Assert.DoesNotContain(plan, step => VectorScan().IsMatch(step));
         Assert.All(vectors, step => Assert.Contains("embeddings_by_owner (owner_kind=? AND owner_id=?", step, StringComparison.Ordinal));
     }
 
@@ -59,6 +60,10 @@ public sealed partial class VectorOwnerPlanTests
 
         return [.. steps];
     }
+
+    /// <summary>A walk over the whole vector table, by its name or by the name the statements give it.</summary>
+    [GeneratedRegex(@"^SCAN (embeddings|e|v)\b")]
+    private static partial Regex VectorScan();
 
     [GeneratedRegex(@"\$\w+")]
     private static partial Regex Parameter();

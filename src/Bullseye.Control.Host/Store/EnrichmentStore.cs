@@ -185,11 +185,12 @@ public sealed class EnrichmentStore(LogDatabase database, TimeProvider time, IEn
         });
     }
 
+    // Both name their index: SQLite would else read all of the module's vectors to find one track's.
     internal const string VectorCountSql =
-        "SELECT COUNT(*) FROM embeddings WHERE owner_kind = 'object' AND owner_id = $object AND kind = $kind AND module = $module;";
+        "SELECT COUNT(*) FROM embeddings INDEXED BY embeddings_by_owner WHERE owner_kind = 'object' AND owner_id = $object AND kind = $kind AND module = $module;";
 
     internal const string DeleteVectorsSql =
-        "DELETE FROM embeddings WHERE owner_kind = 'object' AND owner_id = $object AND kind = $vectorKind AND module = $module";
+        "DELETE FROM embeddings INDEXED BY embeddings_by_owner WHERE owner_kind = 'object' AND owner_id = $object AND kind = $vectorKind AND module = $module";
 
     /// <summary>How many vectors of this module and kind the object has (those <see cref="WriteAnswer"/> keeps beside its rows).</summary>
     public int VectorCount(string objectId, string module, string vectorKind)

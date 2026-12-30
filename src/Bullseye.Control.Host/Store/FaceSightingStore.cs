@@ -558,7 +558,7 @@ public sealed class FaceSightingStore(LogDatabase database, IEnrichmentCrops? cr
             (SELECT k.search_key FROM enrichments k WHERE k.object_id = v.owner_id AND k.module = $module AND k.kind = 'face' AND k.search_key IS NOT NULL
              AND {Clear("k")} ORDER BY k.id LIMIT 1),
             n.at_ms
-        FROM embeddings v
+        FROM embeddings v INDEXED BY embeddings_by_owner
         JOIN enrichments n ON n.id = v.id AND n.kind = 'face'
         JOIN objects o ON o.id = v.owner_id
         WHERE v.owner_kind = 'object' AND v.owner_id IN (SELECT value FROM json_each($objects)) AND v.kind = 'face' AND v.module = $module

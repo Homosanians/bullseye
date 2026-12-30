@@ -36,8 +36,10 @@ public sealed class CatchUpStore(LogDatabase database, TimeProvider time)
 
     private const long HourMs = 3_600_000;
 
+    // The index is named, here and below: left to choose, SQLite takes the one that starts with the module, and reads all the module's vectors
+    // once for each track.
     private const string HasVector = """
-        EXISTS (SELECT 1 FROM embeddings e WHERE e.owner_kind = 'object' AND e.owner_id = o.id AND e.kind = $kind
+        EXISTS (SELECT 1 FROM embeddings e INDEXED BY embeddings_by_owner WHERE e.owner_kind = 'object' AND e.owner_id = o.id AND e.kind = $kind
             AND e.module = $module AND e.model = $model AND e.model_version = $version)
         """;
 
@@ -71,7 +73,7 @@ public sealed class CatchUpStore(LogDatabase database, TimeProvider time)
         WHERE o.id IN (SELECT owner_id FROM embeddings INDEXED BY embeddings_from_sub
                 WHERE module = $module AND stream = 'sub' AND owner_kind = 'object' AND kind = $kind AND model = $model AND model_version = $version)
             AND o.camera_id = $camera
-            AND NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.owner_kind = 'object' AND e.owner_id = o.id AND e.kind = $kind AND e.module = $module
+            AND NOT EXISTS (SELECT 1 FROM embeddings e INDEXED BY embeddings_by_owner WHERE e.owner_kind = 'object' AND e.owner_id = o.id AND e.kind = $kind AND e.module = $module
                 AND e.model = $model AND e.model_version = $version AND coalesce(e.stream, 'main') <> 'sub')
             AND NOT {GivenUp}
             AND NOT EXISTS (SELECT 1 FROM tier2_jobs j WHERE j.object_id = o.id AND j.module = $module)

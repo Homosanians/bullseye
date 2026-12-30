@@ -87,8 +87,10 @@ public sealed class EmbeddingStore(LogDatabase database, TimeProvider time)
         command.ExecuteNonQuery();
     }
 
+    // The index is named: for the order asked, SQLite would else read every vector of the kind.
     internal const string NewestModelSql = """
-        SELECT model, model_version, created_ms, id FROM embeddings WHERE owner_kind = $ownerKind AND owner_id = $owner AND kind = $kind
+        SELECT model, model_version, created_ms, id FROM embeddings INDEXED BY embeddings_by_owner
+        WHERE owner_kind = $ownerKind AND owner_id = $owner AND kind = $kind
         ORDER BY created_ms DESC, id DESC LIMIT 1;
         """;
 

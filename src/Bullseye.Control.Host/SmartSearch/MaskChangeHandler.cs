@@ -381,10 +381,11 @@ public sealed class MaskChangeHandler : BackgroundService
         return command.ExecuteScalar() is long first ? DateTimeOffset.FromUnixTimeMilliseconds(first) : null;
     }
 
+    // The vectors' index is named: SQLite would else read all of the module's vectors for each of the camera's objects.
     internal const string DescribedSql = """
         SELECT o.id, o.start_ms, o.best_frame_at_ms, o.box_path FROM objects o INDEXED BY objects_by_camera
         WHERE o.camera_id = $camera
-          AND (EXISTS (SELECT 1 FROM embeddings e WHERE e.owner_kind = 'object' AND e.owner_id = o.id AND e.module = $module)
+          AND (EXISTS (SELECT 1 FROM embeddings e INDEXED BY embeddings_by_owner WHERE e.owner_kind = 'object' AND e.owner_id = o.id AND e.module = $module)
             OR EXISTS (SELECT 1 FROM enrichments n WHERE n.object_id = o.id AND n.module = $module));
         """;
 
