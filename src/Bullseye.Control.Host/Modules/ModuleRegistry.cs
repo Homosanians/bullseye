@@ -116,11 +116,11 @@ public sealed partial class ModuleRegistry
     public UserFeature? Feature(string id) => Features.FirstOrDefault(feature => string.Equals(feature.Id, id, StringComparison.Ordinal));
 
     /// <summary>
-    /// The group of each module that passed and declares one, by the module's id. A module that is off keeps its group: its lists' filters stay,
-    /// and are still its own.
+    /// The group of each module that passed and declares one, by the module's id, on or off (<see cref="ModuleFilters"/> says which are shown).
     /// </summary>
     public IEnumerable<FilterListGroup> FilterGroups =>
-        All.Where(module => module.Contributes.FilterGroup is not null).Select(module => new FilterListGroup(module.Id, module.Contributes.FilterGroup!.Label, module.Contributes.FilterGroup.Order));
+        All.Where(module => module.Contributes.FilterGroup is not null).Select(module => new FilterListGroup(
+            module.Id, module.Contributes.FilterGroup!.Label, module.Contributes.FilterGroup.Order, module.Contributes.FilterGroup.Route));
 
     /// <summary>Every module that passed, in the order of its manifest's name.</summary>
     public IReadOnlyList<ModuleManifest> All { get; }
@@ -294,7 +294,7 @@ public sealed partial class ModuleRegistry
         ])
     {
         FilterConditions = contributes.TryGetProperty("filterConditions", out _) ? Texts(contributes, "filterConditions") : [],
-        FilterGroup = contributes.TryGetProperty("filterGroup", out JsonElement group) ? new ModuleFilterGroup(Text(group, "label"), group.GetProperty("order").GetInt32()) : null,
+        FilterGroup = contributes.TryGetProperty("filterGroup", out JsonElement group) ? new ModuleFilterGroup(Text(group, "label"), group.GetProperty("order").GetInt32(), Text(group, "route")) : null,
     };
 
     private static ModuleUserAccess UserAccess(JsonElement access)

@@ -66,7 +66,7 @@ export interface FiltersEnv {
   now: number;
   /** The signed-in user's id. */
   userId(): string;
-  /** The groups the modules add to the filter lists, from their manifests. */
+  /** The groups of the modules that are on: a module that is off has none, and its filters are not listed. */
   moduleGroups?: () => readonly FilterListGroup[];
   /** Whether the signed-in user is an admin (public filters, rules, others' subscriptions). */
   isAdmin(): boolean;
@@ -844,8 +844,12 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
                   ? 'mine'
                   : 'other',
       });
+      const moduleGroups = env.moduleGroups?.() ?? [];
+      const shown = (filter: SavedFilter) =>
+        !filter.module || moduleGroups.some((group) => group.id === filter.module);
       const mine = all()
         .filter(usable)
+        .filter(shown)
         .sort((a, b) => (order.get(a.id) ?? 1e9) - (order.get(b.id) ?? 1e9))
         .map(grouped);
       const others = env.isAdmin()
@@ -858,7 +862,7 @@ export function createMockFilters(env: FiltersEnv): MockFilters {
         { id: 'mine', label: 'Mine', order: 100 },
         { id: 'shared', label: 'Shared', order: 200 },
         { id: 'other', label: "Other people's", order: 300 },
-        ...(env.moduleGroups?.() ?? []),
+        ...moduleGroups,
       ];
       return ok(200, others ? { filters: mine, others, groups } : { filters: mine, groups });
     },

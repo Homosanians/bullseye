@@ -13,6 +13,7 @@ using Bullseye.Control.Host.Alerts;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Autotrack;
 using Bullseye.Control.Host.Hosting;
+using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Notifications;
 using Bullseye.Control.Host.Store;
 using Microsoft.Data.Sqlite;
@@ -43,8 +44,11 @@ public sealed record FilterModel(
     string? Group = null,
     string? Module = null);
 
-/// <summary>One group of the filter lists: its id, the label a drop-down shows over it, and its place.</summary>
-public sealed record FilterListGroupModel(string Id, string Label, int Order);
+/// <summary>
+/// One group of the filter lists: its id, the label a drop-down shows over it, its place and, for a module's group, the page its lists are on
+/// (<paramref name="Route"/>): a filter of the group is renamed and deleted there.
+/// </summary>
+public sealed record FilterListGroupModel(string Id, string Label, int Order, string? Route = null);
 
 /// <summary>
 /// The filters the user may use, placed ones first in their order, then the rest (system filters last). <paramref name="Others"/>: for an admin,
@@ -557,14 +561,14 @@ public static class FiltersApi
         Principal viewer = context.Principal()!;
         Viewing reader = ViewingOf(viewer, cameras, zones, groups);
         Dictionary<string, int> placed = filters.Places(viewer.User.Id).ToDictionary(place => place.FilterId, place => place.Position, StringComparer.Ordinal);
-        IEnumerable<Filter> usable = filters.Usable(viewer.User.Id)
+        IEnumerable<Filter> usable = filters.Usable(viewer.User.Id).Shown(context.RequestServices)
             .OrderBy(filter => placed.TryGetValue(filter.Id, out int position) ? 0 : IsSystem(filter) ? 2 : 1)
             .ThenBy(filter => placed.TryGetValue(filter.Id, out int position) ? position : 0);
         IReadOnlyList<FilterModel>? others = viewer.User.Role == Role.Admin ? [.. filters.OthersPrivate(viewer.User.Id).Select(filter => Model(filter, reader))] : null;
         return Results.Ok(new FilterListModel(
             [.. usable.Select(filter => Model(filter, reader))],
             others,
-            [.. groups.Ordered.Select(group => new FilterListGroupModel(group.Id, group.Label, group.Order))]));
+            [.. groups.Shown(context.RequestServices).Select(group => new FilterListGroupModel(group.Id, group.Label, group.Order, group.Route))]));
     }
 
     /// <summary>
@@ -586,12 +590,12 @@ public static class FiltersApi
         HashSet<string> silent = alertRules.List().Where(rule => rule.Builtin is null && !rule.Push).Select(rule => rule.Id).ToHashSet(StringComparer.Ordinal);
         bool Reaches(Filter filter) => CameraNoticeReach.MayNotifyAbout(filter, camera, cameraZones, silent.Contains(filter.Id));
 
-        string[] ids = [.. filters.Usable(viewer.User.Id).Where(Reaches).Select(filter => filter.Id)];
+        string[] ids = [.. filters.Usable(viewer.User.Id).Shown(context.RequestServices).Where(Reaches).Select(filter => filter.Id)];
         Dictionary<string, int>? others = null;
         if (viewer.User.Role == Role.Admin)
         {
             // Over every filter that reaches the camera, whether or not I hear about it myself.
-            HashSet<string> reaching = [.. filters.All().Where(Reaches).Select(filter => filter.Id)];
+            HashSet<string> reaching = [.. filters.All().Shown(context.RequestServices).Where(Reaches).Select(filter => filter.Id)];
             others = subscriptions.List(null, null)
                 .Where(one => one.UserId != viewer.User.Id && reaching.Contains(one.FilterId))
                 .GroupBy(one => one.FilterId, StringComparer.Ordinal)
@@ -1027,7 +1031,7 @@ public static class FiltersApi
     private static IResult MySubscriptions(HttpContext context, SubscriptionStore subscriptions, FilterStore filters)
     {
         string userId = context.Principal()!.User.Id;
-        HashSet<string> usable = [.. filters.Usable(userId).Select(filter => filter.Id)];
+        HashSet<string> usable = [.. filters.Usable(userId).Shown(context.RequestServices).Select(filter => filter.Id)];
         return Results.Ok(subscriptions.List(userId, null).Where(one => usable.Contains(one.FilterId)).Select(Models(context)).ToList());
     }
 
@@ -1041,7 +1045,7 @@ public static class FiltersApi
     {
         Principal viewer = context.Principal()!;
         Dictionary<string, FilterPlace> placed = filters.Places(viewer.User.Id).ToDictionary(place => place.FilterId, StringComparer.Ordinal);
-        List<Filter> listed = [.. filters.Usable(viewer.User.Id)
+        List<Filter> listed = [.. filters.Usable(viewer.User.Id).Shown(context.RequestServices)
             .Where(filter => !IsSystem(filter) && !(placed.TryGetValue(filter.Id, out FilterPlace? place) && place.Hidden))
             .OrderBy(filter => placed.TryGetValue(filter.Id, out FilterPlace? place) ? place.Position : int.MaxValue)
             .Take(SummaryMaxFilters)];

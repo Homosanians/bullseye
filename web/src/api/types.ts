@@ -4807,6 +4807,8 @@ export interface FilterListGroup {
   id: string;
   label: string;
   order: number;
+  /** A module's group: the page its lists are on, where a filter of the group is renamed or deleted. */
+  route?: string | null;
 }
 /** Mine: placed first in my order, then the rest (system filters last). `others`: an admin's view of other users' private filters. `groups` (add-only): every group, in order. */
 export interface SavedFilterList {

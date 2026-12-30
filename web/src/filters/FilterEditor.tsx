@@ -98,6 +98,7 @@ import {
 import { PreviewStrip } from './PreviewStrip';
 import { useFilterPreview } from './useFilterPreview';
 import styles from './filters.module.css';
+import { useFilters } from './useFilters';
 
 /** The longest dwell a filter asks for: the old Stays rule's bound (`RULE_STAYS_MAX_SECONDS`). */
 const DWELL_MAX_S = RULE_STAYS_MAX_SECONDS;
@@ -184,12 +185,13 @@ export interface FilterEditorProps {
 function ModuleFilterNote({ module: id }: { module: string }) {
   const { t } = useTranslation('core');
   const module = useModules().find((one) => one.id === id);
+  const { groups } = useFilters();
   if (module === undefined) return null;
-  const route = module.screens[0]?.route;
+  const route = groups?.find((group) => group.id === id)?.route;
   return (
     <SettingNote>
       {t('filters.ofModule.note', { module: module.name })}{' '}
-      {route !== undefined && (
+      {route != null && (
         <a className={styles.filtersNoteLink} href={`#${route}`}>
           {t('filters.ofModule.open', { module: module.name })}
         </a>

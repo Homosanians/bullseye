@@ -7,6 +7,7 @@ using Bullseye.Control.Domain.Settings;
 using Bullseye.Control.Host.Audit;
 using Bullseye.Control.Host.Hosting;
 using Bullseye.Control.Host.Media;
+using Bullseye.Control.Host.Modules;
 using Bullseye.Control.Host.Stills;
 using Bullseye.Control.Host.Store;
 using Bullseye.Security;
@@ -324,7 +325,7 @@ public static class ZonesApi
     private static List<ZoneModel> Models(string cameraId, IReadOnlyList<Zone> zones, HttpContext context)
     {
         string? user = context.SignedInUser()?.Id;
-        IReadOnlyList<Filter> filters = user is null ? [] : context.RequestServices.GetService<FilterStore>()?.Usable(user) ?? [];
+        IReadOnlyList<Filter> filters = user is null ? [] : [.. context.RequestServices.GetService<FilterStore>()?.Usable(user).Shown(context.RequestServices) ?? []];
         return [.. zones.Select(zone => Model(zone, [.. filters
             .Where(filter => ZoneUses.Refers(filter.Conditions, cameraId, zone))
             .Select(filter => new ZoneUserModel(filter.Id, filter.Name))]))];

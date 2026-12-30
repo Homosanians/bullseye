@@ -14,7 +14,7 @@ import { mockStreamStats } from './mockStats';
 import { createMockPhase1b, forbidden } from './mockPhase1b';
 import { createMockPhase1j } from './mockPhase1j';
 import { createMockModes } from './mockModes';
-import { createMockPhase1f, MODULE_FILTER_GROUPS } from './mockPhase1f';
+import { createMockPhase1f } from './mockPhase1f';
 import { modelTasksOf } from './mockModels';
 import { createMockReplay } from './mockReplay';
 import { createMockPhase1c } from './mockPhase1c';
@@ -888,7 +888,7 @@ export function createMockControlPlane(
   const filters = createMockFilters({
     now,
     userId: () => phase1b.userId(),
-    moduleGroups: () => MODULE_FILTER_GROUPS,
+    moduleGroups: () => phase1f.filterGroups(),
     isAdmin: () => phase1b.me().isAdmin,
     maySeeCamera: (cameraId) =>
       phase1b.maySeeEvent({ cameraId, source: 'server_analytics', kind: 'review' }),
@@ -1497,8 +1497,8 @@ export function createMockControlPlane(
     // A list is born with its filter: public, named as the list. Its list_match
     // condition is the box's; the mock's filter holds the plate reads.
     listFilter: {
-      make: (name, kind) => {
-        const id = filters.ofModule.make(kind === 'face' ? 'faces' : 'plates', name, {
+      make: (module, name, kind) => {
+        const id = filters.ofModule.make(module, name, {
           version: 1,
           all: [{ kind: 'kind', include: [kind], leaveOut: [] }],
         });

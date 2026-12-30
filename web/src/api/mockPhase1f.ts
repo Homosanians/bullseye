@@ -130,7 +130,7 @@ export interface Phase1fEnv {
    * returned, its maker following it; `kind` is what the list holds; `rename` and `drop` follow the list. Without it a list has no filter (`ruleId` null).
    */
   listFilter?: {
-    make(name: string, kind: 'plate' | 'face'): string | null;
+    make(module: string, name: string, kind: 'plate' | 'face'): string | null;
     rename(filterId: string, name: string): void;
     drop(filterId: string): void;
   };
@@ -144,6 +144,8 @@ export interface Phase1f {
   unavailableSwitch(path: string, value: unknown): string | null;
   /** A module's refusals of one of its own filter conditions, at paths inside it; none for another kind. */
   conditionErrors(condition: FilterCondition): FieldError[];
+  /** The filter groups of the modules that are on, as the box lists them. */
+  filterGroups(): FilterListGroup[];
 }
 
 /** A module's manifest (`module.schema.json`), the fields `GET modules` lists. */
@@ -213,7 +215,7 @@ export const PLATES_MODULE = moduleFromManifest(platesManifest);
 export const FACES_MODULE = moduleFromManifest(facesManifest);
 
 /** The groups the modules add to the filter lists: each named by its module's id, as the server registers them. */
-export const MODULE_FILTER_GROUPS: readonly FilterListGroup[] = [facesManifest, platesManifest].map(
+const MODULE_FILTER_GROUPS: readonly FilterListGroup[] = [facesManifest, platesManifest].map(
   (manifest) => ({ id: manifest.id, ...manifest.contributes.filterGroup }),
 );
 
@@ -439,7 +441,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
     now: env.now,
     ...(env.listFilter && {
       listFilter: {
-        make: (name) => env.listFilter?.make(name, 'face') ?? null,
+        make: (name) => env.listFilter?.make(FACES_MODULE.id, name, 'face') ?? null,
         rename: (filterId, name) => env.listFilter?.rename(filterId, name),
         drop: (filterId) => env.listFilter?.drop(filterId),
       },
@@ -765,7 +767,7 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
         id: newId('list'),
         name,
         members: [],
-        ruleId: env.listFilter?.make(name, 'plate') ?? null,
+        ruleId: env.listFilter?.make(PLATES_MODULE.id, name, 'plate') ?? null,
       };
       lists.set(list.id, list);
       return ok(201, asList(list));
@@ -1126,5 +1128,10 @@ export function createMockPhase1f(env: Phase1fEnv): Phase1f {
   const conditionErrors = (condition: FilterCondition): FieldError[] =>
     smartSearch.conditionErrors(condition);
 
-  return { handlers, unavailableSwitch, moduleSearch, conditionErrors };
+  const filterGroups = () =>
+    MODULE_FILTER_GROUPS.filter((group) =>
+      modules().some((module) => module.id === group.id && runs(module)),
+    );
+
+  return { handlers, unavailableSwitch, moduleSearch, conditionErrors, filterGroups };
 }

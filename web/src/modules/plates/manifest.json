@@ -79,6 +79,6 @@
       }
     ],
     "filterConditions": ["list_match", "text_match"],
-    "filterGroup": { "label": "Plate lists", "order": 220 }
+    "filterGroup": { "label": "Plate lists", "order": 220, "route": "/plates/lists" }
   }
 }

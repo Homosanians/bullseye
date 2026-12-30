@@ -3,8 +3,9 @@ namespace Bullseye.Control.Domain.Filters;
 /// <summary>
 /// One heading every list of filters is drawn under (one grouping everywhere): its id, the label a drop-down shows over it,
 /// and its place. Groups are drawn in <see cref="Order"/>, then by <see cref="Id"/> (ordinal), so two that share an order never swap.
+/// <paramref name="Route"/>: the page the group's lists are on, for a module's group; null for the core's.
 /// </summary>
-public sealed record FilterListGroup(string Id, string Label, int Order);
+public sealed record FilterListGroup(string Id, string Label, int Order, string? Route = null);
 
 /// <summary>
 /// The filter groups (an additive extension point, so modules add groups side by side): the core's four, and any a module adds beside them. A module's

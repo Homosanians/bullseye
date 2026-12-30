@@ -1604,7 +1604,9 @@ public static class ControlApp
             services.GetRequiredService<FilterCache>(),
             services.GetRequiredService<EventRules>(),
             services.GetRequiredService<DeliverySettingsStore>(),
-            services.GetRequiredService<DeliveryPipeline>())
+            services.GetRequiredService<DeliveryPipeline>(),
+            // Asked anew each time: a module may be switched off between two events.
+            module => ModuleFilters.On(services)(module))
         {
             // A read on a module's list, told through the filters with its list_match, held by the list's own cooldown.
             Lists = services.GetRequiredService<ListStore>(),

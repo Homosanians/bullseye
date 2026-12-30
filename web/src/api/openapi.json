@@ -32862,6 +32862,12 @@
               "string"
             ],
             "format": "int32"
+          },
+          "route": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

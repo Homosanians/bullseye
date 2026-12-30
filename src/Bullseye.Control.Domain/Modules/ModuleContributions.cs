@@ -42,10 +42,10 @@ public sealed record ModuleContributions(IReadOnlyList<ModuleSettingsContributio
 }
 
 /// <summary>
-/// The group a module's own filters are listed under: its heading and its place. It has no id of its own: the group's id is the module's, so
+/// The group a module's own filters are listed under: its heading, its place and the page the module's lists are on. It has no id of its own: the group's id is the module's, so
 /// a module can name no group but its own.
 /// </summary>
-public sealed record ModuleFilterGroup(string Label, int Order);
+public sealed record ModuleFilterGroup(string Label, int Order, string Route);
 
 /// <summary>
 /// Some of a module's own settings, put at one <see cref="SettingsTarget"/>: <paramref name="Title"/> is the card's heading on a

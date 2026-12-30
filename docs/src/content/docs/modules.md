@@ -79,6 +79,9 @@ While a module is off its tab keeps the switch, **Cameras**, **About**, **Resour
 **Permissions** and **Data**. **Settings**, **Cameras that differ** and **Shared** are not shown, and the values in them are
 kept for when the module is switched on again.
 
+The filters a module made for its lists go with it: while it is off they are in no list and notify
+no one. They come back, with who follows them, when it is switched on again.
+
 ### Face recognition
 
 Switching face recognition on downloads its models, as for any module. Its tab, its settings, who sees named people, the Faces screen,
@@ -167,13 +170,15 @@ they are listed under:
 "contributes": {
   "settings": [],
   "filterConditions": ["list_match"],
-  "filterGroup": { "label": "Plate lists", "order": 220 }
+  "filterGroup": { "label": "Plate lists", "order": 220, "route": "/plates/lists" }
 }
 ```
 
 - **`label`** is the heading over the group, 1 to 64 characters.
 - **`order`** is its place, 201 to 299: after **Shared** (200) and before **Other people's** (300).
   Two modules with the same order are sorted by their ids.
+- **`route`** is the page the module's lists are on. A filter of the group links there, because that
+  is where it is renamed and deleted.
 - **The group's id is the module's own id,** so a module cannot name another module's group. An id
   that is one of Bullseye's own groups (`system`, `mine`, `shared`, `other`) is refused.
 - **A module that adds `list_match` must have a `filterGroup`.** Without one its manifest does not
@@ -182,5 +187,7 @@ they are listed under:
 
 The API gives each filter its `module` and its `group`. A module's filter cannot be renamed or
 deleted through the filters API (409, `module-filter`): that is done through its list. Its name has
-to be unique only within its module. A filter whose module is not in this build is listed under
-**Shared**.
+to be unique only within its module.
+
+While a module is off the lists of filters leave out its filters and its group, and its filters notify
+no one. The same goes for a module that is not in this build or whose manifest did not pass.

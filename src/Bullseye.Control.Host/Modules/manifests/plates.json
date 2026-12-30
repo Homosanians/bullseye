@@ -58,6 +58,6 @@
       { "target": "camera.detection", "title": "Licence plates", "order": 100, "rows": ["analysis.plates", "plates.min_confidence", "plates.min_height", "plates.formats"] }
     ],
     "filterConditions": ["list_match", "text_match"],
-    "filterGroup": { "label": "Plate lists", "order": 220 }
+    "filterGroup": { "label": "Plate lists", "order": 220, "route": "/plates/lists" }
   }
 }
