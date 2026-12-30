@@ -47,6 +47,9 @@ public sealed class KeyframeRequestTests : IDisposable
         Assert.True(await client.RequestKeyframeAsync(media, token, patience.Token));
         await Task.Delay(watch, patience.Token);
 
+        // A keyframe sent while the receiver was between two sessions would be missing here, and nobody would know.
+        Assert.True(run.EndCount == 0, $"{run.EndCount} session(s) of {path} ended while it was watched.\n{run.Log}");
+
         MediaTime[] keyframes = [.. run.Video.Where(frame => frame.Item.IsKeyframe).Select(frame => frame.At)];
         return ([.. keyframes.Where(at => at < asked)], asked, [.. keyframes.Where(at => at >= asked)]);
     }
